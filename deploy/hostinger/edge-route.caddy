@@ -1,0 +1,15 @@
+# NOT APPLIED. Proposed route for the existing ucxo-edge Caddy (it owns :80/:443 on the VPS).
+# Changing that proxy affects other production sites: apply only with the owner's approval, after the DNS
+# record exists. <UAV_UPSTREAM> = the address the edge container can reach, e.g. the gateway IP that Avtar
+# uses (172.16.1.1:8795 if UAV_BIND_IP=172.16.1.1), confirmed by reading the edge config first.
+nancy.example.com {
+	encode zstd gzip
+	reverse_proxy <UAV_UPSTREAM> {
+		# WebSocket upgrades work by default. Keep long calls open:
+		flush_interval -1
+		transport http {
+			read_timeout 0
+			write_timeout 0
+		}
+	}
+}

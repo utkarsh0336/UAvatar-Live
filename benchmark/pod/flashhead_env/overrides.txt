@@ -1,0 +1,26 @@
+# overrides.txt -- uv `--overrides` file
+#
+# The trimmed lock (requirements-inference.in -> requirements-inference.lock.txt)
+# needs NO overrides: it resolves cleanly without this file, and is NOT
+# compiled with it.
+#
+# This file exists only for the FALLBACK of installing the unmodified upstream
+# requirements.txt (Soul-AILab/SoulX-FlashHead @ 8ca0f75, all 21 lines incl.
+# gradio, flask, xformers, opencv-*) on top of torch 2.7.1+cu128 / cp310 / linux x86_64.
+# Verified locally 2026-12-11 with `uv pip compile` (142 packages resolved):
+#   uv pip compile <torch==2.7.1+cu128, torchvision==0.22.1+cu128> requirements.txt \
+#     --overrides overrides.txt --python-platform x86_64-manylinux_2_28 --python-version 3.10 \
+#     --index-url https://pypi.org/simple --extra-index-url https://download.pytorch.org/whl/cu128 \
+#     --index-strategy unsafe-best-match --no-build
+
+# Upstream pins nvidia-nccl-cu12==2.27.3, but torch==2.7.1 (+cu128) hard-requires
+# nvidia-nccl-cu12==2.26.2 on linux x86_64 -> unsatisfiable. Override to torch's
+# own pin (NOT to 2.27.3: an override replaces torch's requirement too, so 2.27.3
+# would silently install an NCCL that torch 2.7.1 was not built/tested against).
+nvidia-nccl-cu12==2.26.2
+
+# Upstream pins mediapipe==0.10.9, which does not exist on PyPI (no files at all).
+# 0.10.21 (last cp310 wheel with mp.solutions) needs numpy<2, which conflicts with
+# upstream's opencv-python>=4.12.0.88 (needs numpy>=2). 0.10.35 is py3-none,
+# manylinux_2_28, no numpy cap. It has NO mp.solutions -> use_face_crop=True breaks.
+mediapipe==0.10.35

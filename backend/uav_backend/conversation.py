@@ -1,0 +1,937 @@
+"""One spoken conversation over a WebSocket: VAD → STT → LLM (streaming) → TTS → audio to the browser.
+
+Protocol (JSON text frames unless noted):
+  client → server
+    {"type":"hello","sampleRate":16000,"mode":"voice"|"video"|"live"}   then binary frames: PCM16 LE mono at 16 kHz
+    {"type":"mic","enabled":bool}
+    {"type":"playback","event":"started"|"ended"|"stopped","turn_id":n,
+       "wait_ms":x, "output_latency_ms":y, "discarded_chunks":k}
+    {"type":"bye"}
+  server → client
+    {"type":"ready", ...}  {"type":"state","state":"listening"|"thinking"|"speaking"}
+    {"type":"caption","speaker":"user"|"avatar","text":...,"final":bool,"turn_id":n}
+    binary audio: 8-byte header (uint32 LE turn_id, uint32 LE seq) + PCM16 LE mono at 24 kHz
+    {"type":"turn_audio_done","turn_id":n,"chunks":k}
+    {"type":"interrupt","turn_id":n}
+    {"type":"metrics","turn_id":n, ...}   {"type":"error","message":...}
+  Video replies mode (hello mode "video"): no reply audio frames. Instead
+    {"type":"mode","mode":"video","renderer":label,"fixture":bool}
+    {"type":"reply_state","turn_id":n,"state":"transcribing"|"preparing"|"rendering"|"ready"|"failed", ...}
+    {"type":"video","turn_id":n,"url":"/api/clip/<token>.mp4", ...}   the clip carries the reply's own audio
+  and the client reports playback started/ended/stopped for the clip exactly as for audio.
+  Live Video Call (hello mode "live"): the call starts as voice while the GPU renderer is prepared, then
+    {"type":"live_status","state":"starting"|"warming"|"ready"|"lost"|"unavailable","message":...,"eta_s":x}
+    {"type":"avatar","live":true,"renderer":name,"label":...}   then binary JPEG frames (see live_avatar.py)
+    {"type":"avatar","live":false}                               renderer gone: the call continues as voice
+"""
+from __future__ import annotations
+
+import collections
+import json
+import queue
+import secrets
+import shutil
+import struct
+import threading
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .avatar import AvatarRenderer, NullRenderer
+from .live_avatar import LiveAvatarError, StreamingAvatarClient
+from .emotion import EMOTION_RULES, EmotionTagParser
+from .llm import Cancelled, LLMError, StreamStats
+from .speech import PRODUCT_TERMS, SentenceChunker, Transcript
+from .vad import StreamingVAD
+from .video_replies import MIN_RENDER_AUDIO_S, ClipStore, RenderJob, RenderResult, VideoReplyQueue, write_wav_24k
+from .ws import ConnectionClosed, WebSocket
+
+# English only for this release.
+NOT_ENGLISH = "[[REPEAT_IN_ENGLISH]]"
+FALLBACK_REPLY = "Sorry, I didn't catch that. Could you please say it again in English?"
+UNCLEAR_CAPTION = "(Not understood. Please repeat in English.)"
+SYSTEM_PROMPT = (
+    "You are Nancy, a warm, professional assistant speaking with a visitor in a voice call. "
+    "Reply in plain spoken English: one to three short sentences, "
+    "no lists, no markdown, no emojis. Ask at most one question at a time. "
+    "If you are asked about specific products, prices, or facts you do not know, say so briefly "
+    "and offer to connect the visitor with the team. Never invent prices or commitments.\n"
+    "Language rules for this release: always reply only in natural English. "
+    "If the visitor asks you to speak Hindi, Hinglish, or any other language, reply in English, "
+    "say kindly that you can only speak English for now, and continue helping in English. "
+    "Never write words in other languages or scripts, and never translate into them. "
+    f"Keep these names and product terms exactly as written: {', '.join(PRODUCT_TERMS)}.\n"
+    "The visitor's words come from English speech recognition and may contain small recognition errors "
+    "or Indian-English phrasing; treat those as English and answer normally. "
+    f"Only if the visitor's message is clearly not English (for example Hindi or Hinglish written in Latin "
+    f"letters, such as 'mujhe price batao') or is unintelligible, reply with exactly {NOT_ENGLISH} and nothing "
+    "else. Do not guess what they meant in that case.\n"
+    + EMOTION_RULES
+)
+VIDEO_MODE_RULE = ("\nThis call uses video replies: each answer is rendered as a video before it plays, so answer in "
+                   "one or two short sentences.")
+HISTORY_TURNS = 8
+PRE_ROLL_S = 0.3
+MAX_CARRY_S = 30.0  # longest caller audio kept across "kept talking before Nancy answered" merges
+MERGE_WITHIN_S = 1.5  # caller resumes within this long after Nancy started speaking: same question, merge
+SPEC_PAUSE_MS = 300  # silence after which the reply is prepared speculatively (released only at the endpoint)
+# A transcript Whisper flags as unusable is answered with "please repeat" only when there was
+# real speech; short or barely voiced fragments (a cough, "uh", noise) are ignored silently.
+UNCLEAR_MIN_UTTER_S = 1.0
+UNCLEAR_MIN_VOICED_MS = 500
+
+
+def now() -> float:
+    return time.perf_counter()
+
+
+def _set_event() -> threading.Event:
+    e = threading.Event()
+    e.set()
+    return e
+
+
+@dataclass
+class Turn:
+    turn_id: int
+    user_text: str = ""
+    cancel: threading.Event = field(default_factory=threading.Event)
+    spoken_text: list[str] = field(default_factory=list)
+    chunks_sent: int = 0
+    audio_done: bool = False
+    m: dict = field(default_factory=dict)  # timestamps (perf_counter seconds)
+    fallback: str | None = None  # why Nancy asked the caller to repeat in English
+    llm: StreamStats = field(default_factory=StreamStats)
+    emotion: str = "neutral"  # from the reply's emotion tag; drives the avatar's expression
+    video: bool = False  # video replies mode: audio is held back and rendered into a clip
+    render_audio: list = field(default_factory=list)
+    render_job: str | None = None
+    delivered: bool = False  # clip URL sent to the client
+    utter: object = None  # the caller's audio for this turn (float32, 16 kHz), incl. merged earlier audio
+    voiced_ms: int = 0  # VAD-voiced time in that audio
+    # Speculative turn: started at a short pause, before the endpoint. Nothing reaches the caller until the
+    # endpoint confirms it (commit); if the caller speaks again first it is dropped without a trace.
+    committed: threading.Event = field(default_factory=_set_event)
+    spec_sample: int | None = None
+    carry: object = None  # carried audio this turn consumed (restored if a speculative turn is dropped)
+    held: list = field(default_factory=list)  # messages for the caller held until commit
+
+
+class Conversation:
+    def __init__(self, ws: WebSocket, stt, tts, llm, settings, log=print, barge_in_min_ms: int = 200,
+                 endpoint_silence_ms: int = 600, avatar: AvatarRenderer | None = None,
+                 video_renderer=None, clips: ClipStore | None = None, presenter=None, video_dir=None,
+                 owner: str | None = None, live_provider=None):
+        self.ws = ws
+        self.live_provider = live_provider   # LiveProvider for hello mode "live" (None: not offered)
+        self.live_label = "benchmark"
+        self.pending_live: tuple | None = None
+        self.live_requested = False
+        self.owner = owner              # access session of this caller; its clips are served to it only
+        self.clip_tokens: list[str] = []
+        self.video_renderer, self.clips, self.presenter, self.video_dir = video_renderer, clips, presenter, video_dir
+        self.video_mode = False
+        self.video_queue: VideoReplyQueue | None = None
+        self.session_tag = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)  # unique across calls
+        self.avatar: AvatarRenderer = avatar or NullRenderer()
+        self.stt, self.tts, self.llm = stt, tts, llm
+        self.local_stt, self.local_tts = stt, tts   # CPU models: fallback when the GPU speech worker is gone
+        self.settings = settings
+        self.log = log
+        self.speculate = SPEC_PAUSE_MS > 0
+        self.vad = StreamingVAD(min_speech_ms=96, min_silence_ms=endpoint_silence_ms,
+                                pause_ms=SPEC_PAUSE_MS if self.speculate else 0)
+        self.listen_min_ms = 96
+        self.barge_in_min_ms = barge_in_min_ms
+        self.lock = threading.RLock()
+        self.state = "listening"
+        self.mic_enabled = True
+        self.history: list[dict] = []
+        self.turn: Turn | None = None
+        self.turn_seq = 0
+        self.audio: collections.deque[np.ndarray] = collections.deque()  # all audio since pre-roll start
+        self.audio_start_sample = 0
+        self.sample_clock: collections.deque[tuple[int, float]] = collections.deque(maxlen=2000)
+        self.samples_in = 0
+        self.utter_start_sample: int | None = None
+        self.barge_onset_t: float | None = None
+        self.interrupted: dict[int, Turn] = {}
+        # Caller audio of a turn cancelled before Nancy said anything (the caller kept talking after a
+        # pause): it is transcribed again together with the next utterance, so no words are lost.
+        self.carry_audio: tuple[np.ndarray, int] | None = None
+        self.spec_dropped = 0  # speculative turns dropped because the caller kept talking
+        self.presence_sent: str | None = None
+        self.closed = False
+        self.live_avatar = None          # StreamingAvatarClient when LIVE_AVATAR is set (benchmark only)
+        self.avatar_client_stats: dict[int, dict] = {}
+        self.avatar_pod_events: dict[int, dict] = {}
+
+    def attach_live_avatar(self, client) -> None:
+        self.live_avatar = client
+        self.avatar = client
+
+    # ---------- Live Video Call ----------
+    def enable_live_mode(self) -> None:
+        if self.live_provider is None:
+            self.send({"type": "live_status", "state": "unavailable",
+                       "message": "Live video isn't switched on for this server. Continuing as a voice call."})
+            return
+        self.live_requested = True
+        threading.Thread(target=self._live_worker, daemon=True).start()
+
+    def _live_status(self, state: str, message: str, eta_s: float | None = None) -> None:
+        if not self.closed:
+            self.send({"type": "live_status", "state": state, "message": message,
+                       **({"eta_s": round(eta_s, 1)} if eta_s is not None else {})})
+
+    def _live_worker(self) -> None:
+        from .gpu_manager import GpuError
+        try:
+            ep = self.live_provider.open(self.session_tag, self._live_status)
+            if self.closed:
+                self.live_provider.close(self.session_tag)
+                return
+            client = StreamingAvatarClient(ep.stream_port, self.ws.send_bytes, self.on_avatar_event, log=self.log)
+            stt, tts = self.local_stt, self.local_tts
+            if ep.speech_port:
+                from .remote_speech import RemoteSTT, RemoteTTS, worker_device
+                self.speech_worker_device = worker_device(ep.speech_port) or "unreachable"
+                stt = RemoteSTT(ep.speech_port, self.local_stt, log=self.log)
+                tts = RemoteTTS(ep.speech_port, self.local_tts, log=self.log)
+            label = "rehearsal" if (client.hello or {}).get("fake") else ep.label
+        except (GpuError, LiveAvatarError) as e:
+            self.log(f"live video unavailable: {e}")
+            self._live_status("unavailable", "Nancy's video couldn't start right now. Continuing as a voice call.")
+            if self.live_provider:
+                self.live_provider.close(self.session_tag)
+            return
+        with self.lock:
+            self.pending_live = (client, stt, tts, label)
+            idle = self.turn is None or self.turn.audio_done or self.turn.cancel.is_set()
+        if idle:
+            self._apply_pending_live()
+
+    def _apply_pending_live(self) -> None:
+        """Switch to the live renderer (and GPU speech) between replies, never in the middle of one."""
+        with self.lock:
+            if not self.pending_live:
+                return
+            client, stt, tts, label = self.pending_live
+            self.pending_live = None
+            self.live_avatar, self.avatar, self.live_label = client, client, label
+            self.stt, self.tts = stt, tts
+        self.send({"type": "avatar", "live": True, "renderer": client.name, "label": label, "hello": client.hello})
+        self._live_status("ready", "Nancy's video is ready.")
+        self.log(f"live video on: {client.name} ({label or 'production'}); "
+                 f"speech={('worker:' + self.speech_worker_device) if stt is not self.local_stt else 'local cpu'}")
+
+    def _drop_live(self, why: str) -> None:
+        with self.lock:
+            client, self.live_avatar = self.live_avatar, None
+            self.avatar = NullRenderer()
+            for m in (self.stt, self.tts):
+                if m is not self.local_stt and m is not self.local_tts and hasattr(m, "close"):
+                    m.close()
+            self.stt, self.tts = self.local_stt, self.local_tts
+        if client is None:
+            return
+        client.close()
+        self.send({"type": "avatar", "live": False})
+        self._live_status("lost", "Nancy's video stopped. Continuing as a voice call.")
+        self.log(f"live video off: {why}")
+        if self.live_provider:
+            self.live_provider.lost(self.session_tag)
+
+    def on_avatar_event(self, ev: dict) -> None:
+        t = ev.get("type")
+        if t in ("first_frame", "turn_done", "cancelled"):
+            self.avatar_pod_events.setdefault(int(ev.get("turn", 0)), {})[t] = ev
+        elif t == "lost":
+            if self.live_requested:
+                threading.Thread(target=self._drop_live, args=(ev.get("error", "stream lost"),), daemon=True).start()
+            else:
+                self.send({"type": "error", "message": "The live avatar stream was lost; continuing with voice."})
+
+    # ---------- helpers ----------
+    def turn_send(self, turn: Turn, obj: dict) -> None:
+        """Send a message that belongs to a turn: held back while the turn is still speculative."""
+        with self.lock:
+            if not turn.committed.is_set():
+                turn.held.append(obj)
+                return
+        self.send(obj)
+
+    def await_commit(self, turn: Turn) -> bool:
+        """Block until the turn is committed (True) or cancelled (False)."""
+        while not turn.committed.wait(0.02):
+            if turn.cancel.is_set():
+                return False
+        return not turn.cancel.is_set()
+
+    def send(self, obj: dict) -> None:
+        try:
+            self.ws.send_text(json.dumps(obj))
+        except (OSError, ConnectionClosed):
+            self.closed = True
+
+    def set_state(self, state: str) -> None:
+        with self.lock:
+            if self.state == state:
+                return
+            self.state = state
+            self.vad.set_min_speech_ms(self.listen_min_ms if state == "listening" else self.barge_in_min_ms)
+        self.send({"type": "state", "state": state})
+        if state == "thinking":
+            self.avatar_presence("thinking")
+        elif state == "listening":
+            self.avatar_presence("listening" if self.utter_start_sample is not None else "idle")
+
+    def avatar_presence(self, state: str) -> None:
+        """Tell the live renderer how Nancy should behave while silent (idle / listening / thinking)."""
+        fn = getattr(self.avatar, "presence", None)
+        if fn is None or state == self.presence_sent:
+            return
+        self.presence_sent = state
+        fn(state)
+
+    def time_of_sample(self, sample: int) -> float:
+        for end, t in self.sample_clock:
+            if end >= sample:
+                return t
+        return now()
+
+    # ---------- main loop ----------
+    def run(self) -> None:
+        self.send({"type": "ready", "llm": self.llm.name, "model": getattr(self.llm, "model", ""),
+                   "tts_voice": self.settings.kokoro_voice, "stt": "faster-whisper",
+                   "barge_in_min_ms": self.barge_in_min_ms})
+        if self.live_avatar:
+            self.send({"type": "avatar", "live": True, "renderer": self.live_avatar.name,
+                       "label": self.live_label, "hello": self.live_avatar.hello})
+        self.send({"type": "state", "state": "listening"})
+        try:
+            while not self.closed:
+                op, payload = self.ws.recv()
+                if op == 0x2:
+                    self.on_audio(payload)
+                else:
+                    self.on_message(json.loads(payload.decode("utf-8")))
+        except (ConnectionClosed, OSError):
+            pass
+        finally:
+            self.closed = True
+            self.cancel_turn(notify=False)
+            if self.live_avatar:
+                self.log("live avatar: relayed %d frames, rtt %s" % (self.live_avatar.frames_relayed,
+                                                                     self.live_avatar.rtt_summary()))
+                self.live_avatar.close()
+            for m in (self.stt, self.tts):
+                if m is not self.local_stt and m is not self.local_tts and hasattr(m, "close"):
+                    m.close()
+            if self.live_requested and self.live_provider:
+                self.live_provider.close(self.session_tag)
+            if self.video_queue:
+                self.video_queue.close()
+            if self.clips:
+                for t in self.clip_tokens:  # links to this call's clips stop working when it ends
+                    self.clips.drop(t)
+
+    def enable_video_mode(self) -> None:
+        if not (self.video_renderer and self.clips and self.presenter and self.video_dir):
+            self.send({"type": "mode", "mode": "voice",
+                       "error": "Video replies are not configured on the backend (VIDEO_RENDERER)."})
+            return
+        self.video_mode = True
+        self.video_queue = VideoReplyQueue(self.video_renderer, self.on_render_state, self.on_render_result, self.log)
+        self.send({"type": "mode", "mode": "video", "renderer": self.video_renderer.label,
+                   "fixture": self.video_renderer.is_fixture})
+        self.log(f"video replies mode: renderer={self.video_renderer.label}")
+
+    def on_message(self, msg: dict) -> None:
+        t = msg.get("type")
+        if t == "hello":
+            if msg.get("mode") == "video":
+                self.enable_video_mode()
+            elif msg.get("mode") == "live":
+                self.enable_live_mode()
+        elif t == "mic":
+            self.mic_enabled = bool(msg.get("enabled"))
+            if not self.mic_enabled:
+                self.vad.reset()
+                # keep the VAD's sample clock aligned with ours (reset() restarts it at 0)
+                self.vad.samples_seen = self.samples_in
+                self.audio.clear()
+                self.audio_start_sample = self.samples_in
+                self.utter_start_sample = None
+                self.drop_speculative()
+        elif t == "playback":
+            self.on_playback(msg)
+        elif t == "avatar_stats":
+            self.avatar_client_stats[int(msg.get("turn_id", 0))] = {k: v for k, v in msg.items() if k != "type"}
+        elif t == "bye":
+            self.closed = True
+            self.ws.close()
+
+    def on_playback(self, msg: dict) -> None:
+        ev = msg.get("event")
+        cut = self.interrupted.get(msg.get("turn_id"))
+        if cut is not None:
+            if ev == "stopped":
+                self.interrupted.pop(cut.turn_id, None)
+                cut.m["client_stopped"] = now()
+                cut.m["discarded_chunks"] = msg.get("discarded_chunks")
+                cut.m["client_stop_ms"] = msg.get("stop_ms")
+                self.finish_metrics(cut)
+            return
+        with self.lock:
+            turn = self.turn
+            if not turn or msg.get("turn_id") != turn.turn_id:
+                return
+            if ev == "started" and "playback_started" not in turn.m:
+                turn.m["playback_started"] = now()
+                if turn.video:
+                    self.set_state("speaking")
+                turn.m["client_wait_ms"] = float(msg.get("wait_ms") or 0)
+                turn.m["output_latency_ms"] = float(msg.get("output_latency_ms") or 0)
+            elif ev == "ended" and turn.audio_done:
+                turn.m["playback_ended"] = now()
+                for k in ("gap_ms", "gap_count", "gap_max_ms"):
+                    if msg.get(k) is not None:
+                        turn.m["playback_" + k] = msg.get(k)
+                self.finish_metrics(turn)
+                self.turn = None
+                self.set_state("listening")
+
+    def on_audio(self, payload: bytes) -> None:
+        if not self.mic_enabled:
+            return
+        t_recv = now()
+        pcm = np.frombuffer(payload, dtype="<i2").astype(np.float32) / 32768.0
+        self.samples_in += len(pcm)
+        self.sample_clock.append((self.samples_in, t_recv))
+        self.audio.append(pcm)
+        # Bound the buffer to the pre-roll while nobody is speaking.
+        if self.utter_start_sample is None:
+            total = sum(len(a) for a in self.audio)
+            while self.audio and total - len(self.audio[0]) >= PRE_ROLL_S * 16000:
+                total -= len(self.audio[0])
+                self.audio_start_sample += len(self.audio.popleft())
+        for ev in self.vad.feed(pcm):
+            if ev.kind == "speech_start":
+                self.on_speech_start(ev.sample)
+            elif ev.kind == "speech_end":
+                self.on_speech_end(ev.sample, ev.voiced_ms)
+            elif ev.kind == "speech_pause":
+                self.on_speech_pause(ev.sample, ev.voiced_ms)
+            elif ev.kind == "speech_resume":
+                self.drop_speculative()
+
+    def on_speech_start(self, sample: int) -> None:
+        self.utter_start_sample = max(self.audio_start_sample, sample - int(PRE_ROLL_S * 16000))
+        with self.lock:
+            busy = self.turn is not None
+        if busy:
+            self.barge_onset_t = self.time_of_sample(sample)
+            self.cancel_turn(notify=True, reason="barge_in")
+        self.avatar_presence("listening")
+        self.send({"type": "vad", "event": "speech_start"})
+
+    def utterance(self, start: int, sample: int) -> np.ndarray:
+        audio = np.concatenate(list(self.audio)) if self.audio else np.zeros(0, dtype=np.float32)
+        a0 = start - self.audio_start_sample
+        a1 = sample - self.audio_start_sample + int(0.15 * 16000)
+        return audio[max(0, a0):max(0, a1)]
+
+    def on_speech_pause(self, sample: int, voiced_ms: int = 0) -> None:
+        """Short pause inside speech: prepare the reply now; it is released only if the endpoint follows."""
+        start = self.utter_start_sample
+        if start is None or self.video_mode:
+            return
+        with self.lock:
+            if self.turn is not None:
+                return
+        self.start_turn(self.utterance(start, sample), self.time_of_sample(sample), voiced_ms, spec_sample=sample)
+
+    def drop_speculative(self) -> None:
+        """The caller spoke again (or muted) before the endpoint: drop the speculative turn silently."""
+        with self.lock:
+            turn = self.turn
+            if turn is None or turn.committed.is_set():
+                return
+            turn.cancel.set()
+            self.turn = None
+            self.avatar.cancel(turn.turn_id)
+            if turn.carry is not None and self.carry_audio is None:
+                self.carry_audio = turn.carry
+            self.spec_dropped += 1
+        self.log(f"turn {turn.turn_id} speculative: dropped (caller kept talking)")
+
+    def commit(self, turn: Turn) -> None:
+        self.log(f"turn {turn.turn_id} speculative: committed at endpoint")
+        with self.lock:
+            turn.m["endpointed"] = now()
+            turn.m["spec_lead_ms"] = round((turn.m["endpointed"] - turn.m["spec_started"]) * 1000, 1)
+            held, turn.held = turn.held, []
+            if self.state == "listening":
+                self.set_state("thinking")
+            for obj in held:
+                self.send(obj)
+            turn.committed.set()
+
+    def on_speech_end(self, sample: int, voiced_ms: int = 0) -> None:
+        start = self.utter_start_sample
+        self.utter_start_sample = None
+        if start is None:
+            return
+        with self.lock:
+            spec = self.turn if (self.turn is not None and not self.turn.committed.is_set()) else None
+        if spec is not None and spec.spec_sample != sample:
+            self.drop_speculative()
+            spec = None
+        if spec is None:
+            utter = self.utterance(start, sample)
+        # Keep only the tail as the next pre-roll.
+        self.audio.clear()
+        self.audio_start_sample = self.samples_in
+        self.send({"type": "vad", "event": "speech_end"})
+        if spec is not None:
+            self.commit(spec)
+            return
+        t_speech_end = self.time_of_sample(sample)
+        self.start_turn(utter, t_speech_end, voiced_ms)
+
+    # ---------- turns ----------
+    def start_turn(self, utter: np.ndarray, t_speech_end: float, voiced_ms: int = 0,
+                   spec_sample: int | None = None) -> None:
+        with self.lock:
+            self.turn_seq += 1
+            turn = Turn(self.turn_seq)
+            turn.spec_sample = spec_sample
+            own_s = len(utter) / 16000
+            carry, self.carry_audio = self.carry_audio, None
+            turn.carry = carry
+            if carry is not None:
+                gap = np.zeros(int(0.2 * 16000), dtype=np.float32)
+                utter = np.concatenate([carry[0], gap, utter.astype(np.float32, copy=False)])
+                voiced_ms += carry[1]
+                turn.m["merged_s"] = round(len(carry[0]) / 16000, 2)
+            turn.utter, turn.voiced_ms = utter, voiced_ms
+            turn.m.update(speech_end=t_speech_end, endpointed=now(), utter_s=own_s, voiced_ms=voiced_ms)
+            if spec_sample is not None:
+                turn.m["spec_started"] = turn.m["endpointed"]
+                turn.committed.clear()
+            self.turn = turn
+        if spec_sample is None:
+            self.set_state("thinking")
+        if self.video_mode:
+            self.reply_state(turn, "transcribing")
+        threading.Thread(target=self.run_turn, args=(turn, utter), daemon=True).start()
+
+    def cancel_turn(self, notify: bool, reason: str = "") -> None:
+        with self.lock:
+            turn = self.turn
+            if not turn:
+                return
+            turn.cancel.set()
+            self.turn = None
+            self.avatar.cancel(turn.turn_id)
+            if turn.render_job and self.video_queue:
+                turn.m["render_cancel"] = self.video_queue.cancel(turn.turn_id)
+            if turn.render_job:
+                pass  # the reply was complete: neither carried into the next turn nor remembered (never seen)
+            elif (reason == "barge_in" and turn.utter is not None
+                  and (turn.chunks_sent == 0 or "playback_started" not in turn.m
+                       or now() - turn.m["playback_started"] < MERGE_WITHIN_S)):
+                # Nothing (or under 1.5 s) of the reply was heard: the caller had only paused and is finishing
+                # the question. Nancy stops, and the two parts are transcribed and answered together.
+                self.carry_audio = (turn.utter[-int(MAX_CARRY_S * 16000):], turn.voiced_ms)
+                turn.m["outcome"] = "merged_into_next"
+            elif turn.spoken_text:
+                if not turn.fallback:
+                    self.remember(turn.user_text, " ".join(turn.spoken_text) + " …")
+            self.log(f"turn {turn.turn_id} cancel: reason={reason or '-'} outcome={turn.m.get('outcome', '-')} "
+                     f"chunks={turn.chunks_sent} heard={'playback_started' in turn.m} "
+                     f"carry={'yes' if self.carry_audio is not None else 'no'}")
+            if notify:
+                turn.m["interrupt_sent"] = now()
+                turn.m["barge_onset"] = self.barge_onset_t or turn.m["interrupt_sent"]
+                turn.m["interrupted"] = reason
+                # Keep the cancelled turn reachable for the client's "stopped" report.
+                self.interrupted[turn.turn_id] = turn
+        if notify:
+            self.send({"type": "interrupt", "turn_id": turn.turn_id, "reason": reason})
+            self.set_state("listening")
+            if turn.chunks_sent == 0 and not turn.delivered:
+                self.interrupted.pop(turn.turn_id, None)
+                self.finish_metrics(turn)
+
+    def remember(self, user: str, assistant: str) -> None:
+        if user:
+            self.history.append({"role": "user", "content": user})
+        if assistant:
+            self.history.append({"role": "assistant", "content": assistant})
+        self.history = self.history[-2 * HISTORY_TURNS:]
+
+    def run_turn(self, turn: Turn, utter: np.ndarray) -> None:
+        try:
+            if self.pending_live:
+                self._apply_pending_live()
+            t0 = now()
+            pcm16 = (np.clip(utter, -1, 1) * 32767).astype("<i2").tobytes()
+            tr = self.stt.transcribe(pcm16, 16000) if len(utter) > 1600 else Transcript("")
+            turn.m["stt_ms"] = (now() - t0) * 1000
+            turn.m["stt_avg_logprob"] = round(tr.avg_logprob, 3)
+            if turn.cancel.is_set():
+                return
+            reason = tr.unusable_reason()
+            turn.m["stt_no_speech_prob"] = round(tr.no_speech_prob, 3)
+            turn.m["stt_reason"] = reason
+            short = (turn.m.get("utter_s", 0) + turn.m.get("merged_s", 0) < UNCLEAR_MIN_UTTER_S
+                     or turn.voiced_ms < UNCLEAR_MIN_VOICED_MS)
+            if reason == "empty" or (reason and short):
+                # Cough, click, breath, "uh", or noise Whisper could not read: stay quiet, keep listening.
+                if not self.await_commit(turn):
+                    return
+                turn.m["outcome"] = f"ignored_{reason}"
+                with self.lock:
+                    if self.turn is turn:
+                        self.turn = None
+                self.set_state("listening")
+                self.finish_metrics(turn)
+                return
+            turn.user_text = tr.text
+            if reason:
+                turn.fallback = f"stt_{reason}"
+                self.turn_send(turn, {"type": "caption", "speaker": "user", "text": UNCLEAR_CAPTION, "final": True,
+                                      "turn_id": turn.turn_id})
+                self.speak_stream(turn, None)
+                return
+            if self.video_mode:
+                self.reply_state(turn, "preparing")
+            system = SYSTEM_PROMPT + (VIDEO_MODE_RULE if self.video_mode else "")
+            messages = [{"role": "system", "content": system}, *self.history,
+                        {"role": "user", "content": tr.text}]
+            self.speak_stream(turn, messages)
+        except LLMError as e:
+            if not self.await_commit(turn):
+                return
+            self.send({"type": "error", "message": str(e)})
+            with self.lock:
+                if self.turn is turn:
+                    self.turn = None
+            self.set_state("listening")
+        except Exception as e:  # keep the call alive; report a safe message
+            self.log(f"turn {turn.turn_id} failed: {type(e).__name__}: {str(e)[:200]}")
+            if not self.await_commit(turn):
+                return
+            self.send({"type": "error", "message": f"Reply failed ({type(e).__name__})."})
+            with self.lock:
+                if self.turn is turn:
+                    self.turn = None
+            self.set_state("listening")
+
+    def speak_stream(self, turn: Turn, messages: list[dict] | None) -> None:
+        """Speak an LLM reply, or (messages=None) the fixed ask-to-repeat line."""
+        texts: queue.Queue[str | None] = queue.Queue()
+        reply: list[str] = []
+
+        def user_caption(text: str) -> None:
+            self.turn_send(turn, {"type": "caption", "speaker": "user", "text": text, "final": True,
+                                  "turn_id": turn.turn_id})
+
+        def produce() -> None:
+            chunker = SentenceChunker()
+            emo = EmotionTagParser()
+            decided = messages is None
+            try:
+                if messages is None:
+                    reply.append(FALLBACK_REPLY)
+                    for c in chunker.feed(FALLBACK_REPLY):
+                        texts.put(c)
+                else:
+                    turn.m["llm_request"] = now()
+                    for delta in self.llm.stream(messages, turn.cancel, turn.llm):
+                        was = emo.decided
+                        delta = emo.feed(delta)
+                        if not emo.decided:
+                            continue  # could still be the emotion tag: hold it back
+                        if not was:
+                            turn.emotion = emo.emotion or "neutral"
+                            turn.m["emotion_decided"] = now()
+                        if not delta:
+                            continue
+                        turn.m.setdefault("first_text", now())
+                        reply.append(delta)
+                        so_far = "".join(reply).lstrip()
+                        if not decided:
+                            if so_far.startswith(NOT_ENGLISH):
+                                # The model judged the input not English: stop the stream, ask to repeat.
+                                turn.fallback = "llm_not_english"
+                                decided = True
+                                user_caption(UNCLEAR_CAPTION)
+                                reply[:] = [FALLBACK_REPLY]
+                                for c in chunker.feed(FALLBACK_REPLY):
+                                    texts.put(c)
+                                break
+                            if NOT_ENGLISH.startswith(so_far):
+                                continue  # could still be the marker: hold it back
+                            decided = True
+                            user_caption(turn.user_text)
+                            delta = so_far
+                        if not self.video_mode:  # video replies: the text appears with the clip
+                            self.turn_send(turn, {"type": "caption", "speaker": "avatar",
+                                                  "text": "".join(reply).lstrip(), "final": False,
+                                                  "turn_id": turn.turn_id})
+                        for c in chunker.feed(delta):
+                            texts.put(c)
+                    tail = emo.flush()
+                    if not turn.cancel.is_set() and emo.emotion:
+                        turn.emotion = emo.emotion
+                    if tail:
+                        reply.append(tail)
+                        so_far = "".join(reply).lstrip()
+                        if not decided and so_far.startswith(NOT_ENGLISH):
+                            turn.fallback = "llm_not_english"
+                            decided = True
+                            user_caption(UNCLEAR_CAPTION)
+                            reply[:] = [FALLBACK_REPLY]
+                            tail = FALLBACK_REPLY
+                        for c in chunker.feed(tail):
+                            texts.put(c)
+                if not decided:  # stream ended inside a marker prefix
+                    user_caption(turn.user_text)
+                for c in chunker.flush():
+                    texts.put(c)
+            except Cancelled:
+                pass
+            except LLMError as e:
+                turn.m["llm_error"] = str(e)
+                if not decided:
+                    user_caption(turn.user_text)
+            finally:
+                texts.put(None)
+
+        producer = threading.Thread(target=produce, daemon=True)
+        producer.start()
+        seq = 0
+        pts = 0.0  # seconds of this turn's audio already sent
+        while True:
+            chunk = texts.get()
+            if chunk is None or turn.cancel.is_set():
+                break
+            t0 = now()
+            audio = self.tts.synthesize(chunk)
+            if seq == 0:
+                turn.m["first_tts_ms"] = (now() - t0) * 1000
+                turn.m["first_tts_chars"] = len(chunk)
+            if turn.cancel.is_set():
+                break
+            if self.video_mode and not turn.fallback:
+                turn.video = True  # held back for the render; never played as separate audio
+                turn.render_audio.append(audio)
+                turn.spoken_text.append(chunk)
+                seq += 1
+                continue
+            pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
+            if seq == 0 and not self.await_commit(turn):
+                break  # speculative turn dropped: the caller kept talking
+            if seq == 0:
+                if turn.fallback:
+                    turn.emotion = "neutral"
+                self.avatar.begin_turn(turn.turn_id, turn.emotion)
+                self.set_state("speaking")
+                turn.m["first_audio_sent"] = now()
+            try:
+                self.ws.send_bytes(struct.pack("<II", turn.turn_id, seq) + pcm)
+            except (OSError, ConnectionClosed):
+                self.closed = True
+                break
+            self.avatar.push_audio(turn.turn_id, seq, audio, pts)
+            pts += len(audio) / 24000
+            turn.spoken_text.append(chunk)
+            turn.chunks_sent += 1
+            seq += 1
+        producer.join(timeout=5)
+        if not self.await_commit(turn):
+            return
+        if "llm_error" in turn.m and turn.chunks_sent == 0 and not turn.render_audio:
+            raise LLMError(turn.m["llm_error"])
+        if turn.cancel.is_set():
+            return
+        full = "".join(reply).strip()
+        if turn.video:
+            self.submit_render(turn, full)
+            return
+        if turn.chunks_sent:
+            self.avatar.end_turn(turn.turn_id)
+        self.send({"type": "caption", "speaker": "avatar", "text": full, "final": True, "turn_id": turn.turn_id})
+        self.send({"type": "turn_audio_done", "turn_id": turn.turn_id, "chunks": turn.chunks_sent})
+        with self.lock:
+            turn.audio_done = True
+            if not turn.fallback:  # keep unclear / non-English turns out of the history
+                self.remember(turn.user_text, full)
+            if turn.chunks_sent == 0 and self.turn is turn:
+                self.turn = None
+                self.finish_metrics(turn)
+                self.set_state("listening")
+
+    # ---------- video replies ----------
+    def reply_state(self, turn: Turn, state: str, **extra) -> None:
+        turn.m.setdefault(f"state_{state}", now())
+        self.send({"type": "reply_state", "turn_id": turn.turn_id, "state": state, **extra})
+
+    def submit_render(self, turn: Turn, text: str) -> None:
+        audio = np.concatenate(turn.render_audio) if turn.render_audio else np.zeros(0, dtype=np.float32)
+        audio_s = len(audio) / 24000
+        pad_s = max(0.0, MIN_RENDER_AUDIO_S - audio_s)
+        if pad_s:  # trailing silence only; the spoken audio is unchanged
+            audio = np.concatenate([audio, np.zeros(int(round(pad_s * 24000)), dtype=audio.dtype)])
+        job_id = f"uav-{self.session_tag}-t{turn.turn_id:03d}"
+        d = self.video_dir / self.session_tag / job_id
+        d.mkdir(parents=True, exist_ok=True)
+        write_wav_24k(d / "speech.wav", audio)
+        shutil.copy2(self.presenter, d / "ref.png")
+        job = RenderJob(job_id=job_id, turn_id=turn.turn_id, job_dir=d, text=text, emotion=turn.emotion,
+                        audio_s=round(audio_s, 3), pad_s=round(pad_s, 3))
+        (d / "job.json").write_text(json.dumps({
+            "job_id": job_id, "turn_id": turn.turn_id, "user_text": turn.user_text, "reply_text": text,
+            "emotion": turn.emotion, "reply_audio_s": job.audio_s, "trailing_silence_pad_s": job.pad_s,
+            "renderer": self.video_renderer.label, "fixture": self.video_renderer.is_fixture,
+            "created": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, indent=1), encoding="utf-8")
+        with self.lock:
+            if self.turn is not turn or turn.cancel.is_set():
+                return
+            turn.render_job = job_id
+            turn.m["render_submitted"] = now()
+            turn.m["reply_audio_s"] = job.audio_s
+            turn.m["pad_s"] = job.pad_s
+            turn.m["reply_text"] = text
+        self.video_queue.submit(job)
+
+    def on_render_state(self, turn_id: int, state: str, detail: dict) -> None:
+        with self.lock:
+            turn = self.turn
+        if turn and turn.turn_id == turn_id:
+            self.reply_state(turn, state, **detail)
+
+    def on_render_result(self, job: RenderJob, res: RenderResult) -> None:
+        with self.lock:
+            turn = self.turn
+            current = turn is not None and turn.turn_id == job.turn_id and turn.render_job == job.job_id
+        if not current:
+            self.log(f"render {job.job_id}: turn {job.turn_id} is no longer current; result discarded")
+            return
+        turn.m["render_s"] = res.render_s
+        turn.m["generate_s"] = res.generate_s
+        turn.m["render_info"] = {k: v for k, v in res.info.items() if k != "server"}
+        if res.info.get("server"):
+            turn.m["worker"] = {k: res.info["server"].get(k) for k in
+                                ("generate_s", "total_s", "frames", "peak_vram_gb", "load_s", "gpus", "job_index")}
+        if not res.ok:
+            turn.m["render_error"] = res.error
+            self.reply_state(turn, "failed", error=res.error)
+            self.send({"type": "caption", "speaker": "avatar", "text": "(The video reply could not be rendered.)",
+                       "final": True, "turn_id": turn.turn_id})
+            with self.lock:
+                if self.turn is turn:
+                    self.turn = None
+            self.finish_metrics(turn)
+            self.set_state("listening")
+            return
+        token = self.clips.add(res.clip, owner=self.owner)
+        self.clip_tokens.append(token)
+        turn.m["video_ready"] = now()
+        with self.lock:
+            turn.delivered = True
+            turn.audio_done = True
+        self.reply_state(turn, "ready", render_s=round(res.render_s or 0, 1))
+        self.send({"type": "video", "turn_id": turn.turn_id, "url": f"/api/clip/{token}.mp4",
+                   "renderer": self.video_renderer.label, "fixture": self.video_renderer.is_fixture,
+                   "render_s": round(res.render_s or 0, 1)})
+        self.send({"type": "caption", "speaker": "avatar", "text": turn.m.get("reply_text", ""), "final": True,
+                   "turn_id": turn.turn_id})
+        with self.lock:
+            if not turn.fallback:
+                self.remember(turn.user_text, turn.m.get("reply_text", ""))
+
+    # ---------- metrics ----------
+    def finish_metrics(self, turn: Turn) -> None:
+        if turn.m.get("_reported"):
+            return
+        turn.m["_reported"] = True
+        m, out = turn.m, {"type": "metrics", "turn_id": turn.turn_id, "llm": self.llm.name,
+                          "model": turn.llm.model}
+
+        def ms(a: str, b: str) -> float | None:
+            return round((m[b] - m[a]) * 1000, 1) if a in m and b in m else None
+
+        out["utterance_s"] = round(m.get("utter_s", 0), 2)
+        out["endpoint_wait_ms"] = ms("speech_end", "endpointed")
+        out["stt_ms"] = round(m["stt_ms"], 1) if "stt_ms" in m else None
+        out["llm_first_token_ms"] = round(turn.llm.first_token_ms, 1) if turn.llm.first_token_ms is not None else None
+        out["llm_first_text_ms"] = ms("llm_request", "first_text")
+        out["first_tts_ms"] = round(m["first_tts_ms"], 1) if "first_tts_ms" in m else None
+        out["first_tts_chars"] = m.get("first_tts_chars")
+        out["eos_to_first_audio_sent_ms"] = ms("speech_end", "first_audio_sent")
+        if "playback_started" in m:
+            out["eos_to_first_audible_ms"] = round((m["playback_started"] - m["speech_end"]) * 1000
+                                                   + m.get("client_wait_ms", 0), 1)
+            out["output_latency_ms"] = round(m.get("output_latency_ms", 0), 1)
+        if m.get("interrupted"):
+            out["interrupted"] = m["interrupted"]
+            out["barge_onset_to_interrupt_sent_ms"] = ms("barge_onset", "interrupt_sent")
+            out["barge_onset_to_playback_stop_ms"] = ms("barge_onset", "client_stopped")
+            out["client_stop_ms"] = m.get("client_stop_ms")
+            out["discarded_chunks"] = m.get("discarded_chunks")
+            out["chunks_sent_before_interrupt"] = turn.chunks_sent
+        out["chunks_sent"] = turn.chunks_sent
+        if "playback_gap_ms" in m:  # silent gaps inside the reply (pacing check)
+            out["playback_gap_ms"] = m["playback_gap_ms"]
+            out["playback_gap_count"] = m.get("playback_gap_count")
+            out["playback_gap_max_ms"] = m.get("playback_gap_max_ms")
+        out["emotion"] = turn.emotion
+        if turn.video:
+            out["mode"] = "video"
+            out["renderer"] = self.video_renderer.label
+            out["fixture"] = self.video_renderer.is_fixture
+            out["render_job"] = turn.render_job
+            out["reply_audio_s"] = m.get("reply_audio_s")
+            out["trailing_silence_pad_s"] = m.get("pad_s")
+            out["eos_to_render_submitted_ms"] = ms("speech_end", "render_submitted")
+            out["render_s"] = round(m["render_s"], 2) if m.get("render_s") is not None else None
+            out["worker_generate_s"] = m.get("generate_s")
+            out["eos_to_video_ready_ms"] = ms("speech_end", "video_ready")
+            out["eos_to_video_playing_ms"] = ms("speech_end", "playback_started")
+            if m.get("worker"):
+                out["worker"] = m["worker"]
+            if m.get("render_info"):
+                out["render_marks"] = m["render_info"]
+            if m.get("render_error"):
+                out["render_error"] = m["render_error"]
+            if m.get("render_cancel"):
+                out["render_cancel"] = m["render_cancel"]
+        if self.live_avatar:
+            out["live_avatar"] = {"renderer": self.live_avatar.name,
+                                  "client": self.avatar_client_stats.get(turn.turn_id),
+                                  "pod": self.avatar_pod_events.get(turn.turn_id),
+                                  "rtt": self.live_avatar.rtt_summary()}
+        out["stt_avg_logprob"] = m.get("stt_avg_logprob")
+        out["stt_no_speech_prob"] = m.get("stt_no_speech_prob")
+        out["voiced_ms"] = m.get("voiced_ms")
+        out["merged_s"] = m.get("merged_s")
+        if "spec_lead_ms" in m:  # reply prepared this long before the endpoint confirmed it
+            out["spec_lead_ms"] = m["spec_lead_ms"]
+        out["spec_dropped_total"] = self.spec_dropped
+        out["session"] = self.session_tag
+        out["outcome"] = m.get("outcome") or (
+            "interrupted" if m.get("interrupted") else
+            f"asked_repeat:{turn.fallback}" if turn.fallback else
+            "answered" if turn.chunks_sent or turn.delivered else "no_reply")
+        wd = "worker:" + getattr(self, "speech_worker_device", "remote")
+        out["speech_device"] = {"stt": wd if getattr(self.stt, "used_remote", False) else "local cpu",
+                                "tts": wd if getattr(self.tts, "used_remote", False) else "local cpu"}
+        if turn.fallback:
+            out["fallback"] = turn.fallback
+        self.send(out)
+        self.log("metrics " + json.dumps({k: v for k, v in out.items() if k != "type"}))

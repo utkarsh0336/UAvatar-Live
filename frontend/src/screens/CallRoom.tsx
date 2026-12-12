@@ -1,0 +1,703 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { AvatarProfile } from "../avatars";
+import { Brand, Portrait } from "../components/Brand";
+import { Icon } from "../components/Icon";
+import { LevelMeter } from "../components/LevelMeter";
+import { audioConstraints, describeMediaError, stopStream, videoConstraints, type MediaProblem } from "../media/media";
+import { PreviewSession } from "../session/previewSession";
+import type { AvatarSession, CallState, ReplyState, ReplyStatus, TurnMetrics } from "../session/types";
+import type { CallPrefs } from "./PreCall";
+
+interface Props {
+  avatar: AvatarProfile;
+  prefs: CallPrefs;
+  createSession: () => AvatarSession;
+  onLeave: () => void;
+  onRejoin: () => void;
+}
+
+const STATE_TEXT: Record<CallState, string> = {
+  idle: "Getting ready",
+  connecting: "Connecting…",
+  listening: "Listening",
+  thinking: "Thinking…",
+  speaking: "Speaking",
+  reconnecting: "Reconnecting…",
+  ended: "Call ended",
+  failed: "Call failed",
+};
+
+const REPLY_STEPS: { state: ReplyState; label: string }[] = [
+  { state: "transcribing", label: "Transcribing" },
+  { state: "preparing", label: "Preparing reply" },
+  { state: "rendering", label: "Rendering" },
+  { state: "ready", label: "Ready" },
+];
+
+function replyTitle(s: ReplyStatus): string {
+  switch (s.state) {
+    case "transcribing":
+      return "Transcribing what you said…";
+    case "preparing":
+      return "Preparing the reply…";
+    case "rendering":
+      return s.waitingForPrevious ? "Waiting for the previous render to finish…" : "Rendering the video reply…";
+    case "ready":
+      return "Video ready";
+    case "failed":
+      return "The video reply failed";
+  }
+}
+
+export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Props) {
+  // One session per mount: StrictMode's mount/unmount/mount must not reuse an ended session.
+  const [session, setSession] = useState<AvatarSession | null>(null);
+  const sessionRef = useRef<AvatarSession | null>(null);
+  const [state, setState] = useState<CallState>("idle");
+  const [endReason, setEndReason] = useState<string | undefined>();
+  const [micStream, setMicStream] = useState<MediaStream | null>(null);
+  const [micOn, setMicOn] = useState(prefs.useMicrophone);
+  const [micProblem, setMicProblem] = useState<MediaProblem | null>(null);
+  const [camStream, setCamStream] = useState<MediaStream | null>(null);
+  const [camProblem, setCamProblem] = useState<MediaProblem | null>(null);
+  const [selfView, setSelfView] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [captionsOn, setCaptionsOn] = useState(true);
+  const [userLine, setUserLine] = useState("");
+  const [avatarLine, setAvatarLine] = useState("");
+  const [metrics, setMetrics] = useState<TurnMetrics | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [replyStatus, setReplyStatus] = useState<ReplyStatus | null>(null);
+  const [videoOn, setVideoOn] = useState<{ fixture: boolean; renderer: string } | null>(null);
+  const [, setTick] = useState(0);
+  const videoSlotRef = useRef<HTMLDivElement>(null);
+  const liveSlotRef = useRef<HTMLDivElement>(null);
+  const [liveAvatar, setLiveAvatar] = useState<{ renderer: string; label: string } | null>(null);
+  const [liveStatus, setLiveStatus] = useState<{ state: string; message: string; etaS?: number } | null>(null);
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const selfRef = useRef<HTMLVideoElement>(null);
+  const micRef = useRef<MediaStream | null>(null);
+  const camRef = useRef<MediaStream | null>(null);
+  const endBtnRef = useRef<HTMLButtonElement>(null);
+  const ended = state === "ended" || state === "failed";
+
+  const releaseMedia = useCallback(() => {
+    stopStream(micRef.current);
+    stopStream(camRef.current);
+    micRef.current = null;
+    camRef.current = null;
+    setMicStream(null);
+    setCamStream(null);
+  }, []);
+
+  // Create the session, acquire media, then connect. Cleanup always ends the session and stops tracks.
+  useEffect(() => {
+    let cancelled = false;
+    const session = createSession();
+    sessionRef.current = session;
+    setSession(session);
+    setState(session.getState());
+    const unsub = session.subscribe((e) => {
+      if (e.type === "state") {
+        setState(e.state);
+        if (e.state === "ended" || e.state === "failed") setEndReason(e.reason);
+      } else if (e.type === "caption") {
+        if (e.speaker === "user") {
+          setUserLine(e.text);
+          setAvatarLine("");
+        } else setAvatarLine(e.text);
+      } else if (e.type === "metrics") {
+        setMetrics(e.metrics);
+      } else if (e.type === "notice") {
+        setNotice(e.text);
+      } else if (e.type === "reply-state") {
+        setReplyStatus(e.status);
+      } else if (e.type === "reply-video") {
+        setVideoOn(e.showing ? { fixture: e.fixture, renderer: e.renderer } : null);
+      } else if (e.type === "live-avatar") {
+        setLiveAvatar(e.on ? { renderer: e.renderer, label: e.label ?? "" } : null);
+      } else if (e.type === "live-status") {
+        setLiveStatus(e.state === "ready" ? null : { state: e.state, message: e.message, etaS: e.etaS });
+      }
+    });
+    (async () => {
+      let mic: MediaStream | null = null;
+      if (prefs.useMicrophone && navigator.mediaDevices?.getUserMedia) {
+        try {
+          mic = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(prefs.micDeviceId ?? undefined) });
+        } catch (err) {
+          if (!cancelled) {
+            setMicProblem(describeMediaError(err, "microphone"));
+            setMicOn(false);
+          }
+        }
+      }
+      if (cancelled) {
+        stopStream(mic);
+        return;
+      }
+      micRef.current = mic;
+      setMicStream(mic);
+      session.connect({ avatarId: avatar.id, microphone: mic?.getAudioTracks()[0] ?? null });
+      if (prefs.cameraOn) void startCamera(prefs.cameraDeviceId ?? undefined);
+    })();
+    return () => {
+      cancelled = true;
+      unsub();
+      session.end("You left the call");
+      if (sessionRef.current === session) sessionRef.current = null;
+      releaseMedia();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Release tracks as soon as the call ends (not only on unmount).
+  useEffect(() => {
+    if (ended) {
+      releaseMedia();
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    }
+  }, [ended, releaseMedia]);
+
+  // Live avatar (benchmark): mount the session's canvas inside the frame.
+  useEffect(() => {
+    const el = session?.live?.canvas;
+    const slot = liveSlotRef.current;
+    if (!el || !slot) return;
+    slot.appendChild(el);
+    return () => {
+      if (el.parentElement === slot) slot.removeChild(el);
+    };
+  }, [session]);
+
+  // Video replies: mount the session's clip player inside the frame.
+  useEffect(() => {
+    const el = session?.videoElement;
+    const slot = videoSlotRef.current;
+    if (!el || !slot) return;
+    slot.appendChild(el);
+    return () => {
+      if (el.parentElement === slot) slot.removeChild(el);
+    };
+  }, [session]);
+
+  // Elapsed seconds on the render status.
+  useEffect(() => {
+    if (!replyStatus || replyStatus.state === "ready" || replyStatus.state === "failed") return;
+    const id = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [replyStatus]);
+
+  // A failed render stays visible for a few seconds, then clears.
+  useEffect(() => {
+    if (replyStatus?.state !== "failed") return;
+    const id = setTimeout(() => setReplyStatus((s) => (s?.state === "failed" ? null : s)), 8000);
+    return () => clearTimeout(id);
+  }, [replyStatus]);
+
+  // Call timer
+  useEffect(() => {
+    if (state === "idle" || state === "connecting" || ended) return;
+    const id = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [state, ended]);
+
+  useEffect(() => {
+    if (selfRef.current) selfRef.current.srcObject = camStream;
+  }, [camStream, selfView]);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(document.fullscreenElement === stageRef.current);
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  // Keyboard shortcuts: M mute, V camera, Escape leaves fullscreen (browser default).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (ended || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (e.key === "m" || e.key === "M") toggleMic();
+      if (e.key === "v" || e.key === "V") void toggleCamera();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const startCamera = async (deviceId?: string) => {
+    setCamProblem(null);
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(deviceId) });
+      if (!sessionRef.current || sessionRef.current.getState() === "ended") {
+        stopStream(s);
+        return;
+      }
+      camRef.current = s;
+      setCamStream(s);
+      setSelfView(true);
+    } catch (err) {
+      setCamProblem(describeMediaError(err, "camera"));
+    }
+  };
+
+  const toggleCamera = async () => {
+    if (ended) return;
+    if (camRef.current) {
+      stopStream(camRef.current);
+      camRef.current = null;
+      setCamStream(null);
+      return;
+    }
+    await startCamera();
+  };
+
+  const toggleMic = () => {
+    const track = micRef.current?.getAudioTracks()[0];
+    if (!track || ended) return;
+    const next = !track.enabled;
+    track.enabled = next;
+    setMicOn(next);
+    sessionRef.current?.setMicrophoneEnabled(next);
+  };
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await stageRef.current?.requestFullscreen();
+    } catch {
+      /* fullscreen refused: ignore */
+    }
+  };
+
+  const endCall = () => sessionRef.current?.end("You ended the call");
+
+  const fullscreenSupported = typeof document !== "undefined" && !!document.fullscreenEnabled;
+  const hasMic = !!micStream;
+  const hasCam = !!camStream;
+  // Until the session exists, assume simulated so the Preview label never flickers off.
+  const simulated = session?.capabilities.simulated ?? true;
+  const modeLabel = session ? session.capabilities.label : "Preview";
+  const liveCaptions = !!session?.capabilities.liveCaptions;
+  const videoReplies = !!session?.capabilities.videoReplies;
+  const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");
+  const ss = String(elapsed % 60).padStart(2, "0");
+
+  const stateClass = `uav-room--${state}`;
+  const busy = state === "connecting" || state === "reconnecting" || state === "idle";
+
+  if (ended) {
+    return (
+      <main className="uav-call uav-call--ended" aria-labelledby="ended-title">
+        <div className="uav-room__backdrop" aria-hidden="true">
+          <Portrait avatar={avatar} className="uav-room__backdrop-img" alt="" />
+        </div>
+        <section className="uav-ended">
+          <div className="uav-ended__avatar">
+            <Portrait avatar={avatar} className="uav-ended__portrait" />
+          </div>
+          <h1 id="ended-title" className="uav-ended__title">
+            Call ended
+          </h1>
+          <p className="uav-ended__reason">{endReason ?? "The call has finished."}</p>
+          <dl className="uav-ended__summary">
+            <div>
+              <dt>With</dt>
+              <dd>{avatar.name}</dd>
+            </div>
+            <div>
+              <dt>Duration</dt>
+              <dd>
+                {mm}:{ss}
+              </dd>
+            </div>
+            <div>
+              <dt>Mode</dt>
+              <dd>{modeLabel ?? "Live"}</dd>
+            </div>
+          </dl>
+          <p className="uav-ended__media" role="status">
+            <Icon name="check" size={18} /> Your microphone and camera are off.
+          </p>
+          <div className="uav-ended__actions">
+            <button type="button" className="uav-btn uav-btn--primary uav-btn--lg" onClick={onRejoin}>
+              Call {avatar.name} again
+            </button>
+            <button type="button" className="uav-btn uav-btn--on-dark uav-btn--lg" onClick={onLeave}>
+              Back to avatars
+            </button>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className={`uav-call uav-room ${stateClass}`} aria-label={`Call with ${avatar.name}`} data-state={state}>
+      <div className="uav-call__stage" ref={stageRef}>
+        <div className="uav-room__backdrop" aria-hidden="true">
+          <Portrait avatar={avatar} className="uav-room__backdrop-img" alt="" />
+        </div>
+
+        <header className="uav-room__topbar">
+          <Brand tone="light" />
+          <div className="uav-room__title">
+            <span className={`uav-dot uav-dot--${state}`} aria-hidden="true" />
+            <span className="uav-room__title-text">Call with {avatar.name}</span>
+            <span className="uav-call__timer" aria-label={`Call time ${mm} minutes ${ss} seconds`}>
+              {mm}:{ss}
+            </span>
+          </div>
+          <div className="uav-room__topbar-right">
+            {modeLabel && (
+              <span
+                className="uav-badge uav-badge--on-dark"
+                title={
+                  simulated
+                    ? "States are simulated; no live avatar is connected"
+                    : videoReplies
+                      ? "Each reply is rendered into a video before it plays (render wait)"
+                      : "Spoken conversation with a stock voice; no avatar video yet"
+                }
+              >
+                {modeLabel}
+              </span>
+            )}
+          </div>
+        </header>
+
+        {!simulated && videoReplies && (
+          <p className="uav-room__notice">
+            <Icon name="sparkle" size={16} />
+            <span>
+              Video replies: each answer is rendered into a video before it plays. Expected wait: about 5–6 minutes per reply.
+              You'll hear a stock AI voice, not {avatar.name}'s own. Speak again or end the call at any time.
+            </span>
+          </p>
+        )}
+        {!simulated && modeLabel && !videoReplies && (
+          <p className="uav-room__notice">
+            <Icon name="sparkle" size={16} />
+            <span>
+              {liveAvatar
+                ? `Live video call: ${avatar.name}'s face is AI-generated in real time from her reference video. `
+                : `${modeLabel}: ${avatar.name} is a still portrait. `}
+              You'll hear a stock AI voice, not {avatar.name}'s own. Use headphones to avoid echo.
+            </span>
+          </p>
+        )}
+        {simulated && (
+          <p className="uav-room__notice">
+            <Icon name="sparkle" size={16} />
+            <span>
+              Preview: {avatar.name} is a still portrait and call states are simulated. No live avatar or audio yet.
+            </span>
+          </p>
+        )}
+
+        <div className={`uav-room__frame uav-room__frame--${state}`}>
+          <Portrait avatar={avatar} className="uav-room__portrait" eager alt={avatar.name} />
+          <div className="uav-room__video-slot" ref={videoSlotRef} hidden={!videoOn} data-testid="reply-video-slot" />
+          <div className="uav-room__video-slot" ref={liveSlotRef} hidden={!liveAvatar} data-testid="live-avatar-slot" />
+          {liveAvatar && (
+            <span className={`uav-room__video-tag ${liveAvatar.label ? "uav-room__video-tag--fixture" : ""}`}>
+              {liveAvatar.renderer} · AI-generated{liveAvatar.label ? ` · ${liveAvatar.label}` : ""}
+            </span>
+          )}
+          {liveStatus && (
+            <div className="uav-room__live-status" role="status" aria-live="polite" data-testid="live-status">
+              {liveStatus.message}
+              {liveStatus.etaS ? ` (about ${Math.max(1, Math.round(liveStatus.etaS))} s)` : ""}
+            </div>
+          )}
+          {videoOn && (
+            <span className={`uav-room__video-tag ${videoOn.fixture ? "uav-room__video-tag--fixture" : ""}`}>
+              {videoOn.fixture ? "FIXTURE · not InfiniteTalk" : `Rendered by ${videoOn.renderer} · AI-generated`}
+            </span>
+          )}
+          <div className="uav-room__vignette" aria-hidden="true" />
+          {videoReplies && replyStatus && !videoOn && replyStatus.state !== "ready" && (
+            <div
+              className={`uav-reply-status ${replyStatus.state === "failed" ? "uav-reply-status--failed" : ""}`}
+              role="status"
+              aria-live="polite"
+              data-testid="reply-status"
+              data-reply-state={replyStatus.state}
+            >
+              <p className="uav-reply-status__title">{replyTitle(replyStatus)}</p>
+              <p className="uav-reply-status__sub">
+                {replyStatus.state === "failed"
+                  ? replyStatus.error ?? "Please ask again."
+                  : `${Math.max(0, Math.round((Date.now() - replyStatus.since) / 1000))} s`}
+                {replyStatus.state === "rendering" && replyStatus.renderer ? ` · ${replyStatus.renderer}` : ""}
+              </p>
+              {replyStatus.state !== "failed" && (
+                <ol className="uav-reply-steps" aria-hidden="true">
+                  {REPLY_STEPS.map((s, i) => {
+                    const now = REPLY_STEPS.findIndex((x) => x.state === replyStatus.state);
+                    return (
+                      <li key={s.state} className={i < now ? "is-done" : i === now ? "is-now" : ""}>
+                        {s.label}
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+          )}
+
+          <div className="uav-room__nameplate">
+            <span className="uav-room__name">{avatar.name}</span>
+            <span className="uav-room__role">{avatar.role}</span>
+          </div>
+
+          <div className="uav-call__state" role="status" aria-live="polite">
+            {state === "speaking" ? (
+              <span className="uav-eq" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
+            ) : (
+              <span className={`uav-dot uav-dot--${state}`} aria-hidden="true" />
+            )}
+            <span>
+              {avatar.name} ·{" "}
+              {videoReplies && state === "thinking" && replyStatus ? replyTitle(replyStatus).replace("…", "") : STATE_TEXT[state]}
+            </span>
+            {simulated && <span className="uav-call__state-tag">simulated</span>}
+          </div>
+
+          {liveCaptions && captionsOn && (userLine || avatarLine) && state !== "connecting" && (
+            <div className="uav-room__captions" aria-live="polite">
+              {userLine && (
+                <p className="uav-room__caption uav-room__caption--user">
+                  <b>You</b> {captionTail(userLine)}
+                </p>
+              )}
+              {avatarLine && (
+                <p className="uav-room__caption">
+                  <b>{avatar.name}</b> {captionTail(avatarLine)}
+                </p>
+              )}
+            </div>
+          )}
+
+          {busy && (
+            <div className="uav-room__overlay">
+              <span className="uav-spinner" aria-hidden="true" />
+              <p className="uav-room__overlay-title">
+                {state === "reconnecting" ? "Connection interrupted" : `Connecting to ${avatar.name}`}
+              </p>
+              <p className="uav-room__overlay-sub">You can still mute or end the call.</p>
+            </div>
+          )}
+
+          <div className="uav-room__self">
+            {hasMic && (
+              <div className={`uav-room__you ${micOn ? "" : "uav-room__you--muted"}`}>
+                <Icon name={micOn ? "mic" : "micOff"} size={16} />
+                <span>{micOn ? "You" : "You're muted"}</span>
+                {micOn && <LevelMeter stream={micStream} variant="dark" label="Your microphone level" />}
+              </div>
+            )}
+            {hasCam && selfView && (
+              <div className="uav-selfview">
+                <video ref={selfRef} autoPlay playsInline muted aria-label="Your camera" />
+                <button type="button" className="uav-selfview__hide" onClick={() => setSelfView(false)} aria-label="Hide self-view">
+                  Hide
+                </button>
+              </div>
+            )}
+            {hasCam && !selfView && (
+              <button type="button" className="uav-btn uav-btn--on-dark uav-btn--sm" onClick={() => setSelfView(true)}>
+                Show self-view
+              </button>
+            )}
+          </div>
+        </div>
+
+        {(micProblem || camProblem || notice) && (
+          <div className="uav-room__toasts">
+            {notice && (
+              <div className="uav-call__toast" role="alert">
+                <Icon name="alert" size={18} /> {notice}
+                <button type="button" className="uav-btn uav-btn--on-dark uav-btn--sm" onClick={() => setNotice(null)}>
+                  Dismiss
+                </button>
+              </div>
+            )}
+            {micProblem && (
+              <div className="uav-call__toast" role="alert">
+                <Icon name="alert" size={18} /> {micProblem.title}. You're in listen-only mode.
+              </div>
+            )}
+            {camProblem && (
+              <div className="uav-call__toast" role="alert">
+                <Icon name="alert" size={18} /> {camProblem.title}.
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="uav-room__dock">
+          <nav className="uav-controls" aria-label="Call controls">
+            <ControlButton
+              icon={micOn ? "mic" : "micOff"}
+              label={hasMic ? (micOn ? "Mute" : "Unmute") : "No mic"}
+              ariaLabel={hasMic ? (micOn ? "Mute microphone (M)" : "Unmute microphone (M)") : "Microphone unavailable"}
+              pressed={hasMic ? !micOn : undefined}
+              danger={hasMic && !micOn}
+              disabled={!hasMic}
+              onClick={toggleMic}
+            />
+            <ControlButton
+              icon={hasCam ? "camera" : "cameraOff"}
+              label={hasCam ? "Camera on" : "Camera off"}
+              ariaLabel={hasCam ? "Turn camera off (V)" : "Turn camera on (V)"}
+              pressed={hasCam}
+              onClick={() => void toggleCamera()}
+            />
+            {liveCaptions ? (
+              <ControlButton
+                icon="captions"
+                label={captionsOn ? "Captions" : "Captions off"}
+                ariaLabel={captionsOn ? "Hide captions" : "Show captions"}
+                pressed={captionsOn}
+                onClick={() => setCaptionsOn((v) => !v)}
+              />
+            ) : (
+              <ControlButton
+                icon="captions"
+                label="Captions"
+                ariaLabel="Captions unavailable: live captions aren't connected in this preview"
+                title="Live captions aren't available yet"
+                disabled
+                note="No captions"
+                onClick={() => undefined}
+              />
+            )}
+            {fullscreenSupported && (
+              <ControlButton
+                icon={isFullscreen ? "fullscreenExit" : "fullscreen"}
+                label={isFullscreen ? "Exit full" : "Fullscreen"}
+                ariaLabel={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                pressed={isFullscreen}
+                onClick={() => void toggleFullscreen()}
+              />
+            )}
+            <span className="uav-controls__sep" aria-hidden="true" />
+            <button ref={endBtnRef} type="button" className="uav-end" onClick={endCall} aria-label="End call">
+              <Icon name="phoneEnd" size={24} />
+              <span>End call</span>
+            </button>
+          </nav>
+
+          {!simulated && (
+            <details className="uav-preview-tools" data-testid="voice-timings">
+              <summary>{videoReplies ? "Reply timings" : "Voice timings"}</summary>
+              {metrics ? (
+                <dl className="uav-timings">
+                  {metrics.mode === "video" ? (
+                    <>
+                      <div>
+                        <dt>End of speech → video playing</dt>
+                        <dd>{fmtMs(metrics.eos_to_video_playing_ms ?? undefined)}</dd>
+                      </div>
+                      <div>
+                        <dt>Render ({metrics.fixture ? "fixture" : metrics.renderer})</dt>
+                        <dd>{metrics.render_s != null ? `${metrics.render_s.toFixed(1)} s` : "—"}</dd>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <dt>End of speech → first audio</dt>
+                      <dd>{fmtMs(metrics.eos_to_first_audible_ms)}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>First {metrics.llm === "groq" ? "Groq" : "LLM"} token</dt>
+                    <dd>{fmtMs(metrics.llm_first_token_ms)}</dd>
+                  </div>
+                  <div>
+                    <dt>Speech recognition</dt>
+                    <dd>{fmtMs(metrics.stt_ms)}</dd>
+                  </div>
+                  <div>
+                    <dt>First voice chunk</dt>
+                    <dd>{fmtMs(metrics.first_tts_ms)}</dd>
+                  </div>
+                  {metrics.interrupted && (
+                    <div>
+                      <dt>Interruption → playback stop</dt>
+                      <dd>{fmtMs(metrics.barge_onset_to_playback_stop_ms)}</dd>
+                    </div>
+                  )}
+                </dl>
+              ) : (
+                <p className="uav-timings__empty">Speak to see timings for the last reply.</p>
+              )}
+            </details>
+          )}
+
+          {simulated && session instanceof PreviewSession && (
+            <details className="uav-preview-tools">
+              <summary>Preview tools</summary>
+              <button
+                type="button"
+                className="uav-btn uav-btn--on-dark uav-btn--sm"
+                onClick={() => session.simulateNetworkDrop()}
+                disabled={state === "connecting" || state === "reconnecting"}
+              >
+                <Icon name="signal" size={16} /> Simulate network drop
+              </button>
+            </details>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/** Captions show the latest words only, cut at a word boundary. */
+function captionTail(text: string, max = 150): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(text.length - max);
+  return "…" + cut.slice(cut.indexOf(" ") + 1);
+}
+
+function fmtMs(v: number | null | undefined): string {
+  return v == null ? "—" : `${Math.round(v)} ms`;
+}
+
+function ControlButton(props: {
+  icon: Parameters<typeof Icon>[0]["name"];
+  label: string;
+  ariaLabel: string;
+  pressed?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  note?: string;
+  title?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`uav-ctrl ${props.danger ? "uav-ctrl--danger" : ""} ${props.pressed ? "uav-ctrl--on" : ""}`}
+      aria-label={props.ariaLabel}
+      aria-pressed={props.pressed}
+      disabled={props.disabled}
+      title={props.title ?? props.ariaLabel}
+      onClick={props.onClick}
+    >
+      <span className="uav-ctrl__icon">
+        <Icon name={props.icon} />
+      </span>
+      <span className="uav-ctrl__label">{props.note ?? props.label}</span>
+    </button>
+  );
+}

@@ -1,0 +1,1227 @@
+# Status
+
+## Version D render + STT accuracy (2026-12-12, 15:05–17:30 IST; local RTX 3050 only, no cloud spend)
+- **Approval:** the owner approved local LivePortrait execution (probe, renders, library) on the RTX 3050. No pod, no volume, no production change.
+- **Probe** (`benchmark/liveportrait/lp_probe.py`): anchor reconstruction mean abs diff 1.13 / 255; pixels outside the paste-back mask unchanged (max diff 2).
+  Sheet: `UAvatar-private/idle-life-01/probe/probe_sheet.jpg`.
+- **Defects found in the 10 s preview and fixed before the library:**
+  - LivePortrait output is soft (256 px face): **detail transfer** added (`lp_face.py`): the anchor's lost detail is carried along the
+    rendered motion by optical flow. Face sharpness (Laplacian var): anchor 177, raw LivePortrait 69, with transfer 107.
+  - A smile parted the lips and showed teeth: **lip retargeting holds the lip opening** during smiles (`lip_hold=0.35`, chosen
+    from `probe/lip_sheet.jpg`).
+- **Speed / memory (local):** 365–390 ms per frame (fp16; fp32 598 ms; 97 % is `warp_decode`), 1040 MiB peak torch allocation.
+  Not real time on the RTX 3050, so the library is rendered offline.
+- **Library** (`build_idle_library.py`, 1 h 21 min): 36 segments, 492 s (idle 16 = 323 s, listening 12 = 147 s, thinking 8 = 21.6 s).
+  Storage 27 MB MP4; in RAM 818 MiB as JPEG (12,292 frames, 68 KiB each); load time 73–75 s on WSL (/mnt/c).
+  Listening is 2.45 min, slightly under the 2.8 min asked.
+- **Post-reply hand-off fixed (Version D only, `lib_idle.py`):** the old settle walk over cached speaking frames showed lip
+  movement for up to 1.2 s; a direct crossfade ghosted. Now: walk in the shorter direction (median 15 vs 29 frames) and stop only
+  on a frame near the anchor **with open eyes** (`EYE_OPEN_TOL`), then a 10-frame crossfade. `still_idle.FADE` keeps variant C at 6.
+- **Review videos** (`UAvatar-private/idle-life-01/review/`): `A_idle_60s_current_vs_improved.mp4`, `A_idle_60s_face_closeup.mp4`,
+  `B_listening_30s_current_vs_improved.mp4`, `C_D_idle_60s_fullscreen.mp4`, `D_D_listening_30s_fullscreen.mp4`, `E_D_thinking_demo.mp4`,
+  `F_OFFLINE_listening_to_speaking_preview.mp4` (OFFLINE: a saved MuseTalk reply, not a live renderer test).
+- **Visual limits (honest):** no chest/shoulder breathing (needs neutral body footage); head motion is small (yaw range ~1–3°);
+  after a reply there are still ~0.6–1 s of cached speaking frames (a blink, slightly parted lips) before the fade;
+  speech start is a hard switch (no visible step in the preview, but real MuseTalk at other poses is untested).
+- **STT accuracy ("Why" heard as "Bye"):** A/B on 144 synthetic clips (20 short words + 4 product sentences, 6 voices incl. Hindi-accent):
+  current (prompt always, beam 1) 129/144; small.en 105/120 and 3× slower (rejected); **prompt only above 1.6 s + beam 5: 138/144**,
+  same median time (~540 ms CPU). The product-term prompt made base.en invent continuations on short words ("What?" → "What the...").
+  Applied in `speech.WhisperSTT` (also used by the pod speech worker) + term fixes (lone "by" → "Bye", "you boss" → "UBOSS").
+  The exact "Why"→"Bye" mishearing was not reproduced with synthetic voices; a real-mic check is still needed.
+- **Mic capture:** already uses browser echo cancellation, noise suppression, AGC and a windowed-sinc 16 kHz resampler; the gap to
+  Google/OpenAI is the recognition model, not capture.
+- **Voice-call latency:** Kokoro int8 is not faster on CPU (771 vs 791 ms, 4 threads): rejected. Remaining levers need approval:
+  deploy the speculative start to production (~0.3 s), and/or hosted Groq Whisper (faster + more accurate than CPU base.en).
+- **Billing (read-only):** the $3.29 is pod `ybri3tsbcypmpw` (14:18–14:36 IST, 250 GB disk, $3.2932), not created by this session.
+  68.33 → 64.18 = svs4 $0.8595 + ybri $3.2932. Foreign volumes cost $0.055/h ($1.32/day). Balance at 15:50 IST: $64.07.
+  Note: `UAvatar-private/deploy/billing-reconcile-20261212.md`.
+- **Tests:** test_units 55/55, test_avatar 34/34, test_hosted 40/40, fixture_call PASS, language_call PASS, test_lib_idle PASS.
+- **Live rehearsal with `--idle-lib`** (fake speech renderer, local CPU backend, simulated mic): run 1 (shortened silences) 20 ok,
+  1 Groq `llm_not_english` false positive on q03 (offline Whisper heard it correctly) + 4.6-min artefact; **run 2 (defaults) 23/23**,
+  19/19 answered, interruption 214 ms, median 2.43 s (CPU STT), word accuracy 95 %. Idle stream 40 ms median interval (p95 42 ms):
+  the library does not disturb speech or playback. Video: `review/G_rehearsal_fake-speech_D-idle_received-stream.mp4`.
+- **Found:** `mt_stream_server.py` exits if a client disconnects during the hello (BrokenPipe in `Session.run`); a stray TCP probe killed
+  the local fake server. Not fixed yet.
+
+## Alive idle / listening (owner brief 2026-12-12, from 14:42 IST): in progress, local only
+- **Owner mic test (14:00 IST):** the owner was satisfied overall; the remaining issue is that the idle looks like a photograph apart from the blinks.
+- **GPU pod `svs4cfvehrh998`:**
+  - deleted at 14:43 IST: `get-pod` returns 404 and `list-pods` is empty;
+  - staging is down, its route is removed (hosts back to 8) and the pod key is shredded;
+  - the other sites match the baseline.
+- **Billing:** expected pod cost about $0.86 (58 min at $0.89/h). The account balance fell from $68.33 (13:45 IST) to $64.18 (14:43 IST). The hourly billing records did not yet cover 08:00–09:00 UTC, so the difference is unexplained; recheck it.
+- **Rollback:** variant C files and bundle (sha `fe425ca1ebfbf08e`) are copied to `Documents/UAvatar-private/rollback/idle-C-still-20261212/`.
+- **Variant D implemented (code):**
+  - `benchmark/liveportrait/lp_face.py`: offline LivePortrait renderer, no InsightFace;
+  - `idle_behaviour.py`: behaviour engine;
+  - `build_idle_library.py`: library builder;
+  - `pod/lib_idle.py` and `mt_stream_server.py --idle-lib`, plus the `b'S'` state message;
+  - backend: `live_avatar.presence` and `Conversation.avatar_presence`;
+  - `tools/idle_review.py`: side-by-side review clips.
+  - Details and limits are in `docs/LIVE_REALISM_PLAN.md` §6.
+- **Local environment:**
+  - WSL `/home/nancy/lp` contains LivePortrait commit 9b294b3, torch 2.3.1+cu121 on the RTX 3050, and the MIT weights (608 MB; hashes in `/home/nancy/lp/weights.sha256`).
+  - The InsightFace models were excluded.
+- **Tests:**
+
+  | Suite | Result |
+  |---|---|
+  | `test_units` | 53/53 |
+  | `test_avatar` | 34/34 |
+  | `test_lib_idle` (mock library: chaining, no repeat in the last 4, timely state switch, crossfade, post-reply landing) | PASS |
+
+  - Behaviour-engine statistics: blinks 12–17 per minute, eye contact 97–100 %, yaw autocorrelation at 5/10/20 s about 0.
+- **Not done yet:**
+  - The first LivePortrait render on Nancy's anchor (the probe run was blocked by the tool permission check and is waiting for the owner).
+  - The library build, the review clips A and B, and the visual review.
+  - Clips C–F need real MuseTalk speech: either a GPU staging session (needs approval) or a local MuseTalk setup on the RTX 3050.
+- **Limitations:**
+  - No chest or shoulder breathing without new neutral footage (plan and estimate in §6).
+  - A possible small pose step at speech start.
+
+## GPU staging retest of the fixes (2026-12-12, from 13:45 IST; approved: one RTX 4090 Secure, EU-RO-1, max 75 min / $1.20)
+- **Pod `svs4cfvehrh998`:**
+  - created 13:45:17 IST, $0.89/h, no volume;
+  - setup took 54 s (EVAL_READY);
+  - in-pod guard deletes it at 14:58 IST; a local wake-up is set for 14:50 IST.
+- **Staging:**
+  - rebuilt from the current source; new pod key; route re-added;
+  - the other sites match the baseline.
+- **GPU check:**
+  - Whisper on `cuda`, Kokoro on `CUDAExecutionProvider`, MuseTalk listening idle rendered in 6.1 s;
+  - still idle: anchor 6, blink ECC 0.99–0.90.
+- **Full browser test** on real GPU, `verify-conversation.mjs`, SIMULATED mic: **23/23**.
+
+  | Measure | Result |
+  |---|---|
+  | Questions answered audibly | 19/19 |
+  | False replies in 60 s + 30 s silence and noise | 0 |
+  | Interruption | 225 ms |
+  | Speech end → audible | **median 1.75 s, P95 2.41 s** (target median 1 s: not met) |
+  | STT median | 180 ms |
+
+- **Pause-then-continue:**
+  - Fixed while the pod was running: merge if the browser has not started the reply, or started it less than 1.5 s earlier (`MERGE_WITHIN_S`).
+  - Last run: every question was heard whole and answered once.
+  - With the 1.2 s pause Nancy starts replying briefly and stops when the caller continues (shown as 4/5 by the strict test).
+- **Kokoro speed A/B** (GPU clips, smoothed lips): 0.95 had more flutter in 3 of 4 texts; 0.90 was mixed; mouth peaks/s unchanged. **1.0 kept.** Video: `realism-ab-01/lip/kokoro_speed_1.00-0.95-0.90_pbm_then_long.mp4`.
+- **Idle stream (rehearsal capture):** 24.99 fps while idle (median 40 ms, p99 55 ms). The earlier 21.3 fps counted the speech gaps.
+- **Speculative reply start (latency fix, 14:00–14:31 IST):**
+  - Breakdown before the fix (GPU staging medians):
+
+    | Stage | Median |
+    |---|---|
+    | Endpoint wait | 601 ms |
+    | STT | 172 ms |
+    | Groq first token | 271 ms |
+    | Kokoro first chunk | 236 ms |
+    | Sent → audible | ~400 ms |
+
+    The ~220 ms first-frame hold is mostly the VPS↔EU-RO-1 tunnel round trip; the pod itself renders the first frame in about 80 ms.
+  - Change:
+    - VAD emits `speech_pause` at 300 ms of silence and `speech_resume` when speech returns.
+    - At the pause, the backend starts STT → LLM → TTS but holds every outgoing message (captions, audio, state) until the 600 ms endpoint confirms the turn.
+    - If the caller speaks again first, the turn is dropped silently and any carried audio is restored.
+    - Endpoint behaviour is unchanged, so speech is not cut early.
+    - Files: `backend/uav_backend/vad.py`, `backend/uav_backend/conversation.py` (`SPEC_PAUSE_MS`, `on_speech_pause`, `drop_speculative`, `commit`, `turn_send`, `await_commit`, `spec_lead_ms` metric, cancel and speculation log lines).
+  - Full GPU browser test after the change (SIMULATED mic): **23/23**.
+
+    | Measure | Before | After |
+    |---|---|---|
+    | Speech end → audible, median | 1752 ms | **1443 ms** |
+    | Speech end → audible, P95 | 2407 ms | **1839 ms** |
+    | Interruption | 225 ms | 247 ms (close to the 250 ms limit) |
+
+  - The 1 s median target is still not met. The remaining gap is the endpoint, the tunnel round trip and the model times.
+  - Pause scenario (5 cases):
+    - Every split question was merged and answered once.
+    - The 1.2 s pause case still lets Nancy start briefly before stopping, so the strict check reports 4/5.
+    - In one earlier run, one carry was lost (turn 7, no metrics). The cause was not identified, and it did not recur after the cancel logging was added. **Open item.**
+  - Test-harness fix: `verify-conversation.mjs` now waits for the final `answered`/`asked_repeat` turn instead of the first "listening" state.
+  - A deploy at about 14:23 IST briefly shipped a syntax error to staging (fixed and redeployed within about 2 min; production was not affected).
+- **Owner physical-mic test:** pending.
+
+## Owner recording 2026-12-12 11:28 IST: missing replies, idle realism (local work; GPU pod terminated 11:37 IST)
+- **Pod `aqbmrl4hud39h7`:** terminated at 11:37 IST. RunPod confirmed: get-pod 404, no pods, no new volume; balance $68.53. Staging was stopped, its route removed and its pod key shredded; the other sites match the baseline. **GPU spend about $0.84** (cap $1.20).
+- **Root cause of the missing replies** (backend metrics of the owner's call):
+  - The caller paused for more than 600 ms, the turn was endpointed, and the caller then kept talking. This counted as a "barge-in" and cancelled the turn while Whisper was still transcribing, so the first part was lost entirely. Turns 1 and 2 lost 5.8 s and 11.2 s of speech.
+  - The text of parts already transcribed was dropped when the next fragment was unclear. The result was "Sorry, I didn't catch that".
+- **Fix:**
+  - The audio of a turn cancelled before Nancy said anything is merged into the next utterance and transcribed again in one pass.
+  - Short or barely voiced unclear fragments (under 1.0 s or under 500 ms voiced) are ignored silently.
+  - Every turn now logs its outcome, voiced ms, merged seconds, the session tag and no_speech_prob.
+  - Capture worklet: 63-tap anti-alias low-pass before the 16 kHz resampling. Measured: +2 dB fidelity, Whisper unchanged, so this was not the cause.
+  - The live banner no longer says "still portrait".
+- **Tests:**
+  - test_units 53/53, test_avatar 34/34, test_hosted 40/40, fixture_call PASS.
+  - New browser test `scripts/verify-conversation.mjs` (owner's 12 scenarios; SIMULATED mic, synthetic Kokoro voices, real VAD/Whisper/Groq/Kokoro, local CPU):
+
+    | Run | Result |
+    |---|---|
+    | Pause scenarios, old logic | **1/5** (bug reproduced) |
+    | Pause scenarios, fixed logic | **5/5** |
+    | Voice call | **23/23**; 19/19 questions answered audibly; 0 false replies in 60 s + 30 s silence and with noise; interruption 183 ms |
+    | Live video rehearsal (fake speech renderer + real new idle) | **23/23**; interruption 205 ms |
+
+  - Latency (local CPU STT): median 3.0 s (voice) and 3.5 s (rehearsal). The GPU staging figure was about 1.7 s. The 1 s target is not met.
+- **Idle:**
+  - No neutral source footage exists. The only InfiniteTalk clips (3, about 17 s) all show Nancy speaking.
+  - New fallback `pod/still_idle.py` with flags `--idle-still 6`, `--blink-frames`, `--speech-forward`:
+    - holds the calm frame 6 (closed lips);
+    - adds real blinks from frames 124–127 (ECC-aligned, irregular, 14/min);
+    - adds breathing and drift of 1 px or less on the person only;
+    - settles back after replies.
+  - Speech frames now follow a forward-only path, with no ping-pong reversal.
+  - Offline 60 s: mouth-region motion 6.1 → 0.17; periodicity r 0.80 → 0.12–0.27; tick 10.5 ms median.
+  - Rehearsal idle stream: 40 ms median interval, p95 49 ms, but an overall 21.3 fps (gaps need a check).
+- **Videos:** `UAvatar-private/realism-ab-01/idle/idle_60s_A-pingpong_B-walker_C-still.mp4`, `idle_C_face_closeup_30s.mp4`, `conversation-live/live-rehearsal-after-call.mp4` (rebuilt received stream, with sound).
+- **Not done:**
+  - real MuseTalk lip comparison on GPU of Kokoro 1.0 / 0.95 / 0.90 (clips rendered, analysis pending);
+  - a GPU staging retest of the new idle;
+  - the owner's physical-mic test;
+  - neutral-footage generation (needs approval).
+
+## Hosted staging evaluation: real GPU live video call (2026-12-12, 10:41–11:54 IST)
+- **Approved scope:**
+  - one RTX 4090 Secure pod in EU-RO-1, at most 75 min, at most $1.20, temporary storage only;
+  - isolated staging on the VPS.
+- **Staging:** https://uavatar-live-staging.ubossai.com
+  - compose project `uavatar-live-staging`, port 172.16.1.1:8797, with its own access code, secret and `MAX_CALLS=1`;
+  - an SSH tunnel sidecar with a key made for this pod;
+  - DNS A record appended;
+  - a gateway route added only for this host, through `deploy/hostinger/staging_route.py` (backup, validate,
+    host-set check);
+  - Let's Encrypt certificate issued.
+  - The other sites match the baseline. Production (`uavatar-live`, :8795) and Avtar were untouched.
+- **Pod `aqbmrl4hud39h7`:**
+  - created 10:41:10 IST, $0.89/h, no volume;
+  - no RunPod key on the VPS: the pod is managed through the connector;
+  - setup took 38 s. A bug in my wait loop then wasted about 10 min.
+- **Shutdown safeguards:**
+  - The `create-pod` tool has no `stopAt` field, so there is no provider `stopAt`.
+  - Independent safeguard: an in-pod timer deletes the pod through RunPod's API with the pod-scoped key at
+    11:54:10 IST.
+  - A local wake-up timer at 11:48 IST.
+- **Real pipeline verified on GPU:**
+  - Whisper base.en on `cuda`; Kokoro on `CUDAExecutionProvider` (the worker refuses to start if it falls back to
+    CPU); MuseTalk 1.5 on `cuda:0`, fp16.
+  - VRAM: speech 1640 + MuseTalk 12080 MiB = **13.7 GB of 24.5 GB**.
+- **Automated hosted runs** (SIMULATED mic):
+
+  | Measure | Result |
+  |---|---|
+  | Checks | 6/6 and 7/7 |
+  | Every reply released by its first frame | yes |
+  | Frames drawn | 97–100 % |
+  | Speech end → audible | median ≈ 1.69 s, range 1.52–2.39 s |
+  | Interruption stop | 421 ms (half-speed idle run), 246 ms (variant C) |
+
+  - Stage times: endpointing about 600 ms, Whisper GPU about 170 ms, Groq first token 215–440 ms, Kokoro GPU
+    about 230 ms.
+  - **Targets not met:** median ≤ 1 s, and interruption ≤ 250 ms (it was over 250 ms in one run).
+- **Owner's physical-mic test (first round):** the owner reported:
+  - Nancy's face and lips kept moving before the conversation;
+  - after replies she still looked as if she were speaking;
+  - later, slow motion, repetition, and lips that were too fast.
+  - See `docs/LIVE_REALISM_PLAN.md`. **Not accepted.**
+- **Realism work:**
+  - Measured root causes: slow motion came from my own half-speed idle; repetition from the 6-s ping-pong base;
+    "rushed lips" from MuseTalk per-frame flutter, not timing or TTS pace.
+  - Variant C (forward-only idle walker plus lip smoothing) is on staging since 11:23 IST.
+  - Videos are in `UAvatar-private/realism-ab-01/`.
+  - Emotional facial animation is NOT implemented.
+  - Natural listening and expressions need new neutral footage (priced plan in the doc; not approved).
+- Logs (timings only, no transcripts or audio): `UAvatar-private/deploy/staging-eval-01/`.
+
+## Live Video Call, milestone L1: latency diagnosis + first-chunk fix (2026-12-12, local, no GPU spend)
+- **Matched A/B:**
+  - Same prerecorded WAVs, Groq `openai/gpt-oss-20b`, Kokoro af_heart, chunking and warm-up.
+  - Voice-only and video-path blocks were alternated in ABBA order, 4 rounds × 6 turns, n=28 per mode.
+  - The video path used the **FAKE renderer**: same JPEG relay load, not MuseTalk.
+  - Data: `UAvatar-private/latency-ab-01/`.
+
+  | Stage (median) | Voice-only | Video path |
+  |---|---|---|
+  | Endpointing | 611 ms | 611 ms |
+  | Whisper | 725 ms | 800 ms |
+  | Groq first token | 454 ms | 417 ms |
+  | Kokoro first chunk | 1738 ms | 1779 ms |
+  | Avatar hold | — | 49 ms |
+  | Browser output | 52 ms | 52 ms |
+  | **Speech end → audible** | **3.51 s** | **3.78 s** |
+
+- **Cause of yesterday's "slower TTS":** first-chunk length and run variance, not backend load.
+  - At equal length Kokoro is the same in both modes (50–59 chars: 1641 vs 1612 ms).
+  - With identical fixture text (18 chars) the video path is ~9 % slower on TTS and ~75 ms slower on STT. That is
+    the real relay-load cost.
+- **The main delay:** the first TTS chunk was the whole first sentence (median 58–60 chars, up to 116), and CPU
+  Kokoro costs ~0.9 s fixed plus ~26 ms per char.
+- **Targeted change** (`speech.SentenceChunker`): the first chunk ends at the first sentence end or clause break
+  (`, ; :` or a dash) after 16 chars, or at a word boundary after 48 chars. Later chunks are unchanged.
+  `UAV_FIRST_CHUNK=legacy` restores the old behaviour, for A/B only.
+- **Before/after A/B** (alternating legacy/clause, Groq; P95 exploratory):
+
+  | Path | Legacy | Clause | Exploratory P95 (legacy → clause) | n (legacy/clause) |
+  |---|---|---|---|---|
+  | Video, speech end → audible | 3.97 s | **3.31 s** | 4.39 → 3.44 s | 12/12 |
+  | Video, Kokoro first chunk | 1871 ms | 1358 ms | — | 12/12 |
+  | Voice, speech end → audible | 3.23 s | 3.20 s | 4.32 → 3.49 s | 6/7 |
+
+  - The voice legacy sample happened to have short replies; the gain shows on long openers.
+  - Pacing: 1 in-reply gap of 123 ms in 10 clause turns, none in legacy. English-only gate and interruption were
+    unchanged (183–211 ms).
+  - Both A/B runs were cut short by power cuts; the analysis skips the truncated lines.
+- **Network (measured, read-only ping):**
+  - VPS (India) → EU-RO-1 pod host: **142 ms RTT**, against 250 ms from the owner's PC through SSH.
+  - India DCs (AP-IN-1/2) offer only H100 today.
+- **Licences:** `docs/LICENSING_LIVE_VIDEO.md`. A commercial release is **not cleared**: the MuseTalk training data
+  (HDTF + private) and a face-parse checkpoint trained on CelebAMask-HQ (non-commercial) need legal review.
+- **Built, offline-tested, not deployed:**
+  - `docs/LIVE_VIDEO_CALL_DESIGN.md`.
+  - `gpu_manager.py`: on-demand RunPod pod; day/month caps, idle 2 min, lifetime cap + RunPod `stopAt`, own-pods
+    only. Tests 22/22, fake API.
+  - `live_provider.py`, `remote_speech.py` + pod `speech_worker.py`: GPU Whisper/Kokoro with CPU fallback.
+  - Listening idle loop in `mt_stream_server.py`: MuseTalk on silence over the base, cached.
+  - Pod `boot.sh` / `setup_volume.sh`.
+  - Frontend: "Live video call" option and status chip.
+- **L2 Live Video Call mode wired** (local, FAKE renderer = same frame load, not MuseTalk):
+  - `/api/access` reports `live_video`; the "Live video call" option starts the live renderer. Voice Call and
+    delayed Video Replies are unchanged; voice mode no longer auto-attaches the renderer.
+  - Browser run: 7/7 checks; every reply released by its first frame; frames drawn ≥ 97 %; interruption stop 203 ms.
+  - **Renderer killed mid-call:** the call continued. Nancy switched to the still portrait with the honest banner,
+    and turns 2–5 replied in voice (2.96–3.23 s, no 3 s hold). The UI change is the expected fallback.
+  - Fake-renderer tag shows "rehearsal" once (it used to repeat "FAKE renderer").
+- **L5 speech worker rehearsed** (`speech_worker.py --cpu`, same code path as the pod; CUDA itself untested):
+  - Remote STT ~725–755 ms, remote TTS ~0.9–1.0 s on CPU.
+  - Dead port: falls back to the local models.
+  - Full live call through the worker: 6/6.
+  - Metrics label the worker device honestly (`worker:cpu`, `worker:cuda`, `local cpu`); before this fix they
+    wrongly said "gpu".
+- Pacing metric added: the browser reports in-reply silent gaps (`playback_gap_ms`).
+- `pod/build_bundle.sh` now also ships the speech worker, boot/volume scripts, the backend speech code and
+  Whisper base.en + Kokoro with sha256. Bundle 470 MB, sha check OK.
+- **L3 listening idle loop verified on CPU** (real MuseTalk 1.5, local WSL, no GPU):
+  - 298 frames rendered in 629 s and cached. On a GPU this is expected to take seconds; not measured yet.
+  - Mouth-dark fraction (raw talking base → listening): median 0.041 → 0.020, p90 0.143 → 0.029, so the mouth
+    is mostly closed.
+  - Blinks and head motion are kept (frame-to-frame change 1.95).
+  - Residual: the eyebrow and expression motion of the talking base remains.
+  - Picture: `UAvatar-private/musetalk-test-01/listening_idle_vs_raw.jpg`.
+- **RunPod read (2026-12-12 ~10:31 IST):**
+  - No pods are running.
+  - RTX 4090 Secure costs $0.89/h; availability HIGH in EU-RO-1.
+  - Network volume in EU-RO-1 costs $0.09/GB-month.
+- **Next step, waiting for approval** (no spend, no VPS change until then): one priced end-to-end GPU test from a
+  VPS staging port (see the chat report).
+- Regressions: units 47/47, hosted 40/40, avatar 34/34, gpu manager 22/22; verify:voice 18/18; verify:video 20/20
+  (fixture); tsc clean.
+
+## MuseTalk 1.5 live-avatar GPU test: done (2026-12-12, 08:43–08:55 IST)
+- **Pod `d58yffc710uas9`:**
+  - RTX 4090, Secure, EU-RO-1, $0.89/h. Community create failed for capacity.
+  - Created 08:43:03 IST, terminated ~08:55 IST.
+  - `get-pod` returns 404 and `list-pods` is empty.
+  - **Estimated cost ~$0.18. With the 2026-12-11 attempt, about $0.21 of the $1.20 cap.**
+- **Setup:** bundle sha256 matched after scp. Setup took 37 s (code pin `c7513c27`; weights sha256 OK).
+  - Models load in 5.4 s; warmup takes 0.6 s.
+  - Fix: warmup indexes latents modulo frame count (the still-portrait avatar has 2 frames).
+- **GPU probe** (7.08 s reply): first frame 135 ms after audio, generation 48 FPS (~1.9x real time), 177/177 frames in order.
+- **Browser, simulated mic, Groq, MuseTalk via SSH tunnel India→EU-RO, RTT ~250 ms:**
+  - Initial check 7/7 (reply with sentence pause, then interruption). Repeat 12 turns, 6/6 checks.
+  - Every reply was released by its first frame (no 3 s fallback).
+  - Delivered 24.9–25.2 FPS; frames drawn ≥99% of expected.
+  - A/V draw offset: mean 5–8 ms, per-turn p95 ≤13.5 ms.
+  - Interruption to playback stop: 197–208 ms (n=4); video stopped ≤6 ms after audio.
+- **Matched times** (speech end → first audible, medians; P95 is exploratory, n=15–18):
+
+  | Run | Median | Exploratory P95 |
+  |---|---|---|
+  | Voice+video | 3.91 s | 4.22 s |
+  | Voice-only, same morning | 2.99 s | 3.78 s |
+
+  - Added ≈ +0.9 s.
+  - Of that, ~0.33 s is the avatar hold (pod first frame ~77 ms plus ~250 ms network round trip).
+  - The rest is slower TTS in the avatar runs (median 1.74 s vs 1.27 s). Its cause is not isolated: it may be local backend contention or TTS variance.
+- **Visual** (side-by-side vs hosted-test-02):
+  - Identity holds; teeth are white, not green; lips close fully.
+  - The lower face (256 px crop) is softer than InfiniteTalk.
+- **Saved:** clips, logs, archive (sha `9311bc1d…`) and side-by-side PNG/MP4 in `UAvatar-private/musetalk-test-01/`.
+- **Unchanged:** the hosted site and the production renderer. `LIVE_AVATAR` is off by default.
+- **Regression after the change:** tsc clean; test_hosted 40/40, test_units 42/42, test_avatar 34/34; verify:voice 18/18; verify:video 20/20 (fixture renderer).
+
+## MuseTalk 1.5 live-avatar test: prepared and rehearsed; GPU run paused by the user (2026-12-11, ~18:52 IST)
+- **Pod `lquit8lwalevas`** (RTX 4090 Secure, $0.89/h, EU-RO-1):
+  - Created 18:50:24 IST. Community had no stock, and its create failed for capacity.
+  - The user asked to stop for today, so it was terminated about 2 min later, before setup.
+  - `get-pod` returns 404 and `list-pods` is empty. **Estimated cost about $0.03.**
+- **Licences checked** for the exact weights:
+  - UNet: "available for any purpose, even commercially", with the HDTF caveat.
+  - VAE: MIT. whisper-tiny: Apache-2.0. DWPose: Apache-2.0 tag.
+  - face-parse: MIT repo. resnet18: BSD. S3FD: BSD repo.
+  - Several of these have no weight-specific text, but nothing restricts evaluation. The LatentSync syncnet (OpenRAIL++) is not needed and not downloaded.
+- **Pins:**
+  - MuseTalk code `c7513c27`.
+  - HF revisions and sha256 are in `~/uav-mt/src/models/hf_revisions.json` and `weights.sha256` (WSL).
+- **Avatar prepared locally** (WSL CPU, official v15 preparation):
+  - InfiniteTalk base clip `20261211-155810` (5.96 s, ping-pong, 298 frames), face box 142×176.
+  - A still-portrait control.
+  - No clean neutral InfiniteTalk segment exists; every clip of Nancy is a talking clip.
+  - hosted-test-02 is kept as the visual reference.
+- **Real MuseTalk on CPU** (pod-mirror env: torch 2.8, diffusers 0.30.2, transformers 4.39.2): 177/177 frames, in order, clip saved. On a first look identity holds and the teeth are not green, but the mouth opens less than InfiniteTalk.
+- **New code:**
+  - `benchmark/musetalk/` (prep, streaming server, probe, pod setup, bundle).
+  - `backend/uav_backend/live_avatar.py`, wired in with `LIVE_AVATAR=musetalk`. It is off by default; hosted is unchanged.
+  - `frontend/src/session/liveAvatar.ts`: audio held until the first frame, frames drawn on the audio clock, per-turn stats.
+  - `scripts/verify-live-avatar.mjs`.
+- **Rehearsal** (FAKE renderer through the real call UI, compact bundle sha `b1f413fe…`): 7/7.
+  - Hold 44–52 ms, delivered 24.3–25.0 FPS, offset ~6 ms, interruption 200–210 ms.
+  - The interrupted clip is saved.
+- **Voice-only baseline** (local backend, Groq, simulated mic, n=15): speech end → first audible 2516–3198 ms, median ~2740 ms. Interruption 193–201 ms (n=3).
+- **Regression:** tsc clean; test_hosted 40/40, test_units 42/42, test_avatar 34/34.
+- **Next:** repeat the same approved run (same caps: $1.20 / 75 min). Everything is staged in `UAvatar-private/mt-pod1/`.
+
+## Real-time video call: shortlist and first GPU test proposed (2026-12-11, no Pod, nothing changed in production)
+- Plan: [REALTIME_CALL_TEST_PLAN.md](REALTIME_CALL_TEST_PLAN.md).
+- **Shortlist:** A = SoulX-FlashHead Pro (RTX 5090, lossy accel); B = MuseTalk 1.5 lips on an InfiniteTalk base loop of Nancy, served like LiveTalking (WebRTC, interruption).
+- **Recommended first:** B, on an RTX 4090. Community $0.34/h, Secure $0.89/h, stock LOW (read today). Estimate ~60 min ≈ $0.34. Proposed cap 75 min / $1.20. Waiting for approval.
+- **Blocker:** the hosted voice path alone takes 2.35–2.97 s from speech end to first audio (n=3). A ≤1.0 s end-to-end target therefore also needs voice-pipeline work. The GPU test can gate only the latency the renderer adds (≤0.25 s typical).
+- **Primary sources re-read today:**
+  - FlashHead README, HF card and issues. The README contradicts itself: 1× 5090 lossy is real-time, but the same README says two 5090s are needed.
+  - MuseTalk README/HF: the HDTF commercialization caveat.
+  - LiveTalking README: Apache-2.0, WebRTC, interruption, musetalk 72 fps on a 4090.
+  - "Ampixa talkinghead": no primary source found, so excluded.
+
+## Hosted InfiniteTalk Video replies test PASSED on the live URL; route made durable (2026-12-11, 17:20–17:55 IST)
+
+### Hosted video test
+- **Mic and result:** the test used a synthetic mic (scripted WAV) in headless Chrome against https://uavatar-live.ubossai.com, with access code and Video replies on. Nancy's real InfiniteTalk reply played in that browser's call screen with its own audio. `verify-hosted.mjs video` passed 10/10.
+- **Turn:**
+  - Q: "Hi, Nancy. What can you help me with today?"
+  - A: "Hi! I can help you with information about UAvatar‑Live, UBOSS, UCXO, or anything else you need. What would you like to know?"
+- **Clip:**
+  - 896×448, 25 fps, 177 frames, 7.08 s, H.264 + AAC.
+  - Both streams start at 0, and the soundtrack is the reply WAV.
+  - In the browser: unmuted, 61,912 audio bytes decoded, played to the end.
+  - Frames show mouth movement. Lip sync was not scored by a tool.
+- **Timings:**
+  - Speech-end → video playing: **532.0 s**.
+  - Speech-end → render submitted: 2.9 s.
+
+  | Render step (528.7 s total) | Time |
+  |---|---|
+  | Upload VPS→pod | 13.1 s |
+  | Generate | **488.3 s** (3 clips × 4 steps × ~27 s) |
+  | Download | 16.4 s |
+
+  - Peak VRAM 41.75 GB. Worker load 239.8 s.
+- **Isolation on the real clip:**
+  - Another visitor with a valid code gets 404.
+  - A visitor without a code gets 401.
+  - The link returns 404 after the call ends.
+  - The job ID is unique (`uav-20261211-121032-8d008e-t001`).
+- **Pod `m0em0hzsu168dd` ("uav-it-hosted-test-02"):**
+  - Community: stock read "NONE" and create failed for capacity, so I used Secure at $2.69/h.
+  - Created 17:27:33 IST. Setup 238 s (env + checksummed weights, WEIGHTS_OK). READY at 17:40 IST.
+  - Terminated about 17:50 IST, after about 22.6 min. `get-pod` returns 404.
+  - **Estimated cost about $1.02** (GPU $1.01 + disk). RunPod billing had not posted yet.
+- **Before the pod:**
+  - Price and stock were read.
+  - `delete-pod` was available.
+  - The test flow was rehearsed locally with the fixture renderer.
+  - The VPS→pod SSH and file round-trip were checked from inside the container.
+- **After the test:**
+  - Video replies is OFF again (`VIDEO_RENDERER=none`, test override removed).
+  - The pod key was shredded on the VPS.
+  - The live voice test passed again (16/16).
+  - Other sites match the baseline.
+  - The `nancy-p10-bench` pods were untouched.
+- **Saved (`UAvatar-private/video-replies/hosted-test-02/`):**
+  - `vps/`: clip, job, outcome, server.json, worker tail, full backend log.
+  - `pod/`: setup, weights, pip freeze, worker command, full `it_server.log`.
+  - Frames.
+  - Test log `UAvatar-private/deploy/live-test-video.log`.
+- **New files:** `deploy/hostinger/compose.video-test.yml` (an override used only for an approved test), and `verify-hosted.mjs` mode `video`.
+
+### Durable gateway route
+- `uavatar-live-gateway-check.timer` (systemd, every 120 s, enabled at boot) runs `ensure_gateway_route.py`. It does nothing when the route exists; otherwise it appends only this host block, validated.
+- This is the same pattern as Gloviaa's `gloviaa-gateway-check.timer`. No shared rebuild, and no other route is touched.
+- Not tested against a real gateway rebuild: I did not rebuild UBoss.
+
+## LIVE private pilot: https://uavatar-live.ubossai.com (2026-12-11, 17:21 IST)
+
+### What is live
+- English **Voice call** on the Hostinger VPS (`srv2005629`), without the Windows PC:
+  - the frontend, plus the API and WebSocket on the same HTTPS origin;
+  - Whisper base.en and Kokoro on the VPS CPU;
+  - Groq called from the backend only;
+  - Nancy's portrait served from the VPS.
+- **Video replies is shown but switched off.** `VIDEO_RENDERER=none`, and the app has no way to create or start a GPU.
+
+### Service
+- Container `uavatar-live-web-1`:
+  - compose project `uavatar-live`, under `/srv/uavatar-live`;
+  - healthy, about 610 MiB;
+  - read-only root, `cap_drop ALL`;
+  - listens on `172.16.1.1:8795`. The public port is closed.
+- Survives a reboot: Docker and containerd are enabled at boot, and the container has `restart: unless-stopped`. After `docker restart` it was healthy again in 6 s. Models load in about 2 s.
+- **HTTPS:**
+  - Let's Encrypt certificate for `uavatar-live.ubossai.com` (valid to 2027-03-11). HTTP redirects to HTTPS (308).
+  - The route is in `ubossai-gateway-1`, added with `ensure_gateway_route.py`.
+  - The diff was reviewed by dry run before it ran: append-only, 18 lines, `caddy validate` passed.
+  - Backup: `/srv/uavatar-live/gateway/Caddyfile.backup-20261211-114008`.
+  - `ucxo-edge`, the other routes and the other DNS records are unchanged.
+  - Existing sites match the baseline right after the change and again at the end: ubossai 200, app 307, api 404, chiefagent 200, avatar 303, gloviaa 200, admin 200, logistics 200, app.ucxo.ai 200, meet.ucxo.ai 200.
+
+### Access control
+- An access code is required; the server holds only its hash. The code is in `Documents/UAvatar-private/deploy/pilot-access-code.txt`.
+- Visitors without the code:
+  - the clip route answers 401;
+  - the WebSocket stream is refused;
+  - empty and wrong codes are refused.
+- The cookie is `HttpOnly; Secure; SameSite=Strict`.
+- Clips are bound to the visitor's own access session, and the call drops their links when it ends. Another visitor with a valid code gets 404 for someone else's clip (`test_hosted`).
+
+### Checks on the live URL (headless Chrome, SIMULATED microphone: scripted WAV files)
+- **single: 16/16.** Covers:
+  - a secure context;
+  - Voice call as the default, with Video replies disabled;
+  - the AI disclosure is visible;
+  - the portrait loads from the VPS;
+  - transcript → Groq → Kokoro;
+  - interruption, then the interruption is answered as the next turn;
+  - end call returns the server to 0 active calls;
+  - no page errors.
+- **Server metrics on the VPS:** speech-end → first audible **2.35 / 2.55 / 2.97 s**.
+
+  | Step | Time |
+  |---|---|
+  | Wait for end of speech | 0.60 s |
+  | STT | 0.71–0.76 s |
+  | First Groq token | 0.45–0.53 s |
+  | First TTS | 0.41–0.93 s |
+
+  On barge-in, Nancy's voice stopped **270 ms** after the interruption began (interrupt sent at 191 ms); 2 queued chunks were dropped.
+- **busy 2/2 (MAX_CALLS=1):** a second caller sees "Nancy is in another call right now", and the first call is unaffected.
+- **pair 6/6 (MAX_CALLS=2):** two calls at once, and each sees only its own words.
+  - Speech-end → first audio was 2.43 s and 3.34 s. The second call waits for the shared STT/TTS (STT 1.01 s, TTS 1.25 s).
+- **Pilot limit set to MAX_CALLS=2.** Three or more calls are not tested.
+- Logs: `UAvatar-private/deploy/live-test-{single,busy,pair}.log`.
+
+### Code added for hosting
+- Clip ownership, with token drop at call end.
+- Server-wide `BoundedRenderer`: 1 render running and `VIDEO_MAX_WAITING` (1) waiting; anything beyond that gets "busy"; a waiting job can be cancelled.
+- Unique session tags with a random suffix, so two calls never share job IDs or folders.
+- `MAX_CALLS`.
+- `/api/access` reports `calls_available`.
+- Refusal messages for users: busy, access expired, time limit.
+- `HEAD` requests are supported.
+- Production text no longer mentions localhost.
+- The Video replies notice says the expected wait is about 5–6 minutes per reply.
+- Docker build: `curl` has stall and total timeouts. The first VPS build hung on a stalled download; I stopped that build of my own by its PID.
+
+### Regressions
+- `test_hosted` 40/40.
+- `test_video_replies`, `test_units` 42, `test_avatar` 34, `fixture_call` PASS.
+- `verify:voice` 18/18, `verify:video` 20/20 (FIXTURE), `tsc` clean.
+
+### Not done
+- A test with a physical microphone on the live URL.
+- The hosted InfiniteTalk GPU test: it needs a new, specific approval. The earlier approval covered only the finished test pod.
+  - The compose file has commented, step-by-step lines for mounting that pod's key and switching the renderer on.
+- If UBoss recreates its gateway container, the route is lost; running `ensure_gateway_route.py` again restores it.
+
+## Video replies milestone reached; private Hostinger deployment prepared (2026-12-11)
+
+### Video replies with InfiniteTalk: milestone (synthetic mic)
+- **Result:** a real InfiniteTalk clip of Nancy played with its own audio inside the browser call room.
+  - Test: `frontend/scripts/selftest-video.mjs` in headless Chrome. A **synthetic microphone** played one scripted English question. Groq, Kokoro and InfiniteTalk were real.
+  - **Testing with the user's physical microphone is still pending.** The user's first real-mic attempt (15:48 IST) did render (generate 276.3 s). The call had already ended, so the clip was correctly discarded, and a renderer bug also marked it failed (fixed, see below).
+- **Turn:** "Hi Nancy, what can you help me with today?" → "Hi! I can help you with anything related to UAvatar-Live, UBOSS, or UCXO. What would you like to know?"
+- **Clip:** 896×448, 25 fps, 149 frames, 5.96 s, H.264 + AAC.
+  - Both streams start at 0, and the soundtrack is the Kokoro reply WAV.
+  - In the browser: playing, unmuted, audio decoded (51,880 bytes), no page errors.
+  - Lip sync was not scored by a tool. A frame check showed mouth movement.
+- **Timings:**
+
+  | Step | Time |
+  |---|---|
+  | Speech-end → video playing | **329.6 s** |
+  | Speech-end → render submitted | 4.5 s |
+  | Upload | 25.8 s |
+  | InfiniteTalk generate | **261.7 s** (4 steps × ~26 s, ×2 clips) |
+  | Download | 29.5 s |
+  | Render total | 325.0 s |
+
+  - Peak VRAM 41.75 GB. Worker load 132.1 s.
+- **Pod `39bjl5d5zxr554`** ("uav-it-video-reply-01"): 1× RTX PRO 6000, Secure, US-NC-3, $2.69/h. Community capacity was unavailable.
+  - Created 15:32:44 IST, terminated about 16:06 IST.
+  - `get-pod` returns 404 and `list-pods` no longer shows it.
+  - Cost about $1.55 by elapsed time. Balance went from $89.45 before to $86.15 after; the difference also includes the unrelated running pod `vaqy10rce8lo3v`.
+- **Bugs found in the real run and fixed:**
+  - SSH output was decoded as cp1252 on Windows, so the progress bars crashed the poller. Now it is UTF-8 with replacement.
+  - `it_server` sends no heartbeat while it renders, and the renderer gave up after 120 s. Now it checks that the worker process is alive (`pgrep`), with ssh retries.
+  - CRLF line endings in the pod scripts broke `setup.sh`. All files are now LF.
+- **Saved (private, `Documents/UAvatar-private/video-replies/`):**
+  - `20261211-155810/uav-20261211-155810-t001/`: `native.mp4`, `server.json`, `outcome.json`, `job.json`, `speech.wav`, `ref.png`, worker log tail, frames.
+  - `pod-39bjl5d5zxr554-logs/`: setup, weight fetch and verification, pip freeze, worker command, xformers check, full `it_server.log`.
+  - Backend logs `backend-it-run.log` and `backend-it-run2.log`, and `selftest-01.log`.
+  - The discarded first clip `…154841…/native_DISCARDED_call-ended.mp4`.
+- **Limit:** about 5.5 min per reply makes this a recorded-reply mode, not a live call. The user's main goal is a low-latency live video call, which needs a real-time renderer; none has been chosen yet.
+
+### Hostinger deployment: app running on the VPS, HTTPS route waiting for one approval (2026-12-11, ~17:05 IST)
+- **Done, authorized by the user:**
+  - Key `uavatar-live-deploy-20261211` was added to root on `srv2005629`. The private key stays on the PC in `UAvatar-private/vps/`. The other 3 keys are unchanged.
+  - DNS A record `uavatar-live.ubossai.com` → `187.126.114.141` (TTL 300) was appended. The other records are unchanged, and the name resolves on 8.8.8.8.
+  - The app is under `/srv/uavatar-live`:
+    - The bundle sha256 was verified, and the portrait hash matches (`7ca1d2dd…`).
+    - The env file is mode 600, root only. It holds the Groq key, piped from the PC and never displayed.
+    - The image was built on the VPS. Model checksums matched.
+    - Container `uavatar-live-web-1` is healthy (read-only, `cap_drop ALL`, 601 MiB) on `172.16.1.1:8795`. The UBoss gateway can reach it. The public IP port is closed.
+    - `VIDEO_RENDERER=none`.
+  - The pilot access code is in `UAvatar-private/deploy/pilot-access-code.txt`, readable only by the user account. The server holds only its hash.
+- **Fixed during deploy:**
+  - A model download inside the Docker build stalled with no timeout. `curl` now has connect, stall and total timeouts.
+  - The stuck build was my own, and I stopped it by its PID.
+- **Finding: the HTTPS route belongs in `ubossai-gateway-1`, not `ucxo-edge`.**
+  - ucxo-edge terminates TLS only for `*.ucxo.ai`. It passes all other names through, undecrypted, to the UBoss gateway.
+  - Gloviaa and Avtar add their routes in the UBoss gateway, append-only.
+  - `deploy/hostinger/ensure_gateway_route.py` is uploaded but not run. It backs up the config, appends only this host, validates, reloads gracefully and checks the host list.
+- **Baseline before any proxy change** (HTTPS status codes): ubossai.com 200, app 307, api 404, chiefagent 200, avatar 303, gloviaa 200, admin 200, logistics 200, app.ucxo.ai 200, meet.ucxo.ai 200.
+
+### Private Hostinger deployment: prepared, not deployed
+- **Code:**
+  - Hosted mode (`DEPLOY_MODE=hosted`):
+    - Access-code gate (`uav_backend/access.py`): hashed codes and a signed `HttpOnly; Secure; SameSite=Strict` cookie. After 5 wrong tries a client waits 10 min.
+    - The WebSocket and clip route need the cookie.
+    - Built frontend and `/local-media/` are served with security headers.
+    - `/api/health` is redacted.
+    - Calls close at `MAX_CALL_S`.
+    - Localhost dev origins are dropped.
+  - Frontend:
+    - Access-code field on the welcome screen.
+    - Video replies is greyed out when the server has no renderer.
+  - `WHISPER_CPU_THREADS` / `KOKORO_CPU_THREADS` for small hosts.
+- **Deploy kit `deploy/hostinger/`:**
+  - Dockerfile: frontend build, checksum-pinned public models, Python 3.12 runtime with a full pinned lock, non-root.
+  - `compose.yml`:
+    - read-only root and `cap_drop: ALL`;
+    - 3 GB memory;
+    - port `127.0.0.1:8795` only;
+    - `VIDEO_RENDERER=none`.
+  - `uavatar.env.example`, `edge-route.caddy` (not applied), and `DEPLOY.md` with exact commands.
+  - Root `.dockerignore`. The code bundle is in `UAvatar-private/deploy/` (sha256 `dc5df371…`, 77 files, no secrets or media).
+- **Linux evidence** (WSL Ubuntu 22.04 + Docker 29.10.1; the Windows backend was not used):
+  - The image built, and model checksums matched.
+  - In the container: `test_hosted` 30/30. `fixture_call` PASS on 4 pinned cores: speech-end → first audible 2.0–2.2 s, barge-in stop 191 ms, no playback gaps.
+  - `verify-hosted.mjs` 12/12 with real Groq. Speech-end → first audio 3.16 s on a clean run; 5.46 s on a second run while other tests were using the CPU. Idle RAM 615 MiB.
+  - The compose stack was healthy.
+  - The bundle was unpacked into an empty folder and built with the documented steps: healthy, 12/12.
+  - All WSL test containers and files were removed afterwards.
+- **Found and fixed:**
+  - A read-only root needs `/tmp` with exec, for Kokoro's espeak library.
+  - Thread counts must match the cores. With 32 threads on 4 CPUs, the first audio took 6–7 s.
+  - Empty env values override the image paths.
+- **VPS (Hostinger API, read-only):**
+  - `srv2005629`: KVM 4, 4 vCPU / 16 GB / 200 GB, Ubuntu 26.04. About 6 GB RAM and 75 GB disk used.
+  - Eight compose projects run there. `ucxo-edge` holds :80/:443; Avtar sits behind it on 172.16.1.1:8790.
+  - There is no UAvatar-Live SSH key. No SSH inspection was done, because the existing keys belong to other projects.
+- **Unchanged:** VPS, DNS, edge proxy, public access, RunPod.
+- **Regressions:** `verify:voice` 18/18, `verify:video` 20/20 (FIXTURE), `test_units` 42, `test_video_replies` pass, `fixture_call` PASS, `tsc` clean.
+- **Needed from the user:** see `deploy/hostinger/DEPLOY.md` → subdomain, SSH access, edge-route approval, Groq key on the server, access codes, and consent for public use of Nancy's likeness.
+
+## Video replies with InfiniteTalk: local flow done (2026-12-11; GPU run since done, see above)
+- **Not yet an InfiniteTalk video reply.** That label waits until the user's real mic input produces Nancy's playable InfiniteTalk clip in the browser. Everything below was checked locally with a labelled FIXTURE renderer (still portrait + reply audio, red "FIXTURE · not InfiniteTalk" tag) or a fake worker.
+- **Built:**
+  - Pre-call choice **Voice call** (default, unchanged) or **Video replies**. The call room shows the "Video replies" badge and a render-wait notice.
+  - Backend video mode (`conversation.py`, `video_replies.py`):
+    - Turn states transcribing → preparing → rendering → ready/failed.
+    - Reply audio is held back and never played separately.
+    - Short replies are padded with trailing silence to 3.5 s, recorded in `job.json`.
+    - One render per session at a time. A newer turn waits; a superseded waiting turn is dropped.
+    - Cancel withdraws a queued job; a running job finishes and its result is discarded.
+    - Clips are served at `/api/clip/<token>.mp4`.
+  - Real renderer `infinitetalk_remote.py` speaks the Avtar `it_server.py` file contract over ssh/scp with a per-pod key.
+  - Pod kit `benchmark/infinitetalk/pod/`:
+    - `it_server.py` and the SDPA shim/launcher are vendored read-only from Avtar; the only diff is the default path.
+    - `setup.sh` uses the same pip set as Avtar plus a code-pin check.
+    - Weight manifest with every file checksummed, and `fetch_weights.py`.
+    - `start_worker.sh` and `worker_cmd.py`: live 480 config with Avtar's 1-GPU override `offload_model True`.
+- **Verified locally:**
+  - `tests.test_video_replies` 54/54:
+    - queue rules;
+    - conversation states, failure, interruption and stale rejection;
+    - worker contract against `fake_worker.py` (paths, job JSON, withdraw, retrieval, failure);
+    - worker command identical to Avtar's adapter output;
+    - every argument accepted by the pinned upstream parser (`generate_infinitetalk.py@50aa0a9`, code file only).
+  - `npm run verify:video` **20/20 (FIXTURE)**:
+    - mic → states → clip plays with its own audio;
+    - mute during a render; render failure;
+    - interruption while rendering: turn 3 result discarded, turn 4 waited for it;
+    - interruption while the clip plays: stop in 182 ms;
+    - End call during a render.
+  - Regressions: `verify:voice` 18/18 twice; unit tests 42; avatar tests 34; tsc clean.
+- **Fixed on the way:**
+  - Muting reset the VAD sample clock to 0, so speech after unmute was cut wrongly. Pre-existing in voice mode too.
+  - The voice test log parser split partial lines; this was the earlier verify:voice flake.
+  - Pod setup must keep `kokoro`, because upstream `generate_infinitetalk.py` imports it at the top.
+- **Avtar:** read only; `git status` clean after the work.
+- **Not done:**
+  - The GPU run needs approval: 1× RTX PRO 6000, ~35 min, cap 60 min / $3.00.
+  - 4K: no verified upscaler. A Lanczos "4K upscaled" review copy can be made locally after the run.
+  - WebRTC is not used. MP4 delivery fits finished clips; WebRTC is for a future live-frame renderer.
+- **Seen, not touched:** a running pod `vaqy10rce8lo3v` ("nancy-p10-bench") that this project did not create.
+
+## InfiniteTalk as the only renderer: audit, 4K path, renderer seam, emotions (2026-12-11, local only)
+- **Scope:** no pod, no weight download, no paid GPU run. The Avtar project was read only (agent audit + file reads); nothing there was run or edited.
+- **Pinned setup reused** from Avtar:
+  - InfiniteTalk code `50aa0a9…`, Wan2.1-I2V-14B-480P `6b73f84e…`, InfiniteTalk weights `d59847eb…` (sha256 `ff1d43f9…`), chinese-wav2vec2-base, lightx2v rank-64 4-step LoRA.
+  - Settings: bf16; 4 steps; text guide 1.0, audio guide 2.0; shift 2; motion_frame 9; seed 42.
+  - Runtime fixes: SDPA shim, xformers Cutlass, xfuser TORCH attention, Ulysses N in {1, 2, 4, 8}.
+  - Avtar's worker returns a finished MP4 per job, with no frame streaming and no cancel.
+- **Code audit** (`benchmark/infinitetalk/README.md`):
+  - The whole utterance is needed for loudness normalisation and for the bidirectional wav2vec2 embedding.
+  - Each 81-frame clip needs 3.32 s of audio before it starts; later clips add 72 frames each and run strictly in sequence.
+  - The first frame exists only after the whole first clip is denoised and decoded.
+- **Live verdict: not feasible with the verified setup.**
+  - Avtar's measured 4× RTX PRO 6000 run (480 bucket, warm): 508 frames in 324 s = 1.57 generated fps, **15.9× short of 25 fps**.
+  - About 46 s per clip, which is the earliest first frame (target 1.0 s).
+  - Eight GPUs cannot close this gap, and 720 is slower.
+- **4K:** the pinned code has only the 480 and 720 buckets.
+  - Nancy's `presenter.png` gives 896×448 (480) or **1280×704** (720), never 3840×2160.
+  - Delivery path: 1280×704 ×3 = 3840×2112, plus 24 px bands top and bottom = 3840×2160 encoded, with no stretch and no crop of generated content.
+  - No AI upscaler has been tested. Candidates: SeedVR2 (Apache-2.0 per its cards), FlashVSR (licence unconfirmed), Real-ESRGAN (per-frame).
+- **Comparison tool** `compare_upscale.py`, checked on a Lanczos ×4.29 control (not AI) of 5 s of the Avtar live clip:
+  - 129 frames, 7 near-duplicate frames already in the native clip.
+  - Mouth SSIM 0.996, flicker ratio 0.90.
+  - Local CPU 4K scale + x264 veryfast: 57.6 fps.
+  - That clip has an "AI-generated" label burned in. The Avtar README says "no post-processing".
+- **Backend renderer seam** (offline-tested, voice behaviour unchanged):
+  - `avatar.py`: AvatarRenderer, NullRenderer default, FrameGate that drops late frames of cancelled turns, and InfiniteTalkFeeder that submits each clip window once its audio exists and cancels with the turn.
+  - `infinitetalk_plan.py`: bucket, delivery and schedule maths, checked against the real 896×448 and 832×1088 outputs.
+  - Conversation forwards timestamped TTS audio, end of turn and barge-in cancel to the renderer.
+- **Emotions** (user request):
+  - Groq starts each reply with `[[EMO:label]]` (neutral, happy, sad, surprised, excited, angry). The tag is stripped before captions, TTS and history, sent in metrics, and becomes an expression phrase in the renderer prompt.
+  - Live Groq probe, 6 test lines (test text only): tag present 6/6; label matched my expectation 3/6, with reasonable alternatives; extra delay to first spoken text 2–7 ms.
+  - Whether InfiniteTalk visibly renders the expression at text guide 1.0 is unverified.
+- **Tests:**
+  - `tests.test_units` 42/42; new `tests.test_avatar` 34/34.
+  - `tests.fixture_call` PASS: barge-in to playback stop 200 ms, 0 late chunks.
+  - Browser `verify:voice`: run 1 had 9/10, because the turn-2 metrics log line was split by an interleaved print and the test's log parser missed it (backend reported barge-in 202 ms). Run 2: 18/18, barge-in to playback stop 184 ms. The log-interleaving flake is still open.
+- **Targets vs evidence:** response ≤1.0 s, P95 ≤1.5 s, interruption ≤250 ms, ≥25 fps at 3840×2160.
+  - Only interruption (voice) has a measurement: 200 ms (fixture, n=1).
+  - No avatar video timing exists from UAvatar-Live.
+- **Next GPU test** (prepared, not authorized): 1× RTX PRO 6000, `setup_pod.sh` + `phase_probe.py` at 480 (6 emotions) and 720 (2 emotions); ~45–50 min, ~$2.00–2.25, cap 60 min / $2.70.
+- **Observation:** Nancy invented office hours and a one-day setup in the probe, so she still needs real product facts.
+
+## Upper-lip diagnosis on Baseline A; Variant B stopped by the user (2026-12-11)
+- **Baseline A:** `nancy_greeting_pro.mp4`, sha256 `92927fee…082a`, copied to `fh-local-preview-01/baseline_A/` (private).
+  - Correction: A was generated on the RunPod **RTX A4000**, not on the local RTX 3050.
+  - Settings: FlashHead Pro (pinned commit and weights), bf16, `LOSSY_ACCEL=0`, 512×512, 25 fps, seed 42, stream audio encoding, compile off.
+  - Generation: 10 chunks at 8.5–9.0 s each, 4 denoise steps per chunk. Peak VRAM was not measured.
+- **A/V timing:** no offset found. The bilabial "B" closure in "UBOSS" (4.96–5.00 s) and the "w" rounding (3.80–3.88 s) line up to within one frame. Mouth/audio-energy correlation peaks at lag 0 (weak signal, r = 0.30).
+- **Mouth issues seen with timing correct:**
+  - lip-edge breakup with white ghost edges at f27 and f47, during fast head moves;
+  - wide teeth-showing smile held through pauses (1.76–2.08 s and 8.12–8.58 s), so poor closure on pauses;
+  - over-lifted, thin upper lip in "like to start" (8.88–9.28 s);
+  - under-articulation of "you through" (4.0–4.5 s), with green-tinted teeth flicker in small openings.
+- **Hypothesis:** the upper lip gets only about 90×20 px at 512, which is 2–3 latent rows after the VAE's 8× downscale.
+  - Planned Variant B: tighter input framing (560 px crop of the same original, 1.36× zoom). This stands in for FlashHead's own `--use_face_crop`, which silently falls back to the full image in our lock because mediapipe 0.10.35 has no `mp.solutions`.
+- **Variant B not generated.** The local RTX 3050 run had VRAM at 7.7/8 GB because other apps were open. The user then said a clip is not needed; the priority is a live video call with Nancy, so the run was stopped.
+
+## First FlashHead Pro preview clip of Nancy, generated on a cloud GPU (2026-12-11)
+- **Authorization and Pod:** the user authorized cloud use "with minimum cost"; the cap was set at 60 min / $0.50.
+  - Pod `rdjee9kt0oxzpk`, RTX A4000 16 GB, Secure On-Demand at **$0.25/h**.
+  - Created 08:14:49Z (13:44:49 IST); terminated 08:40:47Z (14:10:47 IST), about **26 min**. Termination confirmed with `get-pod` returning 404.
+  - **Estimated cost ≈ $0.11.** The billing records had not arrived yet. About 15 of those minutes were the Pod sitting idle after the clip was done, because my progress watcher did not notify.
+- **Local attempt first** (RTX 3050 8 GB, WSL): stopped. Windows apps (Unreal Editor and others) were holding about 4 GB of GPU memory, and the run never got past preparing the reference image in 30 min. The local `torch.compile` flags were turned off for that attempt. That change affects speed only and was carried into the cloud bundle.
+- **Setup on the Pod:** uv 0.13.10 and the hash-locked env (`benchmark/pod/flashhead_env/`): install 4.8 min, weights 0.4 min, generation 2.5 min. The lock worked first time.
+- **Settings:** FlashHead Pro (pinned commit and weights), bf16, `FLASHHEAD_LOSSY_ACCEL=0`, 512×512, 25 fps, seed 42, `--audio_encode_mode stream`.
+  - Image: `presenter_square_760.png`.
+  - Audio: a 10.3 s greeting in the stock Kokoro `af_heart` voice, not Nancy's own voice.
+- **Output:** `C:\Users\USER\Documents\UAvatar-private\fh-local-preview-01\nancy_greeting_pro.mp4` (private, not in the repo).
+  - h264 512×512 at 25 fps, 257 frames, AAC audio, 10.31 s.
+  - sha256 `92927fee…082a`, matching the Pod's hash.
+- **Speed on the A4000:** 10 chunks at 8.5–9.0 s each (chunk 0: 8.98 s), about **3 frames/s**. That is not real time. The model card claims 20.2 FPS without lossy acceleration on an RTX 5090, which has not been measured.
+- **First visual review** (frames only; motion and lip sync still need the user's playback):
+  - identity stays consistent with the portrait;
+  - skin, hair and background are clean, with no visible drift across 10 s;
+  - mouth shapes vary with speech;
+  - **teeth have a visible green/cyan tint and soft detail** in open-mouth frames, a clear realism defect;
+  - head motion is subtle.
+- Still not a live call: this is an offline clip with a stock voice.
+
+## Voice preview set to English only for this release (2026-12-11, about 12:56 IST)
+- **Speech-to-text:** `base.en`, with `language="en"` and `task="transcribe"` set explicitly, so there is no translation. An initial prompt lists the product names. A small fix-up map corrects known mis-hearings: `UBOS`→UBOSS, `UXO`→UCXO, `you avatar live`→UAvatar-Live.
+- **Local gate** (loose, so accented English passes):
+  - an empty transcript is ignored silently (coughs, breaths);
+  - non-Latin script, Whisper `avg_logprob < -1.0`, compression ratio > 2.4, or a high no-speech probability all trigger the fallback.
+- **Groq instructions:**
+  - reply only in natural English;
+  - on a request to switch language, stay in English and say so;
+  - keep the terms UAvatar-Live, Nancy, UBOSS and UCXO;
+  - treat recognition errors and Indian-English phrasing as English;
+  - only for clearly non-English or unintelligible input, return the marker `[[REPEAT_IN_ENGLISH]]`. The backend holds the marker back and is never shown or spoken.
+- **Fallback:**
+  - Nancy says "Sorry, I didn't catch that. Could you please say it again in English?";
+  - the caller caption shows "(Not understood. Please repeat in English.)" instead of a guessed transcript;
+  - the turn is kept out of the conversation history.
+- **UI:** the only language shown is the existing "English" tag on Nancy's card. The active UI had no Hindi or Hinglish options to remove. Captions stay English, and the voice is unchanged (Kokoro `af_heart`).
+- **Reply timing logic:** unchanged, except that the caller caption now appears once the reply starts, which is when the language decision is made.
+- **Tested:**
+  - `python -m tests.test_units`: 42/42. New checks cover the gate, term fixes, marker handling, the history exclusion, and a normal reply starting with "[" that must pass through untouched.
+  - `python -m tests.language_call --llm groq` (live, `openai/gpt-oss-20b`): **6/6 PASS**. Groq received only these test lines as transcribed:
+    1. Accented English (Kokoro Hindi voice reading English, a synthetic proxy) "what does UBOSS do…": transcribed exactly (logprob -0.11), English reply.
+    2. "Can you please talk to me in Hindi from now on?": "I'm sorry, but I can only speak English for now. I'll keep helping you in English."
+    3. Hinglish speech: romanized garble (logprob -0.87) → Groq marker → fallback.
+    4. Hindi speech: logprob -1.30 → local fallback, no Groq call.
+    5. Gibberish English-sounding words: Groq marker → fallback.
+    6. English afterwards: transcribed as "UAvatar-Live", English reply.
+  - Offline run (fixture LLM): the gate alone passes the English lines. Hinglish (-0.88), Hindi (-0.93 in that run) and gibberish (-0.57) also got past the local gate, so the Groq check is what catches them.
+  - Regression: `tests.fixture_call` PASS, `npm run verify:voice` 18/18, `npm run verify` 55/55.
+- **Not tested:**
+  - real human Indian-accent speech;
+  - a real microphone, noise or echo;
+  - code-mixed sentences that are mostly English, where the model's judgement is untested.
+- **Observation:**
+  - Nancy described UBOSS features (scheduling, records, billing) that she was never given. That is invented product detail, and real product facts are needed before any user-facing use.
+  - The turn-2 Hindi line landed at logprob -1.30 here and -0.93 in the offline run, so the local threshold sits close to real variation. The Groq check backs it up.
+
+## Reproducible FlashHead Pro environment: lock resolved and install-tested locally; no RunPod (2026-12-11)
+- **Files:** `benchmark/pod/flashhead_env/`
+  - `requirements-inference.in`: a trimmed set, with a file:line reason for each package.
+  - `requirements-inference.lock.txt`: 97 pins with sha256 hashes; the file's sha256 starts `da746ded40c5`.
+  - `overrides.txt`: needed only to install the untrimmed upstream requirements.
+  - `README.md`: how the lock was made, the problems found and the install steps.
+- **Exact problems in upstream `requirements.txt`** (linux x86_64, py3.10, torch 2.7.1+cu128):
+  1. `nvidia-nccl-cu12==2.27.3` cannot be installed: torch requires `==2.26.2`.
+  2. `mediapipe==0.10.9` does not exist on PyPI.
+  3. mediapipe 0.10.21 needs numpy<2, while opencv≥4.12 needs numpy≥2.
+  4. **New:** `xfuser>=0.4.3` resolves to 0.8.0, which crashes at import with torch 2.7.1 (`custom_op() ... 'tags'`). FlashHead imports xfuser unconditionally, so generation would have crashed even after a successful install.
+- **Pins:**
+  - torch 2.7.1+cu128, numpy 2.2.6, mediapipe 0.10.35, xfuser 0.7.0, NCCL 2.26.2.
+  - Dropped because nothing on the CLI path imports them: gradio, flask, xformers, opencv, scikit-image, decord, ftfy, easydict.
+  - Added because they are imported directly: einops, pyyaml.
+  - Caveat: mediapipe 0.10.35 has no `mp.solutions`, so `use_face_crop=True` would fail. The smoke run leaves face crop off.
+- **flash_attn:**
+  - Optional: the FlashHead model falls back to torch SDPA.
+  - An official prebuilt wheel exists: `flash_attn-2.8.0.post2+cu12torch2.7cxx11abiTRUE-cp310-cp310-linux_x86_64.whl`, 244 MiB, sha256 `8d750281…0034`. Using it removes the 20-minute source build risk.
+- **Verified locally in WSL Ubuntu-22.04, throwaway venv:**
+  - hash-checked install of all 97 packages in 381 s from a cold cache;
+  - `uv pip check` passed;
+  - every CLI-path third-party import succeeded;
+  - CUDA SDPA and flash_attn ran on the local RTX 3050.
+- **Not verified:**
+  - FlashHead's own code and model inference were never run;
+  - the RTX 5090 Pod and its driver;
+  - the real Pod download time.
+- **Size:** about 4.25 GB of wheels (3.6 GB of that is torch, CUDA and triton), plus 244 MiB for flash_attn. The installed venv is 7.5 GB.
+- **Proposal for the next GPU run** (not yet applied; `smoke_flashhead_pro.sh` is unchanged):
+  - replace install_torch and install_requirements with one hash-locked `uv pip install --require-hashes --index-strategy unsafe-best-match -r requirements-inference.lock.txt` (`UV_HTTP_TIMEOUT=300`, step cap ≥1800 s);
+  - install the flash_attn wheel by URL with its hash;
+  - better, pre-build the venv on a network volume or in a custom image so that paid GPU minutes skip pip entirely.
+
+  This needs a new authorization before any RunPod action.
+
+## First live Groq test conversation: PASS (2026-12-11, 12:40 IST)
+- **Key handling:** the key had been placed in `backend/.env.example`, which is tracked. It was moved to the git-ignored `backend/.env` without being printed, and the placeholder was restored. The repo has no commits, so the key was never committed.
+- **Run:** `python -m tests.fixture_call --llm groq` with `openai/gpt-oss-20b` and `reasoning_effort=low`. Groq received only the system prompt, the 3 scripted English lines (as transcribed) and Nancy's earlier replies.
+- **Results:** all 3 transcripts exact; barge-in cancelled turn 2 with 0 late chunks; no playback underruns; no errors.
+- **Measured** (n = 3 turns, Python test client: playback is simulated, so device output latency is not included):
+
+  | | Turn 1 | Turn 2 | Turn 3 |
+  |---|---|---|---|
+  | Groq first token | 566 ms | 425 ms | 424 ms |
+  | End of speech → first audio | 3216 ms | 2273 ms | 2711 ms |
+  | Interruption → playback stop | – | 201 ms | – |
+  | First speech chunk length | 80 chars | 25 chars | 65 chars |
+
+  Turns 1 and 3 started with a long first sentence, so the first speech chunk took 1.1–1.5 s to synthesize.
+- **Observation:** the turn-3 reply described an onboarding process (call, setup guide) that the model was not given. The prompt forbids invented commitments, so Nancy still needs real product facts or stricter instructions before any user-facing use.
+
+## Voice preview with Groq: built and fixture-tested (2026-12-11)
+This is **scaffolding, not the live-avatar milestone**. Nancy stays a still portrait, the voice is the stock Kokoro `af_heart` voice, and the UI shows a "Voice preview" label.
+- **Backend** (`backend/uav_backend/`, standard-library HTTP and WebSocket server on 127.0.0.1:8787):
+  - Silero VAD v6 (bundled), faster-whisper `base.en` on CPU int8, the Groq streaming adapter (`llm.py`) and Kokoro ONNX on CPU.
+  - Speech-to-text and text-to-speech reuse models already on this PC, copied to `~/.cache/uavatar-live/models/`. **Nothing was downloaded.**
+  - Groq key: read from `backend/.env` (git-ignored); `.env.example` has a placeholder. The model is configurable and defaults to `openai/gpt-oss-20b`, a production model per console.groq.com/docs/models as checked 2026-12-11. The Llama 3.x models are listed as deprecated.
+- **Frontend:**
+  - `VoiceSession` (`frontend/src/session/voiceSession.ts`) implements the existing `AvatarSession`: AudioWorklet capture at 16 kHz, Web Audio playback, and `turn_id`-tagged audio that is discarded on interrupt.
+  - The call room keeps its design and adds a "Voice preview" badge and notice, a "Thinking…" state, live captions and a "Voice timings" panel.
+  - `?session=preview` keeps the simulated states.
+- **Tested (offline, fixture LLM, scripted English caller voiced by local Kokoro `am_michael`; no Groq call made):**
+  - `python -m tests.test_units`: 22/22. Covers SSE parsing, the Groq request (fake HTTP: key only in the header, only the conversation in the body), cancel, the chunker, and key hygiene.
+  - `python -m tests.fixture_call`: PASS. All 3 transcripts exact, barge-in cancelled turn 2, 0 audio chunks after the interrupt, no playback underruns.
+  - `npm run verify:voice` (headless Chrome, synthetic microphone): 18/18. `npm run verify` (simulated flow): 55/55, still passing.
+- **Measured** (fixture LLM, so the LLM time is a scripted 150 ms delay, not Groq), browser run:
+
+  | | Turn 1 | Turn 2 | Turn 3 |
+  |---|---|---|---|
+  | End of speech → first audio | 2349 ms | 2365 ms | 2342 ms |
+  | Endpoint wait | 600 ms | 650 ms | 621 ms |
+  | Speech-to-text | 617 ms | 648 ms | 646 ms |
+  | Text-to-speech, first chunk | 861 ms | 805 ms | 805 ms |
+  | Interruption → playback stop | – | **202 ms** | – |
+
+  - Breakdown: endpoint wait about 600, speech-to-text about 640, LLM 150 (fixture), first speech chunk about 800, the rest under 50.
+  - Interruption → playback stop includes the about 200 ms needed to confirm the interruption is speech.
+  - Device output latency is excluded (Chrome reported 52 ms).
+  - Sample size n = 3 turns. These numbers are provisional.
+- **Not yet tested:**
+  - a live Groq request, so no real first-token number yet;
+  - a real microphone, speakers and echo: the synthetic mic does not hear Nancy, and the UI recommends headphones;
+  - Hindi and Hinglish: `base.en` and Kokoro `af_heart` are English-only, so these need a multilingual STT and voice.
+- **Speed-up options, not applied:**
+  - Whisper on the RTX 3050 needs the CUDA 12 cuBLAS and cuDNN DLLs, roughly 0.6–1 GB to download;
+  - a shorter endpoint wait.
+
+## Smoke test run fh-pro-smoke-01: setup did not finish; Pod terminated (2026-12-11)
+- **Pod:** `87a4cao2uta2h0`, RTX 5090 Secure On-Demand at $1.39/h.
+  - Created 05:46:44Z (11:16:44 IST); terminated 06:33:10Z (12:03:10 IST), about **46.4 min**.
+  - Termination confirmed: `get-pod` returns 404.
+  - **Estimated cost ≈ $1.08.** The billing API had no records yet at the time of the check.
+- **Access:** direct SSH/SCP with a key generated for this Pod only (`PUBLIC_KEY` env). No account settings were changed. The five files were uploaded and verified at T+1:15.
+- **No videos and no generation timings.** Four attempts, all stopped during dependency setup:
+  1. `install_torch`: a wheel download hit a network timeout.
+  2. `install_requirements`: upstream pins `mediapipe==0.10.9`, which has no Linux wheel on PyPI.
+  3. Upstream `requirements.txt` conflicts with itself: `nvidia-nccl-cu12==2.27.3` vs torch 2.7.1's NCCL 2.26.2. mediapipe 0.10.21 also needs numpy<2, while opencv≥4.12 needs numpy≥2.
+  4. With overrides `mediapipe==0.10.35` and `nvidia-nccl-cu12==2.27.3` (dry-run resolved cleanly), `install_requirements` **timed out at 1200 s**. The Pod's downloads were slow, about 116 packages.
+- **Lessons for the next run:**
+  - Pre-resolve and pre-build the environment, either as a custom image or a lock file with wheels on a volume, so no paid GPU minutes go to pip.
+  - Put the overrides in the repo.
+  - Drop unneeded heavy requirements (gradio, xfuser) for inference.
+- **Retrieved:** `benchmark/runs/fh-pro-smoke-01/retrieved/` (git-ignored). Both archives were hash-verified.
+
+## Smoke test APPROVED (fresh, standalone); awaiting the Pod ID (2026-12-11)
+- **Approval:** reference `chat-approval-2026-12-11b-fh-pro-smoke-01`, a standalone message with no template lines.
+  - Paid run: one RTX 5090 Secure On-Demand Pod at up to $1.39/h, at most 105 min from Pod creation and $3.00 total.
+  - Termination: only the new test Pod, after the results are saved or by T+85 even if retrieval fails. T+105 is the hard backstop. Other project's resources excluded.
+- **Audio:** the user confirmed by listening that A02 reads the benchmark script correctly. The listen-check is closed.
+- **Re-checks before deploy** (`get-gpu-type`, read-only): **$1.39/h** Secure. Overall stock is now **LOW** (was MEDIUM), also LOW in EU-CZ-1, EU-RO-1, EUR-IS-1 and EUR-IS-2. Deploying may fail for lack of capacity.
+- **Upload files:** all five verified by SHA-256. The bundle rebuilds byte-identically, both manifests verify, and the input formats are OK.
+- **Readiness:** `validate-config --mode execute` is **READY (local checks only)**.
+- **Next:** the user deploys and sends the Pod ID. Nothing has been deployed yet.
+
+## Local frontend preview built (2026-12-11)
+- **What:** a runnable React + TypeScript + Vite app in `frontend/`, covering Sign in → Choose Nancy → Check microphone → Join the call. See `frontend/README.md`.
+- **Scaffolding:** sign-in is not wired ("Continue to preview"; no password field). Call states come from `PreviewSession`, and Nancy is a still portrait. The UI labels all of this "Preview". It is **not** the live-avatar milestone.
+- **Design:** tokens are centralized in `frontend/src/theme.css`. The violet gradient, glow, glass panels and white form follow the visual reference, with original UAvatar-Live branding, copy and layout.
+- **Design follow-ups (same day):** the selection and pre-call pages now sit on a violet hero band. The call room was redesigned with a blurred portrait backdrop, a framed avatar with an in-frame name plate, a state pill with a speaking equalizer, an in-frame "You" mic level and self-view, connecting/reconnecting overlays, and a glass "Call ended" summary card. Re-verified at 55/55.
+- **Adapter:** the UI talks only to the `AvatarSession` interface (`frontend/src/session/types.ts`); `createSession()` is the swap point for the self-hosted WebRTC session. Mute and End never block, including while connecting or reconnecting.
+- **Portrait:** `npm run link-media` copies the authorized `presenter.png` (sha256 `7ca1d2dd…`, original unchanged) into the git-ignored `frontend/public/local-media/`. It is not in tracked files.
+- **Verification:** `npm run verify` drives headless Chrome with fake devices at 1440×900 and 390×844. **55/55 checks passed**, including:
+  - the level meter responds;
+  - no media is requested before an explicit click;
+  - connecting, listening, speaking, reconnecting and ended states;
+  - mute while connecting;
+  - End and Mute stay inside the mobile viewport;
+  - captions are disabled and labelled;
+  - a denied microphone gets a plain-language explanation, plus Try again and listen-only;
+  - all tracks are stopped after End call and after backing out of pre-call;
+  - no console errors or 404s.
+
+  `tsc` and `vite build` also pass. **Not verified:** real hardware microphones and cameras, Safari and Firefox, and a real denial prompt (the denied case is simulated by rejecting `getUserMedia` with `NotAllowedError`).
+- **User authorization (2026-12-11):** "i authorize to use all the recordings and the images." The images are used here for the local preview only. They stay out of the repository, because that would need separate approval. The sales-call analysis is outside this frontend task and has not been started.
+- **Paid smoke run: back to PENDING.** The earlier approval reference (`chat-approval-2026-12-11-fh-pro-smoke-01`) was cleared from the private run config. It arrived in a message that also contained an unfilled template line, so the run needs a fresh approval. Execute readiness is NOT READY again, as expected. Benchmark configuration is unchanged.
+
+## Smoke test prepared; paid run pending (2026-12-11; approval later cleared, see above)
+- **Image:** the user selected **option B**, `presenter_square_760.png` (760×760). It is pixel-identical to the crop box (457, 0, 1217, 760) of the unchanged `presenter.png` and carries no embedded metadata. The asset manifest was rebuilt for B and verified; the A manifest is kept as superseded.
+- **Audio:** `A02-en-long.wav` and its manifest re-verified. **The listen-check and non-commercial confirmation are still pending**: the user's message contained the placeholder line, not a confirmation.
+- **Rate re-check (read-only, `get-gpu-type`):** RTX 5090 Secure costs **$1.39/h**. Stock is MEDIUM overall, LOW in EU-RO-1 and EUR-NO-1, which are the only data centres listed now.
+- **Approvals recorded, then cleared** (see the entry above). The earlier reference was `chat-approval-2026-12-11-fh-pro-smoke-01`:
+  - Paid run: one RTX 5090 Secure On-Demand Pod at up to $1.39/h, at most 105 min from creation and $3.00 in total incremental charges. The user deploys from the console.
+  - Termination: only the new test Pod, after saving results or by T+85 even if retrieval fails. T+105 is the hard backstop. The other project's resources are excluded.
+- **`validate-config --mode execute`:** READY at the time; NOT READY again after the reference was cleared.
+- **Next:** the user re-approves the paid run, then deploys and sends the Pod ID. Nothing has been deployed, uploaded or run.
+
+## Pre-launch checks (2026-12-11, local work plus read-only upstream lookups)
+- **Readiness (`validate-config --mode execute`, private config copy):** **NOT READY: 1 error, 5 missing.** All 5 are paid-run approval fields, intentionally left blank:
+  - error: `authorization.paid_execution_authorized` must be true;
+  - missing: `authorization.authorized_by`, `authorized_at_utc`, `authorization_reference`, `budget.max_worker_runtime_hours`, `budget.max_cost_usd`.
+- **Fixed:** `model.repository_commit`, `model.weights_revision` and `generation.precision` were missing; they are now set in the repo config and in the private copy.
+- **Pins** (official upstream):
+  - FlashHead code: `8ca0f753181ec972eb6eff8455638f0878a74317` (GitHub `main` HEAD).
+  - Model: `74d81686a7bd750b276ec1ade295bc4077c5868a`.
+  - wav2vec2: `22aad52d435eb6dbaf354bdad9b0da84ce7d6156`.
+  - The worker now checks out and verifies the commit, and downloads only at these revisions.
+- **Precision: bf16**, the `FlashHeadPipeline` default at the pinned commit, with no override in the launch path; lossy accel is off. A new worker step, `precision_evidence`, records the source lines, torch/CUDA, the GPU and bf16 support. The WSL synthetic dry run passed against the real pinned source.
+- **Image preprocessing:** scale to cover 512×512, then centre-crop, with no distortion. Two private previews were made:
+  - **A:** the original as the model sees it;
+  - **B:** a derived 760 px square crop, about 2.7× the face width, which is inside upstream's 1.5–3.0 face-crop range.
+
+  `presenter.png` is unchanged. The asset manifest waits for the user's choice.
+- **Audio:** provenance unchanged (ElevenLabs "Maya – Friendly and Cheerful", Free plan). The listen-check is **pending the user's confirmation**. Commercial-use terms are a separate, open decision.
+- **Bundle rebuilt:** `uav_tools.zip` sha256 `7e09de28bbb9b79b82bd98576505476c367d3947d3c16d1a9feb2d334f339555`.
+- **Tests:** 55 OK.
+
+## A02-en-long audio received; smoke-test inputs complete (2026-12-11, local only)
+- **Format:** `A02-en-long.wav` is PCM 16-bit, **16 kHz mono, 16.93 s**, about 15 FlashHead chunks of 1.12 s. Mean level −22.5 dB, peak −1.7 dB (no clipping). Three natural pauses of about 0.4 s. `check-inputs`: OK.
+- **Source:** TTS, ElevenLabs voice "Maya – Friendly and Cheerful", Free plan. The user states they are authorized to use it; that statement is recorded in the manifest.
+  - **Flags:**
+    - The provider's Free-plan terms (commercial use, attribution) were **not verified** in this step.
+    - This is a **stock voice, not Nancy's own voice**. It is fine for a lip-sync smoke test, but it is not the final voice.
+- **Content not machine-checked:** the cached local Whisper models are incomplete (vocabulary missing), and fetching them would be a download. The user should listen to confirm the script text.
+- **Manifests:** the original was copied byte-identically into the private smoke folder, and an `audio` manifest was built against the corpus. `verify-manifest` is OK for both the audio and asset manifests.
+- **Upload set:** all **5 files are ready** in the private folder: `uav_tools.zip`, `presenter.png`, `A02-en-long.wav`, `asset_manifest.json`, `audio_manifest.json`.
+- **Readiness check:** `validate-config --mode execute` on a private config copy with the inputs filled in reports **NOT READY: 1 error, 8 missing**. The input fields are all satisfied. What remains:
+  - authorization (4 fields) and run caps (2), which need the user's separate approval;
+  - the FlashHead commit and weights revision, to be resolved by a read-only lookup before launch;
+  - precision, which is left unset because it is unverified and will be recorded from the run logs.
+- **Open decision:** 16:9 `presenter.png` vs a derived square crop.
+
+## Sales-call inventory and presenter image preparation (2026-12-11, local only)
+
+### Recordings: verified inventory
+- **Extraction:** the three user-supplied ZIPs were extracted into a private folder **outside the repo**.
+  - The extraction rejects unsafe paths, symlinks, nested folders, encrypted entries and duplicate names; none were found.
+  - Every file size matched its archive entry.
+  - Two extra Downloads copies with a "(1)" suffix were byte-identical and were not used.
+- **Contents:** **12 WAV recordings (5 UK, 7 US) and 1 PDF.** Every PDF entry matches a WAV file name, and no file is missing or unreadable (checked with `ffprobe`).
+  - **UK:** PCM 16-bit, **8 kHz mono**, 128–495 s.
+  - **US:** PCM 16-bit, **48 kHz stereo**, 468–2,556 s. The PDF lists them as 8 kHz, so they may be upsampled; this is not verified.
+  - All durations match the PDF within rounding. The total is about 2.6 h.
+- **Flags:**
+  - UK 001/002 (494.8 s / 494.9 s) and UK 003/004 (384.26 s / 384.24 s) have near-identical durations but different hashes. They may be variants of the same call; not checked, because the content has not been inspected.
+- **The PDF** is a third-party data vendor's one-page metadata sheet: name, language, domain "CC", sample rate, channel layout, duration. **It states no usage terms, licence, consent basis or permitted purpose.** It also does not identify Nancy, the speakers' roles, or whether customers consented to AI analysis.
+- A private inventory (hashes, format facts, PDF cross-check) is stored outside the repo. No recording was listened to, transcribed or analysed.
+
+### Presenter image
+- `presenter.png` is a valid PNG, **1672×941** RGB. The original in Downloads is unmodified (same SHA-256 before and after).
+- A byte-identical copy and an `avatar_asset` manifest are in the private smoke-test folder. The manifest records the user's 2026-12-11 authorization statement as the consent reference, and notes that no separate consent document ID was supplied. `verify-manifest`: OK.
+- **Suitability (visual check):** front-facing, centred, well lit, neutral expression; the face is about 17% of the image width.
+- **Risk:** the image is 16:9, and FlashHead renders 512×512 with face crop off. How FlashHead fits a non-square image is not verified; it may squash or crop.
+  - Option: a separate **derived** centred square crop (about 941×941) as a second, clearly labelled file. Not created without approval.
+- `A02-en-long.wav` was **not found**. The single-speaker clip for the smoke test is still missing. The sales recordings are not substitutes for it.
+
+### Sales-call pilot: BLOCKED
+- **Blocker:** no stated clearance for internal AI analysis. The PDF has no terms, and none were supplied with the files.
+- **Transcription:** local transcription is technically available without installs (`faster-whisper` 1.2.1 with cached `small.en` / `base.en` models), but it was **not run**.
+- No playbook was created, because there is no evidence yet.
+
+## Launch-readiness check (2026-12-11): NOT READY (inputs missing)
+- **Option A chosen:** you deploy the Pod from the console and set the Jupyter password. Termination and paid execution each need your separate approval.
+- **Read-only reads:**
+  - RTX 5090 Secure costs $1.39/h; stock is MEDIUM overall and LOW per data centre.
+  - Template `runpod-torch-v280`: image `…ubuntu2404`, 30 GB disk, 50 GB `/workspace` volume, ports 8888/http and 22/tcp, `startJupyter: true`.
+  - **Expected cost:** T+85 ≈ $1.98; the T+105 backstop ≈ $2.45.
+- **Upload files:** `benchmark/runs/fh-pro-smoke-01/upload/uav_tools.zip` was built (git-ignored), sha256 `c463bbbf2404a9707585f493808601cd5a703336b3d34eb8f34f729debd873d5`.
+- **Blocked:** the photo path, consent reference, WAV path and audio source arrived as template placeholders. No input check was run, no manifests were built, and no private file was read.
+- **Tests:** 55 unit tests OK.
+
+## Final local preparation for the FlashHead Pro smoke test (2026-12-11)
+
+### Completed (no spend, no Pod, no uploads)
+- **Recording script:** the `A02-en-long` text is extracted from the corpus, and a local FFmpeg conversion command is given. The command was tested on a synthetic tone and produces mono 16-bit PCM WAV at 16 kHz with metadata stripped.
+- **New `bench.py check-inputs`:** checks WAV format and duration, and photo type and size (from the file signature). It prints format facts only. A missing-file crash found in testing was fixed.
+- **Transfer:** switched to the official template `runpod-torch-v280` (`…ubuntu2404`), because RunPod documents JupyterLab only for official PyTorch templates, and only when `JUPYTER_PASSWORD` is set. Upload and download lists are in [FIRST_GPU_RUN.md §4](FIRST_GPU_RUN.md#4-file-transfer-jupyterlab-browser-upload-and-download). The SSH alternative is described but not prepared.
+- **Worker script:**
+  - Labels: the two generations are now `run1_new_process_first` and `run2_new_process_repeat_cached_files`. No warm-model timing is claimed. Output is labelled "fixed-audio smoke test".
+  - `CUTOFF_EPOCH` is enforced in the script, along with an operator `STOP` file and a `.sha256` written next to the archive.
+  - Installs now use the preinstalled `uv`, because the Ubuntu 24.04 system Python is PEP-668 managed.
+- **Schedule:** gates at T+15 (transfer), T+50 (setup), T+70 (work cutoff) and T+85 (terminate regardless). The 105-min / $3.00 limits are planned with 15 min of margin. The failure path puts shutdown first.
+- **`make_bundle.py`:** builds a reproducible, code-only `uav_tools.zip` with LF line endings.
+- **`.gitignore`:** now also covers `*.png`, `*.jpg`, `*.jpeg`, `*.webp`, `*.heic`, `*.tar.gz`, `*.tgz` and `*.zip`. `git check-ignore` confirmed that videos, private manifests, photos, archives and the bundle are all ignored.
+- **Charges:** RunPod pricing docs (read 2026-12-11) give $0.10/GB/month for container and Pod-volume disk, and no ingress or egress fees.
+
+### Evidence
+- **Unit tests:** `python -W error::ResourceWarning -m unittest discover -s benchmark/tests` gives **55 tests OK**.
+- **Worker script dry run:** a synthetic run in local WSL Ubuntu 22.04 (stubs only; no GPU, network or provider) exercised four paths:
+  - full run: exit 0, both videos archived;
+  - cutoff before `run1`: exit 3;
+  - `STOP` file: exit 3;
+  - failed step: exit 1.
+
+  Every path produced a hashed archive. The timing figures in that dry run come from stubs and are not measurements.
+
+### Not verified (only a paid run can do it)
+Real installs, flash-attn wheel availability, JupyterLab on this Pod, GPU compatibility, output quality, and all timings.
+
+### Blockers and next steps
+Needed from the user:
+- the recorded WAV, the photo path and the consent reference;
+- approval of the plan, the limits, the deploy option and termination authority.
+
+Then, before launch: validate the inputs, build the manifests and re-read the rate.
+
+## Smoke-test planning and local preparation (2026-12-11)
+
+### Decisions recorded
+- The existing Pod and the 3 network volumes belong to the user's **other avatar project**. UAvatar-Live will not use, modify, stop or terminate them, or run commands in them.
+- UAvatar-Live will use a **separate, short-lived Pod**, but only after the user approves the concrete plan.
+- **Nothing was created or started.** The only provider calls were two read-only GPU catalog reads.
+
+### Completed
+- [FIRST_GPU_RUN.md](FIRST_GPU_RUN.md) was rewritten as a concrete plan:
+  - **Hardware:** 1× RTX 5090 Secure at $1.39/h, 60 GB disk, no volume.
+  - **Inputs:** clip `A02-en-long`, run twice (`run1`, `run2`), with `FLASHHEAD_LOSSY_ACCEL=0`.
+  - **Time:** one-time setup vs per-test time, 27–95 min in total.
+  - **Cost and caps:** $0.63–$2.20 estimated; caps proposed at 1.75 h / $3.00.
+  - It also lists what to save, the inputs still needed, and the shutdown rules.
+- `benchmark/pod/smoke_flashhead_pro.sh` (worker script):
+  - It installs the pinned environment with a timeout on each step, downloads Pro-only weights with pinned revisions behind a licence guard, runs two generations, samples `nvidia-smi`, and packs a tarball.
+  - It **has not run on any GPU.**
+- `benchmark/pod/run_step.py` is the step timer. It records the upstream FlashHead chunk-log lines, labelled as upstream-reported.
+- New `step_start`/`step_end`/`upstream_chunk_reported` events, with step, upstream and GPU sections in the summary.
+- CLI: `verify-manifest` and `summarize --gpu-csv`.
+- `benchmark/configs/flashhead_pro_smoke.json` is the proposed config. It contains no caps and no authorization.
+
+### Evidence
+- `python -W error::ResourceWarning -m unittest discover -s benchmark/tests`: **47 tests OK** (the 40 earlier tests plus 7 new ones: step success, failure, timeout, missing binary, chunk-log parsing, cross-clock step refusal, GPU CSV).
+- `bash -n` passes on the worker script, and its embedded Python compiles.
+- `validate-config`:
+  - The smoke config is VALID for preparation.
+  - `--mode execute` reports NOT READY: 1 error and 11 missing fields (authorization, caps, manifests, consent, pins, precision).
+- `verify-manifest` returned OK on a matching synthetic file and MISMATCH (exit 1) on a tampered one. This used scratchpad data only.
+
+### Blockers and next steps
+- Waiting for user approval of the GPU, caps and scope.
+- Needed from the user:
+  - a consented photo and consent reference;
+  - the frozen `A02-en-long` WAV;
+  - a file-transfer method;
+  - permission to create and terminate one Pod and run commands only inside it.
+
+## Read-only RunPod inspection (2026-12-11, user-authorized)
+
+### What was read
+Pod list, Pod details, GPU catalog entry, account balance, network volumes, and pod/volume billing history. Only read tools were used. **No start, stop, create, modify or exec actions**, and nothing was downloaded or installed. Identifiers, IPs, SSH details and itemised billing are intentionally kept out of this file.
+
+### Findings
+- **Balance:** prepaid, consistent with the ~$105 reported.
+- **One Pod, RUNNING when read:**
+  - 1× RTX PRO 6000 Blackwell Server Edition (96 GB), Secure cloud, $2.69/h.
+  - Image `runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2204`; 220 GB container disk; no volume attached.
+  - Idle (0% GPU utilisation), no provider-scheduled stop.
+  - **Later confirmed by the user to belong to the other avatar project.** Left untouched.
+- **3 standard network volumes** (440 GB total, ≈$1.32/day), none attached to the Pod. Later confirmed as the other project's. Left untouched.
+- **FlashHead Pro on this GPU:**
+  - It is **not among FlashHead's documented GPUs** (those are the RTX 4090 and 5090).
+  - It is the same Blackwell generation as the 5090, with ample VRAM.
+  - Software compatibility (torch 2.7.1 pin vs the image's 2.8.0, flash-attn on this GPU, the FP8 path) and real-time speed are **untested**.
+- **Licence wording corrected:** the earlier "legal sign-off" requirement had no basis in the project rules.
+  - Evaluation of Pro is supported by its documented Apache-2.0 component terms.
+  - Production use is flagged as not cleared, and no clearance process has been defined.
+
+### Proposed (not authorized)
+(Superseded by the smoke-test plan above: the existing Pod is not to be used.) The earlier proposal was 1.5 h / $5.00 on that Pod.
+
+### Still needed from the user
+- Which Pod (if any) UAvatar-Live may use.
+- Run authorization and caps.
+- A consented photo and consent reference.
+- Frozen test audio.
+
+---
+
+## Prompt 03: Local benchmark tooling and evidence gaps (2026-12-11)
+
+### Completed
+- **Local benchmark tooling** in [`benchmark/uavbench/`](../benchmark/uavbench/), run as `python benchmark/bench.py`. It uses the Python standard library only.
+  - Config validation in prepare and execute-readiness modes.
+  - Corpus validation.
+  - Avatar/audio manifests (SHA-256, size, stdlib WAV metadata; consent stays unknown until a reference is supplied).
+  - A versioned JSONL event format (`uav.events/1`).
+  - Metric summaries that refuse cross-clock subtraction, keep cold, warm, conversation and interruption metrics apart, apply the P95 sample-count policy, and compute cost only from a supplied rate and billable hours.
+- **Tests:** `python -m unittest discover -s benchmark/tests -v` ran **40 tests, all passing** (CPU only, about 0.1 s).
+  - A mutation check (disabling the same-clock rule) made a test fail, as intended. The code was then restored.
+  - A CLI run on synthetic data, written to the session scratchpad and not the repo, produced the expected output.
+- **Research re-verification** of FlashHead and Ditto. The corrections are in [MODEL_SCREENING.md §7](MODEL_SCREENING.md#7-corrections-made-in-prompt-03):
+  - FlashHead **Lite is blocked**: the required LTX-Video 0.9 VAE is licensed for academic/research use only, excluding commercialization.
+  - FlashHead **Pro** uses only components the model card documents as Apache-2.0. Those documented terms support internal evaluation. Production use is not cleared (see the ambiguities in MODEL_SCREENING §3.1). It remains the primary candidate.
+  - **Ditto is blocked**: its required InsightFace detector is non-commercial only, and its checkpoint, landmark203 and HuBERT terms are undocumented. There is currently **no suitable fallback**.
+  - FlashHead consumes **1.12 s (Pro) / 0.96 s (Lite)** of new audio per step. The "1.32 s" figure is the 33-frame window, and there is no lookahead beyond the current chunk.
+  - Pro is published as real-time only on an **RTX 5090 with lossy FP8 acceleration**.
+  - The H100 issue (#63) remains unresolved and undocumented.
+- **[FIRST_GPU_RUN.md](FIRST_GPU_RUN.md)**: a handoff checklist for a bounded Stage 0 smoke test.
+- The example config gained `authorization.authorization_reference` and `inputs.avatar_asset_manifest_file`. The P95 label "indicative" was renamed "exploratory" in the harness spec.
+
+### Not done / not verified
+- **No model integration.** No GPU adapter exists, and no fake adapter was written.
+- **No live call and no GPU performance verified.** All PRD targets remain unverified.
+- **No cloud actions, paid calls, downloads, repository clones or installations.** Only public web pages were read.
+
+### Remaining blockers before the first GPU run
+- From the user:
+  - RunPod GPU type and count, Pod configuration, complete hourly rate and storage charges.
+  - Runtime and USD caps.
+  - Explicit authorization for the run.
+  - A consented reference photo and consent reference.
+  - Frozen fixed audio (at least `A01-en-short` and `A02-en-long`).
+- GPU compatibility with Pro is unknown. Real-time has been published only on an RTX 5090.
+
+### Next proposed step (Prompt 04, pending the inputs above)
+Write the FlashHead Pro worker adapter with event instrumentation. Then, only with authorization and caps, run the Stage 0 smoke test from [FIRST_GPU_RUN.md](FIRST_GPU_RUN.md).
+
+---
+
+## Prompt 02 — Model screening and benchmark preparation (2026-12-11)
+
+### Completed
+- **Public web research** on the official repos, LICENSE files, Hugging Face model cards, papers and project pages.
+  - **Shortlisted:** SoulX-FlashHead, Ditto, Live Avatar (Alibaba Quark), SoulX-FlashTalk and MuseTalk 1.5.
+  - **Screened out:** AURA (non-commercial), AVTR-1 (non-commercial renderer and streamer), AvatarForcing (weight licence not stated), OmniMate and Omni-LiveAvatar (not released), and StreamAvatar (paper inaccessible).
+  - Details are in [MODEL_SCREENING.md](MODEL_SCREENING.md).
+- **Conditional recommendation:**
+  - Primary: **SoulX-FlashHead** (Lite first, then Pro).
+  - Fallback: **Ditto**.
+  - Both depend on resolving the licence questions and on GPU compatibility.
+  - Live Avatar and FlashTalk are quality references only. Each needs 5–8 high-end GPUs per stream.
+- **Benchmark preparation:**
+  - [`benchmark/corpus.json`](../benchmark/corpus.json) holds the text cases only.
+  - [`benchmark/config.example.json`](../benchmark/config.example.json) holds the run contract, with unknowns set to `null`.
+  - [BENCHMARK_HARNESS_SPEC.md](BENCHMARK_HARNESS_SPEC.md) covers result fields, timing correlation, stages and budget gates.
+  - [BENCHMARK_PLAN.md](BENCHMARK_PLAN.md) and [ARCHITECTURE.md](ARCHITECTURE.md) now link to these.
+- `.gitignore` now also covers `benchmark/runs/`, `benchmark/results/` and `benchmark/audio/`.
+
+### Not done / not verified
+- **No model or inference verified.**
+  - Nothing has been cloned, installed or downloaded.
+  - Nothing has been run on any GPU, local or cloud.
+  - No audio has been generated.
+- **No cloud or paid service activity.**
+  - No RunPod access.
+  - No voice or LLM APIs called.
+- All upstream speed and quality figures are **published claims**, not our measurements.
+- All PRD performance targets remain **unverified**.
+
+### Unresolved evidence gaps
+See [MODEL_SCREENING.md §6](MODEL_SCREENING.md#6-remaining-evidence-gaps). In short:
+- Weight-licence clarifications: FlashHead #86/#88, Ditto ONNX components #97/#98, Live Avatar #61.
+- FlashHead first-frame latency, audio buffering, A/V sync, and behaviour on Hopper GPUs.
+- Ditto online-mode correctness and VRAM.
+- Listening-state quality. No shortlisted model documents a listening state.
+- Hindi and Hinglish behaviour.
+
+### Missing prerequisites (block the first GPU run)
+- RunPod GPU type and count, Pod configuration, the complete hourly rate, and storage charges.
+- Explicit spend and runtime caps for the run, and authorization to execute.
+- A consented avatar reference image (or video, for MuseTalk), with a consent record.
+- A licence decision on whether evaluating FlashHead Lite/Pro and Ditto is acceptable.
+- A decision on how the Suite A audio is produced (human recording vs TTS), plus confirmed pronunciation of UAvatar, Nancy, UBOSS and UCXO, and a native-speaker check of the Hindi and Hinglish text.
+
+### Next proposed step (Prompt 03, pending authorization)
+Implement the benchmark harness locally (worker-side timing, manifest hashing, result writer) without GPU spend, and freeze the Suite A audio once its source is decided. After that, a Stage 0 smoke test on a user-specified RunPod GPU, under explicit caps.
+
+---
+
+## Prompt 01 — Foundation (2026-12-11)
+
+### Inspected
+- Project root: `C:\Users\USER\Desktop\UAvatar-Live`. It was empty and not inside any Git repository.
+- Local tools (read-only version checks):
+
+| Tool | Result |
+|---|---|
+| OS | Windows 11 Pro 10.0.26300 (Git Bash / MSYS2 + PowerShell 5.1 available) |
+| Git | 2.56.0.windows.4 |
+| Python | 3.12.10 (`python`, `py`); `python3` alias not available |
+| pip / uv | pip 25.0.1 / uv 0.13.10 |
+| Node.js / npm | v26.13.0 / 11.20.0 |
+| FFmpeg / ffprobe | 9.1 (gyan.dev full build) |
+| Local GPU | NVIDIA GeForce RTX 3050, 8 GB, driver 610.88. **Local dev GPU only, not the RunPod GPU.** |
+| Missing | pnpm, yarn, bun, conda, Docker, runpodctl (none installed; not required yet) |
+
+### Created
+`AGENTS.md`, `CLAUDE.md` (imports AGENTS.md for Claude Code), `README.md`, `checklist.md`, `.gitignore`, `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/BENCHMARK_PLAN.md`, `docs/BUDGET.md` and `docs/STATUS.md`. A local Git repository was initialized, with no commit and no remote. The Git author is unset.
+
+### Not done
+No cloud actions, no installs, no downloads and no inference. No live avatar output exists.

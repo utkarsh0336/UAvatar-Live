@@ -1,0 +1,8 @@
+# Same versions as deploy/hostinger/requirements.lock for the speech path; GPU onnxruntime instead of CPU.
+faster-whisper==1.2.1
+ctranslate2==4.9.0
+kokoro-onnx==0.6.1
+onnxruntime-gpu==1.23.2
+phonemizer==3.6.0
+espeakng-loader==0.2.4
+numpy==2.2.6

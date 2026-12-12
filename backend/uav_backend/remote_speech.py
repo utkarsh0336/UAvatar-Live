@@ -1,0 +1,172 @@
+"""Speech on the live GPU pod (benchmark/musetalk/pod/speech_worker.py): the same Whisper base.en and Kokoro models
+the backend runs on CPU, reached through the SSH tunnel. Same STT/TTS interfaces as uav_backend.speech, so the
+conversation code does not change.
+
+Failure recovery: any error or timeout on the pod falls back to the local CPU model for that request, and after
+`max_failures` consecutive failures the remote side is switched off for the rest of the call.
+"""
+from __future__ import annotations
+
+import json
+import socket
+import struct
+import threading
+import time
+
+import numpy as np
+
+from .speech import Transcript
+
+
+class _Conn:
+    def __init__(self, port: int, host: str = "127.0.0.1", timeout: float = 8.0):
+        self.addr, self.timeout = (host, port), timeout
+        self.sock: socket.socket | None = None
+        self.lock = threading.Lock()
+        self.rid = 0
+
+    def _open(self) -> socket.socket:
+        s = socket.create_connection(self.addr, timeout=self.timeout)
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        s.settimeout(self.timeout)
+        return s
+
+    def _rx(self, n: int) -> bytes:
+        b = bytearray()
+        while len(b) < n:
+            x = self.sock.recv(n - len(b))
+            if not x:
+                raise ConnectionError("speech worker closed the connection")
+            b += x
+        return bytes(b)
+
+    def call(self, typ: bytes, payload: bytes) -> tuple[bytes, bytes]:
+        with self.lock:
+            if self.sock is None:
+                self.sock = self._open()
+            self.rid += 1
+            rid = self.rid
+            try:
+                body = struct.pack("<I", rid) + payload
+                self.sock.sendall(struct.pack("<I", len(body) + 1) + typ + body)
+                while True:
+                    n = struct.unpack("<I", self._rx(4))[0]
+                    msg = self._rx(n)
+                    rtyp, p = msg[:1], msg[1:]
+                    if rtyp == b"P":
+                        continue
+                    if struct.unpack("<I", p[:4])[0] == rid:
+                        return rtyp, p[4:]
+            except (OSError, ConnectionError, struct.error):
+                self.close_locked()
+                raise
+
+    def close_locked(self) -> None:
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+        self.sock = None
+
+    def close(self) -> None:
+        with self.lock:
+            self.close_locked()
+
+
+class _Remote:
+    def __init__(self, port: int, fallback, log, max_failures: int, timeout: float):
+        self.conn = _Conn(port, timeout=timeout)
+        self.fallback, self.log, self.max_failures = fallback, log, max_failures
+        self.failures = 0
+        self.last_ms: float | None = None  # pod-side compute time of the last request (metrics)
+        self.used_remote = False
+
+    @property
+    def enabled(self) -> bool:
+        return self.failures < self.max_failures
+
+    def _failed(self, what: str, e: Exception) -> None:
+        self.failures += 1
+        self.log(f"remote {what} failed ({e}); using the local model"
+                 + ("; remote speech off for this call" if not self.enabled else ""))
+
+    def close(self) -> None:
+        self.conn.close()
+
+
+class RemoteSTT(_Remote):
+    def __init__(self, port: int, fallback, log=print, max_failures: int = 2, timeout: float = 6.0):
+        super().__init__(port, fallback, log, max_failures, timeout)
+
+    def transcribe(self, pcm16: bytes, sample_rate: int) -> Transcript:
+        if self.enabled and sample_rate == 16000:
+            try:
+                typ, p = self.conn.call(b"S", pcm16)
+                if typ == b"T":
+                    d = json.loads(p)
+                    self.last_ms, self.used_remote, self.failures = d.get("ms"), True, 0
+                    return Transcript(d["text"], d["avg_logprob"], d["compression_ratio"], d["no_speech_prob"])
+                raise RuntimeError(json.loads(p).get("error", "error"))
+            except Exception as e:  # noqa: BLE001
+                self._failed("STT", e)
+        self.used_remote = False
+        return self.fallback.transcribe(pcm16, sample_rate)
+
+
+class RemoteTTS(_Remote):
+    sample_rate = 24000
+
+    def __init__(self, port: int, fallback, log=print, max_failures: int = 2, timeout: float = 6.0):
+        super().__init__(port, fallback, log, max_failures, timeout)
+
+    def synthesize(self, text: str) -> np.ndarray:
+        if self.enabled:
+            try:
+                typ, p = self.conn.call(b"K", json.dumps({"text": text}).encode())
+                if typ == b"W":
+                    sr, ms = struct.unpack("<If", p[:8])
+                    self.last_ms, self.used_remote, self.failures = round(ms, 1), True, 0
+                    if sr != 24000:
+                        raise RuntimeError(f"unexpected sample rate {sr}")
+                    return np.frombuffer(p[8:], "<i2").astype(np.float32) / 32768.0
+                raise RuntimeError(json.loads(p).get("error", "error"))
+            except Exception as e:  # noqa: BLE001
+                self._failed("TTS", e)
+        self.used_remote = False
+        return self.fallback.synthesize(text)
+
+
+def probe(port: int, timeout: float = 3.0) -> bool:
+    """True when a speech worker answers a ping on this port."""
+    return worker_device(port, timeout) is not None
+
+
+def worker_device(port: int, timeout: float = 3.0) -> str | None:
+    """The device the speech worker reports ("cuda", "cpu", or "remote" if it does not say); None if no answer."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            body = json.dumps({"t": time.time()}).encode()
+            s.sendall(struct.pack("<I", len(body) + 1) + b"P" + body)
+            head = b""
+            while len(head) < 5:
+                chunk = s.recv(5 - len(head))
+                if not chunk:
+                    return None
+                head += chunk
+            if head[4:5] != b"P":
+                return None
+            n = struct.unpack("<I", head[:4])[0] - 1
+            data = b""
+            while len(data) < n:
+                chunk = s.recv(n - len(data))
+                if not chunk:
+                    break
+                data += chunk
+            try:
+                return str(json.loads(data).get("device") or "remote")
+            except ValueError:
+                return "remote"
+    except OSError:
+        return None

@@ -1,0 +1,84 @@
+# ISOLATED STAGING for one approved Live Video Call evaluation (2026-12-12). Not production.
+# Project: uavatar-live-staging, under /srv/uavatar-live-staging. Production (uavatar-live, :8795) is untouched.
+#   web     the same app image built from the current code, on 172.16.1.1:8797, its own access code and secret
+#   tunnel  SSH to the one evaluation pod; forwards the pod's MuseTalk (8790) and GPU speech worker (8792) to
+#           127.0.0.1:18790 / :18792 inside web's network namespace. Uses a key made for this pod only.
+# The app never creates, starts or stops a pod (LIVE_GPU=none). The pod is created and terminated by the operator.
+#   up:    POD_HOST=<ip> POD_PORT=<port> docker compose -p uavatar-live-staging -f compose.staging.yml up -d
+#   down:  docker compose -p uavatar-live-staging -f compose.staging.yml down
+name: uavatar-live-staging
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/hostinger/Dockerfile
+    image: uavatar-live:staging
+    restart: "no"
+    env_file:
+      - /srv/uavatar-live-staging/private/staging.env    # chmod 600; never in Git
+    environment:
+      DEPLOY_MODE: hosted
+      VIDEO_RENDERER: none            # delayed InfiniteTalk video replies stay off
+      TRUST_PROXY: "1"
+      LIVE_AVATAR: musetalk
+      LIVE_AVATAR_PORT: "18790"
+      LIVE_SPEECH_PORT: "18792"
+      LIVE_LABEL: "staging evaluation"
+      LIVE_GPU: none                  # no automatic GPU provisioning
+      MAX_CALLS: "1"
+    ports:
+      - "172.16.1.1:8797:8787"
+    volumes:
+      - /srv/uavatar-live/private/media:/data/media:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,exec,size=256m
+      - /data/video-replies:rw,size=64m,uid=10001
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cpus: "2"
+    mem_limit: 2g
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  tunnel:
+    image: uavatar-live:staging
+    restart: unless-stopped           # reconnects if the SSH link drops
+    network_mode: "service:web"       # 127.0.0.1 here is web's localhost
+    depends_on: [web]
+    entrypoint: ["ssh"]
+    command:
+      - -N
+      - -i
+      - /data/pod/id_pod
+      - -p
+      - "${POD_PORT:?set POD_PORT}"
+      - -o
+      - StrictHostKeyChecking=accept-new
+      - -o
+      - UserKnownHostsFile=/tmp/known_hosts
+      - -o
+      - ExitOnForwardFailure=yes
+      - -o
+      - ServerAliveInterval=10
+      - -o
+      - ServerAliveCountMax=3
+      - -L
+      - 127.0.0.1:18790:127.0.0.1:8790
+      - -L
+      - 127.0.0.1:18792:127.0.0.1:8792
+      - "root@${POD_HOST:?set POD_HOST}"
+    volumes:
+      - /srv/uavatar-live-staging/private/pod:/data/pod:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,size=8m,uid=10001
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }

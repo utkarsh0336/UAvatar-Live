@@ -1,0 +1,92 @@
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials*.json
+.claude/settings.local.json
+
+# --- Python ---
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# --- Node ---
+node_modules/
+dist/
+build/
+.next/
+.vite/
+.turbo/
+*.tsbuildinfo
+
+# --- Caches / logs ---
+.cache/
+logs/
+*.log
+.DS_Store
+Thumbs.db
+
+# --- Private inputs (avatars, voices, consent records) ---
+private/
+inputs/
+avatars/
+consent/
+# reference photos and transfer archives (private likeness / generated media)
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.heic
+*.tar.gz
+*.tgz
+*.zip
+
+# --- Model weights ---
+models/
+weights/
+checkpoints/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.bin
+*.onnx
+*.engine
+*.gguf
+
+# --- Generated media and recordings ---
+outputs/
+recordings/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+
+# --- Benchmark artifacts ---
+benchmarks/results/
+benchmarks/runs/
+benchmark/results/
+benchmark/runs/
+benchmark/audio/
+*.jsonl
+
+# Frontend: private local media (portraits) never committed
+frontend/public/local-media/
+frontend/verify-out/

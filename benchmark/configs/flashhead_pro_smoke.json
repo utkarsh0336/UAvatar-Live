@@ -1,0 +1,86 @@
+{
+  "_comment": "PROPOSED FlashHead Pro Stage 0 smoke-test config. NOT AUTHORIZED: caps and authorization are unset until the user approves the plan in docs/FIRST_GPU_RUN.md. Proposed limits: 105 min / $3.00 total incremental charges (not authorized). Rate is the RunPod catalog Secure price read on 2026-12-11; re-read before any run. Commit/revision are pinned and recorded by the pod script at run time.",
+  "schema_version": "0.1.0",
+  "run_id": "fh-pro-smoke-01",
+  "stage": "smoke",
+  "authorization": {
+    "paid_execution_authorized": false,
+    "authorized_by": null,
+    "authorized_at_utc": null,
+    "authorization_reference": null,
+    "authorization_note": "A paid GPU run may start only when the user has explicitly authorized this specific run, its caps, and its GPU configuration."
+  },
+  "budget": {
+    "max_worker_runtime_hours": null,
+    "max_cost_usd": null,
+    "complete_worker_hourly_rate_usd": 1.39,
+    "storage_cost_usd_per_month": null,
+    "counts_paid_time_from": "resource billing start (includes provisioning, image pull, weight download, model load, compile, warmup)",
+    "counts_paid_time_until": "resource billing stop (includes shutdown delay)",
+    "stop_when_projected_cost_exceeds_cap": true
+  },
+  "model": {
+    "candidate": "SoulX-FlashHead",
+    "variant": "Pro",
+    "repository_url": "https://github.com/Soul-AILab/SoulX-FlashHead",
+    "repository_commit": "8ca0f753181ec972eb6eff8455638f0878a74317",
+    "weights_source": "https://huggingface.co/Soul-AILab/SoulX-FlashHead-1_3B@74d81686a7bd750b276ec1ade295bc4077c5868a (Model_Pro, VAE_Wan) + facebook/wav2vec2-base-960h@22aad52d435eb6dbaf354bdad9b0da84ce7d6156",
+    "weights_revision": "74d81686a7bd750b276ec1ade295bc4077c5868a",
+    "weights_sha256": null,
+    "code_licence": "Apache-2.0",
+    "weight_licence": "Apache-2.0 per model card component list (HF metadata: other); production use not cleared",
+    "licence_review_status": "evaluation_supported"
+  },
+  "environment": {
+    "provider": "RunPod (Secure cloud, on-demand Pod)",
+    "gpu_type": "NVIDIA GeForce RTX 5090",
+    "gpu_count": 1,
+    "gpu_vram_gb": 32,
+    "region": null,
+    "container_image": "runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404 (official template runpod-torch-v280; JupyterLab only when JUPYTER_PASSWORD is set)",
+    "container_image_digest": null,
+    "cuda_version": null,
+    "driver_version": null,
+    "python_version": "3.10 (uv venv; system Python 3.12 left untouched)",
+    "torch_version": "2.7.1+cu128",
+    "attention_backend": "flash-attn 2.8.0.post2",
+    "client_location": null,
+    "client_to_worker_rtt_ms": null,
+    "this_repo_commit": null
+  },
+  "inputs": {
+    "avatar_asset_manifest_file": null,
+    "avatar_consent_record_id": null,
+    "corpus_file": "benchmark/corpus.json",
+    "corpus_version": "0.1.0",
+    "audio_manifest_file": null,
+    "audio_manifest_sha256": null
+  },
+  "generation": {
+    "output_width": 512,
+    "output_height": 512,
+    "target_video_fps": 25,
+    "precision": "bf16",
+    "sampling_steps": 4,
+    "random_seed": 42,
+    "seed_supported": true,
+    "audio_sample_rate_hz": 16000,
+    "audio_chunk_ms": 1120,
+    "audio_lookahead_ms": 0,
+    "frames_per_chunk": 28,
+    "compile_enabled": null
+  },
+  "procedure": {
+    "warmup_runs": 0,
+    "measured_runs": 2,
+    "concurrent_sessions": 1,
+    "cases": [
+      "A02-en-long"
+    ],
+    "interrupt_offsets_ms": [],
+    "stability_duration_minutes": null
+  },
+  "_notes": {
+    "precision": "bf16 = FlashHeadPipeline default param_dtype at commit 8ca0f75; inference.py passes no override; FLASHHEAD_LOSSY_ACCEL=0 disables FP8 GEMM / FP16 VAE accumulation / fused bf16 RoPE. Worker step precision_evidence records the source lines and torch bf16 support at run time."
+  }
+}

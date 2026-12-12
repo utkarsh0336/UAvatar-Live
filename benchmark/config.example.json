@@ -1,0 +1,81 @@
+{
+  "_comment": "Example benchmark run configuration. Copy to a run-specific file outside Git or under benchmark/runs/ (git-ignored). null = unknown / not yet decided. No secrets or real resource identifiers belong here. Validate with: python benchmark/bench.py validate-config <file> [--mode execute]. licence_review_status: unreviewed | evaluation_supported | evaluation_unclear | blocked. stage: smoke | short_fixed_audio | repeated_turns | stability.",
+  "schema_version": "0.1.0",
+  "run_id": null,
+  "stage": "smoke",
+  "authorization": {
+    "paid_execution_authorized": false,
+    "authorized_by": null,
+    "authorized_at_utc": null,
+    "authorization_reference": null,
+    "authorization_note": "A paid GPU run may start only when the user has explicitly authorized this specific run, its caps, and its GPU configuration."
+  },
+  "budget": {
+    "max_worker_runtime_hours": null,
+    "max_cost_usd": null,
+    "complete_worker_hourly_rate_usd": null,
+    "storage_cost_usd_per_month": null,
+    "counts_paid_time_from": "resource billing start (includes provisioning, image pull, weight download, model load, compile, warmup)",
+    "counts_paid_time_until": "resource billing stop (includes shutdown delay)",
+    "stop_when_projected_cost_exceeds_cap": true
+  },
+  "model": {
+    "candidate": null,
+    "variant": null,
+    "repository_url": null,
+    "repository_commit": null,
+    "weights_source": null,
+    "weights_revision": null,
+    "weights_sha256": null,
+    "code_licence": null,
+    "weight_licence": null,
+    "licence_review_status": null
+  },
+  "environment": {
+    "provider": null,
+    "gpu_type": null,
+    "gpu_count": null,
+    "gpu_vram_gb": null,
+    "region": null,
+    "container_image": null,
+    "container_image_digest": null,
+    "cuda_version": null,
+    "driver_version": null,
+    "python_version": null,
+    "torch_version": null,
+    "attention_backend": null,
+    "client_location": null,
+    "client_to_worker_rtt_ms": null,
+    "this_repo_commit": null
+  },
+  "inputs": {
+    "avatar_asset_manifest_file": null,
+    "avatar_consent_record_id": null,
+    "corpus_file": "benchmark/corpus.json",
+    "corpus_version": "0.1.0",
+    "audio_manifest_file": null,
+    "audio_manifest_sha256": null
+  },
+  "generation": {
+    "output_width": null,
+    "output_height": null,
+    "target_video_fps": null,
+    "precision": null,
+    "sampling_steps": null,
+    "random_seed": null,
+    "seed_supported": null,
+    "audio_sample_rate_hz": null,
+    "audio_chunk_ms": null,
+    "audio_lookahead_ms": null,
+    "frames_per_chunk": null,
+    "compile_enabled": null
+  },
+  "procedure": {
+    "warmup_runs": null,
+    "measured_runs": null,
+    "concurrent_sessions": 1,
+    "cases": [],
+    "interrupt_offsets_ms": [],
+    "stability_duration_minutes": null
+  }
+}

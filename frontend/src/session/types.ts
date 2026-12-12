@@ -1,0 +1,104 @@
+/**
+ * Avatar call session interface. The UI talks only to this interface, so the
+ * preview implementation can later be swapped for the self-hosted WebRTC session
+ * (see docs/ARCHITECTURE.md: MediaTransport, turn_id-based interruption).
+ */
+
+export type CallState =
+  | "idle"
+  | "connecting"
+  | "listening"
+  | "thinking"
+  | "speaking"
+  | "reconnecting"
+  | "ended"
+  | "failed";
+
+export interface SessionCapabilities {
+  /** True only when the session delivers real live captions. */
+  liveCaptions: boolean;
+  /** True when the session delivers real avatar video (not a still portrait). */
+  remoteVideo: boolean;
+  /** True when the session's states are simulated (preview builds). */
+  simulated: boolean;
+  /** Short mode label shown in the call room, e.g. "Preview" or "Voice preview". Absent for a live avatar. */
+  label?: string;
+  /** Video replies mode: each reply is rendered into a clip (with its own audio) before it plays. */
+  videoReplies?: boolean;
+}
+
+/** Actual state of one video reply, as reported by the backend. */
+export type ReplyState = "transcribing" | "preparing" | "rendering" | "ready" | "failed";
+
+export interface ReplyStatus {
+  turnId: number;
+  state: ReplyState;
+  /** Wall-clock ms when this state started (for an elapsed timer). */
+  since: number;
+  waitingForPrevious?: boolean;
+  renderer?: string;
+  fixture?: boolean;
+  error?: string;
+  renderS?: number;
+}
+
+/** Per-turn timings reported by the voice backend (milliseconds unless noted). */
+export interface TurnMetrics {
+  turn_id: number;
+  llm: string;
+  model: string;
+  endpoint_wait_ms: number | null;
+  stt_ms: number | null;
+  llm_first_token_ms: number | null;
+  first_tts_ms: number | null;
+  eos_to_first_audible_ms?: number;
+  mode?: string;
+  renderer?: string;
+  fixture?: boolean;
+  render_s?: number | null;
+  eos_to_video_ready_ms?: number | null;
+  eos_to_video_playing_ms?: number | null;
+  render_error?: string;
+  output_latency_ms?: number;
+  interrupted?: string;
+  barge_onset_to_playback_stop_ms?: number | null;
+  discarded_chunks?: number | null;
+}
+
+export type SessionEvent =
+  | { type: "state"; state: CallState; reason?: string }
+  | { type: "caption"; speaker: "avatar" | "user"; text: string; final: boolean }
+  | { type: "remote-media"; stream: MediaStream | null }
+  | { type: "metrics"; metrics: TurnMetrics }
+  | { type: "notice"; text: string }
+  | { type: "reply-state"; status: ReplyStatus | null }
+  | { type: "reply-video"; showing: boolean; turnId: number; fixture: boolean; renderer: string }
+  | { type: "live-avatar"; on: boolean; renderer: string; label?: string }
+  /** Live video call: the GPU renderer is being prepared, ready, or unavailable (the call continues as voice). */
+  | { type: "live-status"; state: LiveState; message: string; etaS?: number };
+
+export type LiveState = "starting" | "warming" | "ready" | "lost" | "unavailable";
+
+export interface ConnectOptions {
+  avatarId: string;
+  /** Local microphone track to send. Null joins listen-only. */
+  microphone: MediaStreamTrack | null;
+}
+
+export interface AvatarSession {
+  readonly capabilities: SessionCapabilities;
+  /** Video replies mode only: the element that plays reply clips (the call room mounts it). */
+  readonly videoElement?: HTMLVideoElement | null;
+  /** Live avatar canvas (benchmark wiring); shown only after the backend announces a live avatar. */
+  readonly live?: { canvas: HTMLCanvasElement; enabled: boolean } | null;
+  getState(): CallState;
+  /** Starts connecting and returns immediately; progress arrives as events. */
+  connect(options: ConnectOptions): void;
+  /** Must never block or throw; safe in any state, including while connecting. */
+  setMicrophoneEnabled(enabled: boolean): void;
+  /** Must never block or throw; idempotent. */
+  end(reason?: string): void;
+  subscribe(listener: (event: SessionEvent) => void): () => void;
+}
+
+export type SessionFactory = () => AvatarSession;

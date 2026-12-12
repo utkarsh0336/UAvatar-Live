@@ -1,0 +1,154 @@
+"""Backend settings from backend/.env plus the process environment (environment wins).
+
+Secrets are held in memory only. `describe()` never includes secret values.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_ENV_PATH = BACKEND_DIR / ".env"
+SECRET_KEYS = {"GROQ_API_KEY", "SESSION_SECRET"}
+MODELS = Path.home() / ".cache" / "uavatar-live" / "models"
+PRIVATE = Path.home() / "Documents" / "UAvatar-private"
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not path.exists():
+        return values
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[key.strip()] = value
+    return values
+
+
+@dataclass
+class Settings:
+    llm_provider: str = "groq"
+    groq_api_key: str = field(default="", repr=False)
+    groq_model: str = "openai/gpt-oss-20b"
+    groq_reasoning_effort: str = "low"
+    groq_max_completion_tokens: int = 400
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    whisper_model_dir: str = ""
+    whisper_device: str = "cpu"
+    whisper_compute_type: str = "int8"
+    kokoro_model: str = ""
+    kokoro_voices: str = ""
+    kokoro_voice: str = "af_heart"
+    kokoro_speed: float = 1.0
+    host: str = "127.0.0.1"
+    port: int = 8787
+    env_path: str = ""
+    # --- Video replies (optional) ---
+    video_renderer: str = "none"        # none | fixture | infinitetalk
+    live_avatar: str = "none"           # none | musetalk (streaming benchmark via SSH tunnel; never in hosted)
+    live_avatar_port: int = 8790
+    live_speech_port: int = 0           # GPU speech worker port (0 = keep CPU Whisper/Kokoro) for LIVE_AVATAR=musetalk
+    live_label: str = "benchmark"       # label next to "AI-generated" for a static (tunnel/fake) live renderer
+    live_gpu: str = "none"              # none | runpod (on-demand pod with spending caps; needs RUNPOD_API_KEY)
+    presenter_image: str = ""
+    video_out_dir: str = ""
+    fixture_render_delay_s: float = 3.0
+    fixture_fail_turns: str = ""        # comma list of turn ids that the fixture renderer fails (tests)
+    it_ssh_host: str = ""
+    it_ssh_port: int = 22
+    it_ssh_key: str = ""
+    it_known_hosts: str = ""
+    it_remote_root: str = "/root/uav-it"
+    # --- Hosted deployment (DEPLOY_MODE=hosted) ---
+    deploy_mode: str = "local"          # local | hosted
+    public_origins: str = ""            # comma list, e.g. https://nancy.example.com
+    access_code_hashes: str = ""        # comma list of sha256 hex digests (python -m uav_backend.access hash)
+    session_secret: str = field(default="", repr=False)
+    static_dir: str = ""                # built frontend (frontend/dist), served in hosted mode
+    media_dir: str = ""                 # private portrait folder, served at /local-media/
+    max_call_s: int = 900
+    max_calls: int = 1                  # concurrent calls (pilot limit)
+    video_max_waiting: int = 1          # render jobs from all callers allowed to wait behind the running one
+    trust_proxy: bool = False           # read the client address from X-Forwarded-For (behind the edge proxy)
+
+    @property
+    def hosted(self) -> bool:
+        return self.deploy_mode == "hosted"
+
+    @property
+    def groq_key_configured(self) -> bool:
+        k = self.groq_api_key.strip()
+        return bool(k) and not k.startswith("your-")
+
+    def describe(self) -> dict:
+        """Safe summary for /api/health and logs: no secret values."""
+        return {
+            "llm_provider": self.llm_provider,
+            "groq_model": self.groq_model,
+            "groq_key_configured": self.groq_key_configured,
+            "stt": {"model": Path(self.whisper_model_dir).name, "device": self.whisper_device,
+                    "compute_type": self.whisper_compute_type},
+            "tts": {"engine": "kokoro-onnx", "voice": self.kokoro_voice},
+            "env_file": self.env_path,
+            "video_renderer": self.video_renderer,
+            "deploy_mode": self.deploy_mode,
+        }
+
+
+def load_settings(env_path: Path | None = None) -> Settings:
+    path = env_path or Path(os.environ.get("UAV_ENV_FILE", DEFAULT_ENV_PATH))
+    v = {**read_env_file(path), **{k: os.environ[k] for k in os.environ if k.isupper()}}
+
+    def get(key: str, default: str) -> str:
+        val = v.get(key, "")
+        return val if val != "" else default
+
+    return Settings(
+        llm_provider=get("LLM_PROVIDER", "groq").lower(),
+        groq_api_key=v.get("GROQ_API_KEY", ""),
+        groq_model=get("GROQ_MODEL", "openai/gpt-oss-20b"),
+        groq_reasoning_effort=v.get("GROQ_REASONING_EFFORT", "low"),
+        groq_max_completion_tokens=int(get("GROQ_MAX_COMPLETION_TOKENS", "400")),
+        groq_base_url=get("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
+        whisper_model_dir=get("WHISPER_MODEL_DIR", str(MODELS / "whisper" / "base.en")),
+        whisper_device=get("WHISPER_DEVICE", "cpu"),
+        whisper_compute_type=get("WHISPER_COMPUTE_TYPE", "int8"),
+        kokoro_model=get("KOKORO_MODEL", str(MODELS / "kokoro" / "kokoro-v1.0.onnx")),
+        kokoro_voices=get("KOKORO_VOICES", str(MODELS / "kokoro" / "voices-v1.0.bin")),
+        kokoro_voice=get("KOKORO_VOICE", "af_heart"),
+        kokoro_speed=float(get("KOKORO_SPEED", "1.0")),
+        host=get("BACKEND_HOST", "127.0.0.1"),
+        port=int(get("BACKEND_PORT", "8787")),
+        env_path=str(path),
+        live_speech_port=int(get("LIVE_SPEECH_PORT", "0")),
+        live_label=get("LIVE_LABEL", "benchmark"),
+        live_gpu=get("LIVE_GPU", "none").lower(),
+        video_renderer=get("VIDEO_RENDERER", "none").lower(),
+        live_avatar=get("LIVE_AVATAR", "none").lower(),
+        live_avatar_port=int(get("LIVE_AVATAR_PORT", "8790")),
+        presenter_image=get("PRESENTER_IMAGE", str(PRIVATE / "fh-pro-smoke-01" / "presenter.png")),
+        video_out_dir=get("VIDEO_OUT_DIR", str(PRIVATE / "video-replies")),
+        fixture_render_delay_s=float(get("FIXTURE_RENDER_DELAY_S", "3.0")),
+        fixture_fail_turns=get("FIXTURE_FAIL_TURNS", ""),
+        it_ssh_host=get("IT_SSH_HOST", ""),
+        it_ssh_port=int(get("IT_SSH_PORT", "22")),
+        it_ssh_key=get("IT_SSH_KEY", str(PRIVATE / "it-pod" / "id_it_pod")),
+        it_known_hosts=get("IT_KNOWN_HOSTS", str(PRIVATE / "it-pod" / "known_hosts")),
+        it_remote_root=get("IT_REMOTE_ROOT", "/root/uav-it"),
+        deploy_mode=get("DEPLOY_MODE", "local").lower(),
+        public_origins=get("PUBLIC_ORIGINS", ""),
+        access_code_hashes=get("ACCESS_CODE_HASHES", ""),
+        session_secret=v.get("SESSION_SECRET", ""),
+        static_dir=get("STATIC_DIR", ""),
+        media_dir=get("MEDIA_DIR", ""),
+        max_call_s=int(get("MAX_CALL_S", "900")),
+        max_calls=max(1, int(get("MAX_CALLS", "1"))),
+        video_max_waiting=max(0, int(get("VIDEO_MAX_WAITING", "1"))),
+        trust_proxy=get("TRUST_PROXY", "0") in ("1", "true", "yes"),
+    )

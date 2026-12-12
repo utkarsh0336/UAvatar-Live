@@ -1,0 +1,44 @@
+# UAvatar-Live on the Hostinger KVM 4 VPS (srv2005629). Project name: uavatar-live.
+# Run from /srv/uavatar-live/app/deploy/hostinger:  docker compose -p uavatar-live up -d --build
+#
+# Not public by itself: the port binds to UAV_BIND_IP (default 127.0.0.1). HTTPS and the public name come from
+# the existing edge proxy on :443 (ucxo-edge), which needs a separate, approved route (see edge-route.caddy).
+name: uavatar-live
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/hostinger/Dockerfile
+    image: uavatar-live:local
+    restart: unless-stopped
+    env_file:
+      - /srv/uavatar-live/private/uavatar.env     # chmod 600, root-owned; never in Git
+    environment:
+      DEPLOY_MODE: hosted
+      VIDEO_RENDERER: none                         # Video replies off. No GPU is ever started by this app.
+      TRUST_PROXY: "1"
+    ports:
+      - "${UAV_BIND_IP:-127.0.0.1}:8795:8787"
+    volumes:
+      - /srv/uavatar-live/private/media:/data/media:ro   # nancy-portrait.png (consented likeness)
+      # Hosted Video replies (OFF). Only for a separately approved GPU test, with a pod that is already running:
+      #   1. put that pod's SSH key in /srv/uavatar-live/private/it-pod/ (id_it_pod, known_hosts; owner uid 10001, mode 600)
+      #   2. uncomment the two lines below, and in uavatar.env set VIDEO_RENDERER=infinitetalk, IT_SSH_HOST, IT_SSH_PORT,
+      #      IT_SSH_KEY=/data/it-pod/id_it_pod, IT_KNOWN_HOSTS=/data/it-pod/known_hosts
+      #   3. remove "VIDEO_RENDERER: none" from environment above, then: docker compose -p uavatar-live up -d
+      # The app never creates or starts a pod. Renders are limited server-wide to 1 running + VIDEO_MAX_WAITING waiting.
+      # - /srv/uavatar-live/private/it-pod:/data/it-pod
+      # - /srv/uavatar-live/private/video-replies:/data/video-replies
+    read_only: true
+    tmpfs:
+      - /tmp:rw,exec,size=256m                     # exec: Kokoro loads its espeak library from /tmp
+      - /data/video-replies:rw,size=512m,uid=10001
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cpus: "4"
+    mem_limit: 3g
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

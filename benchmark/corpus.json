@@ -1,0 +1,108 @@
+{
+  "corpus_version": "0.1.0",
+  "created": "2026-12-11",
+  "status": "proposed text only; no audio has been recorded or generated",
+  "speaking_instruction": "Speak naturally at a normal conversational pace and volume. Do not exaggerate articulation, do not over-enunciate, and do not slow down for the avatar.",
+  "duration_note": "Scripts are proposals. Durations are unknown until audio is recorded or generated once; actual durations are read from the frozen audio files, never from this file.",
+  "open_questions": [
+    "Pronunciation of UAvatar, Nancy, UBOSS and UCXO must be confirmed by the user before audio is frozen.",
+    "Hindi and Hinglish texts should be reviewed by a native speaker before audio is frozen."
+  ],
+  "suites": {
+    "A_fixed_audio": {
+      "purpose": "Isolate avatar-engine performance: the same frozen audio files are fed to every candidate model; no ASR/LLM/TTS in the loop.",
+      "cases": [
+        {
+          "id": "A01-en-short",
+          "language": "en",
+          "purpose": "Short reply; first-frame latency and lip-sync on a brief utterance.",
+          "text": "Sure, I can help with that."
+        },
+        {
+          "id": "A02-en-long",
+          "language": "en",
+          "purpose": "Longer reply; sustained FPS, identity stability, plosives (p/b/m) and closures.",
+          "text": "Before we begin, let me briefly explain how this works. You can ask me about your account, a product, or anything you'd like to plan. If I'm moving too quickly, just stop me and I'll pause. My goal is to give you a clear, practical answer, and then check whether it actually helped."
+        },
+        {
+          "id": "A03-en-pause",
+          "language": "en",
+          "purpose": "Natural mid-utterance pause; avatar must not freeze or reset during the pause.",
+          "text": "Let me think about that for a second... okay. I'd suggest starting with the smaller plan, and upgrading later if you need more."
+        },
+        {
+          "id": "A04-en-interruptible",
+          "language": "en",
+          "purpose": "Long run-on reply used as the playback target for interruption tests; interruption point is defined by time offset in the frozen audio, not by text.",
+          "text": "There are three things to consider here: first, how many people will use the system every day, second, how quickly they expect an answer, and third, how much you are willing to spend each month, because each of those changes the setup we would recommend in a fairly significant way."
+        },
+        {
+          "id": "A05-hi",
+          "language": "hi",
+          "purpose": "Hindi reply; lip-sync on Hindi phonemes (assessed separately from English benchmark).",
+          "text": "नमस्ते! मैं आपकी मदद करने के लिए यहाँ हूँ। आप मुझसे कोई भी सवाल पूछ सकते हैं।"
+        },
+        {
+          "id": "A06-hinglish",
+          "language": "hi-en (Hinglish, Latin script)",
+          "purpose": "Code-mixed reply; lip-sync on mixed phonemes (assessed separately).",
+          "text": "Haan bilkul, main aapko yeh feature abhi explain karti hoon. Pehle settings open kijiye, phir profile pe click kijiye."
+        },
+        {
+          "id": "A07-en-product-terms",
+          "language": "en",
+          "purpose": "Product names; checks TTS pronunciation and lip-sync on non-dictionary words.",
+          "text": "Hi, I'm Nancy, your UAvatar assistant. I can walk you through UBOSS, or show you how UCXO fits into your workflow."
+        }
+      ]
+    },
+    "B_live_conversation": {
+      "purpose": "Full pipeline: browser microphone, turn detection, ASR, LLM, TTS, avatar, transport. Measures end-to-end latency (T1-T6 in docs/PRD.md). Prompts are what the human tester says; avatar replies are not scripted.",
+      "cases": [
+        {
+          "id": "B01-en-greeting",
+          "language": "en",
+          "purpose": "Short turn; end-of-speech to first synchronized audible response.",
+          "user_prompt": "Hi, can you hear me?"
+        },
+        {
+          "id": "B02-en-question-with-pause",
+          "language": "en",
+          "purpose": "Turn detection must not cut in during a natural pause.",
+          "user_prompt": "I wanted to ask about... um... how pricing works for teams."
+        },
+        {
+          "id": "B03-en-long-answer-interrupt",
+          "language": "en",
+          "purpose": "Ask for a long answer, then interrupt mid-sentence; measures playback stop, backend cancellation, and return to listening.",
+          "user_prompt": "Explain in detail how you would onboard a new customer.",
+          "interrupt_prompt": "Sorry, stop, can you just give me the short version?"
+        },
+        {
+          "id": "B04-en-repeated-turns",
+          "language": "en",
+          "purpose": "Ten or more consecutive short turns for latency distribution and stability.",
+          "user_prompt": "Free-form short questions from a fixed list maintained with the run sheet."
+        },
+        {
+          "id": "B05-en-product-terms",
+          "language": "en",
+          "purpose": "ASR recognition and TTS pronunciation of product names.",
+          "user_prompt": "Nancy, what is the difference between UBOSS and UCXO in UAvatar?"
+        },
+        {
+          "id": "B06-hi",
+          "language": "hi",
+          "purpose": "Hindi conversation turn (separate assessment after English).",
+          "user_prompt": "आप मेरी क्या मदद कर सकती हैं?"
+        },
+        {
+          "id": "B07-hinglish",
+          "language": "hi-en (Hinglish, Latin script)",
+          "purpose": "Code-mixed conversation turn (separate assessment after English).",
+          "user_prompt": "Mujhe UAvatar ka demo chahiye, kaise start karun?"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,141 @@
+"""Minimal RFC 6455 WebSocket support on top of http.server (standard library only)."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import socket
+import struct
+import threading
+
+GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+OP_CONT, OP_TEXT, OP_BIN, OP_CLOSE, OP_PING, OP_PONG = 0x0, 0x1, 0x2, 0x8, 0x9, 0xA
+MAX_MESSAGE = 8 * 1024 * 1024
+
+
+class ConnectionClosed(Exception):
+    pass
+
+
+def accept_key(client_key: str) -> str:
+    return base64.b64encode(hashlib.sha1((client_key + GUID).encode()).digest()).decode()
+
+
+class WebSocket:
+    def __init__(self, sock: socket.socket, rfile, mask_outgoing: bool = False):
+        self.sock = sock
+        self.rfile = rfile
+        self.mask_outgoing = mask_outgoing  # True only for clients
+        self.send_lock = threading.Lock()
+        self.closed = False
+
+    def _read_exact(self, n: int) -> bytes:
+        buf = b""
+        while len(buf) < n:
+            chunk = self.rfile.read(n - len(buf))
+            if not chunk:
+                raise ConnectionClosed()
+            buf += chunk
+        return buf
+
+    def recv(self) -> tuple[int, bytes]:
+        """Return (opcode, payload) for the next complete text/binary message."""
+        message, message_op = b"", None
+        while True:
+            b1, b2 = self._read_exact(2)
+            fin, op = b1 & 0x80, b1 & 0x0F
+            masked, length = b2 & 0x80, b2 & 0x7F
+            if length == 126:
+                length = struct.unpack(">H", self._read_exact(2))[0]
+            elif length == 127:
+                length = struct.unpack(">Q", self._read_exact(8))[0]
+            if length > MAX_MESSAGE:
+                self.close(1009)
+                raise ConnectionClosed()
+            mask = self._read_exact(4) if masked else None
+            payload = self._read_exact(length)
+            if mask:
+                payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload)) if length < 64 else _unmask(payload, mask)
+            if op == OP_PING:
+                self._send_frame(OP_PONG, payload)
+                continue
+            if op == OP_PONG:
+                continue
+            if op == OP_CLOSE:
+                if not self.closed:
+                    try:
+                        self._send_frame(OP_CLOSE, payload[:2])
+                    except OSError:
+                        pass
+                self.closed = True
+                raise ConnectionClosed()
+            if op in (OP_TEXT, OP_BIN):
+                message_op, message = op, payload
+            elif op == OP_CONT:
+                message += payload
+            if fin and message_op is not None:
+                return message_op, message
+
+    def _send_frame(self, op: int, payload: bytes) -> None:
+        header = bytearray([0x80 | op])
+        mask_bit = 0x80 if self.mask_outgoing else 0
+        n = len(payload)
+        if n < 126:
+            header.append(mask_bit | n)
+        elif n < 65536:
+            header.append(mask_bit | 126)
+            header += struct.pack(">H", n)
+        else:
+            header.append(mask_bit | 127)
+            header += struct.pack(">Q", n)
+        if self.mask_outgoing:
+            import os
+
+            mask = os.urandom(4)
+            header += mask
+            payload = _unmask(payload, mask)
+        with self.send_lock:
+            self.sock.sendall(bytes(header) + payload)
+
+    def send_text(self, text: str) -> None:
+        if not self.closed:
+            self._send_frame(OP_TEXT, text.encode("utf-8"))
+
+    def send_bytes(self, data: bytes) -> None:
+        if not self.closed:
+            self._send_frame(OP_BIN, data)
+
+    def close(self, code: int = 1000) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            self._send_frame(OP_CLOSE, struct.pack(">H", code))
+        except OSError:
+            pass
+
+
+def _unmask(payload: bytes, mask: bytes) -> bytes:
+    import numpy as np
+
+    arr = np.frombuffer(payload, dtype=np.uint8)
+    m = np.frombuffer((mask * (len(payload) // 4 + 1))[: len(payload)], dtype=np.uint8)
+    return (arr ^ m).tobytes()
+
+
+def client_connect(host: str, port: int, path: str = "/ws", timeout: float = 10.0) -> WebSocket:
+    """Tiny WebSocket client for local tests."""
+    import os
+
+    sock = socket.create_connection((host, port), timeout=timeout)
+    key = base64.b64encode(os.urandom(16)).decode()
+    req = (f"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+           f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
+    sock.sendall(req.encode())
+    rfile = sock.makefile("rb")
+    status = rfile.readline()
+    if b" 101 " not in status:
+        raise ConnectionError(f"handshake failed: {status!r}")
+    while rfile.readline() not in (b"\r\n", b""):
+        pass
+    sock.settimeout(None)
+    return WebSocket(sock, rfile, mask_outgoing=True)

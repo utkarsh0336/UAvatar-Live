@@ -1,0 +1,53 @@
+# SoulX-FlashHead Pro -- trimmed inference requirements (CLI path only)
+#
+# Target: Linux x86_64 (manylinux_2_28), CPython 3.10, CUDA 12.8 wheels.
+# Upstream: Soul-AILab/SoulX-FlashHead @ 8ca0f753181ec972eb6eff8455638f0878a74317
+# Path covered: `python generate_video.py --model_type pro ...` single GPU,
+#   FLASHHEAD_LOSSY_ACCEL=0, use_face_crop False (the default).
+# NOT covered: gradio_app*.py, Lite model (LTX VAE), multi-GPU USP beyond what
+#   xfuser already provides, FLASHHEAD_LOSSY_ACCEL=1 (needs vllm), face crop.
+# Evidence (file:line in the pinned upstream tree) is given per package;
+# see README.md for the list of upstream packages that were dropped and why.
+#
+# Compile with the exact command in README.md (uv pip compile, --no-build).
+
+# --- torch stack: from https://download.pytorch.org/whl/cu128 (local version +cu128) ---
+torch==2.7.1+cu128            # everywhere; triton comes with it (fused_rmsnorm_rope.py:9, wan/modules/conv_fp16.py:4)
+torchvision==0.22.1+cu128     # flash_head/utils/utils.py:6 (torchvision.transforms)
+
+# --- imported at load time on the CLI path ---
+diffusers>=0.34.0             # flash_head/src/modules/flash_head_model.py:7-8 (ModelMixin, ConfigMixin)
+transformers==4.57.3          # flash_head/audio_analysis/wav2vec2.py:1-2, flash_head_pipeline.py:11
+accelerate>=1.8.1             # not imported directly; diffusers/transformers use it when present for
+                              # low-CPU-memory model loading (from_pretrained). Kept to match upstream load behaviour.
+xfuser==0.7.0                 # flash_head/src/modules/flash_head_model.py:12-17 -- UNCONDITIONAL top-level import,
+                              # even on single GPU. Brings yunchang, distvae, einops, PyYAML, peft, av, ...
+                              # Upstream says >=0.4.3, which resolves to 0.8.0; 0.8.0 FAILS to import with
+                              # torch 2.7.1 (xfuser/model_executor/layers/usp_sdma.py:362 passes `tags=` to
+                              # torch.library.custom_op -> TypeError). 0.7.0/0.6.0/0.5.0/0.4.5 import OK
+                              # (tested in WSL, fresh process, 2026-12-11). 0.7.0 = newest that works.
+einops                        # flash_head_model.py:6, flash_head_pipeline.py:9, wan/modules/vae.py:7 (not in upstream
+                              # requirements.txt; previously only arrived transitively via xfuser)
+pyyaml                        # flash_head/inference.py:2 (not in upstream requirements.txt; transitive)
+loguru                        # generate_video.py:12, flash_head/inference.py:5, usp_device.py:2, wan/modules/vae.py:8
+imageio                       # generate_video.py:9 (mp4 writer in save_video)
+imageio-ffmpeg                # runtime backend of imageio.get_writer(format='mp4') in generate_video.py:92
+librosa                       # generate_video.py:10 (librosa.load)
+pyloudnorm                    # flash_head/utils/utils.py:8 (module-level import)
+pillow                        # flash_head_pipeline.py:3, utils/utils.py:5, utils/facecrop.py:7
+numpy                         # everywhere
+
+# mediapipe: only USED by flash_head/utils/cpu_face_handler.py (face crop), but
+# flash_head_pipeline.py:17 -> utils/facecrop.py:10 -> utils/cpu_face_handler.py:1
+# executes `import mediapipe as mp` at module load, so it must be importable.
+# Upstream pins 0.10.9, which is not on PyPI at all (no wheels, no sdist).
+# 0.10.35 is a py3-none manylinux_2_28 wheel with no numpy<2 / jax / protobuf<5 pins.
+# CAVEAT: 0.10.35 has no `mediapipe.solutions` (verified by listing the wheel), so
+# use_face_crop=True would fail at cpu_face_handler.py:16 (mp.solutions...). The
+# planned run does not use face crop. If it is ever needed, use mediapipe==0.10.21
+# (still has solutions; requires numpy<2, jax, jaxlib, protobuf<5) -- see README.md.
+mediapipe==0.10.35
+
+# Weight download step in smoke_flashhead_pro.sh uses snapshot_download; transformers 4.57.3
+# also requires huggingface_hub<1.0. Listing it here removes the separate install there.
+huggingface_hub<1.0

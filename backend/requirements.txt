@@ -1,0 +1,11 @@
+# Backend runtime (voice call + optional video replies client). Versions match the tested Windows setup.
+faster-whisper==1.2.1
+ctranslate2==4.9.0
+kokoro-onnx==0.6.1
+onnxruntime==1.31.1
+numpy==2.5.4
+av==19.0.2
+tokenizers==0.23.3
+espeakng-loader==0.2.4
+soundfile==0.14.0
+pillow==13.0.0

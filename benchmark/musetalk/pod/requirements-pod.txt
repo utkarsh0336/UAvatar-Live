@@ -1,0 +1,12 @@
+# Added on top of the image's torch 2.8.0 (runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2204, Python 3.12).
+# Pins follow MuseTalk requirements.txt (c7513c27) where a py3.12 wheel exists; numpy 1.23.5 has none -> 1.26.4.
+diffusers==0.30.2
+transformers==4.39.2
+accelerate==0.28.0
+huggingface_hub==0.30.2
+opencv-python-headless==4.9.0.80
+librosa==0.11.0
+soundfile==0.12.1
+einops==0.8.1
+omegaconf==2.3.0
+numpy==1.26.4

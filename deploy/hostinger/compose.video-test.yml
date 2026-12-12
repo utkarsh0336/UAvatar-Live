@@ -1,0 +1,17 @@
+# ONLY for one separately approved hosted InfiniteTalk test, with a pod that is already running.
+#   IT_SSH_HOST=<ip> IT_SSH_PORT=<port> docker compose -p uavatar-live -f compose.yml -f compose.video-test.yml up -d
+# Revert (Video replies off again):  docker compose -p uavatar-live -f compose.yml up -d
+# The app never creates, starts or stops a pod; it only uses this one over SSH with a key made for it.
+services:
+  web:
+    environment:
+      VIDEO_RENDERER: infinitetalk
+      IT_SSH_HOST: ${IT_SSH_HOST:?set IT_SSH_HOST}
+      IT_SSH_PORT: ${IT_SSH_PORT:?set IT_SSH_PORT}
+      IT_SSH_KEY: /data/it-pod/id_it_pod
+      IT_KNOWN_HOSTS: /data/it-pod/known_hosts
+      VIDEO_MAX_WAITING: "1"
+      VIDEO_OUT_DIR: /data/video-out
+    volumes:
+      - /srv/uavatar-live/private/it-pod:/data/it-pod
+      - /srv/uavatar-live/private/video-replies:/data/video-out

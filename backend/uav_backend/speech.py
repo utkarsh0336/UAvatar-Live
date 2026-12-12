@@ -1,0 +1,215 @@
+"""Local speech adapters: STT (faster-whisper) and TTS (Kokoro ONNX), plus text chunking."""
+from __future__ import annotations
+
+import os
+import re
+import threading
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+
+
+# Names and product terms that must survive transcription unchanged.
+PRODUCT_TERMS = ["UAvatar-Live", "Nancy", "UBOSS", "UCXO"]
+STT_PROMPT = ", ".join(PRODUCT_TERMS) + "."
+# Known mis-hearings of those terms by base.en (whole words, case-insensitive).
+_TERM_FIXES = [
+    (re.compile(r"\bU-?BOS\b", re.I), "UBOSS"),
+    (re.compile(r"\bU-?C-?X-?O\b|\bU-?XO\b", re.I), "UCXO"),
+    (re.compile(r"\b(you|u)[ -]?avatar[ -]live\b", re.I), "UAvatar-Live"),
+    (re.compile(r"\byou boss\b", re.I), "UBOSS"),
+    # A lone "by" (optionally "by Nancy") is the farewell "Bye", never the preposition.
+    (re.compile(r"^\s*by\b(?=[\s,.!]*(nancy)?[\s.!]*$)", re.I), "Bye"),
+]
+# The product-term prompt helps long utterances (UBOSS, UCXO...) but on short ones it makes base.en
+# invent a continuation ("What?" -> "What the...", "Sure." -> "Sure, eh?"). Measured on 144 synthetic clips,
+# 6 voices incl. Hindi-accent: prompt always + beam 1 = 129/144; prompt only above 1.6 s + beam 5 = 138/144,
+# same median time (UAvatar-private/stt-ab-01/).
+STT_PROMPT_MIN_S = 1.6
+STT_BEAM = 5
+_NON_LATIN = re.compile(r"[\u0900-\u0DFF\u0600-\u06FF\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]")
+
+
+@dataclass
+class Transcript:
+    text: str
+    avg_logprob: float = 0.0
+    compression_ratio: float = 0.0
+    no_speech_prob: float = 0.0
+
+    def unusable_reason(self) -> str | None:
+        """Local English gate. Deliberately loose so accented English passes; the LLM catches the rest."""
+        if not any(ch.isalnum() for ch in self.text):
+            return "empty"
+        if _NON_LATIN.search(self.text):
+            return "non_latin_script"
+        if self.avg_logprob < -1.0:  # Whisper's own low-confidence threshold
+            return "low_confidence"
+        if self.compression_ratio > 2.4:  # repetitive hallucination
+            return "repetitive"
+        if self.no_speech_prob > 0.6 and self.avg_logprob < -0.7:
+            return "no_speech"
+        return None
+
+
+def fix_terms(text: str) -> str:
+    for rx, repl in _TERM_FIXES:
+        text = rx.sub(repl, text)
+    return text
+
+
+class STT(Protocol):
+    def transcribe(self, pcm16: bytes, sample_rate: int) -> Transcript: ...
+
+
+class TTS(Protocol):
+    sample_rate: int
+
+    def synthesize(self, text: str) -> np.ndarray: ...  # float32 mono
+
+
+class WhisperSTT:
+    """English-only: base.en with language="en", task="transcribe" (no translation)."""
+
+    def __init__(self, model_dir: str, device: str = "cpu", compute_type: str = "int8"):
+        from faster_whisper import WhisperModel
+
+        threads = int(os.environ.get("WHISPER_CPU_THREADS", "8"))  # lower it on small hosts (e.g. 3 on a 4-vCPU VPS)
+        self.model = WhisperModel(model_dir, device=device, compute_type=compute_type, cpu_threads=threads)
+        self.lock = threading.Lock()
+
+    def transcribe(self, pcm16: bytes, sample_rate: int) -> Transcript:
+        audio = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
+        if sample_rate != 16000:
+            n = int(len(audio) * 16000 / sample_rate)
+            audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
+        with self.lock:
+            prompt = STT_PROMPT if len(audio) > STT_PROMPT_MIN_S * 16000 else None
+            segments, _ = self.model.transcribe(audio, language="en", task="transcribe", beam_size=STT_BEAM,
+                                                vad_filter=False, condition_on_previous_text=False,
+                                                without_timestamps=True, initial_prompt=prompt)
+            segs = list(segments)
+        if not segs:
+            return Transcript("")
+        weights = [max(1, len(s.tokens)) for s in segs]
+        lp = sum(s.avg_logprob * w for s, w in zip(segs, weights)) / sum(weights)
+        return Transcript(fix_terms(" ".join(s.text for s in segs).strip()), lp,
+                          max(s.compression_ratio for s in segs), max(s.no_speech_prob for s in segs))
+
+    def warm(self) -> None:
+        self.transcribe(np.zeros(8000, dtype="<i2").tobytes(), 16000)
+
+
+class KokoroTTS:
+    sample_rate = 24000
+
+    def __init__(self, model_path: str, voices_path: str, voice: str = "af_heart", speed: float = 1.0):
+        from kokoro_onnx import Kokoro
+
+        threads = int(os.environ.get("KOKORO_CPU_THREADS", "0"))  # 0 = onnxruntime default (all cores)
+        if threads > 0:
+            import onnxruntime as ort
+
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = threads
+            opts.inter_op_num_threads = 1
+            sess = ort.InferenceSession(model_path, sess_options=opts, providers=["CPUExecutionProvider"])
+            self.k = Kokoro.from_session(sess, voices_path)
+        else:
+            self.k = Kokoro(model_path, voices_path)
+        self.voice = voice
+        self.speed = speed
+        self.lock = threading.Lock()
+
+    def synthesize(self, text: str) -> np.ndarray:
+        with self.lock:
+            audio, sr = self.k.create(text, voice=self.voice, speed=self.speed, lang="en-us")
+        self.sample_rate = sr
+        return np.asarray(audio, dtype=np.float32)
+
+    def warm(self) -> None:
+        self.synthesize("Hello.")
+
+
+_SENTENCE_END = re.compile(r"([.!?]+[\"')\]]*)(\s+|$)")
+_CLAUSE_BREAK = re.compile(r"([,;:]|\s[-\u2013\u2014])\s")
+FIRST_CLAUSE_MIN = 16   # chars before the first clause break may end the first chunk
+FIRST_SOFT_MAX = 48     # no break yet: cut at a word boundary beyond this
+FIRST_CHUNK_MODE = os.environ.get("UAV_FIRST_CHUNK", "clause")  # "legacy" = pre-2026-12-12 behaviour (A/B only)
+_SPEAKABLE = re.compile(r"[*_`#>|~]|\[(.*?)\]\(.*?\)")
+
+
+def clean_for_speech(text: str) -> str:
+    text = _SPEAKABLE.sub(lambda m: m.group(1) or "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+class SentenceChunker:
+    """Cuts a token stream into speakable chunks.
+
+    The first chunk may be cut early (at a comma once it is long enough) so the first
+    audio starts sooner; later chunks wait for a sentence end, or a comma in long text.
+    """
+
+    def __init__(self, first_min_chars: int = 10, min_chars: int = 40, max_chars: int = 220):
+        self.buf = ""
+        self.emitted = 0
+        self.first_min_chars = first_min_chars
+        self.min_chars = min_chars
+        self.max_chars = max_chars
+
+    def feed(self, delta: str) -> list[str]:
+        self.buf += delta
+        out: list[str] = []
+        while True:
+            chunk = self._cut()
+            if chunk is None:
+                break
+            out.append(chunk)
+        return out
+
+    def _cut(self) -> str | None:
+        min_len = self.first_min_chars if self.emitted == 0 else self.min_chars
+        if self.emitted == 0 and FIRST_CHUNK_MODE == "clause":  # first chunk: first natural break
+            ends = [m.end(1) for m in _SENTENCE_END.finditer(self.buf) if m.end(1) >= min_len and m.group(2)]
+            ends += [m.end(1) for m in _CLAUSE_BREAK.finditer(self.buf, FIRST_CLAUSE_MIN)]
+            if ends:
+                return self._take(min(ends))
+            if len(self.buf) > FIRST_SOFT_MAX:
+                sp = self.buf.rfind(" ", FIRST_CLAUSE_MIN, FIRST_SOFT_MAX)
+                if sp > 0:
+                    return self._take(sp)
+            return None
+        for m in _SENTENCE_END.finditer(self.buf):
+            end = m.end(1)
+            if end >= min_len:
+                if m.group(2) == "":  # sentence end at buffer end: wait for the next token
+                    return None
+                return self._take(end)
+        # Early chunks are kept short so synthesis of the next chunk finishes before playback runs dry.
+        soft_max = (60, 50, 120)[min(self.emitted, 2)]
+        if len(self.buf) > soft_max:
+            idx = max(self.buf.rfind(", ", 0, self.max_chars), self.buf.rfind("; ", 0, self.max_chars))
+            if idx >= min_len:
+                return self._take(idx + 1)
+            if len(self.buf) > self.max_chars:
+                sp = self.buf.rfind(" ", 0, self.max_chars)
+                return self._take(sp if sp > 0 else self.max_chars)
+        return None
+
+    def _take(self, end: int) -> str | None:
+        chunk, self.buf = self.buf[:end], self.buf[end:].lstrip()
+        chunk = clean_for_speech(chunk)
+        if not chunk:
+            return None
+        self.emitted += 1
+        return chunk
+
+    def flush(self) -> list[str]:
+        rest = clean_for_speech(self.buf)
+        self.buf = ""
+        if rest:
+            self.emitted += 1
+            return [rest]
+        return []

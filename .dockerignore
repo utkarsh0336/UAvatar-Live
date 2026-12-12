@@ -1,0 +1,20 @@
+# Build context for deploy/hostinger/Dockerfile: code only. No secrets, personal media, weights or outputs.
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+**/__pycache__
+**/*.pyc
+frontend/dist
+frontend/public/local-media
+frontend/verify-out
+frontend/test-results
+benchmark
+docs
+**/*.log
+**/*.mp4
+**/*.wav
+**/*.png
+!frontend/public/*.svg
+.git
+.claude

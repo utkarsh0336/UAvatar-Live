@@ -1,0 +1,345 @@
+"""UAvatar-Live voice-preview backend: `python -m uav_backend.server` from backend/.
+
+Serves GET /api/health and the WebSocket /ws on 127.0.0.1 only. Models load once at startup.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import socket
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from .access import AccessGate
+from .config import load_settings
+from .conversation import Conversation
+from .llm import make_llm
+from .speech import KokoroTTS, WhisperSTT
+from .video_replies import BoundedRenderer, ClipStore, FixtureClipRenderer
+from .ws import WebSocket, accept_key
+
+ALLOWED_ORIGINS = {"http://127.0.0.1:5173", "http://localhost:5173"}
+
+
+def log(msg: str) -> None:
+    print(time.strftime("%H:%M:%S"), msg, flush=True)
+
+
+class App:
+    def __init__(self, settings, stt=None, tts=None, llm=None):
+        self.settings = settings
+        t0 = time.perf_counter()
+        self.stt = stt or WhisperSTT(settings.whisper_model_dir, settings.whisper_device, settings.whisper_compute_type)
+        self.tts = tts or KokoroTTS(settings.kokoro_model, settings.kokoro_voices, settings.kokoro_voice,
+                                    settings.kokoro_speed)
+        for m in (self.stt, self.tts):
+            if hasattr(m, "warm"):
+                m.warm()
+        self.llm = llm or make_llm(settings)
+        self.load_s = time.perf_counter() - t0
+        self.active = 0
+        self.lock = threading.Lock()
+        self.clips = ClipStore()
+        inner = make_video_renderer(settings)
+        self.video_renderer = BoundedRenderer(inner, 1, settings.video_max_waiting) if inner else None
+        hashes = [h for h in settings.access_code_hashes.split(",") if h.strip()]
+        self.gate = AccessGate(hashes, settings.session_secret, secure_cookie=settings.hosted)
+        from .live_provider import make_live_provider
+        self.live_provider = make_live_provider(settings, log=log)
+
+
+def make_video_renderer(settings):
+    kind = settings.video_renderer
+    if kind == "fixture":
+        fail = {int(x) for x in settings.fixture_fail_turns.split(",") if x.strip()}
+        return FixtureClipRenderer(Path(settings.presenter_image), settings.fixture_render_delay_s, fail_turns=fail)
+    if kind == "infinitetalk":
+        from .infinitetalk_remote import InfiniteTalkRemoteRenderer, SshPod
+        if not settings.it_ssh_host:
+            raise SystemExit("VIDEO_RENDERER=infinitetalk needs IT_SSH_HOST and IT_SSH_PORT (the test pod's SSH).")
+        pod = SshPod(settings.it_ssh_host, settings.it_ssh_port, Path(settings.it_ssh_key),
+                     Path(settings.it_known_hosts), settings.it_remote_root)
+        return InfiniteTalkRemoteRenderer(pod, log=log)
+    return None
+
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Permissions-Policy": "microphone=(self), camera=(self), geolocation=()",
+}
+
+
+def make_handler(app: App, extra_origins: set[str]):
+    settings = app.settings
+    public = {o.strip().rstrip("/") for o in settings.public_origins.split(",") if o.strip()}
+    origins = (set() if settings.hosted else ALLOWED_ORIGINS) | public | extra_origins
+    static_root = Path(settings.static_dir).resolve() if settings.static_dir else None
+    media_root = Path(settings.media_dir).resolve() if settings.media_dir else None
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt, *args):  # quiet default access log (no query strings or headers)
+            pass
+
+        def _json(self, code: int, obj: dict, cookie: str | None = None) -> None:
+            body = json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
+            self.end_headers()
+            self._body(body)
+
+        def _client(self) -> str:
+            if settings.trust_proxy:
+                fwd = self.headers.get("X-Forwarded-For", "")
+                if fwd:
+                    return fwd.split(",")[-1].strip()  # the address our own edge proxy appended
+            return self.client_address[0]
+
+        def _allowed(self) -> bool:
+            return app.gate.allowed(self.headers.get("Cookie"))
+
+        def do_GET(self):
+            path = self.path.split("?", 1)[0]
+            if path == "/api/health":
+                if settings.hosted:  # no configuration details on a public host
+                    return self._json(200, {"ok": True, "active_calls": app.active})
+                return self._json(200, {"ok": True, "load_s": round(app.load_s, 1), "active_calls": app.active,
+                                        **app.settings.describe()})
+            if path == "/api/access":
+                return self._json(200, {"required": app.gate.required, "ok": self._allowed(),
+                                        "video_replies": app.video_renderer is not None,
+                                        "live_video": app.live_provider is not None,
+                                        "calls_available": app.active < settings.max_calls})
+            if path == "/ws":
+                if not self._allowed():
+                    return self._json(401, {"error": "access code required"})
+                return self._websocket()
+            if path.startswith("/api/clip/") and path.endswith(".mp4"):
+                if not self._allowed():
+                    return self._json(401, {"error": "access code required"})
+                return self._clip(path[len("/api/clip/"):-len(".mp4")],
+                                  app.gate.session_id(self.headers.get("Cookie")))
+            if path.startswith("/api/"):
+                return self._json(404, {"error": "not found"})
+            if media_root and path.startswith("/local-media/"):
+                return self._file(media_root, path[len("/local-media/"):], fallback=None)
+            if static_root:
+                return self._file(static_root, path.lstrip("/"), fallback="index.html")
+            self._json(404, {"error": "not found"})
+
+        def do_POST(self):
+            path = self.path.split("?", 1)[0]
+            if path != "/api/access":
+                return self._json(404, {"error": "not found"})
+            origin = self.headers.get("Origin", "")
+            if origin and origin not in origins:
+                return self._json(403, {"error": "origin not allowed"})
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                n = 0
+            if n <= 0 or n > 2048:
+                return self._json(400, {"error": "bad request"})
+            client = self._client()
+            if app.gate.limited(client):
+                return self._json(429, {"error": "too many attempts, try again in 10 minutes"})
+            try:
+                code = str(json.loads(self.rfile.read(n)).get("code", ""))
+            except (ValueError, AttributeError):
+                return self._json(400, {"error": "bad request"})
+            if not app.gate.required:
+                return self._json(200, {"ok": True})
+            if app.gate.check_code(code, client):
+                log("access granted")
+                return self._json(200, {"ok": True}, cookie=app.gate.issue())
+            log("access refused (wrong code)")
+            return self._json(401, {"error": "wrong access code"})
+
+        def _file(self, root: Path, rel: str, fallback: str | None):
+            target = (root / rel).resolve() if rel else root / (fallback or "")
+            if root not in target.parents and target != root:
+                return self._json(404, {"error": "not found"})
+            if not target.is_file():
+                if fallback is None or "." in rel.rsplit("/", 1)[-1]:
+                    return self._json(404, {"error": "not found"})
+                target = root / fallback  # single-page app route
+            body = target.read_bytes()
+            ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            hashed = "/assets/" in target.as_posix()
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable" if hashed else "no-cache")
+            for k, v in SECURITY_HEADERS.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self._body(body)
+
+        def do_HEAD(self):  # monitors and link checkers: headers of the GET answer, no body
+            self._head = True
+            try:
+                self.do_GET()
+            finally:
+                self._head = False
+
+        def _body(self, data: bytes) -> None:
+            if not getattr(self, "_head", False):
+                self.wfile.write(data)
+
+        def _clip(self, token: str, owner: str | None):
+            path = app.clips.get(token, owner)
+            if not path or not path.is_file():
+                return self._json(404, {"error": "not found"})
+            size = path.stat().st_size
+            start, end = 0, size - 1
+            rng = self.headers.get("Range", "")
+            if rng.startswith("bytes="):
+                a, _, b = rng[6:].split(",")[0].partition("-")
+                try:
+                    if a:
+                        start = int(a)
+                        end = min(int(b), size - 1) if b else size - 1
+                    elif b:
+                        start = max(0, size - int(b))
+                except ValueError:
+                    start, end = 0, size - 1
+                if start > end or start >= size:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            else:
+                self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if getattr(self, "_head", False):
+                return
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                try:
+                    while left > 0:
+                        b = f.read(min(1 << 16, left))
+                        if not b:
+                            break
+                        self.wfile.write(b)
+                        left -= len(b)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    pass
+
+        def _websocket(self):
+            origin = self.headers.get("Origin", "")
+            if origin and origin not in origins:
+                return self._json(403, {"error": "origin not allowed"})
+            key = self.headers.get("Sec-WebSocket-Key")
+            if self.headers.get("Upgrade", "").lower() != "websocket" or not key:
+                return self._json(400, {"error": "expected websocket upgrade"})
+            with app.lock:
+                if app.active >= settings.max_calls:
+                    return self._json(409, {"error": "a call is already active"})
+                app.active += 1
+            try:
+                self.send_response(101, "Switching Protocols")
+                self.send_header("Upgrade", "websocket")
+                self.send_header("Connection", "Upgrade")
+                self.send_header("Sec-WebSocket-Accept", accept_key(key))
+                self.end_headers()
+                self.wfile.flush()
+                self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                ws = WebSocket(self.connection, self.rfile)
+                log("call started")
+                conn = self.connection
+
+                def _limit():
+                    log(f"call reached MAX_CALL_S={settings.max_call_s}; closing")
+                    ws.close(1008)
+                    try:
+                        conn.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+                timer = threading.Timer(settings.max_call_s, _limit)
+                timer.daemon = True
+                timer.start()
+                conv = Conversation(ws, app.stt, app.tts, app.llm, app.settings, log=log,
+                                    video_renderer=app.video_renderer, clips=app.clips,
+                                    presenter=Path(app.settings.presenter_image),
+                                    video_dir=Path(app.settings.video_out_dir),
+                                    owner=app.gate.session_id(self.headers.get("Cookie")),
+                                    live_provider=app.live_provider)
+                conv.run()
+                timer.cancel()
+                log("call ended")
+            finally:
+                with app.lock:
+                    app.active -= 1
+                self.close_connection = True
+
+    return Handler
+
+
+def serve(settings, app: App | None = None, extra_origins: set[str] | None = None) -> ThreadingHTTPServer:
+    app = app or App(settings)
+    srv = ThreadingHTTPServer((settings.host, settings.port), make_handler(app, extra_origins or set()))
+    srv.daemon_threads = True
+    srv.app = app  # type: ignore[attr-defined]
+    return srv
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="UAvatar-Live voice-preview backend")
+    ap.add_argument("--env-file", type=Path, default=None, help="default: backend/.env")
+    ap.add_argument("--llm", choices=["groq", "fixture"], default=None, help="override LLM_PROVIDER")
+    ap.add_argument("--video-renderer", choices=["none", "fixture", "infinitetalk"], default=None,
+                    help="override VIDEO_RENDERER (video replies mode)")
+    args = ap.parse_args(argv)
+    settings = load_settings(args.env_file)
+    if args.llm:
+        settings.llm_provider = args.llm
+    if args.video_renderer:
+        settings.video_renderer = args.video_renderer
+    if settings.hosted:
+        missing = [k for k, ok in (("ACCESS_CODE_HASHES", settings.access_code_hashes.strip()),
+                                   ("SESSION_SECRET", len(settings.session_secret) >= 32),
+                                   ("PUBLIC_ORIGINS", settings.public_origins.strip()),
+                                   ("STATIC_DIR", settings.static_dir and Path(settings.static_dir, "index.html").is_file()))
+                   if not ok]
+        if missing:
+            print("DEPLOY_MODE=hosted needs: " + ", ".join(missing) + " (SESSION_SECRET: 32+ characters).",
+                  file=sys.stderr)
+            return 2
+    elif settings.host not in ("127.0.0.1", "localhost"):
+        print("Refusing to bind outside localhost in the voice preview (set DEPLOY_MODE=hosted).", file=sys.stderr)
+        return 2
+    if settings.llm_provider == "groq" and not settings.groq_key_configured:
+        print(f"GROQ_API_KEY is not set in {settings.env_path}. Add it, or run with --llm fixture.", file=sys.stderr)
+        return 2
+    log("loading models: " + json.dumps(settings.describe()))
+    srv = serve(settings)
+    log(f"ready on http://{settings.host}:{settings.port} (models loaded in {srv.app.load_s:.1f}s)")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
