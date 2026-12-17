@@ -1,0 +1,24 @@
+{
+ "cfg": "online",
+ "source": "presenter_square_760.png",
+ "audio_s": 3.37,
+ "frames": 100,
+ "expected_frames": 85,
+ "realtime_feed": false,
+ "writer": true,
+ "load_s": 3.09,
+ "setup_s": 0.51,
+ "first_frame_s": 1.058,
+ "gen_total_s": 11.74,
+ "fps_overall": 8.51,
+ "fps_steady": 9.34,
+ "rtf": 3.48,
+ "max_lag_vs_realtime_s": 7.7,
+ "stage_ms_mean": {
+  "motion_stitch": 10.7,
+  "warp_f3d": 73.9,
+  "decode_f3d": 101.9,
+  "putback": 4.5,
+  "writer": 1.6
+ }
+}

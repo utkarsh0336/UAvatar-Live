@@ -1,0 +1,662 @@
+[
+ {
+  "id": "s0_0",
+  "si": 0,
+  "gi": 0,
+  "kind": "write",
+  "target": 0,
+  "say": "Good morning! Today we are learning quadratic equations. Let me write the topic on the board.",
+  "dur": 5.719,
+  "rows_before": [],
+  "board": [
+   "Quadratic equations",
+   "ax\u00b2 + bx + c = 0",
+   "a, b, c real, a \u2260 0",
+   "Degree 2: at most 2 roots"
+  ],
+  "clip": "row0",
+  "split": null
+ },
+ {
+  "id": "s0_1",
+  "si": 0,
+  "gi": 1,
+  "kind": "face",
+  "target": null,
+  "say": "A quadratic equation is a polynomial equation of degree two. That means the highest power of x is two.",
+  "dur": 7.021,
+  "rows_before": [
+   0
+  ],
+  "board": [
+   "Quadratic equations",
+   "ax\u00b2 + bx + c = 0",
+   "a, b, c real, a \u2260 0",
+   "Degree 2: at most 2 roots"
+  ],
+  "talk": "s0_1"
+ },
+ {
+  "id": "s0_2",
+  "si": 0,
+  "gi": 2,
+  "kind": "write",
+  "target": 1,
+  "say": "Its standard form is a x squared, plus b x, plus c, equals zero.",
+  "dur": 5.186,
+  "rows_before": [
+   0
+  ],
+  "board": [
+   "Quadratic equations",
+   "ax\u00b2 + bx + c = 0",
+   "a, b, c real, a \u2260 0",
+   "Degree 2: at most 2 roots"
+  ],
+  "clip": "row1",
+  "split": null
+ },
+ {
+  "id": "s0_3",
+  "si": 0,
+  "gi": 3,
+  "kind": "write",
+  "target": 2,
+  "say": "Here a, b and c are real numbers, and a must not be zero. If a were zero, the x squared term would vanish and the equation would become linear.",
+  "dur": 9.794,
+  "rows_before": [
+   0,
+   1
+  ],
+  "board": [
+   "Quadratic equations",
+   "ax\u00b2 + bx + c = 0",
+   "a, b, c real, a \u2260 0",
+   "Degree 2: at most 2 roots"
+  ],
+  "clip": "row2",
+  "split": 6.5,
+  "talk": "s0_3_b"
+ },
+ {
+  "id": "s0_4",
+  "si": 0,
+  "gi": 4,
+  "kind": "point",
+  "target": 1,
+  "say": "So whenever you see such an equation, first rearrange it into this standard form.",
+  "dur": 5.058,
+  "rows_before": [
+   0,
+   1,
+   2
+  ],
+  "board": [
+   "Quadratic equations",
+   "ax\u00b2 + bx + c = 0",
+   "a, b, c real, a \u2260 0",
+   "Degree 2: at most 2 roots"
+  ],
+  "clip": "point_top",
+  "split": null
+ },
+ {
+  "id": "s0_5",
+  "si": 0,
+  "gi": 5,
+  "kind": "write",
+  "target": 3,
+  "say": "Because the degree is two, a quadratic equation has at most two roots.",
+  "dur": 4.503,
+  "rows_before": [
+   0,
+   1,
+   2
+  ],
+  "board": [
+   "Quadratic equations",
+   "ax\u00b2 + bx + c = 0",
+   "a, b, c real, a \u2260 0",
+   "Degree 2: at most 2 roots"
+  ],
+  "clip": "row3",
+  "split": null
+ },
+ {
+  "id": "s0_6",
+  "si": 0,
+  "gi": 6,
+  "kind": "face",
+  "target": null,
+  "say": "A root is simply a value of x that makes the equation true.",
+  "dur": 3.821,
+  "rows_before": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "board": [
+   "Quadratic equations",
+   "ax\u00b2 + bx + c = 0",
+   "a, b, c real, a \u2260 0",
+   "Degree 2: at most 2 roots"
+  ],
+  "talk": "s0_6"
+ },
+ {
+  "id": "s1_0",
+  "si": 1,
+  "gi": 0,
+  "kind": "write",
+  "target": 0,
+  "say": "Let's solve x squared minus five x plus six equals zero.",
+  "dur": 4.098,
+  "rows_before": [],
+  "board": [
+   "x\u00b2 \u2212 5x + 6 = 0",
+   "\u22125x = \u22122x \u2212 3x",
+   "x\u00b2 \u2212 2x \u2212 3x + 6 = 0",
+   "x(x \u2212 2) \u2212 3(x \u2212 2) = 0",
+   "(x \u2212 2)(x \u2212 3) = 0",
+   "x = 2  or  x = 3"
+  ],
+  "clip": "row0",
+  "split": null
+ },
+ {
+  "id": "s1_1",
+  "si": 1,
+  "gi": 1,
+  "kind": "write",
+  "target": 1,
+  "say": "We split the middle term. We need two numbers whose product is six and whose sum is minus five. Those are minus two and minus three.",
+  "dur": 8.407,
+  "rows_before": [
+   0
+  ],
+  "board": [
+   "x\u00b2 \u2212 5x + 6 = 0",
+   "\u22125x = \u22122x \u2212 3x",
+   "x\u00b2 \u2212 2x \u2212 3x + 6 = 0",
+   "x(x \u2212 2) \u2212 3(x \u2212 2) = 0",
+   "(x \u2212 2)(x \u2212 3) = 0",
+   "x = 2  or  x = 3"
+  ],
+  "clip": "row1",
+  "split": 6.76,
+  "talk": "s1_1_b"
+ },
+ {
+  "id": "s1_2",
+  "si": 1,
+  "gi": 2,
+  "kind": "write",
+  "target": 2,
+  "say": "So we write x squared minus two x, minus three x, plus six, equals zero.",
+  "dur": 5.271,
+  "rows_before": [
+   0,
+   1
+  ],
+  "board": [
+   "x\u00b2 \u2212 5x + 6 = 0",
+   "\u22125x = \u22122x \u2212 3x",
+   "x\u00b2 \u2212 2x \u2212 3x + 6 = 0",
+   "x(x \u2212 2) \u2212 3(x \u2212 2) = 0",
+   "(x \u2212 2)(x \u2212 3) = 0",
+   "x = 2  or  x = 3"
+  ],
+  "clip": "row2",
+  "split": null
+ },
+ {
+  "id": "s1_3",
+  "si": 1,
+  "gi": 3,
+  "kind": "write",
+  "target": 3,
+  "say": "Now take x common from the first pair, and minus three common from the second pair.",
+  "dur": 5.165,
+  "rows_before": [
+   0,
+   1,
+   2
+  ],
+  "board": [
+   "x\u00b2 \u2212 5x + 6 = 0",
+   "\u22125x = \u22122x \u2212 3x",
+   "x\u00b2 \u2212 2x \u2212 3x + 6 = 0",
+   "x(x \u2212 2) \u2212 3(x \u2212 2) = 0",
+   "(x \u2212 2)(x \u2212 3) = 0",
+   "x = 2  or  x = 3"
+  ],
+  "clip": "row3",
+  "split": null
+ },
+ {
+  "id": "s1_4",
+  "si": 1,
+  "gi": 4,
+  "kind": "write",
+  "target": 4,
+  "say": "Both brackets are x minus two, so we get x minus two, times x minus three, equals zero.",
+  "dur": 6.701,
+  "rows_before": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "board": [
+   "x\u00b2 \u2212 5x + 6 = 0",
+   "\u22125x = \u22122x \u2212 3x",
+   "x\u00b2 \u2212 2x \u2212 3x + 6 = 0",
+   "x(x \u2212 2) \u2212 3(x \u2212 2) = 0",
+   "(x \u2212 2)(x \u2212 3) = 0",
+   "x = 2  or  x = 3"
+  ],
+  "clip": "row4",
+  "split": null
+ },
+ {
+  "id": "s1_5",
+  "si": 1,
+  "gi": 5,
+  "kind": "write",
+  "target": 5,
+  "say": "If a product is zero, one of the factors must be zero. So x equals two, or x equals three.",
+  "dur": 6.466,
+  "rows_before": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "board": [
+   "x\u00b2 \u2212 5x + 6 = 0",
+   "\u22125x = \u22122x \u2212 3x",
+   "x\u00b2 \u2212 2x \u2212 3x + 6 = 0",
+   "x(x \u2212 2) \u2212 3(x \u2212 2) = 0",
+   "(x \u2212 2)(x \u2212 3) = 0",
+   "x = 2  or  x = 3"
+  ],
+  "clip": "row5",
+  "split": null
+ },
+ {
+  "id": "s1_6",
+  "si": 1,
+  "gi": 6,
+  "kind": "point",
+  "target": 5,
+  "say": "Let's check two. Two squared is four, minus ten, plus six, gives zero. It works.",
+  "dur": 5.485,
+  "rows_before": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "board": [
+   "x\u00b2 \u2212 5x + 6 = 0",
+   "\u22125x = \u22122x \u2212 3x",
+   "x\u00b2 \u2212 2x \u2212 3x + 6 = 0",
+   "x(x \u2212 2) \u2212 3(x \u2212 2) = 0",
+   "(x \u2212 2)(x \u2212 3) = 0",
+   "x = 2  or  x = 3"
+  ],
+  "clip": "point_low",
+  "split": null
+ },
+ {
+  "id": "s1_7",
+  "si": 1,
+  "gi": 7,
+  "kind": "face",
+  "target": null,
+  "say": "Factorisation is quick when the numbers are friendly. But not every equation is so kind.",
+  "dur": 5.869,
+  "rows_before": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "board": [
+   "x\u00b2 \u2212 5x + 6 = 0",
+   "\u22125x = \u22122x \u2212 3x",
+   "x\u00b2 \u2212 2x \u2212 3x + 6 = 0",
+   "x(x \u2212 2) \u2212 3(x \u2212 2) = 0",
+   "(x \u2212 2)(x \u2212 3) = 0",
+   "x = 2  or  x = 3"
+  ],
+  "talk": "s1_7"
+ },
+ {
+  "id": "s2_0",
+  "si": 2,
+  "gi": 0,
+  "kind": "face",
+  "target": null,
+  "say": "For any quadratic equation, we can use the quadratic formula.",
+  "dur": 4.098,
+  "rows_before": [],
+  "board": [
+   "x = (\u2212b \u00b1 \u221a(b\u00b2 \u2212 4ac)) / 2a",
+   "2x\u00b2 + 3x \u2212 2 = 0",
+   "a = 2,  b = 3,  c = \u22122",
+   "D = 9 + 16 = 25",
+   "x = (\u22123 \u00b1 5) / 4",
+   "x = 1/2  or  x = \u22122"
+  ],
+  "talk": "s2_0"
+ },
+ {
+  "id": "s2_1",
+  "si": 2,
+  "gi": 1,
+  "kind": "write",
+  "target": 0,
+  "say": "x equals minus b, plus or minus the square root of b squared minus four a c, all divided by two a.",
+  "dur": 7.469,
+  "rows_before": [],
+  "board": [
+   "x = (\u2212b \u00b1 \u221a(b\u00b2 \u2212 4ac)) / 2a",
+   "2x\u00b2 + 3x \u2212 2 = 0",
+   "a = 2,  b = 3,  c = \u22122",
+   "D = 9 + 16 = 25",
+   "x = (\u22123 \u00b1 5) / 4",
+   "x = 1/2  or  x = \u22122"
+  ],
+  "clip": "row0",
+  "split": null
+ },
+ {
+  "id": "s2_2",
+  "si": 2,
+  "gi": 2,
+  "kind": "write",
+  "target": 1,
+  "say": "Let's try it on two x squared plus three x minus two equals zero.",
+  "dur": 4.546,
+  "rows_before": [
+   0
+  ],
+  "board": [
+   "x = (\u2212b \u00b1 \u221a(b\u00b2 \u2212 4ac)) / 2a",
+   "2x\u00b2 + 3x \u2212 2 = 0",
+   "a = 2,  b = 3,  c = \u22122",
+   "D = 9 + 16 = 25",
+   "x = (\u22123 \u00b1 5) / 4",
+   "x = 1/2  or  x = \u22122"
+  ],
+  "clip": "row1",
+  "split": null
+ },
+ {
+  "id": "s2_3",
+  "si": 2,
+  "gi": 3,
+  "kind": "write",
+  "target": 2,
+  "say": "Here a is two, b is three, and c is minus two.",
+  "dur": 3.245,
+  "rows_before": [
+   0,
+   1
+  ],
+  "board": [
+   "x = (\u2212b \u00b1 \u221a(b\u00b2 \u2212 4ac)) / 2a",
+   "2x\u00b2 + 3x \u2212 2 = 0",
+   "a = 2,  b = 3,  c = \u22122",
+   "D = 9 + 16 = 25",
+   "x = (\u22123 \u00b1 5) / 4",
+   "x = 1/2  or  x = \u22122"
+  ],
+  "clip": "row2",
+  "split": null
+ },
+ {
+  "id": "s2_4",
+  "si": 2,
+  "gi": 4,
+  "kind": "write",
+  "target": 3,
+  "say": "First, b squared minus four a c. That is nine, minus four times two times minus two, which is nine plus sixteen, equals twenty five.",
+  "dur": 9.517,
+  "rows_before": [
+   0,
+   1,
+   2
+  ],
+  "board": [
+   "x = (\u2212b \u00b1 \u221a(b\u00b2 \u2212 4ac)) / 2a",
+   "2x\u00b2 + 3x \u2212 2 = 0",
+   "a = 2,  b = 3,  c = \u22122",
+   "D = 9 + 16 = 25",
+   "x = (\u22123 \u00b1 5) / 4",
+   "x = 1/2  or  x = \u22122"
+  ],
+  "clip": "row3",
+  "split": 7.16,
+  "talk": "s2_4_b"
+ },
+ {
+  "id": "s2_5",
+  "si": 2,
+  "gi": 5,
+  "kind": "write",
+  "target": 4,
+  "say": "The square root of twenty five is five. So x equals minus three, plus or minus five, over four.",
+  "dur": 6.615,
+  "rows_before": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "board": [
+   "x = (\u2212b \u00b1 \u221a(b\u00b2 \u2212 4ac)) / 2a",
+   "2x\u00b2 + 3x \u2212 2 = 0",
+   "a = 2,  b = 3,  c = \u22122",
+   "D = 9 + 16 = 25",
+   "x = (\u22123 \u00b1 5) / 4",
+   "x = 1/2  or  x = \u22122"
+  ],
+  "clip": "row4",
+  "split": null
+ },
+ {
+  "id": "s2_6",
+  "si": 2,
+  "gi": 6,
+  "kind": "write",
+  "target": 5,
+  "say": "That gives two over four, which is one half, or minus eight over four, which is minus two.",
+  "dur": 5.549,
+  "rows_before": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "board": [
+   "x = (\u2212b \u00b1 \u221a(b\u00b2 \u2212 4ac)) / 2a",
+   "2x\u00b2 + 3x \u2212 2 = 0",
+   "a = 2,  b = 3,  c = \u22122",
+   "D = 9 + 16 = 25",
+   "x = (\u22123 \u00b1 5) / 4",
+   "x = 1/2  or  x = \u22122"
+  ],
+  "clip": "row5",
+  "split": null
+ },
+ {
+  "id": "s2_7",
+  "si": 2,
+  "gi": 7,
+  "kind": "point",
+  "target": 0,
+  "say": "Remember this formula well. It comes up in every board exam.",
+  "dur": 4.077,
+  "rows_before": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "board": [
+   "x = (\u2212b \u00b1 \u221a(b\u00b2 \u2212 4ac)) / 2a",
+   "2x\u00b2 + 3x \u2212 2 = 0",
+   "a = 2,  b = 3,  c = \u22122",
+   "D = 9 + 16 = 25",
+   "x = (\u22123 \u00b1 5) / 4",
+   "x = 1/2  or  x = \u22122"
+  ],
+  "clip": "point_top",
+  "split": null
+ },
+ {
+  "id": "s3_0",
+  "si": 3,
+  "gi": 0,
+  "kind": "write",
+  "target": 0,
+  "say": "The expression under the square root, b squared minus four a c, is called the discriminant, D.",
+  "dur": 5.997,
+  "rows_before": [],
+  "board": [
+   "D = b\u00b2 \u2212 4ac",
+   "D > 0: two distinct roots",
+   "D = 0: two equal roots",
+   "D < 0: no real roots",
+   "x\u00b2 + 2x + 5:  D = \u221216"
+  ],
+  "clip": "row0",
+  "split": null
+ },
+ {
+  "id": "s3_1",
+  "si": 3,
+  "gi": 1,
+  "kind": "write",
+  "target": 1,
+  "say": "If D is greater than zero, there are two distinct real roots, like our last example, where D was twenty five.",
+  "dur": 7.042,
+  "rows_before": [
+   0
+  ],
+  "board": [
+   "D = b\u00b2 \u2212 4ac",
+   "D > 0: two distinct roots",
+   "D = 0: two equal roots",
+   "D < 0: no real roots",
+   "x\u00b2 + 2x + 5:  D = \u221216"
+  ],
+  "clip": "row1",
+  "split": null
+ },
+ {
+  "id": "s3_2",
+  "si": 3,
+  "gi": 2,
+  "kind": "write",
+  "target": 2,
+  "say": "If D equals zero, the two roots are real and equal. Both are minus b over two a.",
+  "dur": 6.061,
+  "rows_before": [
+   0,
+   1
+  ],
+  "board": [
+   "D = b\u00b2 \u2212 4ac",
+   "D > 0: two distinct roots",
+   "D = 0: two equal roots",
+   "D < 0: no real roots",
+   "x\u00b2 + 2x + 5:  D = \u221216"
+  ],
+  "clip": "row2",
+  "split": null
+ },
+ {
+  "id": "s3_3",
+  "si": 3,
+  "gi": 3,
+  "kind": "write",
+  "target": 3,
+  "say": "If D is less than zero, we would need the square root of a negative number, so there are no real roots.",
+  "dur": 6.317,
+  "rows_before": [
+   0,
+   1,
+   2
+  ],
+  "board": [
+   "D = b\u00b2 \u2212 4ac",
+   "D > 0: two distinct roots",
+   "D = 0: two equal roots",
+   "D < 0: no real roots",
+   "x\u00b2 + 2x + 5:  D = \u221216"
+  ],
+  "clip": "row3",
+  "split": null
+ },
+ {
+  "id": "s3_4",
+  "si": 3,
+  "gi": 4,
+  "kind": "write",
+  "target": 4,
+  "say": "For example, x squared plus two x plus five. D is four minus twenty, which is minus sixteen. So no real roots.",
+  "dur": 8.215,
+  "rows_before": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "board": [
+   "D = b\u00b2 \u2212 4ac",
+   "D > 0: two distinct roots",
+   "D = 0: two equal roots",
+   "D < 0: no real roots",
+   "x\u00b2 + 2x + 5:  D = \u221216"
+  ],
+  "clip": "row4",
+  "split": 6.66,
+  "talk": "s3_4_b"
+ },
+ {
+  "id": "s3_5",
+  "si": 3,
+  "gi": 5,
+  "kind": "face",
+  "target": null,
+  "say": "That completes today's lesson. Open the understanding check and test yourself.",
+  "dur": 4.909,
+  "rows_before": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "board": [
+   "D = b\u00b2 \u2212 4ac",
+   "D > 0: two distinct roots",
+   "D = 0: two equal roots",
+   "D < 0: no real roots",
+   "x\u00b2 + 2x + 5:  D = \u221216"
+  ],
+  "talk": "s3_5"
+ }
+]

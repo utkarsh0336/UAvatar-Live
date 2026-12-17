@@ -1,0 +1,9 @@
+{
+ "ditto": "29 talking parts, 2,486 frames in 758 s (median 3.3 fps; Unreal Editor was open and holding the GPU at ~80 %), VRAM peak 6,868 MiB total",
+ "rows": [
+  ["Cloud GPU for writing motion", "RunPod A40 48 GB, Secure, $0.59/h (catalog read 2026-12-17)", "measured"],
+  ["Writing clip generation", "8 clips (6 board rows + 2 pointing), 81 frames 832×480 each: 21.3–21.9 min per clip, VRAM peak 36.9 GB (8-bit weights)", "measured"],
+  ["Cloud cost", "Test clip ≈ $0.58 (incl. one out-of-memory retry) + 4 pods × ≈52 min ≈ $2.05; balance read before/after", "measured"],
+  ["Chalk under the hand", "Hand tracked per frame (DWPose) in every clip; text revealed to the fingertip position, drawn behind her (person mask)", "measured"]
+ ]
+}

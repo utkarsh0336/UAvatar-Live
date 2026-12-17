@@ -1,0 +1,400 @@
+<title>UAvatar Education classroom</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="An interactive Class 10 maths classroom where the AI teacher Nancy, shown as prerecorded lip-synced video, explains quadratic equations beside a whiteboard. The board is written and pointed at line by line with captions. Students can interrupt by voice or text, get a newly generated spoken answer, and the lesson resumes at the same line. Includes a quiz, class notes and a status panel with measured latency and GPU numbers. Similar to an AI tutor or virtual teacher demo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Hanken+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef2ef,#101c1b);--ink:light-dark(#14221f,#e8efec);--mut:light-dark(#4d5f5a,#9fb2ac);--card:light-dark(#ffffff,#182927);--line:light-dark(#d3ddd9,#2a3f3c);--wall:#1f4a45;--acc:#e0533f;--blue:#1d4fb8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101c1b;--ink:#e8efec;--mut:#9fb2ac;--card:#182927;--line:#2a3f3c}}
+:root[data-theme=light]{color-scheme:light;--bg:#eef2ef;--ink:#14221f;--mut:#4d5f5a;--card:#ffffff;--line:#d3ddd9}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101c1b;--ink:#e8efec;--mut:#9fb2ac;--card:#182927;--line:#2a3f3c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;min-height:44px;padding:8px 14px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button:disabled{opacity:.55;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{background:var(--wall);color:#eaf4f1;padding-block:12px;padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px));display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+header h1{font-size:22px;margin:0;line-height:1.1}
+header p{margin:0;font-size:14px;opacity:.85}
+.proto{background:#fff3c4;color:#4a3a00;font-size:13px;padding-block:6px;padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px))}
+main{display:grid;gap:16px;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1400px;margin:0 auto}
+@media(min-width:980px){main{grid-template-columns:minmax(0,1fr) 390px}}
+.stage{position:relative;aspect-ratio:832/480;background:#cdd4c9;border-radius:14px;overflow:hidden;isolation:isolate}
+#plate{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none}
+#nancy{position:absolute;-webkit-mask-image:linear-gradient(to right,transparent,#000 4%,#000 96%,transparent),linear-gradient(to bottom,transparent,#000 4%,#000 100%);-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,transparent,#000 4%,#000 96%,transparent),linear-gradient(to bottom,transparent,#000 4%,#000 100%);mask-composite:intersect}
+#nancy video{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;opacity:0;transition:opacity .2s linear;pointer-events:none}
+#nancy video.on{opacity:1}
+#sc{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#cap{position:absolute;left:3%;right:3%;bottom:3%;background:rgba(10,18,17,.82);color:#fff;border-radius:10px;padding:8px 14px;font-size:clamp(14px,1.8vw,18px);line-height:1.35;min-height:1em;z-index:3}
+#cap:empty{display:none}
+#badge{position:absolute;top:10px;left:10px;background:rgba(10,18,17,.78);color:#fff;font-size:13px;border-radius:20px;padding:4px 12px;z-index:3}
+#tag{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(255,243,196,.95);color:#4a3a00;font-size:12px;font-weight:700;border-radius:20px;padding:3px 10px;z-index:3;white-space:nowrap;max-width:60%;overflow:hidden;text-overflow:ellipsis}
+#tag:empty{display:none}
+#tag.nolip{background:rgba(246,214,210,.96);color:#7a2219}
+#start{position:absolute;inset:0;display:grid;place-items:center;background:rgba(10,24,22,.35);z-index:4}
+#start button{font-size:20px;padding:14px 28px}
+@media(max-width:600px){#cap{position:static;border-radius:0;background:#0d1a18}#tag{top:auto;bottom:8px;left:auto;right:8px;transform:none;max-width:62%;font-size:11px}#badge{font-size:12px;padding:3px 10px}}
+.stagewrap{position:relative;border-radius:14px;overflow:hidden;background:#0d1a18}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{font-size:14px;padding:6px 10px}
+.chips button[aria-current=true]{background:var(--wall);color:#fff;border-color:var(--wall)}
+#hand{background:#1d4fb8;color:#fff;border-color:#1d4fb8;font-weight:700}
+aside{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.tabs button{font-size:14px;padding:6px}
+.tabs button[aria-selected=true]{background:var(--wall);color:#fff;border-color:var(--wall)}
+.pane[hidden]{display:none}
+.pane h2{font-size:19px;margin:0 0 8px}
+.row{display:flex;gap:8px}
+.row input{flex:1;font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);color:var(--ink)}
+.mut{color:var(--mut);font-size:14px}
+.msg{border-left:4px solid var(--blue);padding:6px 10px;margin:8px 0;background:var(--bg);border-radius:0 8px 8px 0}
+.msg.s{border-color:var(--acc)}
+.opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.q{margin:0 0 14px}
+.q p{margin:0 0 6px;font-weight:600}
+.q .opts button.ok{background:#1f7a4d;color:#fff;border-color:#1f7a4d}
+.q .opts button.no{background:#a8342a;color:#fff;border-color:#a8342a}
+ul{padding-left:20px;margin:6px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+th{font-weight:700}
+.tag{font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;white-space:nowrap}
+.live{background:#d5f2e2;color:#0d5a33}.pro{background:#fff0c2;color:#6a4b00}.na{background:#f6d6d2;color:#7a2219}.meas{background:#dde7fb;color:#183e8a}
+#mic[aria-pressed=true]{background:var(--acc);color:#fff}
+.scroll{overflow-x:auto}
+</style>
+<header><h1>UAvatar Education</h1><p>Class 10 · Quadratic equations · classroom prototype with Nancy</p></header>
+<div class="proto">Prototype. Every lesson video of Nancy is <b>prerecorded</b>. When she turns, writes and points, her body motion is <b>generated by a video AI model</b> from recorded human teaching motion; the chalk text is placed exactly under her hand when the clips are built. When she faces the class, her lips are synced to a local Kokoro voice. Live answers are newly generated, but use a different, generated voice and have <b>no lip-sync</b>.</div>
+<main>
+<section>
+<div class="stagewrap">
+<div class="stage" id="stage">
+ <img id="plate" src="scene.jpg" alt="Nancy standing in a classroom next to a chalkboard">
+ <div id="nancy">
+  <video id="vIdle" muted loop playsinline preload="auto"></video>
+  <video id="vListen" muted loop playsinline preload="auto"></video>
+  <video id="vA" playsinline preload="auto"></video>
+  <video id="vB" playsinline preload="auto"></video>
+ </div>
+ <svg id="sc" viewBox="0 0 832 480" aria-hidden="true">
+  <defs><clipPath id="boardClip"><rect id="bclip" x="0" y="0" width="832" height="480"/></clipPath>
+   <radialGradient id="lg"><stop offset="0" stop-color="#ff3b2f" stop-opacity=".95"/><stop offset=".45" stop-color="#ff3b2f" stop-opacity=".55"/><stop offset="1" stop-color="#ff3b2f" stop-opacity="0"/></radialGradient></defs>
+  <g id="board" clip-path="url(#boardClip)"></g>
+  <g id="pen" style="display:none"><g transform="rotate(32)"><rect x="-6" y="-58" width="12" height="44" rx="3" fill="#1d4fb8"/><rect x="-6" y="-66" width="12" height="10" rx="2" fill="#0f2f73"/><path d="M-5 -14 L5 -14 L1.5 -2 L-1.5 -2 Z" fill="#2b2b2b"/></g></g>
+  <g id="laser" style="display:none"><circle r="20" fill="url(#lg)"/><circle r="5" fill="#fff4f2"/></g>
+ </svg>
+ <div id="badge">Not started</div>
+ <div id="tag"></div>
+ <div id="start"><button class="pri" id="go">Start class</button></div>
+</div>
+<div id="cap" aria-live="polite"></div>
+</div>
+<div class="bar">
+ <button id="pp" disabled>Pause</button>
+ <button id="hand" disabled>Raise hand / ask</button>
+ <button id="rs" disabled>Repeat this line</button>
+ <div class="chips" id="chips"></div>
+</div>
+</section>
+<aside>
+ <div class="tabs" role="tablist">
+  <button role="tab" data-t="ask" aria-selected="true">Ask</button>
+  <button role="tab" data-t="quiz" aria-selected="false">Check</button>
+  <button role="tab" data-t="notes" aria-selected="false">Notes</button>
+  <button role="tab" data-t="stat" aria-selected="false">Status</button>
+ </div>
+ <div class="pane" id="p-ask">
+  <h2>Ask a doubt</h2>
+  <p class="mut">Typing or speaking interrupts the lesson. Nancy answers, then goes back to the exact line she was on.</p>
+  <form class="row" id="qf"><input id="qi" placeholder="e.g. Why can't a be zero?" autocomplete="off" aria-label="Your question"><button id="mic" type="button" aria-pressed="false" aria-label="Speak your question" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="pri" type="submit">Ask</button></form>
+  <p class="mut" id="micnote"></p>
+  <div id="log"></div>
+  <div class="bar"><button id="back" hidden>Back to the lesson</button></div>
+ </div>
+ <div class="pane" id="p-quiz" hidden><h2>Understanding check</h2><div id="quiz"></div><p id="score" class="mut"></p></div>
+ <div class="pane" id="p-notes" hidden><h2>Class notes</h2><div id="notes"><p class="mut">Notes appear as each part of the lesson finishes.</p></div><div class="bar"><button id="copy">Copy notes</button></div></div>
+ <div class="pane" id="p-stat" hidden><h2>What is real here</h2>
+  <div class="scroll"><table><tbody id="st"></tbody></table></div>
+  <h2 style="margin-top:14px">Measured in this browser</h2>
+  <div class="scroll"><table><tbody id="mt"></tbody></table></div>
+  <h2 style="margin-top:14px">Measured on the GPU PC</h2>
+  <div class="scroll"><table id="gt"></table></div>
+  <p class="mut" id="gtnote"></p>
+ </div>
+</aside>
+</main>
+<script type="application/json" id="motion">%%MOTION%%</script>
+<script type="application/json" id="media">%%MEDIA%%</script>
+<script type="application/json" id="gpu">%%GPU%%</script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const NS="http://www.w3.org/2000/svg";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+// ---------- lesson ----------
+%%LESSON%%
+const quiz=[
+ {q:"Which of these is a quadratic equation?",o:["x³ − 2x = 0","3x − 7 = 0","x² − 4x + 1 = 0","1/x + x = 2"],a:2,e:"Highest power of x is 2, and it is a polynomial."},
+ {q:"The roots of x² − 7x + 12 = 0 are",o:["3 and 4","−3 and −4","2 and 6","1 and 12"],a:0,e:"(x − 3)(x − 4) = 0: product 12, sum 7."},
+ {q:"For 4x² − 4x + 1 = 0, the discriminant and roots are",o:["8, two distinct roots","0, two equal real roots","−16, no real roots"],a:1,e:"D = 16 − 16 = 0, so x = 1/2 twice."},
+ {q:"Using the formula, x² − 2x − 8 = 0 gives",o:["x = 4 or x = −2","x = −4 or x = 2","x = 8 or x = −1"],a:0,e:"D = 4 + 32 = 36, x = (2 ± 6)/2 = 4 or −2."}
+];
+const MEDIA=JSON.parse($("#media").textContent);
+const GPU=JSON.parse($("#gpu").textContent);
+const MO=JSON.parse($("#motion").textContent);
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const segId=(si,gi)=>`s${si}_${gi}`;
+
+// ---------- capabilities ----------
+let tts=null,smp=null,dic=null;
+const cu=window.claude&&window.claude.use?n=>window.claude.use(n).catch(()=>null):()=>Promise.resolve(null);
+cu("tts").then(v=>{tts=v;if(v)v.onState(({state})=>{if(state==="speaking")markVoice();});stat();});
+cu("sample").then(v=>{smp=v;stat();});
+cu("dictation").then(v=>{dic=v;if(v){$("#mic").hidden=false;$("#micnote").textContent="";v.onPartial(({text})=>{$("#qi").value=micBase+text});v.onFinal(({text})=>{micBase+=text+" ";$("#qi").value=micBase});v.onState(({state})=>{$("#mic").setAttribute("aria-pressed",state==="listening");if(state==="listening")interrupt(true);})}else $("#micnote").textContent="Voice questions need Chrome or Edge (or the Claude desktop app) inside your organisation. Typing works everywhere.";stat();});
+let micBase="";
+
+// ---------- Nancy video layers ----------
+const vIdle=$("#vIdle"),vListen=$("#vListen"),vA=$("#vA"),vB=$("#vB");
+const bx=MEDIA.box,SW=MEDIA.scene.W,SH=MEDIA.scene.H;
+Object.assign($("#nancy").style,{left:bx[0]/SW*100+"%",top:bx[1]/SH*100+"%",width:bx[2]/SW*100+"%",height:bx[3]/SH*100+"%"});
+let mediaOK=true,mediaErr="";
+const clipSrc=id=>MEDIA.clips[id]&&MEDIA.clips[id].file;
+function markBad(e){if(mediaOK){mediaOK=false;mediaErr=String(e&&e.message||e||"media error");stat();}}
+vIdle.addEventListener("error",()=>markBad("Nancy's video files did not load"));
+function tag(t,nolip){const g=$("#tag");g.textContent=t||"";g.classList.toggle("nolip",!!nolip)}
+function setListen(on){vListen.classList.toggle("on",on);if(on&&mediaOK)vListen.play().catch(()=>{});}
+let active=null,actEl=null,swap=0,clipStopped=false;
+const vfps={n:0,t:performance.now(),v:0},avd=[];
+function trackFrames(el){
+ if(!el.requestVideoFrameCallback)return;
+ const cb=(now,md)=>{if(el!==actEl)return;vfps.n++;if(now-vfps.t>=1000){vfps.v=Math.round(vfps.n*1000/(now-vfps.t));vfps.n=0;vfps.t=now;}
+  if(!el.paused&&md&&md.mediaTime!=null){avd.push((el.currentTime-md.mediaTime)*1000);if(avd.length>400)avd.shift();}
+  el.requestVideoFrameCallback(cb)};
+ el.requestVideoFrameCallback(cb);
+}
+function preload(id){const el=swap?vA:vB,src=clipSrc(id);if(!mediaOK||!src)return;if(el.dataset.src!==src&&el!==actEl){el.dataset.src=src;el.src=src;el.load();}}
+// plays one prerecorded clip; resolves true when it ends, false if stopped
+function playClip(id,onTime){
+ return new Promise(async res=>{
+  const src=clipSrc(id);if(!mediaOK||!src)return res(null);
+  let el=[vA,vB].find(e=>e.dataset.src===src&&e!==actEl)||(swap?vB:vA);swap^=1;
+  if(el.dataset.src!==src){el.dataset.src=src;el.src=src;}
+  const prev=actEl;actEl=el;active={id,el,res};clipStopped=false;
+  try{el.currentTime=0;el.muted=false;await el.play();}
+  catch(e){actEl=prev;active=null;
+   // AbortError = the start was interrupted (pause/new source): a normal stop, not a broken file.
+   if(e&&e.name==="AbortError")return res(clipStopped?false:null);
+   if(e&&e.name!=="NotAllowedError"&&(e.name==="NotSupportedError"||el.error))markBad(e);
+   return res(null);}
+  if(clipStopped){el.pause();actEl=prev;active=null;return res(false);}
+  el.classList.add("on");if(prev&&prev!==el){prev.classList.remove("on");prev.pause();}
+  trackFrames(el);
+  const tick=()=>{if(active&&active.el===el){if(onTime)onTime(el.currentTime);requestAnimationFrame(tick)}};requestAnimationFrame(tick);
+  const end=ok=>{el.removeEventListener("ended",onEnd);el.classList.remove("on");if(active&&active.el===el){active=null;actEl=null}res(ok)};
+  const onEnd=()=>{if(onTime)onTime(1e9);end(true)};
+  el.addEventListener("ended",onEnd);el._end=end;
+ });
+}
+function stopClip(){if(active){clipStopped=true;const {el}=active;el.pause();el._end&&el._end(false);}}
+
+// ---------- speech (generated answers, and fallback if media is missing) ----------
+let engine="none",paused=false;
+const est=t=>Math.max(1400,t.split(/\s+/).length*400);
+let stopFlag=false;
+async function speak(text){
+ $("#cap").textContent=text;
+ if(tts){engine="Claude voice (generated TTS)";try{await tts.speak(text,{voice:"airy",language:"en"});return}catch(e){if(e&&e.code!=="rate_limited"&&e.code!=="busy")return;}}
+ if(window.speechSynthesis){engine="Browser speech synthesis";
+  await new Promise(res=>{const u=new SpeechSynthesisUtterance(text);u.lang="en-IN";u.rate=1;u.onstart=markVoice;u.onend=u.onerror=res;speechSynthesis.cancel();speechSynthesis.speak(u);setTimeout(res,est(text)*2+3000)});return;}
+ engine="Captions only (no speech engine)";markVoice();let t=0;const d=est(text);while(t<d){await sleep(100);if(!paused)t+=100;if(stopFlag)break}
+}
+function stopSpeech(){stopFlag=true;setTimeout(()=>stopFlag=false,150);if(tts)try{tts.stop()}catch(e){}if(window.speechSynthesis)speechSynthesis.cancel();stopClip();}
+function setPause(p){paused=p;$("#pp").textContent=p?"Resume":"Pause";if(tts)try{p?tts.pause():tts.resume()}catch(e){}if(window.speechSynthesis)p?speechSynthesis.pause():speechSynthesis.resume();
+ if(active){p?active.el.pause():active.el.play().catch(()=>{});}
+ badge(p?"Paused":mode==="teach"?"Teaching":badgeTxt);}
+
+// ---------- board overlay (chalk scene 832 x 480) ----------
+// Lesson clips have the board baked in (written under Nancy's hand). The same chalk row images are
+// drawn here only over the loops and phrases, so the board never jumps between the two.
+const board=$("#board"),pen=$("#pen"),laser=$("#laser");let note=null,shownRows=[];
+const CB=MEDIA.chalk;
+(()=>{const[b0,b1,b2,b3]=CB.board_inner,r=$("#bclip");r.setAttribute("x",b0);r.setAttribute("y",b1);r.setAttribute("width",b2-b0);r.setAttribute("height",b3-b1)})();
+function drawBoard(si,rows){
+ board.innerHTML="";note=null;shownRows=rows.slice();
+ rows.forEach(r=>{const g=CB.png[si]&&CB.png[si][r];if(!g)return;const im=document.createElementNS(NS,"image");
+  im.setAttribute("href",g.file);im.setAttribute("x",CB.x0);im.setAttribute("y",CB.rows[r]-40);im.setAttribute("width",g.w);im.setAttribute("height",56);board.appendChild(im)});
+}
+function boardVis(v){board.style.visibility=v?"visible":"hidden"}
+function rowsBefore(si,gi){for(let k=gi-1;k>=0;k--){const L=MEDIA.clips[segId(si,k)];if(L&&L.rows_after)return L.rows_after}return[]}
+function boardNote(txt){
+ if(!txt)return;if(note)note.remove();const[,,b2,b3]=CB.board_inner;note=document.createElementNS(NS,"text");note.setAttribute("x",b2-8);note.setAttribute("y",b3-10);note.setAttribute("text-anchor","end");note.setAttribute("font-family","'Segoe Print', Caveat, cursive");note.setAttribute("font-size",18);note.setAttribute("fill","#ffd9c9");note.textContent="Doubt: "+txt.slice(0,34);board.appendChild(note);
+}
+
+// ---------- page frame counter ----------
+let frames=0,fps=0,fpsT=performance.now();
+(function loop(now){frames++;if(now-fpsT>=1000){fps=Math.round(frames*1000/(now-fpsT));frames=0;fpsT=now;mtab();}requestAnimationFrame(loop)})(performance.now());
+
+// ---------- lesson runner ----------
+const cur={step:0,seg:0};let run=0,mode="idle",badgeTxt="",started=false,finished=false;
+const doneSteps=new Set();
+function badge(t){badgeTxt=t;$("#badge").textContent=t}
+function chips(){$("#chips").innerHTML=steps.map((s,i)=>`<button data-s="${i}" aria-current="${i===cur.step}">${i+1}. ${esc(s.t)}</button>`).join("")}
+async function doSeg(sg,id,my){
+ $("#cap").textContent=sg.say;
+ const st=steps[cur.step];preload(cur.seg+1<st.s.length?segId(cur.step,cur.seg+1):segId(Math.min(steps.length-1,cur.step+1),0));
+ const li=MEDIA.clips[id];
+ if(mediaOK&&li){
+  tag(li.kind==="face"?"Nancy · prerecorded · lip-synced":"Nancy · prerecorded · writing motion AI-generated");
+  boardVis(false);
+  const ok=await playClip(id);
+  boardVis(true);
+  if(ok!==null){if(ok)drawBoard(cur.step,li.rows_after||shownRows);return}
+ }
+ tag("Voice only · no video",true);
+ if(sg.w!=null)drawBoard(cur.step,[...new Set([...shownRows,sg.w])].sort((a,b)=>a-b));
+ await speak(sg.say);
+}
+async function runLesson(){
+ const my=++run;mode="teach";badge("Teaching");$("#back").hidden=true;setListen(false);
+ while(cur.step<steps.length){
+  const st=steps[cur.step];chips();
+  while(cur.seg<st.s.length){
+   if(my!==run)return;while(paused){await sleep(100);if(my!==run)return}
+   await doSeg(st.s[cur.seg],segId(cur.step,cur.seg),my);if(my!==run)return;
+   await sleep(220);cur.seg++;
+  }
+  doneSteps.add(cur.step);notes();
+  if(cur.step===steps.length-1)break;
+  cur.step++;cur.seg=0;await sleep(400);if(my!==run)return;drawBoard(cur.step,[]);
+ }
+ finished=true;mode="idle";badge("Lesson complete");tag("");tab("quiz");
+}
+function jump(i){run++;stopSpeech();cur.step=i;cur.seg=0;drawBoard(i,[]);setPause(false);runLesson();}
+
+// ---------- questions ----------
+const qa=[];let lat=[],tQ=0,tVoiceMark=false;
+function markVoice(){if(tVoiceMark&&tQ){lat[lat.length-1].voice=Math.round(performance.now()-tQ);tVoiceMark=false;mtab();}}
+function interrupt(silent){
+ if(!started||mode==="listening"||mode==="thinking")return;
+ run++;stopSpeech();setPause(false);mode="listening";badge("Listening to you");setListen(true);tag(mediaOK?"Nancy · prerecorded listening loop":"",false);
+ laser.style.display="none";pen.style.display="none";drawBoard(cur.step,rowsBefore(cur.step,cur.seg));boardVis(true);
+ $("#cap").textContent="Yes? Go ahead, ask your question.";tab("ask");$("#back").hidden=false;
+ if(!silent){const my=run;(async()=>{tag("Nancy · prerecorded · lip-synced");const ok=await playClip("yes_go");if(ok===null)await speak("Yes? Go ahead.");if(my===run&&mode==="listening")tag("Nancy · prerecorded listening loop");})();setTimeout(()=>$("#qi").focus(),50);}
+}
+function addMsg(cls,txt,extra){const d=document.createElement("div");d.className="msg "+cls;d.textContent=txt;if(extra)d.appendChild(extra);$("#log").prepend(d);return d}
+async function ask(q,clar){
+ q=q.trim();if(!q)return;if(!started){$("#go").click();await sleep(300);}
+ if(mode!=="listening")interrupt(true);
+ stopClip();
+ mode="thinking";badge("Thinking…");setListen(true);
+ if(!clar)addMsg("s","You: "+q);
+ if(!smp){addMsg("","Generated answers are not available in this view (they need the page opened inside claude.ai by someone in your organisation). Nothing is faked here.");mode="listening";badge("Listening to you");return}
+ const st=steps[cur.step],sg=st.s[Math.min(cur.seg,st.s.length-1)];
+ const hist=qa.slice(-3).map(x=>`Q: ${x.q}\nA: ${x.a}`).join("\n");
+ const prompt=`You are Nancy, a warm, precise Class 10 (CBSE) maths teacher in India teaching quadratic equations to one student. The student has just interrupted the lesson.
+Current lesson part: "${st.t}". Board shows:\n${st.b.slice(0,Math.max(1,cur.seg)).join("\n")}
+Last sentence you said: "${sg.say}"
+${hist?"Earlier doubts:\n"+hist:""}
+Student's question: "${q}"${clar?`\nThe student clarified they mean: "${clar}"`:""}
+
+Reply with JSON only, no other text, in one of these shapes:
+{"kind":"answer","speech":"...","board":"..."}
+{"kind":"clarify","speech":"one short clarifying question","options":["...","...","..."]}
+Rules: "speech" is read aloud: plain English, at most 70 words, no markdown, no LaTeX, say "x squared" not "x^2". Be mathematically exact. "board" is optional: one line of at most 38 characters using plain symbols like x², √, ±, or "". Use "clarify" only if the question is genuinely ambiguous (e.g. "what?", "explain this" with no clear referent) and only if no clarification was already given; options are 2 or 3 choices of at most 6 words. If the question is off-topic, answer in one sentence and steer back to the lesson.`;
+ tQ=performance.now();let first=0;const rec={q,first:null,total:null,filler:null,voice:null};lat.push(rec);
+ const wait=addMsg("","Nancy is thinking…");
+ // if the answer is not back within 600 ms, Nancy says a short prerecorded (lip-synced) filler while it is generated
+ const myQ=run;let fillerP=null;
+ const fT=setTimeout(()=>{if(run!==myQ||mode!=="thinking"||!mediaOK)return;rec.filler=Math.round(performance.now()-tQ);mtab();tag("Nancy · prerecorded filler · lip-synced");$("#cap").textContent="Hmm. Good question. Let me think about that for a second.";fillerP=playClip("think");},600);
+ let res;
+ try{res=await smp(prompt,{modelTier:"quick",cache:false,onText:({text})=>{if(!first&&text&&!/^Thinking/.test(text)){first=performance.now();rec.first=Math.round(first-tQ)}}});}
+ catch(e){clearTimeout(fT);wait.textContent=e&&e.code==="rate_limited"?"Too many questions just now. Please wait a moment and ask again.":"Could not get an answer ("+(e&&e.code||"error")+").";mode="listening";badge("Listening to you");lat.pop();return}
+ clearTimeout(fT);
+ rec.total=Math.round(performance.now()-tQ);mtab();
+ let j=null;try{const m=res.text.match(/\{[\s\S]*\}/);j=JSON.parse(m?m[0]:res.text)}catch(e){j={kind:"answer",speech:res.text.slice(0,500),board:""}}
+ wait.remove();
+ if(fillerP)await fillerP;
+ if(run!==myQ)return;
+ tag("Live answer · generated voice · no lip-sync",true);
+ if(j.kind==="clarify"&&Array.isArray(j.options)&&j.options.length){
+  const box=document.createElement("div");box.className="opts";
+  j.options.slice(0,3).forEach(o=>{const b=document.createElement("button");b.textContent=o;b.onclick=()=>{box.remove();addMsg("s","You chose: "+o);ask(q,o)};box.appendChild(b)});
+  addMsg("","Nancy: "+(j.speech||"Which do you mean?"),box);mode="listening";badge("Waiting for your choice");tVoiceMark=true;speak(j.speech||"Which do you mean?");return;
+ }
+ const ans=String(j.speech||"").trim();qa.push({q:clar?q+" ("+clar+")":q,a:ans});notes();
+ addMsg("","Nancy: "+ans);mode="answering";badge("Answering");setListen(false);
+ tVoiceMark=true;const my=run;
+ await Promise.all([speak(ans),(async()=>{if(j.board){await sleep(700);boardNote(String(j.board))}})()]);
+ if(my!==run||mode!=="answering")return;
+ await sleep(400);if(my!==run||mode!=="answering")return;resume();
+}
+async function resume(){
+ setListen(false);
+ if(finished){mode="idle";badge("Lesson complete");$("#back").hidden=true;tag("");return}
+ mode="teach";$("#back").hidden=true;const my=++run;
+ $("#cap").textContent="Good. Now, back to where we were.";tag("Nancy · prerecorded · lip-synced");
+ const ok=await playClip("back");if(ok===null)await speak("Good. Now, back to where we were.");if(my!==run)return;
+ drawBoard(cur.step,rowsBefore(cur.step,cur.seg));
+ runLesson();
+}
+
+// ---------- notes, quiz, status ----------
+function notes(){
+ let h="";steps.forEach((s,i)=>{if(doneSteps.has(i))h+=`<h3 style="font-size:16px;margin:10px 0 4px">${i+1}. ${esc(s.t)}</h3><ul>${s.n.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`});
+ if(qa.length)h+=`<h3 style="font-size:16px;margin:10px 0 4px">Your doubts</h3><ul>${qa.map(x=>`<li><b>${esc(x.q)}</b><br>${esc(x.a)}</li>`).join("")}</ul>`;
+ $("#notes").innerHTML=h||'<p class="mut">Notes appear as each part of the lesson finishes.</p>';
+}
+function notesText(){let t="Class 10 — Quadratic equations\n";steps.forEach((s,i)=>{if(doneSteps.has(i))t+=`\n${i+1}. ${s.t}\n`+s.n.map(x=>"- "+x).join("\n")+"\n"});if(qa.length)t+="\nYour doubts\n"+qa.map(x=>`- Q: ${x.q}\n  A: ${x.a}`).join("\n");return t}
+let score={};
+function renderQuiz(){$("#quiz").innerHTML=quiz.map((x,i)=>`<div class="q"><p>${i+1}. ${esc(x.q)}</p><div class="opts">${x.o.map((o,k)=>`<button data-q="${i}" data-k="${k}">${esc(o)}</button>`).join("")}</div><div class="mut" id="e${i}"></div></div>`).join("")}
+function stat(){
+ const rows=[
+  ["Nancy in the lesson",mediaOK?"pro":"na",mediaOK?"Prerecorded video built from her approved portrait, in a classroom scene next to a chalkboard.":"Video files did not load here ("+mediaErr+"); the lesson continues with a generated voice and captions."],
+  ["Turning, writing, pointing","pro","Generated offline by a video AI model (Wan2.1-Fun-14B-Control, Apache-2.0) on rented cloud GPUs, driven by recorded human board-writing motion from the approved clips. Six board rows and two pointing moves were generated and reused across the lesson."],
+  ["Chalk on the board","pro","Real maths, revealed exactly under Nancy's chalk hand (her hand is tracked in each clip), drawn behind her so her arm passes in front of it. The model's own scribbles are removed."],
+  ["Speaking to the class","pro","Lip-synced with Ditto to a local Kokoro voice (af_heart), rendered on the local GPU in the same scene."],
+  ["Idle and listening","pro","Prerecorded Ditto loops of the same frame, played forward then reversed so they loop without a seam."],
+  ["Answers to doubts",smp?"live":"na",smp?"Newly generated for every question, with clarifying options when unclear. Spoken in a different, generated voice ("+(tts?"Claude voice":"browser voice")+") over her listening loop: no lip-sync.":"Unavailable in this view."],
+  ["Voice questions",dic?"live":"na",dic?"Speech-to-text dictation.":"Not available in this browser; type instead."],
+  ["Live writing","na","Writing motion cannot be generated live: one 5-second clip takes about 25 minutes on a cloud A40 GPU."]];
+ $("#st").innerHTML=rows.map(r=>`<tr><td>${r[0]}</td><td><span class="tag ${r[1]}">${r[1]==="live"?"Working":r[1]==="pro"?"Prerecorded":"Not here"}</span></td><td>${esc(r[2])}</td></tr>`).join("");
+}
+function mtab(){
+ const ok=lat.filter(x=>x.total);const med=a=>{a=a.filter(v=>v!=null).sort((x,y)=>x-y);return a.length?a[Math.floor(a.length/2)]+" ms":"—"};
+ const v=document.getElementById("mt");if(!v)return;const ad=[...avd].sort((a,b)=>a-b);
+ v.innerHTML=[["Page animation frame rate",fps+" fps"],["Nancy video frames shown (while a clip plays)",actEl?vfps.v+" fps (source 25 fps)":"—"],["Audio/video offset inside the clip, median (frame time vs audio clock)",ad.length>20?Math.round(ad[ad.length>>1])+" ms":"—"],["Questions answered",ok.length],["Question → prerecorded filler starts (median)",med(ok.map(x=>x.filler))],["Question → first words of answer text (median)",med(ok.map(x=>x.first))],["Question → full answer text (median)",med(ok.map(x=>x.total))],["Question → generated voice starts (median)",med(ok.map(x=>x.voice))],["Answer voice engine",engine]].map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td></tr>`).join("");
+}
+function gtab(){
+ $("#gt").innerHTML="<tr><th>What</th><th>Value</th><th></th></tr>"+GPU.rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td><span class="tag ${r[2]==="measured"?"meas":"na"}">${r[2]}</span></td></tr>`).join("");
+ $("#gtnote").textContent=GPU.note;
+}
+function tab(n){document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===n));document.querySelectorAll(".pane").forEach(p=>p.hidden=p.id!=="p-"+n);if(n==="stat"){stat();mtab()}}
+
+// ---------- events ----------
+vIdle.src=clipSrc("idle");vListen.src=clipSrc("listen");vIdle.classList.add("on");
+vIdle.play().catch(()=>{});
+$("#go").onclick=async()=>{$("#start").remove();started=true;["#pp","#hand","#rs"].forEach(s=>$(s).disabled=false);
+ vIdle.play().catch(()=>{});vListen.load();
+ try{await document.fonts.ready}catch(e){}drawBoard(0,[]);runLesson();};
+$("#pp").onclick=()=>setPause(!paused);
+$("#hand").onclick=()=>interrupt(false);
+$("#rs").onclick=()=>{if(mode!=="teach")return;run++;stopSpeech();drawBoard(cur.step,rowsBefore(cur.step,cur.seg));setPause(false);runLesson();};
+$("#chips").onclick=e=>{const b=e.target.closest("button");if(b&&started)jump(+b.dataset.s)};
+$("#back").onclick=()=>{run++;stopSpeech();resume()};
+$("#qf").onsubmit=e=>{e.preventDefault();const q=$("#qi").value;$("#qi").value="";micBase="";ask(q)};
+$("#qi").addEventListener("input",()=>{if(started&&mode==="teach"&&$("#qi").value.length===1)interrupt(true)});
+$("#mic").onclick=()=>{if(!dic)return;if($("#mic").getAttribute("aria-pressed")==="true"){dic.stop().then(()=>{const q=$("#qi").value;if(q.trim()){$("#qi").value="";micBase="";ask(q)}}).catch(()=>{});}else{micBase=$("#qi").value?$("#qi").value+" ":"";dic.start().catch(e=>{if(e&&e.code==="not_granted"){$("#mic").hidden=true;$("#micnote").textContent="Microphone was declined; type your question instead."}});}};
+document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("button");if(b)tab(b.dataset.t)};
+$("#quiz").onclick=e=>{const b=e.target.closest("button");if(!b)return;const i=+b.dataset.q,k=+b.dataset.k,x=quiz[i];if(score[i]!=null)return;score[i]=k===x.a;b.classList.add(k===x.a?"ok":"no");if(k!==x.a)b.parentNode.children[x.a].classList.add("ok");$("#e"+i).textContent=(k===x.a?"Correct. ":"Not quite. ")+x.e;const n=Object.keys(score).length;$("#score").textContent=`Score: ${Object.values(score).filter(Boolean).length} / ${n}`+(n===quiz.length?" — done!":"");};
+$("#copy").onclick=()=>{navigator.clipboard.writeText(notesText()).then(()=>$("#copy").textContent="Copied").catch(()=>$("#copy").textContent="Copy blocked — select the notes instead")};
+window.__edu={get mode(){return mode},get cur(){return {...cur}},get mediaOK(){return mediaOK},get active(){return active&&active.id},interrupt,resume,get lat(){return lat}};
+chips();renderQuiz();stat();mtab();gtab();
+}
+</script>

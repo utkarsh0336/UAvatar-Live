@@ -1,0 +1,11 @@
+{
+ "ditto": "14 talking parts in the full-board scene (1024×576), rendered on the local RTX 3050 with Unreal Editor also running",
+ "rows": [
+  ["Cloud GPU for writing motion", "RunPod A40 48 GB, Secure, $0.59/h (catalog read 2026-12-17)", "measured"],
+  ["Turn + write clip (A)", "81 frames 1024×576: 37–39 min each on an A40, VRAM peak 25.1 GB (8-bit weights, CPU offload)", "measured"],
+  ["Finish + turn back clip (B)", "49 frames 1024×576, started from A's last frame: 19–20 min each, VRAM peak 39.7 GB (8-bit weights, all on GPU)", "measured"],
+  ["Cloud cost, this version", "≈ $7.2 (8 pods; the first B attempt ran out of system memory and was redone)", "measured"],
+  ["Turn speed", "≈1.9 s to the board, ≈1.6 s back (head first, then shoulders, then arm); earlier version 0.8–1.1 s", "measured"],
+  ["Chalk under the hand", "Board rows placed at each clip's measured chalk height; text revealed to the fingertip position, drawn behind her", "measured"]
+ ]
+}

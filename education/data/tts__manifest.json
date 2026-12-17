@@ -1,0 +1,226 @@
+[
+ {
+  "id": "s0_0",
+  "say": "Good morning! Today we are learning quadratic equations. Let me write the topic on the board.",
+  "spoken": "Good morning! Today we are learning quadratic equations. Let me write the topic on the board.",
+  "dur": 5.719,
+  "synth_s": 1.32
+ },
+ {
+  "id": "s0_1",
+  "say": "A quadratic equation is a polynomial equation of degree two. That means the highest power of x is two.",
+  "spoken": "A quadratic equation is a polynomial equation of degree two. That means the highest power of x is two.",
+  "dur": 7.021,
+  "synth_s": 1.43
+ },
+ {
+  "id": "s0_2",
+  "say": "Its standard form is a x squared, plus b x, plus c, equals zero.",
+  "spoken": "Its standard form is ay x squared, plus bee x, plus c, equals zero.",
+  "dur": 5.186,
+  "synth_s": 1.11
+ },
+ {
+  "id": "s0_3",
+  "say": "Here a, b and c are real numbers, and a must not be zero. If a were zero, the x squared term would vanish and the equation would become linear.",
+  "spoken": "Here ay, b, and c are real numbers, and ay must not be zero. If ay were zero, the x squared term would vanish and the equation would become linear.",
+  "dur": 9.794,
+  "synth_s": 2.01
+ },
+ {
+  "id": "s0_4",
+  "say": "So whenever you see such an equation, first rearrange it into this standard form.",
+  "spoken": "So whenever you see such an equation, first rearrange it into this standard form.",
+  "dur": 5.058,
+  "synth_s": 1.01
+ },
+ {
+  "id": "s0_5",
+  "say": "Because the degree is two, a quadratic equation has at most two roots.",
+  "spoken": "Because the degree is two, a quadratic equation has at most two roots.",
+  "dur": 4.503,
+  "synth_s": 0.92
+ },
+ {
+  "id": "s0_6",
+  "say": "A root is simply a value of x that makes the equation true.",
+  "spoken": "A root is simply a value of x that makes the equation true.",
+  "dur": 3.821,
+  "synth_s": 0.78
+ },
+ {
+  "id": "s1_0",
+  "say": "Let's solve x squared minus five x plus six equals zero.",
+  "spoken": "Let's solve x squared minus five x plus six equals zero.",
+  "dur": 4.098,
+  "synth_s": 0.84
+ },
+ {
+  "id": "s1_1",
+  "say": "We split the middle term. We need two numbers whose product is six and whose sum is minus five. Those are minus two and minus three.",
+  "spoken": "We split the middle term. We need two numbers whose product is six and whose sum is minus five. Those are minus two and minus three.",
+  "dur": 8.407,
+  "synth_s": 1.66
+ },
+ {
+  "id": "s1_2",
+  "say": "So we write x squared minus two x, minus three x, plus six, equals zero.",
+  "spoken": "So we write x squared minus two x, minus three x, plus six, equals zero.",
+  "dur": 5.271,
+  "synth_s": 1.06
+ },
+ {
+  "id": "s1_3",
+  "say": "Now take x common from the first pair, and minus three common from the second pair.",
+  "spoken": "Now take x common from the first pair, and minus three common from the second pair.",
+  "dur": 5.165,
+  "synth_s": 1.05
+ },
+ {
+  "id": "s1_4",
+  "say": "Both brackets are x minus two, so we get x minus two, times x minus three, equals zero.",
+  "spoken": "Both brackets are x minus two, so we get x minus two, times x minus three, equals zero.",
+  "dur": 6.701,
+  "synth_s": 1.36
+ },
+ {
+  "id": "s1_5",
+  "say": "If a product is zero, one of the factors must be zero. So x equals two, or x equals three.",
+  "spoken": "If a product is zero, one of the factors must be zero. So x equals two, or x equals three.",
+  "dur": 6.466,
+  "synth_s": 1.26
+ },
+ {
+  "id": "s1_6",
+  "say": "Let's check two. Two squared is four, minus ten, plus six, gives zero. It works.",
+  "spoken": "Let's check two. Two squared is four, minus ten, plus six, gives zero. It works.",
+  "dur": 5.485,
+  "synth_s": 1.07
+ },
+ {
+  "id": "s1_7",
+  "say": "Factorisation is quick when the numbers are friendly. But not every equation is so kind.",
+  "spoken": "Factorisation is quick when the numbers are friendly. But not every equation is so kind.",
+  "dur": 5.869,
+  "synth_s": 1.19
+ },
+ {
+  "id": "s2_0",
+  "say": "For any quadratic equation, we can use the quadratic formula.",
+  "spoken": "For any quadratic equation, we can use the quadratic formula.",
+  "dur": 4.098,
+  "synth_s": 0.85
+ },
+ {
+  "id": "s2_1",
+  "say": "x equals minus b, plus or minus the square root of b squared minus four a c, all divided by two a.",
+  "spoken": "x equals minus bee, plus or minus the square root of bee squared minus four ay see, all divided by two ay.",
+  "dur": 7.469,
+  "synth_s": 1.47
+ },
+ {
+  "id": "s2_2",
+  "say": "Let's try it on two x squared plus three x minus two equals zero.",
+  "spoken": "Let's try it on two x squared plus three x minus two equals zero.",
+  "dur": 4.546,
+  "synth_s": 0.93
+ },
+ {
+  "id": "s2_3",
+  "say": "Here a is two, b is three, and c is minus two.",
+  "spoken": "Here ay is two, bee is three, and c is minus two.",
+  "dur": 3.245,
+  "synth_s": 0.69
+ },
+ {
+  "id": "s2_4",
+  "say": "First, b squared minus four a c. That is nine, minus four times two times minus two, which is nine plus sixteen, equals twenty five.",
+  "spoken": "First, bee squared minus four ay see. That is nine, minus four times two times minus two, which is nine plus sixteen, equals twenty five.",
+  "dur": 9.517,
+  "synth_s": 1.87
+ },
+ {
+  "id": "s2_5",
+  "say": "The square root of twenty five is five. So x equals minus three, plus or minus five, over four.",
+  "spoken": "The square root of twenty five is five. So x equals minus three, plus or minus five, over four.",
+  "dur": 6.615,
+  "synth_s": 1.29
+ },
+ {
+  "id": "s2_6",
+  "say": "That gives two over four, which is one half, or minus eight over four, which is minus two.",
+  "spoken": "That gives two over four, which is one half, or minus eight over four, which is minus two.",
+  "dur": 5.549,
+  "synth_s": 1.12
+ },
+ {
+  "id": "s2_7",
+  "say": "Remember this formula well. It comes up in every board exam.",
+  "spoken": "Remember this formula well. It comes up in every board exam.",
+  "dur": 4.077,
+  "synth_s": 0.84
+ },
+ {
+  "id": "s3_0",
+  "say": "The expression under the square root, b squared minus four a c, is called the discriminant, D.",
+  "spoken": "The expression under the square root, bee squared minus four ay see, is called the discriminant, dee.",
+  "dur": 5.997,
+  "synth_s": 1.2
+ },
+ {
+  "id": "s3_1",
+  "say": "If D is greater than zero, there are two distinct real roots, like our last example, where D was twenty five.",
+  "spoken": "If dee is greater than zero, there are two distinct real roots, like our last example, where dee was twenty five.",
+  "dur": 7.042,
+  "synth_s": 1.4
+ },
+ {
+  "id": "s3_2",
+  "say": "If D equals zero, the two roots are real and equal. Both are minus b over two a.",
+  "spoken": "If dee equals zero, the two roots are real and equal. Both are minus bee over two ay.",
+  "dur": 6.061,
+  "synth_s": 1.19
+ },
+ {
+  "id": "s3_3",
+  "say": "If D is less than zero, we would need the square root of a negative number, so there are no real roots.",
+  "spoken": "If dee is less than zero, we would need the square root of a negative number, so there are no real roots.",
+  "dur": 6.317,
+  "synth_s": 1.27
+ },
+ {
+  "id": "s3_4",
+  "say": "For example, x squared plus two x plus five. D is four minus twenty, which is minus sixteen. So no real roots.",
+  "spoken": "For example, x squared plus two x plus five. dee is four minus twenty, which is minus sixteen. So no real roots.",
+  "dur": 8.215,
+  "synth_s": 1.61
+ },
+ {
+  "id": "s3_5",
+  "say": "That completes today's lesson. Open the understanding check and test yourself.",
+  "spoken": "That completes today's lesson. Open the understanding check and test yourself.",
+  "dur": 4.909,
+  "synth_s": 0.98
+ },
+ {
+  "id": "yes_go",
+  "say": "Yes? Go ahead, ask your question.",
+  "spoken": "Yes? Go ahead, ask your question.",
+  "dur": 2.349,
+  "synth_s": 0.54
+ },
+ {
+  "id": "think",
+  "say": "Hmm. Good question. Let me think about that for a second.",
+  "spoken": "Hmm. Good question. Let me think about that for a second.",
+  "dur": 3.607,
+  "synth_s": 0.73
+ },
+ {
+  "id": "back",
+  "say": "Good. Now, back to where we were.",
+  "spoken": "Good. Now, back to where we were.",
+  "dur": 2.242,
+  "synth_s": 0.51
+ }
+]

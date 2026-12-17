@@ -1,0 +1,5 @@
+[
+ {"id": "yes_go", "say": "Yes? Go ahead, ask your question."},
+ {"id": "think", "say": "Hmm. Good question. Let me think about that for a second."},
+ {"id": "back", "say": "Good. Now, back to where we were."}
+]

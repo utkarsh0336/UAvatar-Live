@@ -1,0 +1,375 @@
+[
+ {
+  "id": "s0_0",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s0_0.wav",
+  "look": [
+   [
+    0.25,
+    3.1095,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s0_1",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s0_1.wav"
+ },
+ {
+  "id": "s0_2",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s0_2.wav",
+  "look": [
+   [
+    0.25,
+    2.843,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s0_3",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s0_3.wav",
+  "look": [
+   [
+    0.25,
+    4.25,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s0_4",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s0_4.wav",
+  "look": [
+   [
+    0.0,
+    1.5,
+    16,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s0_5",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s0_5.wav",
+  "look": [
+   [
+    0.25,
+    2.5015,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s0_6",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s0_6.wav"
+ },
+ {
+  "id": "s1_0",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s1_0.wav",
+  "look": [
+   [
+    0.25,
+    2.299,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s1_1",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s1_1.wav",
+  "look": [
+   [
+    0.25,
+    4.25,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s1_2",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s1_2.wav",
+  "look": [
+   [
+    0.25,
+    2.8855,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s1_3",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s1_3.wav",
+  "look": [
+   [
+    0.25,
+    2.8325,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s1_4",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s1_4.wav",
+  "look": [
+   [
+    0.25,
+    3.6005,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s1_5",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s1_5.wav",
+  "look": [
+   [
+    0.25,
+    3.483,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s1_6",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s1_6.wav",
+  "look": [
+   [
+    0.0,
+    1.5,
+    16,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s1_7",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s1_7.wav"
+ },
+ {
+  "id": "s2_0",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s2_0.wav"
+ },
+ {
+  "id": "s2_1",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s2_1.wav",
+  "look": [
+   [
+    0.25,
+    3.9845,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s2_2",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s2_2.wav",
+  "look": [
+   [
+    0.25,
+    2.523,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s2_3",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s2_3.wav",
+  "look": [
+   [
+    0.25,
+    1.8725,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s2_4",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s2_4.wav",
+  "look": [
+   [
+    0.25,
+    4.25,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s2_5",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s2_5.wav",
+  "look": [
+   [
+    0.25,
+    3.5575,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s2_6",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s2_6.wav",
+  "look": [
+   [
+    0.25,
+    3.0245,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s2_7",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s2_7.wav",
+  "look": [
+   [
+    0.0,
+    1.5,
+    16,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s3_0",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s3_0.wav",
+  "look": [
+   [
+    0.25,
+    3.2485,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s3_1",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s3_1.wav",
+  "look": [
+   [
+    0.25,
+    3.771,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s3_2",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s3_2.wav",
+  "look": [
+   [
+    0.25,
+    3.2805,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s3_3",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s3_3.wav",
+  "look": [
+   [
+    0.25,
+    3.4085,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s3_4",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s3_4.wav",
+  "look": [
+   [
+    0.25,
+    4.25,
+    20,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "id": "s3_5",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/s3_5.wav"
+ },
+ {
+  "id": "yes_go",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/yes_go.wav"
+ },
+ {
+  "id": "think",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/think.wav"
+ },
+ {
+  "id": "back",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/back.wav"
+ },
+ {
+  "id": "idle",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/sil12.wav",
+  "silent": true
+ },
+ {
+  "id": "listen",
+  "wav": "/mnt/c/Users/USER/Documents/UAvatar-private/edu-gpu/build/tts/sil8.wav",
+  "silent": true,
+  "look": [
+   [
+    0.3,
+    7.6,
+    0,
+    0,
+    -5
+   ]
+  ],
+  "nod": [
+   [
+    2.0,
+    3
+   ],
+   [
+    5.2,
+    2.5
+   ]
+  ]
+ }
+]

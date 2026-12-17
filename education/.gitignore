@@ -1,0 +1,13 @@
+# Nancy's likeness, voice and rendered media stay private (UAvatar-private), never in this public repo.
+*.mp4
+*.wav
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.npz
+*.onnx
+*.safetensors
+# per-run upload tokens for cloud pods
+.token*
+bootstrap_t.*

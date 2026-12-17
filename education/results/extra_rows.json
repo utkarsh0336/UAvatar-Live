@@ -1,0 +1,4 @@
+[
+ ["Pose-driven body renderer (turning, writing, pointing)", "Not run yet. Only licensable candidate that might fit: Wan2.1-Fun-1.3B-Control (Apache-2.0). Published need ≈8.2 GB at 480p vs 6.9 GB free here, ~32 GB RAM for offload vs 16 GB in WSL; ~20 GB download. Comfortable class: 16–24 GB GPU.", "not measured"],
+ ["Live answer → Nancy speaking with lip-sync", "Not available (see Ditto fps). Answers play a generated voice over her listening loop.", "not measured"]
+]
