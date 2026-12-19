@@ -54,6 +54,9 @@ export class LiveAvatarPlayer {
   private playing: number | null = null;
   private raf = 0;
   private idleShown = 0;
+  /** Called once per enable() when the first live frame has been painted (browser media delivery confirmed). */
+  onPainted: (() => void) | null = null;
+  private paintedSinceEnable = false;
 
   constructor(private readonly audio: () => AudioContext | null, private readonly onFrameZero: (turn: number) => void) {
     this.canvas = document.createElement("canvas");
@@ -68,6 +71,52 @@ export class LiveAvatarPlayer {
   enable(label: string): void {
     this.enabled = true;
     this.label = label;
+    this.paintedSinceEnable = false;
+  }
+
+  private small: HTMLCanvasElement | null = null;
+
+  /** Whole frame, never cropped: the frame is fitted inside the call window and the rest of the window is filled
+   *  with a soft, blurred, darkened copy of the same frame (like a phone video call of a portrait video). The
+   *  blur comes from drawing through a tiny canvas, so it works in every browser and costs almost nothing. */
+  private draw(bmp: ImageBitmap): void {
+    const g = this.g;
+    if (!g) return;
+    const W = this.canvas.width, H = this.canvas.height;
+    const fit = Math.min(W / bmp.width, H / bmp.height);
+    const fw = Math.round(bmp.width * fit), fh = Math.round(bmp.height * fit);
+    if (fw < W - 1 || fh < H - 1) {
+      if (!this.small) {
+        this.small = document.createElement("canvas");
+        this.small.width = 24;
+        this.small.height = 24;
+      }
+      const sg = this.small.getContext("2d");
+      if (sg) {
+        sg.drawImage(bmp, 0, 0, 24, 24);
+        const cover = Math.max(W / 24, H / 24);
+        g.imageSmoothingEnabled = true;
+        g.drawImage(this.small, (W - 24 * cover) / 2, (H - 24 * cover) / 2, 24 * cover, 24 * cover);
+        g.fillStyle = "rgba(0,0,0,0.35)";
+        g.fillRect(0, 0, W, H);
+      }
+    }
+    g.drawImage(bmp, Math.round((W - fw) / 2), Math.round((H - fh) / 2), fw, fh);
+  }
+
+  private painted(bmp: ImageBitmap): void {
+    // canvas takes the call window's shape (CSS size), at the frame's resolution in height
+    const cw = this.canvas.clientWidth, ch = this.canvas.clientHeight;
+    const h = bmp.height;
+    const w = cw > 0 && ch > 0 ? Math.max(1, Math.min(Math.round((h * cw) / ch), 4 * h)) : bmp.width;
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    if (this.enabled && !this.paintedSinceEnable) {
+      this.paintedSinceEnable = true;
+      this.onPainted?.();
+    }
   }
 
   /** The renderer went away (GPU lost or stopped): stop drawing; the call continues as voice. */
@@ -120,11 +169,14 @@ export class LiveAvatarPlayer {
     const turn = v.getUint32(5, true);
     const k = v.getUint32(9, true);
     if (kind === 1 && this.cut.has(turn)) return;
-    const blob = new Blob([new Uint8Array(buf, 17)], { type: "image/jpeg" });
+    const img = new Uint8Array(buf, 17);
+    const webp = img.length > 12 && img[0] === 0x52 && img[1] === 0x49 && img[8] === 0x57 && img[9] === 0x45; // RIFF....WEBP
+    const blob = new Blob([img], { type: webp ? "image/webp" : "image/jpeg" });
     void createImageBitmap(blob).then((bmp) => {
       if (kind === 0) {
         if (this.playing === null && this.g) {
-          this.g.drawImage(bmp, 0, 0, this.canvas.width, this.canvas.height);
+          this.painted(bmp);
+          this.draw(bmp);
           this.idleShown++;
         }
         bmp.close();
@@ -161,7 +213,7 @@ export class LiveAvatarPlayer {
       while (k > s.lastK && !s.frames.has(k)) k--;
       if (k > s.lastK && s.frames.has(k)) {
         if (k < need) s.late++;
-        this.g.drawImage(s.frames.get(k)!, 0, 0, this.canvas.width, this.canvas.height);
+        this.draw(s.frames.get(k)!);
         s.drawn.add(k);
         s.drawPerf.push(performance.now());
         s.offsets.push(Math.abs(k / FPS - pos) * 1000);

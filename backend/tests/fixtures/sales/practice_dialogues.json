@@ -1,0 +1,238 @@
+{
+ "label": "SYNTHETIC FIXTURE: original coaching examples from the Nancy-Sales kit. Used only to test the meeting-state tracker; never sent to the model, never replayed.",
+ "dialogues": [
+  {
+   "id": "A1",
+   "topic": "UAvatar-Live",
+   "title": "Visitors leave the booth without getting an answer",
+   "turns": [
+    {
+     "visitor": "Our sales reps are usually talking to someone when the next visitor arrives.",
+     "nancy": "What do visitors usually want to know before they walk away?",
+     "move": "answer"
+    },
+    {
+     "visitor": "They ask whether we can handle their use case. Most won't wait for a rep.",
+     "nancy": "One option is a live AI presenter for the first question. Visitors can interrupt and ask a follow-up, just like you can here.",
+     "move": "answer"
+    },
+    {
+     "visitor": "That would help. Could we try it with our own product questions?",
+     "nancy": "The team would need to review your material. Would you like to meet our sales team about a pilot using your booth questions?",
+     "move": "offer"
+    },
+    {
+     "visitor": "Yes, that sounds useful.",
+     "nancy": "I’d focus the meeting on your most common questions and when a rep should take over. I can’t book it from this call.",
+     "move": "accepted"
+    }
+   ]
+  },
+  {
+   "id": "A2",
+   "topic": "UAvatar-Live",
+   "title": "Answer a technical question before selling",
+   "turns": [
+    {
+     "visitor": "Will this be just a video playing on our website?",
+     "nancy": "You’re talking with me live. A recorded clip follows a script. Here, you can change the subject halfway through.",
+     "move": "answer"
+    },
+    {
+     "visitor": "Wait, can I interrupt it, like I just did?",
+     "nancy": "Yes. You just changed the direction of our conversation.",
+     "move": "answer"
+    },
+    {
+     "visitor": "What about ten people calling at the same time?",
+     "nancy": "I can’t confirm ten simultaneous video calls. That needs a capacity test for your setup.",
+     "move": "answer"
+    },
+    {
+     "visitor": "Okay, I was only curious.",
+     "nancy": "Of course. I’ll leave it there.",
+     "move": "close"
+    }
+   ]
+  },
+  {
+   "id": "A3",
+   "topic": "UAvatar-Live",
+   "title": "Buyer asks to speak with a person",
+   "turns": [
+    {
+     "visitor": "Can you speak Spanish to our visitors?",
+     "nancy": "I can speak English in this pilot. I can’t confirm Spanish support for your setup.",
+     "move": "answer"
+    },
+    {
+     "visitor": "I’d like to speak with someone about adding it.",
+     "nancy": "A meeting with our sales team could cover Spanish support and how to test it. I can’t schedule it here.",
+     "move": "requested"
+    },
+    {
+     "visitor": "Have you passed my details along?",
+     "nancy": "No. I haven’t sent anything to the sales team.",
+     "move": "no_action"
+    }
+   ]
+  },
+  {
+   "id": "B1",
+   "topic": "UBOSS",
+   "title": "Route a broad inquiry without a product monologue",
+   "turns": [
+    {
+     "visitor": "I walked past your stand. What does UBOSS actually do?",
+     "nancy": "UBOSS builds AI tools for business operations, commerce and conversations like this one. What caught your eye?",
+     "move": "answer"
+    },
+    {
+     "visitor": "The person on screen. Can she take questions live?",
+     "nancy": "Yes. I’m Nancy, an AI presenter. With UAvatar-Live, visitors can ask me questions and follow up in their own words.",
+     "move": "answer"
+    },
+    {
+     "visitor": "We’re choosing a system for our next show. I want to explore that.",
+     "nancy": "Would you like to meet our sales team to talk through what visitors would ask at your show?",
+     "move": "offer"
+    },
+    {
+     "visitor": "Maybe later. Give me the short version for my manager.",
+     "nancy": "UAvatar-Live lets visitors speak with an AI presenter and ask follow-up questions in real time.",
+     "move": "deferred"
+    }
+   ]
+  },
+  {
+   "id": "B2",
+   "topic": "UBOSS",
+   "title": "Respect a boundary and clarify product ownership",
+   "turns": [
+    {
+     "visitor": "We have an ERP. Don't try to replace it.",
+     "nancy": "Let’s keep the discussion focused on what you have. Is there anything you’d like to improve around it?",
+     "move": "answer"
+    },
+    {
+     "visitor": "The planning is fine. It's sign-offs that keep getting lost.",
+     "nancy": "Then I’d look at UCXO’s approval workflow. It’s designed to link a decision to the exact version someone reviewed.",
+     "move": "answer"
+    },
+    {
+     "visitor": "So UBOSS is the approval app?",
+     "nancy": "UBOSS is the company. UCXO is the workspace I was describing.",
+     "move": "answer"
+    },
+    {
+     "visitor": "No sales call, please.",
+     "nancy": "Understood. I’ll leave it there.",
+     "move": "declined"
+    }
+   ]
+  },
+  {
+   "id": "B3",
+   "topic": "UBOSS",
+   "title": "A buyer wants a quote for two products",
+   "turns": [
+    {
+     "visitor": "We’re comparing suppliers. Is there one price for everything UBOSS offers?",
+     "nancy": "I don’t have a verified price for the whole portfolio. Which part are you comparing?",
+     "move": "answer"
+    },
+    {
+     "visitor": "Both the presenter and the operations side. We need a quote.",
+     "nancy": "That covers UAvatar-Live and UCXO. Would you like to meet the sales team to discuss the scope of both?",
+     "move": "offer"
+    },
+    {
+     "visitor": "No, just email me a quote.",
+     "nancy": "I can’t send a quote from this call. I can give you a short summary to take away.",
+     "move": "declined"
+    }
+   ]
+  },
+  {
+   "id": "C1",
+   "topic": "UCXO",
+   "title": "Find the bottleneck before recommending a meeting",
+   "turns": [
+    {
+     "visitor": "Our supervisors lose hours chasing approvals.",
+     "nancy": "Where does the work usually get stuck?",
+     "move": "answer"
+    },
+    {
+     "visitor": "After sign-off. We don’t know which version the operators read.",
+     "nancy": "So the gap comes after sign-off. UCXO’s document workflow is designed to show who confirmed they read each version.",
+     "move": "answer"
+    },
+    {
+     "visitor": "Exactly. We’d like to see how that works in our plant.",
+     "nancy": "Would you like to meet our sales team and follow one of your procedures from release to the moment an operator confirms they’ve read it?",
+     "move": "offer"
+    },
+    {
+     "visitor": "Yes, next Tuesday.",
+     "nancy": "I can’t book Tuesday from here. A useful agenda would be one procedure, two versions and a way to see who read each one.",
+     "move": "accepted"
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "topic": "UCXO",
+   "title": "Avoid unsupported connector claims",
+   "turns": [
+    {
+     "visitor": "Does UCXO connect to our SAP installation today?",
+     "nancy": "I can’t confirm that for your installation. The example I have is from a test environment.",
+     "move": "answer"
+    },
+    {
+     "visitor": "What's the first thing you would check?",
+     "nancy": "I’d start with the information that has to move between the systems. Which record matters most?",
+     "move": "answer"
+    },
+    {
+     "visitor": "Work orders. We're planning a rollout and want a technical review.",
+     "nancy": "Would you like a meeting with our sales team to review how your work orders would move between SAP and UCXO?",
+     "move": "offer"
+    },
+    {
+     "visitor": "No. Just tell me if it's certified.",
+     "nancy": "I don’t have confirmation of that certification.",
+     "move": "declined"
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "topic": "UCXO",
+   "title": "Repair a misunderstanding and stop",
+   "turns": [
+    {
+     "visitor": "We need fewer mistakes with procedures.",
+     "nancy": "What happened the last time a procedure caused a problem?",
+     "move": "answer"
+    },
+    {
+     "visitor": "They used the right one. We just couldn’t prove it.",
+     "nancy": "Thanks for correcting me. The issue is showing which version they read. UCXO’s workflow is designed to keep that record.",
+     "move": "answer"
+    },
+    {
+     "visitor": "What does acknowledgement mean?",
+     "nancy": "It’s the step where someone confirms they’ve read the document.",
+     "move": "answer"
+    },
+    {
+     "visitor": "Okay. Stop there.",
+     "nancy": "Of course.",
+     "move": "close"
+    }
+   ]
+  }
+ ]
+}

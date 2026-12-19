@@ -52,6 +52,8 @@ class StreamingAvatarClient:
         t_end = time.time() + 3
         while self.hello is None and time.time() < t_end and not self.closed:
             time.sleep(0.02)
+        if self.hello and self.hello.get("renderer") and not self.hello.get("fake"):
+            self.name = str(self.hello["renderer"])[:60]  # the pod says which renderer it runs (e.g. FlashHead Lite)
         if self.hello and self.hello.get("fake"):
             self.name = "FAKE renderer (rehearsal, not MuseTalk)"
 

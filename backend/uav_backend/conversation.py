@@ -42,6 +42,7 @@ from .avatar import AvatarRenderer, NullRenderer
 from .live_avatar import LiveAvatarError, StreamingAvatarClient
 from .emotion import EMOTION_RULES, EmotionTagParser
 from .llm import Cancelled, LLMError, StreamStats
+from . import sales as sales_mod
 from .speech import PRODUCT_TERMS, SentenceChunker, Transcript
 from .vad import StreamingVAD
 from .video_replies import MIN_RENDER_AUDIO_S, ClipStore, RenderJob, RenderResult, VideoReplyQueue, write_wav_24k
@@ -51,12 +52,14 @@ from .ws import ConnectionClosed, WebSocket
 NOT_ENGLISH = "[[REPEAT_IN_ENGLISH]]"
 FALLBACK_REPLY = "Sorry, I didn't catch that. Could you please say it again in English?"
 UNCLEAR_CAPTION = "(Not understood. Please repeat in English.)"
-SYSTEM_PROMPT = (
+BASE_PERSONA = (
     "You are Nancy, a warm, professional assistant speaking with a visitor in a voice call. "
     "Reply in plain spoken English: one to three short sentences, "
     "no lists, no markdown, no emojis. Ask at most one question at a time. "
     "If you are asked about specific products, prices, or facts you do not know, say so briefly "
     "and offer to connect the visitor with the team. Never invent prices or commitments.\n"
+)
+LANGUAGE_RULES = (
     "Language rules for this release: always reply only in natural English. "
     "If the visitor asks you to speak Hindi, Hinglish, or any other language, reply in English, "
     "say kindly that you can only speak English for now, and continue helping in English. "
@@ -67,8 +70,8 @@ SYSTEM_PROMPT = (
     f"Only if the visitor's message is clearly not English (for example Hindi or Hinglish written in Latin "
     f"letters, such as 'mujhe price batao') or is unintelligible, reply with exactly {NOT_ENGLISH} and nothing "
     "else. Do not guess what they meant in that case.\n"
-    + EMOTION_RULES
 )
+SYSTEM_PROMPT = BASE_PERSONA + LANGUAGE_RULES + EMOTION_RULES  # default (SALES_NANCY off): unchanged text
 VIDEO_MODE_RULE = ("\nThis call uses video replies: each answer is rendered as a video before it plays, so answer in "
                    "one or two short sentences.")
 HISTORY_TURNS = 8
@@ -116,18 +119,34 @@ class Turn:
     spec_sample: int | None = None
     carry: object = None  # carried audio this turn consumed (restored if a speculative turn is dropped)
     held: list = field(default_factory=list)  # messages for the caller held until commit
+    reply_full: str = ""  # the complete reply text once all of it was sent (Sales Nancy: heard at playback end)
 
 
 class Conversation:
     def __init__(self, ws: WebSocket, stt, tts, llm, settings, log=print, barge_in_min_ms: int = 200,
                  endpoint_silence_ms: int = 600, avatar: AvatarRenderer | None = None,
                  video_renderer=None, clips: ClipStore | None = None, presenter=None, video_dir=None,
-                 owner: str | None = None, live_provider=None):
+                 owner: str | None = None, live_provider=None, sales_store=None):
         self.ws = ws
+        # Sales Nancy (SALES_NANCY=1, default off): per-call meeting state; see sales.py
+        self.sales_enabled = bool(getattr(settings, "sales_nancy", False))
+        self.persona = "sales"           # Nancy's role in this app; hello may name another persona (no sales text)
+        self.meeting = sales_mod.MeetingTracker()
+        self.meeting_epoch = self.meeting.new_epoch()
+        self.sales_store = sales_store
+        self.call_id: str | None = None
         self.live_provider = live_provider   # LiveProvider for hello mode "live" (None: not offered)
         self.live_label = "benchmark"
         self.pending_live: tuple | None = None
         self.live_requested = False
+        self.awaiting_live = False       # live mode: caller audio is not answered until video is delivered
+        self.live_request_id = ""        # safe id of the current live start attempt (logs + browser)
+        self.live_cancel = threading.Event()
+        self.live_started_at = 0.0
+        self.live_media_deadline: float | None = None
+        self.last_rx = now()
+        self.rx_count = 0
+        self.watchdog_started = False
         self.owner = owner              # access session of this caller; its clips are served to it only
         self.clip_tokens: list[str] = []
         self.video_renderer, self.clips, self.presenter, self.video_dir = video_renderer, clips, presenter, video_dir
@@ -172,45 +191,134 @@ class Conversation:
         self.avatar = client
 
     # ---------- Live Video Call ----------
+    LIVE_MEDIA_TIMEOUT_S = 20.0   # backend ready -> first frame painted in the browser
+    RX_TIMEOUT_S = 60.0           # no message or audio from the browser this long: the connection is gone
+
     def enable_live_mode(self) -> None:
-        if self.live_provider is None:
-            self.send({"type": "live_status", "state": "unavailable",
-                       "message": "Live video isn't switched on for this server. Continuing as a voice call."})
-            return
+        """Live Video Call. Nancy does not answer until her video is on screen (no silent switch to voice). On failure
+        the browser offers Retry video, Use voice only and End call."""
         self.live_requested = True
-        threading.Thread(target=self._live_worker, daemon=True).start()
+        self.awaiting_live = True
+        self._start_watchdog()
+        self._start_live()
 
-    def _live_status(self, state: str, message: str, eta_s: float | None = None) -> None:
+    def _start_live(self) -> None:
+        self.live_request_id = secrets.token_hex(4)
+        self.live_cancel = threading.Event()
+        self.live_started_at = now()
+        if self.live_provider is None:
+            self._live_fail("disabled", "no live provider on this server")
+            return
+        threading.Thread(target=self._live_worker, args=(self.live_request_id, self.live_cancel), daemon=True).start()
+
+    def _live_status(self, state: str, message: str, eta_s: float | None = None, **extra) -> None:
         if not self.closed:
-            self.send({"type": "live_status", "state": state, "message": message,
-                       **({"eta_s": round(eta_s, 1)} if eta_s is not None else {})})
+            self.send({"type": "live_status", "state": state, "message": message, "request_id": self.live_request_id,
+                       **({"eta_s": round(eta_s, 1)} if eta_s is not None else {}), **extra})
 
-    def _live_worker(self) -> None:
+    def _live_fail(self, code: str, detail: str) -> None:
+        from .gpu_manager import REASONS
+        self.log(f"live video failed [{self.live_request_id}] {code}: {detail}")
+        self._live_status("failed", REASONS.get(code, REASONS["provider"]), code=code)
+
+    def _live_worker(self, rid: str, cancel: threading.Event) -> None:
         from .gpu_manager import GpuError
+
+        def status(state, message, eta_s=None):
+            if rid == self.live_request_id and not cancel.is_set():
+                self._live_status(state, message, eta_s)
         try:
-            ep = self.live_provider.open(self.session_tag, self._live_status)
-            if self.closed:
-                self.live_provider.close(self.session_tag)
+            ep = self.live_provider.open(self.session_tag, status, cancel)
+            if self.closed or cancel.is_set():
                 return
+            status("connecting", "Connecting Nancy's video.")
             client = StreamingAvatarClient(ep.stream_port, self.ws.send_bytes, self.on_avatar_event, log=self.log)
             stt, tts = self.local_stt, self.local_tts
             if ep.speech_port:
                 from .remote_speech import RemoteSTT, RemoteTTS, worker_device
                 self.speech_worker_device = worker_device(ep.speech_port) or "unreachable"
+                if self.speech_worker_device == "unreachable":
+                    client.close()
+                    raise GpuError("speech worker unreachable", "boot")
                 stt = RemoteSTT(ep.speech_port, self.local_stt, log=self.log)
                 tts = RemoteTTS(ep.speech_port, self.local_tts, log=self.log)
             label = "rehearsal" if (client.hello or {}).get("fake") else ep.label
         except (GpuError, LiveAvatarError) as e:
-            self.log(f"live video unavailable: {e}")
-            self._live_status("unavailable", "Nancy's video couldn't start right now. Continuing as a voice call.")
-            if self.live_provider:
-                self.live_provider.close(self.session_tag)
+            if rid == self.live_request_id and not self.closed and not cancel.is_set():
+                self._live_fail(getattr(e, "code", "lost"), str(e))
             return
+        if rid != self.live_request_id or self.closed or cancel.is_set():
+            client.close()
+            return
+        self.log(f"live video [{rid}]: renderer + speech ready after {now() - self.live_started_at:.1f}s")
         with self.lock:
             self.pending_live = (client, stt, tts, label)
             idle = self.turn is None or self.turn.audio_done or self.turn.cancel.is_set()
         if idle:
             self._apply_pending_live()
+
+    def _reset_capture(self) -> None:
+        self.vad.reset()
+        self.vad.samples_seen = self.samples_in  # keep the VAD's sample clock aligned with ours
+        self.audio.clear()
+        self.audio_start_sample = self.samples_in
+        self.utter_start_sample = None
+        self.drop_speculative()
+
+    def on_live_media(self, msg: dict) -> None:
+        """The browser painted the first live frame of this attempt: the video call is live; Nancy now answers."""
+        if msg.get("request_id") != self.live_request_id or not self.awaiting_live or self.live_avatar is None:
+            return
+        self.live_media_deadline = None
+        self._reset_capture()
+        self.awaiting_live = False
+        self._live_status("ready", "Nancy's video is live.")
+        self.log(f"live video [{self.live_request_id}]: first frame shown in browser "
+                 f"{now() - self.live_started_at:.1f}s after start")
+
+    def on_live_retry(self) -> None:
+        if not self.live_requested or not self.awaiting_live:
+            return
+        self.live_cancel.set()
+        self._drop_live("retry requested", notify=False)
+        self._start_live()
+
+    def on_live_voice_only(self) -> None:
+        """The caller chose voice: stop the video attempt and release the GPU lease; Nancy answers by voice."""
+        self.live_cancel.set()
+        self._drop_live("caller chose voice only", notify=False)
+        if self.live_requested and self.live_provider:
+            self.live_provider.close(self.session_tag)
+        self.live_requested = False
+        self._reset_capture()
+        self.awaiting_live = False
+        self._live_status("voice", "Voice call. Nancy answers by voice.")
+
+    def _start_watchdog(self) -> None:
+        if self.watchdog_started:
+            return
+        self.watchdog_started = True
+
+        def loop():
+            while not self.closed:
+                time.sleep(5.0)
+                if self.live_requested and self.live_provider is not None:
+                    self.live_provider.heartbeat(self.session_tag)
+                d = self.live_media_deadline
+                if d is not None and now() > d and self.awaiting_live:
+                    self.live_media_deadline = None
+                    self._drop_live("no frame shown in the browser", notify=False)
+                    self._live_fail("media", "browser did not confirm a painted frame")
+                if now() - self.last_rx > self.RX_TIMEOUT_S:
+                    self.log(f"session: no data from the browser for {now() - self.last_rx:.0f}s "
+                             f"({self.rx_count} messages received); closing")
+                    self.closed = True
+                    try:
+                        self.ws.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    return
+        threading.Thread(target=loop, daemon=True).start()
 
     def _apply_pending_live(self) -> None:
         """Switch to the live renderer (and GPU speech) between replies, never in the middle of one."""
@@ -221,12 +329,14 @@ class Conversation:
             self.pending_live = None
             self.live_avatar, self.avatar, self.live_label = client, client, label
             self.stt, self.tts = stt, tts
-        self.send({"type": "avatar", "live": True, "renderer": client.name, "label": label, "hello": client.hello})
-        self._live_status("ready", "Nancy's video is ready.")
+        self.send({"type": "avatar", "live": True, "renderer": client.name, "label": label, "hello": client.hello,
+                   "request_id": self.live_request_id})
+        self.live_media_deadline = now() + self.LIVE_MEDIA_TIMEOUT_S
+        self._live_status("connecting", "Connecting Nancy's video.")
         self.log(f"live video on: {client.name} ({label or 'production'}); "
                  f"speech={('worker:' + self.speech_worker_device) if stt is not self.local_stt else 'local cpu'}")
 
-    def _drop_live(self, why: str) -> None:
+    def _drop_live(self, why: str, notify: bool = True) -> None:
         with self.lock:
             client, self.live_avatar = self.live_avatar, None
             self.avatar = NullRenderer()
@@ -238,8 +348,14 @@ class Conversation:
             return
         client.close()
         self.send({"type": "avatar", "live": False})
-        self._live_status("lost", "Nancy's video stopped. Continuing as a voice call.")
-        self.log(f"live video off: {why}")
+        self.log(f"live video off [{self.live_request_id}]: {why}")
+        if not notify:
+            return
+        # Lost during the call: Nancy pauses (no silent switch to voice) and the caller chooses what to do.
+        self.cancel_turn(notify=True)
+        self._reset_capture()
+        self.awaiting_live = True
+        self._live_fail("lost", why)
         if self.live_provider:
             self.live_provider.lost(self.session_tag)
 
@@ -313,6 +429,8 @@ class Conversation:
         try:
             while not self.closed:
                 op, payload = self.ws.recv()
+                self.last_rx = now()
+                self.rx_count += 1
                 if op == 0x2:
                     self.on_audio(payload)
                 else:
@@ -322,6 +440,7 @@ class Conversation:
         finally:
             self.closed = True
             self.cancel_turn(notify=False)
+            self.live_cancel.set()
             if self.live_avatar:
                 self.log("live avatar: relayed %d frames, rtt %s" % (self.live_avatar.frames_relayed,
                                                                      self.live_avatar.rtt_summary()))
@@ -336,6 +455,9 @@ class Conversation:
             if self.clips:
                 for t in self.clip_tokens:  # links to this call's clips stop working when it ends
                     self.clips.drop(t)
+            if self.sales_active and self.sales_store is not None and self.call_id:
+                with self.lock:
+                    self.sales_store.save(self.owner, self.call_id, self.meeting, self.history)
 
     def enable_video_mode(self) -> None:
         if not (self.video_renderer and self.clips and self.presenter and self.video_dir):
@@ -351,6 +473,7 @@ class Conversation:
     def on_message(self, msg: dict) -> None:
         t = msg.get("type")
         if t == "hello":
+            self.on_hello_sales(msg)
             if msg.get("mode") == "video":
                 self.enable_video_mode()
             elif msg.get("mode") == "live":
@@ -369,9 +492,65 @@ class Conversation:
             self.on_playback(msg)
         elif t == "avatar_stats":
             self.avatar_client_stats[int(msg.get("turn_id", 0))] = {k: v for k, v in msg.items() if k != "type"}
+        elif t == "live_media":
+            self.on_live_media(msg)
+        elif t == "live_retry":
+            self.on_live_retry()
+        elif t == "live_voice_only":
+            self.on_live_voice_only()
+        elif t == "ping":
+            pass
         elif t == "bye":
             self.closed = True
             self.ws.close()
+
+    # ---------- Sales Nancy (flag SALES_NANCY) ----------
+    @property
+    def sales_active(self) -> bool:
+        return self.sales_enabled and self.persona == "sales"
+
+    def on_hello_sales(self, msg: dict) -> None:
+        p = msg.get("persona")
+        if isinstance(p, str) and p in sales_mod.PERSONAS:
+            self.persona = p
+        if not self.sales_active or self.sales_store is None:
+            return
+        cid = msg.get("call_id")
+        if not sales_mod.SalesSessionStore.valid_call_id(cid):
+            return
+        self.call_id = cid
+        hit = self.sales_store.resume(self.owner, cid)
+        if hit is None:
+            return
+        with self.lock:  # same call reconnected: keep its meeting state and memory; old connection's events go stale
+            tracker, history = hit
+            self.meeting = tracker
+            self.meeting_epoch = tracker.new_epoch()
+            tracker.resumed = True
+            self.history = history[-2 * HISTORY_TURNS:]
+        self.log(f"sales: call resumed (stage={tracker.stage}, {len(self.history)} history messages)")
+
+    def system_prompt(self, user_text: str) -> str:
+        """The one system message of this turn. Flag off or another persona: the unchanged default."""
+        video = VIDEO_MODE_RULE if self.video_mode else ""
+        if not self.sales_active:
+            return SYSTEM_PROMPT + video
+        m = self.meeting
+        stage = m.preview(user_text)
+        return (sales_mod.PERSONA + LANGUAGE_RULES + EMOTION_RULES + video + "\n"
+                + sales_mod.sales_context(enabled=True, persona="sales", stage=stage,
+                                          offer_cut=m.offer_cut, resumed=m.resumed))
+
+    def _sales_user(self, turn: Turn) -> None:
+        """The visitor's utterance entered the history: its meeting signal now counts."""
+        if self.sales_active and turn.user_text and not turn.fallback:
+            self.meeting.commit_user((self.meeting_epoch, turn.turn_id), turn.user_text)
+
+    def _sales_heard(self, turn: Turn, text: str, complete: bool) -> None:
+        if not self.sales_active or turn.fallback:
+            return
+        ev = (self.meeting_epoch, turn.turn_id)
+        (self.meeting.commit_heard if complete else self.meeting.commit_cut)(ev, text)
 
     def on_playback(self, msg: dict) -> None:
         ev = msg.get("event")
@@ -396,6 +575,7 @@ class Conversation:
                 turn.m["output_latency_ms"] = float(msg.get("output_latency_ms") or 0)
             elif ev == "ended" and turn.audio_done:
                 turn.m["playback_ended"] = now()
+                self._sales_heard(turn, turn.reply_full or turn.m.get("reply_text", ""), complete=True)
                 for k in ("gap_ms", "gap_count", "gap_max_ms"):
                     if msg.get(k) is not None:
                         turn.m["playback_" + k] = msg.get(k)
@@ -404,7 +584,7 @@ class Conversation:
                 self.set_state("listening")
 
     def on_audio(self, payload: bytes) -> None:
-        if not self.mic_enabled:
+        if not self.mic_enabled or self.awaiting_live:
             return
         t_recv = now()
         pcm = np.frombuffer(payload, dtype="<i2").astype(np.float32) / 32768.0
@@ -550,6 +730,9 @@ class Conversation:
             elif turn.spoken_text:
                 if not turn.fallback:
                     self.remember(turn.user_text, " ".join(turn.spoken_text) + " …")
+                    self._sales_user(turn)
+                    if "playback_started" in turn.m:
+                        self._sales_heard(turn, " ".join(turn.spoken_text), complete=False)
             self.log(f"turn {turn.turn_id} cancel: reason={reason or '-'} outcome={turn.m.get('outcome', '-')} "
                      f"chunks={turn.chunks_sent} heard={'playback_started' in turn.m} "
                      f"carry={'yes' if self.carry_audio is not None else 'no'}")
@@ -609,7 +792,7 @@ class Conversation:
                 return
             if self.video_mode:
                 self.reply_state(turn, "preparing")
-            system = SYSTEM_PROMPT + (VIDEO_MODE_RULE if self.video_mode else "")
+            system = self.system_prompt(tr.text)
             messages = [{"role": "system", "content": system}, *self.history,
                         {"role": "user", "content": tr.text}]
             self.speak_stream(turn, messages)
@@ -769,8 +952,10 @@ class Conversation:
         self.send({"type": "turn_audio_done", "turn_id": turn.turn_id, "chunks": turn.chunks_sent})
         with self.lock:
             turn.audio_done = True
+            turn.reply_full = full
             if not turn.fallback:  # keep unclear / non-English turns out of the history
                 self.remember(turn.user_text, full)
+                self._sales_user(turn)
             if turn.chunks_sent == 0 and self.turn is turn:
                 self.turn = None
                 self.finish_metrics(turn)
@@ -854,6 +1039,7 @@ class Conversation:
         with self.lock:
             if not turn.fallback:
                 self.remember(turn.user_text, turn.m.get("reply_text", ""))
+                self._sales_user(turn)
 
     # ---------- metrics ----------
     def finish_metrics(self, turn: Turn) -> None:

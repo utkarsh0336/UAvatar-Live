@@ -19,6 +19,7 @@ ap.add_argument("--port", type=int, default=8790)
 ap.add_argument("--chunks", default="", help="cut points in seconds (TTS sentence boundaries)")
 ap.add_argument("--cancel-after", type=float, default=0, help="send cancel this many seconds after the first frame")
 ap.add_argument("--out", type=Path)
+ap.add_argument("--save-all", action="store_true", help="keep every reply frame (frames/NNNNN.jpg) for a review clip")
 ap.add_argument("--turn", type=int, default=1)
 a = ap.parse_args()
 
@@ -64,6 +65,9 @@ def reader():
                 kind, turn, k, base, ts = struct.unpack("<BIIId", p[:21])
                 if kind == 1:
                     frames.append((k, time.time(), len(p) - 21))
+                    if a.out and a.save_all:
+                        (a.out / "frames").mkdir(parents=True, exist_ok=True)
+                        (a.out / "frames" / f"{k:05d}.jpg").write_bytes(p[21:])
                     if a.out and k in (0, 10, 50, 100):
                         (a.out / f"probe_k{k:03d}.jpg").write_bytes(p[21:])
                 else:

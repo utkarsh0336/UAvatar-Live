@@ -36,7 +36,7 @@ class StillIdle:
         self.n = len(frames)
         h, w = frames[0].shape[:2]
         S = np.array([_small(f) for f in frames])
-        self.D = np.abs(S[:, None] - S[None]).mean((2, 3))
+        self.D = np.stack([np.abs(S - S[i]).mean((1, 2)) for i in range(len(S))])  # row by row (memory)
         steps = np.array([self.D[i, i + 1] for i in range(self.n - 1)])
         self.close_thr = close_thr or float(np.percentile(steps, 90)) * 1.4
         A = frames[anchor]

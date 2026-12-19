@@ -65,6 +65,7 @@ class Avatar:
         meta = json.loads((d / "avatar.json").read_text())
         self.n = meta["frames"]
         self.pingpong = meta.get("cycle") == "ping-pong"   # second half = first half reversed
+        self.segments = meta.get("segments") or {}  # emotion -> [start, end) forward frames (InfiniteTalk clips)
         if (d / "frames").is_dir():
             self.frames = [cv2.imread(str(d / "frames" / f"{i:08d}.png")) for i in range(self.n)]
         else:  # compact bundle: decode the base video and rebuild the ping-pong cycle, then check reference frames
@@ -111,7 +112,7 @@ class IdleWalker:
         small = [cv2.resize(cv2.imdecode(np.frombuffer(j, np.uint8), cv2.IMREAD_GRAYSCALE), (112, 56),
                             interpolation=cv2.INTER_AREA).astype(np.float32) for j in idle_jpeg[:forward_n]]
         S = np.stack(small).reshape(forward_n, -1)
-        D = np.abs(S[:, None, :] - S[None, :, :]).mean(-1)           # frame-to-frame visual distance
+        D = np.stack([np.abs(S - S[i]).mean(-1) for i in range(forward_n)])  # frame-to-frame visual distance (row by row: n^2 x pixels would not fit in RAM for long bases)
         step = np.array([D[i, i + 1] for i in range(forward_n - 1)])
         self.thr = float(np.percentile(step, 90))  # a jump may be no larger than a 90th-percentile natural step
         self.jumps = []
@@ -129,14 +130,16 @@ class IdleWalker:
     def _seg(self) -> int:
         return int(self.rng.integers(25, 100))   # 1-4 s of continuous native motion between jumps
 
-    def next(self, c: int, cycle_n: int) -> int:
+    def next(self, c: int, cycle_n: int, seg: list | None = None) -> int:
+        """seg = [a, b): emotion segment of the base; the path stays inside it while an invisible jump allows."""
         f = c if c < self.n else cycle_n - 1 - c  # a reversed-half index (after speech) maps to its forward frame
         self.recent = (self.recent + [f])[-150:]
         self.seg_left -= 1
-        must = f >= self.n - 2
+        inside = (lambda j: seg[0] <= j < seg[1]) if seg else (lambda j: True)
+        must = f >= self.n - 2 or (seg is not None and f + 1 >= seg[1])
         if (self.seg_left <= 0 or must) and self.jumps[f]:
             fresh = [j for j in self.jumps[f] if all(abs(j - r) > 6 for r in self.recent[-100:])]
-            pool = fresh or self.jumps[f]
+            pool = [j for j in (fresh or self.jumps[f]) if inside(j)] or fresh or self.jumps[f]
             j = int(pool[int(self.rng.integers(0, min(len(pool), 4)))])
             self.seg_left = self._seg()
             return j
@@ -239,12 +242,17 @@ class Engine:
             av.idle_source = "listening (cached MuseTalk silence render)"
             log(f"listening idle loaded from cache in {time.time() - t0:.2f}s")
             return
-        p = self.prompts(np.zeros(av.n * SPF, np.float32))
+        todo = av.n // 2 if av.pingpong else av.n  # ping-pong: second half is the first half reversed
+        # silence prompts are the same for every frame; whisper takes at most 30 s, so build 2 s and repeat its middle
+        p1 = self.prompts(np.zeros(2 * FPS * SPF, np.float32))
+        p = p1[FPS:FPS + 1].repeat(todo, *([1] * (p1.dim() - 1)))
         out = []
-        for k in range(0, av.n, batch):
-            ks = list(range(k, min(av.n, k + batch)))
+        for k in range(0, todo, batch):
+            ks = list(range(k, min(todo, k + batch)))
             faces = self.generate(p[ks], [av.latents[i] for i in ks])
             out += [encode(blend(av, i, f)) for i, f in zip(ks, faces)]
+        if av.pingpong:
+            out = out + out[::-1]
         av.idle_jpeg, av.idle_source = out, "listening (MuseTalk silence render)"
         if cache:
             cache.mkdir(parents=True, exist_ok=True)
@@ -336,13 +344,16 @@ class Session:
                 if typ == b"P":
                     self.send(b"P", p)
                 elif typ == b"B":
-                    turn = json.loads(p)["turn"]
+                    msg = json.loads(p)
+                    turn, seg = msg["turn"], self.av.segments.get(msg.get("emotion") or "")
                     with self.state_lock:
                         b0 = (self.base + self.args.lead_frames) % self.av.n
                         if self.still is not None:  # speech starts from the neutral anchor (no pose jump)
                             b0 = (self.still.speech_base() + self.args.lead_frames) % self.av.n
+                        if seg:  # each InfiniteTalk clip starts on the reference picture (= the anchor pose)
+                            b0 = seg[0] + self.args.lead_frames
                     self.turns[turn] = {"b0": b0, "audio": np.zeros(0, np.int16), "done": 0, "t_begin": time.time(),
-                                        "frames": [], "end": False}
+                                        "frames": [], "end": False, "seg": seg or None, "emotion": msg.get("emotion")}
                     self.jobs.put(("begin", turn, None))
                 elif typ == b"A":
                     turn, seq = struct.unpack("<II", p[:8])
@@ -392,7 +403,7 @@ class Session:
             return (st["b0"] + j) % self.av.n
         path = st.setdefault("path", [])
         while len(path) <= j:
-            path.append(self.fwd(st["b0"]) if not path else self.av.walker.next(path[-1], self.av.n))
+            path.append(self.fwd(st["b0"]) if not path else self.av.walker.next(path[-1], self.av.n, st.get("seg")))
         return path[j]
 
     def worker(self):
@@ -441,7 +452,8 @@ class Session:
             bases = [self.speech_base(st, j) for j in ks]
             tg = time.time()
             if self.eng:
-                faces = self.eng.generate(prompts[[j - ctx0 for j in ks]], [self.av.latents[b] for b in bases])
+                d = self.args.lip_delay  # frame j shows the mouth for audio frame j - d (measured lead correction)
+                faces = self.eng.generate(prompts[[max(0, j - d - ctx0) for j in ks]], [self.av.latents[b] for b in bases])
                 imgs = [blend(self.av, b, f) for b, f in zip(bases, faces)]
             else:
                 time.sleep(self.args.fake_batch_ms / 1000)
@@ -510,11 +522,18 @@ class Session:
                         "-shortest", str(self.out / f"{d.name}.mp4")], check=False)
 
     def run(self):
+        # hello goes first: a readiness probe connects, reads the 5-byte header and disconnects at once. A client that
+        # is already gone must end only its own session, never the server (BrokenPipe here used to kill it).
+        try:
+            self.event(type="hello", fake=self.eng is None, frames=self.av.n, idle=self.av.idle_source,
+                       load_s=getattr(self.eng, "load_s", None), first_batch=self.args.first_batch,
+                       batch=self.args.batch)
+        except OSError:
+            self.alive = False
+            return
         ths = [threading.Thread(target=f, daemon=True) for f in (self.idle_loop, self.reader, self.worker)]
         for t in ths:
             t.start()
-        self.event(type="hello", fake=self.eng is None, frames=self.av.n, idle=self.av.idle_source,
-                   load_s=getattr(self.eng, "load_s", None), first_batch=self.args.first_batch, batch=self.args.batch)
         ths[1].join()
         self.alive = False
 
@@ -540,10 +559,12 @@ def main():
     ap.add_argument("--idle-still", type=int, default=-1, metavar="FRAME",
                     help="neutral listening idle: hold this calm base frame with real blinks and breathing (still_idle.py)")
     ap.add_argument("--blink-frames", default="124,125,126,127", help="base frames of one real blink (eyes closing/closed)")
+    ap.add_argument("--lip-delay", type=int, default=0, help="frames the mouth is delayed against the audio (lead fix)")
     ap.add_argument("--speech-forward", action="store_true", help="speech frames follow a forward-only path (no reversal)")
     ap.add_argument("--idle-lib", type=Path, help="with --idle-still: cached alive-idle library (lib_idle.py, index.json)")
     args = ap.parse_args()
     args.avatar, args.out = args.avatar.resolve(), args.out.resolve()
+    args.idle_cache = args.idle_cache.resolve() if args.idle_cache else None  # Engine chdirs into the MuseTalk tree
     args.models = args.models.resolve() if args.models else None
     args.out.mkdir(parents=True, exist_ok=True)
     av = Avatar(args.avatar, need_latents=not args.fake)
@@ -593,8 +614,12 @@ def main():
         c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         n += 1
         log(f"session {n} connected")
-        Session(c, av, eng, args.out / f"session{n:02d}", args).run()
-        c.close()
+        try:
+            Session(c, av, eng, args.out / f"session{n:02d}", args).run()
+        except Exception as e:  # noqa: BLE001  one broken session never stops the server
+            log(f"session {n} error: {e!r}")
+        finally:
+            c.close()
         log(f"session {n} closed")
 
 

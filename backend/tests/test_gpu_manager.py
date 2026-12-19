@@ -1,194 +1,416 @@
-"""Offline checks for the on-demand live GPU manager (fake RunPod API, fake clock, no network, no spend):
-`python -m tests.test_gpu_manager` from backend/."""
+"""LivePodManager against a fake RunPod API, fake provisioner and controllable clock (no network, no spend).
+Covers the STAGING-CHECKS.md fixture scenarios. Run: python -m tests.test_gpu_manager"""
 from __future__ import annotations
 
+import json
+import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from uav_backend.gpu_manager import GpuConfig, GpuError, LivePodManager, SpendLedger
 
-passed = 0
+PASSED = []
 
 
 def check(cond: bool, label: str) -> None:
-    global passed
     if not cond:
-        raise AssertionError(label)
-    passed += 1
-    print(f"  ok  {label}")
+        print("FAIL", label)
+        sys.exit(1)
+    PASSED.append(label)
+    print("ok  ", label)
 
 
 class Clock:
-    def __init__(self, t: float = 1_797_000_000.0):
-        self.t = t
-        self.lock = threading.Lock()
+    def __init__(self, t: float = 1_800_000_000.0):
+        self.t, self.lock = t, threading.Lock()
 
     def __call__(self) -> float:
         return self.t
 
-    def sleep(self, s: float) -> None:  # simulated time: sleeping advances the clock
+    def sleep(self, dt: float) -> None:
         with self.lock:
-            self.t += s
+            self.t += dt
+        time.sleep(0.0005)
 
 
 class FakeApi:
-    def __init__(self, clock: Clock, boot_s: float = 40, fail_create: str | None = None):
-        self.clock, self.boot_s, self.fail_create = clock, boot_s, fail_create
-        self.pods: dict[str, dict] = {}
-        self.created: list[dict] = []
-        self.deleted: list[str] = []
+    def __init__(self, clock: Clock, boot_s: float = 20, fail_create: str = "", lose_response: bool = False,
+                 lose_and_drop: bool = False, delete_fails: int = 0):
+        self.clock, self.boot_s = clock, boot_s
+        self.pods: dict[str, dict] = {"foreign1": {"id": "foreign1", "name": "someone-else", "status": "RUNNING"}}
+        self.fail_create, self.lose_response, self.lose_and_drop = fail_create, lose_response, lose_and_drop
+        self.delete_fails, self.creates, self.deletes, self.n = delete_fails, 0, [], 0
+        self.lock = threading.Lock()
 
-    def create_pod(self, spec):
-        if self.fail_create:
-            raise GpuError(self.fail_create)
-        pid = f"pod{len(self.created) + 1}"
-        self.created.append(spec)
-        self.pods[pid] = {"id": pid, "t0": self.clock(), "status": "RUNNING", "cost": 0.89}
-        return {"id": pid, "cost": 0.89}
+    def create_pod(self, spec: dict) -> dict:
+        with self.lock:
+            self.creates += 1
+            if self.fail_create:
+                raise GpuError(self.fail_create, "no_stock")
+            self.n += 1
+            pid = f"pod{self.n}"
+            if not self.lose_and_drop:
+                self.pods[pid] = {"id": pid, "name": spec["name"], "status": "RUNNING", "t": self.clock(),
+                                  "cost": 0.89, "spec": spec}
+            if self.lose_response or self.lose_and_drop:
+                self.lose_response = self.lose_and_drop = False
+                e = GpuError("timed out", "provider")
+                e.ambiguous = True
+                raise e
+            return {"id": pid, "cost": 0.89}
 
-    def get_pod(self, pid):
+    def get_pod(self, pid: str):
         p = self.pods.get(pid)
         if p is None:
             return None
-        if self.clock() - p["t0"] >= self.boot_s:
-            return {**p, "ssh": {"direct": {"host": "203.0.113.7", "port": 40022}}}
-        return dict(p)
+        out = dict(p)
+        if self.clock() - p.get("t", 0) >= self.boot_s:
+            out["ssh"] = {"direct": {"host": "1.2.3.4", "port": 2222}}
+        return out
 
-    def delete_pod(self, pid):
-        self.deleted.append(pid)
+    def list_pods(self):
+        return list(self.pods.values())
+
+    def delete_pod(self, pid: str) -> None:
+        if self.delete_fails > 0:
+            self.delete_fails -= 1
+            raise GpuError("HTTP 500", "provider")
+        self.deletes.append(pid)
         self.pods.pop(pid, None)
+
+    def mine(self) -> list[str]:
+        return [k for k in self.pods if k != "foreign1"]
+
+
+class FakeProv:
+    def __init__(self, clock: Clock, setup_s: float = 60, fail: bool = False):
+        self.clock, self.setup_s, self.fail, self.started = clock, setup_s, fail, {}
+
+    def step(self, p) -> str:
+        if p.pod_id not in self.started:
+            self.started[p.pod_id] = self.clock()
+            return "running"
+        if self.fail:
+            return "failed"
+        return "ready" if self.clock() - self.started[p.pod_id] >= self.setup_s else "running"
 
 
 class FakeTunnel:
-    def __init__(self):
-        self.alive = True
-
     def poll(self):
-        return None if self.alive else 0
+        return None
 
     def terminate(self):
-        self.alive = False
+        pass
 
 
-def make(tmp: Path, clock: Clock, api: FakeApi, **cfg) -> LivePodManager:
-    c = GpuConfig(key_dir=str(tmp), **cfg)
-    key = tmp / "id_test"
-    key.write_text("k")
-    Path(str(key) + ".pub").write_text("ssh-ed25519 AAAATEST uav-live-pod")
-    m = LivePodManager(c, api, SpendLedger(tmp / "ledger.json", clock), log=lambda *a: None, clock=clock,
-                       sleep=clock.sleep, tunnel_factory=lambda p: FakeTunnel(),
-                       ready_probe=lambda port, speech=False: True, keygen=lambda: key, start_reaper=False)
-    return m
+LIMITS = dict(price_per_hr=0.89, day_cap_usd=3.0, month_cap_usd=30.0, max_starts_per_day=4, approved_until="2099-12-31")
 
 
-def test_start_reuse_idle(tmp: Path) -> None:
+def make(tmp: Path, clock: Clock, api: FakeApi, prov: FakeProv | None = None, **cfg) -> LivePodManager:
+    c = GpuConfig(key_dir=str(tmp), **{**LIMITS, **cfg})
+
+    def keygen(name):
+        k = tmp / f"id_{name}"
+        Path(str(k) + ".pub").write_text("ssh-ed25519 AAAA test")
+        return k
+    return LivePodManager(c, api, SpendLedger(tmp / "ledger.json", clock), log=lambda m: None, clock=clock,
+                          sleep=clock.sleep, tunnel_factory=lambda p: FakeTunnel(), ready_probe=lambda *a, **k: True,
+                          keygen=keygen, provisioner=prov or FakeProv(clock), start_reaper=False)
+
+
+def nostatus(*a):
+    pass
+
+
+def run_until(m: LivePodManager, clock: Clock, t_end: float) -> None:
+    while clock() < t_end:
+        m._reap_once()
+        clock.sleep(1.0)
+
+
+def t_zero_cost(tmp: Path) -> None:
+    clock = Clock()
+    api = FakeApi(clock)
+    m = make(tmp, clock, api, price_per_hr=0, day_cap_usd=0)
+    try:
+        m.acquire("c1", nostatus)
+        check(False, "limits missing must refuse")
+    except GpuError as e:
+        check(e.code == "limits" and api.creates == 0, "missing spending limits: refused, no create (fail closed)")
+    m2 = make(tmp / "k", clock, api)
+    (tmp / "k" / "disabled").write_text("")
+    try:
+        m2.acquire("c1", nostatus)
+    except GpuError as e:
+        check(e.code == "disabled" and api.creates == 0, "kill switch file: refused, no create")
+
+
+def t_lifecycle_60s(tmp: Path) -> None:
     clock = Clock()
     api = FakeApi(clock)
     m = make(tmp, clock, api)
-    states = []
-    port = m.acquire("call1", lambda s, msg, eta: states.append(s))
-    check(port == m.cfg.local_port, "acquire returns the local tunnel port")
-    check(states[0] == "starting" and states[-1] == "ready", f"status starting -> ready ({states})")
-    spec = api.created[0]
-    check(spec["gpu"]["id"] == "NVIDIA GeForce RTX 4090" and spec["cloud"] == "SECURE", "pod spec: RTX 4090, Secure")
-    check(spec["ports"] == ["22/tcp"] and "stopAt" in spec, "only SSH exposed; RunPod stopAt set as a backstop")
-    check(spec["env"]["PUBLIC_KEY"].startswith("ssh-ed25519"), "per-pod public key passed to the pod")
-    check(spec["gpu"]["minCudaVersion"] == "12.8", "CUDA floor pinned")
-    m.acquire("call2", lambda *a: None)
-    check(len(api.created) == 1, "a second call reuses the ready pod")
-    m.release("call1")
-    m.release("call2")
-    clock.sleep(60)
-    m._reap_once()
-    check(api.deleted == [], "pod kept during the idle grace period (1 of 2 min)")
-    m.acquire("call3", lambda *a: None)
-    clock.sleep(10 * 60)
-    m._reap_once()
-    check(api.deleted == [], "pod in use is never idle-terminated")
-    m.release("call3")
-    clock.sleep(121)
-    m._reap_once()
-    check(api.deleted == ["pod1"], "idle pod terminated after 2 min")
-    check(m.ledger.open_ids() == [], "ledger closes the pod")
-    day, month = m.ledger.spend_today_month()
-    check(0.2 < day < 0.25, f"spend counted from start to terminate (${day:.3f})")
+    phases = []
+    m.acquire("c1", lambda s, msg, eta: phases.append(s))
+    check(api.creates == 1 and m.pod.phase == "ready", "cold start creates one pod and reaches ready")
+    check(phases[:3] == ["allocating", "loading", "connecting"], f"real phases reported in order: {phases[:3]}")
+    spec = api.pods[m.pod.pod_id]["spec"]
+    check(spec.get("stopAt") and spec["env"].get("UAV_SELF_DELETE_AT") and "mounts" not in spec,
+          "pod spec has stopAt + in-pod self-delete, no persistent storage")
+    pid = m.pod.pod_id
+    T = clock()
+    m.release("c1")
+    check(abs(m.pod.deadline - (T + 60)) < 1e-6, "end at T: deadline persisted at T+60")
+    run_until(m, clock, T + 45)
+    m.acquire("c2", nostatus)
+    check(api.creates == 1 and m.pod.pod_id == pid and m.pod.deadline is None, "rejoin at T+45 reuses the same pod")
+    run_until(m, clock, T + 70)
+    check(pid in api.pods, "old T+60 timer ignored while the second call is active")
+    R = clock()
+    m.release("c2")
+    run_until(m, clock, R + 59)
+    check(pid in api.pods, "pod still present at R+59")
+    run_until(m, clock, R + 61.5)
+    check(pid not in api.pods and m.pod is None, "termination requested and confirmed by R+61")
+    led = json.loads((tmp / "ledger.json").read_text())[0]
+    check(led["end"] and led["term_requested"] and led["deadline"] and led["term_requested"] >= led["deadline"],
+          "ledger records deadline, request and provider confirmation separately")
+    check("foreign1" in api.pods, "unrelated pod untouched")
 
 
-def test_caps(tmp: Path) -> None:
+def t_concurrency(tmp: Path) -> None:
     clock = Clock()
     api = FakeApi(clock)
-    m = make(tmp, clock, api, day_cap_usd=0.5, max_pod_minutes=60, price_per_hr=0.89)
-    try:
-        m.acquire("c", lambda *a: None)
-        check(False, "day cap refuses a pod whose worst case exceeds it")
-    except GpuError as e:
-        check("daily GPU cap" in str(e) and not api.created, "day cap refuses before any pod is created")
-    m2 = make(tmp, clock, api, day_cap_usd=5, month_cap_usd=0.8, max_pod_minutes=60)
-    try:
-        m2.acquire("c", lambda *a: None)
-        check(False, "month cap")
-    except GpuError as e:
-        check("monthly GPU cap" in str(e), "month cap refuses too")
+    m = make(tmp, clock, api)
+    errs = []
+
+    def go(cid):
+        try:
+            m.acquire(cid, nostatus)
+        except GpuError as e:
+            errs.append(e.code)
+    ts = [threading.Thread(target=go, args=("same",)) for _ in range(3)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    check(api.creates == 1 and not errs, "double click / simultaneous starts of one call: one pod")
+    go("other")
+    check(errs == ["busy"] and api.creates == 1, "second visitor gets an honest busy, no second pod")
 
 
-def test_lifetime_and_boot_failure(tmp: Path) -> None:
+def t_lost_create(tmp: Path) -> None:
     clock = Clock()
-    api = FakeApi(clock)
-    m = make(tmp, clock, api, max_pod_minutes=30)
-    m.acquire("c", lambda *a: None)
-    clock.sleep(31 * 60)
-    m._reap_once()
-    check(api.deleted == ["pod1"], "pod terminated at its lifetime cap even while a call holds it")
-
+    api = FakeApi(clock, lose_response=True)
+    m = make(tmp, clock, api)
+    m.acquire("c1", nostatus)
+    check(api.creates == 1 and len(api.mine()) == 1 and m.pod.pod_id == api.mine()[0],
+          "lost create response: reconciled by name, adopted, no duplicate pod")
     clock2 = Clock()
-    api2 = FakeApi(clock2, boot_s=10_000)
-    m2 = make(Path(tempfile.mkdtemp()), clock2, api2, boot_timeout_s=300)
+    api2 = FakeApi(clock2, lose_and_drop=True)
+    m2 = make(tmp / "b", clock2, api2)
     try:
-        m2.acquire("c", lambda *a: None)
-        check(False, "boot timeout raises")
+        m2.acquire("c1", nostatus)
     except GpuError as e:
-        check("not ready" in str(e), "boot timeout raises GpuError")
-    check(api2.deleted == ["pod1"], "a pod that never became ready is terminated")
+        check(e.code == "provider" and not api2.mine(), "ambiguous create with no pod: error, nothing leaked")
+    m2.acquire("c1", nostatus)
+    check(len(api2.mine()) == 1 and m2.pod.gen == 2, "retry after lost create: new generation, one pod")
 
-    clock3 = Clock()
-    api3 = FakeApi(clock3, fail_create="There are no longer any instances available")
-    m3 = make(Path(tempfile.mkdtemp()), clock3, api3)
+
+def t_failures(tmp: Path) -> None:
+    clock = Clock()
+    api = FakeApi(clock, fail_create="There are no longer any instances available")
+    m = make(tmp / "a", clock, api)
     try:
-        m3.acquire("c", lambda *a: None)
-        check(False, "capacity error raises")
-    except GpuError:
-        check(m3.ledger.pods == [], "no capacity: nothing recorded, nothing to pay")
-
-
-def test_only_own_pods(tmp: Path) -> None:
+        m.acquire("c1", nostatus)
+    except GpuError as e:
+        check(e.code == "no_stock" and m.pod is None, "no stock: specific error, no pod")
     clock = Clock()
     api = FakeApi(clock)
-    api.pods["foreign"] = {"id": "foreign", "t0": 0, "status": "RUNNING"}
-    m = make(tmp, clock, api)
-    from uav_backend.gpu_manager import PodState
-    m._terminate(PodState("foreign", 0, Path("")), "test")
-    check("foreign" not in api.deleted, "never terminates a pod it did not create")
-    # orphan from an earlier run (recorded open in the ledger) is cleaned up
-    m.ledger.add("pod-old", 0.89)
-    api.pods["pod-old"] = {"id": "pod-old", "t0": 0, "status": "RUNNING"}
-    m._reap_once()
-    check("pod-old" in api.deleted and m.ledger.open_ids() == [], "orphaned own pod terminated after a restart")
+    m = make(tmp / "b", clock, api, FakeProv(clock, setup_s=10_000), boot_timeout_s=300)
+    try:
+        m.acquire("c1", nostatus)
+    except GpuError as e:
+        check(e.code == "timeout", "models still loading past boot timeout: timeout error")
+    T = clock()
+    run_until(m, clock, T + 61.5)
+    check(not api.mine(), "timed-out start is cleaned up 60 s later (no leaked pod)")
+    clock = Clock()
+    api = FakeApi(clock)
+    m = make(tmp / "c", clock, api, FakeProv(clock, fail=True))
+    try:
+        m.acquire("c1", nostatus)
+    except GpuError as e:
+        check(e.code == "boot", "setup failure on the pod: boot error")
+    clock = Clock()
+    api = FakeApi(clock)
+    m = make(tmp / "d", clock, api, day_cap_usd=0.9)
+    try:
+        m.acquire("c1", nostatus)
+    except GpuError as e:
+        check(e.code == "budget" and api.creates == 0, "budget below worst case of one pod: refused before create")
+    clock = Clock()
+    api = FakeApi(clock)
+    m = make(tmp / "x", clock, api, approved_until="2020-01-01")
+    try:
+        m.acquire("c1", nostatus)
+    except GpuError as e:
+        check(e.code == "budget" and api.creates == 0, "expired spending approval: refused before create")
+    clock = Clock()
+    api = FakeApi(clock)
+    m = make(tmp / "e", clock, api, max_starts_per_day=1)
+    m.acquire("c1", nostatus)
+    m.release("c1")
+    run_until(m, clock, clock() + 62)
+    try:
+        m.acquire("c2", nostatus)
+    except GpuError as e:
+        check(e.code == "budget" and api.creates == 1, "daily start cap enforced")
 
 
-def test_report_lost(tmp: Path) -> None:
+def t_cancel_and_leases(tmp: Path) -> None:
+    clock = Clock()
+    api = FakeApi(clock)
+    m = make(tmp / "a", clock, api)
+    ev = threading.Event()
+
+    def status(s, msg, eta):
+        if s == "loading":
+            ev.set()
+    try:
+        m.acquire("c1", status, ev)
+    except GpuError as e:
+        check(e.code == "cancelled", "cancel during allocation stops the wait")
+    T = clock()
+    check(m.pod is not None and m.pod.deadline is not None, "cancelled start: pod gets the idle deadline")
+    run_until(m, clock, T + 61.5)
+    check(not api.mine(), "late/abandoned allocation terminated after 60 s")
+    clock = Clock()
+    api = FakeApi(clock)
+    m = make(tmp / "b", clock, api)
+    m.acquire("c1", nostatus)
+    T = clock()
+    for _ in range(30):  # heart-beating call keeps its lease (silence or mute still heart-beat)
+        m.heartbeat("c1")
+        m._reap_once()
+        clock.sleep(2)
+    check(m.pod is not None and "c1" in m.pod.calls, "heart-beating call keeps the pod")
+    run_until(m, clock, clock() + 45 + 61.5)
+    check(not api.mine(), "tab closed / connection lost: lease expires at 45 s, pod ends 60 s later")
+
+
+def t_restart(tmp: Path) -> None:
     clock = Clock()
     api = FakeApi(clock)
     m = make(tmp, clock, api)
-    m.acquire("c", lambda *a: None)
-    m.report_lost("c")
-    check(api.deleted == ["pod1"] and m.pod is None, "lost renderer: pod dropped; next live call starts fresh")
-    m.acquire("d", lambda *a: None)
-    check(len(api.created) == 2, "next call gets a new pod")
+    m.acquire("c1", nostatus)
+    m.release("c1")
+    D = m.pod.deadline
+    pid = m.pod.pod_id
+    clock.sleep(20)
+    m2 = make(tmp, clock, api)  # backend restart
+    check(m2.pod and m2.pod.pod_id == pid and abs(m2.pod.deadline - D) < 1e-6, "restart: pod re-adopted, deadline kept")
+    run_until(m2, clock, D - 1)
+    check(pid in api.pods, "restart: no early termination")
+    run_until(m2, clock, D + 1.5)
+    check(pid not in api.pods, "restart: terminated at the original deadline")
+    # restart while a create response was lost: state says 'creating', the pod exists at the provider
+    clock = Clock()
+    api = FakeApi(clock)
+    d = tmp / "lost"
+    m = make(d, clock, api)
+    real = api.create_pod
+
+    def crash(spec):
+        real(spec)
+        raise KeyboardInterrupt  # process died after the request reached the provider
+    api.create_pod = crash
+    try:
+        m.acquire("c1", nostatus)
+    except KeyboardInterrupt:
+        pass
+    api.create_pod = real
+    m2 = make(d, clock, api)
+    check(m2.pod is not None and m2.pod.pod_id == api.mine()[0], "restart after lost create: pod adopted by name")
+    run_until(m2, clock, clock() + 61.5)
+    check(not api.mine(), "adopted pod cleaned up on its idle deadline")
+
+
+def t_delete_errors_and_race(tmp: Path) -> None:
+    clock = Clock()
+    api = FakeApi(clock, delete_fails=8)
+    m = make(tmp / "a", clock, api)
+    m.acquire("c1", nostatus)
+    pid = m.pod.pod_id
+    m.release("c1")
+    run_until(m, clock, clock() + 61.5)
+    check(pid in api.pods and (tmp / "a" / "alerts.log").is_file(), "provider delete errors: retried, alert written")
+    run_until(m, clock, clock() + 30)
+    check(pid not in api.pods, "unresolved termination retried until confirmed")
+    clock = Clock()
+    api = FakeApi(clock)
+    m = make(tmp / "b", clock, api)
+    m.acquire("c1", nostatus)
+    old = m.pod
+    m.release("c1")
+    run_until(m, clock, clock() + 59)
+    with m.lock:  # cleanup decision fences the pod at the deadline
+        m.pod, m.terminating = None, old
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault("port", m.acquire("c2", nostatus)))
+    th.start()
+    time.sleep(0.05)
+    check(api.creates == 1, "request during cleanup waits; no second pod while the old one is clearing")
+    m._terminate(old, "idle")
+    m.terminating = None
+    th.join(5)
+    check(api.creates == 2 and old.pod_id not in api.pods and len(api.mine()) == 1,
+          "after the old pod is confirmed gone, one new pod serves the call")
+
+
+def t_retry_and_diagnosis(tmp: Path) -> None:
+    """Staging 14 Dec: a slow setup timed out at 600 s; three Retry clicks failed at once; the setup log was lost."""
+    clock = Clock()
+    api = FakeApi(clock)
+
+    class DiagProv(FakeProv):
+        def diagnose(self, p):
+            return "== 590s fh_env_ok\n-- logs/fh_weights.log\ndownloading Model_Lite"
+
+    logs = []
+    m = make(tmp / "a", clock, api, DiagProv(clock, setup_s=700), boot_timeout_s=600)
+    m.log = logs.append
+    try:
+        m.acquire("c1", nostatus)
+        check(False, "first start times out")
+    except GpuError as e:
+        check(e.code == "timeout", "setup slower than 600 s: first wait times out")
+    check((tmp / "a" / f"setup-{m.pod.pod_id}.log").is_file() and any("setup log | downloading" in x for x in logs),
+          "on timeout the pod's setup log is kept on the VPS and in the web log")
+    m.release("c1")
+    m.acquire("c2", nostatus)  # Retry 2 s later: the same pod finishes at 700 s and serves the call
+    check(m.pod.phase == "ready" and api.creates == 1, "Retry keeps waiting for the loading pod instead of failing at once")
+    clock2 = Clock()
+    api2 = FakeApi(clock2)
+    m2 = make(tmp / "b", clock2, api2, FakeProv(clock2, setup_s=10_000), boot_timeout_s=300, boot_extra_max_s=200)
+    for cid in ("c1", "c2", "c3", "c4"):
+        try:
+            m2.acquire(cid, nostatus)
+        except GpuError:
+            pass
+        m2.release(cid)
+    check(clock2() - m2.pod.created <= 300 + 200 + 5 if m2.pod else True,
+          "repeated retries never wait past created + boot timeout + extra cap")
+
+
+def main() -> int:
+    tests = [t_zero_cost, t_lifecycle_60s, t_concurrency, t_lost_create, t_failures, t_cancel_and_leases, t_restart,
+             t_delete_errors_and_race, t_retry_and_diagnosis]
+    for t in tests:
+        with tempfile.TemporaryDirectory() as d:
+            t(Path(d))
+    print(f"{len(PASSED)} gpu manager checks passed")
+    return 0
 
 
 if __name__ == "__main__":
-    for t in (test_start_reuse_idle, test_caps, test_lifetime_and_boot_failure, test_only_own_pods, test_report_lost):
-        with tempfile.TemporaryDirectory() as d:
-            t(Path(d))
-    print(f"\n{passed} gpu manager checks passed")
+    sys.exit(main())

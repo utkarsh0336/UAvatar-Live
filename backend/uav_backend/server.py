@@ -9,6 +9,7 @@ import json
 import mimetypes
 import socket
 import sys
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -47,9 +48,18 @@ class App:
         inner = make_video_renderer(settings)
         self.video_renderer = BoundedRenderer(inner, 1, settings.video_max_waiting) if inner else None
         hashes = [h for h in settings.access_code_hashes.split(",") if h.strip()]
-        self.gate = AccessGate(hashes, settings.session_secret, secure_cookie=settings.hosted)
+        import os
+        self.gate = AccessGate(hashes, settings.session_secret, secure_cookie=settings.hosted,
+                               invites_file=os.environ.get("ACCESS_INVITES_FILE", ""))
+        if os.environ.get("ACCESS_OPEN", "") == "1":  # owner decision: anyone with the link may call (GPU caps still apply)
+            self.gate.required = False
+            log("access: OPEN (ACCESS_OPEN=1), no invite code required")
         from .live_provider import make_live_provider
         self.live_provider = make_live_provider(settings, log=log)
+        from .sales import SalesSessionStore
+        self.sales_store = SalesSessionStore()  # in memory only: reconnect of the same call (SALES_NANCY=1)
+        if settings.sales_nancy:
+            log("sales: Sales Nancy instructions ON (SALES_NANCY=1)")
 
 
 def make_video_renderer(settings):
@@ -160,9 +170,10 @@ def make_handler(app: App, extra_origins: set[str]):
                 return self._json(400, {"error": "bad request"})
             if not app.gate.required:
                 return self._json(200, {"ok": True})
-            if app.gate.check_code(code, client):
-                log("access granted")
-                return self._json(200, {"ok": True}, cookie=app.gate.issue())
+            inv = app.gate.admit(code, client)
+            if inv is not None:
+                log(f"access granted{' (invitation ' + inv + ')' if inv else ''}")
+                return self._json(200, {"ok": True}, cookie=app.gate.issue(inv))
             log("access refused (wrong code)")
             return self._json(401, {"error": "wrong access code"})
 
@@ -283,7 +294,7 @@ def make_handler(app: App, extra_origins: set[str]):
                                     presenter=Path(app.settings.presenter_image),
                                     video_dir=Path(app.settings.video_out_dir),
                                     owner=app.gate.session_id(self.headers.get("Cookie")),
-                                    live_provider=app.live_provider)
+                                    live_provider=app.live_provider, sales_store=app.sales_store)
                 conv.run()
                 timer.cancel()
                 log("call ended")
@@ -316,7 +327,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.video_renderer:
         settings.video_renderer = args.video_renderer
     if settings.hosted:
-        missing = [k for k, ok in (("ACCESS_CODE_HASHES", settings.access_code_hashes.strip()),
+        missing = [k for k, ok in (("ACCESS_CODE_HASHES or ACCESS_INVITES_FILE",
+                                             settings.access_code_hashes.strip() or os.environ.get("ACCESS_INVITES_FILE", "")
+                                             or os.environ.get("ACCESS_OPEN", "") == "1"),
                                    ("SESSION_SECRET", len(settings.session_secret) >= 32),
                                    ("PUBLIC_ORIGINS", settings.public_origins.strip()),
                                    ("STATIC_DIR", settings.static_dir and Path(settings.static_dir, "index.html").is_file()))

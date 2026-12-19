@@ -1,0 +1,7 @@
+[Unit]
+Description=UAvatar-Live staging: independent cleanup check for the live-video GPU pod
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /srv/uavatar-live-staging/app/deploy/hostinger/live_gpu_watchdog.py /srv/uavatar-live-staging/private/staging.env /srv/uavatar-live-staging/private/live-gpu

@@ -76,6 +76,7 @@ class Settings:
     max_calls: int = 1                  # concurrent calls (pilot limit)
     video_max_waiting: int = 1          # render jobs from all callers allowed to wait behind the running one
     trust_proxy: bool = False           # read the client address from X-Forwarded-For (behind the edge proxy)
+    sales_nancy: bool = False           # SALES_NANCY=1: Sales Nancy instructions + meeting state (rollback: 0)
 
     @property
     def hosted(self) -> bool:
@@ -98,6 +99,7 @@ class Settings:
             "env_file": self.env_path,
             "video_renderer": self.video_renderer,
             "deploy_mode": self.deploy_mode,
+            "sales_nancy": self.sales_nancy,
         }
 
 
@@ -151,4 +153,5 @@ def load_settings(env_path: Path | None = None) -> Settings:
         max_calls=max(1, int(get("MAX_CALLS", "1"))),
         video_max_waiting=max(0, int(get("VIDEO_MAX_WAITING", "1"))),
         trust_proxy=get("TRUST_PROXY", "0") in ("1", "true", "yes"),
+        sales_nancy=get("SALES_NANCY", "0").strip().lower() in ("1", "true", "yes", "on"),
     )

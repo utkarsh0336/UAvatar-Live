@@ -24,6 +24,7 @@ PLAN = {  # state: (count, min s, max s)
     "thinking": (8, 2.0, 3.2),
 }
 QUICK = {"idle": (2, 30.0, 30.0), "listening": (1, 20.0, 20.0), "thinking": (2, 2.4, 2.4)}
+MEDIUM = {"idle": (5, 12.0, 20.0), "listening": (6, 8.0, 14.0)}  # FlashHead live idle (512x512), 14 Dec
 
 
 def ranges(mask: np.ndarray) -> list[list[int]]:
@@ -48,7 +49,7 @@ def writer(path: Path, w: int, h: int) -> subprocess.Popen:
 
 def main():
     anchor, avatar_json, out = sys.argv[1], sys.argv[2], Path(sys.argv[3])
-    plan = QUICK if "--quick" in sys.argv else PLAN
+    plan = QUICK if "--quick" in sys.argv else (MEDIUM if "--medium" in sys.argv else PLAN)
     out.mkdir(parents=True, exist_ok=True)
     frame = cv2.imread(anchor)
     lp = NancyLP(frame, json.load(open(avatar_json))["face_box_first"])

@@ -70,10 +70,13 @@ export class VoiceSession implements AvatarSession {
   private state: CallState = "idle";
   private listeners = new Set<(e: SessionEvent) => void>();
   private ws: WebSocket | null = null;
+  private liveRequestId = "";
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   private src: MediaStreamAudioSourceNode | null = null;
   private micEnabled = true;
+  private hasMic = false;
   private ended = false;
   // playback
   private playTurn: number | null = null;
@@ -104,6 +107,7 @@ export class VoiceSession implements AvatarSession {
     };
     if (!video && typeof document !== "undefined") {
       this.live = new LiveAvatarPlayer(() => this.ctx, (turn) => this.releaseHeld(turn, "frame"));
+      this.live.onPainted = () => this.send({ type: "live_media", request_id: this.liveRequestId });
     }
     if (video && typeof document !== "undefined") {
       const v = document.createElement("video");
@@ -129,6 +133,7 @@ export class VoiceSession implements AvatarSession {
   connect(options: ConnectOptions): void {
     if (this.state !== "idle") return;
     this.micEnabled = options.microphone?.enabled ?? false;
+    this.hasMic = !!options.microphone && options.microphone.readyState === "live";
     this.set("connecting");
     void this.start(options.microphone);
   }
@@ -163,8 +168,13 @@ export class VoiceSession implements AvatarSession {
     let opened = false;
     ws.onopen = () => {
       opened = true;
-      ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode: this.mode }));
+      // A live video call allocates a GPU: only with a usable microphone. Without one the call is voice (listen-only).
+      const mode = this.mode === "live" && !this.hasMic ? "voice" : this.mode;
+      ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode }));
+      if (mode !== this.mode) this.emit({ type: "notice", text: "No usable microphone, so video was not started." });
       if (!this.micEnabled) ws.send(JSON.stringify({ type: "mic", enabled: false }));
+      // heartbeat: the server treats 30 s without any message as a lost connection (silence and mute still ping)
+      this.pingTimer = setInterval(() => this.send({ type: "ping" }), 5000);
     };
     ws.onmessage = (e) => {
       if (typeof e.data === "string") this.onMessage(JSON.parse(e.data));
@@ -255,6 +265,7 @@ export class VoiceSession implements AvatarSession {
         break;
       case "avatar":
         if (this.live && msg.live) {
+          this.liveRequestId = String(msg.request_id ?? "");
           this.live.enable(String(msg.label ?? ""));
           this.emit({ type: "live-avatar", on: true, renderer: String(msg.renderer ?? ""), label: String(msg.label ?? "") });
         } else if (this.live && msg.live === false) {
@@ -269,6 +280,8 @@ export class VoiceSession implements AvatarSession {
           state: String(msg.state) as LiveState,
           message: String(msg.message ?? ""),
           etaS: typeof msg.eta_s === "number" ? msg.eta_s : undefined,
+          code: msg.code ? String(msg.code) : undefined,
+          requestId: msg.request_id ? String(msg.request_id) : undefined,
         });
         break;
       case "metrics":
@@ -469,9 +482,20 @@ export class VoiceSession implements AvatarSession {
     this.send({ type: "mic", enabled });
   }
 
+  /** Live video failed or was lost: try again on the same call. */
+  retryLive(): void {
+    this.send({ type: "live_retry" });
+  }
+
+  /** Live video failed: continue this call by voice only (the caller's explicit choice). */
+  voiceOnly(): void {
+    this.send({ type: "live_voice_only" });
+  }
+
   end(reason = "You ended the call"): void {
     if (this.ended) return;
     this.ended = true;
+    if (this.pingTimer) clearInterval(this.pingTimer);
     this.teardown();
     this.set("ended", reason);
   }

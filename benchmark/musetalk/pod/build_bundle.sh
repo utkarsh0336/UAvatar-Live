@@ -25,6 +25,27 @@ for i in 0 100 200; do cp $W/avatars/nancy_it/frames/$(printf %08d $i).png $I/re
 python3 - <<PY
 import json; m=json.load(open("$W/avatars/nancy_it/avatar.json")); m["video_file"]="base.mp4"; json.dump(m,open("$I/avatar.json","w"),indent=1)
 PY
+# nancy_it2: same Nancy, 57 s speaking base (it_base_155810 frames 0-6 + LivePortrait idle segments + frames 7-148),
+# prepared on a GPU pod (prep_avatar.py --coords --device cuda); shipped compact the same way when present
+I2=$W/avatars/nancy_it2
+if [ -f $I2/avatar.json ]; then
+  I=$B/avatars/nancy_it2; mkdir -p $I/ref_frames
+  cp -r $I2/masks $I2/coords.pkl $I2/mask_coords.pkl $I2/latents.pt $I/
+  cp $W/in/it_base2.mp4 $I/base.mp4; cp $I2/ref_frames/*.png $I/ref_frames/
+  python3 - <<PY
+import json; m=json.load(open("$I2/avatar.json")); m["video_file"]="base.mp4"; json.dump(m,open("$I/avatar.json","w"),indent=1)
+PY
+fi
+# nancy_it3: expressive speaking base, 37 s of Nancy's own InfiniteTalk renders (11 Dec) joined with 6-frame fades
+I3=$W/avatars/nancy_it3
+if [ -f $I3/avatar.json ]; then
+  I=$B/avatars/nancy_it3; mkdir -p $I/ref_frames
+  cp -r $I3/masks $I3/coords.pkl $I3/mask_coords.pkl $I3/latents.pt $I/
+  cp $W/in/it_base3.mp4 $I/base.mp4; cp $I3/ref_frames/*.png $I/ref_frames/
+  python3 - <<PY
+import json; m=json.load(open("$I3/avatar.json")); m["video_file"]="base.mp4"; json.dump(m,open("$I/avatar.json","w"),indent=1)
+PY
+fi
 cp -r $W/avatars/nancy_still $B/avatars/
 cp $W/in/reply_it02.wav $B/reply_it02.wav
 # Version D alive-idle library (LivePortrait, rendered offline on the local GPU): MP4 segments + index.json

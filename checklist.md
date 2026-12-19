@@ -127,6 +127,22 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [ ] Reconnection (T6) verified
 - [ ] Production deployment
 
+## Sales Nancy behaviour (flag SALES_NANCY, 2026-12-14)
+- [x] Kit extracted outside the repo, all files read, verify_pack.py OK
+- [x] Sales persona + reviewed product facts + per-call meeting state behind SALES_NANCY (default off; default prompt byte-identical)
+- [x] Offline tests: test_sales 227/227; all regression suites pass; fixture_call PASS with flag off and on
+- [x] Optional authorized Groq A/B command prepared (tests.sales_eval --live-groq; offline by default; not run)
+- [ ] Owner review of UBOSS / UCXO product statements (docs/SALES_NANCY.md)
+- [x] Authorized Groq A/B on the 24 cases (text, 14 Dec): ON v2 safer than OFF; greeting bug found and fixed
+- [ ] Blind human grading of the A/B replies; invitation misses (T03/T12/T18/T13) to improve
+- [ ] Real-mic test: interruption during the invitation, new call after refusal
+- [ ] Groq first-token latency A/B with the longer prompt
+- [ ] Frontend sends call_id (reconnect of the same call)
+- [x] Staging activation: SALES_NANCY=1 on uavatar-live-staging (14 Dec 17:59 IST), healthy, flag confirmed in log
+- [ ] Live video call with the flag on + owner real-mic call on staging (first try 14 Dec: GPU setup >600 s, not sales-related)
+- [x] GPU start fixes on staging: Retry waits for a loading pod; setup log kept on timeout (42/42)
+- [ ] Faster video start: network volume cache (script ready; volume needs approval)
+
 ## Sales-call conversation analysis (Nancy playbook)
 - [x] 3 ZIPs safely extracted outside the repo; 12 WAV (5 UK, 7 US) + 1 PDF verified; all files readable (ffprobe)
 - [x] PDF entries matched to WAV names; usage terms checked (none stated)
@@ -182,3 +198,27 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [ ] Voice-call latency: deploy speculative start to production; hosted Groq STT test (both need owner approval)
 - [ ] Live GPU test of Version D (--idle-lib) with real MuseTalk (needs approval)
 - [ ] mt_stream_server: survive a client disconnect during hello
+
+## 8. Nancy staging: automatic GPU + desk composition (2026-12-14 request)
+- [x] Phase 1 failure found: staging used a manual pod via a static SSH tunnel; that pod was deleted on schedule (12 Dec 18:56 IST), tunnel looped on a dead IP, LIVE_GPU=none and no RUNPOD_API_KEY -> "connection refused" -> silent voice fallback
+- [x] Phase 2 durable staging: web `restart: unless-stopped`, manual tunnel removed, old shared code rotated (removed), invitations with expiry/revoke (CLI on server, hashes only), invite rate limit kept
+- [x] Phase 3 GPU lifecycle code: persisted state + cross-process lock, idempotent start, lost-create reconcile, leases + heartbeats (45 s), exact 60 s idle deadline with fencing, provider confirmation, stopAt + in-pod self-delete + host watchdog timer, fail-closed limits + kill switch; 37 fixture checks
+- [x] Phase 3 UI: real phases (allocating/loading/connecting), Cancel, Retry video / Use voice only / End call with request ref; no silent voice switch; live only with a usable mic; first painted frame confirms video
+- [x] Hosted check without GPU (no key): failure flow 4/4 on https://<staging-host>/ (simulated mic)
+- [x] Phase 5: owner chose the previous Nancy (nancy_it, Version D); desk composition dropped
+- [x] Paid proof on hosted URL: cold start, context, interruption, rejoin reuse, +60 s termination confirmed, second cold start ($0.27, simulated mic)
+- [x] Lip lead (~120 ms) measured and corrected (--lip-delay 3); 57 s speaking base nancy_it2 deployed to staging
+- [ ] Owner real-mic + mobile test of the lip fix; set starts/day back to 4 tomorrow
+- [x] Real-time facial animation survey + RTX 4090 test: FlashHead Lite ~124 fps, full-face expressions
+- [x] FlashHead Lite live streaming server + staging integration + hosted test (3/3, 25 fps, +60 s cleanup)
+- [x] Full-window live video (cover) deployed
+- [x] Living idle (LivePortrait library) on a real GPU pod (3/3)
+- [x] Staging open to anyone with the link (ACCESS_OPEN=1)
+- [x] Uniform quality idle/speech + 1024 HD output on a real GPU pod (3/3, 25 fps)
+- [x] Limits: $25/day, $200/month, no start cap
+- [x] Start cap superseded by owner decision (no start cap)
+- [x] Point 19: acceptance points defined (speech, latency, accessibility, fallback) and the generated manager demo made (InfiniteTalk 1280x704 -> 1080p upscale, labelled; pod deleted, ~$7.99)
+- [x] Point 19: mic-denied and GPU-failure fallback checked on staging; voice-call latency/barge-in measured (first turn 13.1 s cold, then 2.2-2.3 s; barge-in 238 ms)
+- [ ] Point 19: fix staging speech env (ModuleNotFoundError tqdm in cached venv-speech) and re-record a genuine live VIDEO call
+- [ ] Warm up TTS/STT at call start (first-turn 13 s on staging)
+- [ ] Human end-to-end viewing of UAvatar-Natural-Manager-Demo.mp4 before it goes to the manager

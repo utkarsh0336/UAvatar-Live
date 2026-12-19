@@ -144,3 +144,21 @@ The app only connects to a pod that is already running. It never starts one.
    - one or more access codes, 12 or more characters each. Give a different code to each group, so you can revoke one later.
 5. **Consent and disclosure.** Before people outside the team use it, confirm that Nancy's likeness and the stock voice may be used publicly. The app already labels Nancy as an AI presenter.
 6. **Groq data.** Visitors' spoken questions are sent to Groq as text. Make sure that is acceptable for the people you invite.
+
+## Staging: automatic live-video GPU (2026-12-14)
+Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Production is unchanged.
+- Service: `compose.staging.yml` (web, `restart: unless-stopped`). Private dirs on the VPS: `private/staging.env`
+  (key + limits, chmod 600), `private/live-gpu/` (ledger, state, per-pod keys, alerts, kill switch),
+  `private/access/invites.json` (hashes only), `bundle/mt_bundle.tgz` (code + avatars, no weights, no secrets).
+- Limits (all required, else every start is refused): `LIVE_GPU_PRICE_PER_HR`, `LIVE_GPU_DAY_CAP_USD`,
+  `LIVE_GPU_MONTH_CAP_USD`, `LIVE_GPU_MAX_STARTS_PER_DAY`; also `LIVE_GPU_MAX_POD_MINUTES`, `LIVE_GPU_GPU_TYPE`,
+  `LIVE_GPU_CLOUD`, `LIVE_GPU_DATA_CENTER`, and `RUNPOD_API_KEY`.
+- Invitations: `docker exec uavatar-live-staging-web-1 python -m uav_backend.access invite add <label> [days]`
+  (prints the code once), `... invite revoke <label>`, `... invite list`.
+- Stop new video starts (kill switch): `touch /srv/uavatar-live-staging/private/live-gpu/disabled` (remove to re-enable).
+- End an idle pod now: `python3 /srv/uavatar-live-staging/app/deploy/hostinger/live_gpu_watchdog.py
+  /srv/uavatar-live-staging/private/staging.env /srv/uavatar-live-staging/private/live-gpu --all-idle`.
+- Remove all paid capability: delete `RUNPOD_API_KEY` from `staging.env` and `docker compose ... up -d` (video then
+  shows "switched off"; voice keeps working).
+- Watchdog timer: `systemctl status uavatar-staging-gpu-watchdog.timer`; log `private/live-gpu/watchdog.log`.
+- Rollback: restore `backup-20261214-030811/` (compose + env) and rebuild from the previous source; the route is unchanged.

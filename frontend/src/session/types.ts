@@ -75,9 +75,9 @@ export type SessionEvent =
   | { type: "reply-video"; showing: boolean; turnId: number; fixture: boolean; renderer: string }
   | { type: "live-avatar"; on: boolean; renderer: string; label?: string }
   /** Live video call: the GPU renderer is being prepared, ready, or unavailable (the call continues as voice). */
-  | { type: "live-status"; state: LiveState; message: string; etaS?: number };
+  | { type: "live-status"; state: LiveState; message: string; etaS?: number; code?: string; requestId?: string };
 
-export type LiveState = "starting" | "warming" | "ready" | "lost" | "unavailable";
+export type LiveState = "allocating" | "loading" | "connecting" | "ready" | "failed" | "voice";
 
 export interface ConnectOptions {
   avatarId: string;
@@ -98,6 +98,9 @@ export interface AvatarSession {
   setMicrophoneEnabled(enabled: boolean): void;
   /** Must never block or throw; idempotent. */
   end(reason?: string): void;
+  /** Live video call only: retry the video, or continue by voice (explicit caller choice). */
+  retryLive?(): void;
+  voiceOnly?(): void;
   subscribe(listener: (event: SessionEvent) => void): () => void;
 }
 

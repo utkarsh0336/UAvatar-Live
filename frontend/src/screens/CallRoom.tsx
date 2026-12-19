@@ -74,7 +74,9 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
   const videoSlotRef = useRef<HTMLDivElement>(null);
   const liveSlotRef = useRef<HTMLDivElement>(null);
   const [liveAvatar, setLiveAvatar] = useState<{ renderer: string; label: string } | null>(null);
-  const [liveStatus, setLiveStatus] = useState<{ state: string; message: string; etaS?: number } | null>(null);
+  const [liveStatus, setLiveStatus] = useState<
+    { state: string; message: string; etaS?: number; code?: string; requestId?: string; t0: number } | null
+  >(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const selfRef = useRef<HTMLVideoElement>(null);
@@ -119,7 +121,19 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
       } else if (e.type === "live-avatar") {
         setLiveAvatar(e.on ? { renderer: e.renderer, label: e.label ?? "" } : null);
       } else if (e.type === "live-status") {
-        setLiveStatus(e.state === "ready" ? null : { state: e.state, message: e.message, etaS: e.etaS });
+        if (e.state === "ready") setLiveStatus(null);
+        else if (e.state === "voice") {
+          setLiveStatus(null);
+          setNotice(e.message);
+        } else
+          setLiveStatus((prev) => ({
+            state: e.state,
+            message: e.message,
+            etaS: e.etaS,
+            code: e.code,
+            requestId: e.requestId,
+            t0: prev && prev.state !== "failed" && e.state !== "failed" ? prev.t0 : Date.now(),
+          }));
       }
     });
     (async () => {
@@ -406,10 +420,38 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
               {liveAvatar.renderer} · AI-generated{liveAvatar.label ? ` · ${liveAvatar.label}` : ""}
             </span>
           )}
-          {liveStatus && (
-            <div className="uav-room__live-status" role="status" aria-live="polite" data-testid="live-status">
-              {liveStatus.message}
-              {liveStatus.etaS ? ` (about ${Math.max(1, Math.round(liveStatus.etaS))} s)` : ""}
+          {liveStatus && liveStatus.state !== "failed" && (
+            <div className="uav-room__live-status" role="status" aria-live="polite" data-testid="live-status"
+                 data-state={liveStatus.state}>
+              <span className="uav-room__live-spinner" aria-hidden="true" />
+              <span>
+                {liveStatus.message}
+                {liveStatus.etaS ? ` Up to ${Math.max(1, Math.round(liveStatus.etaS / 60))} min.` : ""}
+              </span>
+              <span className="uav-room__live-steps" aria-hidden="true">
+                {["allocating", "loading", "connecting"].map((s) => (
+                  <i key={s} className={s === liveStatus.state ? "is-on" : ""} />
+                ))}
+              </span>
+              <button type="button" className="uav-room__live-btn" onClick={endCall}>Cancel</button>
+            </div>
+          )}
+          {liveStatus && liveStatus.state === "failed" && (
+            <div className="uav-room__live-status uav-room__live-status--failed" role="alert"
+                 data-testid="live-status" data-state="failed" data-code={liveStatus.code ?? ""}>
+              <span>
+                {liveStatus.message}
+                {liveStatus.requestId ? <small> Ref {liveStatus.requestId}</small> : null}
+              </span>
+              <span className="uav-room__live-actions">
+                <button type="button" className="uav-room__live-btn" data-testid="live-retry"
+                        onClick={() => sessionRef.current?.retryLive?.()}>Retry video</button>
+                <button type="button" className="uav-room__live-btn" data-testid="live-voice-only"
+                        onClick={() => sessionRef.current?.voiceOnly?.()}>Use voice only</button>
+                <button type="button" className="uav-room__live-btn uav-room__live-btn--end" onClick={endCall}>
+                  End call
+                </button>
+              </span>
             </div>
           )}
           {videoOn && (

@@ -1,11 +1,16 @@
-# ISOLATED STAGING for one approved Live Video Call evaluation (2026-12-12). Not production.
-# Project: uavatar-live-staging, under /srv/uavatar-live-staging. Production (uavatar-live, :8795) is untouched.
-#   web     the same app image built from the current code, on 172.16.1.1:8797, its own access code and secret
-#   tunnel  SSH to the one evaluation pod; forwards the pod's MuseTalk (8790) and GPU speech worker (8792) to
-#           127.0.0.1:18790 / :18792 inside web's network namespace. Uses a key made for this pod only.
-# The app never creates, starts or stops a pod (LIVE_GPU=none). The pod is created and terminated by the operator.
-#   up:    POD_HOST=<ip> POD_PORT=<port> docker compose -p uavatar-live-staging -f compose.staging.yml up -d
-#   down:  docker compose -p uavatar-live-staging -f compose.staging.yml down
+# STAGING (uavatar-live-staging, /srv/uavatar-live-staging, 172.16.1.1:8797). Not production (uavatar-live, :8795).
+#   web  the app with LIVE_GPU=runpod: an admitted Live video call (invitation + usable mic) starts ONE dedicated
+#        RunPod pod (volume-less: the bundle is copied over SSH and set up on the pod), reuses it for later calls,
+#        and requests its termination exactly 60 s after the last live call ended (state survives restarts).
+#        Fails closed: no RUNPOD_API_KEY, a missing spending limit, or /data/live-gpu/disabled -> no GPU start.
+#   Spending limits + key live in private/staging.env (chmod 600, never in Git):
+#        RUNPOD_API_KEY, LIVE_GPU_PRICE_PER_HR, LIVE_GPU_DAY_CAP_USD, LIVE_GPU_MONTH_CAP_USD,
+#        LIVE_GPU_MAX_STARTS_PER_DAY, LIVE_GPU_MAX_POD_MINUTES, LIVE_GPU_GPU_TYPE, LIVE_GPU_CLOUD, LIVE_GPU_DATA_CENTER
+#   Kill switch (no new video starts):  touch /srv/uavatar-live-staging/private/live-gpu/disabled
+#   Independent backstops: pod stopAt + in-pod self-delete at lifetime+margin, and live_gpu_watchdog.py (systemd timer).
+#   up:    docker compose -p uavatar-live-staging -f compose.staging.yml up -d
+#   down:  docker compose -p uavatar-live-staging -f compose.staging.yml down   (an idle pod is still ended by the
+#          watchdog; run the watchdog with --all-idle to end it now)
 name: uavatar-live-staging
 services:
   web:
@@ -13,23 +18,28 @@ services:
       context: ../..
       dockerfile: deploy/hostinger/Dockerfile
     image: uavatar-live:staging
-    restart: "no"
+    restart: unless-stopped         # survives VPS reboots and crashes; independent of any developer PC
     env_file:
       - /srv/uavatar-live-staging/private/staging.env    # chmod 600; never in Git
     environment:
       DEPLOY_MODE: hosted
       VIDEO_RENDERER: none            # delayed InfiniteTalk video replies stay off
       TRUST_PROXY: "1"
-      LIVE_AVATAR: musetalk
-      LIVE_AVATAR_PORT: "18790"
-      LIVE_SPEECH_PORT: "18792"
-      LIVE_LABEL: "staging evaluation"
-      LIVE_GPU: none                  # no automatic GPU provisioning
-      MAX_CALLS: "1"
+      LIVE_GPU: runpod                # automatic dedicated pod per STAGING lifecycle (see header)
+      LIVE_LABEL: "staging"
+      LIVE_GPU_KEY_DIR: /data/live-gpu
+      LIVE_GPU_BUNDLE_PATH: /data/bundle/mt_bundle.tgz
+      LIVE_GPU_IDLE_SECONDS: "60"
+      LIVE_GPU_MAX_SESSIONS: "1"
+      ACCESS_INVITES_FILE: /data/access/invites.json
+      MAX_CALLS: "2"                  # one video call + one voice/busy visitor
     ports:
       - "172.16.1.1:8797:8787"
     volumes:
       - /srv/uavatar-live/private/media:/data/media:ro
+      - /srv/uavatar-live-staging/private/live-gpu:/data/live-gpu:rw     # ledger, state, per-pod keys, kill switch
+      - /srv/uavatar-live-staging/private/access:/data/access:rw         # invitations (hashes only)
+      - /srv/uavatar-live-staging/bundle:/data/bundle:ro                 # pod bundle (code, avatars; no weights)
     read_only: true
     tmpfs:
       - /tmp:rw,exec,size=256m
@@ -43,42 +53,3 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
-
-  tunnel:
-    image: uavatar-live:staging
-    restart: unless-stopped           # reconnects if the SSH link drops
-    network_mode: "service:web"       # 127.0.0.1 here is web's localhost
-    depends_on: [web]
-    entrypoint: ["ssh"]
-    command:
-      - -N
-      - -i
-      - /data/pod/id_pod
-      - -p
-      - "${POD_PORT:?set POD_PORT}"
-      - -o
-      - StrictHostKeyChecking=accept-new
-      - -o
-      - UserKnownHostsFile=/tmp/known_hosts
-      - -o
-      - ExitOnForwardFailure=yes
-      - -o
-      - ServerAliveInterval=10
-      - -o
-      - ServerAliveCountMax=3
-      - -L
-      - 127.0.0.1:18790:127.0.0.1:8790
-      - -L
-      - 127.0.0.1:18792:127.0.0.1:8792
-      - "root@${POD_HOST:?set POD_HOST}"
-    volumes:
-      - /srv/uavatar-live-staging/private/pod:/data/pod:ro
-    read_only: true
-    tmpfs:
-      - /tmp:rw,size=8m,uid=10001
-    security_opt:
-      - no-new-privileges:true
-    cap_drop: [ALL]
-    logging:
-      driver: json-file
-      options: { max-size: "5m", max-file: "2" }

@@ -25,7 +25,8 @@ class LiveEndpoints:
 class LiveProvider(Protocol):
     name: str
 
-    def open(self, call_id: str, on_status: StatusFn) -> LiveEndpoints: ...   # blocks; raises GpuError
+    def open(self, call_id: str, on_status: StatusFn, cancel=None) -> LiveEndpoints: ...  # blocks; GpuError
+    def heartbeat(self, call_id: str) -> None: ...
     def close(self, call_id: str) -> None: ...
     def lost(self, call_id: str) -> None: ...
 
@@ -36,9 +37,21 @@ class StaticLiveProvider:
     def __init__(self, stream_port: int, speech_port: int | None = None, label: str = "benchmark"):
         self.ep = LiveEndpoints(stream_port, speech_port, label)
 
-    def open(self, call_id: str, on_status: StatusFn) -> LiveEndpoints:
-        on_status("ready", "Nancy's video is ready.", None)
+    def open(self, call_id: str, on_status: StatusFn, cancel=None) -> LiveEndpoints:
+        import os
+        import time
+        delay = float(os.environ.get("LIVE_FAKE_START_S", "0") or 0)  # rehearsal only: imitate a GPU cold start
+        t_end = time.time() + delay
+        while time.time() < t_end:
+            if cancel is not None and cancel.is_set():
+                raise GpuError("cancelled", "cancelled")
+            on_status("loading", "Loading Nancy's video models (rehearsal delay).", t_end - time.time())
+            time.sleep(2)
+        on_status("connecting", "Connecting Nancy's video.", None)
         return self.ep
+
+    def heartbeat(self, call_id: str) -> None:
+        pass
 
     def close(self, call_id: str) -> None:
         pass
@@ -53,15 +66,38 @@ class RunPodLiveProvider:
     def __init__(self, manager, label: str = ""):
         self.m, self.label = manager, label
 
-    def open(self, call_id: str, on_status: StatusFn) -> LiveEndpoints:
-        port = self.m.acquire(call_id, on_status)
+    def open(self, call_id: str, on_status: StatusFn, cancel=None) -> LiveEndpoints:
+        port = self.m.acquire(call_id, on_status, cancel)
         return LiveEndpoints(port, self.m.cfg.local_speech_port, self.label)
+
+    def heartbeat(self, call_id: str) -> None:
+        self.m.heartbeat(call_id)
 
     def close(self, call_id: str) -> None:
         self.m.release(call_id)
 
     def lost(self, call_id: str) -> None:
         self.m.report_lost(call_id)
+
+
+class DisabledLiveProvider:
+    """Live video offered in the UI but refused with a specific reason (no key, kill switch): never allocates."""
+    name = "disabled"
+
+    def __init__(self, code: str):
+        self.code = code
+
+    def open(self, call_id: str, on_status: StatusFn, cancel=None) -> LiveEndpoints:
+        raise GpuError("live GPU disabled on this server", self.code)
+
+    def heartbeat(self, call_id: str) -> None:
+        pass
+
+    def close(self, call_id: str) -> None:
+        pass
+
+    def lost(self, call_id: str) -> None:
+        pass
 
 
 def make_live_provider(settings, log=print) -> LiveProvider | None:
@@ -72,8 +108,14 @@ def make_live_provider(settings, log=print) -> LiveProvider | None:
         from .gpu_manager import GpuConfig, LivePodManager, RunPodApi, SpendLedger
         cfg = GpuConfig.from_env(lambda k, d: os.environ.get(k, d))
         from pathlib import Path
-        mgr = LivePodManager(cfg, RunPodApi(os.environ.get("RUNPOD_API_KEY", "")),
-                             SpendLedger(Path(cfg.key_dir) / "ledger.json"), log=log)
+        try:
+            api = RunPodApi(os.environ.get("RUNPOD_API_KEY", ""))
+        except GpuError as e:
+            log(f"live gpu: disabled ({e})")
+            return DisabledLiveProvider("disabled")
+        mgr = LivePodManager(cfg, api, SpendLedger(Path(cfg.key_dir) / "ledger.json"), log=log)
+        if cfg.limits_missing():
+            log(f"live gpu: spending limits missing ({', '.join(cfg.limits_missing())}); every start is refused")
         return RunPodLiveProvider(mgr)
     if settings.live_avatar == "musetalk":
         return StaticLiveProvider(settings.live_avatar_port, settings.live_speech_port or None,
@@ -81,5 +123,5 @@ def make_live_provider(settings, log=print) -> LiveProvider | None:
     return None
 
 
-__all__ = ["GpuError", "LiveEndpoints", "LiveProvider", "StaticLiveProvider", "RunPodLiveProvider",
+__all__ = ["GpuError", "LiveEndpoints", "LiveProvider", "StaticLiveProvider", "RunPodLiveProvider", "DisabledLiveProvider",
            "make_live_provider"]

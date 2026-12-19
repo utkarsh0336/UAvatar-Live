@@ -1,5 +1,105 @@
 # Status
 
+## Point 19 (A1 Avatar Natural): manager demo + acceptance points (2026-12-17, 10:22-11:22 IST)
+Private folder: `C:\Users\USER\Documents\UAvatar-private\natural-demo-19\` (outputs in `out\`, logs in `logs\`; not in the repo).
+- **Generated conversation demonstration** `out\UAvatar-Natural-Manager-Demo.mp4`:
+  - scripted dialogue using sales.py FACTS only: 2 questions, an interruption, a closing line;
+  - Kokoro voices (Nancy af_heart, user am_michael);
+  - one continuous InfiniteTalk render at native **1280x704**, Lanczos-upscaled to 1920x1080 (labelled, no sharpening);
+  - 54.96 s, 25 fps, H.264 High + AAC 48 kHz;
+  - label burned into every frame: "Generated conversation demonstration ... not a live call".
+- Render pod `fdgzqpq3navltl` (4x RTX PRO 6000, $10.76/h, approved cap 95 min / $17):
+  - setup 126 s, load 140 s, probe 226 s, full render 1910 s for 1299 frames;
+  - deleted at 05:37:27 UTC, 404 confirmed; 44.6 min ≈ **$7.99**.
+- Checks on the demo:
+  - ASR clarity ok;
+  - renderer audio offset 0 ms;
+  - mouth leads the audio by ~80–120 ms (crude metric);
+  - 0 % open-mouth frames while listening.
+- **Live video call recording NOT produced**:
+  - attempt 1: RunPod 409 GPU_CONCURRENCY_EXCEEDED (8/8 account GPUs busy);
+  - attempt 2: staging pod renderer READY, but **speech server crashed: `ModuleNotFoundError: tqdm` in the cached venv-speech**. Timeout at 604 s; staging terminated the pod (404 confirmed, $0.16).
+  - **Open bug**: fix the speech env on the staging pod/volume cache, then re-record (needs approval).
+- Genuine staging **voice-only** call recorded as evidence (`out\UAvatar-Natural-Live-VoiceCall-Evidence.mp4`, scripted mic audio, live Groq replies):
+  - end of speech → audible: **13.1 s on the first turn (cold CPU TTS/STT, open issue)**, 2.2–2.3 s afterwards;
+  - barge-in stop 238 ms.
+- Fallback checks:
+  - mic denied: blocked message, steps, Try again, and listen-only all shown (pass);
+  - GPU failure: call continues as voice with a visible message, pod cleaned up (pass).
+- New tools:
+  - `frontend/scripts/record-live-call.mjs` (screencast + speaker tap with a keep-alive so silent gaps are not dropped);
+  - `frontend/scripts/compose-live-call.py`;
+  - `frontend/scripts/check-mic-denied.mjs`.
+- Next steps:
+  - fix the staging speech env (`tqdm`);
+  - warm up TTS/STT at call start;
+  - re-record the live video call;
+  - have a human watch the demo end-to-end before sending it.
+
+## Sales Nancy behaviour behind `SALES_NANCY` (2026-12-14, local only, offline tests)
+- **Input:** `Nancy-Sales-Kit.zip`, extracted outside the repo (scratchpad). All 11 files were read. `verify_pack.py`: "Pack OK | 9 dialogues, 34 turns, 24 held-out cases, 7 state variants". Only the 24 synthetic eval cases and 9 practice dialogues were copied, as labelled fixtures (`backend/tests/fixtures/sales/`). The rest of the bundle, the recordings and the reference notes were not added to the repo.
+- **Implemented** (details, activation and rollback in [SALES_NANCY.md](SALES_NANCY.md)):
+  - `uav_backend/sales.py`: persona, reviewed product facts, stage notes, deterministic meeting tracker (open/offered/requested/accepted/declined/deferred/closed), event ids `(epoch, turn)`, and an in-memory reconnect store keyed by (access session, `call_id`).
+  - `conversation.py`: `SYSTEM_PROMPT` was split into `BASE_PERSONA + LANGUAGE_RULES + EMOTION_RULES`; the text is unchanged (sha256 checked). `system_prompt()` is used in the real call path. The visitor's signal is committed when the turn enters the history, and the invitation is committed only on `playback ended`. A barge-in sets only the `offer_cut` guard.
+  - `config.py`: `SALES_NANCY` (default off). `server.py`: `sales_store`. `.env.example`: `SALES_NANCY=0`.
+  - Unchanged: Groq model and parameters, one request per turn, emotion tags, English fallback, first-clause TTS, speculative start, barge-in/merge, GPU manager and budgets, UI and frontend, renderer. No Teacher Nancy persona exists in this repo. `hello.persona="teacher"` (or the flag off) gives the unchanged default prompt and no meeting state.
+- **Tests (offline, fixtures only):** new `test_sales` **227/227**. Regression: units 55, avatar 34, hosted 40, GPU manager 38, video replies OK, invites 5, `fixture_call` (real VAD/Whisper/Kokoro, fixture LLM) **PASS with the flag off and on**. `sales_eval` offline: 24 cases, 0 flagged. `--live-groq` refuses without `--authorized-by` (exit 2).
+- **Measured locally:** prompt build + classification ≈ 30 µs per turn. The sales system prompt is 5,602 chars vs 1,784 (≈ +950 prefill tokens). Its effect on Groq first-token time is **not measured**.
+- **Not done (needs approval or a person):** live Groq A/B on the 24 cases with blind grading, a real-mic test, owner review of the UBOSS/UCXO statements, staging deployment, and the frontend sending `call_id`. Nothing was deployed. No Groq, RunPod or Hostinger call was made.
+- **Found, not fixed (outside scope):** a turn interrupted after all its audio was sent is remembered twice in the history (`speak_stream` end + `cancel_turn`).
+- **Groq A/B (owner-approved, 14 Dec ~17:45–17:57 IST, openai/gpt-oss-20b, 24 cases, fresh call each, text only, no mic):** results are in `Documents/UAvatar-private/sales-eval/` (private, sanitized). I screened them myself; no blind human grading has been done yet.
+  - The first attempt was invalid: Groq 429 rate limits produced blank replies, and the harness did not count them. The harness now records errors, retries with backoff, paces requests and fails on blank replies.
+  - **Flag OFF (baseline):** 24/24 replies. It **invented office hours** ("open until 5 pm"), said an approved document is "effective right away" (wrong), and offered to "forward" requests (no such capability).
+  - **Flag ON v1:** the facts were correct, but 6/24 replies were only the scripted opening greeting, ignoring the visitor's question. Some replies ran 55–76 words, and some said "the sales team will get back to you".
+  - **Fix:** no greeting unless the visitor only said hello; under about 30 words; no contact or follow-up promises. A screen check was added for follow-up promises.
+  - **Staging activation (owner: "nancy pe bhi live kar do"), 14 Dec 17:59 IST:** I waited until the owner's call ended and its pod was gone (`active_calls` 0, pod None). Then I took a backup to `/srv/uavatar-live-staging/backup-20261214-sales/` (3 .py files + `staging.env`), copied `sales.py`/`conversation.py`/`config.py`/`server.py`/tests (sha256 matched), added `SALES_NANCY=1` to `private/staging.env` (still 600), rebuilt `uavatar-live:staging` and ran `up -d web`. Result: healthy; the log shows `"sales_nancy": true` and "Sales Nancy instructions ON"; `test_sales` passes 227/227 inside the image. A check inside the container with real Groq (T09, T18) used the sales prompt and gave direct answers with no greeting. Production `uavatar-live-web-1`, the GPU limits, routes and the watchdog were not touched. **Not yet done:** a live video call with the flag on (needs a GPU pod) and the owner's real-mic call.
+  - **Video took too long (owner report, 14 Dec 18:03–18:13 IST), not caused by Sales Nancy:** pod `atwsskrgtlk81k` (RTX 4090 Secure) stayed in setup (`loading`) for over 600 s, so the call timed out. The owner's 3 Retry clicks then failed instantly, because the wait was measured from pod creation, and 60 s later the pod was terminated (confirmed; spend today $1.52 of the $3 cap). The setup log was lost with the pod, so the slow step is unknown. Every cold start pip-installs torch, flash-attn and the FlashHead deps and downloads the weights from HuggingFace (2–9 min observed before, depending on the host).
+    - **Fixed and deployed to staging (18:18 IST):** a Retry on a pod that is still loading now waits at least 240 s more, capped at creation + 600 + 600 s (the lifetime and stopAt caps are unchanged). On a timeout or failure the pod's setup log is saved to `private/live-gpu/setup-<pod>.log` and to the web log, and setup progress stamps appear in the web log. GPU tests 42/42 (4 new), sales 227/227 inside the image.
+    - **Prepared, not active:** `setup_eval.sh` volume cache (envs and models on a mounted `/workspace`, reused via a hash marker). It needs a network volume (paid, not approved) plus a bundle update. It has not been run on a GPU.
+  - **Flag ON v2:** 0 greetings, 19 words on average, no invented price, hours or integration, and no false booking or follow-up claims. Remaining weaknesses: no invitation in the 3 "offer" cases (T03/T12/T18; she asks a discovery question instead), T13 "real person" lists the options in 63 words instead of proposing the meeting, and T22/T24 say "I'll note…".
+
+## Nancy staging: automatic GPU, durable staging (2026-12-14, from 13:20 IST)
+- **Assets** (private, `Documents/UAvatar-private/nancy-assets-20261214/`): all 4 sha256 match `assets.json`. Never in Git or the web root.
+- **Phase 1 (confirmed cause):** staging was wired to one manual pod through a static SSH tunnel (`LIVE_GPU=none`, no `RUNPOD_API_KEY`). The pod was deleted on schedule (12 Dec 18:56 IST). The tunnel container kept retrying the dead IP; the backend logged `live avatar server not reachable on 127.0.0.1:18790` (7 times on 12 Dec) and the UI fell back to voice. Not a renderer, credential-expiry or proxy problem. The dead tunnel was removed.
+- **Phase 2 (deployed, no spend):** staging web is `restart: unless-stopped` with no dependency on this PC. The old shared code was removed (rotated); access is now per-invitation (`python -m uav_backend.access invite add|revoke|list` inside the container; hashes only; revoke also kills issued cookies). Owner invitation: `Documents/UAvatar-private/deploy/staging-invite-owner.txt` (30 days). Backup: `/srv/uavatar-live-staging/backup-20261214-030811`. Other sites unchanged vs baseline.
+- **Phase 3 (code + deployed in fail-closed mode):**
+  - `gpu_manager.py`: volume-less bundle mode (no persistent storage), persisted `state.json` + file lock, generation-named pods, lost-create reconcile by name, per-call leases (heartbeat 5 s, expiry 45 s), idle deadline exactly 60 s after the last lease, fencing before delete, delete confirmed by `GET` 404 with retries and `alerts.log`, ledger with deadline / request / confirmation, `stopAt` + in-pod self-delete at lifetime + 5 min, refusal when any limit is missing or `private/live-gpu/disabled` exists.
+  - Host watchdog `live_gpu_watchdog.py` (systemd timer, every 2 min): only ledger pods named `uav-live-stg-*`.
+  - Browser: phases with Cancel; on failure Retry video / Use voice only / End call with a request ref; Nancy does not answer until the first live frame is painted (`live_media` ack); no live start without a usable mic; heartbeat ping.
+  - Tests: GPU manager **37/37** (fake provider + clock: every STAGING-CHECKS fixture row), units 55, avatar 34, hosted 40; local live rehearsal (fake renderer) 5/5; failure flow 4/4 locally and **4/4 on the hosted URL** (simulated mic, no GPU key, zero pods).
+- **Avatar decision (owner, 14 Dec):** desk composition (04) dropped; staging keeps the previous Nancy (`nancy_it`, Version D idle library, Version C fallback). Desk work stopped; kept only pod fixes (server survives probe disconnect, setup reports `*_FAIL` / `EVAL_READY`). Owner confirmed Nancy's likeness consent.
+- **Paid proof on the hosted URL (14 Dec 09:24–09:51 IST, RTX 4090 Secure EU-RO-1 $0.89/h, no storage, simulated mic):**
+  - Attempt 1 found two bugs: session closed during a long cold start ("no data 30 s", cause not identified; RX timeout raised to 60 s with diagnostics) and `state.json` save crashed (`asdict` on the tunnel); pod still ended at +60 s, confirmed. Both fixed; test now waits for video before asking.
+  - Run 1 cold start: pod created automatically, first frame in browser after **404.7 s**; 7+5=12, double=24, interruption answered (3/3).
+  - Run 2 rejoin 25 s after the end: **same pod reused**, video in **1.2 s**; 3/3. Old timer ignored.
+  - Termination request at deadline +1 s, provider confirmation +2 s after the last call (+60 s rule), for every pod.
+  - Run 3 second cold start from the same link: new pod (gen 3), video after **122.4 s**; 3/3; terminated at +60 s, confirmed.
+  - Ledger: 3 pods, $0.071 + $0.143 + $0.058 = **$0.27** total. Nothing left running; no storage.
+  - Not yet done: human real-mic test, mobile test, A/V offset and FPS numbers from this run, review clip. Cold start varies 2–7 min (bundle setup + model download).
+- **Lip-sync + repetition fix (14 Dec, owner reported mismatch on long sentences and a repetitive look):**
+  - Measured on a test pod (`fl04w3d2zuflg4`, RTX 4090 Secure, ~75 min, ~$1.1, deleted, 404 confirmed) with a 27.5 s Kokoro reply: mouth openness vs audio envelope peaked at +3 frames (mouth ~120 ms ahead of the voice), corr@0 0.02. With `--lip-delay 3`: peak at 0, corr@0 0.29. Browser A/V clock offset was already 5-14 ms (not the cause).
+  - Speaking base was a 149-frame (6 s) clip; now `nancy_it2`: same Nancy, 57 s (frames 0-6 + LivePortrait idle segments 007/014/listening 002 + frames 7-148), prepared on the pod GPU (`prep_avatar.py --coords --device cuda`; face boxes computed locally with mmpose). `UAV_BASE=1` rolls back to `nancy_it`; `UAV_LIP_DELAY` tunes the delay.
+  - Server fixes for long bases: silence prompts from 2 s (whisper max 30 s), forward-half silence render, row-wise distance matrices (the n^2 x pixels array needed ~50 GB).
+  - Staging bundle `c9d2af77…` (98.8 MB, previous kept as `mt_bundle.prev-20261214.tgz`). Hosted test: pod created automatically, `nancy_it2` + lip-delay 3 confirmed in the pod log, video after 322 s, 3/3 (simulated mic), terminated at +60 s.
+  - Day cap for starts raised to 8 for today's testing (owner approval); $3/day and $20/month unchanged.
+- **Facial animation (14 Dec, owner: live Nancy must show real, context-fitting expressions like InfiniteTalk):**
+  - Web survey of real-time talking-head models (vendor claims, sources in session notes): SoulX-FlashHead Lite (Apache-2.0 code/DiT, LTX VAE OpenRAIL-M) ranked first; Ditto second (needs InsightFace swap); FlashTalk-14B/LiveAvatar need 5-8x H100 (~$22-35/h, owner kept the $3/$20 budget).
+  - Measured on RTX 4090 pod `gzdcjb4nc18cp0` (~42 min, ~$0.62, deleted/404): **Lite 0.225 s per 28-frame chunk (~124 fps) after a one-time ~33-154 s warm-up; Pro 2.05 s per chunk (~13.7 fps, not live on a 4090)**. Output 512x512, full face (smiles, brows, head motion, blinks) from one image + audio. Review clips: `Documents/UAvatar-private/flashhead/out/`.
+  - InfiniteTalk emotion clips (warm/concerned/explain/excited, 311-346 frames each) rendered on RTX PRO 6000 pod `05fec6jq3ww8f7` (~59 min, ~$2.65, deleted/404) for the MuseTalk emotion-segment fallback (`segments` in avatar.json, walker stays inside the tagged segment).
+  - **FlashHead Lite is now the staging live renderer** (owner approved, 14 Dec): `benchmark/flashhead/pod/fh_stream_server.py` speaks the MuseTalk wire protocol (backend/browser unchanged except the renderer name from `hello`); one continuous generator (silence = listening motion, TTS audio = speech), 24-frame chunks, 3-frame blend into speech, `--av-shift 2` (mouth led audio by 1-3 frames; with shift: lag ~0). Pod setup `setup_eval.sh` (FlashHead env + pinned HF weights `74d81686`, wav2vec2 `22aad52d`) ready in ~235 s on a test pod (`ub3gbwd7be6fqy`, deleted/404); live step 0.27 s / 24 frames (~90 fps), first frame 344 ms after audio.
+  - Hosted test (simulated mic): pod created automatically, video after 262 s, "SoulX-FlashHead Lite (production)", 3/3 (7+5, context 24, interruption), browser 25 fps, A/V offset p95 11-13 ms, no late frames; terminated at +60 s, confirmed. Bundle `e4e52642…` (0.56 MB); MuseTalk rollback bundles kept (`mt_bundle.musetalk-it2-20261214.tgz`, `mt_bundle.prev-20261214.tgz`).
+  - 14 Dec (owner feedback): video now fills the call window (`object-fit: cover`, face kept in the upper third), deployed and checked in the served CSS. Listening/idle is no longer FlashHead's near-still silence: an 11-clip LivePortrait idle library of the same 512 portrait (blinks, breathing, small head motion, soft smile; 3618 frames, rendered locally on the RTX 3050, $0) plays at 25 fps, with 6-frame crossfades into and out of speech (`--idle-lib`). Fake-renderer local test: idle 25 fps (was 17-18), 691/688 turn frames, ordered. Bundle `b557a9c1…` (11.9 MB) is active on staging. NOT yet run on a real GPU pod: today's start cap (8) is used up; the first call tomorrow is its first real run.
+  - Cold start observed 262 s and 555 s (slow host: 2.7 min to SSH, 3.6 min warm-up); network-volume option proposed (~$3/month, ~2 min).
+  - 14 Dec 14:14 IST: idle library verified on a real GPU (pod `53hnau50ihjqk3`: "idle library: 11 clips", video 248 s, 3/3, terminated +60 s; spend today $0.87). Owner raised today's start cap 8 -> 12 ("use karo aur"); back to 4 tomorrow.
+  - 14 Dec 14:14 IST: owner asked that anyone with the staging link can video-call Nancy: new `ACCESS_OPEN=1` switch (server.py) set in staging; `/api/access` now returns `required: false`. Invite codes stay stored for re-enabling (remove ACCESS_OPEN). GPU caps unchanged ($3/day, $20/month, start cap, one call at a time).
+  - 14 Dec 14:23 IST (owner screenshot: top of face cut by `cover`): live canvas now takes the window's shape and draws the WHOLE 512 frame centred, the rest filled with a blurred, darkened copy of the same frame (`liveAvatar.ts` draw()); CSS back to `contain`. Deployed (served JS checked); not yet seen in a live call by me.
+  - 14 Dec 17:35 IST (owner: idle and speech look different; make the whole call uniform, more real): measured face detail (Laplacian var) portrait 222, idle 157-194, FlashHead speech 89-104 (colour equal within 2-4 levels). Added `Detail` to the FlashHead server: flow-warped portrait texture re-injected into each generated frame where it matches (open mouth/teeth keep FlashHead detail) + mild luma sharpen, thread pool ~20 ms/frame; idle clips colour-matched to FlashHead output at boot; JPEG q 92 for both. Local test with real FlashHead frames: speech detail 181-201 vs idle 194, flicker +11%, 691/688 frames ordered, first frame +~80 ms. Bundle `b5c11d98…` active on staging; NOT yet run on a GPU pod (today's 14 starts used: owner + open-link calls 14:24-15:27 IST; spend $1.25).
+  - 14 Dec 17:55 IST, owner: "1080p tak kar do" + "limitless". HD: AI upscaler (Real-ESRGAN general-x4v3, BSD-3) tried and rejected (waxy skin). Instead `detail_hd.py` (DetailHD): every outgoing frame (idle and speech) enlarged to 1024 and given the REAL texture of the high-res portrait crop (presenter.png [51:891, 420:1260], 840 px native) by flow-warp, sent as WebP q80 (~67 KB/frame, ~13 Mbps, close to the old 512 JPEG). Idle library pre-rendered HD offline (`build_idle_hd.py`, 3618 frames, 240 MB, colour gain baked). Frontend decodes WebP. Bundle `ece0bc2c…` (264 MB). Hosted test: pod `bet0yiublnufvd` (32 vCPU, 28 HD threads), "SoulX-FlashHead Lite HD", video 280 s, 3/3, browser 25 fps, 0 late, A/V p95 11-13 ms; cost: audio->first frame ~770 ms (was ~300) and audio hold ~0.9-1.0 s (was 0.3-0.7 s), so replies start ~0.4 s later.
+  - Limits (owner answers 14 Dec): $25/day, $200/month, starts cap effectively removed (1000), pod max 480 min; one video call at a time kept. Note: staging.env had been changed to $25/$700/1000 at 15:18 IST by someone else; month set to $200 per the owner's choice.
+  - Open: owner real-mic + mobile review; Lite LTX VAE terms (Open-RAIL-M use restrictions) recorded; frame is 512x512 (letterboxed on wide screens).
+- Limits now: $3/day, $20/month, 4 starts/day, approval until 2027-01-13. Kill switch: `private/live-gpu/disabled`.
+- **GPU price read (14 Dec, catalog):** RTX 4090 Secure $0.89/h (EU-RO-1 MEDIUM); Community 4090 $0.34/h but stock NONE. Paid proof not started: needs approval.
+
 ## Version D render + STT accuracy (2026-12-12, 15:05–17:30 IST; local RTX 3050 only, no cloud spend)
 - **Approval:** the owner approved local LivePortrait execution (probe, renders, library) on the RTX 3050. No pod, no volume, no production change.
 - **Probe** (`benchmark/liveportrait/lp_probe.py`): anchor reconstruction mean abs diff 1.13 / 255; pixels outside the paste-back mask unchanged (max diff 2).
@@ -185,7 +285,7 @@
 - **Approved scope:**
   - one RTX 4090 Secure pod in EU-RO-1, at most 75 min, at most $1.20, temporary storage only;
   - isolated staging on the VPS.
-- **Staging:** https://uavatar-live-staging.ubossai.com
+- **Staging:** https://<staging-host>
   - compose project `uavatar-live-staging`, port 172.16.1.1:8797, with its own access code, secret and `MAX_CALLS=1`;
   - an SSH tunnel sidecar with a key made for this pod;
   - DNS A record appended;

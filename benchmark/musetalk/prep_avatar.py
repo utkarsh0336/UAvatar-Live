@@ -19,7 +19,6 @@ import torch
 
 sys.path.insert(0, os.getcwd())
 from musetalk.utils.face_parsing import FaceParsing  # noqa: E402
-from musetalk.utils.preprocessing import get_landmark_and_bbox  # noqa: E402
 from musetalk.utils.blending import get_image_prepare_material  # noqa: E402
 from musetalk.utils.utils import load_all_model  # noqa: E402
 
@@ -29,6 +28,9 @@ ap.add_argument("out", type=Path)
 ap.add_argument("--bbox-shift", type=int, default=0)
 ap.add_argument("--extra-margin", type=int, default=10)
 ap.add_argument("--parsing-mode", default="jaw")
+ap.add_argument("--coords-only", type=Path, help="write face boxes (JSON) and stop: the mmpose step, run where mmpose is installed")
+ap.add_argument("--coords", type=Path, help="use face boxes from --coords-only (skips mmpose)")
+ap.add_argument("--device", default="cpu", help="cpu | cuda (VAE latents)")
 ap.add_argument("--size", default="896x448", help="resize stills to this; videos are used as-is")
 a = ap.parse_args()
 
@@ -54,9 +56,18 @@ else:
 imgs = sorted(str(p) for p in tmp.glob("*.png"))
 print("frames", len(imgs))
 
-vae, unet, pe = load_all_model(device=torch.device("cpu"))
+if a.coords:
+    coords = [tuple(c) for c in json.load(open(a.coords))]
+    frames = [cv2.imread(p) for p in imgs]
+    assert len(coords) == len(frames), (len(coords), len(frames))
+else:
+    from musetalk.utils.preprocessing import get_landmark_and_bbox  # needs mmpose
+    coords, frames = get_landmark_and_bbox(imgs, a.bbox_shift)
+if a.coords_only:
+    json.dump([[int(v) for v in c] for c in coords], open(a.coords_only, "w"))
+    raise SystemExit(f"COORDS_OK {len(coords)}")
+vae, unet, pe = load_all_model(device=torch.device(a.device))
 fp = FaceParsing(left_cheek_width=90, right_cheek_width=90)
-coords, frames = get_landmark_and_bbox(imgs, a.bbox_shift)
 latents = []
 placeholder = (0.0, 0.0, 0.0, 0.0)
 for i, (bbox, frame) in enumerate(zip(coords, frames)):
@@ -76,12 +87,15 @@ if out.exists():
     shutil.rmtree(out)
 (out / "frames").mkdir(parents=True)
 (out / "masks").mkdir()
+half = []
+for i, fr in enumerate(frames):  # ping-pong: the second half's masks are the first half's, reversed
+    half.append(get_image_prepare_material(fr, coords[i], fp=fp, mode=a.parsing_mode))
+mats = half + half[::-1]
 mask_coords = []
 for i, fr in enumerate(frames_c):
     cv2.imwrite(str(out / "frames" / f"{i:08d}.png"), fr)
-    mask, crop_box = get_image_prepare_material(fr, coords_c[i], fp=fp, mode=a.parsing_mode)
-    cv2.imwrite(str(out / "masks" / f"{i:08d}.png"), mask)
-    mask_coords.append(crop_box)
+    cv2.imwrite(str(out / "masks" / f"{i:08d}.png"), mats[i][0])
+    mask_coords.append(mats[i][1])
 pickle.dump(coords_c, open(out / "coords.pkl", "wb"))
 pickle.dump(mask_coords, open(out / "mask_coords.pkl", "wb"))
 torch.save(lat_c, out / "latents.pt")

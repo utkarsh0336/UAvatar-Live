@@ -169,6 +169,14 @@ await page.locator(".uav-room").waitFor();
 const state = () => page.locator(".uav-room").getAttribute("data-state").catch(() => null);
 await waitFor(async () => (await state()) === "listening", 30000, "listening");
 log("joined, listening");
+if (LIVE_MODE && process.env.SCENARIO !== "livefail") {
+  // Live video call: Nancy answers only after her video is on screen (GPU cold start can take minutes).
+  const t0 = Date.now();
+  await page.locator('[data-testid="live-avatar-slot"]:not([hidden])').waitFor({ timeout: 900000 });
+  await page.locator('[data-testid="live-status"]').waitFor({ state: "detached", timeout: 120000 });
+  log(`live video on screen after ${((Date.now() - t0) / 1000).toFixed(1)} s (time to usable video)`);
+  await page.waitForTimeout(15000); // STAGING-CHECKS: 15 s of silence first
+}
 
 const rows = [];
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
@@ -238,6 +246,42 @@ async function quiet(seconds, what) {
 }
 
 const callStart = Date.now();
+if (process.env.SCENARIO === "livefail") {
+  // Live video refused by the server (no GPU key / kill switch): no silent voice fallback; caller chooses.
+  const panel = page.locator('[data-testid="live-status"][data-state="failed"]');
+  await panel.waitFor({ timeout: 30000 });
+  const t1 = await panel.innerText();
+  check("live failure shows a specific reason and a request reference", /Ref [0-9a-f]{8}/.test(t1), t1.replace(/\s+/g, " "));
+  const silent = await ask("seven", { expectNoReply: true }).catch((e) => ({ reply: "", err: String(e) }));
+  check("while video has failed Nancy does not answer by voice on her own", !silent.reply, JSON.stringify(silent).slice(0, 160));
+  await page.getByTestId("live-retry").click();
+  await waitFor(async () => (await panel.innerText().catch(() => "")) !== t1, 20000, "new failure ref after retry");
+  check("Retry video makes a new attempt (new request reference)", true, (await panel.innerText()).replace(/\s+/g, " "));
+  await page.getByTestId("live-voice-only").click();
+  await panel.waitFor({ state: "detached", timeout: 10000 });
+  const r = await ask("seven");
+  check("after Use voice only, Nancy answers by voice", !!r.reply && /12|twelve/i.test(r.reply), r.reply);
+  await page.getByRole("button", { name: "End call" }).first().click();
+  const failed = results.filter((x) => !x.ok);
+  console.log(`\n${LABEL}: ${results.length - failed.length}/${results.length} checks passed (SIMULATED microphone)`);
+  await browser.close();
+  process.exit(failed.length ? 1 : 0);
+}
+if (process.env.SCENARIO === "quick") {
+  // Short live proof: context (7+5 -> doubled) and an interruption that must never resume.
+  const a = await ask("seven");
+  check("7 + 5 answered (12)", /12|twelve/i.test(a.reply), a.reply);
+  const b = await ask("double");
+  check("follow-up uses context (24)", /24|twenty[- ]four/i.test(b.reply), b.reply);
+  const c = await ask("long", { interruptWith: "int" });
+  check("interruption answered, old reply not resumed", !!c.reply, c.reply.slice(0, 120));
+  await page.getByRole("button", { name: "End call" }).first().click();
+  writeFileSync(pjoin(OUT, `${LABEL}-rows.json`), JSON.stringify({ rows, results }, null, 1));
+  const failed = results.filter((x) => !x.ok);
+  console.log(`\n${LABEL}: ${results.length - failed.length}/${results.length} checks passed (SIMULATED microphone)`);
+  await browser.close();
+  process.exit(failed.length ? 1 : 0);
+}
 if (process.env.SCENARIO === "pause") {
   // Pause-then-continue only: each question has a mid-sentence pause longer than the 600 ms endpoint.
   for (const k of ["pause08", "pause08b", "pause", "pause08", "pause08b"]) {
