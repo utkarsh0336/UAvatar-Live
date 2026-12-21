@@ -1,5 +1,11 @@
 # Checklist
 
+## Nancy Sales — Phase 2 offline checkpoint
+- [x] Verify the local source-tagged product replies, price objections and refusal cases.
+- [x] Fit and score offline candidates; do not ship weights that failed their gates.
+- [ ] Validate Sales speaking style and motion on separate role-play takes.
+- [ ] Run real-mic live video acceptance separately in Phase 3.
+
 Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/STATUS.md).
 
 ## 1. Foundation

@@ -1,5 +1,11 @@
 # Status
 
+## Nancy Sales — Phase 2 offline checkpoint
+
+- Added the opt-in, loopback-only Sales rehearsal for three source-tagged product overviews, direct price objections, refusal, and unknown claims. It does not change the default LLM provider or deploy anything.
+- Offline fitting and held-out results are documented in [Nancy’s offline training gate](NANCY_OFFLINE_TRAINING_GATE.md). No candidate weights were promoted. Real Sales speaking style and motion still need qualifying clips and offline validation.
+- Verified 13 offline rehearsal tests. Phase 3 cloud live calls are outside this branch.
+
 ## Point 19 (A1 Avatar Natural): manager demo + acceptance points (2026-12-17, 10:22-11:22 IST)
 Private folder: `C:\Users\USER\Documents\UAvatar-private\natural-demo-19\` (outputs in `out\`, logs in `logs\`; not in the repo).
 - **Generated conversation demonstration** `out\UAvatar-Natural-Manager-Demo.mp4`:

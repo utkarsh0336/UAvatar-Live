@@ -33,6 +33,14 @@ def log(msg: str) -> None:
 class App:
     def __init__(self, settings, stt=None, tts=None, llm=None):
         self.settings = settings
+        if settings.llm_provider == "sales-pilot-local":
+            from .sales_pilot import validate_local_settings
+            validate_local_settings(settings)
+            if stt is None and not all((Path(settings.whisper_model_dir) / name).is_file()
+                                       for name in ("model.bin", "config.json", "tokenizer.json")):
+                raise ValueError("sales-pilot-local needs installed Whisper files; no automatic downloads")
+            if tts is None and not all(Path(name).is_file() for name in (settings.kokoro_model, settings.kokoro_voices)):
+                raise ValueError("sales-pilot-local needs installed Kokoro model and voice files")
         t0 = time.perf_counter()
         self.stt = stt or WhisperSTT(settings.whisper_model_dir, settings.whisper_device, settings.whisper_compute_type)
         self.tts = tts or KokoroTTS(settings.kokoro_model, settings.kokoro_voices, settings.kokoro_voice,
@@ -41,6 +49,9 @@ class App:
             if hasattr(m, "warm"):
                 m.warm()
         self.llm = llm or make_llm(settings)
+        if settings.llm_provider == "sales-pilot-local" and settings.sales_pilot_prewarm and tts is None:
+            from .sales_pilot import PilotSpeechCache
+            self.tts = PilotSpeechCache(self.tts)
         self.load_s = time.perf_counter() - t0
         self.active = 0
         self.lock = threading.Lock()
@@ -317,7 +328,7 @@ def serve(settings, app: App | None = None, extra_origins: set[str] | None = Non
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="UAvatar-Live voice-preview backend")
     ap.add_argument("--env-file", type=Path, default=None, help="default: backend/.env")
-    ap.add_argument("--llm", choices=["groq", "fixture"], default=None, help="override LLM_PROVIDER")
+    ap.add_argument("--llm", choices=["groq", "fixture", "sales-pilot-local"], default=None, help="override LLM_PROVIDER")
     ap.add_argument("--video-renderer", choices=["none", "fixture", "infinitetalk"], default=None,
                     help="override VIDEO_RENDERER (video replies mode)")
     args = ap.parse_args(argv)
@@ -326,6 +337,13 @@ def main(argv: list[str] | None = None) -> int:
         settings.llm_provider = args.llm
     if args.video_renderer:
         settings.video_renderer = args.video_renderer
+    if settings.llm_provider == "sales-pilot-local":
+        from .sales_pilot import validate_local_settings
+        try:
+            validate_local_settings(settings)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
     if settings.hosted:
         missing = [k for k, ok in (("ACCESS_CODE_HASHES or ACCESS_INVITES_FILE",
                                              settings.access_code_hashes.strip() or os.environ.get("ACCESS_INVITES_FILE", "")

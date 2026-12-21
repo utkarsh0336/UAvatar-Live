@@ -31,6 +31,7 @@ class StreamStats:
     finished_at: float | None = None
     model: str = ""
     chunks: int = 0
+    reply_source: dict[str, str] | None = None  # deterministic local KB evidence, never spoken
 
     @property
     def first_token_ms(self) -> float | None:
@@ -166,6 +167,10 @@ class FixtureLLM:
 
 
 def make_llm(settings) -> LLM:
+    if settings.llm_provider == "sales-pilot-local":
+        from .sales_pilot import LocalSalesPilot, validate_local_settings
+        validate_local_settings(settings)
+        return LocalSalesPilot()
     if settings.llm_provider == "fixture":
         return FixtureLLM()
     if settings.llm_provider == "groq":

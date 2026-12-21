@@ -575,6 +575,9 @@ class Conversation:
                 turn.m["output_latency_ms"] = float(msg.get("output_latency_ms") or 0)
             elif ev == "ended" and turn.audio_done:
                 turn.m["playback_ended"] = now()
+                if self.sales_active and not turn.video and not turn.fallback:
+                    self.remember(turn.user_text, turn.reply_full)
+                    self._sales_user(turn)
                 self._sales_heard(turn, turn.reply_full or turn.m.get("reply_text", ""), complete=True)
                 for k in ("gap_ms", "gap_count", "gap_max_ms"):
                     if msg.get(k) is not None:
@@ -729,7 +732,9 @@ class Conversation:
                 turn.m["outcome"] = "merged_into_next"
             elif turn.spoken_text:
                 if not turn.fallback:
-                    self.remember(turn.user_text, " ".join(turn.spoken_text) + " …")
+                    # Sent chunks are not proof of the words the buyer heard.
+                    self.remember(turn.user_text, "[Reply interrupted; delivery uncertain.]"
+                                  if self.sales_active else " ".join(turn.spoken_text) + " …")
                     self._sales_user(turn)
                     if "playback_started" in turn.m:
                         self._sales_heard(turn, " ".join(turn.spoken_text), complete=False)
@@ -948,14 +953,18 @@ class Conversation:
             return
         if turn.chunks_sent:
             self.avatar.end_turn(turn.turn_id)
-        self.send({"type": "caption", "speaker": "avatar", "text": full, "final": True, "turn_id": turn.turn_id})
-        self.send({"type": "turn_audio_done", "turn_id": turn.turn_id, "chunks": turn.chunks_sent})
+        caption = {"type": "caption", "speaker": "avatar", "text": full, "final": True, "turn_id": turn.turn_id}
+        if turn.llm.reply_source and not turn.fallback:
+            caption["source"] = turn.llm.reply_source
         with self.lock:
+            if self.turn is not turn or turn.cancel.is_set():
+                return
             turn.audio_done = True
             turn.reply_full = full
-            if not turn.fallback:  # keep unclear / non-English turns out of the history
+            if not turn.fallback and not self.sales_active:
                 self.remember(turn.user_text, full)
-                self._sales_user(turn)
+            self.send(caption)
+            self.send({"type": "turn_audio_done", "turn_id": turn.turn_id, "chunks": turn.chunks_sent})
             if turn.chunks_sent == 0 and self.turn is turn:
                 self.turn = None
                 self.finish_metrics(turn)
