@@ -13,6 +13,7 @@ Expression controls follow the keypoint indices that the community ComfyUI-Advan
 """
 from __future__ import annotations
 
+import os
 import sys
 from dataclasses import dataclass, field
 
@@ -20,7 +21,7 @@ import cv2
 import numpy as np
 import torch
 
-LP_ROOT = "/home/nancy/lp/LivePortrait"
+LP_ROOT = os.environ.get("UAV_LIVEPORTRAIT_ROOT", "/home/nancy/lp/LivePortrait")
 sys.path.insert(0, LP_ROOT)
 
 from src.config.inference_config import InferenceConfig  # noqa: E402
@@ -48,16 +49,17 @@ class Pose:
 
 
 class NancyLP:
-    def __init__(self, frame_bgr: np.ndarray, face_box: list[int], half: bool = True, lip_hold: float = 0.35):
+    def __init__(self, frame_bgr: np.ndarray, face_box: list[int], half: bool = True, lip_hold: float = 0.35, *, cpu: bool = False):
         self.frame = frame_bgr
         self.lip_hold = lip_hold
         cfg = InferenceConfig()
-        cfg.flag_use_half_precision = half
+        cfg.flag_force_cpu = cpu
+        cfg.flag_use_half_precision = half and not cpu
         self.cfg = cfg
         self.w = LivePortraitWrapper(inference_cfg=cfg)
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         lr = LandmarkRunner(ckpt_path=f"{LP_ROOT}/pretrained_weights/liveportrait/landmark.onnx",
-                            onnx_provider="cuda")
+                            onnx_provider="cpu" if cpu else "cuda")
         x1, y1, x2, y2 = face_box
         pseudo = np.array([[x1, y1], [x2, y1], [x2, y2], [x1, y2], [(x1 + x2) / 2, (y1 + y2) / 2]], np.float32)
         lmk = lr.run(rgb, pseudo)
@@ -159,6 +161,11 @@ class NancyLP:
         wmap = 1.0 - self.eye_mask * (1.0 - w_eye)
         out = raw.copy()
         out[r] = np.clip(raw[r].astype(np.float32) + d * wmap, 0, 255).astype(np.uint8)
+        # Detail remapping may otherwise change the clothing/background at the crop edge.
+        outside = self.mask <= 0
+        if outside.ndim == 2:
+            outside = outside[..., None]
+        np.copyto(out, self.frame, where=outside)
         return out
 
     @torch.no_grad()
@@ -167,4 +174,9 @@ class NancyLP:
         out = self.w.warp_decode(self.f_s, self.x_s, x_d)
         crop = self.w.parse_output(out["out"])[0]           # 512x512 RGB
         full = paste_back(crop, self.M_c2o, cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB), self.mask)
-        return cv2.cvtColor(full, cv2.COLOR_RGB2BGR)
+        frame = cv2.cvtColor(full, cv2.COLOR_RGB2BGR)
+        outside = self.mask <= 0
+        if outside.ndim == 2:
+            outside = outside[..., None]
+        np.copyto(frame, self.frame, where=outside)
+        return frame

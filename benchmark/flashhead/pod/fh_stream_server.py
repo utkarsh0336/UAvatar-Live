@@ -15,6 +15,7 @@ Nothing here starts, stops or provisions cloud resources.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import queue
@@ -127,23 +128,39 @@ class IdleLib:
     then backward, so every clip ends where it started and the next one joins without a jump."""
 
     XF = 6
+    face_enabled = False  # set per instance only for a hash-verified Nancy face library
 
-    def __init__(self, d: Path, size: int, colour_ref: np.ndarray | None = None, hd_on: bool = False):
+    def __init__(self, d: Path, size: int, colour_ref: np.ndarray | None = None, hd_on: bool = False,
+                 anchor: Path | None = None):
         idx = json.loads((d / "index.json").read_text())
         self.clips, self.hd, self.states = [], [], []
+        self.state = "idle"
+        self.face_enabled = False
+        if idx.get("face_profile") == "nancy-sales-face-v1":
+            if anchor is None or hashlib.sha256(anchor.read_bytes()).hexdigest() != idx.get("anchor_sha256"):
+                raise ValueError("Face library must use the exact speaking-portrait bytes.")
+            self.face_enabled = True
         for seg in idx["segments"]:
-            cap, fr = cv2.VideoCapture(str(d / seg["file"])), []
+            filename = seg["file"]
+            clip = (d / filename).resolve()
+            if (clip.parent != d.resolve() or Path(filename).name != filename
+                    or clip.suffix.lower() != ".mp4"):
+                raise ValueError("Idle library entries must be direct local MP4 files.")
+            cap, fr = cv2.VideoCapture(str(clip)), []
             while True:
                 ok, f = cap.read()
                 if not ok:
                     break
                 fr.append(cv2.resize(f, (size, size), interpolation=cv2.INTER_AREA) if f.shape[:2] != (size, size) else f)
+            cap.release()
             if len(fr) > 2 * self.XF:
                 self.clips.append(np.stack(fr))
                 self.states.append(seg.get("state", "idle"))
                 hdp = d / (Path(seg["file"]).stem + ".hd")
                 self.hd.append(_read_hd(hdp) if (hd_on and hdp.exists()) else None)
         assert self.clips, "empty idle library"
+        if self.face_enabled and not {"idle", "listening", "thinking"}.issubset(self.states):
+            raise ValueError("Face library needs all three validated presence states.")
         gain0 = (idx.get("hd") or {}).get("colour_gain")
         if hd_on and gain0:  # HD clips were rendered with this gain; the 512 copies (blends) get the same
             g = np.array(gain0, np.float32)
@@ -167,7 +184,9 @@ class IdleLib:
         candidates = candidates or [i for i, state in enumerate(self.states) if state == "idle"]
         j = int(self.rng.choice(candidates or range(len(self.clips))))
         n = len(self.clips[j])
-        return [(j, i) for i in list(range(n)) + list(range(n - 2, -1, -1))]
+        # Face clips are authored with neutral start/end; do not play a blink backward.
+        return [(j, i) for i in (range(n) if self.face_enabled else list(range(n)) + list(range(n - 2, -1, -1)))]
+
 
     def next(self):
         """-> (512 frame, pre-encoded HD bytes or None)"""
@@ -181,6 +200,8 @@ class IdleLib:
         if state in ("idle", "listening", "thinking"):
             # Switch at an anchored clip boundary, never jump to a random pose mid-clip.
             self.state = state
+
+    set_state = set_presence  # name used by the Nancy face-library worker path
 
 
 class CachedSilentMotion:
@@ -272,6 +293,8 @@ class Session:
                 elif typ == b"B":
                     msg = json.loads(p)
                     with self.lock:
+                        if msg["turn"] in self.cancelled:
+                            continue
                         self.pending = {"turn": msg["turn"], "audio": np.zeros(0, np.int16), "end": False, "k": 0,
                                         "pos": 0, "t_begin": time.time(), "t_first_audio": None,
                                         "emotion": msg.get("emotion"), "batches": []}
@@ -454,11 +477,14 @@ class Session:
             pass
 
     def run(self):
+        capability = ({"motion_profile": "nancy-sales-face-v1",
+                       "motion_channels": ["facial_idle", "audio_lips"]}
+                      if getattr(self.lib, "face_enabled", False) else {})
         try:
             self.event(type="hello", fake=False, frames=0,
                        renderer=f"SoulX-FlashHead {self.fh.model_type.capitalize()}" + (" HD" if self.fh.hd is not None else ""),
                        idle=self.idle_source, load_s=self.fh.load_s,
-                       first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s)
+                       first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s, **capability)
         except OSError:
             return
         ths = [threading.Thread(target=f, daemon=True) for f in (self.pacer, self.reader, self.generator)]
@@ -496,7 +522,7 @@ def main():
         fh.hd = DetailHD(cv2.imread(str(args.hd_ref)), args.hd_size, threads=max(4, (os.cpu_count() or 8) - 4))
         log(f"HD output {args.hd_size}px WebP q{args.webp_q}, {fh.hd.pool._max_workers} threads")
     fh.lib = (IdleLib(args.idle_lib.resolve(), 512, fh.detail(fh.sample[None])[0] if fh.detail else fh.sample,
-                      hd_on=fh.hd is not None)
+                      hd_on=fh.hd is not None, anchor=args.image)
               if args.idle_lib and (args.idle_lib / "index.json").exists() else None)
     fh.idle_source = "LivePortrait idle library" if fh.lib else "FlashHead silence"
     if fh.lib is None and args.cache_idle_chunks:

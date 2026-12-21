@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 from .llm import Cancelled, StreamStats
 from .sales import OFFER_CUT_NOTE, STAGE_NOTES, classify
+from .sales_kb import AVATAR, COMPANY, FORMS, REVIEW, normalize_product_names
+from .sales_grounded import COMPANY_OVERVIEW
 
 
 @dataclass(frozen=True)
@@ -56,26 +58,112 @@ COPY = {
 }
 
 
-class PilotSpeechCache:
-    """Read-only cache of at most two initial chunks per approved pilot reply."""
+AVATAR_DEFINITION = "An avatar is a digital representation of a person, like your character in a video game."
+_DEFINITION = re.compile(r"^(?:what is (?:an? )?avatar|what does avatar mean|define (?:an? )?avatar)$")
 
-    def __init__(self, tts):
-        from .speech import SentenceChunker
+
+def everyday_definition(text: str, *, avg_logprob: float, no_speech_prob: float) -> str | None:
+    if avg_logprob < -0.65 or no_speech_prob > 0.30:
+        return None
+    clean = " ".join(text.lower().strip().rstrip("?.!").split())
+    return AVATAR_DEFINITION if _DEFINITION.fullmatch(clean) else None
+
+
+# Exact, standalone FAQs only. Match the entire first buyer turn; a follow-up or
+# a mixed question needs context and stays with Groq. Ignore no speech or low confidence.
+QUICK_FACTS = {
+    "overview": "UCXO connects work planning and approvals.",
+    "approvals": "UCXO connects approval decisions to records.",
+    "forms": "UCXO includes digital forms and records.",
+    "avatar": "UAvatar AI is a digital avatar for human AI interaction.",
+    "company": COMPANY_OVERVIEW.text,
+}
+_QUICK_ALIASES = {
+    "what is ucxo": "overview",
+    "what does ucxo do": "overview",
+    "what are ucxo approvals": "approvals",
+    "how do approvals work in ucxo": "approvals",
+    "what are ucxo digital forms": "forms",
+    "what are digital forms in ucxo": "forms",
+    "what is uboss": "company",
+    "what does uboss do": "company",
+    "what is uavatar": "avatar",
+    "what is uavatar ai": "avatar",
+    "what is u avatar ai": "avatar",
+    "what is you avatar ai": "avatar",
+    "what is uavatar-live": "avatar",
+    "what is uavatar live": "avatar",
+    "what is u avatar live": "avatar",
+    "what is u avatar life": "avatar",
+    "what is you avatar life": "avatar",
+    "what is you avatar live": "avatar",
+}
+
+
+_QUICK_SOURCES = {
+    "overview": OVERVIEW,
+    "approvals": OVERVIEW,
+    "forms": Source(FORMS.id, FORMS.source, REVIEW),
+    "avatar": Source(AVATAR.id, AVATAR.source, REVIEW),
+    "company": Source(COMPANY.id, COMPANY.source, REVIEW),
+}
+
+
+def grounded_quick_fact(text: str, *, avg_logprob: float, no_speech_prob: float) -> tuple[str, Source] | None:
+    if avg_logprob < -0.45 or no_speech_prob > 0.30:
+        return None
+    key = " ".join(normalize_product_names(text).lower().strip().rstrip("?.!").split())
+    intent = _QUICK_ALIASES.get(key)
+    return (QUICK_FACTS[intent], _QUICK_SOURCES[intent]) if intent else None
+
+
+def local_quick_fact(text: str, *, avg_logprob: float, no_speech_prob: float) -> str | None:
+    hit = grounded_quick_fact(text, avg_logprob=avg_logprob, no_speech_prob=no_speech_prob)
+    return hit[0] if hit else None
+
+
+class PilotSpeechCache:
+    """Read-only cache of first chunks for this one voice. Unknown text is never retained."""
+
+    def __init__(self, tts, replies=None, *, whole_reply=False):
+        from .speech import SentenceChunker, clean_for_speech
 
         self.tts = tts
         self.sample_rate = tts.sample_rate
         self.first_chunks = {}
-        for reply in COPY.values():
-            c = SentenceChunker()
-            for chunk in (c.feed(reply) + c.flush())[:2]:
-                if chunk not in self.first_chunks:
-                    pcm = tts.synthesize(chunk).copy()
-                    pcm.setflags(write=False)
-                    self.first_chunks[chunk] = pcm
+        for reply in COPY.values() if replies is None else replies:
+            if whole_reply:
+                first = clean_for_speech(reply)
+            else:
+                c = SentenceChunker()
+                first = (c.feed(reply) + c.flush())[0]
+            if first not in self.first_chunks:
+                pcm = tts.synthesize(first).copy()
+                pcm.setflags(write=False)
+                self.first_chunks[first] = pcm
 
     def synthesize(self, text: str):
         cached = self.first_chunks.get(text)
         return cached if cached is not None else self.tts.synthesize(text)
+
+    def synthesize_timed(self, text: str):
+        return self.synthesize_cancelable(text)
+
+    def synthesize_styled(self, text: str, cancel=None, *, rate_scale=1.0):
+        if rate_scale == 1.0:
+            return self.synthesize_cancelable(text, cancel)
+        styled = getattr(self.tts, "synthesize_styled", None)
+        return styled(text, cancel, rate_scale=rate_scale) if styled else self.synthesize_cancelable(text, cancel)
+
+    def synthesize_cancelable(self, text: str, cancel=None):
+        cached = self.first_chunks.get(text)
+        if cached is not None:
+            return cached, 0.0
+        abortable = getattr(self.tts, "synthesize_cancelable", None)
+        if abortable is not None:
+            return abortable(text, cancel)
+        timed = getattr(self.tts, "synthesize_timed", None)
+        return timed(text) if timed else (self.tts.synthesize(text), 0.0)
 
 
 def answer(text: str, system: str) -> tuple[str, Source | None]:
@@ -144,6 +232,11 @@ def validate_local_settings(settings) -> None:
     """Must run before speech/renderer setup; refusing is safer than overriding unknown config."""
     if (settings.deploy_mode != "local" or settings.host not in ("127.0.0.1", "localhost")
             or not settings.sales_nancy or settings.whisper_device != "cpu"
-            or settings.live_gpu != "none" or settings.live_avatar != "none"
+            or settings.live_gpu != "none" or settings.live_avatar not in {"none", "local-fixture"}
             or settings.video_renderer != "none" or settings.live_speech_port != 0):
-        raise ValueError("sales-pilot-local requires local loopback, SALES_NANCY=1, CPU speech, and all live/video providers off")
+        raise ValueError("Local Sales requires loopback, SALES_NANCY=1, CPU speech, and no real live/video provider")
+    if settings.llm_provider == "groq-sales-local":
+        if not settings.groq_free_plan_confirmed or not settings.groq_api_key.strip().startswith("gsk_"):
+            raise ValueError("Groq blocked: verify Free Plan and configure the key in the ignored local env file.")
+        if settings.groq_base_url != "https://api.groq.com/openai/v1":
+            raise ValueError("Local Sales will send Groq requests only to the official HTTPS endpoint.")

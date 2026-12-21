@@ -1,0 +1,19 @@
+# Nancy: larger language model and real motion handoff
+
+No training job, GPU session, upload, app deploy, or switch away from the working local Sales build occurred. No additional small model was trained.
+
+## Text model
+
+Candidate: Qwen/Qwen3-8B, whose publisher identifies the weights as Apache 2.0 (https://huggingface.co/Qwen/Qwen3-8B). The present Windows laptop has 15.7 GiB system RAM, Intel Iris Xe, and no NVIDIA CUDA device detected. It does not have a verified configuration for the intended language-model training or photoreal video worker. Qwen is a candidate, not a claim it already beats the current Groq plus verified-facts path.
+
+Ran tests.prepare_nancy_full_size_training on the laptop. It produced a private, hashed conversational seed: 16 original fictional multi-turn roleplays plus eight original coaching examples, 38 assistant turns across eight skills. It isolates 26 existing evaluation prompts and checks exact user-text overlap. This is a small training *seed*, not a smaller base model or full production corpus. Add original, reviewed dialogue families covering price/ERP uncertainty, refusals, corrections, and multi-turn follow-ups before training for release. Keep fresh holdout families separate. Keep current product facts in source-backed retrieval instead of treating synthetic CSV, retail replies, PDFs or vendor claims as updated commercial truth.
+
+After separately authorized compute and permitted inputs, compare an 8B instruction-tuning adapter against the unfine-tuned 8B model and existing local Sales path. This is not training an LLM from scratch or updating every 8B weight. Require no unsupported product/price/integration/action claims on the protected suite; grade relevance and speech latency on unseen multi-turn calls, and keep the current checkout active until a candidate wins those checks.
+
+## Real-time motion
+
+The current FlashHead worker accepts the portrait plus PCM audio; it is a talking-head path, not an input-controlled hand/torso rig (https://github.com/Soul-AILab/SoulX-FlashHead). Do not treat audio-driven upper-body appearance as a control interface or evidence of learned gestures. A rigged renderer with explicit face and body controls is a separate candidate, for example MetaHuman real-time animation plus retargeted body/hand motion (https://dev.epicgames.com/documentation/en-us/metahuman/realtime-animation and https://dev.epicgames.com/documentation/metahuman/metahuman-animation-from-mono-video-capture-in-unreal-engine). It is not selected for production or verified against Nancy's identity and latency.
+
+First reconcile training and commercial source licenses and performer/likeness releases per referenced clip, or record original authorized front and 45-degree paired sales takes. Keep all views and audio of the same take in one split. Start with listening, a price objection, buyer interruption, and a clear refusal; visible hands, torso, and separate voices. Validate footage and sync before training. Do not put reference-only or uncleared footage into a job.
+
+Before scaling, recover existing authorized decoded frames or use a separately approved 5.44-second first portrait render. Compare idle-to-speech-to-idle identity and last-word sync before display resolution. Use the same raw frames for both CPU finishing variants rather than paying twice. A portrait proof does not validate body control. Next, with an approved controllable renderer, compare one held-out gesture take with and without motion conditioning; require preserved face identity, intentional rather than repetitive hand movement, and a clean return to listening when interrupted. Finally measure the actual call, not just a standalone clip: start of speech around one second, interruption stop at most 250 ms, 25 fps, and lip-sync error within about 100 ms. These are targets, not measured renderer results.

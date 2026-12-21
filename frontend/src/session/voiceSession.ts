@@ -136,10 +136,10 @@ export class VoiceSession implements AvatarSession {
     this.micEnabled = options.microphone?.enabled ?? false;
     this.hasMic = !!options.microphone && options.microphone.readyState === "live";
     this.set("connecting");
-    void this.start(options.microphone);
+    void this.start(options.microphone, options.displayName);
   }
 
-  private async start(mic: MediaStreamTrack | null): Promise<void> {
+  private async start(mic: MediaStreamTrack | null, displayName?: string): Promise<void> {
     try {
       this.ctx = new AudioContext({ latencyHint: "interactive" });
       await this.ctx.resume().catch(() => undefined);
@@ -171,7 +171,9 @@ export class VoiceSession implements AvatarSession {
       opened = true;
       // A live video call allocates a GPU: only with a usable microphone. Without one the call is voice (listen-only).
       const mode = this.mode === "live" && !this.hasMic ? "voice" : this.mode;
-      ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode }));
+      const loopback = (host: string) => host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+      const local = loopback(window.location.hostname) && loopback(new URL(this.url, window.location.href).hostname);
+      ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode, display_name: local ? displayName : undefined }));
       if (mode !== this.mode) this.emit({ type: "notice", text: "No usable microphone, so video was not started." });
       if (!this.micEnabled) ws.send(JSON.stringify({ type: "mic", enabled: false }));
       // heartbeat: the server treats 30 s without any message as a lost connection (silence and mute still ping)
@@ -222,14 +224,27 @@ export class VoiceSession implements AvatarSession {
         }
         break;
       }
-      case "caption":
+      case "caption": {
+        // Only the finite local first-party fact cards can add a citation.
+        // Never render a URL supplied by the provider or the transcript.
+        const meta = typeof msg.source === "object" && msg.source !== null
+          ? msg.source as Record<string, unknown> : {};
+        const id = meta.id;
+        const scoped = msg.speaker === "avatar" && msg.final === true && meta.review === "owner_review_pending";
+        const salesSource = scoped && (id === "UCXO-OVERVIEW-01" || id === "UCXO-FORMS-01" || id === "UCXO-RECORDS-01") ? "UCXO"
+          : scoped && typeof id === "string" && /^UCXO-(?:MODULES|UOBJECTIVE|UENGINE|UPINGME|UDO|URECORDS|UFORMS|UAPPROVE|UDASHVIEW)-01$/.test(id) ? "UCXO modules"
+          : scoped && id === "UBOSS-OVERVIEW-01" ? "UBOSS AI"
+          : scoped && id === "UAVATAR-OVERVIEW-01" ? "UAvatar AI"
+          : scoped && id === "UBOSS-DEMO-01" ? "UBOSS contact" : undefined;
         this.emit({
           type: "caption",
           speaker: msg.speaker === "user" ? "user" : "avatar",
           text: String(msg.text ?? ""),
           final: Boolean(msg.final),
+          salesSource,
         });
         break;
+      }
       case "interrupt":
         if (this.mode === "video" && this.videoTurn === Number(msg.turn_id)) this.stopVideo(Number(msg.turn_id));
         else if (this.mode === "video" && this.sources.length === 0) {

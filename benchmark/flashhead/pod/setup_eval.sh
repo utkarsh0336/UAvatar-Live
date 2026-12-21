@@ -5,6 +5,12 @@
 set -euo pipefail
 A=/root/uav-mt; cd $A; mkdir -p logs
 export PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONUNBUFFERED=1 HF_HUB_ENABLE_HF_TRANSFER=1
+export UAV_FLASHHEAD_VARIANT="${UAV_FLASHHEAD_VARIANT:-lite}"
+case "$UAV_FLASHHEAD_VARIANT" in
+  lite) MODEL_SUBDIR=Model_Lite; VAE_SUBDIR=VAE_LTX ;;
+  pro) MODEL_SUBDIR=Model_Pro; VAE_SUBDIR=VAE_Wan ;;
+  *) echo "Invalid FlashHead variant" >&2; exit 2 ;;
+esac
 t0=$(date +%s); stamp(){ echo "== $(( $(date +%s) - t0 ))s $*"; }
 stamp start
 # Volume cache (LIVE_GPU_NETWORK_VOLUME_ID set, mounted at /workspace): later pods skip installs and downloads.
@@ -17,7 +23,7 @@ k(){ printf '%s' "$*" | cat - ${KF[@]+"${KF[@]}"} 2>/dev/null | sha256sum | cut 
 KF=(requirements-speech.txt); K_SE=$(k speech-env-v2)
 KF=(fh/requirements.txt);     K_FE=$(k fh-env-v2)
 KF=(speech_models.sha256);    K_SM=$(k speech-models-v2)
-KF=();                        K_FW=$(k fh-weights-v2 74d81686a7bd750b276ec1ade295bc4077c5868a 22aad52d435eb6dbaf354bdad9b0da84ce7d6156)
+KF=();                        K_FW=$(k fh-weights-v3 "$UAV_FLASHHEAD_VARIANT" 74d81686a7bd750b276ec1ade295bc4077c5868a 22aad52d435eb6dbaf354bdad9b0da84ce7d6156)
 CACHE=""
 cached(){ [ -n "$CACHE" ] && [ -f "$C/.ok-$1-$2" ]; }
 mark(){ [ -n "$CACHE" ] && touch "$C/.ok-$1-$2" || true; }
@@ -70,7 +76,7 @@ P3=$!
   if cached fh_weights $K_FW; then echo FH_WEIGHTS_OK cached; exit 0; fi
   pip install -q "huggingface_hub[cli,hf_transfer]<1" hf_transfer
   huggingface-cli download Soul-AILab/SoulX-FlashHead-1_3B --revision 74d81686a7bd750b276ec1ade295bc4077c5868a \
-    --include "Model_Lite/*" "VAE_LTX/*" "config.json" "model_index.json" --local-dir fh-models/SoulX-FlashHead-1_3B
+    --include "$MODEL_SUBDIR/*" "$VAE_SUBDIR/*" "config.json" "model_index.json" --local-dir fh-models/SoulX-FlashHead-1_3B
   huggingface-cli download facebook/wav2vec2-base-960h --revision 22aad52d435eb6dbaf354bdad9b0da84ce7d6156 \
     --local-dir fh-models/wav2vec2-base-960h
   du -sh fh-models/*; mark fh_weights $K_FW; echo FH_WEIGHTS_OK ) > logs/fh_weights.log 2>&1 &
