@@ -1,5 +1,16 @@
 # Status
 
+## Sync + renderer research (2026-12-22, no spend, no pod)
+
+- Synced from `origin/main` `6c740a2` into a clean worktree `UAvatar-Live-sync` (branch `sync/origin-main`). The desktop checkout `UAvatar-Live` was not touched: it is 2 commits behind and has ~25 files of divergent uncommitted work (e.g. `conversation.py` +232 local-only lines). Merging it needs the owner's decision.
+- Checkpoint exercised on `6c740a2` (CPU, offline): `python -m tests.test_sales_pilot_local` 14/14 OK; `python -m tests.test_sales` 227/227; `python -m tests.sales_eval` 24 fixture cases, 0 flagged.
+- The owner's reference clip (`WhatsApp Video 2026-12-17 at 11.30.27.mp4`, 54.96 s, 1920x1080, 25 fps) is the repo's own offline InfiniteTalk demo (label burned in: "rendered offline with InfiniteTalk · not a live call"). Measured cost of that render: 1910 s on 4x RTX PRO 6000 for 55 s of video, i.e. not real-time.
+- InfiniteTalk "streaming" mode means chunked long-video generation, not real-time. Real-time options found (vendor/paper claims, not measured by us):
+  - SoulX-FlashTalk-14B (distilled from InfiniteTalk, Apache-2.0): 0.87 s start-up, 32 FPS **only on 8xH800-class**; 4-GPU version "coming soon".
+  - arXiv 2612.18661 (Dec 2026): per-character distillation of InfiniteTalk into a ~7M-param student, ~13x real time on one GPU, 416x720; needs ~4 h of teacher renders of the character + ~21 GPU-h training; public SyncNet LSE-C reported lower than the teacher. Code: github.com/andrijaster/avatar-distill (licence not yet checked).
+  - SoulX-FlashHead Lite (current staging renderer): measured 25 FPS on RTX 4090, 512x512 face.
+- Blocked on owner decision: renderer path and GPU budget (see the session answer). No RunPod, paid API or download was used.
+
 ## Nancy Sales — live-call engineering checkpoint
 
 - Includes the renderer idle-motion controls, turn-scoped cancellation, honest call-state labels, and metrics-only QA export. See [Phase 3 acceptance](NANCY_PHASE2_ACCEPTANCE.md). The feature is not deployed; physical-mic and production-quality checks remain open.
