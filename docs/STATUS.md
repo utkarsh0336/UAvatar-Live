@@ -1,5 +1,14 @@
 # Status
 
+## Phase 3 Run A — FlashTalk-14B quality smoke on 1x H100 (2026-12-22, owner-approved: 1 GPU, ≤50 min, $5 cap)
+
+- **Spend: ≈ $3.01 total** at $4.39/h (RunPod Secure, NVIDIA H100 80GB HBM3, AP-JP-1): attempt 1 pod `gg21dz8853jwhi` 16.0 min ≈ $1.17; attempt 2 pod `uibxydz5ytj78t` 25.1 min ≈ $1.84. Both deleted, `GET` 404 confirmed, `GET /pods` empty afterwards. Each pod had `stopAt`, an in-pod self-delete guard and a setup watchdog. Billing dashboard not re-read yet (RunPod billing is daily).
+- Failures on the way (all fixed in `setup_flashtalk_smoke.sh`, pins in `ft_requirements.lock.txt`): my orchestrator first parsed the wrong SSH field (10 idle minutes); unpinned `xfuser` needs newer torch (pinned 0.4.3); newest `transformers` returns no wav2vec hidden states (pinned 4.51.3) and newest `diffusers` needs hub ≥1.32 (pinned 0.35.1, hub 0.36.2).
+- **Measured (1 GPU, offline render through our `flashtalk_engine.py`):** weights 51 GB + 1.5 GB downloaded in < 3 min; model load 47 s; warm-up 113 s; **3.96 s per 28-frame step (7.1 fps, real-time factor 3.5)** — not real-time on one GPU, as the vendor states. Output 416x720, 8.96 s clip (2 listening chunks + 5.44 s UCXO reply + tail), label burned in.
+- **Review (by Claude from frames + a crude metric; human review with sound still needed):** same Nancy identity, no visible drift; blinks, expressions, upper-body motion and **open-hand explaining gestures** while speaking; mouth closed while silent. One frame shows a wide smile that may read as exaggerated. Crude lip metric (mouth-ROI contrast vs audio RMS): correlation peaks at **lag 0 (0.54)**, i.e. no offset measurable at 40 ms resolution (FlashHead after its fix: 0.29).
+- Evidence (private, not in Git): `C:\Users\HP\AppData\Local\UAvatarLivePhase2\flashtalk-run-a-20261222\` (render MP4, timing.json, pip freeze, nvidia-smi, input hashes, logs, both ledgers, contact sheet). Temporary SSH key deleted.
+- Not done: human watch with audio; Run B (8 GPUs, real-time timing) needs its own approval.
+
 ## Sync + renderer research (2026-12-22, no spend, no pod)
 
 - Synced from `origin/main` `6c740a2` into a clean worktree `UAvatar-Live-sync` (branch `sync/origin-main`). The desktop checkout `UAvatar-Live` was not touched: it is 2 commits behind and has ~25 files of divergent uncommitted work (e.g. `conversation.py` +232 local-only lines). Merged on request (below).

@@ -35,7 +35,9 @@ nvidia-smi > out/nvidia-smi.txt; stamp "gpus: $(nvidia-smi -L | wc -l) visible, 
   # Unpinned xfuser>=0.4.3 resolves to a release that needs a newer torch (custom_op tags=, seen on Run A
   # attempt 1, 2026-12-22). 0.4.3 is the version proven with torch 2.7.1 on the FlashHead pods; keep torch fixed.
   sed -e "/gradio/d" -e "/xfuser/d" SoulX-FlashTalk/requirements.txt > logs/ft_requirements.txt
-  printf 'torch==2.7.1\ntorchvision==0.22.1\n' > logs/ft_constraints.txt
+  # Newer transformers returns no hidden_states for FlashTalk's wav2vec call; diffusers 0.41 needs hub>=1.32,
+  # which transformers 4.51 refuses. These pins rendered Run A attempt 2 (ft_requirements.lock.txt).
+  printf 'torch==2.7.1\ntorchvision==0.22.1\ntransformers==4.51.3\ntokenizers==0.21.4\ndiffusers==0.35.1\nhuggingface_hub==0.36.2\n' > logs/ft_constraints.txt
   pip install -q -r logs/ft_requirements.txt "xfuser==0.4.3" -c logs/ft_constraints.txt
   python -c "import torch, flash_attn, xformers, xfuser; print('FT imports ok', torch.__version__, torch.cuda.device_count())"
   pip freeze > "$A/out/pip-freeze.txt"; echo FT_ENV_OK ) > logs/ft_env.log 2>&1 &
