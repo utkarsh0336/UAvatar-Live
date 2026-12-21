@@ -329,10 +329,14 @@ class Conversation:
             self.pending_live = None
             self.live_avatar, self.avatar, self.live_label = client, client, label
             self.stt, self.tts = stt, tts
+            self.presence_sent = None  # new renderers have not received this call's current pose
+            presence = "listening" if self.utter_start_sample is not None else (
+                "thinking" if self.state == "thinking" else "idle")
         self.send({"type": "avatar", "live": True, "renderer": client.name, "label": label, "hello": client.hello,
                    "request_id": self.live_request_id})
         self.live_media_deadline = now() + self.LIVE_MEDIA_TIMEOUT_S
         self._live_status("connecting", "Connecting Nancy's video.")
+        self.avatar_presence(presence)
         self.log(f"live video on: {client.name} ({label or 'production'}); "
                  f"speech={('worker:' + self.speech_worker_device) if stt is not self.local_stt else 'local cpu'}")
 
@@ -340,6 +344,7 @@ class Conversation:
         with self.lock:
             client, self.live_avatar = self.live_avatar, None
             self.avatar = NullRenderer()
+            self.presence_sent = None
             for m in (self.stt, self.tts):
                 if m is not self.local_stt and m is not self.local_tts and hasattr(m, "close"):
                     m.close()

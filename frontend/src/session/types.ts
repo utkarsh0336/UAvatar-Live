@@ -63,6 +63,12 @@ export interface TurnMetrics {
   interrupted?: string;
   barge_onset_to_playback_stop_ms?: number | null;
   discarded_chunks?: number | null;
+  outcome?: string;
+  live_avatar?: {
+    client?: { hold_ms?: number | null; fps_delivered?: number | null; frames_drawn?: number; expected_frames?: number | null;
+      offset_ms_p95_abs?: number | null; released_by?: "frame" | "timeout" | null } | null;
+    pod?: { first_frame?: { first_batch_ms?: number; audio_rx_to_generate_ms?: number } } | null;
+  };
 }
 
 export type SessionEvent =

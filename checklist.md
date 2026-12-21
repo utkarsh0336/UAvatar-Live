@@ -1,5 +1,9 @@
 # Checklist
 
+## Nancy Sales — live-call engineering checkpoint
+- [x] Add guarded renderer/voice turn cancellation, avatar status labels and local QA metrics.
+- [ ] Verify real mic, lip timing, response latency and interruption on an approved Phase 3 test.
+
 ## Nancy Sales — Phase 2 offline checkpoint
 - [x] Verify the local source-tagged product replies, price objections and refusal cases.
 - [x] Fit and score offline candidates; do not ship weights that failed their gates.

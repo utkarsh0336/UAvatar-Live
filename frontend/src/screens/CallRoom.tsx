@@ -5,6 +5,8 @@ import { Icon } from "../components/Icon";
 import { LevelMeter } from "../components/LevelMeter";
 import { audioConstraints, describeMediaError, stopStream, videoConstraints, type MediaProblem } from "../media/media";
 import { PreviewSession } from "../session/previewSession";
+import { liveMediaLabel } from "../session/callMediaLabel";
+import { localQaEnabled, QA_MAX_TURNS, qaReport, qaSample, type QASample } from "../session/qaMetrics";
 import type { AvatarSession, CallState, ReplyState, ReplyStatus, TurnMetrics } from "../session/types";
 import type { CallPrefs } from "./PreCall";
 
@@ -67,6 +69,8 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
   const [userLine, setUserLine] = useState("");
   const [avatarLine, setAvatarLine] = useState("");
   const [metrics, setMetrics] = useState<TurnMetrics | null>(null);
+  const [qaEnabled] = useState(() => typeof location !== "undefined" && localQaEnabled(location.href));
+  const [qaTurns, setQaTurns] = useState<QASample[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [replyStatus, setReplyStatus] = useState<ReplyStatus | null>(null);
   const [videoOn, setVideoOn] = useState<{ fixture: boolean; renderer: string } | null>(null);
@@ -74,6 +78,8 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
   const videoSlotRef = useRef<HTMLDivElement>(null);
   const liveSlotRef = useRef<HTMLDivElement>(null);
   const [liveAvatar, setLiveAvatar] = useState<{ renderer: string; label: string } | null>(null);
+  const [livePainted, setLivePainted] = useState(false);
+  const [mediaStatus, setMediaStatus] = useState<string>();
   const [liveStatus, setLiveStatus] = useState<
     { state: string; message: string; etaS?: number; code?: string; requestId?: string; t0: number } | null
   >(null);
@@ -99,6 +105,7 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
     let cancelled = false;
     const session = createSession();
     sessionRef.current = session;
+    setQaTurns([]);
     setSession(session);
     setState(session.getState());
     const unsub = session.subscribe((e) => {
@@ -112,6 +119,10 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
         } else setAvatarLine(e.text);
       } else if (e.type === "metrics") {
         setMetrics(e.metrics);
+        if (qaEnabled && session.capabilities.label === "Live video call" && !session.capabilities.simulated) {
+          const sample = qaSample(e.metrics);
+          setQaTurns((xs) => [...xs.filter((x) => x.turn !== sample.turn), sample].slice(-QA_MAX_TURNS));
+        }
       } else if (e.type === "notice") {
         setNotice(e.text);
       } else if (e.type === "reply-state") {
@@ -120,7 +131,10 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
         setVideoOn(e.showing ? { fixture: e.fixture, renderer: e.renderer } : null);
       } else if (e.type === "live-avatar") {
         setLiveAvatar(e.on ? { renderer: e.renderer, label: e.label ?? "" } : null);
+        if (!e.on) setLivePainted(false);
       } else if (e.type === "live-status") {
+        setMediaStatus(e.state);
+        setLivePainted(e.state === "ready");
         if (e.state === "ready") setLiveStatus(null);
         else if (e.state === "voice") {
           setLiveStatus(null);
@@ -293,7 +307,9 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
   const hasCam = !!camStream;
   // Until the session exists, assume simulated so the Preview label never flickers off.
   const simulated = session?.capabilities.simulated ?? true;
-  const modeLabel = session ? session.capabilities.label : "Preview";
+  const requestedLive = session?.capabilities.label === "Live video call";
+  const actualLiveMedia = requestedLive ? liveMediaLabel(livePainted, mediaStatus) : null;
+  const modeLabel = actualLiveMedia?.title ?? (session ? session.capabilities.label : "Preview");
   const liveCaptions = !!session?.capabilities.liveCaptions;
   const videoReplies = !!session?.capabilities.videoReplies;
   const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");
@@ -342,6 +358,11 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
             <button type="button" className="uav-btn uav-btn--on-dark uav-btn--lg" onClick={onLeave}>
               Back to avatars
             </button>
+            {qaEnabled && qaTurns.length > 0 && (
+              <button type="button" className="uav-btn uav-btn--on-dark uav-btn--lg" onClick={() => saveTimings(qaTurns)}>
+                Download test timings ({qaTurns.length})
+              </button>
+            )}
           </div>
         </section>
       </main>
@@ -373,7 +394,7 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
                     ? "States are simulated; no live avatar is connected"
                     : videoReplies
                       ? "Each reply is rendered into a video before it plays (render wait)"
-                      : "Spoken conversation with a stock voice; no avatar video yet"
+                      : actualLiveMedia?.detail ?? "Spoken conversation with a stock voice; still portrait"
                 }
               >
                 {modeLabel}
@@ -395,9 +416,7 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
           <p className="uav-room__notice">
             <Icon name="sparkle" size={16} />
             <span>
-              {liveAvatar
-                ? `Live video call: ${avatar.name}'s face is AI-generated in real time from her reference video. `
-                : `${modeLabel}: ${avatar.name} is a still portrait. `}
+              {actualLiveMedia ? `${actualLiveMedia.detail} ` : `${modeLabel}: ${avatar.name} is a still portrait. `}
               You'll hear a stock AI voice, not {avatar.name}'s own. Use headphones to avoid echo.
             </span>
           </p>
@@ -702,6 +721,17 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
       </div>
     </main>
   );
+}
+
+function saveTimings(samples: QASample[]) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(qaReport(samples), null, 2)], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "nancy-call-timings.json";
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Captions show the latest words only, cut at a word boundary. */

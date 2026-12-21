@@ -1,6 +1,6 @@
 """Compose the MP4 of a call recorded by record-live-call.mjs (Point 19 live-call recording).
 
-    python compose-live-call.py <recDir> <wavDir> <out.mp4> [label]
+    python compose-live-call.py <recDir> <wavDir> <out.mp4> [label] [--require-live]
 
 Video: the CDP screencast frames, placed on their own wall-clock timestamps and resampled to 25 fps CFR (a frame is
 held until the next one arrives; nothing is interpolated). Audio: the tap of the page's speaker output (Nancy) plus the
@@ -11,10 +11,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-rec, wav, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-label = sys.argv[4] if len(sys.argv) > 4 else ""
-fr = json.loads((rec / "frames.json").read_text())
+args = [arg for arg in sys.argv[1:] if arg != "--require-live"]
+rec, wav, out = map(Path, args[:3])
+label = args[3] if len(args) > 3 else ""
 ev = json.loads((rec / "events.json").read_text())
+if "--require-live" in sys.argv:
+    if ev.get("verified") is not True:
+        raise SystemExit("Not a verified live avatar recording; refusing export.")
+    if ev.get("callerInput") == "synthetic microphone fixtures":
+        note = "Live avatar test | simulated caller microphone"
+        label = f"{label} | {note}" if label else note
+fr = json.loads((rec / "frames.json").read_text())
 t0 = fr[0]["t"]
 end = fr[-1]["t"] + 0.5
 # ffconcat with per-frame durations (VFR), then fps=25 in the filter
@@ -43,7 +50,8 @@ filt.append("".join(amix) + f"amix=inputs={len(amix)}:normalize=0,alimiter=limit
 v = "[0:v]fps=25,format=yuv420p"
 if label:
     import os
-    font = os.environ.get("LABEL_FONT", "C:/Windows/Fonts/segoeui.ttf").replace("\\", "/").replace(":", "\\:")
+    default_font = "C:/Windows/Fonts/segoeui.ttf" if sys.platform == "win32" else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    font = os.environ.get("LABEL_FONT", default_font).replace("\\", "/").replace(":", "\\:")
     txt = label.replace(":", "\\:").replace("'", "")
     v += f",drawtext=fontfile='{font}':text='{txt}':x=24:y=h-44:fontsize=24:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=8"
 filt.append(v + "[vout]")

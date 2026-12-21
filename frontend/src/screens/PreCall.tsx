@@ -307,7 +307,7 @@ export function PreCall({ avatar, onBack, onJoin, videoRepliesAvailable = true, 
                 <span className="uav-muted uav-small">
                   {liveVideoAvailable
                     ? `· talk face to face; ${avatar.name} listens and answers on camera in real time. The video may need a short moment to start.`
-                    : "· not switched on for this server yet."}
+                    : "· unavailable on this server. Voice calls use a still portrait, not animated video."}
                 </span>
               </span>
             </label>

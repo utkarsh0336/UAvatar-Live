@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
 from dataclasses import replace
@@ -182,6 +183,17 @@ class LocalSalesTests(unittest.TestCase):
         self.assertEqual(direct_fit["nancy"], COPY["fit"])
         self.assertIsNone(direct_fit["source"])
 
+    def test_new_live_renderer_receives_current_listening_state(self):
+        c, _ = self.session()
+        delivered = []
+        c.presence_sent = "listening"  # previous renderer already knew it
+        c.utter_start_sample = 0
+        endpoint = SimpleNamespace(name="test renderer", hello={}, presence=delivered.append)
+        c.pending_live = (endpoint, c.stt, c.tts, "local test")
+        c._apply_pending_live()
+        self.assertEqual(delivered, ["listening"])
+        c.avatar_presence("listening")
+        self.assertEqual(delivered, ["listening"])
 
 
 def main():

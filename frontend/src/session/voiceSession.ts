@@ -81,17 +81,18 @@ export class VoiceSession implements AvatarSession {
   // playback
   private playTurn: number | null = null;
   private nextTime = 0;
-  private sources: { node: AudioBufferSourceNode; startAt: number }[] = [];
+  private sources: { node: AudioBufferSourceNode; startAt: number; turn: number }[] = [];
   // pacing check: silent gaps inside a reply (a chunk arrived after the previous one had finished playing)
   private gapMs = 0;
   private gapCount = 0;
   private gapMaxMs = 0;
   private cutTurns = new Set<number>();
-  private audioDoneTurn: number | null = null;
+  private audioDoneTurns = new Set<number>();
   private lastMetrics: TurnMetrics | null = null;
   // live avatar (benchmark; active only when the backend announces it)
   readonly live: LiveAvatarPlayer | null = null;
   private held = new Map<number, ArrayBuffer[]>();
+  private heldTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
   constructor(
     private readonly url: string = backendWsUrl(),
@@ -213,8 +214,10 @@ export class VoiceSession implements AvatarSession {
       case "state": {
         const s = msg.state as string;
         if (s === "listening" || s === "thinking" || s === "speaking") {
-          // Stay "speaking" until local playback has drained, even if the server moved on.
-          if (s === "listening" && (this.sources.length > 0 || this.videoPlaying)) return;
+          // In streamed mode the server's speaking state means work has started, not audio is audible.
+          // Local playback owns the speaking label; keep listening/think states honest while frames are held.
+          if (s === "speaking" && this.mode === "live" && this.playTurn === null) { this.set("thinking"); return; }
+          if (s === "listening" && (this.sources.length > 0 || this.videoPlaying || this.held.size > 0)) return;
           this.set(s);
         }
         break;
@@ -235,10 +238,13 @@ export class VoiceSession implements AvatarSession {
           this.set("listening");
         } else this.stopTurn(Number(msg.turn_id));
         break;
-      case "turn_audio_done":
-        this.audioDoneTurn = Number(msg.turn_id);
+      case "turn_audio_done": {
+        const turn = Number(msg.turn_id);
+        if (this.cutTurns.has(turn)) break;
+        this.audioDoneTurns.add(turn);
         this.maybeEnded();
         break;
+      }
       case "mode":
         if (this.mode === "video" && msg.mode !== "video") {
           this.fail(String(msg.error ?? "The backend could not start video replies."));
@@ -269,7 +275,7 @@ export class VoiceSession implements AvatarSession {
           this.live.enable(String(msg.label ?? ""));
           this.emit({ type: "live-avatar", on: true, renderer: String(msg.renderer ?? ""), label: String(msg.label ?? "") });
         } else if (this.live && msg.live === false) {
-          for (const t of [...this.held.keys()]) this.releaseHeld(t, "timeout"); // never leave audio waiting for frames
+          for (const t of [...this.held.keys()]) this.releaseHeld(t, "timeout", false);
           this.live.disable();
           this.emit({ type: "live-avatar", on: false, renderer: "" });
         }
@@ -307,7 +313,7 @@ export class VoiceSession implements AvatarSession {
         if (q) q.push(buf);
         else {
           this.held.set(turn, [buf]);
-          window.setTimeout(() => this.releaseHeld(turn, "timeout"), 3000);
+          this.heldTimers.set(turn, setTimeout(() => this.releaseHeld(turn, "timeout"), 3000));
         }
         return;
       }
@@ -315,12 +321,22 @@ export class VoiceSession implements AvatarSession {
     this.playAudio(buf);
   }
 
-  private releaseHeld(turn: number, by: "frame" | "timeout"): void {
+  private clearHeldTimer(turn: number): void {
+    const timer = this.heldTimers.get(turn);
+    if (timer !== undefined) clearTimeout(timer);
+    this.heldTimers.delete(turn);
+  }
+
+  private releaseHeld(turn: number, by: "frame" | "timeout", warn = true): void {
     const live = this.live;
-    if (!live || this.cutTurns.has(turn) || live.released(turn)) return;
+    if (this.ended || !live || this.cutTurns.has(turn) || live.released(turn)) return;
+    this.clearHeldTimer(turn);
     live.release(turn, by);
     const q = this.held.get(turn) ?? [];
     this.held.delete(turn);
+    if (warn && by === "timeout" && q.length) {
+      this.emit({ type: "notice", text: "Video was delayed for this reply, so Nancy’s audio started first." });
+    }
     for (const b of q) this.playAudio(b);
   }
 
@@ -352,7 +368,7 @@ export class VoiceSession implements AvatarSession {
     const startAt = Math.max(this.nextTime, now + 0.005);
     node.start(startAt);
     this.nextTime = startAt + ab.duration;
-    const entry = { node, startAt };
+    const entry = { node, startAt, turn };
     this.sources.push(entry);
     node.onended = () => {
       this.sources = this.sources.filter((s) => s !== entry);
@@ -372,7 +388,8 @@ export class VoiceSession implements AvatarSession {
   }
 
   private maybeEnded(): void {
-    if (this.playTurn !== null && this.audioDoneTurn === this.playTurn && this.sources.length === 0) {
+    if (this.playTurn !== null && this.audioDoneTurns.has(this.playTurn) &&
+        !this.sources.some((source) => source.turn === this.playTurn)) {
       if (this.live?.enabled) {
         this.live.endTurn(this.playTurn);
         this.send({ type: "avatar_stats", ...this.live.stats(this.playTurn) });
@@ -385,8 +402,9 @@ export class VoiceSession implements AvatarSession {
         gap_count: this.gapCount,
         gap_max_ms: Math.round(this.gapMaxMs),
       });
+      this.audioDoneTurns.delete(this.playTurn);
+      this.cutTurns.add(this.playTurn); // late packets do not reopen a completed utterance
       this.playTurn = null;
-      this.audioDoneTurn = null;
       if (this.state === "speaking") this.set("listening");
     }
   }
@@ -395,8 +413,10 @@ export class VoiceSession implements AvatarSession {
     const t0 = performance.now();
     this.cutTurns.add(turn);
     const now = this.ctx?.currentTime ?? 0;
+    const wasPlaying = this.playTurn === turn;
     let discarded = 0;
     for (const s of this.sources) {
+      if (s.turn !== turn) continue;  // a late interrupt must not stop a newer reply
       if (s.startAt > now) discarded++;
       s.node.onended = null;
       try {
@@ -406,16 +426,17 @@ export class VoiceSession implements AvatarSession {
       }
       s.node.disconnect();
     }
-    this.sources = [];
+    this.sources = this.sources.filter((s) => s.turn !== turn);
+    this.clearHeldTimer(turn);
+    this.held.delete(turn);
     if (this.live?.enabled) {
       this.live.stopTurn(turn);
-      this.held.delete(turn);
       this.send({ type: "avatar_stats", ...this.live.stats(turn) });
     }
-    if (this.playTurn === turn) this.playTurn = null;
-    if (this.audioDoneTurn === turn) this.audioDoneTurn = null;
+    if (wasPlaying) this.playTurn = null;
+    this.audioDoneTurns.delete(turn);
     this.send({ type: "playback", event: "stopped", turn_id: turn, discarded_chunks: discarded, stop_ms: performance.now() - t0 });
-    this.set("listening");
+    if (wasPlaying || this.playTurn === null) this.set("listening");
   }
 
   // ---------- video replies ----------
@@ -513,6 +534,12 @@ export class VoiceSession implements AvatarSession {
   }
 
   private teardown(): void {
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    for (const timer of this.heldTimers.values()) clearTimeout(timer);
+    this.heldTimers.clear();
+    this.held.clear();
+    this.audioDoneTurns.clear();
     try {
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: "bye" }));
     } catch {

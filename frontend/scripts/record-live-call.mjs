@@ -84,7 +84,9 @@ async function waitFor(fn, timeoutMs, what) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-const browser = await chromium.launch({ channel: "chrome", headless: true,
+const chromePath = process.env.CHROME_EXECUTABLE;
+const browser = await chromium.launch({ ...(chromePath ? { executablePath: chromePath } :
+  process.env.PLAYWRIGHT_MANAGED === "1" ? {} : { channel: "chrome" }), headless: true,
   args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
 const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, permissions: ["microphone"] });
 await ctx.addInitScript(INIT);
@@ -96,13 +98,44 @@ page.on("console", (m) => appendFileSync(pjoin(OUT, "page.log"), `${new Date().t
 const audio = []; let audioStart = null;
 await page.exposeFunction("__audioChunk", (b64) => audio.push(Buffer.from(b64, "base64")));
 await page.exposeFunction("__audioStart", (t, sr) => { audioStart = { t, sr }; mark("audio tap started", { sr }); });
-const metrics = new Map(); let avatarMsg = null; let liveFailed = null;
+const metrics = new Map(); let avatarMsg = null; let liveFailed = null; let liveReady = false; let ended = false;
+const speakingFrames = new Map();
+const playbackStarts = new Set();
+page.on("websocket", (ws) => ws.on("framesent", ({ payload }) => {
+  if (typeof payload !== "string") return;
+  let m; try { m = JSON.parse(payload); } catch { return; }
+  if (m.type === "playback" && m.event === "started") {
+    playbackStarts.add(m.turn_id);
+    mark("reply audio started", { turn: m.turn_id });
+  }
+}));
 page.on("websocket", (ws) => ws.on("framereceived", (f) => {
+  if (Buffer.isBuffer(f.payload)) {
+    const b = f.payload;
+    const jpeg = b.length >= 20 && b[17] === 0xFF && b[18] === 0xD8 && b[19] === 0xFF;
+    const webp = b.length >= 29 && b.toString("ascii", 17, 21) === "RIFF" && b.toString("ascii", 25, 29) === "WEBP";
+    if ((jpeg || webp) && b.readUInt32LE(0) === 0xAF00AF00 && b[4] === 1) {
+      const turn = b.readUInt32LE(5);
+      if (!speakingFrames.has(turn)) speakingFrames.set(turn, new Set());
+      speakingFrames.get(turn).add(b.readUInt32LE(9));
+    }
+    return;
+  }
   if (typeof f.payload !== "string") return;
   let m; try { m = JSON.parse(f.payload); } catch { return; }
   if (m.type === "metrics") { metrics.set(m.turn_id, m); appendFileSync(MFILE, JSON.stringify(m) + "\n"); mark("metrics", { turn: m.turn_id }); }
-  else if (m.type === "avatar") { if (m.live) avatarMsg = m; mark("avatar", { live: !!m.live, renderer: m.renderer ?? null }); }
-  else if (m.type === "live_status") { mark("live_status", { state: m.state, message: m.message ?? "", code: m.code ?? null }); if (m.state === "failed") liveFailed = m; }
+  else if (m.type === "avatar") {
+    if (m.live) {
+      avatarMsg = m;
+      if (m.hello?.fake !== false || !m.renderer || /fake|fixture|mock|rehearsal/i.test(m.renderer)) liveFailed = { code: "not-real-renderer" };
+    } else if (avatarMsg && !ended) liveFailed = { code: "fell-back-to-voice" };
+    mark("avatar", { live: !!m.live, renderer: m.renderer ?? null });
+  }
+  else if (m.type === "live_status") {
+    mark("live_status", { state: m.state, message: m.message ?? "", code: m.code ?? null });
+    if (m.state === "ready") liveReady = true;
+    if (m.state === "failed" && !ended) liveFailed = m;
+  }
 }));
 
 // screencast
@@ -133,8 +166,9 @@ let lastState = null;
 const stTimer = setInterval(async () => { const s = await state(); if (s && s !== lastState) { lastState = s; mark("state", { s }); } }, 40);
 await waitFor(async () => (await state()) === "listening", 900000, "listening");
 if (MODE === "live") {
-  await waitFor(async () => !!avatarMsg || !!liveFailed, 900000, "live video ready");
-  if (!avatarMsg) {
+  await waitFor(async () => (!!avatarMsg && liveReady) || !!liveFailed, 900000, "live video ready");
+  if (liveFailed) {
+    ended = true;
     mark("live video failed, ending the call", liveFailed);
     await page.getByRole("button", { name: "End call" }).click().catch(() => {});
     await page.waitForTimeout(1500);
@@ -154,11 +188,14 @@ async function turnDone(nBefore, n = 1) {
   await page.waitForTimeout(1800);
 }
 let n0 = metrics.size; await say("t0_user.wav"); await turnDone(n0);
-n0 = metrics.size; await say("t2_user.wav");
-await waitFor(async () => (await state()) === "speaking", 60000, "speaking");
-mark("nancy speaking (q2)"); await page.waitForTimeout(INTERRUPT_AFTER_MS);
+n0 = metrics.size;
+const startsBefore = playbackStarts.size;
+await say("t2_user.wav");
+await waitFor(async () => playbackStarts.size > startsBefore, 60000, "Nancy audio actually scheduled");
+mark("nancy speaking (q2)"); await page.waitForTimeout(Math.max(1650, INTERRUPT_AFTER_MS));
 await say("t4_user.wav"); await turnDone(n0, 2);
 n0 = metrics.size; await say("t6_user.wav"); await turnDone(n0);
+ended = true;
 await page.getByRole("button", { name: "End call" }).click(); mark("end call clicked");
 await page.waitForTimeout(3500);
 clearInterval(stTimer);
@@ -166,7 +203,18 @@ recording = false; await cdp.send("Page.stopScreencast").catch(() => {});
 await page.evaluate(() => window.__stopTaps()); await page.waitForTimeout(800);
 writeFileSync(pjoin(OUT, "nancy_audio.webm"), Buffer.concat(audio));
 writeFileSync(pjoin(OUT, "frames.json"), JSON.stringify(frames));
+const frameCounts = Object.fromEntries([...speakingFrames].map(([turn, indexes]) => [turn, indexes.size]));
+const animatedAnswers = [...metrics.values()].filter((m) => m.outcome === "answered" && (frameCounts[m.turn_id] ?? 0) >= 2).length;
+const audibleInterrupts = [...metrics.values()].filter((m) => m.interrupted === "barge_in" &&
+  m.outcome === "interrupted" && playbackStarts.has(m.turn_id)).map((m) => ({
+    turn: m.turn_id, stopMs: m.barge_onset_to_playback_stop_ms ?? null,
+    underTarget: Number.isFinite(m.barge_onset_to_playback_stop_ms) && m.barge_onset_to_playback_stop_ms <= 250,
+  }));
+const verified = MODE === "live" && liveReady && !liveFailed && errors.length === 0 &&
+  animatedAnswers >= 2 && !!audioStart && audio.some((chunk) => chunk.length > 0) && frames.length >= 2;
 writeFileSync(pjoin(OUT, "events.json"), JSON.stringify({ audioStart, events: ev, errors, renderer: avatarMsg?.renderer ?? null,
-  metrics: [...metrics.values()] }, null, 1));
+  metrics: [...metrics.values()], speakingFrames: frameCounts, animatedAnswers, audibleInterrupts, liveFailed, verified,
+  callerInput: "synthetic microphone fixtures" }, null, 1));
 console.log(`frames ${frames.length}, audio ${audio.reduce((a, b) => a + b.length, 0)} bytes, metrics ${metrics.size}, errors ${errors.length}`);
 await browser.close();
+if (MODE === "live" && !verified) process.exitCode = 4;

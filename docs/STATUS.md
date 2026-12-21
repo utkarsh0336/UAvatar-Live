@@ -1,5 +1,9 @@
 # Status
 
+## Nancy Sales — live-call engineering checkpoint
+
+- Includes the renderer idle-motion controls, turn-scoped cancellation, honest call-state labels, and metrics-only QA export. See [Phase 3 acceptance](NANCY_PHASE2_ACCEPTANCE.md). The feature is not deployed; physical-mic and production-quality checks remain open.
+
 ## Nancy Sales — Phase 2 offline checkpoint
 
 - Added the opt-in, loopback-only Sales rehearsal for three source-tagged product overviews, direct price objections, refusal, and unknown claims. It does not change the default LLM provider or deploy anything.
