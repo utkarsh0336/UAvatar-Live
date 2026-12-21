@@ -32,8 +32,11 @@ nvidia-smi > out/nvidia-smi.txt; stamp "gpus: $(nvidia-smi -L | wc -l) visible, 
   pip install -q torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
   PYV=$(python -c "import sys;print(f'cp{sys.version_info[0]}{sys.version_info[1]}')")
   pip install -q "https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.0.post2/flash_attn-2.8.0.post2+cu12torch2.7cxx11abiFALSE-${PYV}-${PYV}-linux_x86_64.whl"
-  sed -e "/gradio/d" SoulX-FlashTalk/requirements.txt > logs/ft_requirements.txt
-  pip install -q -r logs/ft_requirements.txt
+  # Unpinned xfuser>=0.4.3 resolves to a release that needs a newer torch (custom_op tags=, seen on Run A
+  # attempt 1, 2026-12-22). 0.4.3 is the version proven with torch 2.7.1 on the FlashHead pods; keep torch fixed.
+  sed -e "/gradio/d" -e "/xfuser/d" SoulX-FlashTalk/requirements.txt > logs/ft_requirements.txt
+  printf 'torch==2.7.1\ntorchvision==0.22.1\n' > logs/ft_constraints.txt
+  pip install -q -r logs/ft_requirements.txt "xfuser==0.4.3" -c logs/ft_constraints.txt
   python -c "import torch, flash_attn, xformers, xfuser; print('FT imports ok', torch.__version__, torch.cuda.device_count())"
   pip freeze > "$A/out/pip-freeze.txt"; echo FT_ENV_OK ) > logs/ft_env.log 2>&1 &
 P1=$!
