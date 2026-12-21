@@ -28,13 +28,17 @@ export function Portrait({
   className = "",
   alt,
   eager = false,
+  position,
 }: {
   avatar: AvatarProfile;
   className?: string;
   alt?: string;
   eager?: boolean;
+  position?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  const [pilotUnavailable, setPilotUnavailable] = useState(false);
+  const usePrivatePilot = import.meta.env.DEV && avatar.id === "nancy" && !pilotUnavailable;
   if (failed) {
     return (
       <div className={`uav-portrait uav-portrait--missing ${className}`} role="img" aria-label={`${avatar.name} (portrait not available)`}>
@@ -48,12 +52,12 @@ export function Portrait({
   return (
     <img
       className={`uav-portrait ${className}`}
-      src={avatar.portraitUrl}
+      src={usePrivatePilot ? "/api/local-pilot/portrait.png" : avatar.portraitUrl}
       alt={alt ?? `Portrait of ${avatar.name}`}
-      style={{ objectPosition: avatar.portraitPosition }}
+      style={{ objectPosition: position ?? avatar.portraitPosition }}
       loading={eager ? "eager" : "lazy"}
       decoding="async"
-      onError={() => setFailed(true)}
+      onError={() => usePrivatePilot ? setPilotUnavailable(true) : setFailed(true)}
     />
   );
 }

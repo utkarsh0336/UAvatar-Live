@@ -43,6 +43,7 @@ from .live_avatar import LiveAvatarError, StreamingAvatarClient
 from .emotion import EMOTION_RULES, EmotionTagParser
 from .llm import Cancelled, LLMError, StreamStats
 from . import sales as sales_mod
+from .caller import asks_name, display_name
 from .speech import PRODUCT_TERMS, SentenceChunker, Transcript
 from .vad import StreamingVAD
 from .video_replies import MIN_RENDER_AUDIO_S, ClipStore, RenderJob, RenderResult, VideoReplyQueue, write_wav_24k
@@ -130,6 +131,8 @@ class Conversation:
         self.ws = ws
         # Sales Nancy (SALES_NANCY=1, default off): per-call meeting state; see sales.py
         self.sales_enabled = bool(getattr(settings, "sales_nancy", False))
+        self.caller_name = ""
+        self.greeting_started = False
         self.persona = "sales"           # Nancy's role in this app; hello may name another persona (no sales text)
         self.meeting = sales_mod.MeetingTracker()
         self.meeting_epoch = self.meeting.new_epoch()
@@ -272,7 +275,9 @@ class Conversation:
         self.live_media_deadline = None
         self._reset_capture()
         self.awaiting_live = False
-        self._live_status("ready", "Nancy's video is live.")
+        fixture = bool((self.live_avatar.hello or {}).get("fake"))
+        self._live_status("ready", "Local video rehearsal is ready." if fixture else "Nancy's video is live.")
+        self.local_voice_greeting()
         self.log(f"live video [{self.live_request_id}]: first frame shown in browser "
                  f"{now() - self.live_started_at:.1f}s after start")
 
@@ -293,6 +298,7 @@ class Conversation:
         self._reset_capture()
         self.awaiting_live = False
         self._live_status("voice", "Voice call. Nancy answers by voice.")
+        self.local_voice_greeting()
 
     def _start_watchdog(self) -> None:
         if self.watchdog_started:
@@ -473,11 +479,18 @@ class Conversation:
     def on_message(self, msg: dict) -> None:
         t = msg.get("type")
         if t == "hello":
+            if getattr(self, "hello_seen", False):
+                return
+            self.hello_seen = True
             self.on_hello_sales(msg)
+            if self.local_name_enabled:
+                self.caller_name = display_name(msg.get("display_name"))
             if msg.get("mode") == "video":
                 self.enable_video_mode()
             elif msg.get("mode") == "live":
                 self.enable_live_mode()
+                return  # greet after the browser confirms the first painted frame
+            self.local_voice_greeting()
         elif t == "mic":
             self.mic_enabled = bool(msg.get("enabled"))
             if not self.mic_enabled:
@@ -530,6 +543,40 @@ class Conversation:
             self.history = history[-2 * HISTORY_TURNS:]
         self.log(f"sales: call resumed (stage={tracker.stage}, {len(self.history)} history messages)")
 
+    @property
+    def local_name_enabled(self) -> bool:
+        return (self.sales_active and self.settings.deploy_mode == "local"
+                and self.settings.host in ("localhost", "127.0.0.1")
+                and self.settings.llm_provider in ("sales-pilot-local", "groq-sales-local", "groq"))
+
+    @property
+    def local_voice_knowledge(self) -> bool:
+        return not self.video_mode and (self.live_avatar is None
+                or bool((self.live_avatar.hello or {}).get("fake")))
+
+    def local_voice_greeting(self) -> None:
+        if not self.local_name_enabled or self.greeting_started:
+            return
+        self.greeting_started = True
+        if not self.caller_name or self.meeting.resumed:
+            return
+        with self.lock:
+            if self.closed or self.turn is not None:
+                return
+            self.turn_seq += 1
+            turn = Turn(self.turn_seq, fallback="local_greeting")
+            self.turn = turn
+        def greet():
+            try:
+                self.speak_stream(turn, None, fixed_reply=f"Hi {self.caller_name}. I'm Nancy, UBOSS's AI sales avatar.")
+            except Exception as exc:
+                self.log(f"local greeting unavailable: {type(exc).__name__}")
+                with self.lock:
+                    if self.turn is turn:
+                        self.turn = None
+                        self.set_state("listening")
+        threading.Thread(target=greet, daemon=True).start()
+
     def system_prompt(self, user_text: str) -> str:
         """The one system message of this turn. Flag off or another persona: the unchanged default."""
         video = VIDEO_MODE_RULE if self.video_mode else ""
@@ -537,9 +584,21 @@ class Conversation:
             return SYSTEM_PROMPT + video
         m = self.meeting
         stage = m.preview(user_text)
-        return (sales_mod.PERSONA + LANGUAGE_RULES + EMOTION_RULES + video + "\n"
+        pacing = ""
+        facts = None
+        if (self.settings.llm_provider == "groq-sales-local" and self.local_voice_knowledge):
+            pacing = (
+                " Answer the latest question first in a short, complete sentence, about five to eight words."
+                " Make this a useful, direct answer, not a filler or a fragment. Add at most one brief"
+                " sentence, and only if helpful. Preserve negations. General definitions are not product claims."
+            )
+            from .sales_kb import context
+            previous = next((message["content"] for message in reversed(self.history)
+                             if message["role"] == "user"), "")
+            facts = context(user_text, previous)
+        return (sales_mod.PERSONA + LANGUAGE_RULES + EMOTION_RULES + video + pacing + "\n"
                 + sales_mod.sales_context(enabled=True, persona="sales", stage=stage,
-                                          offer_cut=m.offer_cut, resumed=m.resumed))
+                                          offer_cut=m.offer_cut, resumed=m.resumed, facts=facts))
 
     def _sales_user(self, turn: Turn) -> None:
         """The visitor's utterance entered the history: its meeting signal now counts."""
@@ -575,6 +634,9 @@ class Conversation:
                 turn.m["output_latency_ms"] = float(msg.get("output_latency_ms") or 0)
             elif ev == "ended" and turn.audio_done:
                 turn.m["playback_ended"] = now()
+                if self.sales_active and not turn.video and not turn.fallback:
+                    self.remember(turn.user_text, turn.reply_full)
+                    self._sales_user(turn)
                 self._sales_heard(turn, turn.reply_full or turn.m.get("reply_text", ""), complete=True)
                 for k in ("gap_ms", "gap_count", "gap_max_ms"):
                     if msg.get(k) is not None:
@@ -722,14 +784,17 @@ class Conversation:
                 pass  # the reply was complete: neither carried into the next turn nor remembered (never seen)
             elif (reason == "barge_in" and turn.utter is not None
                   and (turn.chunks_sent == 0 or "playback_started" not in turn.m
-                       or now() - turn.m["playback_started"] < MERGE_WITHIN_S)):
-                # Nothing (or under 1.5 s) of the reply was heard: the caller had only paused and is finishing
-                # the question. Nancy stops, and the two parts are transcribed and answered together.
+                       or (self.settings.llm_provider != "groq-sales-local"
+                           and now() - turn.m["playback_started"] < MERGE_WITHIN_S))):
+                # Before audible playback, preserve a thought split by an early endpoint.
+                # Once local Nancy is audible, the next utterance is a fresh interruption.
                 self.carry_audio = (turn.utter[-int(MAX_CARRY_S * 16000):], turn.voiced_ms)
                 turn.m["outcome"] = "merged_into_next"
             elif turn.spoken_text:
                 if not turn.fallback:
-                    self.remember(turn.user_text, " ".join(turn.spoken_text) + " …")
+                    # Sent chunks are not proof of the words the buyer heard.
+                    self.remember(turn.user_text, "[Reply interrupted; delivery uncertain.]"
+                                  if self.sales_active else " ".join(turn.spoken_text) + " …")
                     self._sales_user(turn)
                     if "playback_started" in turn.m:
                         self._sales_heard(turn, " ".join(turn.spoken_text), complete=False)
@@ -762,7 +827,13 @@ class Conversation:
                 self._apply_pending_live()
             t0 = now()
             pcm16 = (np.clip(utter, -1, 1) * 32767).astype("<i2").tobytes()
-            tr = self.stt.transcribe(pcm16, 16000) if len(utter) > 1600 else Transcript("")
+            abortable_stt = getattr(self.stt, "transcribe_cancelable", None)
+            if len(utter) <= 1600:
+                tr = Transcript("")
+            elif self.settings.llm_provider == "groq-sales-local" and abortable_stt is not None:
+                tr = abortable_stt(pcm16, 16000, turn.cancel)
+            else:
+                tr = self.stt.transcribe(pcm16, 16000)
             turn.m["stt_ms"] = (now() - t0) * 1000
             turn.m["stt_avg_logprob"] = round(tr.avg_logprob, 3)
             if turn.cancel.is_set():
@@ -784,6 +855,20 @@ class Conversation:
                 self.finish_metrics(turn)
                 return
             turn.user_text = tr.text
+            if (self.local_name_enabled and self.local_voice_knowledge
+                    and self.settings.llm_provider == "groq-sales-local"):
+                from .sales_grounded import listening_cue
+                cue = listening_cue(tr.text, turn.m.get("utter_s", 0) + turn.m.get("merged_s", 0))
+                if cue:
+                    if not self.await_commit(turn):
+                        return
+                    turn.m["outcome"] = cue
+                    with self.lock:
+                        if self.turn is turn:
+                            self.turn = None
+                            self.set_state("listening")
+                    self.finish_metrics(turn)
+                    return
             if reason:
                 turn.fallback = f"stt_{reason}"
                 self.turn_send(turn, {"type": "caption", "speaker": "user", "text": UNCLEAR_CAPTION, "final": True,
@@ -792,6 +877,95 @@ class Conversation:
                 return
             if self.video_mode:
                 self.reply_state(turn, "preparing")
+            if self.local_name_enabled and asks_name(tr.text):
+                turn.fallback = "local_name_reply"
+                self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text, "final": True,
+                                      "turn_id": turn.turn_id})
+                reply = f"You entered {self.caller_name}." if self.caller_name else "I don't have a name for you in this call."
+                self.speak_stream(turn, None, fixed_reply=reply)
+                return
+            if (self.local_name_enabled and self.local_voice_knowledge
+                    and self.settings.llm_provider == "groq-sales-local"):
+                import os
+                from .local_sales_refs import locate, practice_topic, requested_topic
+                topic, practice = requested_topic(tr.text), practice_topic(tr.text)
+                if topic or practice:
+                    turn.fallback = "local_reference_lookup"
+                    if practice:
+                        category, query = practice
+                        hit = locate(os.environ.get("SALES_FULL_REFERENCE_INDEX", ""), query, practice=category)
+                        reply = (f"I found a {category} practice example in D S {hit[0]}, row {hit[1]}."
+                                 if hit else "I couldn't find a matching local practice example.")
+                    else:
+                        hit = locate(os.environ.get("SALES_REFERENCE_INDEX", ""), topic)
+                        reply = (f"I found Sales reference D S {hit[0]}, page {hit[1]}."
+                                 if hit else "I couldn't find a matching local Sales reference.")
+                    self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
+                                          "final": True, "turn_id": turn.turn_id})
+                    self.speak_stream(turn, None, fixed_reply=reply)
+                    return
+                if self.meeting.stage != "closed":
+                    from .sales_pilot import everyday_definition
+                    definition = everyday_definition(tr.text, avg_logprob=tr.avg_logprob,
+                                                     no_speech_prob=tr.no_speech_prob)
+                    if definition:
+                        turn.llm.model = "local-everyday-definition"
+                        self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
+                                              "final": True, "turn_id": turn.turn_id})
+                        self.speak_stream(turn, None, fixed_reply=definition)
+                        return
+            if (self.local_name_enabled and self.local_voice_knowledge
+                    and self.settings.llm_provider == "groq-sales-local"
+                    and self.settings.sales_pilot_prewarm and not self.history
+                    and self.meeting.stage == "open" and not self.meeting.resumed
+                    and not self.meeting.offer_cut):
+                from .sales_pilot import grounded_quick_fact
+                hit = grounded_quick_fact(tr.text, avg_logprob=tr.avg_logprob, no_speech_prob=tr.no_speech_prob)
+                if hit:
+                    quick, source = hit
+                    turn.llm.reply_source = source.__dict__
+                    turn.llm.model = "local-ucxo-fact" if source.id.startswith("UCXO-") else "local-sales-fact"
+                    self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
+                                          "final": True, "turn_id": turn.turn_id})
+                    self.speak_stream(turn, None, fixed_reply=quick)
+                    return
+            if (self.local_name_enabled and self.local_voice_knowledge
+                    and self.settings.llm_provider == "groq-sales-local"):
+                from .sales_coach_model import INTENT_PREFIX, RISK, coaching_intent, live_model
+                if (self.meeting.stage != "closed" and INTENT_PREFIX.match(tr.text.strip())
+                        and not RISK.search(tr.text) and live_model() is not None):
+                    from .sales_coaching import PRACTICE_CLARIFY, PRACTICE_REPLIES
+                    skill_id = coaching_intent(tr.text)
+                    advice = PRACTICE_REPLIES.get(skill_id, PRACTICE_CLARIFY)
+                    turn.llm.model = "local-trained-sales-coach" if skill_id else "local-sales-coach-clarify"
+                    self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
+                                          "final": True, "turn_id": turn.turn_id})
+                    self.speak_stream(turn, None, fixed_reply=advice)
+                    return
+                from .sales_grounded import answer
+                previous = next((m["content"] for m in reversed(self.history) if m["role"] == "user"), "")
+                from .sales_kb import normalize_product_names
+                prior_user = [m["content"] for m in self.history[-8:] if m["role"] == "user"]
+                recent_ucxo = any("ucxo" in normalize_product_names(line[:640]).casefold() for line in prior_user)
+                grounded = answer(tr.text, previous, stage=self.meeting.stage,
+                                  next_stage=self.meeting.preview(tr.text),
+                                  recent_product="UCXO" if recent_ucxo else "")
+                if grounded:
+                    turn.llm.model = "local-sales-grounded"
+                    turn.llm.reply_source = grounded.citation
+                    self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
+                                          "final": True, "turn_id": turn.turn_id})
+                    self.speak_stream(turn, None, fixed_reply=grounded.text)
+                    return
+                from .sales_coaching import lookup_funnel, lookup_skill
+                skill = lookup_skill(tr.text)
+                advice = skill.reply if skill else lookup_funnel(tr.text)
+                if advice:
+                    turn.llm.model = "local-sales-coaching"
+                    self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
+                                          "final": True, "turn_id": turn.turn_id})
+                    self.speak_stream(turn, None, fixed_reply=advice)
+                    return
             system = self.system_prompt(tr.text)
             messages = [{"role": "system", "content": system}, *self.history,
                         {"role": "user", "content": tr.text}]
@@ -814,8 +988,8 @@ class Conversation:
                     self.turn = None
             self.set_state("listening")
 
-    def speak_stream(self, turn: Turn, messages: list[dict] | None) -> None:
-        """Speak an LLM reply, or (messages=None) the fixed ask-to-repeat line."""
+    def speak_stream(self, turn: Turn, messages: list[dict] | None, *, fixed_reply: str | None = None) -> None:
+        """Speak a streamed model reply or a local prompt/identity response."""
         texts: queue.Queue[str | None] = queue.Queue()
         reply: list[str] = []
 
@@ -824,14 +998,20 @@ class Conversation:
                                   "turn_id": turn.turn_id})
 
         def produce() -> None:
-            chunker = SentenceChunker()
+            chunker = SentenceChunker(sentence_first=self.settings.llm_provider == "groq-sales-local")
             emo = EmotionTagParser()
             decided = messages is None
             try:
                 if messages is None:
-                    reply.append(FALLBACK_REPLY)
-                    for c in chunker.feed(FALLBACK_REPLY):
-                        texts.put(c)
+                    local_line = fixed_reply or FALLBACK_REPLY
+                    reply.append(local_line)
+                    if self.settings.llm_provider == "groq-sales-local":
+                        # These bounded local replies are known in full: synthesize once, with natural prosody.
+                        from .speech import clean_for_speech
+                        texts.put(clean_for_speech(local_line))
+                    else:
+                        for c in chunker.feed(local_line):
+                            texts.put(c)
                 else:
                     turn.m["llm_request"] = now()
                     for delta in self.llm.stream(messages, turn.cancel, turn.llm):
@@ -900,12 +1080,36 @@ class Conversation:
         seq = 0
         pts = 0.0  # seconds of this turn's audio already sent
         while True:
-            chunk = texts.get()
+            local_cpu_path = self.settings.llm_provider == "groq-sales-local"
+            try:
+                chunk = texts.get(timeout=0.05) if local_cpu_path else texts.get()
+            except queue.Empty:
+                if turn.cancel.is_set():
+                    return
+                continue
             if chunk is None or turn.cancel.is_set():
                 break
             t0 = now()
-            audio = self.tts.synthesize(chunk)
+            abortable_tts = getattr(self.tts, "synthesize_cancelable", None)
+            if local_cpu_path and abortable_tts is not None:
+                # Keep voice identity unchanged; pace only when a real face worker negotiated.
+                renderer_hello = getattr(self.avatar, "hello", None)
+                styled_tts = getattr(self.tts, "synthesize_styled", None)
+                cue = "neutral_explain"
+                if self.sales_active and not turn.fallback and styled_tts is not None and renderer_hello:
+                    from .sales_motion import FACE_PROFILE, VOICE_RATE, choose_cue, worker_profile
+                    if worker_profile(renderer_hello) == FACE_PROFILE:
+                        cue = choose_cue(turn.user_text, self.meeting.stage, self.meeting.preview(turn.user_text))
+                if cue == "neutral_explain":
+                    audio, lock_ms = abortable_tts(chunk, turn.cancel)
+                else:
+                    audio, lock_ms = styled_tts(chunk, turn.cancel, rate_scale=VOICE_RATE[cue])
+                if seq == 0:
+                    turn.m["first_tts_lock_wait_ms"] = lock_ms
+            else:
+                audio = self.tts.synthesize(chunk)
             if seq == 0:
+                turn.m["first_tts_requested"] = t0
                 turn.m["first_tts_ms"] = (now() - t0) * 1000
                 turn.m["first_tts_chars"] = len(chunk)
             if turn.cancel.is_set():
@@ -922,7 +1126,14 @@ class Conversation:
             if seq == 0:
                 if turn.fallback:
                     turn.emotion = "neutral"
-                self.avatar.begin_turn(turn.turn_id, turn.emotion)
+                motion = getattr(self.avatar, "begin_sales_motion", None) if self.sales_active else None
+                if motion is not None and not turn.fallback:
+                    from .sales_motion import choose_cue
+                    stage = self.meeting.stage
+                    motion(turn.turn_id, turn.emotion,
+                           choose_cue(turn.user_text, stage, self.meeting.preview(turn.user_text)))
+                else:
+                    self.avatar.begin_turn(turn.turn_id, turn.emotion)
                 self.set_state("speaking")
                 turn.m["first_audio_sent"] = now()
             try:
@@ -935,6 +1146,8 @@ class Conversation:
             turn.spoken_text.append(chunk)
             turn.chunks_sent += 1
             seq += 1
+        if self.settings.llm_provider == "groq-sales-local" and turn.cancel.is_set():
+            return
         producer.join(timeout=5)
         if not self.await_commit(turn):
             return
@@ -948,14 +1161,18 @@ class Conversation:
             return
         if turn.chunks_sent:
             self.avatar.end_turn(turn.turn_id)
-        self.send({"type": "caption", "speaker": "avatar", "text": full, "final": True, "turn_id": turn.turn_id})
-        self.send({"type": "turn_audio_done", "turn_id": turn.turn_id, "chunks": turn.chunks_sent})
+        caption = {"type": "caption", "speaker": "avatar", "text": full, "final": True, "turn_id": turn.turn_id}
+        if turn.llm.reply_source and not turn.fallback:
+            caption["source"] = turn.llm.reply_source
         with self.lock:
+            if self.turn is not turn or turn.cancel.is_set():
+                return
             turn.audio_done = True
             turn.reply_full = full
-            if not turn.fallback:  # keep unclear / non-English turns out of the history
+            if not turn.fallback and not self.sales_active:
                 self.remember(turn.user_text, full)
-                self._sales_user(turn)
+            self.send(caption)
+            self.send({"type": "turn_audio_done", "turn_id": turn.turn_id, "chunks": turn.chunks_sent})
             if turn.chunks_sent == 0 and self.turn is turn:
                 self.turn = None
                 self.finish_metrics(turn)
@@ -1059,10 +1276,15 @@ class Conversation:
         out["llm_first_text_ms"] = ms("llm_request", "first_text")
         out["first_tts_ms"] = round(m["first_tts_ms"], 1) if "first_tts_ms" in m else None
         out["first_tts_chars"] = m.get("first_tts_chars")
+        if self.settings.llm_provider == "groq-sales-local":
+            out["first_text_to_tts_ms"] = ms("first_text", "first_tts_requested")
+            out["first_tts_lock_wait_ms"] = round(m["first_tts_lock_wait_ms"], 1) if "first_tts_lock_wait_ms" in m else None
+            out["audio_sent_to_playout_ack_ms"] = ms("first_audio_sent", "playback_started")
         out["eos_to_first_audio_sent_ms"] = ms("speech_end", "first_audio_sent")
         if "playback_started" in m:
-            out["eos_to_first_audible_ms"] = round((m["playback_started"] - m["speech_end"]) * 1000
-                                                   + m.get("client_wait_ms", 0), 1)
+            if "speech_end" in m:  # proactive welcome has no end-of-speech timestamp
+                out["eos_to_first_audible_ms"] = round((m["playback_started"] - m["speech_end"]) * 1000
+                                                       + m.get("client_wait_ms", 0), 1)
             out["output_latency_ms"] = round(m.get("output_latency_ms", 0), 1)
         if m.get("interrupted"):
             out["interrupted"] = m["interrupted"]
@@ -1112,6 +1334,7 @@ class Conversation:
         out["session"] = self.session_tag
         out["outcome"] = m.get("outcome") or (
             "interrupted" if m.get("interrupted") else
+            turn.fallback if turn.fallback in ("local_greeting", "local_name_reply", "local_reference_lookup") else
             f"asked_repeat:{turn.fallback}" if turn.fallback else
             "answered" if turn.chunks_sent or turn.delivered else "no_reply")
         wd = "worker:" + getattr(self, "speech_worker_device", "remote")

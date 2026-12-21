@@ -35,6 +35,7 @@ def read_env_file(path: Path) -> dict[str, str]:
 class Settings:
     llm_provider: str = "groq"
     groq_api_key: str = field(default="", repr=False)
+    groq_free_plan_confirmed: bool = False  # explicit owner declaration, not provider billing proof
     groq_model: str = "openai/gpt-oss-20b"
     groq_reasoning_effort: str = "low"
     groq_max_completion_tokens: int = 400
@@ -76,6 +77,7 @@ class Settings:
     max_calls: int = 1                  # concurrent calls (pilot limit)
     video_max_waiting: int = 1          # render jobs from all callers allowed to wait behind the running one
     trust_proxy: bool = False           # read the client address from X-Forwarded-For (behind the edge proxy)
+    sales_pilot_prewarm: bool = True     # first audio chunks; only used by sales-pilot-local
     sales_nancy: bool = False           # SALES_NANCY=1: Sales Nancy instructions + meeting state (rollback: 0)
 
     @property
@@ -114,6 +116,7 @@ def load_settings(env_path: Path | None = None) -> Settings:
     return Settings(
         llm_provider=get("LLM_PROVIDER", "groq").lower(),
         groq_api_key=v.get("GROQ_API_KEY", ""),
+        groq_free_plan_confirmed=v.get("GROQ_FREE_PLAN_CONFIRMED", "") == "1",
         groq_model=get("GROQ_MODEL", "openai/gpt-oss-20b"),
         groq_reasoning_effort=v.get("GROQ_REASONING_EFFORT", "low"),
         groq_max_completion_tokens=int(get("GROQ_MAX_COMPLETION_TOKENS", "400")),
@@ -153,5 +156,6 @@ def load_settings(env_path: Path | None = None) -> Settings:
         max_calls=max(1, int(get("MAX_CALLS", "1"))),
         video_max_waiting=max(0, int(get("VIDEO_MAX_WAITING", "1"))),
         trust_proxy=get("TRUST_PROXY", "0") in ("1", "true", "yes"),
+        sales_pilot_prewarm=get("SALES_PILOT_PREWARM", "1").strip().lower() in ("1", "true", "yes", "on"),
         sales_nancy=get("SALES_NANCY", "0").strip().lower() in ("1", "true", "yes", "on"),
     )

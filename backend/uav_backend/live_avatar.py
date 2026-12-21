@@ -21,6 +21,7 @@ from typing import Callable
 import numpy as np
 
 from .avatar import resample_24k_to_16k
+from .sales_motion import CUES, worker_profile
 
 FRAME_MAGIC = 0xAF00AF00
 
@@ -60,6 +61,16 @@ class StreamingAvatarClient:
     # ---- AvatarRenderer ----
     def begin_turn(self, turn_id: int, emotion: str) -> None:
         self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion}).encode())
+
+    def begin_sales_motion(self, turn_id: int, emotion: str, cue: str) -> None:
+        # The cue shares the first audio turn's ordered begin message. Never send text,
+        # images, video, or likeness data through this motion extension.
+        profile = worker_profile(self.hello)
+        if profile is None or not isinstance(cue, str) or cue not in CUES:
+            self.begin_turn(turn_id, emotion)
+            return
+        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion,
+                                     "motion": {"profile": profile, "cue": cue}}).encode())
 
     def push_audio(self, turn_id: int, seq: int, audio_24k: np.ndarray, pts_s: float) -> None:
         pcm = (np.clip(resample_24k_to_16k(audio_24k), -1, 1) * 32767).astype("<i2").tobytes()

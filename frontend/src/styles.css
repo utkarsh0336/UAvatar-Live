@@ -1361,15 +1361,14 @@ select {
    Call room v2: immersive stage, framed avatar, in-frame overlays
    ===================================================================== */
 .uav-room .uav-call__stage {
-  height: 100dvh;
-  min-height: 520px;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--uav-s-3);
   padding: var(--uav-s-3) var(--uav-s-5) calc(var(--uav-s-4) + env(safe-area-inset-bottom));
   background: #1a0b3d;
-  overflow: hidden;
+  overflow: clip;
   isolation: isolate;
 }
 
@@ -1451,9 +1450,9 @@ select {
 /* Avatar frame */
 .uav-room__frame {
   position: relative;
-  flex: 1 1 auto;
-  min-height: 240px;
-  width: min(100%, 1180px);
+  flex: none;
+  aspect-ratio: 1;
+  width: min(100%, clamp(220px, calc(100dvh - 176px), 740px));
   border-radius: var(--uav-r-xl);
   overflow: hidden;
   background: var(--uav-violet-950);
@@ -1484,16 +1483,36 @@ select {
 .uav-room__frame--listening {
   border-color: rgba(134, 239, 172, 0.45);
 }
+/* Fill the stage without cropping the sharp, original photo. */
+.uav-room__portrait-fill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.uav-room__portrait-fill-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(28px) brightness(0.67) saturate(0.9);
+  transform: scale(1.12);
+}
+.uav-room__portrait-fill-img.uav-portrait--missing {
+  visibility: hidden;
+}
 .uav-room__portrait {
   position: absolute;
   inset: 0;
-  transition: filter 400ms var(--uav-ease), transform 600ms var(--uav-ease);
+  object-fit: contain;
+  background: transparent;
+  transition: filter 400ms var(--uav-ease);
 }
 .uav-room__frame--connecting .uav-room__portrait,
 .uav-room__frame--reconnecting .uav-room__portrait,
 .uav-room__frame--idle .uav-room__portrait {
   filter: blur(3px) saturate(0.6) brightness(0.55);
-  transform: scale(1.03);
 }
 .uav-room__vignette {
   position: absolute;
@@ -1665,7 +1684,9 @@ select {
 
 /* Dock */
 .uav-room__dock {
-  position: relative;
+  position: sticky;
+  z-index: 5;
+  bottom: var(--uav-s-2);
   width: 100%;
   display: flex;
   justify-content: center;
@@ -1855,15 +1876,9 @@ select {
   border-color: rgba(147, 197, 253, 0.6);
 }
 .uav-room__captions {
-  position: absolute;
-  z-index: 2;
-  left: 50%;
-  bottom: 72px;
-  transform: translateX(-50%);
-  width: min(560px, calc(100% - 32px));
+  width: min(100%, 650px);
   display: grid;
   gap: 6px;
-  pointer-events: none;
 }
 .uav-room__caption {
   margin: 0;
@@ -1874,6 +1889,9 @@ select {
   backdrop-filter: blur(8px);
   font-size: var(--uav-fs-sm);
   line-height: 1.4;
+}
+.uav-room__caption a {
+  pointer-events: auto;
 }
 .uav-room__caption b {
   margin-right: 6px;
@@ -2052,3 +2070,358 @@ select {
 .uav-room__live-btn:hover, .uav-room__live-btn:focus-visible { background: rgba(243, 236, 255, 0.15); }
 .uav-room__live-btn--end { border-color: #ff8fa3; color: #ffc2cd; }
 @media (prefers-reduced-motion: reduce) { .uav-room__live-spinner { animation: none; } }
+
+
+.uav-room__rehearsal-tile {
+  position: absolute;
+  z-index: 2;
+  right: var(--uav-s-4);
+  top: var(--uav-s-4);
+  width: min(23%, 124px);
+  aspect-ratio: 16 / 10;
+  border: 1px solid rgba(255,255,255,.25);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #19162d;
+}
+.uav-room__rehearsal-tile span {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 0;
+  padding: 3px 4px;
+  background: #19162d;
+  font-size: 10px;
+  text-align: center;
+}
+.uav-room__rehearsal-tile .uav-room__video-slot {
+  bottom: 17px;
+}
+
+
+/* One-to-one room: large Spotlight stage, optional side view, stable controls. */
+.uav-room .uav-call__stage {
+  height: 100dvh;
+  min-height: min(100dvh, 440px);
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px calc(8px + env(safe-area-inset-bottom));
+  background: #151618;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.uav-room .uav-room__backdrop {
+  display: none;
+}
+.uav-room .uav-room__topbar {
+  min-height: 44px;
+  flex-shrink: 0;
+}
+.uav-room .uav-room__notice {
+  flex: none;
+  margin: 0;
+  color: #d2d5d9;
+  background: #222428;
+  border-color: #3a3c40;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+.uav-room__media {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 10px;
+}
+.uav-room__media > .uav-room__frame {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 16px;
+  background: #232427;
+  border: 1px solid #393a3d;
+  box-shadow: none;
+  animation: none;
+}
+.uav-room__media > .uav-room__frame--speaking {
+  border-color: #9bccfd;
+  box-shadow: inset 0 0 0 1px #9bccfd;
+}
+.uav-room__media .uav-room__portrait-fill-img {
+  filter: blur(40px) brightness(.55) saturate(.72);
+}
+.uav-room .uav-room__vignette {
+  background: linear-gradient(to top, rgba(15, 16, 18, .5), transparent 17%);
+}
+.uav-room__media .uav-room__self {
+  right: 12px;
+  bottom: 12px;
+  top: auto;
+}
+.uav-room__media[data-layout="side-by-side"] {
+  grid-template-columns: minmax(0,1fr) minmax(170px, 23%);
+}
+.uav-room__media[data-layout="side-by-side"] .uav-room__self-placeholder,
+.uav-room__media[data-layout="side-by-side"] .uav-room__self {
+  grid-area: 1 / 2;
+}
+.uav-room__media[data-layout="side-by-side"] .uav-room__self {
+  position: relative;
+  inset: auto;
+  padding: 12px;
+  align-items: stretch;
+  justify-content: end;
+  flex-direction: column;
+}
+.uav-room__media[data-layout="side-by-side"][data-camera="on"] .uav-room__self {
+  background: #222427;
+  border: 1px solid #393a3d;
+  border-radius: 16px;
+}
+.uav-room__media[data-layout="side-by-side"] .uav-selfview {
+  width: 100%;
+}
+.uav-room__self-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  gap: 8px;
+  color: #d5d8de;
+  border-radius: 16px;
+  background: #222427;
+  border: 1px solid #393a3d;
+}
+.uav-room__self-initial {
+  display: grid;
+  place-items: center;
+  width: 48px;height: 48px;
+  border-radius: 50%;
+  background: #465779;
+  color: #fff;
+  font-size: 23px;
+}
+.uav-room .uav-room__captions {
+  flex: none;
+  max-height: 92px;
+  overflow-y: auto;
+  width: min(100%, 840px);
+}
+.uav-room .uav-room__caption {
+  background: #26282c;
+  border-color: #45474c;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.uav-room .uav-room__dock {
+  flex-shrink: 0;
+  position: relative;
+  bottom: auto;
+  min-height: 56px;
+  align-items: center;
+}
+.uav-room .uav-controls {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  gap: 10px;
+  padding: 2px 4px;
+}
+.uav-room .uav-preview-tools {
+  left: auto;
+  right: 0;
+  bottom: 4px;
+  background: #222428;
+}
+.uav-room__dock-info {
+  display: inline-flex;
+  align-items: center;
+  position: absolute;
+  left: 0;
+  gap: 9px;
+  color: #d5d8de;
+  font-size: 13px;
+}
+.uav-room__rehearsal-tile {
+  width: min(15%, 118px);
+}
+@media (max-width: 720px) {
+  .uav-room .uav-call__stage {
+    gap: 6px;
+    padding: 8px 8px calc(6px + env(safe-area-inset-bottom));
+  }
+  .uav-room__dock-info {
+    display: none;
+  }
+  .uav-room .uav-room__dock {
+    align-items: stretch;
+  }
+  .uav-room .uav-preview-tools {
+    position: static;
+    align-self: flex-end;
+  }
+  .uav-room__media[data-layout="side-by-side"] {
+    grid-template: minmax(0, 1fr) minmax(92px, 22%) / minmax(0, 1fr);
+  }
+  .uav-room__media[data-layout="side-by-side"] .uav-room__self-placeholder,
+  .uav-room__media[data-layout="side-by-side"] .uav-room__self {
+    grid-area: 2 / 1;
+  }
+  .uav-room__media[data-layout="side-by-side"] .uav-room__self-placeholder {
+    flex-direction: row;
+  }
+  .uav-room__media[data-layout="side-by-side"] .uav-selfview {
+    max-height: 100%;
+    width: auto;
+    align-self: center;
+  }
+  .uav-room .uav-controls {
+    justify-content: center;
+    gap: 4px;
+  }
+}
+
+
+/* Reference image: black theater surround, centered full photo and compact call dock. */
+.uav-room .uav-call__stage {
+  gap: 5px;
+  padding: 3px 8px calc(6px + env(safe-area-inset-bottom));
+  background: #08090a;
+}
+.uav-room .uav-room__topbar {
+  min-height: 27px;
+  padding: 0 5px;
+}
+.uav-room__topbar .uav-brand__mark { width: 24px; height: 24px; }
+.uav-room__topbar .uav-brand__name { font-size: 13px; }
+.uav-room .uav-room__notice {
+  color: #bfc0c4;
+  background: transparent;
+  border: 0;
+  padding: 1px 6px;
+  font-size: 11px;
+}
+.uav-room__media {
+  width: min(94vw, 100%);
+}
+.uav-room__media > .uav-room__frame {
+  border-radius: 3px;
+  border: 0;
+  background: #08090a;
+}
+.uav-room__media > .uav-room__frame--speaking {
+  border-color: transparent;
+  box-shadow: none;
+}
+.uav-room__media .uav-room__portrait-fill {
+  opacity: .2;
+}
+.uav-room__media .uav-room__vignette {
+  display: none;
+}
+.uav-room .uav-room__nameplate {
+  padding: 4px 7px;
+  left: 7px;
+  top: 7px;
+  background: rgba(8,9,10,.76);
+}
+.uav-room__nameplate .uav-room__role { display: none; }
+.uav-room__nameplate .uav-room__name { font-size: 13px; }
+.uav-room__media[data-layout="spotlight"] .uav-room__self {
+  right: 7px;
+  bottom: 8px;
+}
+.uav-room__media[data-layout="spotlight"][data-camera="off"] .uav-room__self {
+  right: 124px;
+  z-index: 3;
+}
+.uav-room__media[data-layout="spotlight"] .uav-room__self-placeholder {
+  position: absolute;
+  z-index: 2;
+  right: 7px;
+  bottom: 8px;
+  width: min(15vw, 112px);
+  height: clamp(38px, 10vw, 68px);
+  min-width: 66px;
+  padding: 4px;
+  font-size: 10px;
+  gap: 2px;
+  border-radius: 5px;
+  background: #17191c;
+}
+.uav-room__media[data-layout="spotlight"] .uav-room__self-initial {
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+.uav-room__media[data-layout="spotlight"] .uav-room__self-placeholder strong { display: none; }
+.uav-room__rehearsal-tile {
+  width: min(11%, 98px);
+  top: 7px;
+  right: 7px;
+  border-radius: 5px;
+}
+.uav-room .uav-room__dock {
+  min-height: 45px;
+}
+.uav-room .uav-controls {
+  position: static;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+}
+.uav-room__main-controls, .uav-room__tools-controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.uav-room__tools-controls {
+  position: absolute;
+  right: 92px;
+}
+.uav-room .uav-ctrl {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 50%;
+}
+.uav-room .uav-ctrl__icon { width: 38px; height: 38px; }
+.uav-room .uav-ctrl__label, .uav-room .uav-end span { display: none; }
+.uav-room .uav-room__main-controls .uav-ctrl__icon {
+  color: #1a1b1d;
+  background: #f5f5f6;
+}
+.uav-room .uav-room__main-controls .uav-ctrl--danger .uav-ctrl__icon {
+  color: #bb2435;
+}
+.uav-room .uav-room__main-controls .uav-ctrl:disabled .uav-ctrl__icon {
+  color: #a7a8ac;
+  background: #303136;
+}
+.uav-room .uav-end {
+  justify-content: center;
+  min-height: 38px;
+  width: 38px;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+  border-radius: 50%;
+}
+.uav-room .uav-room__caption {
+  background: #1a1b1d;
+  border-color: #2c2d30;
+}
+@media (max-width: 720px) {
+  .uav-room__media { width: 100%; }
+  .uav-room__tools-controls { position: static; gap: 4px; }
+  .uav-room .uav-room__dock { gap: 0; }
+  .uav-room .uav-room__dock .uav-preview-tools { position: static; }
+  .uav-room__media[data-layout="spotlight"][data-camera="off"] .uav-room__self { right: 79px; }
+  .uav-room__rehearsal-tile { width: 70px; }
+}

@@ -102,6 +102,21 @@ class DisabledLiveProvider:
 
 def make_live_provider(settings, log=print) -> LiveProvider | None:
     """None = Live Video Call is not offered on this server."""
+    if settings.live_avatar == "local-fixture":
+        if (settings.deploy_mode != "local" or settings.host != "127.0.0.1"
+                or settings.live_gpu != "none" or settings.live_speech_port != 0
+                or settings.video_renderer != "none" or settings.whisper_device != "cpu"):
+            raise ValueError("The local video fixture requires strict loopback and CPU-only speech.")
+        import os
+        from pathlib import Path
+        from .local_video_fixture import start_fixture
+        root = Path(os.environ["LOCALAPPDATA"]) / "UAvatarLivePhase2" / "video-rehearsal"
+        server = start_fixture(root)
+        provider = StaticLiveProvider(server.server_address[1], None, label="rehearsal")
+        provider.name = "local-fixture"
+        provider.fixture_server = server
+        log("live video: local CPU test graphic; no cloud or avatar model")
+        return provider
     if settings.live_gpu == "runpod":
         import os
 

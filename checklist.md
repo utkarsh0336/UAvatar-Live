@@ -2,6 +2,29 @@
 
 Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/STATUS.md).
 
+## Phase 2. Nancy Sales local preflight
+- [x] Replay one sourced UCXO product question, a price/SAP objection and a refusal without a paid model.
+- [x] Run the real CPU speech stack through loopback with synthetic mic/playout; verify interruption and Sales session isolation in fixtures.
+- [x] Implement and test local-only caller name greeting/recall and UCXO pronunciation.
+- [x] Verify variable Groq Free Plan replies via the local synthetic voice smoke; record measured latency.
+- [x] Run the existing avatar benchmark harness offline (55 fixture tests; no GPU).
+- [x] Measure first-text, synthesis lock wait, and simulated first audio for the tuned Groq voice.
+- [x] Verify the narrow UCXO first-question route around one second (three synthetic calls).
+- [x] Prevent interrupted or discarded local turns from starting queued speech inference.
+- [ ] Meet the one-second typical target on generated, open-ended replies without filler.
+- [ ] Verify physical microphone and speakers/headphones; measure browser playback and repeat under load.
+- [x] Connect small first-party Sales facts lookup on the local voice path.
+- [x] Train and evaluate the local Sales skill probe; keep it disabled after failing the acceptance baseline.
+- [x] Prepare the default-deny gesture preflight and held-out capture plan.
+- [ ] Supply approved Sales gesture footage and a compatible motion path before any avatar fine-tune.
+- [ ] Obtain product owner approval, then expand the curated knowledge allowlist.
+- [ ] Verify a second selected identity uses the same Sales knowledge revision but a distinct voice ID and independent call state.
+- [x] Display the verified Nancy desk portrait on the private loopback call UI; label it as static.
+- [x] Exercise video-reply transport with a CPU fixture, not an animated avatar.
+- [x] Index all locally present Sales PDFs and answer explicit reference-location requests without an external call.
+- [ ] Gesture training deferred until a real visible avatar can be assessed.
+- [ ] Approve GPU/video work separately; do not treat voice or a placeholder as live avatar acceptance.
+
 ## 1. Foundation
 - [x] Inspect workspace and local tools
 - [x] Project rules (AGENTS.md)
@@ -222,3 +245,97 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [ ] Point 19: fix staging speech env (ModuleNotFoundError tqdm in cached venv-speech) and re-record a genuine live VIDEO call
 - [ ] Warm up TTS/STT at call start (first-turn 13 s on staging)
 - [ ] Human end-to-end viewing of UAvatar-Natural-Manager-Demo.mp4 before it goes to the manager
+
+### Phase 2 - Grounded local Sales voice (Dec 21)
+- [x] Add narrow source-backed forms and UAvatar AI answers; preserve the dynamic path for mixed turns.
+- [x] Verify private-notes isolation with a synthetic value and a buyer fact control.
+- [x] Compare first voice output on identical synthetic controls; preserve pricing and SAP guardrails.
+- [ ] Verify real mic/browser latency, source link and interruption with the user's call setup.
+- [ ] Review the source cards and expand document coverage for the invite-only pilot.
+
+### Local Nancy call polish
+- [x] Fit the complete portrait in the Local Call Room without zoom.
+- [x] Distinguish audible barge-in from a pause in the caller's original sentence.
+- [x] Answer the everyday avatar definition directly, without treating it as a brand question.
+- [x] Exercise changed turn handling, synthesis boundaries and portrait styles in local checks.
+- [ ] Listen for gaps with the user's microphone and speakers on varied longer answers.
+
+### Phase 2 - Roadmap acceptance
+- [x] Verify index integrity, curate the bounded fact route, isolate raw dataset and held-out material.
+- [x] Pass fresh synthetic buyer dialogue with document control, SAP, price, objection, request and withdrawal.
+- [x] Verify invite admission and denied unauthenticated call entry with fixtures; build local microphone/caption/camera-optional UI.
+- [x] Freeze internal Phase 3 inputs and checklist; no spend or GPU.
+- [ ] Real desktop and phone rehearsals (interrupt, wait, backchannel, echo and end call).
+- [ ] Owner signs off public product cards for the invite-only pilot; no animation permission or spend implied.
+
+### Full local Sales knowledge recheck
+- [x] Verify all 27 PDFs, 100,000 synthetic sales rows and 44,884 retail rows in the local index.
+- [x] Wire local voice reference lookups for each collection without reading excerpts aloud or sending them to Groq.
+- [x] Add and test local coaching for the eight Sales skills; keep buyer answers separate from practice.
+- [ ] Do not treat mobile-viewport simulation as a physical-phone test, or local source verification as external-pilot approval.
+
+- [x] From-start real Chrome checks with synthetic mic at desktop and mobile viewport; 34 targeted tests and frontend build pass.
+- [ ] Report physical device calls and source sign-off separately; Chrome viewport checks are not physical-phone sign-off.
+
+- [x] Full-width call frame uses an uncropped foreground and source-matched edge fill.
+- [x] Desktop and narrow-phone Chrome smoke checks pass; source links are clickable.
+- [x] Recheck first-party product pages and document exact claims for owner review.
+
+### Phase 2 local live video rehearsal
+- [x] Session-only name on voice and live video handshake; welcome after first painted video frame.
+- [x] Enable labelled, loopback-only CPU video protocol fixture; no rendered likeness or cloud.
+- [x] Chrome desktop: verify live fixture frames, voice, grounded reply, greeting, and interruption.
+- [x] Freeze cue scenarios and recheck local ZIP eligibility.
+- [ ] Physical desktop/phone audio and owner source sign-off.
+- [ ] Phase 3: separate approved render; obtain cleared paired captures and prove a face/hand/torso motion renderer before any gesture training claim.
+
+- [x] Square voice/rehearsal frame, unobscured photo and captions below it; local stream visible in a separate inset.
+
+- [x] Meet-inspired local Spotlight and side-by-side self-view layouts; verified with Chrome and synthetic devices.
+
+- [x] Rework call room to use supplied full-stage visual reference; keep Nancy photo, mic/camera/end, secondary controls and local rehearsal distinct.
+
+- [x] Compare v4 inventory against existing Sales inputs and inspect human motion allowlists.
+- [x] Validate all six synthetic paired clips and isolated held-out Sales classifier trial.
+- [ ] Approve facts and test physical devices; obtain cleared human paired motion and explicit renderer support before training.
+
+- [x] Fit and evaluate an actual lightweight CPU Sales LoRA; save checkpoint without replacing the working Nancy.
+- [x] Fit a synthetic motion-cue probe with a whole held-out scene; keep non-validated gesture output out of Nancy.
+- [ ] Resolve recorded human training permissions and verify a renderer with explicit body control.
+- [ ] Product-owner and physical-device acceptance remain.
+
+- [x] Second CPU adapter pass with 79 total pairs; compare 14 frozen generation checks against v1.
+- [x] Keep v2 off the live call: strict result 5/14.
+- [x] Revalidate Phase 3's existing still and short WAV hashes without running a renderer.
+
+- [x] Retest Sales CPU adapter v2 and compare v3-v6 against fixed 14 + 24 cases.
+- [x] Strengthen local policy for booking, refusal, price/integration and identity; verify through actual call code and synthetic Chrome.
+- [ ] Expand genuinely unseen Sales dialogue coverage and collect human device evidence before acceptance.
+
+- [x] Phase 2 local implementation: recheck read-only indexes, run 84 known transcript cases, 41 automated tests, frontend build and synthetic Chrome calls.
+- [x] Preserve v7 as the best CPU experiment; v8 regressed on independent sets. Keep experimental weights separate from the working call.
+- [ ] Release acceptance: physical laptop/phone mic/speaker and exact product-card approval. No real-render or RunPod sign-off.
+
+- [x] Verify both local KB indexes and freeze 26 separate 8B evaluation prompts; add checks for tampering and exact training overlap.
+- [x] Separate the completed 8B smoke from full text model training; retain the current grounded model routing.
+- [ ] Run pinned 8B base vs. adapter on the approved runner; blind-grade relevance, accurate limits, refusals and unsupported claims before promotion.
+- [ ] Resolve the source-by-source authorization gaps for footage and connect a renderer with real face/hand/torso inputs.
+- [ ] Train and verify the real-motion candidate in a live call; measure response start, interrupt stop, FPS, lip-sync and identity stability, then record the actual manager demo.
+
+- [x] Evaluate the 8B adapter on 26 held-out fictional prompts and reject live promotion after hard failures.
+- [x] Add local regression coverage for unconfirmed rates, billing/tax, trial access, audit access, camera policy and sign-off.
+- [ ] Obtain approved product-specific rates, currency, billing unit, tax terms, effective date and a source before quoting a number.
+- [ ] Complete real gesture training and live rendering acceptance separately; a text benchmark is not gesture evidence.
+
+- [x] Write the Phase 2 closeout sequence and test the opt-in full-motion wire extension without changing current workers.
+- [x] Add an evidence gate for real call latency, FPS, lip sync, identity, rights, and four held-out Sales scenarios.
+- [ ] Connect the authorized Nancy face/body rig and verify the real worker; collect training-cleared motion clips.
+- [ ] Train a motion candidate on approved takes, pass the real call gate and record that call for manager review.
+
+- [x] Supersede the rig-first plan; implement and test the open-source face/listening profile and the same-voice pace presets.
+- [ ] Verify the portrait-use record and select training-cleared facial footage; use only a compatible authorized renderer.
+- [ ] Fit/compare the face and speaking variant, then pass a real call and record the manager proof. Upper-body training is not required.
+
+- [x] Run and inspect the real open-source CPU facial render on the fixed Nancy portrait. Keep it separate from live product acceptance.
+- [x] Prepare an opt-in FlashHead Pro setup with matching Pro model and Wan VAE; keep existing Lite defaults.
+- [ ] Obtain a compatible real-time runner and separately budget the first short speech/lip-sync test. Do not train body/hand movements or mark Phase 2 done based on the silent offline clip.
