@@ -1,5 +1,18 @@
 # Checklist
 
+## Phase 3 — FlashTalk-14B live renderer (owner choice 2026-12-22: most realistic)
+- [x] Sync latest main in a clean worktree; merge the desktop's uncommitted work on a branch; all offline suites pass.
+- [x] Research: InfiniteTalk is not real-time; SoulX-FlashTalk-14B is its streaming distillation (8xH800-class for real time).
+- [x] Add `--engine flashtalk` to the existing worker (same wire protocol; backend/browser unchanged) with multi-GPU lockstep.
+- [x] CPU tests with a fake model: chunking, BGR order, shorter-chunk validation, 2-rank lockstep, smoke harness → MP4.
+- [x] Pin code/weights/licences (code `2ba2e1e`, weights `f3fda64` apache-2.0 54.5 GB, wav2vec `3991242` MIT).
+- [x] Prepare the approved Nancy still (hash-matched) as a 416x720 crop and the frozen 5.44 s UCXO WAV (private scratch, not committed).
+- [ ] Owner approval for Run A (1 GPU quality smoke): exact rate, cap, stop time; confirm portrait animation permission.
+- [ ] Run A: human review of the offline render vs the InfiniteTalk reference (likeness, lips, hands/torso).
+- [ ] Owner approval for Run B (8 GPU real-time timing); account GPU concurrency limit checked first.
+- [ ] Run B: step p95 < 1.12 s; first frame after audio; try `--ft-frame-num 17/21` only as a measured experiment.
+- [ ] Connect to the call (gpu_manager multi-GPU pod + torchrun boot) only after Run B passes; then Phase 3 live acceptance.
+
 ## Nancy Sales — live-call engineering checkpoint
 - [x] Add guarded renderer/voice turn cancellation, avatar status labels and local QA metrics.
 - [ ] Verify real mic, lip timing, response latency and interruption on an approved Phase 3 test.

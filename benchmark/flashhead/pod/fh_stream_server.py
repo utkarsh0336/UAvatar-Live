@@ -482,7 +482,8 @@ class Session:
                       if getattr(self.lib, "face_enabled", False) else {})
         try:
             self.event(type="hello", fake=False, frames=0,
-                       renderer=f"SoulX-FlashHead {self.fh.model_type.capitalize()}" + (" HD" if self.fh.hd is not None else ""),
+                       renderer=getattr(self.fh, "display_name", f"SoulX-FlashHead {self.fh.model_type.capitalize()}")
+                       + (" HD" if self.fh.hd is not None else ""),
                        idle=self.idle_source, load_s=self.fh.load_s,
                        first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s, **capability)
         except OSError:
@@ -499,8 +500,14 @@ def main():
     ap.add_argument("--code", type=Path, required=True, help="SoulX-FlashHead source tree (pinned)")
     ap.add_argument("--ckpt", type=Path, required=True)
     ap.add_argument("--wav2vec", type=Path, required=True)
-    ap.add_argument("--image", type=Path, required=True, help="Nancy portrait (consented), 512x512")
-    ap.add_argument("--model-type", choices=("lite", "pro"), default="lite")
+    ap.add_argument("--image", type=Path, required=True, help="Nancy portrait (consented): 512x512 for FlashHead; FlashTalk centre-crops to 416x720")
+    ap.add_argument("--engine", choices=("flashhead", "flashtalk"), default="flashhead",
+                    help="flashtalk = SoulX-FlashTalk-14B (InfiniteTalk-derived); launch with torchrun for N GPUs")
+    ap.add_argument("--model-type", choices=("lite", "pro"), default="lite", help="FlashHead variant")
+    ap.add_argument("--prompt", default=None, help="FlashTalk text prompt (default: neutral talking prompt)")
+    ap.add_argument("--cpu-offload", action="store_true", help="FlashTalk single-GPU low-VRAM mode (not real-time)")
+    ap.add_argument("--ft-frame-num", type=int, default=None,
+                    help="FlashTalk chunk length 4k+1 (vendor 33); shorter = lower latency, unvalidated quality")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--av-shift", type=int, default=0, help="frames the mouth is delayed against the audio")
     ap.add_argument("--jpeg-q", type=int, default=92)
@@ -514,7 +521,18 @@ def main():
                     help="opt-in: pre-render silent motion before serving, without extra work during calls")
     args = ap.parse_args()
     args.image, args.ckpt, args.wav2vec = args.image.resolve(), args.ckpt.resolve(), args.wav2vec.resolve()
-    fh = FlashHead(args.code.resolve(), args.ckpt, args.wav2vec, args.image, args.model_type, args.seed)
+    if args.engine == "flashtalk":
+        from flashtalk_engine import DEFAULT_PROMPT, FlashTalk
+        if args.idle_lib or args.hd_ref or not args.no_detail:
+            log("flashtalk: idle library, HD and Detail are 512x512 FlashHead tools; disabled for 416x720 output")
+        args.idle_lib, args.hd_ref, args.no_detail = None, None, True
+        fh = FlashTalk(args.code.resolve(), args.ckpt, args.wav2vec, args.image, args.seed,
+                       prompt=args.prompt or DEFAULT_PROMPT, cpu_offload=args.cpu_offload, frame_num=args.ft_frame_num)
+        if fh.rank != 0:  # sequence-parallel helper ranks never open a socket
+            fh.follow()
+            return
+    else:
+        fh = FlashHead(args.code.resolve(), args.ckpt, args.wav2vec, args.image, args.model_type, args.seed)
     fh.detail = None if args.no_detail else Detail(cv2.imread(str(args.image)))
     fh.hd = None
     if args.hd_ref and args.hd_ref.exists():
@@ -539,7 +557,7 @@ def main():
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", args.port))
     srv.listen(1)
-    log(f"READY port {args.port} fake=False renderer=SoulX-FlashHead-{args.model_type}")
+    log(f"READY port {args.port} fake=False renderer={getattr(fh, 'display_name', 'SoulX-FlashHead-' + args.model_type)}")
     n = 0
     while True:
         c, _ = srv.accept()
