@@ -431,13 +431,14 @@ class LivePodManager:
             raise GpuError(f"start cap: {self.ledger.starts_today()} pods started today", "budget")
 
     # ---- lifecycle ----
-    def _spec(self, name: str, pubkey: str) -> dict:
+    def _spec(self, name: str, pubkey: str, gpu_type: str | None = None) -> dict:
         """POST /pods body. stopAt makes RunPod stop the pod after its lifetime even if this backend is gone."""
         c = self.cfg
         stop_at = datetime.fromtimestamp(self.clock() + (c.max_pod_minutes + c.cleanup_margin_min) * 60,
                                          timezone.utc)
         spec = {"name": name, "cloud": c.cloud, "image": c.image,
-                "gpu": {"id": c.gpu_type, "count": c.gpu_count, "minCudaVersion": c.min_cuda},
+                "gpu": {"id": gpu_type or c.gpu_type.split(",")[0].strip(), "count": c.gpu_count,
+                        "minCudaVersion": c.min_cuda},
                 "disk": c.container_disk_gb, "ports": ["22/tcp"],
                 "env": {"PUBLIC_KEY": pubkey, "UAV_LIVE": "1",
                         "UAV_SELF_DELETE_AT": str(int(self.clock() + (c.max_pod_minutes + c.cleanup_margin_min) * 60))},
@@ -454,9 +455,17 @@ class LivePodManager:
         key = str(self.keygen(name))
         creating = {"name": name, "gen": self.gen, "t": self.clock(), "key": key}
         self._save(creating)  # persisted before the request: a lost response is reconciled by name
-        spec = self._spec(name, Path(key + ".pub").read_text().strip())
+        pub = Path(key + ".pub").read_text().strip()
+        types = [t.strip() for t in self.cfg.gpu_type.split(",") if t.strip()] or [self.cfg.gpu_type]
         try:
-            res = self.api.create_pod(spec)
+            for i, gt in enumerate(types):  # comma list = fallbacks when a type is out of stock
+                try:
+                    res = self.api.create_pod(self._spec(name, pub, gt))
+                    break
+                except GpuError as e:
+                    if e.code != "no_stock" or i == len(types) - 1:
+                        raise
+                    self.log(f"live gpu: no {gt} in stock; trying {types[i + 1]}")
         except GpuError as e:
             if not getattr(e, "ambiguous", False):
                 self._save()

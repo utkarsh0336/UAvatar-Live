@@ -423,6 +423,15 @@ def t_flashtalk_multi_gpu(tmp: Path) -> None:
     spec = next(p["spec"] for p in api.pods.values() if "spec" in p)
     check(spec["gpu"]["count"] == 8, "pod spec asks for 8 GPUs")
     check("dataCenterIds" in spec, "a configured data center is sent")
+    class OneOut(FakeApi):
+        def create_pod(self, spec):
+            if spec["gpu"]["id"] == "A":
+                raise GpuError("none left", "no_stock")
+            return super().create_pod(spec)
+    api4 = OneOut(clock)
+    make(tmp / "fb", clock, api4, gpu_type="A, B").acquire("c5", nostatus)
+    got = [p["spec"]["gpu"]["id"] for p in api4.pods.values() if "spec" in p]
+    check(got == ["B"], "out-of-stock GPU type falls back to the next one in the list")
     m2 = make(tmp / "anydc", clock, FakeApi(clock), data_center="")
     check("dataCenterIds" not in m2._spec("n", "k"), "empty data center = any region")
     api3 = FakeApi(clock)  # FakeApi bills $0.89/h; approve only $0.50/h
