@@ -55,12 +55,20 @@ wait $P2 || { tail -20 logs/ft_weights.log | tee -a out/setup.log; echo FT_WEIGH
 stamp ft_weights_ok
 . venv-ft/bin/activate
 ARGS=(--code "$A/SoulX-FlashTalk" --ckpt "$A/models/SoulX-FlashTalk-14B" --wav2vec "$A/models/chinese-wav2vec2-base"
-      --image "$A/nancy_416x720.png" --wav "$A/sales_reply_16k.wav" --out "$A/out")
-if [ "$GPUS" -gt 1 ]; then
-  torchrun --nproc_per_node="$GPUS" ft_smoke.py "${ARGS[@]}" 2>&1 | tee logs/smoke.log
-else
-  python ft_smoke.py "${ARGS[@]}" 2>&1 | tee logs/smoke.log
-fi
+      --image "$A/nancy_416x720.png" --wav "$A/sales_reply_16k.wav")
+smoke(){  # smoke OUT_DIR LOG [extra args]
+  local out=$1 lg=$2; shift 2
+  if [ "$GPUS" -gt 1 ]; then torchrun --nproc_per_node="$GPUS" ft_smoke.py "${ARGS[@]}" --out "$out" "$@" > "$lg" 2>&1
+  else python ft_smoke.py "${ARGS[@]}" --out "$out" "$@" > "$lg" 2>&1; fi
+}
+smoke "$A/out" logs/smoke.log || true
+stamp "main smoke rc done: $(ls out/timing.json 2>/dev/null || echo NO_TIMING)"
+# Optional latency experiments with shorter chunks (outside the vendor's trained 33-frame setting).
+for FN in ${FT_EXTRA_FRAME_NUMS:-}; do
+  if [ $(( $(date +%s) - t0 )) -ge $(( ${FT_EXTRA_BEFORE_MIN:-12} * 60 )) ]; then stamp "skip frame_num $FN (time)"; continue; fi
+  smoke "$A/out/f$FN" "logs/smoke_f$FN.log" --frame-num "$FN" || true
+  stamp "frame_num $FN: $(ls out/f$FN/timing.json 2>/dev/null || echo NO_TIMING)"
+done
 cp logs/*.log out/ 2>/dev/null || true
 [ -f out/timing.json ] && [ -f out/flashtalk_smoke.mp4 ] || { echo SMOKE_FAIL | tee -a out/setup.log; exit 8; }
 stamp SMOKE_DONE

@@ -1,5 +1,13 @@
 # Status
 
+## Phase 3 Run B — FlashTalk-14B on 8x H100 SXM (2026-12-22, owner-approved: 8 GPU, ≤25 min, $15 cap)
+
+- **Spend ≈ $10.17**: pod `r2gvsmn2h51gn4`, RunPod Secure 8x NVIDIA H100 80GB HBM3, $35.12/h, 17.4 min (5 min of it pod boot). Deleted, `GET` 404 confirmed, `GET /pods` empty. Phase 3 GPU total today ≈ **$13.18** (Run A $3.01 + Run B $10.17).
+- **Measured, vendor setting (33 frames, 28 new):** load 104.7 s, warm-up 123 s, **step median 0.814 s, p95 0.829 s for 1.12 s of video → real-time (RTF 0.73, ~34 fps)**. Our multi-GPU lockstep in `flashtalk_engine.py` worked on real hardware; the clip matches the 1-GPU render frame-for-frame in content (same seed), no corruption.
+- **Chunk experiment:** 17 frames (12 new = 0.48 s) → 0.69 s per step, **not real-time (RTF 1.44)**: fixed per-step cost dominates, so shorter chunks cannot lower latency. 21 frames was cut by the 12-min in-pod watchdog (no result).
+- **Latency consequence (estimate from measurements, not a live call):** first frame needs 1.12 s of reply audio + 0.81 s step. With TTS faster than real time, expect speech-end → first lip-synced frame ≈ STT + LLM first clause + TTS(1.12 s audio) + 0.81 s + transport ≈ **1.6–2.0 s**, above the 1.0 s typical / 1.5 s P95 targets. Cold start for a fresh 8-GPU pod ≈ 5 min boot + 3 min setup + 3.8 min load/warm-up ≈ 12 min ≈ $7 before the first call.
+- Evidence (private): `C:\Users\HP\AppData\Local\UAvatarLivePhase2\flashtalk-run-b-20261222\`. Temporary SSH key deleted.
+
 ## Phase 3 Run A — FlashTalk-14B quality smoke on 1x H100 (2026-12-22, owner-approved: 1 GPU, ≤50 min, $5 cap)
 
 - **Spend: ≈ $3.01 total** at $4.39/h (RunPod Secure, NVIDIA H100 80GB HBM3, AP-JP-1): attempt 1 pod `gg21dz8853jwhi` 16.0 min ≈ $1.17; attempt 2 pod `uibxydz5ytj78t` 25.1 min ≈ $1.84. Both deleted, `GET` 404 confirmed, `GET /pods` empty afterwards. Each pod had `stopAt`, an in-pod self-delete guard and a setup watchdog. Billing dashboard not re-read yet (RunPod billing is daily).

@@ -44,7 +44,7 @@ MAX_RATE = float(os.environ.get("UAV_FT_MAX_RATE", "5.5"))
 MAX_MIN = int(os.environ.get("UAV_FT_MAX_MIN", "50"))
 GPUS = int(os.environ.get("UAV_FT_GPUS", "1"))
 SMOKE_MIN = max(10, MAX_MIN - 10)
-CHOICES = [("NVIDIA H100 80GB HBM3", "SECURE"), ("NVIDIA H200", "SECURE"), ("NVIDIA H100 NVL", "SECURE")]
+CHOICES = [("NVIDIA H100 80GB HBM3", "SECURE"), ("NVIDIA H200", "SECURE")] + ([("NVIDIA H100 NVL", "SECURE")] if GPUS == 1 else [])  # NVL: no full NVLink mesh for 8
 IMAGE = "runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2204"
 KEY = HERE / "id_runa"
 T0 = time.time()
@@ -155,7 +155,7 @@ def main():
         if up.returncode:
             log(f"UPLOAD_FAIL {up.stderr[:300]}")
             return 6
-        ssh(*ep, f"cd /root/uav-ft && (GPUS={GPUS} SMOKE_MAX_MIN={max(10, min(SMOKE_MIN, int((deadline - time.time()) / 60) - 8))} nohup bash setup_flashtalk_smoke.sh "
+        ssh(*ep, f"cd /root/uav-ft && (GPUS={GPUS} FT_EXTRA_FRAME_NUMS='{os.environ.get("UAV_FT_EXTRA_FRAME_NUMS", "")}' FT_EXTRA_BEFORE_MIN={os.environ.get("UAV_FT_EXTRA_BEFORE_MIN", "12")} SMOKE_MAX_MIN={max(10, min(SMOKE_MIN, int((deadline - time.time()) / 60) - 8))} nohup bash setup_flashtalk_smoke.sh "
                  "> run.log 2>&1 < /dev/null &) ; echo started", 30)
         log("smoke started")
         last = ""

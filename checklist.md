@@ -10,8 +10,8 @@
 - [x] Owner approval for Run A (1 GPU, ≤50 min, $5 cap) — 2026-12-22; spent ≈ $3.01, pods deleted (404).
 - [x] Run A render: identity kept, gestures present, lip lag 0 (crude); 3.96 s/step on 1 GPU.
 - [ ] Owner watches the Run A clip with sound and accepts the look.
-- [ ] Owner approval for Run B (8 GPU real-time timing); account GPU concurrency limit checked first.
-- [ ] Run B: step p95 < 1.12 s; first frame after audio; try `--ft-frame-num 17/21` only as a measured experiment.
+- [x] Owner approval for Run B (8 GPU, ≤25 min, $15) — spent ≈ $10.17, pod deleted (404).
+- [x] Run B: 33-frame step p95 0.829 s < 1.12 s (real-time); 17-frame chunks not real-time; first frame ≈ 1.6–2.0 s est.
 - [ ] Connect to the call (gpu_manager multi-GPU pod + torchrun boot) only after Run B passes; then Phase 3 live acceptance.
 
 ## Nancy Sales — live-call engineering checkpoint
