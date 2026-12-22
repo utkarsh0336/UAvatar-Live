@@ -1,5 +1,12 @@
 # Status
 
+## Phase 3 Run C — live call recording (2026-12-22, owner-approved: 8 GPU, ≤35 min, $20 cap) — IN PROGRESS
+
+- Local Sales backend (8788) + `LIVE_GPU=runpod` FlashTalk config; scripted caller `record_call.py` (private scratch) passed
+  three CPU rehearsals (greeting, 3 questions, interruption, goodbye) and the compose step (browser-timed playback).
+- 08:33–08:44 IST: every create refused by RunPod — **no 8x H100 SXM / 8x H200 in Secure stock**. No pod created, $0 spent.
+  Added GPU-type fallback list to `gpu_manager`. Retrying each minute; Community cloud needs separate owner consent.
+
 ## Phase 3 — FlashTalk wired into the live call path (2026-12-22, no spend)
 
 - `gpu_manager`: new `LIVE_GPU_RENDERER` (flashhead|flashtalk) and `LIVE_GPU_GPU_COUNT`; the pod spec asks for N GPUs and the
