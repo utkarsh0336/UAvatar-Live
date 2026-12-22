@@ -422,6 +422,16 @@ def t_flashtalk_multi_gpu(tmp: Path) -> None:
     m.acquire("c1", nostatus)
     spec = next(p["spec"] for p in api.pods.values() if "spec" in p)
     check(spec["gpu"]["count"] == 8, "pod spec asks for 8 GPUs")
+    check("dataCenterIds" in spec, "a configured data center is sent")
+    m2 = make(tmp / "anydc", clock, FakeApi(clock), data_center="")
+    check("dataCenterIds" not in m2._spec("n", "k"), "empty data center = any region")
+    api3 = FakeApi(clock)  # FakeApi bills $0.89/h; approve only $0.50/h
+    m3 = make(tmp / "price", clock, api3, price_per_hr=0.5)
+    try:
+        m3.acquire("c9", nostatus)
+        check(False, "pod above the approved rate must be refused")
+    except GpuError as e:
+        check(e.code == "budget" and api3.deletes, "pod billed above the approved rate is deleted at once")
 
 
 def main() -> int:

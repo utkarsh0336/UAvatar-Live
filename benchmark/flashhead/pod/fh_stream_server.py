@@ -542,7 +542,7 @@ def main():
     fh.lib = (IdleLib(args.idle_lib.resolve(), 512, fh.detail(fh.sample[None])[0] if fh.detail else fh.sample,
                       hd_on=fh.hd is not None, anchor=args.image)
               if args.idle_lib and (args.idle_lib / "index.json").exists() else None)
-    fh.idle_source = "LivePortrait idle library" if fh.lib else "FlashHead silence"
+    fh.idle_source = "LivePortrait idle library" if fh.lib else f"{getattr(fh, 'display_name', 'FlashHead').split()[0]} silence"
     if fh.lib is None and args.cache_idle_chunks:
         enc = Session(None, fh, args).enc  # encoder only; no socket operations
         frames = []

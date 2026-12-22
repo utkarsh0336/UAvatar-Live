@@ -228,11 +228,18 @@ class LocalSalesPilot:
         stats.finished_at = time.perf_counter()
 
 
+def _allowed_live_gpu() -> set[str]:
+    """An owner-approved live GPU run (Phase 3) may add the RunPod provider; its spending caps, approval date and
+    stop time are enforced by gpu_manager (fail closed). Without the explicit flag, local Sales stays CPU-only."""
+    import os
+    return {"none", "runpod"} if os.environ.get("SALES_LIVE_GPU_APPROVED") == "1" else {"none"}
+
+
 def validate_local_settings(settings) -> None:
     """Must run before speech/renderer setup; refusing is safer than overriding unknown config."""
     if (settings.deploy_mode != "local" or settings.host not in ("127.0.0.1", "localhost")
             or not settings.sales_nancy or settings.whisper_device != "cpu"
-            or settings.live_gpu != "none" or settings.live_avatar not in {"none", "local-fixture"}
+            or settings.live_gpu not in _allowed_live_gpu() or settings.live_avatar not in {"none", "local-fixture"}
             or settings.video_renderer != "none" or settings.live_speech_port != 0):
         raise ValueError("Local Sales requires loopback, SALES_NANCY=1, CPU speech, and no real live/video provider")
     if settings.llm_provider == "groq-sales-local":

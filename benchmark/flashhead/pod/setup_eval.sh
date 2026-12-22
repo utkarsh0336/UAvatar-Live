@@ -67,7 +67,7 @@ P2=$!
 if [ "$UAV_RENDERER" = flashtalk ]; then
 ( set -e   # SoulX-FlashTalk-14B (InfiniteTalk streaming distillation); pins proven on Run A/B 2026-12-22
   if load_env venv-ft $K_TE; then echo FH_ENV_OK cached; exit 0; fi
-  python -m venv --clear venv-ft; . venv-ft/bin/activate
+  python3 -m venv --clear venv-ft; . venv-ft/bin/activate
   pip install -q torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
   PYV=$(python -c "import sys;print(f'cp{sys.version_info[0]}{sys.version_info[1]}')")
   pip install -q "https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.0.post2/flash_attn-2.8.0.post2+cu12torch2.7cxx11abiFALSE-${PYV}-${PYV}-linux_x86_64.whl"

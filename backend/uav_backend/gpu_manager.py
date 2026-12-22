@@ -436,12 +436,14 @@ class LivePodManager:
         c = self.cfg
         stop_at = datetime.fromtimestamp(self.clock() + (c.max_pod_minutes + c.cleanup_margin_min) * 60,
                                          timezone.utc)
-        spec = {"name": name, "cloud": c.cloud, "image": c.image, "dataCenterIds": [c.data_center],
+        spec = {"name": name, "cloud": c.cloud, "image": c.image,
                 "gpu": {"id": c.gpu_type, "count": c.gpu_count, "minCudaVersion": c.min_cuda},
                 "disk": c.container_disk_gb, "ports": ["22/tcp"],
                 "env": {"PUBLIC_KEY": pubkey, "UAV_LIVE": "1",
                         "UAV_SELF_DELETE_AT": str(int(self.clock() + (c.max_pod_minutes + c.cleanup_margin_min) * 60))},
                 "stopAt": stop_at.isoformat().replace("+00:00", "Z")}
+        if c.data_center:  # "" = any data center with stock (8-GPU SXM pods are scarce per region)
+            spec["dataCenterIds"] = [c.data_center]
         if c.network_volume_id:
             spec["mounts"] = {"network": [{"volumeId": c.network_volume_id, "path": "/workspace"}]}
         return spec
@@ -478,6 +480,10 @@ class LivePodManager:
         self._save()
         self.log(f"live gpu: created pod {pid} {name} ({self.cfg.gpu_type}, {self.cfg.cloud}, "
                  f"${self._price(res)}/h)")
+        billed = float(res.get("cost") or res.get("costPerHr") or 0)
+        if billed > self.cfg.price_per_hr * 1.03:  # the cap check assumed the configured rate: never run above it
+            self._terminate(self.pod, f"price ${billed}/h above the approved ${self.cfg.price_per_hr}/h")
+            raise GpuError(f"pod price ${billed}/h is above the approved ${self.cfg.price_per_hr}/h", "budget")
         return self.pod
 
     def _wait_ready(self, p: PodState, on_status, cancel: threading.Event) -> None:
