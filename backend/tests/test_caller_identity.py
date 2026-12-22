@@ -80,7 +80,7 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(later.llm.model, "local-sales-grounded")
         self.assertFalse(llm.calls)
         say(c, s, "Explain why teams need to set priorities.")
-        self.assertEqual(len(llm.calls), 1)
+        self.assertEqual(len(llm.calls), 2)  # Phase 2 router: one label request, then guarded text
         self.assertEqual(finals(c)[-1]["text"], "Dynamic reply.")
 
     def test_short_opening_is_only_for_local_groq_sales_voice(self):

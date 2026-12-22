@@ -7,7 +7,9 @@ import re
 
 PROFILE = "nancy-sales-motion-v1"
 FACE_PROFILE = "nancy-sales-face-v1"
-VOICE_RATE = {"price_objection": 0.96, "respect_refusal": 0.97}
+# Top reps keep the same speech rate before and after an objection (docs/NANCY_SALES_DELIVERY_STYLE.md):
+# the calm cue stays in face/hands, not in a slower voice.
+VOICE_RATE = {"price_objection": 1.0, "respect_refusal": 1.0}
 CHANNELS = frozenset({"face", "torso", "left_hand", "right_hand"})
 CUES = frozenset({"neutral_explain", "price_objection", "respect_refusal"})
 REFUSAL = re.compile(

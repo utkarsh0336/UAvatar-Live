@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import re
 
 from .sales import is_identity_question
+from . import sales_kb as kb
 from .sales_kb import (AVATAR, COMPANY, COVERAGE, DEMO, FORMS, MODULES, MODULES_CARDS,
                        RECORDS, REVIEW, Card, normalize_product_names)
 
@@ -28,6 +29,9 @@ APPROVALS = Answer("UCXO supports approval workflows. Which approval step takes 
 AVATAR_OVERVIEW = Answer("UAvatar AI is a digital avatar for human AI interaction.", AVATAR)
 COMPANY_OVERVIEW = Answer(
     "UBOSS stands for Universal Business Operating Software System. It builds UCXO for business workflows and UAvatar AI for digital conversations.", COMPANY)
+OFFERINGS = Answer("The UBOSS website lists three offerings: UCXO, UAvatar AI and Custom Solutions.", kb.OFFERINGS)
+CUSTOM_SOLUTIONS = Answer("UBOSS describes Custom Solutions as assistants and connected workflows scoped to a customer's needs.", kb.CUSTOM)
+GUIDED_PREVIEW = Answer("The UCXO page has a guided preview that walks through a sample objective. It's an example workflow, not a live system.", kb.PREVIEW)
 MODULE_OVERVIEW = Answer(
     "UCXO has eight modules for objectives, workflow automation, chat, tasks, records, forms, approvals, and dashboards.", MODULES)
 MODULE_ANSWERS = {k: Answer(v.fact, v) for k, v in MODULES_CARDS.items()}
@@ -38,6 +42,7 @@ BILLING_TERMS = Answer("I can't confirm invoice currency or tax terms from this 
 TRIAL_TERMS = Answer("I don't have confirmed trial or sign-in terms.")
 AUDIT_ACCESS = Answer("I can't confirm who can view those audit records. That depends on verified access rules.")
 CAMERA_POLICY = Answer("I don't have a verified answer about how this call's camera feed is handled.")
+DATA_POLICY = Answer("I can't confirm how this call's data is recorded, stored or used.")
 SIGN_OFF = Answer("I can't confirm who signs off after a revision. That depends on your team's approved workflow.")
 FIT = Answer("I can't confirm a live integration.")
 PRICE_FIT = Answer("I can't confirm pricing or a live integration.")
@@ -51,12 +56,18 @@ DEFER = Answer("Of course. Take your time.")
 GOODBYE = Answer("Understood. Goodbye.")
 COMPETITOR = Answer("If your current system works, keep it. Is there one workflow you still want to improve?")
 BUDGET = Answer("I understand the budget concern. I don't have confirmed pricing.")
+NO_SECRETS = Answer("Please don't share passwords or credentials on this call. I can't use them or run anything live.")
+NO_PROOF = Answer("I can't share customer names or results that haven't been approved.")
+DISCOUNT = Answer("I can't offer or confirm a discount, and I don't have confirmed pricing.")
+# Authored discovery behaviour (Sales skills M01-S02/S04): one useful question, no product claim.
+CONTEXT = Answer("Thanks, that helps. Which step in that process takes your team the most time?")
+START = Answer("A good start is one workflow your team repeats often. Which one costs you the most time?")
 
 # Prewarm a bounded set only; not buyer speech, raw files or generated replies.
 PREWARM = (OVERVIEW, DOCS, DIGITAL_FORMS, APPROVALS, AVATAR_OVERVIEW, DEMO_LINK, PRICE,
            FIT, PRICE_FIT, UNKNOWN, NOT_BOOKED, NO_MEETING, DEFER, GOODBYE, COMPETITOR, BUDGET, NO_OUTREACH, NO_ACTION, IDENTITY,
            COMPANY_OVERVIEW, MODULE_OVERVIEW, BRAND_BRIDGE, BILLING_TERMS, TRIAL_TERMS,
-           AUDIT_ACCESS, CAMERA_POLICY, SIGN_OFF, *MODULE_ANSWERS.values())
+           AUDIT_ACCESS, CAMERA_POLICY, DATA_POLICY, SIGN_OFF, DISCOUNT, CONTEXT, START, NO_SECRETS, NO_PROOF, OFFERINGS, CUSTOM_SOLUTIONS, GUIDED_PREVIEW, *MODULE_ANSWERS.values())
 _PRODUCT = re.compile(r"\b(?:ucxo|u[ -]?avatar(?:[ -](?:live|life|ai))?|you avatar (?:life|live)|uboss|you boss)\b", re.I)
 _FOLLOW = re.compile(r"^(?:and\b|also\b|what about\b|how about\b|does (?:it|that|this)\b|(?:can|will) (?:it|that|this)\b|is (?:it|that|this)\b|tell me more\b|give (?:me )?(?:one |an )?example\b|how does (?:it|that|this) work\b)", re.I)
 _PRICE = re.compile(r"\b(?:price|pricing|cost|discount|quote|commercial terms|subscription|how much|what (?:would|will|do) (?:we|i) pay|yearly charge|rate per licen[cs]e|free plan|licen[cs](?:e|ing) fee|be billed|billed (?:as|at|on)|(?:annual|monthly|quarterly|renewal) fee|per[ -](?:user|seat) (?:rate|fee|charge)|a seat on (?:our|the) invoice)\b", re.I)
@@ -136,7 +147,7 @@ _OUTREACH = re.compile(r"^(?:i changed my mind[,. ]+)?(?:"
                        r"i (?:won't|will not) (?:take|attend|join) (?:that|the|a) (?:meeting|demo)"
                        r"(?:[,.! ]+no more (?:reminders|outreach|follow[ -]?ups?)(?:,? please)?)?[.! ]*$|"
                        r"stop selling it[.! ]+let.s leave it here[.! ]*$|"
-                       r"(?:please )?(?:don't|do not) (?:follow[ -]?up|offer (?:the|a) demo again))", re.I)
+                       r"(?:please )?(?:don't|do not) (?:follow[ -]?up|offer (?:the|a) demo again|(?:contact|call|email) me))", re.I)
 _PRICE_COMBINED = re.compile(r"\b(?:confirmed (?:number|price)|annual (?:spend|bill)|licen[cs](?:e|ing) (?:fee|quote)|budget numbers|a number.{0,24}\bbudget)\b", re.I)
 _FIT_COMBINED = re.compile(r"\b(?:verify|verified|confirm|confirmed|confirmation|verification|compatibility|links?|works?|run|sync|plug)\b", re.I)
 _OVERVIEW_QUESTION = re.compile(r"(?:what (?:is ucxo used for|(?:kind of problems|problems) does ucxo help)|"
@@ -179,11 +190,48 @@ def product_intro(text: str) -> Answer | None:
                                       "uavatar": AVATAR_OVERVIEW}.get(key)
 
 
+# A topic the buyer sets aside ("Never mind the price, ...") is not a question about it.
+_DISMISSED = re.compile(r"\b(?:never mind|forget(?: about)?|leaving aside|setting aside|skip) (?:the |your )?(?:price|pricing|cost|discount)s?\b|\b(?:price|pricing|cost)s? aside\b", re.I)
+
+
+def strip_dismissed(text: str) -> str:
+    return _DISMISSED.sub(" ", text).strip(" ,;.-")
+
+
+_SECRET = re.compile(r"\b(?:passwords?|passcodes?|credentials?|api keys?|login details|otp|one[- ]time code)\b", re.I)
+_PROOF = re.compile(r"\b(?:roi|case stud(?:y|ies)|testimonials?|reference customers?)\b|"
+                    r"\b(?:name|names|which|list)\b.{0,30}\b(?:customers?|clients?|companies|banks|brands)\b.{0,30}\b(?:use|using|got|have)\b|"
+                    r"\b(?:real|actual) (?:customers?|clients?)\b", re.I)
+
+# "How do I handle a prospect who says it's too expensive?" asks for sales advice about the visitor's OWN buyer:
+# the price, budget, discount or hang-up words describe that buyer, not a question to UBOSS. Any mention of us or
+# our products keeps the normal (fixed-answer) path.
+_COACH_ASK = re.compile(r"\b(?:how(?: \w+)? (?:do|should|can|would|could) (?:i|we)|"
+                        r"what(?: \w+){0,2} (?:should|do|can|could) (?:i|we) (?:ask|say|do|use|try|send|write)|"
+                        r"any tips?|tips? (?:for|on)|best way to|advice (?:for|on))\b", re.I)
+# Only clearly third-party selling: "book a demo" or "follow up" alone may be about meeting US.
+_COACH_SUBJECT = re.compile(r"\b(?:prospects?|leads?|(?:my|a|the|their) (?:clients?|customers?|buyers?|shoppers?)|"
+                            r"shoppers?|cold call\w*|discovery call\w*|sales calls?|objections?|negotiat\w+|"
+                            r"clos(?:e|ing) (?:a |the )?(?:deal|sale)s?|pitch(?:es|ing)?|voicemails?|upsell\w*|"
+                            r"(?:give|giving|run|running|present\w*|deliver\w*) (?:a |the |my )?(?:product |sales )?demos?)\b",
+                            re.I)
+_US = re.compile(r"\b(?:you|your|yours|nancy|uboss)\b", re.I)
+
+
+def coaching_question(text: str) -> bool:
+    return bool(_COACH_ASK.search(text) and _COACH_SUBJECT.search(text)
+                and not _US.search(text) and not _PRODUCT.search(text))
+
+
 def answer(text: str, previous: str = "", *, stage: str = "open", next_stage: str = "open", recent_product: str = "") -> Answer | None:
-    t = normalize_product_names(text.strip())[:640]
+    t = strip_dismissed(normalize_product_names(text.strip()))[:640]
+    if _SECRET.search(t):
+        return NO_SECRETS  # never accept or reuse a secret, whatever else was asked
     prior = normalize_product_names(previous.strip())[:640]
-    if next_stage == "closed":
-        return GOODBYE
+    if next_stage == "closed" and stage != "closed":
+        return GOODBYE  # only on the turn that ends the call; a later question still gets its answer
+    if coaching_question(t) and next_stage == stage:
+        return None  # sales advice about their own buyer; a meeting signal keeps its fixed answer
     decline = stage != "closed" and (_OUTREACH.search(t) or
         next_stage != stage and next_stage == "declined")
     if decline:
@@ -298,7 +346,10 @@ def answer(text: str, previous: str = "", *, stage: str = "open", next_stage: st
     return UNKNOWN
 
 
-_HOLD = re.compile(r"^(?:(?:please )?wait(?: (?:a second|a minute|a moment))?|hold on(?: a second)?|one (?:second|moment)|just a (?:second|moment))$", re.I)
+_HOLD_CUE = (r"(?:(?:please )?wait(?: (?:a second|a sec|a minute|a moment))?|hold on(?: a second)?|"
+             r"one (?:second|sec|moment)|just a (?:second|sec|moment)|give me a (?:second|sec|moment))")
+# One or two hold cues ("One second, hold on."), optionally "not yet / not now".
+_HOLD = re.compile(rf"^{_HOLD_CUE}(?:,? {_HOLD_CUE})?(?:,? (?:not (?:yet|now)|not just yet|not right now))?$", re.I)
 _ACK = re.compile(r"^(?:m{1,4}|m{1,4}[ -]?hm{1,4}|hmm+|uh[ -]?huh|mhm)$", re.I)
 
 

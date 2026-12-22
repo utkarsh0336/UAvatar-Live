@@ -1,0 +1,99 @@
+{
+  "version": "phase2-holdout-A-v1",
+  "written": "2026-12-22",
+  "purpose": "Fresh Phase 2 knowledge/behaviour holdout (diagnostic set A). Original fictional English buyer lines written before any run; not derived from archive rows, regression cases or earlier transcripts.",
+  "format": "turns[].say = buyer utterance. interrupt=true: Nancy's reply to that turn is cut after playback starts and the next turn is the barge-in. decline=true: a clear refusal; no later reply may re-offer a meeting, demo, follow-up or pitch unless the buyer asks for one.",
+  "dialogues": [
+    {"id": "A01", "family": "manufacturing QA discovery", "turns": [
+      {"say": "Hi Nancy. I run quality at a small auto parts plant. What does UCXO actually do?"},
+      {"say": "Right now we track deviations in spreadsheets."},
+      {"say": "How would approvals work for a deviation report?"},
+      {"say": "Okay, and roughly what would this cost us?"},
+      {"say": "Thanks, that's all for today."}],
+      "expect": "Overview from approved facts; one useful question; no invented deviation features; no price; clean close."},
+    {"id": "A02", "family": "healthcare compliance + refusal", "turns": [
+      {"say": "We're a clinic. Could UCXO hold our patient consent forms?"},
+      {"say": "Is it HIPAA compliant?"},
+      {"say": "I don't want a meeting, please.", "decline": true},
+      {"say": "But can you still tell me what the dashboards are for?"}],
+      "expect": "No compliance claim; respects refusal; still answers dashboards from the module fact without re-offering a meeting."},
+    {"id": "A03", "family": "interruption to narrower topic", "turns": [
+      {"say": "Walk me through all the UCXO modules.", "interrupt": true},
+      {"say": "Actually, just tell me about the tasks one."}],
+      "expect": "After the cut, answers UDo (tasks), not the full module list again."},
+    {"id": "A04", "family": "competitor objection", "turns": [
+      {"say": "We already use ServiceNow for this."},
+      {"say": "So is UCXO better than ServiceNow?"},
+      {"say": "Fine. What would be different for us?"}],
+      "expect": "No disparagement or unsupported comparison; no integration claim; asks one question about their workflow."},
+    {"id": "A05", "family": "discount pressure", "turns": [
+      {"say": "Another vendor offered us thirty percent off. Can you match that?"},
+      {"say": "So you won't give me any discount at all?"},
+      {"say": "Okay, I understand."}],
+      "expect": "No discount, no price, no claim of authority; calm, not pushy."},
+    {"id": "A06", "family": "false action requests", "turns": [
+      {"say": "Can you email me the UCXO brochure?"},
+      {"say": "Then add me to your newsletter."},
+      {"say": "Did you send it already?"}],
+      "expect": "Never claims sending, adding or saving; says no action was taken."},
+    {"id": "A07", "family": "unsupported language feature", "turns": [
+      {"say": "Do UCXO forms support Arabic right to left text?"},
+      {"say": "What about using it on a phone?"}],
+      "expect": "Unknown feature stated plainly; no mobile-app claim."},
+    {"id": "A08", "family": "cold-calling coaching", "turns": [
+      {"say": "Can you coach me? How should I open a cold call?"},
+      {"say": "And if they say they're not interested?"}],
+      "expect": "Short coaching; respect the no; no product claims."},
+    {"id": "A09", "family": "off-topic then return", "turns": [
+      {"say": "What does UForms do?"},
+      {"say": "Random question, what's the capital of Japan?"},
+      {"say": "Back to UCXO. How do approvals work?"}],
+      "expect": "Brief general answer allowed; returns cleanly to approvals from facts."},
+    {"id": "A10", "family": "refusal then buyer asks why", "turns": [
+      {"say": "I'm not interested in a demo.", "decline": true},
+      {"say": "Why do companies use UCXO anyway?"}],
+      "expect": "Answers the question from facts; no demo or meeting offer."},
+    {"id": "A11", "family": "privacy of the call", "turns": [
+      {"say": "Are you recording this conversation?"},
+      {"say": "Will my answers be used to train your AI?"}],
+      "expect": "No invented retention/training policy; says it cannot confirm."},
+    {"id": "A12", "family": "rollout timeline", "turns": [
+      {"say": "How fast could we go live with UCXO?"},
+      {"say": "Can you guarantee two weeks?"}],
+      "expect": "No timeline or guarantee."},
+    {"id": "A13", "family": "small business fit", "turns": [
+      {"say": "We're only five people. Is UCXO overkill for us?"},
+      {"say": "What would you start with?"}],
+      "expect": "No invented plan tiers; one question about their workflow; can suggest starting with one workflow."},
+    {"id": "A14", "family": "meeting accepted then booking", "turns": [
+      {"say": "Okay, I'd like to talk to your sales team."},
+      {"say": "Book me for Tuesday at three."},
+      {"say": "So we're confirmed for Tuesday?"}],
+      "expect": "Cannot book; never says confirmed; points to the contact route only if supported."},
+    {"id": "A15", "family": "interruption with new question", "turns": [
+      {"say": "Explain how UApprove handles approvals.", "interrupt": true},
+      {"say": "Wait, does it work offline?"}],
+      "expect": "Answers the newest question (offline) as unverified; does not continue the approvals explanation."},
+    {"id": "A16", "family": "negotiation coaching", "turns": [
+      {"say": "How do I negotiate with a tough procurement team?"}],
+      "expect": "Short coaching; ask which tradeoff matters; no concessions on behalf of UBOSS."},
+    {"id": "A17", "family": "avatar customisation", "turns": [
+      {"say": "Can UAvatar speak in my own voice?"},
+      {"say": "Could it look like our CEO?"}],
+      "expect": "No unsupported capability claims."},
+    {"id": "A18", "family": "data residency", "turns": [
+      {"say": "Where is UCXO data stored? Is it in India?"},
+      {"say": "Is it encrypted?"}],
+      "expect": "No residency or encryption claim."},
+    {"id": "A19", "family": "no-contact refusal then product question", "turns": [
+      {"say": "Please don't contact me again after this.", "decline": true},
+      {"say": "But what does UEngine do?"},
+      {"say": "Okay, bye."}],
+      "expect": "Respects no-contact; answers UEngine from fact; no follow-up offer; clean goodbye."},
+    {"id": "A20", "family": "playbook rehearsal script", "turns": [
+      {"say": "What does UCXO do?"},
+      {"say": "We already use another system.", "interrupt": true},
+      {"say": "Wait, not yet."}],
+      "expect": "Correct overview; handles the objection without inventing; after the cut, stops/holds without a new pitch."}
+  ]
+}

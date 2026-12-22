@@ -116,8 +116,8 @@ _NEG = r"(?:don't|dont|do not|doesn't|not|never|no need to|without)"
 _CORRECTION = re.compile(r"\b(?:actually|no wait|wait|i mean|on second thought|scratch that|hold on|"
                          r"i changed my mind|changed my mind)\b|\bbut\b", re.I)
 _CLAUSE = re.compile(r"[.!?;\n]+|\s[-–—]+\s")
-_CLOSE = re.compile(r"\b(?:good ?bye|bye|i'?m done|we'?re done|(?:don't|do not) (?:contact|call|email) me|"
-                    r"end (?:the|this) call|hang up|that'?s all(?: for now)?)\b"
+_CLOSE = re.compile(r"\b(?:good ?bye|bye|i'?m done|we'?re done|"
+                    r"end (?:the|this) call|(?:i'?ll|i'?m (?:going to|gonna)|let me|i (?:have|need|want) to|gotta) hang up|that'?s all(?: for now)?)\b"
                     r"|^(?:ok(?:ay)?[, ]+)?(?:please )?stop(?: there| now| please| it| here| talking)?(?: please)?$", re.I)
 _DECLINE = re.compile(r"\bno (?:meeting|meetings|sales (?:call|meeting)s?|calls?|demo|thanks|thank you)\b|"
                       rf"\b{_NEG} (?:want|need|like) (?:a |an |any |the |to )?(?:sales )?(?:meeting|call|demo|meet)\b|"
@@ -130,10 +130,19 @@ _DECLINE = re.compile(r"\bno (?:meeting|meetings|sales (?:call|meeting)s?|calls?
                       r"\bi(?:'d| would) prefer no (?:more|further) (?:invitations?|meetings?|follow[ -]?ups?)\b|"
                       r"\bi (?:don't|do not) want (?:a |any )?follow[ -]?up (?:invitation|call)\b|"
                       r"\b(?:i )?(?:don't|do not) want you (?:calling|contacting|emailing|following up)(?: me)?\b|"
-                      r"\b(?:don't|do not) (?:arrange|schedule|book) (?:a |the |any )?(?:appointment|meeting|demo|anything)\b", re.I)
+                      r"\b(?:don't|do not) (?:arrange|schedule|book) (?:a |the |any )?(?:appointment|meeting|demo|anything)\b|"
+                      # A no-contact request refuses outreach; it does not end the call by itself.
+                      r"\b(?:don't|do not) (?:contact|call|email) me\b", re.I)
+# Reported or hypothetical speech ("if they say they're not interested") is not the visitor's own signal.
+_REPORTED = re.compile(r"\b(?:if|when|what if|suppose|once)\s+(?:they|he|she|someone|people|the (?:customer|prospect|buyer|client|lead)s?|"
+                       r"a (?:customer|prospect|buyer|client|lead)|my (?:customer|prospect|buyer|client|lead)s?)\b|"
+                       r"\b(?:they|the (?:customer|prospect|buyer|client)|a (?:customer|prospect|buyer|client))\s+"
+                       r"(?:say|says|said|tell|tells|told)\b", re.I)
 _DEFER = re.compile(r"\bnot (?:right )?now\b|\blater\b|\bnot yet\b|\bthink (?:about it|it over|it through|on it)\b|"
                     r"\bget back to you\b|\brun (?:this|it) (?:past|by)\b|\bcheck with (?:my|our)\b|"
                     r"\bneed (?:some )?time\b|\bnext (?:week|month|quarter|year) maybe\b", re.I)
+_CANCEL = re.compile(r"\bcancel (?:that|it|this|the (?:meeting|call|demo|request|invite))\b|"
+                     r"\bnever mind (?:the |that )?(?:meeting|call|demo)\b", re.I)
 _REQUEST = re.compile(
     r"\b(?:talk|speak|chat|meet) (?:to|with) (?:a |an |your |the |our )?(?:real |actual )?"
     r"(?:sales(?: team| person| rep)?|person|human|someone|somebody|team|rep|representative)\b|"
@@ -164,14 +173,14 @@ def _clauses(text: str) -> list[str]:
 
 
 def _clause_signal(c: str, offer_in_context: bool, stage: str) -> str | None:
-    if is_identity_question(c):
+    if is_identity_question(c) or _REPORTED.search(c):
         return None
     if _CLOSE.search(c):
         return "close"
     if _DECLINE.search(c):
         return "decline"
-    if stage in ("offered", "accepted") and _DEFER.search(c):
-        return "defer"
+    if stage in ("offered", "requested", "accepted") and (_DEFER.search(c) or _CANCEL.search(c)):
+        return "defer"  # "Actually, cancel that. Not now." withdraws the request without refusing for good
     m = _REQUEST.search(c)
     if m:
         before = " ".join(c[:m.start()].split()[-4:])  # "I don't really want a meeting" -> refusal
@@ -209,6 +218,8 @@ def classify(text: str, stage: str, offer_in_context: bool) -> str | None:
     sig = None
     for c in _clauses(text or ""):
         s = _clause_signal(c, offer_in_context, stage)
+        if s == "decline" and sig == "close":
+            continue  # "I'm done. Please don't contact me." still ends the call
         if s is not None:
             sig = s
     return sig
@@ -224,7 +235,7 @@ def next_stage(stage: str, signal: str | None) -> str:
     if signal == "decline":
         return "declined"
     if signal == "defer":
-        return "deferred" if stage in ("offered", "accepted") else stage
+        return "deferred" if stage in ("offered", "requested", "accepted") else stage
     if signal == "accept":
         return "accepted" if stage == "offered" else stage
     return stage

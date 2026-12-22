@@ -78,6 +78,11 @@ class Settings:
     video_max_waiting: int = 1          # render jobs from all callers allowed to wait behind the running one
     trust_proxy: bool = False           # read the client address from X-Forwarded-For (behind the edge proxy)
     sales_pilot_prewarm: bool = True     # first audio chunks; only used by sales-pilot-local
+    sales_coaching_brief: bool = True    # coaching turns get the distilled KB playbook (rollback: SALES_COACHING_BRIEF=0)
+    sales_router_provider: str = "groq"   # "local": fine-tuned router on this PC, Groq router as fallback
+    sales_router_model: str = "nancy-router-qwen35-0.8b"
+    sales_router_url: str = "http://127.0.0.1:11500"   # Ollama /api/chat protocol (router_cls.py serve, or Ollama)
+    sales_router: bool = True            # groq-sales-local: model labels the turn, cards speak (rollback: SALES_ROUTER=0)
     sales_nancy: bool = False           # SALES_NANCY=1: Sales Nancy instructions + meeting state (rollback: 0)
 
     @property
@@ -104,6 +109,11 @@ class Settings:
             "sales_nancy": self.sales_nancy,
         }
 
+
+    @property
+    def sales_pipeline(self) -> bool:
+        """Grounded cards, router, coaching and pacing: the local pilot, or the same pipeline on the hosted site."""
+        return self.llm_provider in ("groq-sales-local", "groq-sales")
 
 def load_settings(env_path: Path | None = None) -> Settings:
     path = env_path or Path(os.environ.get("UAV_ENV_FILE", DEFAULT_ENV_PATH))
@@ -157,5 +167,10 @@ def load_settings(env_path: Path | None = None) -> Settings:
         video_max_waiting=max(0, int(get("VIDEO_MAX_WAITING", "1"))),
         trust_proxy=get("TRUST_PROXY", "0") in ("1", "true", "yes"),
         sales_pilot_prewarm=get("SALES_PILOT_PREWARM", "1").strip().lower() in ("1", "true", "yes", "on"),
+        sales_coaching_brief=get("SALES_COACHING_BRIEF", "1").strip().lower() in ("1", "true", "yes", "on"),
+        sales_router_provider=get("SALES_ROUTER_PROVIDER", "groq").strip().lower(),
+        sales_router_model=get("SALES_ROUTER_MODEL", "nancy-router-qwen35-0.8b"),
+        sales_router_url=get("SALES_ROUTER_URL", "http://127.0.0.1:11500"),
+        sales_router=get("SALES_ROUTER", "1").strip().lower() in ("1", "true", "yes", "on"),
         sales_nancy=get("SALES_NANCY", "0").strip().lower() in ("1", "true", "yes", "on"),
     )

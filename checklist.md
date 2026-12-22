@@ -364,3 +364,40 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [x] Run and inspect the real open-source CPU facial render on the fixed Nancy portrait. Keep it separate from live product acceptance.
 - [x] Prepare an opt-in FlashHead Pro setup with matching Pro model and Wan VAE; keep existing Lite defaults.
 - [ ] Obtain a compatible real-time runner and separately budget the first short speech/lip-sync test. Do not train body/hand movements or mark Phase 2 done based on the silent offline clip.
+
+### Phase 2 - Knowledge gate and holdout (Dec 22)
+- [x] Point 28: text-chat workflow image (private `text-chat-28/Nancy-Text-Chat-Workflow.png`).
+- [x] Router "LLM classifies, approved cards speak" + guard; tracker fixes; 24 test modules pass.
+- [x] Seal holdout A/B; run A baseline and candidate; freeze candidate before B.
+- [x] Holdout B: candidate 0 critical vs baseline 2 (manual grade).
+- [x] Offline buyer scenario recorded: 7/8 checks (ASR misheard "UApprove").
+- [x] FlashTalk offline sample, neutral vs sales prompt (~$1.37, pod deleted). [x] Human review of the A/B video (owner: OK).
+- [x] Signed performer release (Avantika).
+- [x] Phase 2 closed by owner decision; learned gesture training deferred to backlog (12 takes -> Schedule A -> GPU approval).
+- [x] Fresh sealed holdout C: 0 critical; post-B fixes hold on unseen phrasing.
+- [x] Tracker "cancel that" -> deferred; Whisper module-name fixes; steady voice rate; double hold cue.
+- [x] Offline buyer scenario re-run after fixes: 8/8.
+- [ ] Backlog (needs footage): learned gesture/expression training from Avantika's 12 takes.
+- [ ] Owner review of `sales_kb.py` card facts (`owner_review_pending`).
+
+### Dataset knowledge ingest (Dec 22)
+- [x] Rights check of all dataset files (55 archived sources: automatic training ingest = no).
+- [x] 3 new product cards (v4) + router labels; secret/proof guards; percent fix.
+- [x] Dataset held-out cases sealed as holdout D: 0 hard fails / 28.
+- [ ] Owner review of v4 cards and logged weak replies (EVAL-002/004/018, E10).
+
+### Full dataset ingest (Dec 22, owner decision: all sources yes)
+- [x] Owner override recorded (55 sources set to yes; original ZIP unchanged).
+- [x] Full local index: PDFs, DS01, DS02, all text files, media transcripts. Installed for start-nancy-sales.ps1.
+- [x] Local transcription of all 167 media files (115 with speech, 201 min).
+- [x] Distilled coaching notes (coaching turns only) and coaching routing fixes, unit-tested.
+- [ ] Re-run coaching set E (E08) after the Groq daily limit resets.
+- [ ] Gesture learning: needs GPU approval and a motion-controllable renderer.
+- [x] Local model speed test on RTX 3050 (llama3.2:3b, qwen3.5:4b, gemma3:4b): usable speed, not yet usable quality.
+- [x] Router fine-tune on the 3050: Qwen3.5-0.8B classifier. Gold set: 78.0% exact, 83.3% same answer, 93 ms (Groq 472 ms). Wired local-first with Groq fallback.
+- [x] Speech (Whisper + Kokoro) on the local GPU with CPU fallback. Fixture call, speech end to first audible: 1.8 s → 0.9–1.26 s.
+- [ ] Live call with the local router and GPU speech (needs Groq quota for the replies).
+- [x] Sales Nancy (`groq-sales`) live on uavatar-live.ubossai.com, 2026-12-22 17:39 IST (backup tag `uavatar-live:backup-20261222-120420`).
+- [ ] Real voice call on the site with an access code (owner). The two calls at 17:49 and 17:50 IST got no reply because background sound held the mic open; retry once the noise filter is live.
+- [x] Noise and echo filter in code (VAD level gate + echo check). 24 test modules and the offline fixture call pass.
+- [x] Noise and echo filter live on uavatar-live.ubossai.com, 2026-12-22 18:17 IST (backup tag `uavatar-live:backup-20261222-124341`).

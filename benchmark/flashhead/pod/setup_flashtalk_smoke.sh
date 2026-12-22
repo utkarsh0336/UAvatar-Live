@@ -63,6 +63,11 @@ smoke(){  # smoke OUT_DIR LOG [extra args]
 }
 smoke "$A/out" logs/smoke.log || true
 stamp "main smoke rc done: $(ls out/timing.json 2>/dev/null || echo NO_TIMING)"
+# Optional prompt A/B (Phase 2 delivery style): same seed, image and audio, only the text prompt differs.
+if [ -n "${FT_PROMPT_B:-}" ]; then
+  smoke "$A/out/prompt_b" logs/smoke_prompt_b.log --prompt "$FT_PROMPT_B" || true
+  stamp "prompt_b: $(ls out/prompt_b/timing.json 2>/dev/null || echo NO_TIMING)"
+fi
 # Optional latency experiments with shorter chunks (outside the vendor's trained 33-frame setting).
 for FN in ${FT_EXTRA_FRAME_NUMS:-}; do
   if [ $(( $(date +%s) - t0 )) -ge $(( ${FT_EXTRA_BEFORE_MIN:-12} * 60 )) ]; then stamp "skip frame_num $FN (time)"; continue; fi

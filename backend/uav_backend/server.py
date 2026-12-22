@@ -33,9 +33,9 @@ def log(msg: str) -> None:
 class App:
     def __init__(self, settings, stt=None, tts=None, llm=None):
         self.settings = settings
-        if settings.llm_provider in {"sales-pilot-local", "groq-sales-local"}:
-            from .sales_pilot import validate_local_settings
-            validate_local_settings(settings)
+        if settings.llm_provider in {"sales-pilot-local", "groq-sales-local", "groq-sales"}:
+            from .sales_pilot import validate_hosted_sales, validate_local_settings
+            (validate_hosted_sales if settings.llm_provider == "groq-sales" else validate_local_settings)(settings)
             if stt is None and not all((Path(settings.whisper_model_dir) / name).is_file()
                                        for name in ("model.bin", "config.json", "tokenizer.json")):
                 raise ValueError("sales-pilot-local needs installed Whisper files; no automatic downloads")
@@ -49,12 +49,12 @@ class App:
             if hasattr(m, "warm"):
                 m.warm()
         self.llm = llm or make_llm(settings)
-        if (settings.llm_provider in {"sales-pilot-local", "groq-sales-local"}
+        if (settings.llm_provider in {"sales-pilot-local", "groq-sales-local", "groq-sales"}
                 and settings.sales_pilot_prewarm and tts is None):
             from .sales_pilot import AVATAR_DEFINITION, PilotSpeechCache, QUICK_FACTS
             from .sales_grounded import PREWARM
             from .sales_coaching import FUNNEL, SKILLS, PRACTICE_CLARIFY, PRACTICE_REPLIES
-            local_groq = settings.llm_provider == "groq-sales-local"
+            local_groq = settings.sales_pipeline
             replies = (*QUICK_FACTS.values(), AVATAR_DEFINITION, *(a.text for a in PREWARM),
                        FUNNEL, *(skill.reply for skill in SKILLS), PRACTICE_CLARIFY, *PRACTICE_REPLIES.values()) if local_groq else None
             self.tts = PilotSpeechCache(self.tts, replies, whole_reply=local_groq)
@@ -358,7 +358,7 @@ def serve(settings, app: App | None = None, extra_origins: set[str] | None = Non
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="UAvatar-Live voice-preview backend")
     ap.add_argument("--env-file", type=Path, default=None, help="default: backend/.env")
-    ap.add_argument("--llm", choices=["groq", "fixture", "sales-pilot-local", "groq-sales-local"], default=None, help="override LLM_PROVIDER")
+    ap.add_argument("--llm", choices=["groq", "fixture", "sales-pilot-local", "groq-sales-local", "groq-sales"], default=None, help="override LLM_PROVIDER")
     ap.add_argument("--video-renderer", choices=["none", "fixture", "infinitetalk"], default=None,
                     help="override VIDEO_RENDERER (video replies mode)")
     args = ap.parse_args(argv)

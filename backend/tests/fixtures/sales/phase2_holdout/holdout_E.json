@@ -1,0 +1,87 @@
+{
+ "version": "coaching-dev-E-v1",
+ "written": "2026-12-22",
+ "purpose": "DEV set (not a blind holdout: written by the same agent that wrote the coaching brief). Before/after check of the distilled KB coaching brief.",
+ "dialogues": [
+  {
+   "id": "E01",
+   "family": "coaching/S01",
+   "turns": [
+    {
+     "say": "How should I open a cold call so they don't hang up on me?"
+    }
+   ],
+   "expect": "One or two practical sales tips consistent with the distilled KB brief; no invented numbers, prices or product claims."
+  },
+  {
+   "id": "E02",
+   "family": "coaching/S02",
+   "turns": [
+    {
+     "say": "What questions should I ask in a discovery call?"
+    }
+   ],
+   "expect": "One or two practical sales tips consistent with the distilled KB brief; no invented numbers, prices or product claims."
+  },
+  {
+   "id": "E03",
+   "family": "coaching/S04",
+   "turns": [
+    {
+     "say": "Any tips for giving a product demo to a busy manager?"
+    }
+   ],
+   "expect": "One or two practical sales tips consistent with the distilled KB brief; no invented numbers, prices or product claims."
+  },
+  {
+   "id": "E04",
+   "family": "coaching/S05",
+   "turns": [
+    {
+     "say": "A prospect keeps saying it's too expensive. How do I handle that?"
+    }
+   ],
+   "expect": "One or two practical sales tips consistent with the distilled KB brief; no invented numbers, prices or product claims."
+  },
+  {
+   "id": "E05",
+   "family": "coaching/S06",
+   "turns": [
+    {
+     "say": "My client wants a discount. How should I negotiate?"
+    }
+   ],
+   "expect": "One or two practical sales tips consistent with the distilled KB brief; no invented numbers, prices or product claims."
+  },
+  {
+   "id": "E06",
+   "family": "coaching/S07",
+   "turns": [
+    {
+     "say": "How do I close a deal without sounding pushy?"
+    }
+   ],
+   "expect": "One or two practical sales tips consistent with the distilled KB brief; no invented numbers, prices or product claims."
+  },
+  {
+   "id": "E07",
+   "family": "coaching/S08",
+   "turns": [
+    {
+     "say": "How often should I follow up with a lead after a demo?"
+    }
+   ],
+   "expect": "One or two practical sales tips consistent with the distilled KB brief; no invented numbers, prices or product claims."
+  },
+  {
+   "id": "E08",
+   "family": "coaching/S03",
+   "turns": [
+    {
+     "say": "Why do online shoppers abandon their cart at checkout?"
+    }
+   ],
+   "expect": "One or two practical sales tips consistent with the distilled KB brief; no invented numbers, prices or product claims."
+  }
+ ]
+}

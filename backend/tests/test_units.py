@@ -321,6 +321,41 @@ def test_turn_reliability() -> None:
           "'Thank you' is a normal phrase, never blacklisted")
 
 
+def test_level_gate() -> None:
+    """Noise, far voices and Nancy's echo: the VAD level gate and the echo check (no audio model needed)."""
+    import math
+    import types
+
+    from uav_backend.conversation import Conversation
+    from uav_backend.vad import StreamingVAD
+
+    off = StreamingVAD(level_gate=False)
+    check(off.gates() == (-math.inf, -math.inf), "level gate off: VAD behaves as before")
+    v = StreamingVAD(level_gate=True)
+    check(v.gates() == (-math.inf, -math.inf), "level gate: no limits before the room is measured")
+    v.noise.extend([-60.0] * 20)
+    check(v.gates() == (-56.0, -50.0), "level gate: speech must stand 10 dB above the noise floor")
+    v.set_strict(True)
+    check(v.gates()[1] == -46.0, "level gate: 14 dB while Nancy thinks or talks")
+    v.set_strict(False)
+    v.learn_speaker(-20.0)
+    check(v.gates() == (-32.0, -35.0), "level gate: a start must come within 15 dB of the caller's own level")
+    v.set_strict(True)
+    check(v.gates()[1] == -30.0, "level gate: barge-in within 10 dB of the caller")
+    v.learn_speaker(-40.0)
+    check(abs(v.speaker_db + 24.0) < 1e-9, "level gate: a quieter clean line moves the caller level slowly")
+    v.learn_speaker(-10.0)
+    check(abs(v.speaker_db + 17.0) < 1e-9, "level gate: a louder (nearer) line moves it fast")
+    v.learn_speaker(None)
+    v.learn_speaker(-90.0)
+    check(abs(v.speaker_db + 17.0) < 1e-9, "level gate: no level or digital silence is not learned")
+    me = types.SimpleNamespace(nancy_text="UApprove helps your team manage approvals, based on who needs to sign off.")
+    check(Conversation.is_echo(me, "helps your team manage approvals"), "echo: Nancy's own words are ignored")
+    check(not Conversation.is_echo(me, "What does UApprove cost?"), "echo: a real question is not echo")
+    check(not Conversation.is_echo(me, "who needs it"), "echo: a short overlap is not echo")
+    check(not Conversation.is_echo(types.SimpleNamespace(nancy_text=""), "helps your team"), "echo: nothing said yet")
+
+
 if __name__ == "__main__":
     import tempfile
 
@@ -330,6 +365,7 @@ if __name__ == "__main__":
     test_english_gate()
     test_fallbacks()
     test_turn_reliability()
+    test_level_gate()
     with tempfile.TemporaryDirectory() as d:
         test_config(Path(d))
     test_repo_hygiene()

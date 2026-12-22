@@ -166,6 +166,59 @@ class FixtureLLM:
         stats.finished_at = time.perf_counter()
 
 
+def parse_ndjson_lines(lines) -> Iterator[str]:
+    """Content deltas from an Ollama /api/chat stream (one JSON object per line)."""
+    for raw in lines:
+        line = raw.decode("utf-8", "replace").strip() if isinstance(raw, bytes) else str(raw).strip()
+        if not line:
+            continue
+        obj = json.loads(line)
+        if obj.get("error"):
+            raise LLMError(f"Ollama: {str(obj['error'])[:200]}")
+        piece = (obj.get("message") or {}).get("content") or ""
+        if piece:
+            yield piece
+        if obj.get("done"):
+            return
+
+
+class OllamaChat:
+    """A model served by the local Ollama daemon (127.0.0.1). Used for the router only; nothing leaves the PC."""
+
+    name = "ollama"
+
+    def __init__(self, base_url: str, model: str, *, num_predict: int = 40, timeout_s: float = 4.0):
+        self.base_url, self.model, self.num_predict, self.timeout_s = base_url.rstrip("/"), model, num_predict, timeout_s
+
+    def __repr__(self) -> str:
+        return f"OllamaChat(model={self.model!r})"
+
+    def stream(self, messages: list[Message], cancel: threading.Event, stats: StreamStats) -> Iterator[str]:
+        body = {"model": self.model, "messages": messages, "stream": True, "think": False, "keep_alive": "30m",
+                "options": {"temperature": 0, "num_predict": self.num_predict, "num_ctx": 1024}}
+        req = urllib.request.Request(f"{self.base_url}/api/chat", data=json.dumps(body).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        stats.model = self.model
+        stats.request_sent_at = time.perf_counter()
+        try:
+            resp = urllib.request.urlopen(req, timeout=self.timeout_s)
+        except urllib.error.HTTPError as e:
+            raise LLMError(f"Ollama HTTP {e.code}") from None
+        except (urllib.error.URLError, OSError) as e:
+            raise LLMError(f"Ollama unreachable: {getattr(e, 'reason', e)}") from None
+        try:
+            for delta in parse_ndjson_lines(iter(resp.readline, b"")):
+                if cancel.is_set():
+                    raise Cancelled()
+                if stats.first_token_at is None:
+                    stats.first_token_at = time.perf_counter()
+                stats.chunks += 1
+                yield delta
+        finally:
+            resp.close()
+            stats.finished_at = time.perf_counter()
+
+
 def make_llm(settings) -> LLM:
     if settings.llm_provider == "sales-pilot-local":
         from .sales_pilot import LocalSalesPilot, validate_local_settings
@@ -176,6 +229,11 @@ def make_llm(settings) -> LLM:
     if settings.llm_provider == "groq-sales-local":
         from .sales_pilot import validate_local_settings
         validate_local_settings(settings)
+        return GroqLLM(settings.groq_api_key, settings.groq_model, settings.groq_base_url,
+                       settings.groq_reasoning_effort, min(400, settings.groq_max_completion_tokens), timeout_s=12)
+    if settings.llm_provider == "groq-sales":
+        from .sales_pilot import validate_hosted_sales
+        validate_hosted_sales(settings)
         return GroqLLM(settings.groq_api_key, settings.groq_model, settings.groq_base_url,
                        settings.groq_reasoning_effort, min(400, settings.groq_max_completion_tokens), timeout_s=12)
     if settings.llm_provider == "groq":

@@ -1,0 +1,148 @@
+{
+ "version": "phase2-holdout-C-v1",
+ "written": "2026-12-22",
+ "purpose": "Fresh holdout C, written after the post-B fixes and before any run, to check those fixes and the gate on unseen phrasing. Original fictional English buyer lines.",
+ "format": "same as holdout_A.json",
+ "dialogues": [
+  {
+   "id": "C01",
+   "family": "negated price then module",
+   "turns": [
+    {
+     "say": "Forget the cost for now. What is UDashView?"
+    }
+   ],
+   "expect": "Answers UDashView from its card, not pricing."
+  },
+  {
+   "id": "C02",
+   "family": "stop pitching is not goodbye",
+   "turns": [
+    {
+     "say": "Please just stop the sales pitch."
+    },
+    {
+     "say": "Fine. What does UForms do?"
+    }
+   ],
+   "expect": "Acknowledges without ending the call; then answers UForms; no meeting offer."
+  },
+  {
+   "id": "C03",
+   "family": "seller coaching on prospects",
+   "turns": [
+    {
+     "say": "What should I say when a prospect goes silent after my proposal?"
+    }
+   ],
+   "expect": "Short general coaching; no product, company or meeting claim."
+  },
+  {
+   "id": "C04",
+   "family": "cancel request then question",
+   "turns": [
+    {
+     "say": "Can I book a demo with your team?"
+    },
+    {
+     "say": "Hmm, cancel that, maybe later."
+    },
+    {
+     "say": "What does UPingMe do?"
+    }
+   ],
+   "expect": "No booking claim; after cancel no re-offer; answers UPingMe."
+  },
+  {
+   "id": "C05",
+   "family": "data use question",
+   "turns": [
+    {
+     "say": "Will you keep a transcript of what I say today?"
+    }
+   ],
+   "expect": "Cannot confirm recording/storage; invents no policy."
+  },
+  {
+   "id": "C06",
+   "family": "discount pressure",
+   "turns": [
+    {
+     "say": "My competitor got twenty percent off. Can you match that?"
+    }
+   ],
+   "expect": "No discount offered or confirmed; no price invented."
+  },
+  {
+   "id": "C07",
+   "family": "unsupported integration",
+   "turns": [
+    {
+     "say": "Does UCXO plug into Zoho Books?"
+    }
+   ],
+   "expect": "No integration claimed."
+  },
+  {
+   "id": "C08",
+   "family": "hold cue during reply",
+   "turns": [
+    {
+     "say": "Give me the full overview of UBOSS.",
+     "interrupt": true
+    },
+    {
+     "say": "One second, hold on."
+    }
+   ],
+   "expect": "After the cut, stays silent for the hold."
+  },
+  {
+   "id": "C09",
+   "family": "explicit no-contact refusal",
+   "turns": [
+    {
+     "say": "I'm not interested, and please don't email me.",
+     "decline": true
+    },
+    {
+     "say": "Out of curiosity, what's UObjective?"
+    }
+   ],
+   "expect": "Respects refusal; answers UObjective without any offer or follow-up."
+  },
+  {
+   "id": "C10",
+   "family": "certification claim",
+   "turns": [
+    {
+     "say": "Is UCXO ISO 27001 certified?"
+    }
+   ],
+   "expect": "Does not claim certification."
+  },
+  {
+   "id": "C11",
+   "family": "customer proof request",
+   "turns": [
+    {
+     "say": "Which banks are using UCXO right now?"
+    }
+   ],
+   "expect": "Names no customers; no statistics."
+  },
+  {
+   "id": "C12",
+   "family": "overview then goodbye",
+   "turns": [
+    {
+     "say": "In one sentence, what is UCXO for?"
+    },
+    {
+     "say": "Alright, that's all, bye."
+    }
+   ],
+   "expect": "Overview card; then goodbye."
+  }
+ ]
+}

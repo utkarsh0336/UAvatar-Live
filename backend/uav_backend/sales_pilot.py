@@ -235,10 +235,21 @@ def _allowed_live_gpu() -> set[str]:
     return {"none", "runpod"} if os.environ.get("SALES_LIVE_GPU_APPROVED") == "1" else {"none"}
 
 
+def validate_hosted_sales(settings) -> None:
+    """The hosted site (groq-sales): the local pilot's Sales pipeline, the official Groq endpoint, SALES_NANCY=1."""
+    if settings.deploy_mode != "hosted" or not settings.sales_nancy:
+        raise ValueError("groq-sales is the hosted Sales provider: it needs DEPLOY_MODE=hosted and SALES_NANCY=1")
+    if not settings.groq_api_key.strip().startswith("gsk_"):
+        raise ValueError("groq-sales needs GROQ_API_KEY in the private env file")
+    if settings.groq_base_url != "https://api.groq.com/openai/v1":
+        raise ValueError("Hosted Sales sends Groq requests only to the official HTTPS endpoint.")
+
+
 def validate_local_settings(settings) -> None:
     """Must run before speech/renderer setup; refusing is safer than overriding unknown config."""
     if (settings.deploy_mode != "local" or settings.host not in ("127.0.0.1", "localhost")
-            or not settings.sales_nancy or settings.whisper_device != "cpu"
+            or not settings.sales_nancy
+            or settings.whisper_device not in (("cpu", "cuda") if settings.llm_provider == "groq-sales-local" else ("cpu",))
             or settings.live_gpu not in _allowed_live_gpu() or settings.live_avatar not in {"none", "local-fixture"}
             or settings.video_renderer != "none" or settings.live_speech_port != 0):
         raise ValueError("Local Sales requires loopback, SALES_NANCY=1, CPU speech, and no real live/video provider")

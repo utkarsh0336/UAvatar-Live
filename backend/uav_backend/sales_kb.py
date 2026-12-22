@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-REVISION = "nancy-sales-kb-2026-12-21-v3"
+REVISION = "nancy-sales-kb-2026-12-22-v4"
 REVIEW = "owner_review_pending"
 UBOSS_HOME = "https://ubossai.com/"
 UCXO_HOME = "https://ucxo.ai/"
@@ -45,6 +45,17 @@ RECORDS = Card("UCXO-RECORDS-01", UCXO,
 AVATAR = Card("UAVATAR-OVERVIEW-01", UAVATAR,
               "UBOSS describes UAvatar AI as a digital avatar designed for natural human-AI interaction. "
               "Do not infer real-time rendering capabilities or the call mode from this product description.")
+# v4 (2026-12-22): dataset candidate facts FACT-001, FACT-007, FACT-003/010 (first-party public pages, verified
+# 2026-12-18 by the dataset author). Paraphrased; owner review pending like every card here.
+OFFERINGS = Card("UBOSS-OFFERINGS-01", UBOSS_HOME,
+                 "The UBOSS website lists three offerings: UCXO.ai, UAvatar AI and Custom Solutions. "
+                 "No commercial terms; separate products are not equated.")
+CUSTOM = Card("UBOSS-CUSTOM-01", UBOSS_HOME,
+              "UBOSS publicly describes Custom Solutions as scoped assistants and connected workflows tailored to "
+              "customer needs. No promise of delivery, connectors, price or timeline.")
+PREVIEW = Card("UCXO-PREVIEW-01", UCXO + "#guided-preview",
+               "The UCXO page has a public guided preview that walks through a sample objective. It is an example "
+               "workflow, not a live customer system, ERP sync or implementation proof.")
 DEMO = Card("UBOSS-DEMO-01", CONTACT,
             "UBOSS has a public enquiry page for discussing UCXO demos and pilots. "
             "This call cannot send an enquiry, book, promise a response or collect contact details.")

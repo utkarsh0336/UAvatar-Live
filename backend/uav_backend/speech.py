@@ -11,6 +11,23 @@ from typing import Protocol
 
 import numpy as np
 
+_CUDA_READY = False
+
+
+def use_cuda_libs() -> None:
+    """Windows: put the pip-installed CUDA libraries (nvidia/*/bin on sys.path) where CTranslate2 and ONNX Runtime
+    look for them. They load cuBLAS/cuDNN lazily by name, so PATH is needed as well as add_dll_directory."""
+    global _CUDA_READY
+    if _CUDA_READY or os.name != "nt":
+        return
+    import glob
+    import sys
+    bins = sorted({b for p in sys.path if p for b in glob.glob(os.path.join(p, "nvidia", "*", "bin"))})
+    os.environ["PATH"] = os.pathsep.join(bins + [os.environ.get("PATH", "")])
+    for b in bins:
+        os.add_dll_directory(b)
+    _CUDA_READY = True
+
 
 # Names and product terms that must survive transcription unchanged.
 PRODUCT_TERMS = ["UAvatar-Live", "Nancy", "UBOSS", "UCXO"]
@@ -21,6 +38,11 @@ _TERM_FIXES = [
     (re.compile(r"\bU-?C-?X-?O\b|\bU-?XO\b", re.I), "UCXO"),
     (re.compile(r"\b(you|u)[ -]?avatar[ -]live\b", re.I), "UAvatar-Live"),
     (re.compile(r"\byou boss\b", re.I), "UBOSS"),
+    # Module names heard as English words (Phase 2 scenario: "What does UApprove do?" -> "you approve due").
+    (re.compile(r"\b(?:does|is|about|of) (?:the )?you[ -]?approve(?= (?:do|due|does|for|module)\b)", re.I), lambda m: m.group(0)[:m.group(0).lower().rfind("you")] + "UApprove"),
+    (re.compile(r"\bUApprove due\b", re.I), "UApprove do"),
+    (re.compile(r"\byou ping me\b", re.I), "UPingMe"),
+    (re.compile(r"\byou dash view\b", re.I), "UDashView"),
     # A lone "by" (optionally "by Nancy") is the farewell "Bye", never the preposition.
     (re.compile(r"^\s*by\b(?=[\s,.!]*(nancy)?[\s.!]*$)", re.I), "Bye"),
 ]
@@ -95,7 +117,19 @@ class WhisperSTT:
         from faster_whisper import WhisperModel
 
         threads = int(os.environ.get("WHISPER_CPU_THREADS", "8"))  # lower it on small hosts (e.g. 3 on a 4-vCPU VPS)
-        self.model = WhisperModel(model_dir, device=device, compute_type=compute_type, cpu_threads=threads)
+        self.device = device
+        if device == "cuda":
+            try:
+                use_cuda_libs()
+                self.model = WhisperModel(model_dir, device="cuda", compute_type=compute_type)
+                # CUDA libraries load on first use: fail here at startup, never in the middle of a call
+                list(self.model.transcribe(np.zeros(8000, dtype=np.float32), language="en", beam_size=1,
+                                           without_timestamps=True)[0])
+            except Exception as e:  # noqa: BLE001 - any CUDA problem means CPU speech, not a dead call
+                print(f"[speech] Whisper on CUDA failed ({type(e).__name__}); using CPU", flush=True)
+                self.device, compute_type = "cpu", "int8"
+        if self.device != "cuda":
+            self.model = WhisperModel(model_dir, device=self.device, compute_type=compute_type, cpu_threads=threads)
         self.lock = threading.Lock()
 
     def transcribe_cancelable(self, pcm16: bytes, sample_rate: int,
@@ -139,13 +173,26 @@ class KokoroTTS:
         from kokoro_onnx import Kokoro
 
         threads = int(os.environ.get("KOKORO_CPU_THREADS", "0"))  # 0 = onnxruntime default (all cores)
-        if threads > 0:
+        want_cuda = os.environ.get("KOKORO_DEVICE", "cpu").strip().lower() == "cuda"
+        self.device = "cpu"
+        if threads > 0 or want_cuda:
             import onnxruntime as ort
 
             opts = ort.SessionOptions()
-            opts.intra_op_num_threads = threads
-            opts.inter_op_num_threads = 1
-            sess = ort.InferenceSession(model_path, sess_options=opts, providers=["CPUExecutionProvider"])
+            if threads > 0:
+                opts.intra_op_num_threads = threads
+                opts.inter_op_num_threads = 1
+            providers: list = ["CPUExecutionProvider"]
+            if want_cuda:
+                use_cuda_libs()
+                # heuristic cuDNN choice and no arena over-growth: no first-call search spikes, small VRAM share
+                providers.insert(0, ("CUDAExecutionProvider", {"cudnn_conv_algo_search": "HEURISTIC",
+                                                               "arena_extend_strategy": "kSameAsRequested"}))
+            sess = ort.InferenceSession(model_path, sess_options=opts, providers=providers)
+            if sess.get_providers()[0] == "CUDAExecutionProvider":
+                self.device = "cuda"
+            elif want_cuda:
+                print("[speech] Kokoro on CUDA unavailable (needs onnxruntime-gpu for CUDA 12); using CPU", flush=True)
             self.k = Kokoro.from_session(sess, voices_path)
         else:
             self.k = Kokoro(model_path, voices_path)
