@@ -31,22 +31,28 @@ path measured first frame ~0.34 s after audio, so this is the realism-vs-latency
 - `ft_smoke.py` + `setup_flashtalk_smoke.sh` — one offline Nancy render through the engine, per-step timing
   JSON, pip freeze, nvidia-smi, input hashes, hard wall-clock limit. CPU tests: `python test_flashtalk_engine.py`.
 
-## Runs needing explicit approval (nothing has been started)
+## Runs (results 2026-12-22)
 
-Inputs (private, not in Git): approved Nancy still `d6a7040d…` cropped to `nancy_416x720.png`, frozen WAV
-`642340fd…` (5.44 s, "UCXO helps teams manage approvals and records…"). The preflight manifest still says
-`portrait_animation_permission: pending` — the owner must confirm before Run A.
+| Run | Hardware | Result | Spend |
+|---|---|---|---|
+| A | 1x H100 80GB SXM, $4.39/h | Identity kept, gestures, lip lag 0 (crude); 3.96 s/step (RTF 3.5) | ≈ $3.01 (2 attempts) |
+| B | 8x H100 80GB SXM, $35.12/h | **0.814 s median / 0.829 s p95 per 1.12 s step → real time**; 17-frame chunks 0.69 s per 0.48 s → not real time | ≈ $10.17 |
+| C | as B, via gpu_manager | Live call acceptance (Phase 3 gates) — **needs its own approval** | est. $0.59 per pod-minute + ~12 min cold start (~$7) |
 
-| Run | Hardware | Goal | Est. time | Est. cost (rate to be re-read live) |
-|---|---|---|---|---|
-| A | 1x H200 141 GB (or H100 80 GB) | Likeness, lip sync, hands/torso vs reference; 1-GPU step time | ≤ 50 min | ~$3–$4.5 at $3.59–$5.29/h |
-| B | 8x H100/H200 SXM | Real-time step p95 < 1.12 s; chunk-length experiment | ≤ 30 min | ~$11–$18 at $21.5–$35/h |
-| C | as B, via gpu_manager | Live call acceptance (Phase 3 gates) | per session | ~$0.36–$0.58 per call-minute + cold start |
+Live latency (estimate from measurements): speech end → first lip-synced frame ≈ STT + LLM first clause + TTS of
+1.12 s audio + 0.81 s step + transport ≈ 1.6–2.0 s. The 1.0 s target is not reachable with this model's 1.12 s
+chunk; the "listening" stream (silence chunks) keeps Nancy moving while she waits.
 
-Cold start downloads 56 GB per pod; a network volume (~60 GB) would avoid that for later runs (paid storage,
-separate approval). Each run: re-read the live rate and account GPU limit, copy `out/` back, terminate, confirm
-404 and billing. Do not run B unless A passes human review.
+## Live configuration (Run C)
+
+Bundle: `FT_CODE=… NANCY_IMG=… MODELS=… OUT=… bash benchmark/flashhead/pod/build_bundle_ft.sh` → `mt_bundle_ft.tgz`
+(code + Nancy crop + speech code; weights download on the pod at pinned revisions).
+Backend env: `LIVE_GPU_RENDERER=flashtalk`, `LIVE_GPU_GPU_COUNT=8`, `LIVE_GPU_GPU_TYPE=NVIDIA H100 80GB HBM3`,
+`LIVE_GPU_CLOUD=SECURE`, `LIVE_GPU_PRICE_PER_HR=35.12` (whole pod), `LIVE_GPU_CONTAINER_DISK_GB=150`,
+`LIVE_GPU_BOOT_TIMEOUT_S=1200`, `LIVE_GPU_BUNDLE_PATH=<mt_bundle_ft.tgz>`, plus day/month caps sized for
+~$35/h. `setup_eval.sh` installs the Run A/B pins; `boot.sh` starts `torchrun --nproc_per_node=8 fh_stream_server.py
+--engine flashtalk`. The cap check refuses a start whose worst case exceeds the day or month cap.
 
 ## Rollback
 
-Omit `--engine flashtalk` (default `flashhead`) — the staging FlashHead Lite path is untouched.
+Unset `LIVE_GPU_RENDERER`/`LIVE_GPU_GPU_COUNT` (defaults `flashhead`, 1 GPU) and use the FlashHead bundle — the staging FlashHead Lite path is untouched.

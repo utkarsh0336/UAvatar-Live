@@ -1,5 +1,18 @@
 # Status
 
+## Phase 3 — FlashTalk wired into the live call path (2026-12-22, no spend)
+
+- `gpu_manager`: new `LIVE_GPU_RENDERER` (flashhead|flashtalk) and `LIVE_GPU_GPU_COUNT`; the pod spec asks for N GPUs and the
+  bundle setup gets `UAV_RENDERER`/`UAV_GPUS` (whitelisted, nothing else from config reaches the shell). Defaults unchanged.
+- `setup_eval.sh`: FlashTalk branch with the Run A/B pins (torch 2.7.1, flash-attn 2.8.0.post2, xfuser 0.4.3, transformers 4.51.3,
+  diffusers 0.35.1) and pinned weight revisions; ready wait raised to 12 min. `boot.sh`: `torchrun --nproc_per_node=$UAV_GPUS
+  fh_stream_server.py --engine flashtalk`, av-shift 0 (Run A lag 0).
+- `build_bundle_ft.sh` (portable, checks the FlashTalk commit): bundle built privately at
+  `C:\Users\HP\AppData\Local\UAvatarLivePhase2\deploy\mt_bundle_ft.tgz` (sha256 `700d3d40…`, 0.8 MB, no weights/secrets).
+- Browser: the live canvas already fits any frame shape (416x720 portrait shown whole with a blurred fill); no change needed.
+- Verified: gpu manager 48 checks (new: 8-GPU spec, env parsing, shell whitelist, 8-GPU start refused above the day cap);
+  all 22 backend test modules; FlashTalk engine 4/4; silent-motion OK. Not verified on hardware: the full live call (Run C).
+
 ## Phase 3 Run B — FlashTalk-14B on 8x H100 SXM (2026-12-22, owner-approved: 8 GPU, ≤25 min, $15 cap)
 
 - **Spend ≈ $10.17**: pod `r2gvsmn2h51gn4`, RunPod Secure 8x NVIDIA H100 80GB HBM3, $35.12/h, 17.4 min (5 min of it pod boot). Deleted, `GET` 404 confirmed, `GET /pods` empty. Phase 3 GPU total today ≈ **$13.18** (Run A $3.01 + Run B $10.17).

@@ -67,6 +67,8 @@ class GpuError(RuntimeError):
 @dataclass
 class GpuConfig:
     gpu_type: str = "NVIDIA GeForce RTX 4090"
+    gpu_count: int = 1                       # FlashTalk-14B needs 8 (H100/H800-class) for real time
+    renderer: str = "flashhead"              # flashhead | flashtalk (bundle must contain that renderer)
     cloud: str = "SECURE"                    # SECURE | COMMUNITY
     data_center: str = "EU-RO-1"
     network_volume_id: str = ""              # optional volume mode; default is volume-less bundle mode
@@ -96,7 +98,7 @@ class GpuConfig:
     @staticmethod
     def from_env(get: Callable[[str, str], str]) -> "GpuConfig":
         c = GpuConfig()
-        for f, typ in (("gpu_type", str), ("cloud", str), ("data_center", str), ("network_volume_id", str),
+        for f, typ in (("gpu_type", str), ("gpu_count", int), ("renderer", str), ("cloud", str), ("data_center", str), ("network_volume_id", str),
                        ("bundle_path", str), ("image", str), ("container_disk_gb", int), ("min_cuda", str),
                        ("price_per_hr", float), ("max_pod_minutes", int), ("idle_seconds", float),
                        ("lease_ttl_s", float), ("max_sessions", int), ("day_cap_usd", float),
@@ -435,7 +437,7 @@ class LivePodManager:
         stop_at = datetime.fromtimestamp(self.clock() + (c.max_pod_minutes + c.cleanup_margin_min) * 60,
                                          timezone.utc)
         spec = {"name": name, "cloud": c.cloud, "image": c.image, "dataCenterIds": [c.data_center],
-                "gpu": {"id": c.gpu_type, "count": 1, "minCudaVersion": c.min_cuda},
+                "gpu": {"id": c.gpu_type, "count": c.gpu_count, "minCudaVersion": c.min_cuda},
                 "disk": c.container_disk_gb, "ports": ["22/tcp"],
                 "env": {"PUBLIC_KEY": pubkey, "UAV_LIVE": "1",
                         "UAV_SELF_DELETE_AT": str(int(self.clock() + (c.max_pod_minutes + c.cleanup_margin_min) * 60))},
@@ -684,6 +686,11 @@ class BundleProvisioner:
         return subprocess.run(["ssh", *_ssh_opts(Path(self.cfg.key_dir), p), "-p", str(p.ssh_port), f"root@{p.ip}",
                                cmd], capture_output=True, text=True, timeout=timeout)
 
+    def _setup_env(self) -> str:
+        """Renderer selection for setup_eval.sh/boot.sh (SSH sessions do not see the pod-spec env)."""
+        r = self.cfg.renderer if self.cfg.renderer in ("flashhead", "flashtalk") else "flashhead"
+        return f"UAV_RENDERER={r} UAV_GPUS={max(1, int(self.cfg.gpu_count))}"
+
     def step(self, p: PodState) -> str:
         """waiting (ssh not up yet) | running | ready | failed"""
         try:
@@ -697,7 +704,7 @@ class BundleProvisioner:
                     self.log(f"live gpu: bundle upload to {p.pod_id} failed: {r.stderr[-200:]}")
                     return "waiting"
                 r = self._ssh(p, GUARD + "cd /root && tar -xzf mt_bundle.tgz && cd uav-mt && "
-                              "sed -i 's/\\r$//' *.sh && (nohup bash setup_eval.sh > logs_setup_eval.log 2>&1 "
+                              "sed -i 's/\\r$//' *.sh && (" + self._setup_env() + " nohup bash setup_eval.sh > logs_setup_eval.log 2>&1 "
                               "< /dev/null &) && echo STARTED", 120)
                 if "STARTED" not in r.stdout:
                     self.log(f"live gpu: setup start on {p.pod_id} failed: {r.stderr[-200:]}")

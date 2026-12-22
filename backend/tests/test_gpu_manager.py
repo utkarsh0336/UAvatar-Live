@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from uav_backend.gpu_manager import GpuConfig, GpuError, LivePodManager, SpendLedger
+from uav_backend.gpu_manager import BundleProvisioner, GpuConfig, GpuError, LivePodManager, SpendLedger
 
 PASSED = []
 
@@ -402,9 +402,31 @@ def t_retry_and_diagnosis(tmp: Path) -> None:
           "repeated retries never wait past created + boot timeout + extra cap")
 
 
+def t_flashtalk_multi_gpu(tmp: Path) -> None:
+    env = {"LIVE_GPU_RENDERER": "flashtalk", "LIVE_GPU_GPU_COUNT": "8", "LIVE_GPU_GPU_TYPE": "NVIDIA H100 80GB HBM3"}
+    c = GpuConfig.from_env(lambda k, d: env.get(k, d))
+    check(c.renderer == "flashtalk" and c.gpu_count == 8, "env selects the FlashTalk renderer on 8 GPUs")
+    check(BundleProvisioner(c)._setup_env() == "UAV_RENDERER=flashtalk UAV_GPUS=8", "setup gets renderer + GPU count")
+    check(BundleProvisioner(GpuConfig(renderer="x; rm -rf /"))._setup_env() == "UAV_RENDERER=flashhead UAV_GPUS=1",
+          "unknown renderer falls back to FlashHead (nothing from config reaches the shell)")
+    check(GpuConfig().gpu_count == 1 and GpuConfig().renderer == "flashhead", "defaults unchanged: 1 GPU FlashHead")
+    clock = Clock()
+    api = FakeApi(clock)
+    m = make(tmp, clock, api, gpu_count=8, renderer="flashtalk", price_per_hr=35.12, day_cap_usd=40,
+             month_cap_usd=100)
+    try:
+        make(tmp / "low", clock, api, gpu_count=8, price_per_hr=35.12, day_cap_usd=20).acquire("c0", nostatus)
+        check(False, "8-GPU hour above the day cap must refuse")
+    except GpuError as e:
+        check(e.code == "limits" or "cap" in str(e), "8-GPU pod refused when its worst case exceeds the day cap")
+    m.acquire("c1", nostatus)
+    spec = next(p["spec"] for p in api.pods.values() if "spec" in p)
+    check(spec["gpu"]["count"] == 8, "pod spec asks for 8 GPUs")
+
+
 def main() -> int:
     tests = [t_zero_cost, t_lifecycle_60s, t_concurrency, t_lost_create, t_failures, t_cancel_and_leases, t_restart,
-             t_delete_errors_and_race, t_retry_and_diagnosis]
+             t_delete_errors_and_race, t_retry_and_diagnosis, t_flashtalk_multi_gpu]
     for t in tests:
         with tempfile.TemporaryDirectory() as d:
             t(Path(d))
