@@ -401,3 +401,25 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [ ] Real voice call on the site with an access code (owner). The two calls at 17:49 and 17:50 IST got no reply because background sound held the mic open; retry once the noise filter is live.
 - [x] Noise and echo filter in code (VAD level gate + echo check). 24 test modules and the offline fixture call pass.
 - [x] Noise and echo filter live on uavatar-live.ubossai.com, 2026-12-22 18:17 IST (backup tag `uavatar-live:backup-20261222-124341`).
+- [x] Warm welcome at call start (no name needed), warm small talk, warmer persona and fixed lines (2026-12-23).
+- [x] Second-opinion speech recognition: base.en, then small.en on unsure lines; idle keep-warm for the speech models.
+- [x] Both live on uavatar-live.ubossai.com, 2026-12-23 10:12 IST (backup tag `uavatar-live:backup-20261223-043503`).
+- [ ] Owner call on the site to confirm the welcome, the tone and recognition on a real voice.
+- [x] "Tell me more" goes deeper through the reviewed cards; no line repeated in a call; "repeat that" repeats (2026-12-23).
+- [x] Varied wording (`SALES_VARIATION=1` on the site): welcome, small talk, bridges, paraphrased reviewed lines.
+- [x] Dynamic conversation live on uavatar-live.ubossai.com, 2026-12-23 10:48 IST (backup tag `uavatar-live:backup-20261223-050820`).
+- [x] Salesperson-style answers to product, pick, buy, recommend, why, who-uses, benefit, demo, trial and identity questions, local with no LLM call (2026-12-23).
+- [x] Salesperson answers live on uavatar-live.ubossai.com, 2026-12-23 11:31 IST (backup tag `uavatar-live:backup-20261223-054755`).
+- [x] Natural turn-taking: Nancy keeps talking over "mm-hmm", coughs and noise. She stops for words or continued speech, and waits on unfinished lines (2026-12-23).
+- [x] Generated (Groq) replies are spoken sentence by sentence.
+- [x] Caller memory: a problem or kind of business the caller states shapes the next answers.
+- [x] End-of-call summary for Sales calls: the topics' source pages and a contact link.
+- [x] Hosted speech cache fills in the background: the site serves at once, and a deploy now takes it down for 17 s instead of 3 min 22 s.
+- [x] All of the above live on uavatar-live.ubossai.com, 2026-12-23 12:25 IST (backup tag `uavatar-live:backup-20261223-065300`).
+- [ ] Owner call on the site: "mm-hmm" and "Stop" while Nancy talks, a stated problem, then "Which one should I buy?".
+- [x] The welcome is not cut off by sound at call start; words over it are answered after it. Unheard reply captions are removed (2026-12-23).
+- [x] The caller's sign-in name is used on site calls too: "Hi <name>, and welcome!". It stays out of model prompts, logs and saved state (2026-12-23).
+- [x] Welcome and name fixes live on uavatar-live.ubossai.com, 2026-12-23 12:37 IST (backup tag `uavatar-live:backup-20261223-070546`).
+- [x] Sign-in text matches the name use; live 2026-12-23 12:41 IST (backup tag `uavatar-live:backup-20261223-070841`).
+- [ ] Test call on the live link (greeting heard in full, name used).
+- [ ] Owner: fill in `docs/OWNER_FACTS_NEEDED.md` (card review, missing facts, privacy decision for lead capture).

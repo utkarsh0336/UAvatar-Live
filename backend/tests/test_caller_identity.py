@@ -35,7 +35,7 @@ class IdentityTests(unittest.TestCase):
         while time.monotonic()<deadline and not finals(c):
             time.sleep(.01)
         self.assertEqual(len(finals(c)), 1)
-        self.assertIn("Hi Asha.", finals(c)[0]["text"])
+        self.assertIn("Hi Asha, and welcome!", finals(c)[0]["text"])
         tid = finals(c)[0]["turn_id"]
         c.on_playback({"type": "playback", "event": "started", "turn_id": tid})
         c.on_playback({"type": "playback", "event": "ended", "turn_id": tid})
@@ -54,6 +54,138 @@ class IdentityTests(unittest.TestCase):
         say(other, os, "What is my name?")
         self.assertEqual(finals(other)[0]["text"], "I don't have a name for you in this call.")
         self.assertEqual(len(llm.calls), 1)
+
+    def test_welcome_without_a_name_and_warm_small_talk(self):
+        """Hosted callers give no name: Nancy still welcomes them, and greets back warmly without the LLM."""
+        from uav_backend.sales_flow import HOW_ARE_YOUS, OPENINGS, THANKSES
+        from uav_backend.sales_grounded import GOODBYE
+        llm = CaptureLLM(FixtureLLM(first_token_delay_s=0, token_delay_s=0, reply="The workflow has a review step."))
+        c, s = make_conv(llm, settings=Settings(llm_provider="groq-sales-local", sales_nancy=True))
+        c.on_message({"type": "hello", "mode": "voice"})
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not finals(c):
+            time.sleep(.01)
+        self.assertIn(finals(c)[0]["text"], [a.text for a in OPENINGS])
+        tid = finals(c)[0]["turn_id"]
+        c.on_playback({"type": "playback", "event": "started", "turn_id": tid})
+        c.on_playback({"type": "playback", "event": "ended", "turn_id": tid})
+        say(c, s, "Hi Nancy, how are you?")
+        self.assertIn(finals(c)[-1]["text"], [a.text for a in HOW_ARE_YOUS])
+        say(c, s, "Thank you so much.")
+        self.assertIn(finals(c)[-1]["text"], [a.text for a in THANKSES])
+        self.assertFalse(llm.calls)
+        self.assertIn("do not introduce yourself again", c.system_prompt("What is UCXO?"))
+        self.assertIn("Goodbye", GOODBYE.text)
+
+    def test_tell_me_more_goes_deeper_and_never_repeats(self):
+        """Owner, 2026-12-23: "tell me more" repeated the same definition. Each follow-up must add a new
+        reviewed line; "repeat that" repeats word for word; the same question again gets something new."""
+        from uav_backend import sales_grounded as g
+        llm = CaptureLLM(FixtureLLM(first_token_delay_s=0, token_delay_s=0, reply="The workflow has a review step."))
+        c, s = make_conv(llm, settings=Settings(llm_provider="groq-sales-local", sales_nancy=True))
+        replies = []
+        for text in ("What is UCXO?", "Tell me more about this.", "Tell me more.", "What else?",
+                     "Give me an example.", "And?", "How does it work?"):
+            say(c, s, text)
+            replies.append(finals(c)[-1]["text"])
+        self.assertEqual(len(set(replies)), len(replies), replies)
+        self.assertIn(g.MODULE_OVERVIEW.text, replies[1])
+        say(c, s, "Sorry, can you repeat that?")
+        self.assertEqual(finals(c)[-1]["text"], replies[-1])
+        say(c, s, "What is UCXO?")
+        self.assertNotIn(finals(c)[-1]["text"], replies)
+        say(c, s, "Tell me more about pricing.")
+        self.assertNotIn(g.MODULE_OVERVIEW.text, finals(c)[-1]["text"])
+        self.assertIn("pricing", finals(c)[-1]["text"])  # a price question keeps its reviewed rule
+
+    def test_sales_questions_answered_like_a_salesperson(self):
+        """Owner, 2026-12-23: "Is there any product you can sell me?" got only a question back. Nancy names the
+        offerings, helps pick one, goes deeper on the pick, and answers buying questions, all from reviewed facts."""
+        from uav_backend import sales_flow as f
+        from uav_backend import sales_grounded as g
+        llm = CaptureLLM(FixtureLLM(first_token_delay_s=0, token_delay_s=0, reply="x"))
+        c, s = make_conv(llm, settings=Settings(llm_provider="groq-sales-local", sales_nancy=True))
+        offer_q = f.SUFFIXES[g.OFFERINGS.text][0]
+        expected = [
+            ("Is there any product that you can sell to me?", f"Yes, absolutely! {f.PITCHES[0]} {offer_q}"),
+            ("The first one.", f"Great choice! {g.OVERVIEW.text} {f.SUFFIXES[g.OVERVIEW.text][0]}"),
+            ("Yes, please.", f"Sure! {g.MODULE_OVERVIEW.text} {f.SUFFIXES[g.MODULE_OVERVIEW.text][0]}"),
+            ("Approvals.", f"Got it. {g.MODULE_ANSWERS['uapprove'].text} {f.OFFERS_DEEPER[0]}"),
+            ("I want to buy it.", f.BUY.text),
+            ("Who are you?", g.IDENTITY.text),
+            ("What do you sell?", f"As I mentioned, {f.PITCHES[0]} {offer_q}"),
+            ("How can UCXO help my business?", f.BENEFIT_AGAIN.text),
+            ("Documents.", f"Got it. {g.MODULE_ANSWERS['urecords'].text} {f.OFFERS_DEEPER[0]}"),
+        ]
+        for text, reply in expected:
+            say(c, s, text)
+            self.assertEqual(finals(c)[-1]["text"], reply, text)
+        c2, s2 = make_conv(llm, settings=Settings(llm_provider="groq-sales-local", sales_nancy=True))
+        for text, reply in (("What can you do for me?", f.HELP.text), ("Why should I choose UCXO?", f.WHY.text),
+                            ("Who uses UCXO?", f.WHO_USES.text), ("Which product should I buy?", f.RECOMMEND.text),
+                            ("How can UCXO help my business?", f.BENEFIT.text),
+                            ("Can you explain UCXO in simple words?", f.SIMPLE.text),
+                            ("Tell me about custom solutions.",
+                             f"Sure! {g.CUSTOM_SOLUTIONS.text} {f.SUFFIXES[g.CUSTOM_SOLUTIONS.text][0]}"),
+                            ("Can I get a demo?", g.DEMO_LINK.text), ("Can I try it for free?", g.TRIAL_TERMS.text)):
+            say(c2, s2, text)
+            self.assertEqual(finals(c2)[-1]["text"], reply, text)
+        self.assertEqual(llm.calls, [])
+        say(c2, s2, "How much does it cost?")
+        self.assertIn("pricing", finals(c2)[-1]["text"])  # price keeps its reviewed rule
+        say(c2, s2, "I don't want to buy anything.")
+        self.assertNotEqual(finals(c2)[-1]["text"], f.BUY.text)
+        allowed = {"UBOSS", "UCXO", "UAvatar AI"}
+        import re
+        names = re.compile(r"\bU[A-Z][A-Za-z]+(?: AI)?\b|\bUCXO\b|\bUBOSS\b")
+        for line in (*f.PITCHES, *(a.text for a in (f.BUY, f.RECOMMEND, f.WHY, f.WHO_USES, f.BENEFIT,
+                                                      f.BENEFIT_AGAIN, f.SIMPLE, f.HELP))):
+            self.assertLessEqual(set(names.findall(line)), allowed, line)
+            self.assertIn(line, f.PREWARM_TEXTS)
+            self.assertEqual(f.speech_parts(line), [line])
+
+    def test_caller_needs_are_remembered_and_used(self):
+        """Owner, 2026-12-23: what the caller says about their work shapes the next answers (their words only)."""
+        from uav_backend import sales_flow as f
+        from uav_backend import sales_grounded as g
+        llm = CaptureLLM(FixtureLLM(first_token_delay_s=0, token_delay_s=0, reply="x"))
+        c, s = make_conv(llm, settings=Settings(llm_provider="groq-sales-local", sales_nancy=True))
+        offer = f.OFFERS_DEEPER[0]
+        for text, reply in (
+                ("We are a hospital.", f"Thanks for sharing! For your hospital, {f._ASK_WORKFLOW}"),
+                ("Our approvals are really slow.", f"That sounds frustrating. {g.MODULE_ANSWERS['uapprove'].text} {offer}"),
+                ("Which one should I buy?", f"Since you mentioned approvals, I'd start with UCXO. Its UApprove module is "
+                                            f"the place to look. {offer}")):
+            say(c, s, text)
+            self.assertEqual(finals(c)[-1]["text"], reply, text)
+        self.assertEqual((c.flow.needs, c.flow.industry), (["uapprove"], "hospital"))
+        self.assertEqual(llm.calls, [])
+        say(c, s, "Is it good for hospitals?")  # a question states nothing, and claims stay unverified
+        self.assertEqual(finals(c)[-1]["text"], f.WHO_USES.text)
+
+    def test_varied_wording_same_facts(self):
+        """Owner, 2026-12-23: answers must not sound the same every call. Variants keep the reviewed facts."""
+        import random
+        import re
+        from uav_backend import sales_flow as f
+        from uav_backend import sales_grounded as g
+        seen = set()
+        for seed in range(8):
+            mem = f.Memory(vary=True, rng=random.Random(seed))
+            reply, canon, _ = f.fresh(mem, g.OVERVIEW.text)
+            self.assertEqual(canon, g.OVERVIEW.text)
+            self.assertIn(reply, (g.OVERVIEW.text, *f.VARIANTS[g.OVERVIEW.text]))
+            seen.add(reply)
+        self.assertGreater(len(seen), 1)
+        mem = f.Memory(vary=True)
+        first = f.local_turn("Thank you.", mem, introduced=True)[0]
+        self.assertNotEqual(first, f.local_turn("Thank you.", mem, introduced=True)[0])
+        names = re.compile(r"\bU[A-Z][A-Za-z]+(?:-Live| AI)?\b|\bUCXO\b|\bUBOSS\b")
+        for canon, variants in f.VARIANTS.items():
+            for v in variants:
+                self.assertIn(v, f.PREWARM_TEXTS)
+                self.assertLessEqual(set(names.findall(v)), set(names.findall(canon)) | {"UBOSS"}, v)
+        self.assertEqual(f.Memory().wording(g.OVERVIEW.text), g.OVERVIEW.text)  # variation off: reviewed text
 
     def test_speech_only_spelling(self):
         text = "UCXO handles approvals; ucxo’s example is here. PREUCXO is not a term."

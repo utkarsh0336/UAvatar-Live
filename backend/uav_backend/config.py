@@ -78,6 +78,7 @@ class Settings:
     video_max_waiting: int = 1          # render jobs from all callers allowed to wait behind the running one
     trust_proxy: bool = False           # read the client address from X-Forwarded-For (behind the edge proxy)
     sales_pilot_prewarm: bool = True     # first audio chunks; only used by sales-pilot-local
+    sales_variation: bool = False        # SALES_VARIATION=1: varied wording of the same reviewed lines (site)
     sales_coaching_brief: bool = True    # coaching turns get the distilled KB playbook (rollback: SALES_COACHING_BRIEF=0)
     sales_router_provider: str = "groq"   # "local": fine-tuned router on this PC, Groq router as fallback
     sales_router_model: str = "nancy-router-qwen35-0.8b"
@@ -167,6 +168,7 @@ def load_settings(env_path: Path | None = None) -> Settings:
         video_max_waiting=max(0, int(get("VIDEO_MAX_WAITING", "1"))),
         trust_proxy=get("TRUST_PROXY", "0") in ("1", "true", "yes"),
         sales_pilot_prewarm=get("SALES_PILOT_PREWARM", "1").strip().lower() in ("1", "true", "yes", "on"),
+        sales_variation=get("SALES_VARIATION", "0").strip().lower() in ("1", "true", "yes", "on"),
         sales_coaching_brief=get("SALES_COACHING_BRIEF", "1").strip().lower() in ("1", "true", "yes", "on"),
         sales_router_provider=get("SALES_ROUTER_PROVIDER", "groq").strip().lower(),
         sales_router_model=get("SALES_ROUTER_MODEL", "nancy-router-qwen35-0.8b"),

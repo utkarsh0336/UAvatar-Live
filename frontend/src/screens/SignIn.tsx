@@ -14,7 +14,7 @@ interface Props {
 /**
  * Preview entry screen. Authentication is not wired yet, so this screen collects
  * no credentials: it offers a clearly labelled "Continue to preview" action and an
- * optional first name that stays in this browser tab's memory.
+ * optional first name: kept in this browser tab and sent to the call only so Nancy can greet the caller by it.
  */
 export function SignIn({ initialName, onContinue, accessRequired = false, onAccessGranted }: Props) {
   const [name, setName] = useState(initialName);
@@ -105,7 +105,7 @@ export function SignIn({ initialName, onContinue, accessRequired = false, onAcce
           </h2>
           {accessRequired ? (
             <p className="uav-form__lead">
-              This preview is private. Enter the access code you were given. Your first name stays in this browser tab.
+              This preview is private. Enter the access code you were given.
             </p>
           ) : (
             <p className="uav-form__lead">
@@ -152,7 +152,7 @@ export function SignIn({ initialName, onContinue, accessRequired = false, onAcce
               aria-describedby={hintId}
             />
             <span id={hintId} className="uav-field__hint">
-              Used only to greet you on screen.
+              Used only to greet you, on screen and by voice in the call. Not saved.
             </span>
           </label>
 

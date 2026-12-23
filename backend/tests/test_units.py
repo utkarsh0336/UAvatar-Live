@@ -180,9 +180,51 @@ def test_english_gate() -> None:
           "a lone 'by' is the farewell; 'by' inside a sentence is kept")
     import inspect
     from uav_backend import speech as _sp
-    src = inspect.getsource(_sp.WhisperSTT.transcribe)
+    src = inspect.getsource(_sp.WhisperSTT._decode)
     check(_sp.STT_BEAM == 5 and "STT_PROMPT_MIN_S" in src,
           "STT: beam 5, product-term prompt only on utterances longer than STT_PROMPT_MIN_S")
+
+
+def test_second_pass():
+    """An unsure base.en line is heard again by the larger model; a confident one is not."""
+    print("Second opinion (larger Whisper model)")
+    import threading
+    import types
+    from uav_backend import speech as _sp
+
+    class FakeModel:
+        def __init__(self, text, lp):
+            self.text, self.lp, self.calls = text, lp, []
+
+        def transcribe(self, audio, **kw):
+            self.calls.append(kw)
+            seg = types.SimpleNamespace(text=self.text, avg_logprob=self.lp, tokens=[1, 2, 3],
+                                        compression_ratio=1.2, no_speech_prob=0.05)
+            return iter([seg]), None
+
+    def stt(first, second):
+        s = object.__new__(_sp.WhisperSTT)
+        s.model, s.escalate, s.lock = first, second, threading.Lock()
+        return s
+
+    import numpy as np
+    pcm = (np.zeros(16000, dtype="<i2")).tobytes()
+    base, small = FakeModel(" What does UApprove do?", -0.2), FakeModel(" What does UApprove do?", -0.1)
+    tr = stt(base, small).transcribe(pcm, 16000)
+    check(len(small.calls) == 0 and tr.second_pass == "" and base.calls[0].get("temperature") == 0.0,
+          "confident line: one greedy pass, larger model not asked")
+    base, small = FakeModel(" What does a UB do?", -1.2), FakeModel(" What does UApprove do?", -0.3)
+    tr = stt(base, small).transcribe(pcm, 16000)
+    check(tr.text == "What does UApprove do?" and tr.second_pass == "used" and small.calls[0].get("temperature") == 0.0,
+          "unsure line: the larger model's more confident text is used")
+    base, small = FakeModel(" What does a UB do?", -1.2), FakeModel(" UAvatar AI, UAvatar AI, UAvatar", -0.2)
+    tr = stt(base, small).transcribe(pcm, 16000)
+    check(tr.text == "What does a UB do?" and tr.second_pass == "kept_first",
+          "a second answer that only repeats the prompt is ignored")
+    base = FakeModel(" Hello.", -1.2)
+    tr = stt(base, None).transcribe(pcm, 16000)
+    check(tr.second_pass == "" and "temperature" not in base.calls[0],
+          "no second model (local PC): unchanged single pass with Whisper's temperature fallback")
 
 
 class _FakeWS:
@@ -363,6 +405,7 @@ if __name__ == "__main__":
     test_groq_offline()
     test_chunker()
     test_english_gate()
+    test_second_pass()
     test_fallbacks()
     test_turn_reliability()
     test_level_gate()

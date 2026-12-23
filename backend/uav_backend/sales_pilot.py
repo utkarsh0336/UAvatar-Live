@@ -125,22 +125,37 @@ def local_quick_fact(text: str, *, avg_logprob: float, no_speech_prob: float) ->
 class PilotSpeechCache:
     """Read-only cache of first chunks for this one voice. Unknown text is never retained."""
 
-    def __init__(self, tts, replies=None, *, whole_reply=False):
-        from .speech import SentenceChunker, clean_for_speech
-
+    def __init__(self, tts, replies=None, *, whole_reply=False, background=False, log=None):
         self.tts = tts
         self.sample_rate = tts.sample_rate
         self.first_chunks = {}
-        for reply in COPY.values() if replies is None else replies:
+        self.ready = threading.Event()
+        items = list(COPY.values() if replies is None else replies)
+        if background:
+            # Hosted: ~200 phrases took 3.4 min on 4 CPUs (6+ min on 2), and the site was down for all of it
+            # during a deploy. Serve at once; until a phrase is cached it is synthesized on demand.
+            threading.Thread(target=self._fill, args=(items, whole_reply, log), daemon=True,
+                             name="speech-prewarm").start()
+        else:
+            self._fill(items, whole_reply, log)
+
+    def _fill(self, items, whole_reply, log=None) -> None:
+        from .speech import SentenceChunker, clean_for_speech
+
+        t0 = time.perf_counter()
+        for reply in items:
             if whole_reply:
                 first = clean_for_speech(reply)
             else:
                 c = SentenceChunker()
                 first = (c.feed(reply) + c.flush())[0]
             if first not in self.first_chunks:
-                pcm = tts.synthesize(first).copy()
+                pcm = self.tts.synthesize(first).copy()
                 pcm.setflags(write=False)
                 self.first_chunks[first] = pcm
+        self.ready.set()
+        if log:
+            log(f"speech prewarm: {len(self.first_chunks)} phrases in {time.perf_counter() - t0:.0f}s")
 
     def synthesize(self, text: str):
         cached = self.first_chunks.get(text)

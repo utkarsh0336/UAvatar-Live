@@ -15,14 +15,16 @@ RUN npm run build
 FROM python:3.12-slim-bookworm AS models
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /models
-# Kokoro v1.0 ONNX (Apache-2.0) and Whisper base.en in CTranslate2 format (MIT).
+# Kokoro v1.0 ONNX (Apache-2.0), Whisper base.en and small.en (second opinion on unsure lines) in
+# CTranslate2 format (MIT).
 RUN set -eu; \
     get() { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 50000 --speed-time 30 --max-time 900 -o "$1" "$2"; }; \
-    mkdir -p kokoro whisper/base.en; \
+    mkdir -p kokoro whisper/base.en whisper/small.en; \
     get kokoro/kokoro-v1.0.onnx  https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx; \
     get kokoro/voices-v1.0.bin   https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin; \
     for f in config.json model.bin tokenizer.json vocabulary.txt; do \
       get whisper/base.en/$f https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/$f; \
+      get whisper/small.en/$f https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/$f; \
     done; \
     printf '%s\n' \
       "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5  kokoro/kokoro-v1.0.onnx" \
@@ -31,6 +33,10 @@ RUN set -eu; \
       "2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef  whisper/base.en/model.bin" \
       "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df  whisper/base.en/tokenizer.json" \
       "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf  whisper/base.en/vocabulary.txt" \
+      "666a9605530ac1f61fa8177f3702b4dacec9966749e42610839fcc32661d5fae  whisper/small.en/config.json" \
+      "62b2a45b05ee59acb4a5341b33ee35e041395d378d418a18acfe4c9e768ee37a  whisper/small.en/model.bin" \
+      "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df  whisper/small.en/tokenizer.json" \
+      "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf  whisper/small.en/vocabulary.txt" \
       | sha256sum -c -
 
 # ---------- 3. Runtime ----------
@@ -56,6 +62,8 @@ ENV PYTHONUNBUFFERED=1 \
     VIDEO_OUT_DIR=/data/video-replies \
     VIDEO_RENDERER=none \
     WHISPER_MODEL_DIR=/models/whisper/base.en \
+    WHISPER_ESCALATE_MODEL_DIR=/models/whisper/small.en \
+    SALES_VARIATION=1 \
     KOKORO_MODEL=/models/kokoro/kokoro-v1.0.onnx \
     KOKORO_VOICES=/models/kokoro/voices-v1.0.bin \
     UAV_ENV_FILE=/nonexistent
