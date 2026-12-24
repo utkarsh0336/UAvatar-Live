@@ -1,0 +1,186 @@
+/* Sofia on the home page. Only new class names, and only the design tokens of theme.css: nothing of the existing design changes. */
+.sofia-slot,
+.sofia-stage,
+.sofia {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.sofia-slot,
+.sofia {
+  overflow: hidden;
+}
+.sofia {
+  background: var(--uav-violet-950);
+  color: var(--uav-on-violet);
+}
+/* The lowest part of the picture (below her top) stays outside the frame. */
+.sofia__face {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 112%;
+  object-fit: cover;
+  object-position: 50% 0;
+}
+.sofia::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 44%;
+  background: linear-gradient(rgba(26, 11, 61, 0), rgba(26, 11, 61, 0.86));
+  pointer-events: none;
+}
+.sofia__chip {
+  position: absolute;
+  z-index: 1;
+  left: var(--uav-s-3);
+  top: var(--uav-s-3);
+}
+.sofia__credit {
+  position: absolute;
+  z-index: 1;
+  right: var(--uav-s-3);
+  top: var(--uav-s-3);
+  padding: var(--uav-s-2) var(--uav-s-3);
+  border-radius: var(--uav-r-pill);
+  background: rgba(26, 11, 61, 0.55);
+  color: var(--uav-on-violet);
+  font-size: var(--uav-fs-xs);
+}
+.sofia__foot {
+  position: absolute;
+  z-index: 1;
+  inset: auto var(--uav-s-3) var(--uav-s-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--uav-s-2);
+}
+.sofia__caption {
+  margin: 0;
+  max-height: 7em;
+  overflow: auto;
+  font-size: var(--uav-fs-sm);
+  line-height: 1.4;
+  text-shadow: 0 1px 6px rgba(26, 11, 61, 0.9);
+}
+.sofia__caption b {
+  color: var(--uav-violet-300);
+}
+.sofia__bar {
+  display: flex;
+  gap: var(--uav-s-2);
+  align-items: center;
+}
+.sofia__input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 var(--uav-s-4);
+  border: 1px solid var(--uav-glass-border);
+  border-radius: var(--uav-r-pill);
+  background: rgba(26, 11, 61, 0.72);
+  color: var(--uav-on-violet);
+  font: inherit;
+  font-size: var(--uav-fs-md);
+}
+.sofia__input::placeholder {
+  color: var(--uav-on-violet-muted);
+}
+.sofia__button {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--uav-glass-border);
+  border-radius: 50%;
+  background: rgba(26, 11, 61, 0.72);
+  color: var(--uav-on-violet);
+  cursor: pointer;
+}
+.sofia__button svg {
+  position: relative;
+}
+.sofia__button--end {
+  border-color: transparent;
+  background: var(--uav-danger);
+}
+/* The microphone button fills from below with the visitor's voice. */
+.sofia__level {
+  position: absolute;
+  inset: 0;
+  background: var(--uav-violet-500);
+  transform: scaleY(var(--sofia-level, 0));
+  transform-origin: 50% 100%;
+}
+.sofia__tap {
+  display: none;
+}
+
+/* In the corner, only while a talk goes on outside the hero. */
+.sofia-dock {
+  position: fixed;
+  z-index: 40;
+  right: var(--uav-s-5);
+  bottom: var(--uav-s-5);
+  width: 280px;
+  aspect-ratio: 4 / 5;
+  border: 1px solid var(--uav-glass-border);
+  border-radius: var(--uav-r-xl);
+  box-shadow: var(--uav-shadow-pop);
+}
+.sofia-dock:empty {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  /* The hero picture is a small circle here: a tap on it starts the talk, which then opens at the bottom of the screen. */
+  .sofia-slot .sofia__chip,
+  .sofia-slot .sofia__credit,
+  .sofia-slot .sofia__foot {
+    display: none;
+  }
+  .sofia-slot .sofia__tap {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    display: grid;
+    place-items: end center;
+    padding: 0 0 6px;
+    border: 0;
+    border-radius: 50%;
+    background: linear-gradient(rgba(26, 11, 61, 0) 55%, rgba(26, 11, 61, 0.8));
+    color: var(--uav-on-violet);
+    cursor: pointer;
+  }
+  .sofia-dock {
+    left: var(--uav-s-3);
+    right: var(--uav-s-3);
+    bottom: max(var(--uav-s-3), env(safe-area-inset-bottom));
+    width: auto;
+    height: 156px;
+    aspect-ratio: auto;
+  }
+  /* During a talk the page is longer by the height of this bar, so that its buttons can be scrolled above it. */
+  body:has(.sofia-dock:not(:empty)) {
+    padding-bottom: calc(168px + max(var(--uav-s-3), env(safe-area-inset-bottom)));
+  }
+  .sofia-dock .sofia__face {
+    width: 118px;
+    height: 174px;
+  }
+  .sofia-dock .sofia::after {
+    display: none;
+  }
+  .sofia-dock .sofia__chip,
+  .sofia-dock .sofia__foot {
+    left: 130px;
+  }
+  .sofia-dock .sofia__caption {
+    max-height: 2.8em;
+  }
+}

@@ -1,5 +1,28 @@
 # Status
 
+## 2026-12-25 — Sofia, a talking AI avatar on the home page (branch `sofia-home-avatar`, local only)
+- **Input:** `sofia-kit.zip` from the owner, unpacked outside the repo. Its patch was made on commit `dc079cb`, which is not in this clone; it applied to the local files without conflicts.
+- **What it is:** Sofia stands in the hero picture frame of `SignIn.tsx`, where Nancy's photo was. Her face is drawn live in the visitor's browser (WebGL2). Her voice is **61 prerecorded lines picked by fixed rules**, not a language model. This does **not** count as the live-avatar milestone.
+- **Changed:** `App.tsx`, `SignIn.tsx`, `.gitignore`. **New:** `frontend/src/sofia/`, `frontend/public/assets/sofia/v1/` (about 25 MB; the owner allowed these files in Git), `frontend/scripts/verify-sofia.mjs`, `frontend/scripts/sofia/`. No change to the backend, `education/`, `deploy/`, environment files or npm packages.
+- **Fixes to the kit:**
+  - `sofia.js`, `engine.ts`, `Sofia.tsx`: after a visit to the microphone check or a call, her face could not be drawn again on the home page until a reload, because the viewer gives up the canvas's drawing context. She now gets a new canvas.
+  - `sofia.css`: on phones her bar covered "Continue to preview" and "Start a call" during a talk, at every scroll position. The page now has extra room at the bottom while the bar is open.
+  - `verify-sofia.mjs`: Chrome's fake microphone beeps every 500 ms. With echo cancelling (Chrome 158, Windows) this looked like a visitor who never stops talking, and 4 of the 19 checks failed. The test now uses a silent recording. Two checks were added for the two fixes above; both fail on the build without the fixes.
+- **Evidence (this PC, headless, Intel Iris Xe):**
+  - `npm run build` passes before and after.
+  - `verify-sofia.mjs`: 21/21 on the dev server and 21/21 on the production preview.
+  - Simulated visitor (noise as the voice, a stand-in for speech recognition; scripts not in the repo): the spoken talk 18/18 in Chrome and 18/18 in Edge; access code, mute, End and the way back after a simulated Nancy call 13/13; coming back during a slow download 8/8. Her voice was silent 70 to 80 ms after the first simulated words.
+  - Home page before and after at 7 sizes (360x640 to 1440x900): 0 pixels differ outside the picture frame. Microphone check: 0 pixels. Avatar page: the same elements, positions and styles.
+  - `npm run verify` gives the same result before and after: 18 checks pass, "captions control disabled + labelled" fails, then a click timeout in the call screen (`verify-flow.mjs:119`). This is an old problem and was not touched.
+- **Licences:** the texts in `licences/` are identical to upstream OpenIris (code Apache-2.0, face CC BY 4.0). `openavatar-behaviour.js` is identical to upstream; `openavatar-viewer.js` differs only by the documented background picture. The "Credits" link must stay.
+- **Known limits:**
+  - Speech recognition is the browser's own service. Chrome sends the visitor's voice to Google for it, so it needs the internet. The page itself contacted only its own server in the tests.
+  - During a talk the label in the frame shows "Listening" or "Speaking" instead of "AI avatar". On phones the small round picture has neither the label nor the "Credits" link until a talk is open; then "Credits" is in the bar.
+  - The home page no longer loads Nancy's photo (2 MB) in advance, so on a slow connection it appears a moment later on the avatar page.
+  - On narrow phones (390 px and less) the hint "Or type here" in her bar is cut off.
+- **Not tested:** a real microphone, voice or loudspeaker; a real phone; Safari and Firefox; a hosted server; a real call with Nancy (only the simulated preview call).
+- **Next:** the owner tests with a real microphone in Chrome. Nothing was pushed or deployed; no cloud, GPU or paid service was used.
+
 ## Point 19 (A1 Avatar Natural): manager demo + acceptance points (2026-12-17, 10:22-11:22 IST)
 Private folder: `C:\Users\USER\Documents\UAvatar-private\natural-demo-19\` (outputs in `out\`, logs in `logs\`; not in the repo).
 - **Generated conversation demonstration** `out\UAvatar-Natural-Manager-Demo.mp4`:

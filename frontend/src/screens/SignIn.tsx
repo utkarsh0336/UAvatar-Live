@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
-import { AVATARS } from "../avatars";
-import { Brand, Portrait } from "../components/Brand";
+import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
+import { SofiaSlot } from "../sofia/Sofia";
 
 interface Props {
   initialName: string;
@@ -25,7 +25,6 @@ export function SignIn({ initialName, onContinue, accessRequired = false, onAcce
   const hintId = useId();
   const codeId = useId();
   const codeErrId = useId();
-  const nancy = AVATARS[0];
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -71,15 +70,9 @@ export function SignIn({ initialName, onContinue, accessRequired = false, onAcce
             <span className="uav-hero-title__soft"> face to face.</span>
           </h1>
           <p className="uav-hero-lead">Speak naturally with a live AI presenter who listens, answers, and lets you interrupt.</p>
-          {nancy && (
-            <figure className="uav-hero-portrait">
-              <Portrait avatar={nancy} className="uav-hero-portrait__img" eager alt={`${nancy.name}, your presenter`} />
-              <figcaption className="uav-glass-chip">
-                <span className="uav-dot uav-dot--live" aria-hidden="true" />
-                {nancy.name} · {nancy.role}
-              </figcaption>
-            </figure>
-          )}
+          <figure className="uav-hero-portrait">
+            <SofiaSlot />
+          </figure>
           <ul className="uav-hero-points">
             <li>
               <Icon name="mic" size={18} /> Just talk: no typing

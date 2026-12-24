@@ -2,6 +2,16 @@
 
 Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/STATUS.md).
 
+## Sofia on the home page (2026-12-25)
+- [x] Put Sofia live into the hero picture frame of the home page; Nancy stays on the avatar page.
+- [x] Pass `verify-sofia.mjs` on the dev server and the production preview (desktop, access code, phone size).
+- [x] Check speaking, interrupting, "go on" and opening pages with a simulated voice in Chrome and Edge.
+- [x] Compare the home page before and after: nothing outside the picture frame moved.
+- [x] Check the licences against upstream OpenIris; keep the "Credits" link in the frame.
+- [ ] Test with a real microphone and loudspeaker in Chrome, and on a real phone.
+- [ ] Decide whether phones need a visible "AI avatar" label and "Credits" link before a talk starts.
+- [ ] Deploy (only when the owner asks).
+
 ## 1. Foundation
 - [x] Inspect workspace and local tools
 - [x] Project rules (AGENTS.md)

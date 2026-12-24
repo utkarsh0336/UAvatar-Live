@@ -90,3 +90,6 @@ benchmark/audio/
 # Frontend: private local media (portraits) never committed
 frontend/public/local-media/
 frontend/verify-out/
+
+# Sofia, the avatar of the home page: public, licensed web files (see licences/ in that folder), needed by the build
+!frontend/public/assets/sofia/**

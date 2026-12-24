@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { findAvatar, type AvatarProfile } from "./avatars";
+import { AVATARS, findAvatar, type AvatarProfile } from "./avatars";
 import { AvatarSelect } from "./screens/AvatarSelect";
 import { CallRoom } from "./screens/CallRoom";
 import { PreCall, type CallPrefs } from "./screens/PreCall";
 import { SignIn } from "./screens/SignIn";
 import { createSession } from "./session/createSession";
+import type { SofiaPage } from "./sofia/engine";
+import { Sofia } from "./sofia/Sofia";
 
 type Route =
   | { screen: "signin" }
@@ -94,9 +96,15 @@ export function App() {
     );
   }
 
+  // Sofia, the avatar of the home page: she can open the screens before a call, and is off on the microphone check and in a call.
+  const sofiaPage: SofiaPage | null = route.screen === "signin" ? "home" : route.screen === "select" ? "select" : null;
+  const sofiaGoes = (page: SofiaPage) => setRoute(page === "home" ? { screen: "signin" } : page === "select" ? { screen: "select" } : { screen: "precall", avatarId: AVATARS[0].id });
+
   return (
-    <div ref={mainFocus} tabIndex={-1} className="uav-root" data-screen={route.screen}>
-      {content}
-    </div>
+    <Sofia page={sofiaPage} can={(page) => page === "home" || !access.required || access.ok} go={sofiaGoes}>
+      <div ref={mainFocus} tabIndex={-1} className="uav-root" data-screen={route.screen}>
+        {content}
+      </div>
+    </Sofia>
   );
 }
