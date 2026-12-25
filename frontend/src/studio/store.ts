@@ -36,6 +36,9 @@ export interface Own {
 
 const NOA: Own = { id: "noa", name: "Noa", stage: "ready", noa: true, photos: {}, person: "ai", consent: "", voiceWords: "", cards: RECOMMENDED, voice: 0, moment: 2, verdict: {}, redoing: [], redone: [], tries: 0 };
 
+/** The sample lesson with still pictures, under the name of an avatar of the service. Stage 3 of the module replaces it. */
+export const example = (id: string, name: string): Own => ({ ...NOA, id, name, noa: false });
+
 /** The avatars of this visit. They live only in the open page: a reload forgets them, and nothing is sent anywhere. */
 let avatars: Own[] = [NOA];
 let made = 0;

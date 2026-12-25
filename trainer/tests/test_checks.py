@@ -1,6 +1,7 @@
 """The real checks: size, light, one person, and the green behind a clip."""
 import io
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import numpy as np
@@ -55,6 +56,13 @@ class Photos(unittest.TestCase):
         front, back = (Image.open(Practice().kit / f"photos/{n}.png").convert("RGB") for n in ("head_front", "head_back"))
         two = Image.fromarray(np.hstack([np.asarray(front)] * 2))
         self.assertEqual([checks.count_faces(p) for p in (front, back, two)], [1, 0, 2])
+
+
+    @unittest.skipUnless((big("models") / checks.FACES).is_file(), "the face finder is missing on this device")
+    def test_two_avatars_are_checked_at_the_same_time(self):
+        photo = Image.new("RGB", (1024, 1024), (128, 128, 128))
+        with ThreadPoolExecutor(8) as pool:
+            self.assertEqual(set(pool.map(checks.count_faces, [photo] * 80)), {0})
 
 
 class Clips(unittest.TestCase):

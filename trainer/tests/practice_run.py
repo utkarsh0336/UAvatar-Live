@@ -18,14 +18,12 @@ from .client import UPLOAD, Client, drawn
 
 
 def main(keep: str = "") -> None:
-    kit, models = home() / "avatars/eitan", big("models")
+    kit = home() / "avatars/eitan"
     if not kit.is_dir():
         sys.exit(f"The files of the kit are missing: {kit}")
     data = Path(keep) if keep else Path(tempfile.mkdtemp(prefix="trainer-practice-"))
     shutil.copytree(kit, data / "avatars/eitan")
-    if models.is_dir():
-        shutil.copytree(models, data / "models")
-    os.environ["UAVATAR_TRAINER_DATA"] = str(data)
+    os.environ |= {"UAVATAR_TRAINER_BIG": str(big("")), "UAVATAR_TRAINER_DATA": str(data)}  # the models stay where they are
     from ..service.web import Server  # only now: it opens the folder
 
     server, began = Server(0), time.monotonic()

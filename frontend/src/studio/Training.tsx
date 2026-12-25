@@ -322,7 +322,7 @@ export function Scenery({ scene, chip, who }: { scene: Scene; chip: string; who:
 const CHAPTERS = { lesson: "Sample lesson", question: "A student asks" };
 
 /** The sample lesson: every picture stays as long as its sound. */
-function Player({ avatar }: { avatar: Own }) {
+export function Player({ avatar }: { avatar: Own }) {
   const sound = useSound();
   const [chapter, setChapter] = useState<keyof typeof CHAPTERS>("lesson");
   const [at, setAt] = useState(0);

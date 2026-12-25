@@ -41,6 +41,7 @@ With the dev server running (or the production build: `npm run build`, `npm run 
 | `node scripts/verify-sofia-brain.mjs` | what she understands, and that every line has a recording (no browser needed) |
 | `node scripts/verify-sofia-speed.mjs` | how long she needs to answer |
 | `node scripts/verify-studio.mjs <outDir>` | the whole way through the custom module |
+| `node scripts/verify-trainer.mjs <outDir>` | the same pages with the service of [trainer](../trainer/README.md), which it starts by itself; needs the private sample files |
 
 The pictures in `<outDir>` contain private portraits, so keep them out of Git. The spoken talks run in real time, 14 at once: do not start other tests beside them. Tools to change Sofia's lines and her picture: `scripts/sofia/README.md`. The older tests (`verify-voice`, `verify-conversation`, …) need the backend, and some of them paid services; `scripts/enter.mjs` leads them from the first page to the microphone check.
 

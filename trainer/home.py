@@ -18,8 +18,8 @@ def home() -> Path:
 
 def big(name: str) -> Path:
     """The folder for the models or for the Python environment. Never where OneDrive would copy it into the cloud."""
-    here = home()
-    return (Path.home() / "UAvatar-trainer" if "onedrive" in str(here).lower() else here) / name
+    here = os.environ.get("UAVATAR_TRAINER_BIG") or (Path.home() / "UAvatar-trainer" if "onedrive" in str(home()).lower() else home())
+    return Path(here) / name
 
 
 @cache

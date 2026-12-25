@@ -1,0 +1,135 @@
+/* Only for the pages that work with the service (VITE_TRAINER=1). Everything else comes from studio.css. */
+.st-strip + .st-crumbs + .st-hint,
+.st form > .st-hint {
+  margin-top: 1rem;
+}
+.st-hint code {
+  font-family: var(--uav-mono);
+}
+
+.st-places__frame img[src*="/body_"] {
+  background: none;
+  object-fit: contain;
+}
+
+/* A clip is stored as one picture: the colour above, the mask below. */
+.st-clip {
+  display: block;
+  overflow: hidden;
+  background: linear-gradient(#f3f1ef, #d9d5d1);
+}
+.st-clip.st-shot--none {
+  display: grid;
+}
+.st-clip > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-position: top;
+  background-size: 100% 200%;
+  mask-mode: luminance;
+  mask-position: bottom;
+  mask-size: 100% 200%;
+}
+.st .st-moves--square .st-shot {
+  aspect-ratio: 1;
+}
+
+/* Where it runs, and my limit. */
+.st .st-where {
+  display: grid;
+  gap: 0.625rem;
+  margin: 1.75rem 0 0;
+  padding: 0;
+}
+.st-where legend {
+  margin-bottom: 0.625rem;
+  font-weight: var(--uav-fw-semibold);
+}
+.st-where .st-choice > span:first-of-type {
+  flex: 1;
+  color: var(--uav-muted);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+.st-where .st-choice b {
+  display: block;
+  color: var(--uav-ink);
+  font-size: 0.9375rem;
+}
+.st-limit {
+  max-width: 28rem;
+  margin-top: 1.75rem;
+}
+
+/* What happened during a run. */
+.st-notes {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+}
+.st-notes li {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+}
+.st-notes time {
+  color: var(--uav-muted);
+}
+.st-notes [data-kind="again"] span,
+.st-notes [data-kind="lost"] span {
+  color: var(--uav-warning-ink);
+}
+
+/* Marks for single results. */
+.st-voices li {
+  flex-wrap: wrap;
+}
+.st-voices li > .st-choice {
+  flex: 1 1 10rem;
+}
+.st-pill--small {
+  min-height: 1.75rem;
+  margin-top: 0.375rem;
+  padding: 0 0.625rem;
+  font-size: 0.75rem;
+}
+.st-voices .st-pill--small {
+  flex: none;
+  margin-top: 0;
+}
+.st .st-gallery .st-tag {
+  display: inline-block;
+  margin-top: 0.25rem;
+  color: var(--uav-violet-800);
+  font-size: 0.6875rem;
+}
+.st .st-gallery .st-made {
+  color: var(--uav-warning-ink);
+}
+.st-gallery li > .st-pill--small > span,
+.st-moves li > .st-pill--small > span {
+  margin: 0;
+  color: inherit;
+}
+.st-parts fieldset .hm-textlink {
+  align-self: center;
+}
+.st-clips {
+  margin-top: 1.5rem;
+  scroll-margin-top: 6rem;
+}
+.st-clips h3 {
+  margin-top: 1.25rem;
+}
+.st .st-clips ul {
+  display: grid;
+  gap: 1rem;
+}
+.st .st-clips li {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}

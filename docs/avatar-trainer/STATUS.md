@@ -2,12 +2,12 @@
 
 Read this first in every session. Keep it short: facts, not stories. Newest on top.
 
-**Next step:** Stage 2, step 1 (the switch `VITE_TRAINER=1` and the path `/trainer`).
+**Next step:** Stage 3, step 1 (the strokes of the smart board).
 
 | Stage | State | Tried on | Evidence |
 |---|---|---|---|
-| 1 Service and practice mode | done on the desktop; the run on GitHub waits for the first push | desktop | `python -m trainer test`: 20 tests, 19 to 25 s. `python -m trainer practice`: from the upload to `ready` in 66 s |
-| 2 The pages use the service | open | | |
+| 1 Service and practice mode | done on the desktop; the run on GitHub waits for the first push | desktop | `python -m trainer test`: 22 tests, 20 to 30 s. `python -m trainer practice`: from the upload to `ready` in 66 s |
+| 2 The pages use the service | done on the desktop | desktop, Chrome and Edge | `verify-trainer.mjs`: 47 checks in one minute, three visitors at once, both browsers. `verify-studio.mjs` with the switch off: 62 of 62, and 30 screenshots without a visible difference to the website before this module. `npm run build` passes |
 | 3 Smart board and teacher | open | | |
 | 4 Decisions and questions | open | | |
 | 5 First real parts on the desktop | open | | |
@@ -34,6 +34,9 @@ Nothing yet.
 
 ## Good to know
 
+- See the pages: `python -m trainer` with my avatars, `python -m trainer try` with a copy of Eitan to play with. Everything there is practice: still pictures, stand-in voices, example rupees.
+- The website uses the service only when it is started this way. The build for the public website does not contain these pages.
+- `verify-studio.mjs` needs an answer on `/api/access`: start the backend first, or its four checks "no errors" fail.
 - `trainer/data/pictures.json` is new: the 27 names and texts of Eitan's `avatar.json`, so that the code does not need a private file for them.
 - The eight sample photos of the preview (`site-media/studio`) are 720 pixels wide, so the real check calls them too small. Practice uses the photos of the kit, 1,024 pixels.
 - The estimate counts with four tries of 90 seconds for a clip and 25 seconds beside each try. That gives 15.6 GPU hours, as in `costs.json`.
@@ -44,4 +47,5 @@ Spent so far: ₹0. Loaded for free: Python packages (about 130 MB) and YuNet (0
 
 ## Sessions
 
-- 25 December 2026, desktop: kit unpacked, stage 1 built and tried.
+- 25 December 2026, desktop: kit unpacked, stages 1 and 2 built and tried. The test with three visitors at once found two real faults, both repaired and with a test of their
+  own: the face finder broke when two avatars were checked at the same moment, and the service refused some of many pictures asked for at once.

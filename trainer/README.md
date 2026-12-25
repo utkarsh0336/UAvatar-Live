@@ -9,11 +9,16 @@ In the folder of the repository, with Python 3.12 or newer:
 
 | Command | What it does |
 |---|---|
-| `python -m trainer` | starts the service on http://127.0.0.1:8788 |
-| `python -m trainer test` | runs all tests, under half a minute |
+| `python -m trainer` | starts the service and the website, and opens "Create your own avatar" with my avatars |
+| `python -m trainer try` | the same with a copy of the sample Eitan, to play with: my avatars are not touched, and the copy is deleted at the end |
+| `python -m trainer test` | runs all tests, about half a minute |
 | `python -m trainer practice` | shows one practice run in this window, about a minute |
 
-The first start makes a Python environment of its own beside the private data, with free packages only.
+Ctrl+C ends it. The first start makes a Python environment of its own beside the private data, with free packages only, and loads the packages of the
+website if they are missing (Node.js 22 or newer).
+
+The browser test of the pages is `node scripts/verify-trainer.mjs` in the folder `frontend`. The website uses the service only while it is started
+from here: the switch is `VITE_TRAINER=1`. Without it, and on the public website, the pages stay the preview.
 
 ## Folders
 

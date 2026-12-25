@@ -148,6 +148,43 @@ export function Choice({ name, checked, onChoose, disabled = false, className = 
   );
 }
 
+/** The steps before a training. One that is done can be opened again. */
+export function Stepper({ steps, now, id, open }: { steps: [name: string, at: Exclude<StudioPage["at"], "start">][]; now: number; id: string; open: OpenPage }) {
+  return (
+    <ol className="st-stepper" aria-label="Steps">
+      {steps.map(([name, at], i) => (
+        <li key={name} data-state={i < now ? "done" : i === now ? "now" : "next"} aria-current={i === now ? "step" : undefined}>
+          <span className="st-number" aria-hidden="true">
+            {i < now ? <Icon name="check" size={16} /> : i + 1}
+          </span>
+          {i < now ? (
+            <button type="button" onClick={() => open({ at, id })}>
+              {name}
+            </button>
+          ) : (
+            <span>{name}</span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The end of each step: what is still missing, and the way on. */
+export function Foot({ missing, onBack, children }: { missing: string; onBack?: () => void; children: ReactNode }) {
+  return (
+    <div className="st-foot">
+      {onBack && (
+        <button type="button" className="hm-btn hm-btn--line hm-btn--large" onClick={onBack}>
+          Back
+        </button>
+      )}
+      {children}
+      <p role="status">{missing}</p>
+    </div>
+  );
+}
+
 export const Hint = ({ children }: { children: ReactNode }) => (
   <p className="st-hint">
     <Icon name="info" size={16} />

@@ -13,7 +13,7 @@ from .. import contract
 from .trainer import Problem, Trainer
 
 HOST, PORT = "127.0.0.1", 8788
-ORIGINS = {"http://127.0.0.1:5173", "http://localhost:5173"}  # the website on this device
+ORIGINS = {f"http://{host}:{os.environ.get('TRAINER_PAGE', 5173)}" for host in (HOST, "localhost")}  # the website on this device
 MOST_BYTES = 200_000_000
 TYPES = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4", ".json": "application/json"}
 
@@ -213,6 +213,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 512  # a page with 80 clips asks for all of them at once; Python's own number is 5, and the rest would be refused
     allow_reuse_address = os.name != "nt"  # on Windows this would let two services use the same port
 
     def __init__(self, port: int = PORT) -> None:

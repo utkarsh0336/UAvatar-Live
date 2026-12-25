@@ -5,6 +5,7 @@ import io
 import os
 from functools import cache
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 from PIL import Image, ImageOps, ImageStat, UnidentifiedImageError
@@ -39,6 +40,9 @@ def open_photo(data: bytes) -> Image.Image | None:
         return None
 
 
+_one_at_a_time = Lock()  # the network breaks when two threads use it together: an upload and a run, or two runs
+
+
 @cache
 def _finder(file: Path):
     # The network has a fixed input of 640 x 640 pixels and finds faces between 10 and 300 pixels.
@@ -54,7 +58,8 @@ def count_faces(picture: Image.Image) -> int | None:
     small.thumbnail((640, 640))
     square = np.zeros((640, 640, 3), np.uint8)
     square[: small.height, : small.width] = np.asarray(small)[..., ::-1]
-    found = _finder(file).detect(square)[1]
+    with _one_at_a_time:
+        found = _finder(file).detect(square)[1]
     return 0 if found is None else len(found)
 
 

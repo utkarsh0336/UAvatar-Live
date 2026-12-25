@@ -7,7 +7,7 @@
  * The pictures and sounds are AI-made and private, like the other portraits: git-ignored in public/local-media/studio/ (list in frontend/README.md).
  */
 const MEDIA = "/local-media/studio/";
-export const media = (file: string) => MEDIA + file;
+export const media = (file: string) => (file.startsWith("/") ? file : MEDIA + file);
 
 export const PLACES = [
   { id: "front", label: "Front", sample: "eitan/head-front.jpg" },

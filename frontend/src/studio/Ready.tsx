@@ -1,62 +1,77 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Dialog } from "../components/Dialog";
 import { Icon } from "../components/Icon";
 import { GALLERY, LESSON, NOA_LESSON, NOA_VOICE, PICTURES, QUESTION, VOICE_TEXT, VOICES } from "./data";
-import { called, change, isTheirs, remove, STAGE, type Own } from "./store";
+import { called, change, isTheirs, remove, STAGE, type Stage } from "./store";
 import { Expressions, folder, Movements, Scenery, voiceOf } from "./Training";
 import { Ask, Face, Hear, Hint, Shot, useSound, type PageProps } from "./ui";
 
 /* ---------- Published ---------- */
 
-export function Done({ avatar, open }: PageProps) {
-  const { id } = avatar;
+export function IsReady({ name, face, onLesson, onOpen }: { name: string; face: ReactNode; onLesson: () => void; onOpen: () => void }) {
   return (
     <section className="st-done" aria-labelledby="done-title">
       <div className="st-done__face">
-        <Face avatar={avatar} />
+        {face}
         <span aria-hidden="true">
           <Icon name="check" size={20} />
         </span>
       </div>
-      <h1 id="done-title">{called(avatar)} is ready to teach</h1>
-      <p className="hm-lead">You looked at every part and said yes. Now {called(avatar)} can stand at the smart board.</p>
+      <h1 id="done-title">{name} is ready to teach</h1>
+      <p className="hm-lead">You looked at every part and said yes. Now {name} can stand at the smart board.</p>
       <div className="hm-actions">
-        <button type="button" className="hm-btn hm-btn--main hm-btn--large" onClick={() => open({ at: "lesson", id })}>
+        <button type="button" className="hm-btn hm-btn--main hm-btn--large" onClick={onLesson}>
           Use in a lesson
           <Icon name="arrowRight" size={16} />
         </button>
-        <button type="button" className="hm-btn hm-btn--line hm-btn--large" onClick={() => open({ at: "avatar", id })}>
+        <button type="button" className="hm-btn hm-btn--line hm-btn--large" onClick={onOpen}>
           Open avatar
         </button>
       </div>
     </section>
   );
 }
+export const Done = ({ avatar, open }: PageProps) => <IsReady name={called(avatar)} face={<Face avatar={avatar} />} onLesson={() => open({ at: "lesson", id: avatar.id })} onOpen={() => open({ at: "avatar", id: avatar.id })} />;
 
 /* ---------- The page of one avatar ---------- */
 
-const GROUPS: [title: string, look: string, test: RegExp][] = [
+/** The pictures of an avatar in three groups. */
+export const GROUPS: [title: string, look: string, test: RegExp][] = [
   ["Face", "face", /^head/],
   ["Whole body", "body", /^body/],
   ["At the smart board", "board", /^(board|hand)/],
 ];
 
-export function Avatar({ avatar, open }: PageProps) {
+interface ProfileProps {
+  name: string;
+  face: ReactNode;
+  stage: Stage;
+  state: string;
+  voice: ReactNode;
+  onLesson: () => void;
+  onAgain: () => void;
+  onRename: (name: string) => void;
+  onDelete: () => void;
+  /** A real avatar has more to say about itself here. */
+  children?: ReactNode;
+}
+
+/** The upper part of the page of one avatar: its portrait, its facts, and what can be done with it. */
+export function Profile({ name, face, stage, state, voice, onLesson, onAgain, onRename, onDelete, children }: ProfileProps) {
   const [asking, setAsking] = useState<"name" | "delete" | null>(null);
-  const { id } = avatar;
   const close = () => setAsking(null);
   return (
     <>
       <div className="st-avatar">
         <div className="st-portrait">
-          <Face avatar={avatar} alt={`${called(avatar)}, an AI avatar`} />
-          <span className="hm-chip hm-card__chip st-stage" data-stage={avatar.stage}>
-            {STAGE[avatar.stage]}
+          {face}
+          <span className="hm-chip hm-card__chip st-stage" data-stage={stage}>
+            {state}
           </span>
         </div>
         <div>
           <p className="hm-eyebrow">AI teacher</p>
-          <h1>{called(avatar)}</h1>
+          <h1>{name}</h1>
           <dl className="st-facts">
             <div>
               <dt>Role</dt>
@@ -68,25 +83,16 @@ export function Avatar({ avatar, open }: PageProps) {
             </div>
             <div>
               <dt>Voice</dt>
-              <dd>
-                {avatar.noa ? "Noa's voice" : VOICES[avatar.voice].name}
-                <Hear file={voiceOf(avatar)} what={`the voice: “${avatar.noa ? NOA_VOICE.text : VOICE_TEXT}”`} />
-              </dd>
+              <dd>{voice}</dd>
             </div>
+            {children}
           </dl>
           <div className="hm-actions hm-actions--row">
-            <button type="button" className="hm-btn hm-btn--main hm-btn--large" onClick={() => open({ at: "lesson", id })}>
+            <button type="button" className="hm-btn hm-btn--main hm-btn--large" onClick={onLesson}>
               Use in a lesson
               <Icon name="arrowRight" size={16} />
             </button>
-            <button
-              type="button"
-              className="hm-btn hm-btn--line hm-btn--large"
-              onClick={() => {
-                change(id, { stage: "check", verdict: {}, redone: [], tries: 0 });
-                open({ at: "check", id });
-              }}
-            >
+            <button type="button" className="hm-btn hm-btn--line hm-btn--large" onClick={onAgain}>
               Make a part again
             </button>
           </div>
@@ -101,6 +107,48 @@ export function Avatar({ avatar, open }: PageProps) {
           <Hint>What the avatar teaches comes from your documents. The knowledge base gets its own page later.</Hint>
         </div>
       </div>
+      <Rename
+        open={asking === "name"}
+        name={name}
+        onClose={close}
+        onSave={(next) => {
+          onRename(next);
+          close();
+        }}
+      />
+      <Ask open={asking === "delete"} title={`Delete ${name}?`} no="Keep" yes="Delete avatar" danger onNo={close} onYes={onDelete}>
+        <p>The photos, the voice and everything that was trained are gone then. You can't take this back.</p>
+      </Ask>
+    </>
+  );
+}
+
+export function Avatar({ avatar, open }: PageProps) {
+  const { id } = avatar;
+  return (
+    <>
+      <Profile
+        name={called(avatar)}
+        face={<Face avatar={avatar} alt={`${called(avatar)}, an AI avatar`} />}
+        stage={avatar.stage}
+        state={STAGE[avatar.stage]}
+        voice={
+          <>
+            {avatar.noa ? "Noa's voice" : VOICES[avatar.voice].name}
+            <Hear file={voiceOf(avatar)} what={`the voice: “${avatar.noa ? NOA_VOICE.text : VOICE_TEXT}”`} />
+          </>
+        }
+        onLesson={() => open({ at: "lesson", id })}
+        onAgain={() => {
+          change(id, { stage: "check", verdict: {}, redone: [], tries: 0 });
+          open({ at: "check", id });
+        }}
+        onRename={(name) => change(id, { name })}
+        onDelete={() => {
+          open({ at: "start" }, true);
+          remove(id);
+        }}
+      />
 
       <section className="st-block" aria-labelledby="pictures-title">
         <h2 id="pictures-title">All {PICTURES} pictures</h2>
@@ -124,36 +172,18 @@ export function Avatar({ avatar, open }: PageProps) {
         <Movements />
         <Expressions />
       </section>
-
-      <Rename open={asking === "name"} avatar={avatar} onClose={close} />
-      <Ask
-        open={asking === "delete"}
-        title={`Delete ${called(avatar)}?`}
-        no="Keep"
-        yes="Delete avatar"
-        danger
-        onNo={close}
-        onYes={() => {
-          open({ at: "start" }, true);
-          remove(id);
-        }}
-      >
-        <p>The photos, the voice and everything that was trained are gone then. You can't take this back.</p>
-      </Ask>
     </>
   );
 }
 
-function Rename({ open, avatar, onClose }: { open: boolean; avatar: Own; onClose: () => void }) {
+function Rename({ open, name, onSave, onClose }: { open: boolean; name: string; onSave: (name: string) => void; onClose: () => void }) {
   const [wrong, setWrong] = useState(false);
   const field = useId(), problem = useId();
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const name = String(new FormData(e.currentTarget).get("name")).trim();
-    if (!name) return setWrong(true);
-    setWrong(false);
-    change(avatar.id, { name });
-    onClose();
+    const next = String(new FormData(e.currentTarget).get("name")).trim();
+    setWrong(!next);
+    if (next) onSave(next);
   };
   return (
     <Dialog open={open} title="Rename the avatar" onClose={onClose}>
@@ -162,7 +192,7 @@ function Rename({ open, avatar, onClose }: { open: boolean; avatar: Own; onClose
           <label className="uav-field__label" htmlFor={field}>
             Name
           </label>
-          <input id={field} name="name" className="uav-input" defaultValue={avatar.name} maxLength={20} autoComplete="off" required aria-invalid={wrong} aria-describedby={wrong ? problem : undefined} onChange={(e) => e.target.value.trim() && setWrong(false)} data-first />
+          <input id={field} name="name" className="uav-input" defaultValue={name} maxLength={20} autoComplete="off" required aria-invalid={wrong} aria-describedby={wrong ? problem : undefined} onChange={(e) => e.target.value.trim() && setWrong(false)} data-first />
           {wrong && (
             <p id={problem} className="uav-field__error" role="alert">
               Please enter a name.

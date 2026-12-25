@@ -194,6 +194,24 @@ class Service(unittest.TestCase):
             self.assertEqual(answer.status, status)
         c.close()
 
+    def test_many_questions_at_the_same_moment(self):
+        """The page of the second yes asks for 80 clips at once."""
+        refused, gate = [], threading.Barrier(120)
+
+        def one():
+            gate.wait()
+            try:
+                self.c.ask("GET /avatars")
+            except OSError as e:
+                refused.append(e)
+
+        askers = [threading.Thread(target=one) for _ in range(120)]
+        for t in askers:
+            t.start()
+        for t in askers:
+            t.join()
+        self.assertEqual(refused, [])
+
     def test_pieces_of_a_file(self):
         id = self.c.ask("POST /avatars", {"name": "Noor"})["id"]
         file = next(p["file"] for p in self.c.photos(id, {"head_front": PHOTOS["head_front"]})["pictures"] if p["id"] == "head_front")

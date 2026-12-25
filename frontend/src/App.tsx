@@ -10,7 +10,9 @@ import type { SofiaPage } from "./sofia/engine";
 import { Sofia } from "./sofia/Sofia";
 import type { StudioPage } from "./studio/ui";
 
-const Studio = lazy(() => import("./studio/Studio"));
+/** With this switch "Create your own avatar" works with the service of trainer/ on this PC. Without it these pages are a preview. */
+const SERVICE = import.meta.env.VITE_TRAINER === "1";
+const Studio = lazy(() => (SERVICE ? import("./studio/trainer/Trainer") : import("./studio/Studio")));
 
 type Route =
   | { screen: "home" }
@@ -43,8 +45,8 @@ interface Kept {
   y?: number;
 }
 const CREATE: Route = { screen: "create", page: { at: "start" } };
-/** The first page, or what the address asks for: "#create" opens the custom module. */
-const fromAddress = (): Route => (window.location.hash === "#create" ? CREATE : { screen: "home" });
+/** The first page, or what the address asks for: "#create" opens the custom module. The avatars of the service outlive a reload: then the same page opens again. */
+const fromAddress = (): Route => (window.location.hash !== "#create" ? { screen: "home" } : (SERVICE && (window.history.state as Kept | null)?.route) || CREATE);
 /** Which page this is. A page of the custom module counts as a page of its own. */
 const nameOf = (r: Route) => (r.screen === "create" ? `create ${r.page.at} ${"id" in r.page ? r.page.id : ""}` : r.screen);
 
