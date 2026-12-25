@@ -1,7 +1,7 @@
 # Start here: one log for both devices
 
 This folder is the common memory of the desktop and the laptop. Claude reads this file first in every session, on both devices, and goes on by itself with "Next step".
-What was done on which day stands in one file for each day: [2026-12-25.md](2026-12-25.md) is the newest, [before-2026-12-25.md](before-2026-12-25.md) holds everything before it.
+What was done on which day stands in one file for each day: [2026-12-26.md](2026-12-26.md) is the newest, [before-2026-12-25.md](before-2026-12-25.md) holds everything before it.
 The owner's plan for the work of now is the PDF [Avatar_Trainer_backend_prompts_English.pdf](Avatar_Trainer_backend_prompts_English.pdf). The same 18 prompts as text, one file each: [prompts](../docs/avatar-trainer/prompts/README.md).
 
 **Aapke liye (simple Hindi):**
@@ -33,7 +33,7 @@ Is repo (UAvatar-Live) par aage ka kaam karo. Desktop par Avatar Trainer ke prom
 |---|---|
 | **Turn** | the laptop, since 25 December 2026, 19:00 IST. The desktop stopped after prompt 4: the owner wants it so |
 | **Handed over** | no: the laptop works on prompts 5 to 7 |
-| **Next step** | Avatar Trainer, **prompt 6 of 18**: [smart board, player and timeline](../docs/avatar-trainer/prompts/06.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. Then 7. After 7 the desktop is needed again |
+| **Next step** | Avatar Trainer, **prompt 7 of 18**: [movement decisions and the live session](../docs/avatar-trainer/prompts/07.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. After 7 the desktop is needed again |
 | **Waits for the owner** | nothing for prompts 6 and 7. The six pictures of the cards, see "Only on one device" |
 
 ## Routine

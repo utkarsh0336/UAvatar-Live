@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import json
 import re
 import secrets
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -12,6 +14,7 @@ from io import BytesIO
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 from fastapi import BackgroundTasks, UploadFile, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
@@ -19,14 +22,16 @@ from fastapi.responses import StreamingResponse
 from ..checks import photos as look_at
 from ..checks import problem, seeing
 from ..contract import (Approve, Avatar, Consent, Cost, Delete, Event, Export, GoOnWith, MovePhoto, Part, Phase, Photo, Picture, Place, Problem, Result, Short, StartCheck, Stopped,
-                        Train, Upload, Verdict)
+                        Lesson, Train, Upload, Verdict)
 from ..files import move, write
 from ..gpu import PLACES
 from ..jobs import ledger
 from ..jobs.plan import plan
-from ..names import LESSON, PICTURES
+from ..live import timeline
+from ..names import LESSON, PICTURES, TIMELINE
 from ..settings import settings
 from . import states, transfer
+from .kit import KEPT
 from .overview import complete, of_part
 from .problems import Refused
 from .runs import NEW_LIMIT, Runs
@@ -225,12 +230,24 @@ class Service:
     def file(self, id: str, path: str, range: str) -> StreamingResponse:
         """Pictures, sounds, clips and the sample lesson. The signed form and the notes of the module are not for the pages."""
         file = self.store.file(id, path)
+        if file.name == TIMELINE and (file.parent / LESSON).is_file() and not path.lower().startswith("consent/"):
+            return self._timeline(id, file.parent / LESSON)
         if file.suffix not in TYPES or file.suffix == ".json" and file.name != LESSON or path.lower().startswith("consent/") or not file.is_file():
             raise Refused(404, NO_FILE)
         size = file.stat().st_size
         start, end = _part(range, size)
         headers = FOR_EVER | {"Accept-Ranges": "bytes", "Content-Length": str(end - start + 1)} | ({"Content-Range": f"bytes {start}-{end}/{size}"} if range else {})
         return StreamingResponse(_pieces(file, start, end), 206 if range else 200, headers, TYPES[file.suffix])
+
+    def _timeline(self, id: str, lesson: Path) -> StreamingResponse:
+        """The timeline of the sample lesson beside it, and what the player needs of the poses. It is worked out each time and never stored."""
+        a, kit = self.store.avatar(id), self.store.file(id, KEPT)
+        cutouts = json.loads(kit.read_text("utf-8")).get("cutouts", []) if kit.is_file() else []
+        cues = timeline.plan(Lesson.model_validate_json(lesson.read_bytes()))
+        made = timeline.teacher({r.id: r.file for r in a.poses if r.file}, cutouts, a.example, lambda f: _top(self.store.file(id, f)),
+                                lambda f: _size(self.store.file(id, f)))
+        body = json.dumps({"cues": [c.model_dump(mode="json") for c in cues], "length": timeline.length(cues)} | made, ensure_ascii=False).encode()
+        return StreamingResponse(iter([body]), 200, {"Cache-Control": "no-store", "Content-Length": str(len(body))}, "application/json")
 
     def events(self, id: str, last_event_id: int) -> StreamingResponse:
         self.store.avatar(id)
@@ -470,6 +487,24 @@ def _photo(a: Avatar, id: str) -> Photo:
         if p.id == id:
             return p
     raise Refused(404, "This photo does not exist any more.")
+
+
+@functools.cache
+def _top(file: Path) -> int | None:
+    """The first row in which the teacher of a picture begins, in rows of the picture."""
+    try:
+        box = Image.open(file).getchannel("A").getbbox()
+    except (OSError, ValueError):
+        return None
+    return None if box is None else box[1]
+
+
+@functools.cache
+def _size(file: Path) -> tuple[int, int] | None:
+    try:
+        return Image.open(file).size if file.is_file() else None
+    except OSError:
+        return None
 
 
 def _part(range: str, size: int) -> tuple[int, int]:

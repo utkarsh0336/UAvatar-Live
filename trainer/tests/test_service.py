@@ -22,8 +22,10 @@ import httpx
 from fastapi.routing import APIRoute
 from PIL import Image
 
-from ..contract import Avatar, Yes, calls, schema
+from ..contract import Avatar, Lesson, Yes, calls, schema
 from ..files import safe
+from ..lists import load
+from ..live import timeline
 from ..names import PICTURES
 from ..service import avatars, states
 from ..service.kit import KEPT
@@ -391,6 +393,21 @@ class PhotosAndFiles(WithService):
         for name in ("job.json", "practice.json"):
             with self.refused(404, "There is no such file."):
                 self.ask("file", id, f"lesson/try-01/{name}")
+
+    def test_the_timeline_of_the_sample_lesson_is_worked_out(self):
+        id = self.ask.new()
+        folder = self.data / "avatars" / id / "lesson/try-01"
+        folder.mkdir(parents=True)
+        (folder / "lesson.json").write_text(json.dumps(load("sample_lesson")), "utf-8")
+        got = self.ask("file", id, "lesson/try-01/timeline.json")
+        self.assertEqual(len(got["cues"]), len(timeline.plan(Lesson(**load("sample_lesson")))))
+        self.assertTrue(90 < got["length"] < 130)
+        self.assertEqual(set(got["poses"]), {p["id"] for p in load("poses")["poses"]})
+        self.assertEqual({p["tip"] for p in got["poses"].values()}, {None})  # only the cut-outs of the kit have their tips
+        self.assertEqual(got["stage"]["size"], [1536, 864])
+        self.assertFalse((folder / "timeline.json").exists())  # worked out, never stored
+        with self.refused(404, "There is no such file."):
+            self.ask("file", id, "timeline.json")  # without a lesson beside it
 
     def test_a_video_can_be_jumped_through(self):
         id, clip = self.ask.new(), bytes(range(256)) * 3000

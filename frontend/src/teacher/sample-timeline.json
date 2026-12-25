@@ -1,0 +1,1124 @@
+{
+ "cues": [
+  {
+   "at": 0.0,
+   "seconds": 0.0,
+   "step": "s01",
+   "what": "view",
+   "id": "close",
+   "speed": 1.0,
+   "why": "lesson.start"
+  },
+  {
+   "at": 0.0,
+   "seconds": 1.65,
+   "step": "s01",
+   "what": "say",
+   "id": "lesson-audio/s01.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 2.0,
+   "seconds": 3.73,
+   "step": "s02",
+   "what": "say",
+   "id": "lesson-audio/s02.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 6.08,
+   "seconds": 4.32,
+   "step": "s03",
+   "what": "say",
+   "id": "lesson-audio/s03.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 7.625,
+   "seconds": 2.062,
+   "step": "s04",
+   "what": "movement",
+   "id": "to_board_1",
+   "speed": 1.0,
+   "why": "the way from “ready” to “turned”"
+  },
+  {
+   "at": 9.688,
+   "seconds": 1.062,
+   "step": "s04",
+   "what": "movement",
+   "id": "up_1",
+   "speed": 1.0,
+   "why": "the way from “turned” to “write1”"
+  },
+  {
+   "at": 10.75,
+   "seconds": 0.0,
+   "step": "s04",
+   "what": "view",
+   "id": "board",
+   "speed": 1.0,
+   "why": "board.write"
+  },
+  {
+   "at": 10.75,
+   "seconds": 5.11,
+   "step": "s04",
+   "what": "say",
+   "id": "lesson-audio/s04.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 10.75,
+   "seconds": 1.1,
+   "step": "s04",
+   "what": "write",
+   "id": "0",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 11.97,
+   "seconds": 1.45,
+   "step": "s04",
+   "what": "write",
+   "id": "1",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 13.54,
+   "seconds": 0.65,
+   "step": "s04",
+   "what": "write",
+   "id": "2",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 14.39,
+   "seconds": 1.35,
+   "step": "s04",
+   "what": "write",
+   "id": "3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 16.21,
+   "seconds": 3.48,
+   "step": "s05",
+   "what": "say",
+   "id": "lesson-audio/s05.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 19.415,
+   "seconds": 1.062,
+   "step": "s06",
+   "what": "movement",
+   "id": "down_1",
+   "speed": 1.0,
+   "why": "the way from “write1” to “turned”"
+  },
+  {
+   "at": 19.69,
+   "seconds": 2.5,
+   "step": "s05",
+   "what": "wait",
+   "id": "",
+   "speed": 1.0,
+   "why": "a question to the class"
+  },
+  {
+   "at": 20.478,
+   "seconds": 2.062,
+   "step": "s06",
+   "what": "movement",
+   "id": "to_class_1",
+   "speed": 1.0,
+   "why": "the way from “turned” to “ready”"
+  },
+  {
+   "at": 22.54,
+   "seconds": 4.07,
+   "step": "s06",
+   "what": "say",
+   "id": "lesson-audio/s06.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 26.96,
+   "seconds": 3.46,
+   "step": "s07",
+   "what": "say",
+   "id": "lesson-audio/s07.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 28.708,
+   "seconds": 2.062,
+   "step": "s08",
+   "what": "movement",
+   "id": "step_aside",
+   "speed": 1.0,
+   "why": "the way from “ready” to “aside”"
+  },
+  {
+   "at": 30.77,
+   "seconds": 3.0625,
+   "step": "s08",
+   "what": "movement",
+   "id": "point_1",
+   "speed": 1.0,
+   "why": "board.point"
+  },
+  {
+   "at": 31.07,
+   "seconds": 4.37,
+   "step": "s08",
+   "what": "say",
+   "id": "lesson-audio/s08.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 33.833,
+   "seconds": 1.587,
+   "step": "s09",
+   "what": "movement",
+   "id": "go_to_board",
+   "speed": 1.3,
+   "why": "the way from “aside” to “turned”"
+  },
+  {
+   "at": 35.419,
+   "seconds": 0.817,
+   "step": "s09",
+   "what": "movement",
+   "id": "up_2",
+   "speed": 1.3,
+   "why": "the way from “turned” to “write2”"
+  },
+  {
+   "at": 35.79,
+   "seconds": 8.05,
+   "step": "s09",
+   "what": "say",
+   "id": "lesson-audio/s09.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 36.236,
+   "seconds": 1.1,
+   "step": "s09",
+   "what": "write",
+   "id": "0",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 37.336,
+   "seconds": 1.45,
+   "step": "s09",
+   "what": "write",
+   "id": "1",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 38.786,
+   "seconds": 1.45,
+   "step": "s09",
+   "what": "write",
+   "id": "2",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 40.236,
+   "seconds": 2.0,
+   "step": "s09",
+   "what": "write",
+   "id": "3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 42.27,
+   "seconds": 1.45,
+   "step": "s09",
+   "what": "write",
+   "id": "4",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 44.19,
+   "seconds": 2.29,
+   "step": "s10",
+   "what": "say",
+   "id": "lesson-audio/s10.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 44.19,
+   "seconds": 2.29,
+   "step": "s10",
+   "what": "write",
+   "id": "glow",
+   "speed": 1.0,
+   "why": "no time to step aside and point: the target glows"
+  },
+  {
+   "at": 44.705,
+   "seconds": 1.062,
+   "step": "s11",
+   "what": "movement",
+   "id": "down_2",
+   "speed": 1.0,
+   "why": "the way from “write2” to “turned”"
+  },
+  {
+   "at": 45.768,
+   "seconds": 1.062,
+   "step": "s11",
+   "what": "movement",
+   "id": "up_3",
+   "speed": 1.0,
+   "why": "the way from “turned” to “write3”"
+  },
+  {
+   "at": 46.83,
+   "seconds": 3.58,
+   "step": "s11",
+   "what": "say",
+   "id": "lesson-audio/s11.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 46.83,
+   "seconds": 1.1,
+   "step": "s11",
+   "what": "write",
+   "id": "0",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 48.1,
+   "seconds": 0.65,
+   "step": "s11",
+   "what": "write",
+   "id": "1",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 48.94,
+   "seconds": 1.35,
+   "step": "s11",
+   "what": "write",
+   "id": "2",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 50.76,
+   "seconds": 3.84,
+   "step": "s12",
+   "what": "say",
+   "id": "lesson-audio/s12.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 54.6,
+   "seconds": 2.5,
+   "step": "s12",
+   "what": "wait",
+   "id": "",
+   "speed": 1.0,
+   "why": "a question to the class"
+  },
+  {
+   "at": 57.45,
+   "seconds": 2.53,
+   "step": "s13",
+   "what": "say",
+   "id": "lesson-audio/s13.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 60.33,
+   "seconds": 4.56,
+   "step": "s14",
+   "what": "say",
+   "id": "lesson-audio/s14.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 60.33,
+   "seconds": 0.55,
+   "step": "s14",
+   "what": "write",
+   "id": "0",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 61.0,
+   "seconds": 0.65,
+   "step": "s14",
+   "what": "write",
+   "id": "1",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 61.85,
+   "seconds": 1.35,
+   "step": "s14",
+   "what": "write",
+   "id": "2",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 63.32,
+   "seconds": 1.45,
+   "step": "s14",
+   "what": "write",
+   "id": "3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 64.77,
+   "seconds": 0.817,
+   "step": "s15",
+   "what": "movement",
+   "id": "down_3",
+   "speed": 1.3,
+   "why": "the way from “write3” to “turned”"
+  },
+  {
+   "at": 65.465,
+   "seconds": 2.83,
+   "step": "s15",
+   "what": "say",
+   "id": "lesson-audio/s15.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 65.587,
+   "seconds": 0.817,
+   "step": "s15",
+   "what": "movement",
+   "id": "up_4",
+   "speed": 1.3,
+   "why": "the way from “turned” to “write4”"
+  },
+  {
+   "at": 66.405,
+   "seconds": 0.485,
+   "step": "s15",
+   "what": "write",
+   "id": "0",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 66.89,
+   "seconds": 0.65,
+   "step": "s15",
+   "what": "write",
+   "id": "1",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 67.54,
+   "seconds": 0.755,
+   "step": "s15",
+   "what": "write",
+   "id": "2",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 68.295,
+   "seconds": 0.817,
+   "step": "s16",
+   "what": "movement",
+   "id": "down_4",
+   "speed": 1.3,
+   "why": "the way from “write4” to “turned”"
+  },
+  {
+   "at": 69.112,
+   "seconds": 3.0625,
+   "step": "s16",
+   "what": "movement",
+   "id": "underline_low",
+   "speed": 1.0,
+   "why": "board.underline"
+  },
+  {
+   "at": 69.245,
+   "seconds": 1.26,
+   "step": "s16",
+   "what": "say",
+   "id": "lesson-audio/s16.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 69.412,
+   "seconds": 0.8,
+   "step": "s16",
+   "what": "write",
+   "id": "0",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 70.855,
+   "seconds": 4.72,
+   "step": "s17",
+   "what": "say",
+   "id": "lesson-audio/s17.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 72.174,
+   "seconds": 2.0625,
+   "step": "s18",
+   "what": "movement",
+   "id": "swipe_left",
+   "speed": 1.0,
+   "why": "a new page"
+  },
+  {
+   "at": 73.206,
+   "seconds": 0.0,
+   "step": "s18",
+   "what": "page",
+   "id": "new",
+   "speed": 1.0,
+   "why": "a new page"
+  },
+  {
+   "at": 74.862,
+   "seconds": 1.062,
+   "step": "s19",
+   "what": "movement",
+   "id": "up_1",
+   "speed": 1.0,
+   "why": "the way from “turned” to “write1”"
+  },
+  {
+   "at": 75.925,
+   "seconds": 5.81,
+   "step": "s19",
+   "what": "say",
+   "id": "lesson-audio/s19.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 75.925,
+   "seconds": 1.8,
+   "step": "s19",
+   "what": "write",
+   "id": "0",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 77.845,
+   "seconds": 1.45,
+   "step": "s19",
+   "what": "write",
+   "id": "1",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 79.415,
+   "seconds": 0.65,
+   "step": "s19",
+   "what": "write",
+   "id": "2",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 80.265,
+   "seconds": 1.35,
+   "step": "s19",
+   "what": "write",
+   "id": "3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 81.615,
+   "seconds": 0.817,
+   "step": "s20",
+   "what": "movement",
+   "id": "down_1",
+   "speed": 1.3,
+   "why": "the way from “write1” to “turned”"
+  },
+  {
+   "at": 82.085,
+   "seconds": 2.68,
+   "step": "s20",
+   "what": "say",
+   "id": "lesson-audio/s20.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 82.432,
+   "seconds": 1.587,
+   "step": "s20",
+   "what": "movement",
+   "id": "to_class_1",
+   "speed": 1.3,
+   "why": "the way from “turned” to “ready”"
+  },
+  {
+   "at": 85.115,
+   "seconds": 5.51,
+   "step": "s21",
+   "what": "say",
+   "id": "lesson-audio/s21.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 90.975,
+   "seconds": 1.17,
+   "step": "s22",
+   "what": "say",
+   "id": "lesson-audio/s22.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 92.145,
+   "seconds": 4.0,
+   "step": "s22",
+   "what": "wait",
+   "id": "",
+   "speed": 1.0,
+   "why": "a question to the class"
+  },
+  {
+   "at": 96.495,
+   "seconds": 0.0,
+   "step": "s23",
+   "what": "view",
+   "id": "close",
+   "speed": 1.0,
+   "why": "lesson.end"
+  },
+  {
+   "at": 96.495,
+   "seconds": 2.71,
+   "step": "s23",
+   "what": "say",
+   "id": "lesson-audio/s23.mp3",
+   "speed": 1.0,
+   "why": ""
+  }
+ ],
+ "length": 99.205,
+ "stage": {
+  "size": [
+   1536,
+   864
+  ],
+  "board_glass": {
+   "left": 451,
+   "top": 69,
+   "right": 1501,
+   "bottom": 646
+  },
+  "text_area": {
+   "left": 680,
+   "right": 1460,
+   "lines_y": [
+    170,
+    272,
+    374,
+    476,
+    578
+   ],
+   "letter_height": 60
+  },
+  "note": "All pictures of the board view share this frame. The teacher stands at the left, the smart board hangs at the right and is seen straight from the front. Five lines fit on a page."
+ },
+ "poses": {
+  "ready": {
+   "file": "cutouts/ready.png",
+   "frame": [
+    0,
+    0,
+    1536,
+    864
+   ],
+   "tip": null,
+   "tip_y": null,
+   "top": 102,
+   "below": 0
+  },
+  "turned": {
+   "file": "cutouts/write.png",
+   "frame": [
+    0,
+    0,
+    1536,
+    1024
+   ],
+   "tip": [
+    766,
+    275
+   ],
+   "tip_y": null,
+   "top": 103,
+   "below": 160
+  },
+  "write1": {
+   "file": "cutouts/write.png",
+   "frame": [
+    0,
+    0,
+    1536,
+    1024
+   ],
+   "tip": [
+    766,
+    275
+   ],
+   "tip_y": 170,
+   "top": 103,
+   "below": 160
+  },
+  "write2": {
+   "file": "cutouts/write.png",
+   "frame": [
+    0,
+    0,
+    1536,
+    1024
+   ],
+   "tip": [
+    766,
+    275
+   ],
+   "tip_y": 300,
+   "top": 103,
+   "below": 160
+  },
+  "write3": {
+   "file": "cutouts/write.png",
+   "frame": [
+    0,
+    0,
+    1536,
+    1024
+   ],
+   "tip": [
+    766,
+    275
+   ],
+   "tip_y": 430,
+   "top": 103,
+   "below": 160
+  },
+  "write4": {
+   "file": "cutouts/write.png",
+   "frame": [
+    0,
+    0,
+    1536,
+    1024
+   ],
+   "tip": [
+    766,
+    275
+   ],
+   "tip_y": 578,
+   "top": 103,
+   "below": 160
+  },
+  "aside": {
+   "file": "cutouts/point.png",
+   "frame": [
+    0,
+    0,
+    1536,
+    864
+   ],
+   "tip": [
+    915,
+    481
+   ],
+   "tip_y": null,
+   "top": 102,
+   "below": 0
+  },
+  "face": {
+   "file": "poses/face.png",
+   "frame": [
+    0,
+    -40,
+    960,
+    960
+   ],
+   "tip": null,
+   "tip_y": null,
+   "top": -40,
+   "below": 56
+  }
+ },
+ "ways": {
+  "wait_1": [
+   "ready",
+   "ready"
+  ],
+  "wait_2": [
+   "ready",
+   "ready"
+  ],
+  "wait_3": [
+   "ready",
+   "ready"
+  ],
+  "wait_4": [
+   "ready",
+   "ready"
+  ],
+  "wait_5": [
+   "aside",
+   "aside"
+  ],
+  "wait_6": [
+   "turned",
+   "turned"
+  ],
+  "listen_1": [
+   "ready",
+   "ready"
+  ],
+  "listen_2": [
+   "ready",
+   "ready"
+  ],
+  "listen_3": [
+   "ready",
+   "ready"
+  ],
+  "listen_4": [
+   "ready",
+   "ready"
+  ],
+  "listen_5": [
+   "ready",
+   "ready"
+  ],
+  "listen_6": [
+   "ready",
+   "ready"
+  ],
+  "listen_7": [
+   "aside",
+   "aside"
+  ],
+  "listen_8": [
+   "aside",
+   "aside"
+  ],
+  "talk_open": [
+   "ready",
+   "ready"
+  ],
+  "talk_beat": [
+   "ready",
+   "ready"
+  ],
+  "talk_left": [
+   "ready",
+   "ready"
+  ],
+  "talk_both": [
+   "ready",
+   "ready"
+  ],
+  "talk_offer": [
+   "ready",
+   "ready"
+  ],
+  "talk_together": [
+   "ready",
+   "ready"
+  ],
+  "talk_apart": [
+   "ready",
+   "ready"
+  ],
+  "talk_bigger": [
+   "ready",
+   "ready"
+  ],
+  "talk_smaller": [
+   "ready",
+   "ready"
+  ],
+  "talk_equal": [
+   "ready",
+   "ready"
+  ],
+  "talk_steps": [
+   "ready",
+   "ready"
+  ],
+  "talk_aside_1": [
+   "aside",
+   "aside"
+  ],
+  "talk_aside_2": [
+   "aside",
+   "aside"
+  ],
+  "talk_aside_3": [
+   "aside",
+   "aside"
+  ],
+  "ask_1": [
+   "ready",
+   "ready"
+  ],
+  "ask_2": [
+   "ready",
+   "ready"
+  ],
+  "ask_3": [
+   "ready",
+   "ready"
+  ],
+  "ask_4": [
+   "aside",
+   "aside"
+  ],
+  "think_1": [
+   "ready",
+   "ready"
+  ],
+  "think_2": [
+   "ready",
+   "ready"
+  ],
+  "praise_1": [
+   "ready",
+   "ready"
+  ],
+  "praise_2": [
+   "ready",
+   "ready"
+  ],
+  "to_board_1": [
+   "ready",
+   "turned"
+  ],
+  "to_board_2": [
+   "ready",
+   "turned"
+  ],
+  "to_board_3": [
+   "ready",
+   "turned"
+  ],
+  "to_class_1": [
+   "turned",
+   "ready"
+  ],
+  "to_class_2": [
+   "turned",
+   "ready"
+  ],
+  "to_class_3": [
+   "turned",
+   "ready"
+  ],
+  "write1_1": [
+   "write1",
+   "write1"
+  ],
+  "write1_2": [
+   "write1",
+   "write1"
+  ],
+  "write1_3": [
+   "write1",
+   "write1"
+  ],
+  "write2_1": [
+   "write2",
+   "write2"
+  ],
+  "write2_2": [
+   "write2",
+   "write2"
+  ],
+  "write2_3": [
+   "write2",
+   "write2"
+  ],
+  "write3_1": [
+   "write3",
+   "write3"
+  ],
+  "write3_2": [
+   "write3",
+   "write3"
+  ],
+  "write3_3": [
+   "write3",
+   "write3"
+  ],
+  "write4_1": [
+   "write4",
+   "write4"
+  ],
+  "write4_2": [
+   "write4",
+   "write4"
+  ],
+  "write4_3": [
+   "write4",
+   "write4"
+  ],
+  "up_1": [
+   "turned",
+   "write1"
+  ],
+  "down_1": [
+   "write1",
+   "turned"
+  ],
+  "up_2": [
+   "turned",
+   "write2"
+  ],
+  "down_2": [
+   "write2",
+   "turned"
+  ],
+  "up_3": [
+   "turned",
+   "write3"
+  ],
+  "down_3": [
+   "write3",
+   "turned"
+  ],
+  "up_4": [
+   "turned",
+   "write4"
+  ],
+  "down_4": [
+   "write4",
+   "turned"
+  ],
+  "back_1": [
+   "write1",
+   "write1"
+  ],
+  "back_2": [
+   "write2",
+   "write2"
+  ],
+  "back_3": [
+   "write3",
+   "write3"
+  ],
+  "back_4": [
+   "write4",
+   "write4"
+  ],
+  "point_1": [
+   "aside",
+   "aside"
+  ],
+  "point_2": [
+   "aside",
+   "aside"
+  ],
+  "point_3": [
+   "aside",
+   "aside"
+  ],
+  "point_4": [
+   "aside",
+   "aside"
+  ],
+  "underline_high": [
+   "turned",
+   "turned"
+  ],
+  "circle_high": [
+   "turned",
+   "turned"
+  ],
+  "underline_low": [
+   "turned",
+   "turned"
+  ],
+  "circle_low": [
+   "turned",
+   "turned"
+  ],
+  "step_aside": [
+   "ready",
+   "aside"
+  ],
+  "step_back": [
+   "aside",
+   "ready"
+  ],
+  "leave_board": [
+   "turned",
+   "aside"
+  ],
+  "go_to_board": [
+   "aside",
+   "turned"
+  ],
+  "swipe_left": [
+   "turned",
+   "turned"
+  ],
+  "swipe_right": [
+   "turned",
+   "turned"
+  ]
+ }
+}

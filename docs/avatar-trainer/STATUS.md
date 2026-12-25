@@ -2,7 +2,7 @@
 
 Read this first in every session. Keep it short: facts, not stories. Newest on top.
 
-**Next prompt:** 6, on the laptop. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop does 5, 6 and 7. After them the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12.
+**Next prompt:** 7, on the laptop. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop does 5, 6 and 7. After them the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12.
 
 | Prompt | State | Tried on | Evidence |
 |---|---|---|---|
@@ -11,7 +11,7 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 | 3 Jobs, costs and the practice run | **done** | desktop, Linux, GitHub | through the calls alone from the upload to `ready` in 60 s; service and worker killed hard at three moments, then each of them alone: the run goes on, and `logs/jobs.log` proves that nothing that was finished was made twice; a limit of ₹300 stops below ₹300 and goes on with a higher one; two avatars at once do not mix. 113 tests in all; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51781505175) |
 | 4 The pages use the service | **done** | desktop, Linux, GitHub | `verify-trainer.mjs` in Chrome and Edge: 84 checks. The whole way with the mouse, the whole way with the keyboard alone, a real person with a form in two windows, a phone, and a service that is not there, goes away and comes back. All pages looked at, 1440 and 390 pixels wide. Without the switch `verify-studio.mjs` passes as before, and a build is the preview even on a PC with the switch. 106 Python tests; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51787773911) |
 | 5 Photos and checks | **done** | laptop, GitHub | Eitan's 27 pictures pass, each at its place; Noa's 19 pictures with a face are "another person" against his front photo; each of seven drawn clips is judged right (one good, six with one mistake each); the practice run uses every check without a GPU. Values below. 121 Python tests; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51828499213) green. `verify-trainer.mjs` on the laptop: all 85 checks green, five visitors at once. The voice check waits for the desktop |
-| 6 Smart board, player and timeline | open | | begun: all signs as strokes, `frontend/src/teacher/board` |
+| 6 Smart board, player and timeline | **done** | laptop | `#teacher/eitan` teaches the sample lesson in 99 s, captions, pause, one step back, pages, close-up and board, full screen. `verify-teacher.mjs`: 17 of 17 checks in Chrome. The tip lies on the stroke at ten moments (0 px each, 6 allowed); no silence over a second except after the three questions to the class; the face never leaves the picture and every finished line can be read once; 20 random stops in real time: 57 strokes, none lost or doubled; phone width; clips mode with drawn practice clips cut out by their masks. Six screenshots and the phone looked at, compared with `look_like_this.jpg`. 127 Python tests (200 random lessons among them), 9 node tests (`npm test`, now also on GitHub) |
 | 7 Movement decisions and the live session | open | | |
 | 8 Questions: listen, answer, go on | open, desktop | | |
 | 9 The desktop's own GPU: pictures and poses | open, desktop | | |
@@ -112,12 +112,24 @@ Still start values: stylus and tip on the line, for prompts 6 and 10.
 - The estimate counts with four tries of 90 seconds for a clip and 25 seconds beside each try. That gives 15.6 GPU hours, as in `costs.json`.
 - `verify-studio.mjs` checks the preview: start the website with `VITE_TRAINER=0` for it. It also needs the answers of the backend to `/api/access` and `/api/local-pilot/portrait.png`, or its checks "no errors" fail.
 
+## Prompt 6: what was decided (laptop, 26 December 2026)
+
+- **The timeline** (`trainer/live/timeline.py`) is worked out by the service each time the page asks for `timeline.json` beside the lesson; it is never stored. `python -m trainer.live.timeline` prints it as a table. The way between two poses is the shortest one in movements.json. Turn, walk and stylus may run 1.3 times faster; a hand writes at most 1.6 times faster when the words are short.
+- **No time to point:** when walking to the side and back would leave the voice silent for more than a second, the part glows instead (the cue `glow`), and an underline is drawn with the stylus where he stands.
+- **Still pictures cannot point high:** the finger of `point` reaches the board only from line 4 down. Above it he stays in `ready` while the part glows. With real clips (prompt 10) this goes away.
+- **Where he stands:** the stand-ins of practice mode are the whole cut-outs of the kit (1536 x 864 or x 1024), with the tips of avatar.json. He moves at most 60 pixels up or down from the height of the pose and at most 150 to the left; when he underlines with still pictures the writing pose of that height is shown.
+- **The classroom** is drawn by the page (wall, board, glass); the picture `classroom.png` of the kit is not used yet. The ink glows a little more than in `look_like_this.jpg`, as the prompt asks for a soft glow.
+- **The last line** of the sample is white with a yellow underline, as `sample_lesson.json` says; in `look_like_this.jpg` it is yellow. The lesson was not changed.
+- **Sounds and clips:** only the sentences of the next five seconds load early, and a clip is fetched whole and played from memory. Thirty sounds that loaded at once held every connection of the browser, and then a paused clip could not jump. With three lesson pages open in one browser a clip still waited; one page works.
+
 ## Money
 
 Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small models of the checks (69 MB, MIT and Apache 2.0), and Python 3.12 (22 MB) where it is missing.
 `imageio-ffmpeg` is BSD-2-Clause. The ffmpeg inside is GPL: it runs only as a program of its own and is never copied into this repository. Before the module goes to other people as one package, look at this again.
 
 ## Sessions
+
+- 26 December 2026, laptop: prompt 6 done, smart board, player and timeline. Found on the way and repaired: the teacher vanished while he pointed with still pictures; his picture covered the line he had just underlined; a paused clip never found its picture, because thirty sounds loading at once used every connection.
 
 - 25 December 2026, laptop: prompt 5 done, photos and checks. Found on the way and repaired: the test of git complained about the laptop's own Sofia recordings, which git ignores on purpose; a test that waited for ever when the same photo came twice; the test window broke on the sign ₹.
 - 25 December 2026, desktop: prompt 4 done, the pages use the service. Found on the way and repaired: when the service ended, an open page never noticed it, because the proxy of the website kept the connection open; "Replace" put the new photo beside the old one, and with 27 photos there was no room for it; a page left open in a second window jumped back to the photos after a run; a photo that was deleted while it was on its way filled the window of the service with an error text.

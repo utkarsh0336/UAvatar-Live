@@ -7,6 +7,7 @@
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc --noEmit -p . && vite build",
     "typecheck": "tsc --noEmit -p .",
+    "test": "node --test src/teacher/teacher.test.ts",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "link-media": "node scripts/link-media.mjs",
     "verify": "node scripts/verify-flow.mjs",

@@ -56,6 +56,7 @@ OTHERS = {
     "lesson": ("teach", "The sample lesson", "lesson"),
 }
 LESSON = "lesson.json"  # the file of the sample lesson, in the form of contract.Lesson
+TIMELINE = "timeline.json"  # beside it: its timeline, worked out by the service each time (trainer/live/timeline.py)
 # What I judge: the first two at the first yes, the other six at the second.
 PARTS = {
     "pictures": "Pictures",
