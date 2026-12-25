@@ -62,7 +62,8 @@ class FromThePhotoToReady(WithService):
         self.assertEqual(sum(kind == "result" and not item.startswith("photos") for kind, item, _ in told), 30 + 110)
         board = next(m for m in a.movements if m.id == "to_board_1")
         self.assertEqual((board.tries, board.file, board.refused), (2, "clips/to_board_1/try-02/clip.mp4", 0))
-        self.assertFalse(json.loads((self.data / "avatars" / id / "clips/to_board_1/try-01/result.json").read_bytes())["checks"][0]["ok"])  # it stays on the disk
+        first_try = json.loads((self.data / "avatars" / id / "clips/to_board_1/try-01/result.json").read_bytes())["checks"]
+        self.assertEqual([c["name"] for c in first_try if c["ok"] is False][0], "background")  # it stays on the disk. The spot comes all at once: a jump too
 
         jobs = job_list(self.data)
         self.assertEqual((len(jobs), sum(words.count("finished") for words in jobs.values())), (141, 141))

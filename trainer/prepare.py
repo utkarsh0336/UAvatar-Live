@@ -1,31 +1,25 @@
-"""Makes this device ready: Python packages in an environment of their own, the private part of the kit, the face finder, the packages of the website.
+"""Makes this device ready: Python packages in an environment of their own, the private part of the kit, the small models of the checks, the packages of the website.
 
 trainer/setup.ps1 (Windows) and trainer/setup.sh (Linux) find or load Python 3.12 and start this. Everything is free, and nothing is installed into the
 system. It adds only what is missing, so it can run as often as you like.
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
 import venv
 import zipfile
 from pathlib import Path
 
+from . import small_models
 from .files import write
 from .settings import REPO, big, data
 
 WANTED = REPO / "trainer/requirements.txt"
-# YuNet finds faces; it is in trainer/data/models.json (MIT licence).
-FACES = ("face_detection_yunet_2023mar.onnx", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
-         "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/")
-
-
 def python() -> Path:
     """The Python of the module's own environment, whether it is there or not."""
     return big("envs/service") / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -96,22 +90,6 @@ def studio_pictures() -> str:
     return "copied"
 
 
-def face_finder() -> str:
-    """Without it the service still works, but it cannot count the people in a photo, and says so."""
-    name, sha, address = FACES
-    file = big("models") / name
-    if file.is_file():
-        return "is there"
-    try:
-        found = urllib.request.urlopen(address + name, timeout=30).read()
-        if hashlib.sha256(found).hexdigest() != sha:
-            raise OSError("the file is not the one that was expected")
-        write(file, found)
-    except OSError as e:
-        return f"could not be loaded: {e}. The check “one person” is left out until the next time"
-    return "loaded, 0.2 MB"
-
-
 def website() -> str:
     """The packages of the website, exactly those of package-lock.json."""
     if (REPO / "frontend/node_modules/vite").is_dir():
@@ -137,7 +115,7 @@ def main() -> None:
     if sys.version_info[:2] != (3, 12):
         sys.exit("The module is tried out with Python 3.12 only. Use trainer/setup.ps1 or trainer/setup.sh: they find it or load it.")
     print(f"The private data of this device: {data()}")
-    done = {"Python packages": packages(), "Private part of the kit": kit(), "Pictures of the pages": studio_pictures(), "Face finder YuNet": face_finder()}
+    done = {"Python packages": packages(), "Private part of the kit": kit(), "Pictures of the pages": studio_pictures(), "Models of the checks": small_models.load()}
     if "--without-pages" not in sys.argv:
         done |= {"Packages of the website": website(), "Switch of the pages": switch()}
     for name, say in done.items():

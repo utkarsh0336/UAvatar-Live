@@ -40,14 +40,25 @@ def make(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]
 def _picture(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
     """My own photo from the nearest side stands for the missing one, turned round if it is the other side."""
     turned, faces = _turned(job.item), [p for p in job.inputs if p not in MAYBE_NO_FACE or job.item in MAYBE_NO_FACE]
+    front = _front(given / job.inputs["head_front"]) if job.inputs.get("head_front") else None
     for place in (*sorted(faces, key=lambda p: abs(abs(_turned(p)) - abs(turned))), "head_front"):  # the last one is good: without it the check does not start
-        picture = photos.open_photo(given / job.inputs[place])
+        picture, shows = photos.open_photo(given / job.inputs[place]), place
         if _turned(place) * turned < 0:
-            picture = ImageOps.mirror(picture)
-        if not problem(found := photos.check(picture, job.item)):
+            picture, shows = ImageOps.mirror(picture), _mirrored(place)
+        if not problem(found := photos.check(picture, shows, front)):  # every check for real, for what the stand-in really shows
             break
     picture.save(out / "picture.jpg", quality=90)
     return {"picture": "picture.jpg"}, found
+
+
+def _mirrored(place: str) -> str:
+    return place.replace("_left", "_LEFT").replace("_right", "_left").replace("_LEFT", "_right")
+
+
+def _front(file: Path):
+    """The face of the front photo, for the check "same face"."""
+    picture = photos.open_photo(file) if file.is_file() else None
+    return photos.face_print(picture) if picture else None
 
 
 def _turned(place: str) -> int:
@@ -94,12 +105,14 @@ def _pose(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]
 def _clip(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
     first, last = ((given / job.inputs[name]).read_bytes() for name in ("first", "last"))
     frames, rate, bad = job.settings["frames"], job.settings["frames_per_second"], mishaps() and job.item == BAD_CLIP and job.attempt == 1
-    key, film = (hashlib.sha256(first).digest(), hashlib.sha256(last).digest(), frames, bad), out / "clip.mp4"
+    front = given / job.inputs["front"] if job.inputs.get("front") else None
+    key, film = (hashlib.sha256(first).digest(), hashlib.sha256(last).digest(), frames, bad, front and hashlib.sha256(front.read_bytes()).digest()), out / "clip.mp4"
     if drawn := DRAWN.get(key):
         film.write_bytes(drawn[0])
     else:
-        write_clip(film, _pictures(_stage(first), _stage(last), frames, rate, bad), (SIDE, 2 * SIDE), rate)
-        drawn = DRAWN[key] = film.read_bytes(), clips.check(film)
+        begin, end = _stage(first), _stage(last)
+        write_clip(film, _pictures(begin, end, frames, rate, bad), (SIDE, 2 * SIDE), rate)
+        drawn = DRAWN[key] = film.read_bytes(), clips.check(film, begin[..., :3], end[..., :3], _front(front) if front else None)  # every check that needs no GPU
     small = Image.open(io.BytesIO(last)).convert("RGBA").resize((240, 240), Image.LANCZOS)
     small.save(out / "clip.webp", quality=85)
     return {"clip": "clip.mp4", "preview": "clip.webp"}, drawn[1]

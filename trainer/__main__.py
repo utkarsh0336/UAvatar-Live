@@ -80,24 +80,37 @@ def as_it_came(folder: str, names: list[str]) -> list[str]:
 
 
 def tests(exe: Path, more: list[str]) -> int:
-    """Every class with tests is a program of its own, and as many run at the same time as this PC has processors."""
+    """Every class with tests is a program of its own, and as many run at the same time as this PC has processors. The one that counts seconds runs first, alone."""
     run, how = [exe, "-m", "pytest", "-q", "-p", "no:cacheprovider"], {"cwd": REPO, "env": os.environ | UTF8}
     if more:
         return subprocess.call([*run, "trainer/tests", *more], **how)
     files = sorted((REPO / "trainer/tests").glob("test_*.py"))
     classes = r"^class (\w+)\((.*?)(?=^class |\Z)"
     parts = [(f, name) for f in files for name, text in re.findall(classes, f.read_text("utf-8"), re.M | re.S) if "def test_" in text]
-    worst = 0
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
-        ends = pool.map(lambda part: subprocess.run([*run, "::".join(map(str, part))], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", **how), parts)
-        for (file, name), end in zip(parts, ends):
+    heavy = {("test_checks", "Photos"), ("test_checks", "Clips"), ("test_service", "PhotosAndFiles"), ("test_service", "Eitan")}  # the models on Eitan's and Noa's pictures
+    parts.sort(key=lambda part: (part[0].stem, part[1]) in heavy)  # they keep the processors busy: they come last, beside fewer tests that count seconds
+    timed = [part for part in parts if (part[0].stem, part[1]) == ("test_runs", "FromThePhotoToReady")]  # it measures the seconds of a whole run: first, alone
+
+    def one(part: tuple[Path, str]) -> subprocess.CompletedProcess:
+        return subprocess.run([*run, "::".join(map(str, part))], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", **how)
+
+    def told(some: list, ends) -> int:
+        worst = 0
+        for (file, name), end in zip(some, ends):
             said, worst = end.stdout.strip(), max(worst, end.returncode)
             print(f"{file.stem} {name}: {said.splitlines()[-1]}" if not end.returncode else said, flush=True)
+        return worst
+
+    worst = told(timed, map(one, timed))
+    rest = [part for part in parts if part not in timed]
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        worst = max(worst, told(rest, pool.map(one, rest)))
     return worst
 
 
 def main() -> None:
     in_window = {"practice": ["-m", "trainer.service.practice_run"], "contract": ["-m", "trainer.contract"], "index": ["-m", "trainer.service", "index"]}
+    sys.stdout.reconfigure(errors="replace")  # a window that cannot show ₹ or an accent gets a sign in its place, not a crash
     word = sys.argv[1] if len(sys.argv) > 1 else ""
     if word not in ("", "try", "test", *in_window):
         sys.exit(__doc__)

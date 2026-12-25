@@ -27,7 +27,11 @@ from ..files import safe
 from ..names import PICTURES
 from ..service import avatars, states
 from ..service.kit import KEPT
-from .helper import KIT, WithService, drawn, said, small_eitan
+from .. import small_models
+from ..settings import data
+from .helper import KIT, WithService, drawn, said, small_eitan, unlike
+
+NOA = data() / "site-media/studio/noa"
 
 STATES = ("draft", "checking", "first_yes", "first_yes given", "training", "second_yes", "ready", "stopped checking", "stopped training", "failed checking", "failed training")
 
@@ -218,7 +222,7 @@ class PhotosAndFiles(WithService):
         self.assertEqual(len({p.file for p in a.photos}), 27)
         with self.refused(413, "at most 27 photos"):
             ask.send(id, *PICTURES, "one more")
-        one_more = ask.send(id, "head_front")[0]
+        one_more = ask.send(id, "IMG head-front 2")[0]
         self.assertEqual((one_more["photo"], one_more["problem"]), (None, "An avatar has 27 photos at most. Delete one first."))
         self.assertEqual(len(self.files(self.data / "avatars" / id / "photos")), 27)
         self.nothing_unfinished()
@@ -227,12 +231,58 @@ class PhotosAndFiles(WithService):
         id = self.ask.new()
         for name, data, taken, words in (
                 ("a.txt", b"no picture", False, "not a picture that can be read"), ("half.jpg", drawn()[:900], False, "not a picture"), ("empty.png", b"", False, "not a picture"),
-                ("big.jpg", drawn() + bytes(25_000_000), False, "Too large: 25 MB"), ("small.png", drawn((800, 600), kind="PNG"), True, "Too small: 800 pixels"), ("dark.webp", drawn(light=20, kind="WEBP"), True, "Too dark")):
+                ("big.jpg", drawn() + bytes(25_000_000), False, "Too large: 25 MB"), ("small.png", drawn((800, 600), kind="PNG"), False, "Too small: 800 pixels. The longer side needs 1,024 at least."), ("dark.webp", drawn(light=20, kind="WEBP"), True, "Too dark")):
             with self.subTest(name):
                 answer = self.ask("photos", id, files=[("files", (name, data))])[0]
                 self.assertEqual((answer["file"], bool(answer["photo"])), (name, taken))
                 self.assertIn(words, answer["problem"])
-        self.assertEqual([p.problem for p in self.ask.avatar(id).photos], ["Too small: 800 pixels", "Too dark"])
+        self.assertEqual([p.problem for p in self.ask.avatar(id).photos], ["Too dark"])  # a photo that is too small is not taken in
+
+    def test_the_same_photo_twice(self):
+        ask = self.ask
+        id = ask.new()
+        first = ask.send(id, "head_front", picture=unlike("head_front"))[0]
+        again = io.BytesIO()
+        Image.open(io.BytesIO(unlike("head_front"))).resize((1024, 1210)).save(again, "WEBP", quality=70)  # smaller, and saved again
+        twice = ask.send(id, "head_45_left", "IMG_0001", picture=again.getvalue())
+        self.assertEqual([(a["photo"], a["problem"]) for a in twice], [(None, "This photo is there already: “Front, smiling”.")] * 2)
+        self.assertEqual([p.id for p in ask.avatar(id).photos], [first["photo"]["id"]])
+        replaced = ask("photos", id, files=[("files", ("new.jpg", again.getvalue()))], data={"place": "head_front"})[0]  # the same photo for its own place: it replaces itself
+        self.assertEqual(replaced["problem"], "")
+
+    def test_after_a_delete_one_line_stays(self):
+        ask = self.ask
+        id = ask.new("Noor Real", person="real")
+        ask("change", id, files={"consent": ("signed.pdf", b"%PDF-1.7 my signature")}, data={"rented": "false"})
+        ask.send(id, "head_front")
+        ask("delete", id, json={"name": "Noor Real"})
+        self.assertEqual(self.files(self.data / "avatars"), {})
+        line, = (self.data / "deleted.txt").read_text("utf-8").splitlines()
+        self.assertRegex(line, r"^20\d\d-\d\d-\d\d \d\d:\d\d [+-]\d{4}  An avatar of a real person was deleted with its photos, results and signed form\.$")
+        self.assertNotIn("Noor", line)
+
+    @unittest.skipUnless(KIT.is_dir() and NOA.is_dir() and not small_models.missing(), "the kit or the small models are missing on this device")
+    def test_another_person(self):
+        """Noa's photos in an avatar with Eitan's front photo: each of them is another person. Without the front photo it is not checked yet."""
+        import shutil
+        from .helper import MODELS
+        self.ended(self.ask)
+        shutil.copytree(MODELS, self.data / "models", ignore=lambda folder, names: [n for n in names if "whisper" in n])
+        ask = self.ask = self.started()
+        id = ask.new()
+        mine = ask.send(id, "head_front", picture=(KIT / "photos/head_front.png").read_bytes())[0]["photo"]
+        self.assertEqual(mine["place"], "head_front")
+        answers = ask("photos", id, files=[("files", (f.name, f.read_bytes())) for f in (NOA / "head-45-left.jpg", NOA / "body-90-right.jpg")])
+        self.assertEqual([a["problem"][:31] for a in answers], ["Too small: 720 pixels. The long", "Too small: 922 pixels. The long"])  # her photos of the preview are small
+        big = []
+        for f in (NOA / "head-45-left.jpg", NOA / "body-90-right.jpg"):
+            picture, out = Image.open(f).convert("RGB"), io.BytesIO()
+            picture.resize((picture.width * 2, picture.height * 2), Image.LANCZOS).save(out, "JPEG", quality=92)
+            big.append((f.name, out.getvalue()))
+        answers = ask("photos", id, files=[("files", b) for b in big])
+        self.assertEqual([(a["photo"]["place"], a["problem"][:31]) for a in answers], [("head_45_left", "This looks like another person:"), ("body_90_right", "This looks like another person:")])
+        ask("delete_photo", id, mine["id"])
+        self.assertEqual({c["say"] for p in ask("avatar", id)["photos"] for c in p["checks"] if c["name"] in ("same face", "same face from the side")}, {"Not checked yet: first a photo from the front"})
 
     def test_the_best_photo_of_a_place_counts(self):
         ask = self.ask
@@ -312,7 +362,7 @@ class PhotosAndFiles(WithService):
                 self.assertEqual((answer.status, b"secret" in answer.read()), (404, False))
                 page.close()
         for name in ("../../x.png", "C:\\Windows\\x.png", "/etc/x.png", "con", "x\r\ny.png", "प्रणव.png", "a" * 300 + ".png"):
-            answer = ask("photos", id, files=[("files", (name, drawn()))])[0]
+            answer = ask("photos", id, files=[("files", (name, unlike(name)))])[0]
             self.assertRegex(answer["photo"]["file"], r"^photos/[0-9a-f]{8}\.jpg$")
         self.assertEqual({p.split("/")[1] for p in self.files()}, {"avatar.json", "events.jsonl", "photos"})
         for bad in ("", ".", "..", "/x", "x/", "a//b", "a/../b", "a\\b", "C:x", "a:b", "nul", "a/con.txt", "x.", "x ", "a\nb", "a\0b", "x?", "x" * 256, "x/" * 600 + "x"):
@@ -655,7 +705,7 @@ class ExportAndImport(WithService):
             with self.subTest(words), self.refused(422, words.strip()):
                 self.ask("import_avatar", files={"file": data})
         self.assertEqual((self.files(), self.ask("avatars")), ({}, []))
-        self.assertEqual({p.name for p in self.data.iterdir()}, {"avatars", "practice", "work", "logs", "index.sqlite", "index.sqlite-wal", "index.sqlite-shm"})
+        self.assertEqual({p.name for p in self.data.iterdir()}, {"avatars", "practice", "work", "logs", "index.sqlite", "index.sqlite-wal", "index.sqlite-shm", "deleted.txt"})  # one line for each deleted avatar stays
         self.nothing_unfinished()
         self.assertEqual(self.ask("import_avatar", files={"file": good})["id"], id)
 
@@ -719,10 +769,10 @@ class Eitan(WithService):
         import shutil
         from .helper import MODELS
         shutil.copytree(KIT, self.data / "avatars/eitan")
-        shutil.copytree(MODELS, self.data / "models", ignore=lambda folder, names: [n for n in names if "yunet" not in n]) if MODELS.is_dir() else None
+        shutil.copytree(MODELS, self.data / "models", ignore=lambda folder, names: [n for n in names if "whisper" in n]) if MODELS.is_dir() else None
         if (kept := self.data / "avatars/eitan" / KEPT).is_file():
             kept.replace(kept.with_name("avatar.json"))
         self.ask = self.started()
         a = self.ask.avatar("eitan")
         self.assertEqual(([p.problem for p in a.photos], a.steps[0].state, a.steps[1].done), ([""] * 27, "done", 31))
-        self.assertEqual({len(p.checks) for p in a.photos}, {3})
+        self.assertEqual({len(p.checks) for p in a.photos}, {5, 6} if not small_models.missing() else {5})  # with the face score where there is one

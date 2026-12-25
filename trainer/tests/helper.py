@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import itertools
 import json
 import os
 import re
@@ -18,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from ..contract import Avatar, Lesson, Problem, calls
 from ..files import gone, write
@@ -40,6 +41,22 @@ def drawn(size=(1100, 1300), light: int | tuple[int, int, int] = 170, kind="JPEG
     """A plain picture. It shows nobody, so the face finder finds nobody."""
     out = io.BytesIO()
     Image.new("RGB", size, light if isinstance(light, tuple) else (light, light, light)).save(out, kind, **save)
+    return out.getvalue()
+
+
+NAMES: dict[str, int] = {}
+SENT = itertools.count()
+
+
+@cache
+def unlike(name: str) -> bytes:
+    """A plain picture with a dark band of its own for each name: the service refuses the same photo twice. It shows nobody either."""
+    n = NAMES.setdefault(name, len(NAMES)) % (32 * 27)
+    picture = Image.new("RGB", (1100, 1300), (170, 170, 170))
+    ImageDraw.Draw(picture).rectangle((0, 40 * (n % 32), 1099, 40 * (n % 32) + 39), fill=(60, 60, 60))
+    ImageDraw.Draw(picture).rectangle((40 * (n // 32), 0, 40 * (n // 32) + 39, 1299), fill=(90, 90, 90))
+    out = io.BytesIO()
+    picture.save(out, "JPEG")
     return out.getvalue()
 
 
@@ -116,7 +133,7 @@ class Asked:
         return self("create", data={"name": name, **more})["id"]
 
     def send(self, id: str, *names: str, picture: bytes | None = None) -> list[dict]:
-        return self("photos", id, files=[("files", (f"{name}.jpg", picture or drawn(), "image/jpeg")) for name in names])
+        return self("photos", id, files=[("files", (f"{name}.jpg", picture or unlike(f"{name} {next(SENT)}"), "image/jpeg")) for name in names])  # never the same photo twice
 
     def until(self, id: str, true=lambda a: a.state not in ("checking", "training"), seconds: float = 90) -> Avatar:
         """Waits until this is true. As a rule: until the run is over."""

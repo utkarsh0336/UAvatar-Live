@@ -6,16 +6,18 @@ import re
 import secrets
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 
+import numpy as np
 from fastapi import BackgroundTasks, UploadFile, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
 from ..checks import photos as look_at
-from ..checks import problem
+from ..checks import problem, seeing
 from ..contract import (Approve, Avatar, Consent, Cost, Delete, Event, Export, GoOnWith, MovePhoto, Part, Phase, Photo, Picture, Place, Problem, Result, Short, StartCheck, Stopped,
                         Train, Upload, Verdict)
 from ..files import move, write
@@ -45,6 +47,7 @@ class Service:
         self.found = self.store.build()
         self.runs = Runs(self.store)
         self.ending: Callable[[], bool] = lambda: False  # web.py knows when the service ends
+        self.looks: dict[tuple[str, str], Look] = {}  # avatar, photo: what the networks saw. A photo never changes, so this is never old
 
     def close(self) -> None:
         self.runs.close()
@@ -114,7 +117,8 @@ class Service:
             raise Refused(413, f"Please send at most {self.limits.photos} photos at once.")
         with self.store.unfinished("photos") as work:
             with ThreadPoolExecutor(4) as pool:
-                answers = list(pool.map(lambda f: self._read(f, work, place), files))  # outside of the lock: nobody has to wait for it
+                answers = list(pool.map(lambda f: self._read(id, f, work, place), files))  # outside of the lock: nobody has to wait for it
+                list(pool.map(lambda p: self._look(id, p), a.photos))  # what is there already, for the doubles and the front face
             if any(u.photo for u in answers):
                 with self.store.edit(id) as (a, tell):
                     self._may_have_photos(a)
@@ -124,13 +128,19 @@ class Service:
                     for u in answers:
                         if u.photo and len(a.photos) >= MOST_PHOTOS:
                             u.photo, u.problem = None, f"An avatar has {MOST_PHOTOS} photos at most. Delete one first."
+                        if u.photo and (twin := next((p for p in a.photos if look_at.double(self._look(id, p).grey, self.looks[id, u.photo.id].grey)), None)):
+                            u.photo, u.problem = None, f"This photo is there already{f': “{PICTURES[twin.place]}”' if twin.place else ''}."
                         if u.photo:
                             new = self.store.file(id, u.photo.file)
                             new.parent.mkdir(exist_ok=True)
                             move(work / new.name, new)
                             a.photos.append(u.photo)
                             tell("result", item=f"photos/{u.photo.id}")
+                    self._compare(id, a)
                     states.change(a, "photos")
+                for u in answers:
+                    if u.photo:
+                        u.problem = u.photo.problem  # with the face score against the front photo
             return answers
 
     def move_photo(self, id: str, photo: str, to: MovePhoto) -> Avatar:
@@ -141,8 +151,8 @@ class Service:
             p = _photo(a, photo)
             p.place, p.by_me = to.place, True
             if picture := look_at.open_photo(self.store.file(id, p.file)):
-                p.checks = look_at.check(picture, p.place)  # from behind there may be no face
-                p.problem = problem(p.checks)
+                p.checks = look_at.check(picture, p.place, seen=self._look(id, p).seen)  # from behind there may be no face
+            self._compare(id, a)
         return a
 
     def delete_photo(self, id: str, photo: str) -> Avatar:
@@ -150,6 +160,8 @@ class Service:
             states.change(a, "photos")
             a.photos.remove(p := _photo(a, photo))
             self.store.remove(id, p.file)
+            self.looks.pop((id, p.id), None)
+            self._compare(id, a)
         return a
 
     def _may_have_photos(self, a: Avatar) -> None:
@@ -157,19 +169,39 @@ class Service:
         if a.person == "real" and not a.consent:
             raise Refused(409, "First add the signed consent form. Without it no photo of a real person is stored.", "consent", "Add the form")
 
-    def _read(self, file: UploadFile, work: Path, chosen: str) -> Upload:
-        """One photo gets its form for the folder: upright, as a JPEG, without the notes of the phone."""
+    def _read(self, avatar: str, file: UploadFile, work: Path, chosen: str) -> Upload:
+        """One photo gets its form for the folder: upright, in sRGB, as a JPEG of the full size, without the notes of the phone."""
         name = Path(file.filename or "").name
         if file.size > self.limits.photo_mb * 1_000_000:
             return Upload(file=name, problem=f"Too large: {file.size / 1_000_000:.0f} MB. A photo may have {self.limits.photo_mb:g} MB.")
         picture = look_at.open_photo(file.file)
         if not picture:
             return Upload(file=name, problem="This is not a picture that can be read. Use JPEG, PNG, WebP or HEIC.")
+        if (side := max(picture.size)) < (least := look_at.limit("photo", "size").min):
+            return Upload(file=name, problem=f"Too small: {side:,} pixels. The longer side needs {least:,.0f} at least.")
         id = secrets.token_hex(4)
         picture.save(work / f"{id}.jpg", "JPEG", quality=95, subsampling=0)
-        place = chosen or next((p for p in sorted(PICTURES, key=len, reverse=True) if p in name.lower().replace("-", "_")), "")
-        found = look_at.check(picture, place)
+        look = self.looks[avatar, id] = Look.of(picture)
+        hint = next((p for p in sorted(PICTURES, key=len, reverse=True) if p in name.lower().replace("-", "_")), "")
+        place = chosen or hint or look.seen.place  # the name of the file first: the program is less sure than that
+        found = look_at.check(picture, place, seen=look.seen)
         return Upload(file=name, problem=problem(found), photo=Photo(id=id, place=place, by_me=bool(chosen), file=f"photos/{id}.jpg", size=picture.size, checks=found, problem=problem(found)))
+
+    def _look(self, avatar: str, p: Photo) -> Look:
+        """What the networks saw in a photo that is stored. After a new start of the service it is looked at once again."""
+        if (avatar, p.id) not in self.looks:
+            picture = look_at.open_photo(self.store.file(avatar, p.file))
+            self.looks[avatar, p.id] = Look.of(picture) if picture else Look(look_at.Seen(faces=None), None, np.zeros((32, 32), np.float32))
+        return self.looks[avatar, p.id]
+
+    def _compare(self, avatar: str, a: Avatar) -> None:
+        """The check "same face" of every photo, against the front photo of now."""
+        front = next((self._look(avatar, p).face for p in a.photos if p.place == "head_front"), None)
+        for p in a.photos:
+            look = self._look(avatar, p)
+            new = look_at.same_face(look.face, bool(look.seen.face), look.seen.view, p.place, front)
+            p.checks = [c for c in p.checks if c.name not in look_at.SAME] + ([new] if new else [])
+            p.problem = problem(p.checks)
 
     def _form(self, file: UploadFile | None) -> tuple[str, bytes] | None:
         """The signed form: its ending, and what is in it."""
@@ -462,3 +494,17 @@ def _pieces(file: Path, start: int, end: int) -> Iterator[bytes]:
             piece = f.read(min(1 << 18, end - start + 1))
         start += len(piece)
         yield piece
+
+
+@dataclass
+class Look:
+    """What the networks saw in one stored photo: enough for the doubles and for the face score against the front photo."""
+
+    seen: look_at.Seen
+    face: np.ndarray | None
+    grey: np.ndarray
+
+    @classmethod
+    def of(cls, picture) -> Look:
+        seen = look_at.see(picture)
+        return cls(seen, seeing.face_print(picture, seen.face) if seen.face else None, look_at.fingerprint(picture))

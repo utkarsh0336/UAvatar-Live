@@ -87,7 +87,7 @@ async function visitor(viewport, options = {}, base = BASE) {
         page.locator("main h1", { hasText: text }).first().waitFor({ timeout }).then(() => true, async () => (console.log(`      waited for “${text}”, the page says “${(await page.locator("main").innerText()).replace(/\s+/g, " ")}”`), false)),
       says: (text) => page.getByText(text).first().waitFor().then(() => true, () => false),
       percent: async () => parseInt(await page.locator("#progress-title").innerText()),
-      beyond: (percent) => page.waitForFunction((p) => parseInt(document.querySelector("#progress-title")?.textContent ?? "0") >= p, percent),
+      beyond: (percent) => page.waitForFunction((p) => parseInt(document.querySelector("#progress-title")?.textContent ?? "0") >= p, percent, { timeout: 45000 }), // a wait, not a measure: the clips get their real checks since prompt 5
       /** Presses a button, and says yes to the question. */
       start: async (name) => {
         await press(name);
@@ -138,21 +138,29 @@ async function wholeWay() {
     await until("Photos of your teacher");
     check("without a photo there is no way on", await button("Next: name and voice").isDisabled());
     await v.choose(() => press("Add a photo: Front, smiling"), { name: "small.png", mimeType: "image/png", buffer: Buffer.from(small, "base64") });
-    check("a photo that is too small is found by the service", (await says("Too small: 900 pixels")) && (await button("Next: name and voice").isDisabled()));
+    check("a photo that is too small is refused by the service", (await says("small.png: Too small: 900 pixels. The longer side needs 1,024 at least.")) && (await button("Next: name and voice").isDisabled()));
   });
   await v.choose(() => press("Choose photos"), noPicture);
   check("a wrong file is refused in words", await says("letter.png: This is not a picture that can be read."));
   await shot("02_photos_problem");
+  const dark = await page.evaluate(() => {
+    const c = Object.assign(document.createElement("canvas"), { width: 1100, height: 1100 });
+    c.getContext("2d").fillStyle = "#181818";
+    c.getContext("2d").fillRect(0, 0, 1100, 1100);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await v.choose(() => press("Add a photo: Front, smiling"), { name: "dark.png", mimeType: "image/png", buffer: Buffer.from(dark, "base64") });
+  check("a photo that is too dark is kept with its problem", await says("Too dark"));
   await v.choose(() => press("Replace: Front, smiling"), await photo("head_front", "me"));
   check("Replace: the new photo takes the place of the old one", (await says("1 of 27 pictures are yours.")) && (await page.locator(".st-more").count()) === 0);
-  await v.choose(() => press("Choose photos"), [await photo("head_90_left"), await photo("head_speaking", "IMG_7")]);
-  check("a photo whose side is not known asks for its place", await says("1 photo without a place: which side is it?"));
-  await page.getByLabel("Place of Photo").selectOption("Speaking");
+  await v.choose(() => press("Choose photos"), [await photo("head_90_left", "IMG_6"), await photo("board_explaining", "IMG_7")]);  // the program sees the side of the head, not the place at the board
+  check("a photo whose place the program cannot tell asks for it", await says("1 photo without a place: which side is it?"));
+  await page.getByLabel("Place of Photo").selectOption("At the board, explaining");
   await shot("03_photos_place");
   await press("Put it there");
   check("and it gets the place that I choose", await says("3 of 27 pictures are yours."));
   await press("Use sample photos");
-  check("eight sample photos are really uploaded and checked", await says("9 of 27 pictures are yours. The module makes the other 18."));
+  check("the sample photos are really uploaded and checked, those that are there already are refused", (await says("9 of 27 pictures are yours. The module makes the other 18.")) && (await says("head_90_left.png: This photo is there already: “Left side”.")));
   await shot("04_photos");
   await press("Next: name and voice");
   await press("Next: pictures and voices");
@@ -372,7 +380,7 @@ async function keyboard() {
   await until("Go on");
   check("the page says what is left of my limit", await says("Without a new limit it stops when the rest of the last one is used up"));
   await start("Go on");
-  check("only the keyboard: go on", await until("Kim is trained"));
+  check("only the keyboard: go on", await until("Kim is trained", 90000)); // since prompt 5 every clip gets its real checks: longer on a laptop
   await use("Check the result");
   await until("Check Kim");
   await use("Play");
@@ -483,9 +491,10 @@ async function phone() {
   await v.choose(() => press("Choose photos"), [await photo("head_front", "IMG_7")]);
   check("phone: no more than 27 photos", await says("IMG_7.png: An avatar has 27 photos at most. Delete one first."));
   await page.getByText("19 more photos").click();
+  const pointing = await photo("board_pointing", "IMG_7"); // fetched before it is taken out
   await press("Take out this photo: Pointing at the board");
   await says("26 of 27 pictures are yours.");
-  await v.choose(() => press("Choose photos"), [await photo("head_front", "IMG_7"), noPicture]);
+  await v.choose(() => press("Choose photos"), [pointing, noPicture]); // the one just taken out: no double, and at the board the program asks me
   await says("1 photo without a place: which side is it?");
   await look("02_photos");
   await press("Take out this photo: Photo", false);

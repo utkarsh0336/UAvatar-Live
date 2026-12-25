@@ -97,7 +97,7 @@ class ThePlan(unittest.TestCase):
         clip.state, clip.again = "waiting", "the hand shakes"
         job, = plan(a, "training", "practice")
         self.assertEqual((job.id, job.attempt, job.settings["wrong"], job.settings["seed"]), ("noor-1.movements.write2_1.2", 2, "the hand shakes", 2))
-        self.assertEqual(job.inputs, {"first": "poses/write2/try-01/file.png", "last": "poses/write2/try-01/file.png"})
+        self.assertEqual(job.inputs, {"first": "poses/write2/try-01/file.png", "last": "poses/write2/try-01/file.png", "front": "photos/p1.jpg"})  # my own front photo
 
     def test_a_stand_in_counts_only_in_practice_mode(self):
         a = avatar()

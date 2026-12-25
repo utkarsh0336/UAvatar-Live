@@ -2,7 +2,7 @@
 
 Read this first in every session. Keep it short: facts, not stories. Newest on top.
 
-**Next prompt:** 5, on the laptop. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop does 5, 6 and 7. After them the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12.
+**Next prompt:** 6, on the laptop. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop does 5, 6 and 7. After them the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12.
 
 | Prompt | State | Tried on | Evidence |
 |---|---|---|---|
@@ -10,7 +10,7 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 | 2 The service | **done** | desktop, Linux, GitHub | every call of the contract has tests, 76 in all, and each line of "Done when" too; 500 MB out and in again with at most 81 MB of memory, every file identical; started with the real sample Eitan; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51773294986) |
 | 3 Jobs, costs and the practice run | **done** | desktop, Linux, GitHub | through the calls alone from the upload to `ready` in 60 s; service and worker killed hard at three moments, then each of them alone: the run goes on, and `logs/jobs.log` proves that nothing that was finished was made twice; a limit of ₹300 stops below ₹300 and goes on with a higher one; two avatars at once do not mix. 113 tests in all; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51781505175) |
 | 4 The pages use the service | **done** | desktop, Linux, GitHub | `verify-trainer.mjs` in Chrome and Edge: 84 checks. The whole way with the mouse, the whole way with the keyboard alone, a real person with a form in two windows, a phone, and a service that is not there, goes away and comes back. All pages looked at, 1440 and 390 pixels wide. Without the switch `verify-studio.mjs` passes as before, and a build is the preview even on a PC with the switch. 106 Python tests; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51787773911) |
-| 5 Photos and checks | open | | begun: size, light, one person |
+| 5 Photos and checks | **done** | laptop, GitHub | Eitan's 27 pictures pass, each at its place; Noa's 19 pictures with a face are "another person" against his front photo; each of seven drawn clips is judged right (one good, six with one mistake each); the practice run uses every check without a GPU. Values below. 121 Python tests. `verify-trainer.mjs` on the laptop: see "Measured". The voice check waits for the desktop |
 | 6 Smart board, player and timeline | open | | begun: all signs as strokes, `frontend/src/teacher/board` |
 | 7 Movement decisions and the live session | open | | |
 | 8 Questions: listen, answer, go on | open, desktop | | |
@@ -27,7 +27,7 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 
 ## Waits for the desktop
 
-Nothing yet.
+- **The voice check** (`trainer/checks/voice.py`, prompt 5): faster-whisper cannot run on the laptop, because Windows blocks its library ctranslate2 (Smart App Control). Its rules are tested with a stand-in hearing. On the desktop: install `faster-whisper==1.2.1` beside the service where the voice is made (prompt 11), put `Systran/faster-whisper-base.en` into `models/whisper-base.en`, and try it with the four voices of the kit.
 
 ## Open questions for me
 
@@ -49,6 +49,43 @@ None. Answered on 25 December 2026: the repository may stay public, and nothing 
 | Checks on GitHub after a push: Windows, Linux and website side by side | 3 min 25 s; Windows is the slowest | GitHub, 25 December 2026 |
 | `python -m trainer practice`: the same with the files of the kit, a bad photo and a stop at the limit in between | 65 s | desktop, 25 December 2026 |
 | Face finder YuNet on the 27 pictures of the kit | one face on 24, none on the 3 without a face; 20 ms each | desktop, 25 December 2026 |
+| Setup of the laptop, first time: Python, packages, kit | 91 s | laptop, 25 December 2026 |
+| All checks of one photo with the seven small models | 0.29 s | laptop, 25 December 2026 |
+| Checks of one drawn clip, 33 pictures of 960 x 1920 | 1.2 s | laptop, 25 December 2026 |
+| All tests: 121; the one that counts the seconds of a run first and alone, then the others side by side | about 5 min; the run alone 71 s (the limit is 90 s; on the old code 60 s) | laptop on battery, 25 December 2026 |
+| `python -m trainer practice` with every check that needs no GPU | 81 s; clips take 97 s of work on six machines, 1 s each | laptop on battery, 25 December 2026 |
+| `verify-trainer.mjs`, five visitors at once | not all green on the laptop: the visitors that wait for the end of a whole training run out of time (the keyboard visitor fails on the old code of prompt 4 here too: 76 of 78). With the checks the way takes 178 s instead of 115 s. All checks of the photos page pass. To try again on the desktop | laptop on battery, 25 December 2026 |
+
+## Prompt 5: what was measured (laptop, 25 December 2026)
+
+Photos, each against Eitan's `head_front` (SFace, cosine; 1 is the same picture):
+
+| Pictures | Face score | Side of the head (mesh, degrees; minus is the left of the picture) |
+|---|---|---|
+| Eitan from the front and at 45° | 0.546 to 0.942: lowest `body_45_left` 0.546, `body_45_right` 0.566, `board_listening` 0.602 | `head_45` −28.3 / 25.1, `body_45` −43.6 / 39.3 |
+| Eitan from the side (90°) | 0.526 to 0.574 | `head_90` −58.8 / 46.2, `body_90` −54.0 / 46.2 |
+| Eitan from behind and at 135° | no score | `head_135` ±65.5 is seen as 90°, allowed: the two are close from the side |
+| Noa from the front and at 45° | at most 0.456 (`head_front`), next 0.433 | |
+| Noa from the side | at most 0.341 | |
+
+So: **same face** at least **0.50** (the official SFace limit 0.363 would take Noa for Eitan), **same face from the side** at least **0.43**, a line of its own in `checks.json`. Noa's preview photos are 720 to 960 pixels: an upload of them is refused as too small.
+Doubles: a 32 × 32 grey copy; the same photo smaller or saved again differs by at most 0.66, two different photos by at least 4.67: limit 2.
+
+Clips drawn from Eitan's cut-outs (`trainer/tests/drawn_clips.py`), 33 pictures each, every value the worst of the clip:
+
+| Clip | first and last | same face | hands | background | edge | jump | Refused for |
+|---|---|---|---|---|---|---|---|
+| good | 1.5 | 0.541 | 2 | 1.0 | 0 | 1.7 | passes |
+| ends in another pose | **18.3** | 0.51 | 2 | 1.0 | 0 | 1.9 | first and last picture |
+| Noa's head on him | 1.5 | **0.47** | 2 | 1.0 | 0 | 2.7 | same face |
+| two more hands | 1.5 | 0.547 | **4** | 1.0 | 0 | 5.2 | hands |
+| jumps 90 pixels | 1.5 | 0.542 | 2 | 1.0 | 0 | **24.0** | no jump |
+| grey spot in the green | 1.5 | 0.543 | 2 | **0.958** | 0 | 1.9 | background |
+| rises out of the frame | 1.5 | 0.565 | 2 | 1.0 | **6.5 %** | 1.1 | inside the frame |
+
+Faces and hands are looked for in every eighth picture, background and edge in every fourth.
+Start values set again (`checks.json`): clip **same face 0.45 → 0.50** (his cut-out 0.54 and more, Noa's head 0.46 to 0.47). Kept, now with a source: first and last picture 6, no jump 4.0 (now against the changes just before and after too: a slow change of pose looked like a jump), background 0.995, inside the frame 0.5 % of the edge that the poses do not touch already (a close-up touches the sides with its shoulders).
+Still start values: stylus and tip on the line, for prompts 6 and 10.
 
 ## Good to know
 
@@ -65,8 +102,9 @@ None. Answered on 25 December 2026: the repository may stay public, and nothing 
 - **For prompt 13:** after a start of the service every run goes on by itself. For rented machines: only on the device that began it, and first look which of its machines are still there. `limits.run_hours` is not used yet.
 - **For prompt 6:** the lesson on the pages (`frontend/src/studio/trainer/Lesson.tsx`) is a simple player: still pictures, plain letters on the board, the sounds of the sample. The real board and player take its place.
 - **For prompt 12:** the first yes has a place for the first live version. Until the face speaks, it says that this part is not built yet.
-- **For prompt 5:** until then only the name of the file says which place a photo has; without a hint the page asks me. The eight sample photos of the preview (`site-media/studio`) are 720 pixels wide, so the real check calls them too small. Practice uses the photos of the kit, 1,024 pixels.
-  Still to do there: colours with a profile (an iPhone's Display P3) into sRGB; `pi-heif` instead of `pillow-heif`, it only reads and brings no GPL part; the line with the date after a delete.
+- **Decided in prompt 5:** MediaPipe's own package cannot load on the laptop (Windows blocks its library), so the networks of MediaPipe run with OpenCV: the face mesh from Google's `face_landmarker.task`, person, pose, palm and hand from opencv_zoo. Seven small models, 69 MB, all Apache 2.0 or MIT, loaded by the setup with a checksum (`trainer/small_models.py`) and checked again when they are opened.
+  The program finds the place of a photo; a name of the file or my choice comes first. Left and right are the sides of the picture. A photo that is too small, or one that is there already, is not taken in. `pi-heif` reads HEIC; colours with a profile become sRGB. After a delete `deleted.txt` keeps one line with the date, without the name.
+  Practice: a stand-in picture is checked as what it really shows, so every check runs for real. `python -m trainer practice` now takes about two minutes on the laptop.
 - **For prompt 6:** cut-outs of Eitan: `ready`, `listen` and `point` have 1536 x 864 pixels, `write` and `look_back` 1536 x 1024. The tip of the stylus is at 766, 275 in `write` and
   631, 277 in `look_back`. In `point` he points with his finger, without a stylus: its tip is at 915, 481.
 - The estimate counts with four tries of 90 seconds for a clip and 25 seconds beside each try. That gives 15.6 GPU hours, as in `costs.json`.
@@ -74,11 +112,12 @@ None. Answered on 25 December 2026: the repository may stay public, and nothing 
 
 ## Money
 
-Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), YuNet (0.2 MB, MIT), and Python 3.12 (22 MB) where it is missing.
+Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small models of the checks (69 MB, MIT and Apache 2.0), and Python 3.12 (22 MB) where it is missing.
 `imageio-ffmpeg` is BSD-2-Clause. The ffmpeg inside is GPL: it runs only as a program of its own and is never copied into this repository. Before the module goes to other people as one package, look at this again.
 
 ## Sessions
 
+- 25 December 2026, laptop: prompt 5 done, photos and checks. Found on the way and repaired: the test of git complained about the laptop's own Sofia recordings, which git ignores on purpose; a test that waited for ever when the same photo came twice; the test window broke on the sign ₹.
 - 25 December 2026, desktop: prompt 4 done, the pages use the service. Found on the way and repaired: when the service ended, an open page never noticed it, because the proxy of the website kept the connection open; "Replace" put the new photo beside the old one, and with 27 photos there was no room for it; a page left open in a second window jumped back to the photos after a run; a photo that was deleted while it was on its way filled the window of the service with an error text.
 - 25 December 2026, desktop: prompt 3 done, jobs and the practice run. Found on the way and repaired: a machine that dropped out gave its job free again and again, so three made the same clip; a worker that could not start left the run hanging; a delete that was refused during a training left it without its run; with four processors only, as on GitHub, some tests were too slow; an answer in the middle of an upload got lost on Linux.
 - 25 December 2026, desktop: prompt 2 done, the service. Found on the way and repaired: a deleted avatar left empty read-only folders on Windows; names that are too long gave a 500 on Linux; the setup waited for ever when a download hung.

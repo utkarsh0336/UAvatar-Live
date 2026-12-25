@@ -14,7 +14,7 @@ Turns photos of one person into an avatar that teaches at a smart board. The pla
 | Linux | `bash trainer/setup.sh` |
 
 It finds Python 3.12 or loads it, makes an environment of its own with exactly the packages of `requirements.txt`, unpacks the private part of the kit, and loads
-the face finder and the packages of the website (they need Node.js 22 or newer). Everything is free, and nothing is installed into the system. It adds only
+the small models of the checks (69 MB) and the packages of the website (they need Node.js 22 or newer). Everything is free, and nothing is installed into the system. It adds only
 what is missing, so it can run again at any time. At the end it prints the command that starts the module.
 
 ## Start

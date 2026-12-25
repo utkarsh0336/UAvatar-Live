@@ -141,5 +141,7 @@ class ANewDevice(Folder):
             out = subprocess.run(["git", "status", "--ignored", "--porcelain", "--untracked-files=all", "-z", "trainer", "frontend/src", "frontend/scripts", ".github"], cwd=REPO, capture_output=True, encoding="utf-8", check=True).stdout
         except (OSError, subprocess.CalledProcessError):
             self.skipTest("no git here")
-        left = [line[3:] for line in out.split("\0") if line.startswith("!!") and "__pycache__" not in line]
+        media = (".wav", ".mp3", ".ogg", ".mp4", ".webm", ".jpg", ".jpeg", ".png", ".webp", ".heic")  # recordings and pictures stay out on purpose (the laptop's Sofia takes, for one)
+        left = [line[3:] for line in out.split("\0")
+                if line.startswith("!!") and "__pycache__" not in line and not line.lower().endswith(media)]
         self.assertEqual(left, [])

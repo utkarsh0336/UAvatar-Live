@@ -77,7 +77,7 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
     clips, words = {m.id: m for m in a.movements}, moves["words"][a.look]
 
     def clip(step: str, r: Result, start: str, end: str, frames: int, text: str) -> Row:
-        return step, "clip.make", r, [f"poses/{p}" for p in dict.fromkeys((start, end))], {"first": poses[start].file, "last": poses[end].file}, {
+        return step, "clip.make", r, [f"poses/{p}" for p in dict.fromkeys((start, end))], {"first": poses[start].file, "last": poses[end].file, "front": pictures["head_front"].file}, {
             "text": text, "frames": frames, "frames_per_second": moves["frames_per_second"], "size": 640, "seed": r.tries + 1}
 
     yield "look", "look.train", other["look"], [], {id: pictures[id].file for id in PICTURES}, {}

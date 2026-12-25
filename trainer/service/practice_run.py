@@ -69,7 +69,7 @@ def _run(page: httpx.Client, events, photos: Path) -> None:
 
     id = ask("POST /avatars", data={"name": "Practice", "voice_words": "calm, about 35"})["id"]
     dark = io.BytesIO()
-    Image.new("RGB", (900, 900), (30, 30, 30)).save(dark, "PNG")
+    Image.new("RGB", (1100, 1100), (30, 30, 30)).save(dark, "PNG")  # big enough to be taken in, too dark to pass
     came = ask(f"POST /avatars/{id}/photos", files=[("files", (f"{p}.png", (photos / f"{p}.png").read_bytes() if p != "head_45_right" else dark.getvalue(), "image/png")) for p in UPLOAD])
     bad, = [u for u in came if u["problem"]]
     say(f"{len(came)} photos are uploaded. The check found: {bad['file']}, {bad['problem']}. It is replaced.")

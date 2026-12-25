@@ -5,7 +5,7 @@ uvicorn==0.58.0
 python-multipart==0.0.37
 pydantic==2.14.4
 pillow==13.0.0
-pillow-heif==1.9.0
+pi-heif==1.4.0
 numpy==2.5.5
 # The face finder of the check "one person".
 opencv-python-headless==5.1.0.95

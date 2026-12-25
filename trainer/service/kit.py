@@ -20,17 +20,19 @@ def avatar(old: dict, folder: Path) -> Avatar:
     """A draft with 27 pictures and four stand-in voices."""
     made = datetime.fromtimestamp((folder / "avatar.json").stat().st_mtime, timezone.utc)
     texts = {v["id"]: v["description"] for v in load("voice")["voices"]}
+    front = next((photos.open_photo(folder / p["file"]) for p in old["pictures"] if p["id"] == "head_front"), None)
+    front = photos.face_print(front) if front else None
     with ThreadPoolExecutor(4) as pool:
         return Avatar(
             id=folder.name, name=old["name"], person=old["person"], look=old["look"], about=old["about"], state="draft", created=made, changed=made, example=True,
-            photos=list(pool.map(lambda p: _photo(p, folder), old["pictures"])),
+            photos=list(pool.map(lambda p: _photo(p, folder, front), old["pictures"])),
             voices=[Voice(id=v["id"], name=v["name"], state="done", file=v["file"], tries=1, practice="stand-in" in v.get("made_with", ""), about=texts[v["id"]],
                           says=load("voice")["sample_sentence"]) for v in old["voices"]])
 
 
-def _photo(p: dict, folder: Path) -> Photo:
+def _photo(p: dict, folder: Path, front) -> Photo:
     picture = photos.open_photo(folder / p["file"])
     if not picture:
         return Photo(id=p["id"], place=p["id"], file=p["file"], size=p["size"], problem="This file cannot be read as a picture")
-    found = photos.check(picture, p["id"])
+    found = photos.check(picture, p["id"], front)
     return Photo(id=p["id"], place=p["id"], file=p["file"], size=picture.size, checks=found, problem=problem(found))

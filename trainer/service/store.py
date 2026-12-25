@@ -29,6 +29,8 @@ from . import kit
 from .overview import complete
 from .problems import Refused
 
+DELETED = "deleted.txt"  # one line for each avatar that was deleted
+
 GONE = "This avatar does not exist any more."
 NO_FILE = "There is no such file."
 NO_ROOM = "There is not enough room on this disk. Delete something and try again."
@@ -166,9 +168,12 @@ class Store:
             self.version[avatar.id] += 1
 
     def delete(self, id: str) -> None:
-        """Everything of it goes."""
+        """Everything of it goes: photos, results, the signed form. One line with the date stays in deleted.txt, without a name."""
         with self.lock:
+            person = "a real person" if self.avatar(id).person == "real" else "a person made by AI"
             self._away(id, self.avatars / id)
+            with open(self.home / DELETED, "a", encoding="utf-8") as book:
+                book.write(f"{datetime.now().astimezone():%Y-%m-%d %H:%M %z}  An avatar of {person} was deleted with its photos, results and signed form.\n")
             self.db.execute("delete from avatars where id = ?", (id,))
             self.db.execute("delete from events where avatar = ?", (id,))
             self.version[id] += 1
