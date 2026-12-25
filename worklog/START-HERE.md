@@ -17,7 +17,7 @@ What was done on which day stands in one file for each day: [2026-12-25.md](2026
 | **Turn** | desktop, since 25 December 2026, 14:50 IST |
 | **Handed over** | no, the desktop is still at work |
 | **Next step** | Avatar Trainer, **prompt 1 of 18**: [the foundation](../docs/avatar-trainer/prompts/01.md). State of its points: [STATUS.md of the module](../docs/avatar-trainer/STATUS.md) |
-| **Waits for the owner** | 1. The repository is public: make it private, or is public fine? 2. The new `avatar-trainer-kit.zip` with RULES.md and the new PLAN.md: only the old one (25 December, 13:44 IST) lies in Downloads. |
+| **Waits for the owner** | nothing |
 
 ## Routine
 
@@ -59,7 +59,7 @@ Only one device works at a time. Never both.
 
 ## What the owner has decided
 
-- **GitHub:** only `main`. No other branches there, never a forced push. Both devices pull before the work and push after it.
+- **GitHub:** the repository is public, and that is fine for the owner (25 December 2026). So nothing private may ever go in. Only `main`. No other branches there, never a forced push. Both devices pull before the work and push after it.
 - **Money:** free first. No rented GPU, no paid service, no new account without the owner's yes to exactly that run, with a limit in rupees. The desktop's own RTX 3050 may be used.
 - **Answers to the owner:** simple Hindi in Roman letters, short. Times in IST. Show pictures and demos where there are any.
 - **Avatars:** they have to look like a real person: natural, never generated or robotic, and the face must never change. An AI-made teacher is never called a real person. No job labels: any avatar can do anything.
