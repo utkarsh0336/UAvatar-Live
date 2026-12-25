@@ -4,6 +4,7 @@
     avatars/<id>/events.jsonl    what happened, one line each
     avatars/<id>/photos/ ...     its files. A file that is there is complete
     work/now/                    everything unfinished: uploads, imports, files that are just being written or deleted. Every start empties it
+    work/jobs/                   the jobs of the runs that are at work (trainer/service/runs.py)
     index.sqlite                 a fast index for lists and events. Every start builds it again from the folders, so it can be deleted, and a folder that
                                  was copied here from my other device is simply there
 """
@@ -42,6 +43,7 @@ class Store:
         self.lock = threading.RLock()  # every change happens under it, so two at the same moment come one after the other
         self.version: Counter[str] = Counter()  # counts up with every news of an avatar: who listens looks here first
         self.leaving: Counter[str] = Counter()  # exports that are on their way out
+        self.then: list[Callable] = []  # what has to wait until the avatar that is being changed is saved
         self.db: sqlite3.Connection | None = None
 
     def begin(self) -> None:
@@ -135,16 +137,21 @@ class Store:
                 raise Refused(404, GONE) from None
 
     @contextmanager
-    def edit(self, id: str) -> Iterator[tuple[Avatar, Callable]]:
-        """The avatar to change, and `tell(kind, say, item)` for what the pages should hear. It is saved when the block ends without an error."""
+    def edit(self, id: str, quiet: bool = False) -> Iterator[tuple[Avatar, Callable]]:
+        """The avatar to change, and `tell(kind, say, item)` for what the pages should hear. It is saved when the block ends without an error.
+
+        `quiet`: when there is nothing to tell, the pages only hear about the progress, and no event is kept."""
         with self.lock:
-            avatar, news = self.avatar(id), []
+            avatar, news, self.then = self.avatar(id), [], []
             yield avatar, lambda kind, say="", item="": news.append((kind, say, item))
             avatar.changed = datetime.now(timezone.utc)
             write(self.avatars / id / "avatar.json", _json(complete(avatar)), self.now)
             self._list(avatar)
-            for kind, say, item in news or [("state", "", "")]:
+            for kind, say, item in news or [("state", "", "")] * (not quiet):
                 self.tell(avatar, kind, say, item)
+            self.version[id] += 1
+            for do in self.then:
+                do()
 
     def free(self, id: str) -> None:
         if (self.avatars / id).exists():

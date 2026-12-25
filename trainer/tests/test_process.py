@@ -5,7 +5,6 @@ import ctypes
 import hashlib
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -14,21 +13,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import httpx
-
 from .. import __main__ as command
-from ..files import gone
-from ..settings import REPO
-from .helper import KIT, TEMP, private_folder, small_eitan
+from .helper import KIT, TEMP, Programs, small_eitan
 
 MB = 1_000_000
-PYTHON = getattr(sys, "_base_executable", sys.executable)  # on Windows sys.executable is only a small program that starts this one
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def most_memory(process: subprocess.Popen) -> float:
@@ -40,32 +28,11 @@ def most_memory(process: subprocess.Popen) -> float:
     return counters[1] / MB
 
 
-class AProgram(unittest.TestCase):
-    def setUp(self) -> None:
-        self.data = Path(tempfile.mkdtemp(prefix="trainer-test-", dir=TEMP))
-        self.addCleanup(gone, self.data)
-        self.env = os.environ | {"UAVATAR_TRAINER_DATA": str(self.data), "UAVATAR_TRAINER_BIG": str(self.data), "PYTHONIOENCODING": "utf-8", "TRAINER_UNTIL_CLOSED": "1", "PYTHONUNBUFFERED": "1",
-                                 "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
-
-        private_folder(self.data)
-
-    def started(self) -> tuple[subprocess.Popen, httpx.Client]:
-        port = free_port()
-        service = subprocess.Popen([PYTHON, "-m", "trainer.service"], cwd=REPO, env=self.env | {"TRAINER_PORT": str(port)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        page = httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=120, verify=False)
-        self.addCleanup(service.stdout.close)
-        self.addCleanup(service.wait)
-        self.addCleanup(service.stdin.close)
-        self.addCleanup(page.close)
-        self.said = [service.stdout.readline().decode() for _ in range(3)]
-        return service, page
-
-    def one(self, *words: str, port: int = 0) -> subprocess.CompletedProcess:
-        return subprocess.run([PYTHON, "-m", "trainer.service", *words], cwd=REPO, env=self.env | {"TRAINER_PORT": str(port or free_port())}, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
-
+class AProgram(Programs):
     def test_it_says_where_it_is_and_ends_with_its_input(self):
         small_eitan(self.data / "avatars/eitan")
-        service, page = self.started()
+        service, ask = self.started()
+        page = ask.http
         self.assertEqual([a["name"] for a in page.get("/avatars").json()], ["Eitan"])
         port = page.base_url.port
         self.assertIn(f"http://127.0.0.1:{port}/docs", self.said[0])
@@ -80,7 +47,8 @@ class AProgram(unittest.TestCase):
         small_eitan(self.data / "avatars/eitan")
         self.assertIn("1 avatar, 0 events", self.one("index").stdout)
         (self.data / "index.sqlite").unlink()
-        service, page = self.started()
+        service, ask = self.started()
+        page = ask.http
         page.patch("/avatars/eitan", data={"name": "Eitan B"})
         again = self.one("index")
         self.assertEqual((again.returncode, "1 avatar, 1 event" in again.stdout), (0, True), again.stdout + again.stderr)
@@ -89,7 +57,8 @@ class AProgram(unittest.TestCase):
     def test_memory_stays_small_while_a_large_avatar_goes_out_and_comes_in(self):
         """TRAINER_TEST_MB=500 makes the large one."""
         size = int(os.environ.get("TRAINER_TEST_MB", 80)) * MB
-        service, page = self.started()
+        service, ask = self.started()
+        page = ask.http
         id = page.post("/avatars", data={"name": "Noor"}).json()["id"]
         clip, sums = self.data / "avatars" / id / "clips/point_1/try-01/clip.mp4", hashlib.sha256()
         clip.parent.mkdir(parents=True)

@@ -1240,6 +1240,14 @@
       },
       "type": "array",
       "default": []
+     },
+     "others": {
+      "items": {
+       "$ref": "#/components/schemas/Result"
+      },
+      "type": "array",
+      "description": "What is made without a page of its own: the look add-on, the parts of the voice, the lips, the sample lesson.",
+      "default": []
      }
     },
     "additionalProperties": false,
@@ -1273,7 +1281,8 @@
      "voices",
      "poses",
      "movements",
-     "expressions"
+     "expressions",
+     "others"
     ],
     "description": "Everything about one avatar. avatar.json in its folder has this form too."
    },
@@ -1612,6 +1621,11 @@
       "type": "integer",
       "default": 0
      },
+     "refused": {
+      "type": "integer",
+      "description": "So many tries in a row were not good enough. After eight a clip is given up.",
+      "default": 0
+     },
      "again": {
       "type": "string",
       "description": "Why it was made again, for example \"a finger was wrong\".",
@@ -1651,6 +1665,7 @@
      "preview",
      "practice",
      "tries",
+     "refused",
      "again",
      "problem",
      "checks",
@@ -2139,6 +2154,10 @@
      "avatar": {
       "$ref": "#/components/schemas/AvatarId"
      },
+     "place": {
+      "$ref": "#/components/schemas/PlaceId",
+      "description": "Where it is done. practice: only a stand-in is made."
+     },
      "kind": {
       "$ref": "#/components/schemas/JobKind"
      },
@@ -2192,6 +2211,7 @@
     "required": [
      "id",
      "avatar",
+     "place",
      "kind",
      "step",
      "item",
@@ -2938,6 +2958,11 @@
       "type": "integer",
       "default": 0
      },
+     "refused": {
+      "type": "integer",
+      "description": "So many tries in a row were not good enough. After eight a clip is given up.",
+      "default": 0
+     },
      "again": {
       "type": "string",
       "description": "Why it was made again, for example \"a finger was wrong\".",
@@ -2975,6 +3000,7 @@
      "preview",
      "practice",
      "tries",
+     "refused",
      "again",
      "problem",
      "checks",
@@ -3257,6 +3283,11 @@
       "type": "integer",
       "default": 0
      },
+     "refused": {
+      "type": "integer",
+      "description": "So many tries in a row were not good enough. After eight a clip is given up.",
+      "default": 0
+     },
      "again": {
       "type": "string",
       "description": "Why it was made again, for example \"a finger was wrong\".",
@@ -3289,6 +3320,7 @@
      "preview",
      "practice",
      "tries",
+     "refused",
      "again",
      "problem",
      "checks",
@@ -3787,6 +3819,11 @@
       "type": "integer",
       "default": 0
      },
+     "refused": {
+      "type": "integer",
+      "description": "So many tries in a row were not good enough. After eight a clip is given up.",
+      "default": 0
+     },
      "again": {
       "type": "string",
       "description": "Why it was made again, for example \"a finger was wrong\".",
@@ -3827,6 +3864,7 @@
      "preview",
      "practice",
      "tries",
+     "refused",
      "again",
      "problem",
      "checks",

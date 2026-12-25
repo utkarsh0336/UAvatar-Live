@@ -22,7 +22,6 @@ from .store import NO_ROOM, Store
 LIST = "checksums.json"
 PIECE = 1 << 20
 DAMAGED = "A file in it is damaged. Export the avatar once more."
-TRIES = ("pictures", "poses", "voices", "clips", "expressions")  # folders in which refused tries lie beside the chosen one
 
 
 class _Pipe(io.RawIOBase):
@@ -78,12 +77,10 @@ def _pieces(store: Store, id: str, what: str) -> Iterator[bytes]:
 
 
 def _chosen(name: str, avatar: Avatar) -> bool:
-    """A clip has a folder for each try, with everything that belongs to it. Of the others each try is one file."""
-    kind, *rest = name.split("/")
-    if kind not in TRIES or name.endswith("/chosen.json"):
-        return True
-    named = {f for r in (*avatar.pictures, *avatar.voices, *avatar.poses, *avatar.movements, *avatar.expressions) for f in (r.file, r.preview) if f}
-    return name in named or len(rest) > 2 and any(f.startswith(f"{kind}/{rest[0]}/{rest[1]}/") for f in named)
+    """Everything that the module made lies in a folder for each try, for example clips/point_2/try-02. Only the tries that were taken go along."""
+    a_try = re.match(r"(.+/try-\d+)/", name)
+    results = (*avatar.pictures, *avatar.voices, *avatar.poses, *avatar.movements, *avatar.expressions, *avatar.others)
+    return not a_try or any(r.file.startswith(f"{a_try[1]}/") for r in results)
 
 
 def take(store: Store, file: BinaryIO) -> Avatar:

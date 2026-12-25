@@ -16,8 +16,8 @@ The owner's plan for the work of now is the PDF [Avatar_Trainer_backend_prompts_
 | | |
 |---|---|
 | **Turn** | desktop, since 25 December 2026, 15:38 IST |
-| **Handed over** | no, the desktop is at work on prompt 3 |
-| **Next step** | Avatar Trainer, **prompt 3 of 18**: [jobs, costs and the practice run](../docs/avatar-trainer/prompts/03.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. First time on this device: run the one setup command in [trainer/README.md](../trainer/README.md) |
+| **Handed over** | no, the desktop is at work on prompt 4 |
+| **Next step** | Avatar Trainer, **prompt 4 of 18**: [the pages use the service](../docs/avatar-trainer/prompts/04.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. First time on this device: run the one setup command in [trainer/README.md](../trainer/README.md) |
 | **Waits for the owner** | on the laptop: the newest kit, `avatar-trainer-kit (1).zip`, has to lie in Downloads before the setup command. The six pictures of the cards, see "Only on one device" |
 
 ## Routine
@@ -55,7 +55,7 @@ Only one device works at a time. Never both.
 | Nancy, live video call | FlashTalk-14B on eight rented GPUs was fast enough in a test on 22 December | not live; every run needs the owner's yes and a limit | [plan](../docs/FLASHTALK_LIVE_PLAN.md) |
 | Sofia | 3D avatar on the first page: 215 recorded lines, chosen by fixed rules, no language model | live | [STATUS](../docs/STATUS.md) |
 | Education prototype | Nancy teaches at a chalkboard | a prototype, not part of the website | [README](../education/README.md) |
-| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompts 1 and 2 of 18 are done, 3 to 6 have first parts. Everything on the pages is still practice | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md), [the owner's PDF](Avatar_Trainer_backend_prompts_English.pdf) |
+| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompts 1 to 3 of 18 are done, 4 to 6 have first parts. Everything on the pages is still practice | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md), [the owner's PDF](Avatar_Trainer_backend_prompts_English.pdf) |
 | Work of 23 December on the desktop | sales, education and training as modules, classroom, 20 avatars | set aside, not on GitHub: local branch `backup/studio-classroom-2026-12-23` on the desktop. It clashes with the new website. Do not merge it unless the owner asks | |
 
 ## What the owner has decided

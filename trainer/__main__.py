@@ -3,7 +3,7 @@
     python -m trainer            starts the service and the website, and opens the pages
     python -m trainer index      builds the index again from the folders of the avatars
     python -m trainer try        a practice run in the pages, with a copy of the sample files; everything is deleted at the end
-    python -m trainer test       runs all tests, about half a minute; `test -k export` only those with this word in their name
+    python -m trainer test       runs all tests, a little more than a minute; `test -k export` only those with this word in their name
     python -m trainer practice   shows one practice run in this window, about a minute
     python -m trainer contract   writes openapi.json and the examples again, after a change in trainer/contract
 
@@ -12,11 +12,13 @@ A new device first needs the setup command of trainer/README.md, once.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import prepare
@@ -71,19 +73,24 @@ def attempt(exe: Path) -> int:
 
 
 def tests(exe: Path, more: list[str]) -> int:
-    """Every file with tests is a program of its own, and all run at the same time."""
+    """Every class with tests is a program of its own, and as many run at the same time as this PC has processors."""
     run, how = [exe, "-m", "pytest", "-q", "-p", "no:cacheprovider"], {"cwd": REPO, "env": os.environ | UTF8}
     if more:
         return subprocess.call([*run, "trainer/tests", *more], **how)
-    files = {f: subprocess.Popen([*run, f], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", **how) for f in sorted((REPO / "trainer/tests").glob("test_*.py"))}
-    for file, program in files.items():
-        said = program.communicate()[0].strip()
-        print(f"{file.name:20} {said.splitlines()[-1]}" if not program.returncode else said, flush=True)
-    return max(program.returncode for program in files.values())
+    files = sorted((REPO / "trainer/tests").glob("test_*.py"))
+    classes = r"^class (\w+)\((.*?)(?=^class |\Z)"
+    parts = [(f, name) for f in files for name, text in re.findall(classes, f.read_text("utf-8"), re.M | re.S) if "def test_" in text]
+    worst = 0
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        ends = pool.map(lambda part: subprocess.run([*run, "::".join(map(str, part))], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", **how), parts)
+        for (file, name), end in zip(parts, ends):
+            said, worst = end.stdout.strip(), max(worst, end.returncode)
+            print(f"{file.stem} {name}: {said.splitlines()[-1]}" if not end.returncode else said, flush=True)
+    return worst
 
 
 def main() -> None:
-    in_window = {"practice": ["-m", "trainer.first.practice_run"], "contract": ["-m", "trainer.contract"], "index": ["-m", "trainer.service", "index"]}
+    in_window = {"practice": ["-m", "trainer.service.practice_run"], "contract": ["-m", "trainer.contract"], "index": ["-m", "trainer.service", "index"]}
     word = sys.argv[1] if len(sys.argv) > 1 else ""
     if word not in ("", "try", "test", *in_window):
         sys.exit(__doc__)

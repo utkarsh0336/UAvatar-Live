@@ -5,7 +5,11 @@ import io
 import json
 import os
 import re
+import socket
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -18,21 +22,24 @@ from PIL import Image
 
 from ..contract import Avatar, Lesson, Problem, calls
 from ..files import gone, write
+from ..jobs.plan import LISTS
 from ..lists import load
 from ..names import PICTURES
 from ..service.web import Running
-from ..settings import big, data
+from ..settings import REPO, big, data
 
 KIT = data() / "avatars/eitan"  # the real one, if this device has it
 MODELS = big("models")
 TEMP = tempfile.gettempdir()  # a running service moves it into its own folder
+PYTHON = getattr(sys, "_base_executable", sys.executable)  # on Windows sys.executable is only a small program that starts this one
+QUICK = {"TRAINER_PRACTICE_PACE": "0.02", "TRAINER_PRACTICE_SIDE": "160"}  # practice mode without its pauses, and with small clips
 
 
 @cache
-def drawn(size=(1100, 1300), light=170, kind="JPEG", **save) -> bytes:
+def drawn(size=(1100, 1300), light: int | tuple[int, int, int] = 170, kind="JPEG", **save) -> bytes:
     """A plain picture. It shows nobody, so the face finder finds nobody."""
     out = io.BytesIO()
-    Image.new("RGB", size, (light, light, light)).save(out, kind, **save)
+    Image.new("RGB", size, light if isinstance(light, tuple) else (light, light, light)).save(out, kind, **save)
     return out.getvalue()
 
 
@@ -84,11 +91,11 @@ class Refused(Exception):
 
 
 class Asked:
-    """A running service, and how a page asks it."""
+    """A service, and how a page asks it."""
 
-    def __init__(self, running: Running) -> None:
-        self.running, self.store, self.used = running, running.service.store, set()
-        self.http = httpx.Client(base_url=f"http://127.0.0.1:{running.port}", timeout=30, verify=False)  # http only: loading the certificates takes a quarter of a second
+    def __init__(self, port: int, running: Running | None = None) -> None:
+        self.running, self.store, self.used = running, running and running.service.store, set()
+        self.http = httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=30, verify=False)  # http only: loading the certificates takes a quarter of a second
 
     def __call__(self, call: str, *path: str, **more):
         """`call`: the name of the function in trainer/contract/calls.py. `path`: what stands in the brackets of its address."""
@@ -111,6 +118,32 @@ class Asked:
     def send(self, id: str, *names: str, picture: bytes | None = None) -> list[dict]:
         return self("photos", id, files=[("files", (f"{name}.jpg", picture or drawn(), "image/jpeg")) for name in names])
 
+    def until(self, id: str, true=lambda a: a.state not in ("checking", "training"), seconds: float = 90) -> Avatar:
+        """Waits until this is true. As a rule: until the run is over."""
+        end = time.monotonic() + seconds
+        while not true(a := self.avatar(id)):
+            assert time.monotonic() < end, f"{a.state}, {a.percent} %, {a.progress}, {a.problem}"
+            time.sleep(0.05)
+        return a
+
+    def checked(self, name: str = "Noor", light=(120, 160, 140)) -> str:
+        """An avatar after my first yes: photo, check, voice."""
+        id = self.new(name)
+        self.send(id, "head_front", picture=drawn(light=light))
+        self("check", id, json={})
+        assert self.until(id).state == "first_yes"
+        self("approve", id, json={"which": "first", "voice": "calm"})
+        return id
+
+    def train(self, id: str, gpus: int = 6, **more) -> dict:
+        return self("train", id, json={"place": "practice", "gpus": gpus, **more})
+
+    def judge(self, id: str) -> dict:
+        """My six words and my second yes."""
+        for part in ("look", "movements", "expressions", "voice", "writing", "questions"):
+            self("verdict", id, json={"part": part, "word": "good"})
+        return self("approve", id, json={"which": "second"})
+
 
 class WithService(Folder):
     def setUp(self) -> None:
@@ -120,7 +153,7 @@ class WithService(Folder):
     def started(self) -> Asked:
         """One more service, on the data folder that is in use now."""
         running = Running(0).__enter__()
-        ask = Asked(running)
+        ask = Asked(running.port, running)
         self.addCleanup(self.ended, ask)
         return ask
 
@@ -142,10 +175,61 @@ class WithService(Folder):
             yield
         self.assertEqual(e.exception.status, status, e.exception)
         self.assertIn(words, e.exception.problem.say)
-        self.assertRegex(e.exception.problem.say, r"^[A-Z27].*[.!?]$")  # a whole sentence
+        self.assertRegex(e.exception.problem.say, r"^[A-Z27₹“].*[.!?]$")  # a whole sentence
 
     def nothing_unfinished(self, ask: Asked | None = None) -> None:
         self.assertEqual(list(((ask or self.ask).store.now).iterdir()), [])
+
+
+    def almost(self, id: str, *open_: str) -> None:
+        """As if everything was made already except these, for example "write2_1": then a training takes a second."""
+        pose = drawn((960, 960), (120, 160, 140), "PNG")
+        with self.ask.store.edit(id) as (a, _):
+            for name in LISTS["training"]:
+                for r in getattr(a, name):
+                    if r.id not in open_:
+                        r.state, r.practice, r.tries, r.file = "done", True, 1, f"{name}/{r.id}/try-01/file.png"
+                        write(self.data / "avatars" / id / r.file, pose)
+
+
+class Programs(unittest.TestCase):
+    """The service as a program of its own, on an empty data folder."""
+
+    def setUp(self) -> None:
+        self.data = Path(tempfile.mkdtemp(prefix="trainer-test-", dir=TEMP))
+        self.addCleanup(gone, self.data)
+        self.env = os.environ | {"UAVATAR_TRAINER_DATA": str(self.data), "UAVATAR_TRAINER_BIG": str(self.data), "PYTHONIOENCODING": "utf-8", "TRAINER_UNTIL_CLOSED": "1", "PYTHONUNBUFFERED": "1",
+                                 "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
+        private_folder(self.data)
+
+    def started(self) -> tuple[subprocess.Popen, Asked]:
+        port = free_port()
+        service = subprocess.Popen([PYTHON, "-m", "trainer.service"], cwd=REPO, env=self.env | {"TRAINER_PORT": str(port)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        ask = Asked(port)
+        for undo in (service.stdout.close, service.wait, service.stdin.close, ask.http.close):
+            self.addCleanup(undo)
+        self.said = [service.stdout.readline().decode() for _ in range(3)]
+        return service, ask
+
+    def one(self, *words: str, port: int = 0) -> subprocess.CompletedProcess:
+        return subprocess.run([PYTHON, "-m", "trainer.service", *words], cwd=REPO, env=self.env | {"TRAINER_PORT": str(port or free_port())}, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def job_list(data: Path) -> dict[str, list[str]]:
+    """What logs/jobs.log tells about each job, in its order. A job that was finished never begins again."""
+    told: dict[str, list[str]] = {}
+    for line in (data / "logs/jobs.log").read_text("utf-8").splitlines():
+        _, job, _, what = line.split(" | ")
+        told.setdefault(job, []).append(what)
+    twice = {job: words for job, words in told.items() if "finished" in words[:-1]}
+    assert not twice, twice
+    return told
 
 
 def said(stream: httpx.Response) -> Iterator[dict]:

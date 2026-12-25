@@ -99,6 +99,8 @@ class Result(Model):
     practice: bool = False
     """A stand-in from practice mode. The page says so."""
     tries: int = 0
+    refused: int = 0
+    """So many tries in a row were not good enough. After eight a clip is given up."""
     again: str = ""
     """Why it was made again, for example "a finger was wrong"."""
     problem: str = ""
@@ -300,6 +302,8 @@ class Avatar(Short):
     poses: list[Result] = []
     movements: list[Clip] = []
     expressions: list[Clip] = []
+    others: list[Result] = []
+    """What is made without a page of its own: the look add-on, the parts of the voice, the lips, the sample lesson."""
 
 
 class Event(Model):
@@ -385,6 +389,8 @@ class Job(Model):
 
     id: str
     avatar: AvatarId
+    place: PlaceId
+    """Where it is done. practice: only a stand-in is made."""
     kind: JobKind
     step: StepId
     item: str

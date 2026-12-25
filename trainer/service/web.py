@@ -62,8 +62,8 @@ def _bound(form, work):
     return functools.wraps(form)(call)
 
 
-def _answer(no: Refused) -> JSONResponse:
-    return JSONResponse(no.problem.model_dump(), no.status)
+def _answer(no: Refused, **headers: str) -> JSONResponse:
+    return JSONResponse(no.problem.model_dump(), no.status, headers)
 
 
 def _wrong(_: Request, e: RequestValidationError) -> JSONResponse:
@@ -76,11 +76,14 @@ def _wrong(_: Request, e: RequestValidationError) -> JSONResponse:
 
 
 def _failed(_: Request, e: Exception) -> JSONResponse:
+    # After a mistake in the code the web server ends the connection. Without this word a page could still send its next question into it.
+    # Anywhere else it stays open: an answer in the middle of an upload would get lost with it.
+    more = {} if isinstance(e, HTTPException) else {"Connection": "close"}
     if isinstance(cause := e.__cause__ or e, OSError) and cause.errno == errno.ENOSPC:
-        return _answer(Refused(507, NO_ROOM))
+        return _answer(Refused(507, NO_ROOM), **more)
     if isinstance(e, HTTPException):
         return _answer(Refused(e.status_code, "There is no such call." if e.status_code in (404, 405) else "This cannot be read."))
-    return _answer(Refused(500, "The service made a mistake. The window in which it runs shows more."))
+    return _answer(Refused(500, "The service made a mistake. The window in which it runs shows more."), **more)
 
 
 class Door:

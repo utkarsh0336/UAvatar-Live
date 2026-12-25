@@ -14,9 +14,9 @@ ALL = (*BEFORE, "checking", "training", *AFTER)
 #   what happens         in which state: which state comes then
 TABLE: dict[str, dict[str, str]] = {
     "photos":            dict.fromkeys(BEFORE, "draft"),  # also the look and my words about the voice: what was made before may not fit any more
-    "check":             {"draft": "checking"},
+    "check":             dict.fromkeys(("draft", "first_yes", "first_yes given", "second_yes", "ready", "stopped training", "failed training"), "checking"),  # later: for real after practice
     "first yes":         {"first_yes": "first_yes", "first_yes given": "first_yes"},
-    "train":             {"first_yes given": "training"},
+    "train":             dict.fromkeys(("first_yes given", "second_yes", "ready"), "training"),
     "second yes":        {"second_yes": "ready"},
     "good":              {"first_yes": "first_yes", "first_yes given": "first_yes", "second_yes": "second_yes"},
     "again":             {"first_yes": "checking", "first_yes given": "checking", "second_yes": "training", "ready": "training"},

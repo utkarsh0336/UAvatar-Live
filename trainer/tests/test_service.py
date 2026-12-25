@@ -34,10 +34,14 @@ STATES = ("draft", "checking", "first_yes", "first_yes given", "training", "seco
 
 class TheCalls(WithService):
     def put(self, id: str, here: str) -> None:
-        """Brings an avatar into one of the STATES, as the runs of prompt 3 will do."""
+        """Brings an avatar into one of the STATES, without a run. Voices and words are there, so that only the state decides."""
         state, _, more = here.partition(" ")
         with self.ask.store.edit(id) as (a, _):
             a.state, a.before = state, more if state in ("stopped", "failed") else None
+            for v in a.voices:
+                v.state = "done"
+            for part in a.parts:
+                part.word, part.again = "good", 0
             a.yes = Yes(first=datetime.now(timezone.utc) if here not in ("draft", "checking", "first_yes") else None)
 
     def test_the_service_keeps_the_contract(self):
@@ -72,31 +76,40 @@ class TheCalls(WithService):
         self.assertEqual(ask("avatars"), [])
         self.assertEqual(ask("import_avatar", files={"file": zipped})["id"], id)
 
-        for here, call, body in (("draft", "check", {}), ("first_yes", "approve", {"which": "first", "voice": "calm"}), ("first_yes given", "train", {"place": "practice", "gpus": 6}),
-                                 ("second_yes", "verdict", {"part": "look", "word": "good"}), ("training", "stop", None), ("stopped training", "go_on", {})):
-            self.put(id, here)
-            with self.subTest(call), self.refused(501, "comes with prompt 3"):
-                ask(call, id, json=body)
-        for call in ("places", "stop_all"):
-            with self.subTest(call), self.refused(501, "comes with prompt 3"):
-                ask(call)
+        self.assertEqual(ask("check", id, json={})["state"], "checking")
+        self.assertEqual(ask("stop", id)["state"], "stopped")
+        self.assertEqual(ask("go_on", id, json={})["state"], "checking")
+        self.assertEqual(ask.until(id).state, "first_yes")
+        self.assertEqual(ask("approve", id, json={"which": "first", "voice": "calm"})["voice"], "calm")
+        self.assertEqual([(p["id"], p["ready"], len(p["training"])) for p in ask("places", params={"avatar": id})],
+                         [("practice", True, 8), ("desktop", False, 1), ("amd", False, 1), ("modal", False, 8), ("runpod", False, 8)])
+        self.assertEqual(ask.train(id)["state"], "training")
+        self.assertEqual([s["place"] for s in ask("stop_all")], ["practice"])
+        self.assertEqual(ask.avatar(id).state, "stopped")
+        self.put(id, "second_yes")
+        self.assertEqual(ask("verdict", id, json={"part": "look", "word": "good"})["parts"][2]["word"], "good")
         self.assertEqual(ask.used, {r.name for r in calls.app.routes if isinstance(r, APIRoute)})
 
     def test_what_is_allowed_in_which_state(self):
         before = "draft, first_yes, first_yes given, stopped checking, failed checking"
         allowed = {
             ("move_photo", "x"): before, ("delete_photo", "x"): before, ("change", "look"): before, ("change", "name"): ", ".join(STATES),
-            ("check", ""): "draft", ("approve", "first"): "first_yes, first_yes given", ("train", ""): "first_yes given", ("approve", "second"): "second_yes",
+            ("check", ""): "draft, first_yes, first_yes given, second_yes, ready, stopped training, failed training", ("approve", "first"): "first_yes, first_yes given",
+            ("train", ""): "first_yes given, second_yes, ready", ("approve", "second"): "second_yes",
             ("verdict", "good"): "first_yes, first_yes given, second_yes", ("verdict", "again"): "first_yes, first_yes given, second_yes, ready",
             ("stop", ""): "checking, training", ("go_on", ""): "stopped checking, stopped training, failed checking, failed training",
             ("export_avatar", ""): ", ".join(s for s in STATES if s not in ("checking", "training"))}
         bodies = {("move_photo", "x"): {"json": {"place": ""}}, ("check", ""): {"json": {}}, ("train", ""): {"json": {"place": "practice", "gpus": 1}}, ("go_on", ""): {"json": {}},
                   ("export_avatar", ""): {"json": {}}, ("change", "name"): {"data": {"name": "Noor"}}}
         id, said_first = self.ask.new(), {}
+        no_runs = mock.patch.object(avatars.Service, "_run")
+        no_runs.start()
+        self.addCleanup(no_runs.stop)
         for (call, more), good in allowed.items():
             for here in STATES:
                 self.put(id, here)
-                body = bodies.get((call, more)) or ({"json": {"which": more}} if call == "approve" else {"json": {"part": "look", "word": more}} if call == "verdict"
+                body = bodies.get((call, more)) or ({"json": {"which": more, "voice": "calm"}} if call == "approve" else
+                                                    {"json": {"part": "pictures" if here.startswith("first") else "look", "word": more}} if call == "verdict"
                                                     else {"data": {"look": {"man": "woman", "woman": "man"}[self.ask.store.avatar(id).look]}} if more == "look" else {})
                 path = (id, more) if more == "x" else (id,)
                 try:
@@ -182,13 +195,15 @@ class TheCalls(WithService):
     def test_a_mistake_in_the_code_and_a_full_disk_get_a_sentence_too(self):
         id, full = self.ask.new(), OSError(errno.ENOSPC, "No space left on device")
         with mock.patch("starlette.datastructures.UploadFile.write", side_effect=full), self.refused(507, "not enough room"):
-            self.ask.send(id, "head_front")
+            self.ask.send(id, "head_front", picture=bytes(5_000_000))  # the answer comes in the middle of the upload
         with mock.patch.object(avatars.Service, "_read", side_effect=full), self.assertLogs("uvicorn.error", "ERROR"), self.refused(507, "not enough room"):
             self.ask.send(id, "head_front")
         self.nothing_unfinished()
         self.ask.store.list = None
         with self.assertLogs("uvicorn.error", "ERROR"), self.refused(500, "The service made a mistake"):
             self.ask("avatars")
+        with self.assertLogs("uvicorn.error", "ERROR"):
+            self.assertEqual(self.ask.http.get("/avatars").headers["connection"], "close")
         self.assertRegex(self.log()[-1], r"GET /avatars \| - \| 500")
 
 
@@ -501,10 +516,10 @@ class TheIndex(WithService):
         self.ended(self.ask)
         (self.data / "work/now/photos-x").mkdir()
         (self.data / "work/now/photos-x/half.jpg").write_bytes(b"half")
-        (self.data / "work/jobs/one").mkdir(parents=True)  # prompt 3: what a run has begun stays
+        (self.data / "work/jobs/noor-1.check.calm.1").mkdir()  # and no avatar is at work with it
         self.ask = self.started()
         self.nothing_unfinished()
-        self.assertTrue((self.data / "work/jobs/one").is_dir())
+        self.assertEqual(list((self.data / "work/jobs").iterdir()), [])
 
     def test_a_deleted_name_is_not_in_it_any_more(self):
         id = self.ask.new("Zebulon")
@@ -521,13 +536,14 @@ class ExportAndImport(WithService):
         id = self.ask.new()
         self.ask.send(id, "head_front", "head_back")
         folder = self.data / "avatars" / id
-        for name in ("clips/point_2/try-01/clip.mp4", "clips/point_2/try-02/clip.mp4", "clips/point_2/try-02/raw/clip.mp4", "clips/point_2/chosen.json", "pictures/head_neutral-1.png", "pictures/head_neutral-2.png",
-                     "voices/calm-1.mp3", "look/look.bin", "consent/form.pdf", "Notizen für später (1).txt", "empty.bin"):
+        for name in ("clips/point_2/try-01/clip.mp4", "clips/point_2/try-02/clip.mp4", "clips/point_2/try-02/raw/clip.mp4", "pictures/head_neutral/try-01/picture.png",
+                     "pictures/head_neutral/try-02/picture.png", "voices/calm/try-01/voice.mp3", "voice/addon/try-01/voice.bin", "consent/form.pdf", "Notizen für später (1).txt", "empty.bin"):
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).write_bytes(b"" if name == "empty.bin" else os.urandom(70_000))
         with self.ask.store.edit(id) as (a, _):
             a.state = "second_yes"
-            for list_, one, file in ((a.movements, "point_2", "clips/point_2/try-02/clip.mp4"), (a.pictures, "head_neutral", "pictures/head_neutral-2.png"), (a.voices, "calm", "voices/calm-1.mp3")):
+            for list_, one, file in ((a.movements, "point_2", "clips/point_2/try-02/clip.mp4"), (a.pictures, "head_neutral", "pictures/head_neutral/try-02/picture.png"),
+                                    (a.voices, "calm", "voices/calm/try-01/voice.mp3"), (a.others, "voice_addon", "voice/addon/try-01/voice.bin")):
                 r = next(r for r in list_ if r.id == one)
                 r.state, r.file = "done", file
         return id
@@ -555,7 +571,7 @@ class ExportAndImport(WithService):
         id = self.trained()
         names = set(zipfile.ZipFile(io.BytesIO(self.ask("export_avatar", id, json={"what": "chosen"}).content)).namelist())
         everything = {f"{id}/{name}" for name in self.files(self.data / "avatars" / id)} | {"checksums.json"}
-        self.assertEqual(everything - names, {f"{id}/clips/point_2/try-01/clip.mp4", f"{id}/pictures/head_neutral-1.png"})
+        self.assertEqual(everything - names, {f"{id}/clips/point_2/try-01/clip.mp4", f"{id}/pictures/head_neutral/try-01/picture.png"})
         self.assertLess(names, everything)
 
     def test_a_damaged_or_foreign_file_is_refused(self):
@@ -581,11 +597,11 @@ class ExportAndImport(WithService):
                 told["files"][name] = {"size": 1, "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}
             return change
 
-        look = good.index(b"look/look.bin") + 5000
+        addon = good.index(b"voice/addon/try-01/voice.bin") + 5000
         for words, data in {
-            "not an exported avatar": b"no zip", "not an exported avatar.": good[:-3000], "not an exported avatar. ": packed(lambda f, t: t.pop("files")), "damaged": good[:look] + b"\0\1\2" + good[look + 3:],
-            "damaged. Export": packed(lambda f, t: f.update({f"{id}/look/look.bin": b"other"})), "not complete": packed(lambda f, t: f.pop(f"{id}/look/look.bin")), "not complete. Export": packed(lambda f, t: f.update(more=b"x")),
-            **{f"not an exported avatar{' ' * i}": packed(named(name)) for i, name in enumerate(("../../x", "../x", "a/../../../x", "/x", "C:/x", "a\\..\\x", "nul", "look/look.bin:x", "LOOK/look.bin"))},
+            "not an exported avatar": b"no zip", "not an exported avatar.": good[:-3000], "not an exported avatar. ": packed(lambda f, t: t.pop("files")), "damaged": good[:addon] + b"\0\1\2" + good[addon + 3:],
+            "damaged. Export": packed(lambda f, t: f.update({f"{id}/voice/addon/try-01/voice.bin": b"other"})), "not complete": packed(lambda f, t: f.pop(f"{id}/voice/addon/try-01/voice.bin")), "not complete. Export": packed(lambda f, t: f.update(more=b"x")),
+            **{f"not an exported avatar{' ' * i}": packed(named(name)) for i, name in enumerate(("../../x", "../x", "a/../../../x", "/x", "C:/x", "a\\..\\x", "nul", "voice/addon/try-01/voice.bin:x", "VOICE/addon/try-01/voice.bin"))},
             "not an exported avatar\t": packed(lambda f, t: t.update(avatar="..")), "not an exported avatar\n": packed(lambda f, t: (t.update(avatar="nul"), [f.update({n.replace(id, "nul"): f.pop(n)}) for n in list(f)])),
         }.items():
             with self.subTest(words), self.refused(422, words.strip()):

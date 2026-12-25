@@ -15,10 +15,10 @@ face = m.Check(name="same face", ok=True, value=0.63, limit=m.Limit(min=0.5))
 good = m.Photo(id="p1", place="head_front", file="photos/p1.jpg", size=(1024, 1024), checks=[m.Check(name="light", ok=True, value=171, limit=dark.limit)])
 bad = m.Photo(id="p2", place="head_45_right", file="photos/p2.jpg", size=(1024, 1024), checks=[dark], problem="Too dark")
 problem = m.Problem(say="The limit of ₹1,000 is reached. 57 of 110 parts are finished and kept.", do="go_on", button="Go on with a new limit")
-voice = m.Voice(id="calm", name="Calm", state="done", file="voices/calm-1.mp3", tries=1, about="A man with a warm, calm and clear voice", says=load("voice")["sample_sentence"])
+voice = m.Voice(id="calm", name="Calm", state="done", file="voices/calm/try-01/voice.mp3", tries=1, about="A man with a warm, calm and clear voice", says=load("voice")["sample_sentence"])
 moves = {x["id"]: x for x in load("movements")["movements"]}
 clip = m.Clip(id="write2_1", name="Writing 4", group=load("movements")["groups"]["write"]["name"], seconds=81 / 16, state="done", file="clips/write2_1/try-02/clip.mp4",
-              preview="clips/write2_1/try-02/clip.jpg", tries=2, again="a finger was wrong", checks=[face])
+              preview="clips/write2_1/try-02/clip.webp", tries=2, again="a finger was wrong", checks=[face])
 smile = m.Clip(id="smile", name="Smile", group="Facial expressions", seconds=81 / 16, state="running", tries=1)
 cost = m.Cost(phase="training", place="practice", gpus=6, limit_inr=1000, began=BEGAN, seconds=6300, gpu_seconds=37800, inr=980, example=True)
 progress = m.Progress(percent=52, seconds_left=2400, now=["Writing 5", "Smile"])
@@ -37,8 +37,9 @@ avatar = m.Avatar(
     steps=[m.Step(id=id, name=name, text=text, **dict(zip(("state", "done", "total", "result"), state.get(id, ())))) for id, (name, text) in names.STEPS.items()],
     parts=[m.Part(id=id, name=name, at="first" if id in ("pictures", "voices") else "second") for id, name in names.PARTS.items()], costs=[cost], photos=[good, bad],
     pictures=[m.Picture(id="head_front", name=names.PICTURES["head_front"], state="done", file="photos/p1.jpg", by_me=True, word="good"),
-              m.Picture(id="head_back", name=names.PICTURES["head_back"], state="done", file="pictures/head_back-1.jpg", tries=1)],
-    voices=[voice], poses=[m.Result(id="write2", name="Writing at height 2", state="done", file="poses/write2-1.png", tries=1, checks=[face])], movements=[clip], expressions=[smile])
+              m.Picture(id="head_back", name=names.PICTURES["head_back"], state="done", file="pictures/head_back/try-01/picture.jpg", tries=1)],
+    voices=[voice], poses=[m.Result(id="write2", name="Writing at height 2", state="done", file="poses/write2/try-01/pose.png", tries=1, checks=[face])], movements=[clip], expressions=[smile],
+    others=[m.Result(id="look", name=names.OTHERS["look"][1], state="done", file="look/try-01/look.safetensors", tries=1)])
 
 EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     # an avatar
@@ -54,7 +55,7 @@ EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     m.MovePhoto(place="head_45_left"), m.Delete(name="Noor"), m.StartCheck(), m.Approve(which="first", voice="calm"), m.Train(place="practice", gpus=6, limit_inr=1000),
     m.GoOnWith(limit_inr=2000), m.Verdict(part="writing", word="again", wrong="The hand covers the last sign.", items=["write2_1"]), m.Export(what="everything"),
     # a job
-    m.Job(id="noor-3f2a.movements.write2_1.2", avatar="noor-3f2a", kind="clip.make", step="movements", item="write2_1", name="Writing 4", attempt=2, needs=["poses/write2"],
+    m.Job(id="noor-3f2a.movements.write2_1.2", avatar="noor-3f2a", place="desktop", kind="clip.make", step="movements", item="write2_1", name="Writing 4", attempt=2, needs=["poses/write2"],
           inputs={"first": "write2.png", "last": "write2.png"}, settings={"text": moves["write2_1"]["text"], "frames": 81, "size": 640, "seed": 2}, memory_gb=8, minutes=2),
     m.JobResult(job="noor-3f2a.movements.write2_1.2", files={"clip": "clip.mp4"}, checks=[face], place="desktop", gpu="RTX 3050", seconds=1290, memory_gb=7.4),
     # a lesson, cut short

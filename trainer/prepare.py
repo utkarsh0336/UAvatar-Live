@@ -36,7 +36,7 @@ def packages() -> str:
     exe, mark = python(), big("envs/service/packages.txt")
     if exe.is_file() and mark.is_file() and mark.read_bytes() == WANTED.read_bytes():
         return "are there"
-    print("The free Python packages are loaded, about 110 MB ...", flush=True)
+    print("The free Python packages are loaded, about 180 MB ...", flush=True)
     if not exe.is_file():
         venv.create(exe.parent.parent, with_pip=True)
     subprocess.run([exe, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", WANTED], check=True)

@@ -6,9 +6,17 @@ import os
 import secrets
 import shutil
 import stat
+import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 
 def now() -> str:
@@ -32,6 +40,17 @@ def write(path: Path, data: bytes | dict, work: Path | None = None) -> None:
         f.flush()
         os.fsync(f.fileno())
     move(new, path)
+
+
+def keep(path: Path) -> None:
+    """Comes back when this file is really on the disk, not only in the memory of the system: a power cut cannot empty it any more."""
+    with open(path, "r+b") as f:
+        os.fsync(f.fileno())
+
+
+def copy(old: Path, new: Path) -> None:
+    shutil.copyfile(old, new)
+    keep(new)
 
 
 def move(old: Path, new: Path) -> None:
@@ -60,3 +79,28 @@ def gone(path: Path) -> None:
             path.unlink()
         except OSError:
             again(os.unlink, path, None)
+
+
+@contextmanager
+def alone(path: Path) -> Iterator[None]:
+    """Waits until no other process has this file. The system gives it free when its process ends, however it ends."""
+    with open(path, "a+b") as f:
+        while True:
+            try:
+                if os.name == "nt":
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                time.sleep(0.05)
+        yield
+
+
+def this_python(*arguments: str) -> tuple[list[str], dict[str, str]]:
+    """Command and variables for one more process with the same Python. On Windows the python.exe of an environment only starts the real one: who kills it
+    would leave the real one behind."""
+    if os.name == "nt" and sys.executable != sys._base_executable:
+        return [sys._base_executable, *arguments], os.environ | {"__PYVENV_LAUNCHER__": sys.executable}
+    return [sys.executable, *arguments], dict(os.environ)

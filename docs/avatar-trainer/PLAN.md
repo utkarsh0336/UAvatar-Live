@@ -92,11 +92,13 @@ At the first yes I judge pictures and voices. At the second yes the six parts: l
 `Documents/UAvatar-private/avatar-trainer/avatars/<id>/`
 
 ```
-avatar.json     photos/  pictures/  poses/  look/  consent/
-clips/<movement>/try-01/ ...   clips/<movement>/chosen.json
-expressions/<name>/ ...        voices/  voice/  face/  lesson/  costs.json
+avatar.json     events.jsonl     photos/     consent/
+pictures/<name>/try-01/ ...    voices/<name>/try-01/ ...    poses/<name>/try-01/ ...
+clips/<movement>/try-01/ ...   expressions/<name>/try-01/ ...
+look/try-01/ ...   voice/text|addon|test/try-01/ ...   face/lips/try-01/ ...   lesson/try-01/ ...
 ```
 
+Everything that was made has a folder for each try, with its `job.json` and `result.json`. `avatar.json` says which try was taken, and what each run has cost.
 The folder is the truth, SQLite only a fast index that can be built again. Only the service writes `avatar.json`. Whatever is not finished (uploads, imports, running jobs) lies in `work/` beside `avatars/` and moves in one go when it is complete. So a file that is there is complete.
 
 ## 7. Jobs

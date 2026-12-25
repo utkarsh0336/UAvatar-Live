@@ -46,6 +46,15 @@ STEPS = {
     "teach": ("Teach", "The avatar gives a first lesson."),
     "publish": ("Publish", "Only after your yes."),
 }
+# What is made without a page of its own: the step to which it belongs, its name, its folder.
+OTHERS = {
+    "look": ("look", "The look add-on", "look"),
+    "voice_text": ("voice", "Ten minutes of the chosen voice", "voice/text"),
+    "voice_addon": ("voice", "The voice add-on", "voice/addon"),
+    "voice_test": ("voice", "Twenty test sentences", "voice/test"),
+    "lips": ("face", "Lips and voice", "face/lips"),
+    "lesson": ("teach", "The sample lesson", "lesson"),
+}
 # What I judge: the first two at the first yes, the other six at the second.
 PARTS = {
     "pictures": "Pictures",
