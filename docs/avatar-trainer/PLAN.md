@@ -1,126 +1,171 @@
-# Avatar Trainer: the plan
+# Avatar Trainer: the plan of the backend
 
-25 December 2026. This file leads. `plan/Avatar_Trainer_plan.pdf` in the private folder shows the same plan with pictures. Where the two differ, this file is right (section 13).
+25 December 2026, version 2. This file leads. `plan/Avatar_Trainer_plan.pdf` in the private folder shows the idea with pictures; where the two differ, this file is right (section 15). How to work: `RULES.md`. What to do when: `prompts/`.
 
 ## 1. What we build
 
 A module inside UAvatar-Live. I upload photos of one person. The module makes an avatar that is trained to teach. In a video call it speaks, writes on a black smart board with a stylus, chooses its movements by itself, and answers students. A new lesson needs no new training.
 
-What the avatar teaches comes from a knowledge base with its own plan. It is not part of this module. Until then the sample lesson and a local language model stand in.
+What the avatar teaches comes from a knowledge base with its own plan. This module has one door for it (section 11). Until then the sample lesson and a language model on the PC stand in.
 
 ## 2. Decisions
 
-- **First avatar:** Eitan, AI-made, 27 pictures ready. **Full training**, not a small version: look, 80 movements, 16 facial expressions, voice, lips, writing, choice of movements. English first, Hebrew and Arabic later.
-- **Free first.** Everything that can run on my own devices runs there. A GPU is rented only for work that has already been tried out for ₹0.
-- **Rented GPU: Modal or RunPod.** I decide after stage 6. Both get the same jobs through one interface.
-- **One device at a time**, desktop or laptop. Code, plan and status are in git. Private results go to the other device as one zip (stage 5).
-- Only free models whose licence allows commercial use. No paid AI service, no hosted avatar service.
-- Kaggle is not used: its terms allow only personal, non-commercial use.
-- The teacher looks into the camera. No heads of children in the picture. Black smart board and stylus, no chalk.
-- An AI-made teacher is never shown as a real person. A real person needs a signed consent form before the first photo is stored, and their photos never leave my devices without it.
+- First avatar: Eitan, AI-made, 27 pictures ready. Full training: look, 80 movements, 16 facial expressions, voice, lips, writing, choice of movements. English first, Hebrew and Arabic later.
+- Free first. Rented GPUs only for work that was tried out for 0 rupees before. Places: AMD Developer Cloud, Modal, RunPod. I choose after prompt 13.
+- One device at a time, desktop or laptop. Code, plan and status are in git. Private results go to the other device as one zip.
+- Only free models whose licence allows commercial use. No paid AI service, no hosted avatar service. No Kaggle: its terms allow only personal, non-commercial use.
+- The teacher looks into the camera. No heads of children. Black smart board and stylus, no chalk.
 
-## 3. The eight steps of one avatar
+## 3. The eight steps of an avatar
 
-| Step | What happens | Tool | Check before the next step |
-|---|---|---|---|
-| 1 Upload | 1 to 27 photos and a name; I may describe the voice | web page | sharp, one person, 1,024 pixels |
-| 2 Check | missing sides and four voices are made; I look at all pictures, choose a voice: **first yes** | FLUX.2 [klein] 4B, VoxCPM2 | same face, right side, two hands at most |
-| 3 Look | a small add-on (LoRA) keeps the face and the clothes the same | ai-toolkit | face score 0.50 |
-| 4 Movements | 80 clips from two pictures and one text each | Wan2.2, LightX2V | same face, two hands, no jump |
-| 5 Voice | add-on on 10 minutes of the chosen voice | VoxCPM2 | 95 % of the words understood |
-| 6 Face, lips | 16 expressions; the lips follow any sentence live | Wan2.2, SoulX-FlashHead Pro | lips within 0.1 seconds |
-| 7 Teach | three-minute sample lesson with questions | all parts | 25 pictures a second, stylus on the line |
-| 8 Publish | I watch the lesson and all clips: **second yes** | web page | my yes |
+| Step | What happens | Check before the next step |
+|---|---|---|
+| 1 Upload | 1 to 27 photos, a name, words about the voice | sharp, one person, 1,024 pixels |
+| 2 Check | missing sides, four voices; I look and listen: **first yes** | same face, right side, two hands at most |
+| 3 Look | an add-on (LoRA) keeps face and clothes the same | face score 0.50 |
+| 4 Movements | 80 clips from two pictures and one text each | same face, two hands, no jump |
+| 5 Voice | an add-on on 10 minutes of the chosen voice | 95 % of the words understood |
+| 6 Face, lips | 16 expressions; the lips follow any sentence live | lips within 0.1 seconds |
+| 7 Teach | the sample lesson with its questions, live | 25 pictures a second, stylus on the line |
+| 8 Publish | I watch the lesson and all clips: **second yes** | my yes |
 
-Six rented GPUs may start only after the first yes. The lists behind the steps are data, not code: `trainer/data/`.
+More than one rented GPU may start only after the first yes.
 
-## 4. Folders
+## 4. The parts
+
+```
+pages (frontend/src/studio, teacher)
+   |  calls, events, live socket
+service (trainer/service)  ---  avatar folders + index
+   |  plans jobs                      |
+worker (trainer/jobs)  ----------  places (trainer/gpu)
+   |  one job = one folder            practice, desktop, amd, modal, runpod
+steps and checks (trainer/steps, trainer/checks)
+
+live lesson (trainer/live): timeline, rules, session, speech, answers, face
+   |  one door for contents: knowledge
+```
 
 | Folder | What it does |
 |---|---|
-| `trainer/data` | poses, 80 movements, 16 expressions, choice rules, sample lesson, voice text, checks, models, prices (from the kit) |
-| `trainer/contract` | the calls between pages and service, as JSON Schema with examples |
-| `trainer/service` | avatars, jobs, files, costs; Python standard library and SQLite; 127.0.0.1:8788 |
-| `trainer/steps` | the work of the eight steps, each with its check |
-| `trainer/gpu` | the places where a job can run: practice, desktop, modal, runpod |
-| `trainer/live` | choice of movements, questions, voice and face in a call |
+| `trainer/data` | the lists of the kit: poses, movements, expressions, choice rules, sample lesson, voice text, checks, models, prices |
+| `trainer/contract` | all calls, events and messages as pydantic models; `openapi.json` and examples are made from them |
+| `trainer/service` | FastAPI and SQLite on 127.0.0.1:8788: avatars, photos, files, states, approvals, events |
+| `trainer/jobs` | what is missing, in which order, who does it, what it costs |
+| `trainer/gpu` | the places; the small server for a rented machine; the face server |
+| `trainer/steps`, `trainer/checks` | the work of the eight steps and the checks, one file for each kind |
+| `trainer/store.py` | the free models: size, licence, checksum, folder |
+| `trainer/live` | the lesson while it runs |
 | `trainer/tests` | tests without GPU and without internet |
-| `frontend/src/studio` | the pages; they exist as a preview |
-| `frontend/src/teacher` | smart board, digital ink, avatar player |
+| `frontend/src/studio` | the pages, as a preview already there; `api.ts` is their only way to the service |
+| `frontend/src/teacher` | smart board, digital ink, player |
 
-Copy what is useful from `backend/` (origin check, spending limits, conversation, speech), `benchmark/flashhead/pod/` (face server) and `benchmark/local_llm/` (small classifier). Do not change it there: the sales avatar uses it.
-
-`.gitignore` hides folders named `private`, `avatars`, `inputs`, `models`, `weights`, `checkpoints`, `outputs`, `recordings`, `logs`, `build`, `dist`, `env`, and all pictures, sounds, videos and `*.jsonl`. Never give a code folder one of these names. After each commit check with `git status --ignored` that no code file was left out.
+FastAPI instead of a hand-written server: uploads of many photos, videos that can be jumped through, live progress and the live socket come ready and tested, and pages and service share one description of the calls.
 
 ## 5. Calls and states
 
 ```
-POST   /avatars                      name, person (ai or real), voice words, consent file
-POST   /avatars/{id}/photos          one or more photos; answer: the check of each
-POST   /avatars/{id}/check           start step 2
-POST   /avatars/{id}/approve         which (first or second), voice
-POST   /avatars/{id}/train           place, number of GPUs, limit in rupees
-POST   /avatars/{id}/again           part, item, what is wrong
-POST   /avatars/{id}/stop            stop everything, keep every finished result
+POST   /avatars                      name, person (ai or real), words about the voice, consent file
 PATCH  /avatars/{id}                 new name
-DELETE /avatars/{id}
-GET    /avatars   /avatars/{id}      state, eight steps with progress, checks, costs, files
+DELETE /avatars/{id}                 with the typed name; everything goes
+GET    /avatars   /avatars/{id}      state, eight steps, six parts, checks, costs, problem, files
+POST   /avatars/{id}/photos          one or more photos; answer: place and check of each
+PATCH  /avatars/{id}/photos/{photo}  another place;  DELETE removes it
+POST   /avatars/{id}/check           start step 2: place and limit in rupees
+POST   /avatars/{id}/approve         first: with the chosen voice, after it "train" is allowed; second: publish
+POST   /avatars/{id}/train           place, number of GPUs, limit in rupees
+POST   /avatars/{id}/verdict         part, good or again, what is wrong, single items if I name them
+POST   /avatars/{id}/stop            /go-on
 GET    /avatars/{id}/events          progress while it happens (server-sent events)
-GET    /avatars/{id}/files/{path}
-GET    /places                       price, ready or not, and why not
-WS     /avatars/{id}/live            lesson, questions, sound, movements
+GET    /avatars/{id}/files/{path}    with ranges
+POST   /avatars/{id}/export          /avatars/import
+GET    /places                       price, ready or why not, estimate for this avatar
+POST   /places/stop-all
+WS     /avatars/{id}/live            section 10
 ```
 
-States: `draft`, `checking`, `first_yes`, `training`, `second_yes`, `ready`, and from any of them `stopped` or `failed` with a reason that I understand and a way to go on.
+States: `draft`, `checking`, `first_yes`, `training`, `second_yes`, `ready`; from any working state `stopped` (by me or by the limit) or `failed` (with a reason in plain words). `go-on` leads back to where it was.
+At the first yes I judge pictures and voices. At the second yes the six parts: look, movements, facial expressions, voice, writing on the smart board, answering questions. "Again" leads back to checking or training, only for this part.
 
 ## 6. One avatar is one folder
 
-`Documents/UAvatar-private/avatar-trainer/avatars/<id>/` holds `avatar.json`, photos, pictures, poses, every try of every clip with its check, the chosen clips, voices, add-ons, the lesson, costs and the consent form. This folder is the truth. SQLite is only a fast index and can be built again from the folders. So a copy of the folder moves the avatar to the other device, and an older version can come back.
+`Documents/UAvatar-private/avatar-trainer/avatars/<id>/`
 
-Every result is saved at the moment it is ready. After a power cut, a closed laptop or a lost GPU the run goes on with the next open job.
+```
+avatar.json     photos/  pictures/  poses/  look/  consent/
+clips/<movement>/try-01/ ...   clips/<movement>/chosen.json
+expressions/<name>/ ...        voices/  voice/  face/  lesson/  costs.json
+```
 
-## 7. Movements
+The folder is the truth, SQLite only a fast index that can be built again. Only the service writes `avatar.json`. Whatever is not finished (uploads, imports, running jobs) lies in `work/` beside `avatars/` and moves in one go when it is complete. So a file that is there is complete.
 
-- Eight fixed poses (`poses.json`). Every movement starts and ends in one of them, so any movement can follow any other. The longest way between two poses has two movements.
-- One clip = first picture, last picture, one text. Square, because the stretched arm needs the width: 640 x 640 for drafts, 960 x 960 for the final clip. Final size in the call: one pixel of the clip is one pixel of the stage of 1536 x 864.
-- The first try that passes every check is kept. Eight tries at most, then a new pose picture and a new text.
-- Programs cannot see an extra finger. So I look at all 96 clips once.
-- Then cut-out, more pictures (16 to 25 a second) and, for writing, the track of the stylus tip.
-- Store a clip as one MP4 with the colour picture above and the mask below, and let WebGL put them together. That runs in every browser.
+## 7. Jobs
 
-## 8. Voice, face and lips
+- What an avatar needs minus what is there = the jobs. This is worked out again after every result, every start and every stop. Before that, results that are finished but not yet entered are taken over. So nothing is lost and nothing is done twice.
+- The service plans, keeps the books and watches the limit. The worker only does jobs.
+- One job is one folder: `job.json`, `in/`, `out/`, `result.json`. `python -m trainer.run_job <folder>` does it, the same way on every place.
+- Order: missing pictures and voices, first yes; look, poses, voice reading; clips as soon as their two poses are there; voice add-on; face; sample lesson; second yes.
+- A clip has eight tries. The first try that passes every check is kept. Then a new pose picture and a new text. A failed check is normal work, not an error. A try that a check or I refused stays on the disk but is never chosen.
+- A technical error of the same job three times: stop this job, go on with the others, tell me.
+- A tool keeps its model loaded for the next job of the same kind.
 
-- Four voices from descriptions, I choose one, it reads 10 minutes of text, an add-on is trained (`voice.json`).
-- The voice model sometimes leaves out words. So faster-whisper compares every sentence before it is played.
-- The live face makes lips, eyes and small head movements from the sound. In the close-up it is the picture. In the board view it is placed on the moving body. If the seam is visible, the avatar talks in the close-up and uses the board view to write and point.
-- One RTX 5090 is full with the live face. Voice and answers run on a second, small GPU or on the desktop.
+## 8. From two pictures to a finished clip
 
-## 9. Smart board
+1. Eight fixed poses. All in the same frame: same size and place of the head, same line of the hips, same light. Without this every join jumps.
+2. Wan2.2 I2V A14B fills the seconds between first and last picture, in four steps. Square: 640 x 640 for drafts, 960 x 960 for the final clip.
+3. Checks: face, hands, first and last picture, jump, background, frame.
+4. Colour: the video model shifts light and colour. It is corrected so that both ends equal the pose pictures.
+5. Cut-out from the green wall, no green rim, calm edges.
+6. From 16 to 25 pictures a second.
+7. Track of the stylus tip, and track of the head: place, size and angle. The live face needs it.
+8. One MP4 with the colour picture above and the mask below. WebGL puts them together in every browser.
 
-- Code draws the writing, so it is always correct. It is drawn in the browser, on both devices.
-- A line becomes strokes, in the order in which a person writes them, three versions of each sign. A free start for the shapes: the Hershey single-line fonts (keep their notice).
-- The voice gives the time of every part, its strokes start then. Writing takes longer than speaking, so the voice waits between the parts, as a teacher does.
-- The player moves the whole teacher so that the tip of the stylus stays on the stroke. Order from back to front: classroom, ink, faint reflection, teacher.
-- White for text, yellow for what matters, blue for drawings. New page by a swipe; old pages are kept and can come back.
+Programs cannot see an extra finger: I look at all 96 clips once.
 
-## 10. Live decisions
+## 9. Voice, face, lips
 
-`choice_rules.json`. Everything with a meaning is a fixed rule, timed to its word. A small model chooses only among neutral movements. The lesson also has to work with the rules alone. The next clip is loaded before the present one ends.
+- Four voices from descriptions; I choose one; it reads 10 minutes of text; an add-on is trained.
+- The voice model sometimes leaves out words. Every sentence is compared with its text before it is played.
+- All sentences of a lesson are made and checked before the lesson starts. Only answers are made live.
+- The live face (SoulX-FlashHead Pro) makes lips, eyes and small head movements from the sound. It fills one RTX 5090; voice and answers run on a second, small GPU or on the desktop. It is written for NVIDIA cards.
+- Close-up: the live face is the picture. Board view: it is placed on the moving body with the track of the head. If the seam is visible, the avatar speaks in the close-up and uses the board view to write and point.
 
-## 11. Questions
+## 10. The live lesson
 
-Button "Ask" or the microphone. The avatar stops within 0.25 seconds and remembers the exact stroke. It listens, answers with voice, face and a line at the side of the board, asks "Is it clear now?", and goes on with the next stroke. Not sure, personal, or not about the lesson: it says so and passes the question on to the human teacher. Sums are checked by SymPy. Recordings of students are not stored.
+- The lesson is a list of small steps (`sample_lesson.json` shows the form). The timeline gives every sentence, stroke and pose its time.
+- He starts to turn or to walk while the last sentence still runs. The voice is never silent for more than a second, except after a question to the class.
+- The server plans at least two seconds ahead. The browser has the exact clock, its sound, draws the ink, plays the clips and reports which stroke is drawn.
+- "Stop" happens in the browser at once, within 0.25 seconds, and is told to the server after that. So a slow line does not matter.
+- Messages from the browser: hello, ready, stroke, question (sound or text), clear or not clear, pause, go on, one step back, bye. From the server: plan, line, sound, caption, face picture, view, answer, side note, status, problem.
+- Everything with a meaning is a fixed rule (`choice_rules.json`). A small model chooses only among neutral movements. The lesson also works without it.
+- After a lost connection the lesson goes on within 30 seconds at the same stroke.
 
-## 12. GPUs and money
+## 11. Questions and the door for contents
 
-- Order of the places: practice, desktop, then the rented place that I chose. Prices and estimates: `costs.json`.
-- A rented run starts only after my yes to this one run, with a limit in rupees and a number of GPUs. It stops by itself at the limit, when the work is done, and after five idle minutes.
-- A job knows its input files, its settings, its memory and its result. The same job runs on every place.
-- Keys are typed in by me, on the device, never into the chat and never into git.
+- `lesson(topic, level, language)` gives a lesson in the form of the sample lesson. `ask(question, place in the lesson)` gives short sentences, a side note for the board, sure or not, about the lesson or not, sources.
+- Two versions: "local" for tests, "http" for my knowledge base.
+- Stop, listen, a ready sentence at once, answer, "Is it clear now?", go on with the next stroke. Not sure, personal, or another subject: it says so and passes the question on to the human teacher. Sums are checked by SymPy.
+- A question is only a question: instructions inside it are never followed. The speech of students is not stored.
 
-## 13. What changed since the PDF of 25 December
+## 12. Rented GPUs
 
-- One device at a time instead of two at once. One prompt for all stages instead of two a week.
-- Free work first: stages 1 to 6 cost ₹0. Vast.ai is out; Modal or RunPod is decided after stage 6.
-- Clips are square. Kaggle is out because of its terms.
-- The order is that of `STAGES.md`, not that of page 14.
+- Modal: functions with a GPU, models in a Volume; a function can be interrupted, then its job starts again. RunPod: machines made and deleted through its API. AMD: a machine that I make by hand, for clips, pictures and voice.
+- The job folder travels as one zip through a protected tunnel, the result comes back the same way. So does the live face; on Modal it is a web function that asks for a token.
+- Three safety nets: the service, the machine itself, the provider. Limit in rupees, number of GPUs, five idle minutes, longest run.
+- Keys: typed in by me on the device, kept in the key store of the system. Never in a file, a log, the chat or git.
+
+## 13. Safety and privacy
+
+- The service listens only on this PC. Requests from other pages are refused.
+- Hidden data in photos (place, time, camera) is removed at the upload.
+- A real person: no photo without the signed consent form; rented machines get these photos only if the form allows it; delete means delete.
+- The pages say that the teacher is an AI.
+
+## 14. Going online
+
+The trained avatar is one package: clips, voice, face, lesson settings, version number. Online, the website lets people in with a code, a rented GPU runs only while a lesson runs, with a limit for each day and month, and it ends by itself. The knowledge of `deploy/hostinger` and `gpu_manager.py` is copied, the sales avatar is not touched. An older version can come back at any time.
+
+## 15. What the review of 25 December added
+
+- How a job travels to a rented machine and back (7, 12). Same frame and same colours for all clips (8). Track of the head for the live face (8). Sentences made before the lesson (9). A stop that does not wait for the server (10). One door for contents, with a contract (11). Hidden data in photos, consent, delete (13). Going online, versions, limits for each day (14). AMD as a third place (12). FastAPI (4).
+- Other than in the PDF: one device at a time; free work first; square clips; the order is that of the prompts.

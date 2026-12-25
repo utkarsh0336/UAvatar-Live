@@ -12,7 +12,7 @@
   {"what": "photo", "name": "size", "measure": "the longer side of an uploaded photo", "limit": {"min": 1024, "unit": "pixels"}, "source": "plan", "tool": "Pillow"},
   {"what": "photo", "name": "one person", "measure": "faces in the photo", "limit": {"min": 1, "max": 1, "note": "a picture from behind has none"}, "source": "plan", "tool": "YuNet"},
   {"what": "photo", "name": "light", "measure": "mean brightness, 0 to 255", "limit": {"min": 50, "max": 238}, "source": "the preview page", "tool": "Pillow"},
-  {"what": "picture", "name": "same face", "measure": "face score against the front photo (cosine)", "limit": {"min": 0.5}, "source": "plan", "tool": "SFace"},
+  {"what": "picture", "name": "same face", "measure": "face score against the front photo (cosine), for pictures from the front and half from the side. From the side (90 degrees) the score is lower: prompt 5 sets a limit of its own for it. From behind there is no score", "limit": {"min": 0.5}, "source": "plan", "tool": "SFace"},
   {"what": "picture", "name": "right side", "measure": "the head looks to the side that was asked for", "limit": {"must": "match"}, "source": "plan", "tool": "MediaPipe"},
   {"what": "picture", "name": "hands", "measure": "hands that are visible", "limit": {"max": 2}, "source": "plan", "tool": "MediaPipe"},
   {"what": "picture", "name": "eyes of a person", "measure": "every picture is looked at once: fingers, ears, clothes", "limit": {"must": "my yes"}, "source": "plan", "tool": "the first yes"},

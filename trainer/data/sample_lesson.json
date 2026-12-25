@@ -6,8 +6,8 @@
  "direction": "ltr",
  "mood": "cheerful",
  "sound_minutes": 2.3,
- "with_turns": "about three minutes, with turning to the board and back",
- "about": "The sample lesson of step 7. 'at' is the second at which a part begins in its sound file; its strokes start there. A new page is empty; the old one is kept.",
+ "with_turns": "about two minutes with turning to the board and back, about two and a half with the questions",
+ "about": "The sample lesson of step 7 of an avatar. 'at' is the second at which a part begins in its sound file; its strokes start there. A new page is empty; the old one is kept.",
  "practice_voice": "Made with Kokoro-82M (Apache 2.0), voice am_michael. It stands in until VoxCPM2 has made Eitan's own voice. Files: private folder, practice/lesson-audio/.",
  "stroke_seconds": "digit or letter 0.55, sign 0.4, space 0.25. A first value: measure it with your own strokes.",
  "steps": [

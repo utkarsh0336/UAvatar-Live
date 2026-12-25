@@ -1,5 +1,13 @@
 {
  "about": "Fixed rules first, then the small model. The first rule that fits wins. A rule is timed to its word. 'way to' means the shortest way between two poses, from movements.json.",
+ "repeating": [
+  "Never the same movement twice in a row, and not again within the last three, where the present pose has enough others.",
+  "A movement with a meaning not again within 20 seconds: then a neutral one takes its place."
+ ],
+ "on_the_way": [
+  "Turning, walking and raising the stylus begin while the last sentence still runs. The voice is never silent for more than one second, except after a question to the class.",
+  "These clips may play up to 1.3 times as fast, no others."
+ ],
  "never": [
   "Nod, smile or praise before a student's answer is checked.",
   "The small model chooses a movement that has a meaning.",
@@ -18,7 +26,7 @@
  "rules": [
   {"event": "lesson.start", "view": "close", "expression": "smile"},
   {"event": "lesson.end", "view": "close", "expression": "smile"},
-  {"event": "speak", "view": "as it is", "body": "neutral: talk_*, chosen by the small model", "note": "A new movement every 4 to 7 seconds, never the same one again within the last three. While speaking without anything on the board for more than 15 seconds: close-up."},
+  {"event": "speak", "view": "as it is", "body": "neutral: talk_*, chosen by the small model", "note": "A new movement every 4 to 7 seconds. While speaking without anything on the board for more than 15 seconds: close-up."},
   {"event": "speak.together", "body": "talk_together"},
   {"event": "speak.apart", "body": "talk_apart"},
   {"event": "speak.bigger", "body": "talk_bigger"},

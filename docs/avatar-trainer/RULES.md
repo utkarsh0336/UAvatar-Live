@@ -1,45 +1,43 @@
-# Avatar Trainer: rules
+# Rules for every session
 
-The 18 prompts say "Work by RULES.md" and "Finish as in RULES.md". The kit in Downloads (25 December 2026, 13:44) does not have that file. So these are the owner's rules
-from the prompt that came with this kit, put together here on 25 December 2026. **When a newer kit brings its own RULES.md, that one replaces this file.**
+These rules hold for every prompt in `prompts/`. AGENTS.md holds too. Where the two differ for this module, this file is right.
 
 ## Start
-
-Do the routine "Start" in [worklog/START-HERE.md](../../worklog/START-HERE.md). Then read [STATUS.md](STATUS.md), [PLAN.md](PLAN.md) and the prompt that is next in [prompts](prompts/README.md).
-
-## Work
-
-- One prompt at a time, exactly as it stands in its file. Then stop and report.
-- A prompt is done only when every line under "Done when" is true and has really been tried.
-- PLAN.md leads for this module, the prompts lead over PLAN.md. The lists in `trainer/data` are finished work: use them, do not invent new ones.
-- Something needs the desktop and this is the laptop: note it in STATUS.md under "Waits for the desktop" and go on with what can be done here.
-- The owner has to look at something (pictures, voices, clips): show it, and go on with other work until they answer.
+1. `git status`, then `git pull --rebase`. Unfinished work of this module: go on with it. Other uncommitted changes: stop and ask me.
+2. Read `STATUS.md`, `PLAN.md` and the prompt that I gave you. Do exactly this one prompt. If an earlier prompt is not done, stop and tell me.
+3. Find out which device this is (`nvidia-smi`: the desktop has an RTX 3050, the laptop has none). If something needs the other device, write it into STATUS.md under "Waits for the desktop" and do the rest.
+4. Tell me in two lines what you do now. Then start. Do not wait for an answer.
 
 ## Money
+- Prompts 1 to 13 cost 0 rupees. No rented GPU, no paid service, no account.
+- A rented GPU needs my yes in the chat for this one run, with a place, a number of GPUs and a limit in rupees. The limit is a wall, not a goal.
+- After every rented run: prove that no machine is left, and write the real cost into STATUS.md.
 
-Free first. Prompts 1 to 13 and 18 cost ₹0: no rented GPU, no account, no paid service, no key. Prompts 14 to 17 start only with the owner's place and limit, or their yes.
-Free models of `trainer/data/models.json` may be loaded onto the desktop from prompt 9 on: tell the size first, and check that at least 100 GB are free.
+## Git
+- You may commit and push to `main` for this module. Small commits that start with `[trainer]`. Before each push: `git pull --rebase` and the quick tests. Never force a push.
+- Before the very first push: if the repository opens without a login, the code is public. Tell me and wait for my answer.
+- Never in git: photos, clips, sounds, models, consent forms, keys, the private folder.
+- `.gitignore` hides folders named private, avatars, inputs, consent, models, weights, checkpoints, outputs, recordings, logs, build, dist and env. Never give a code folder one of these names.
 
-## Allowed for this module
+## Hands off
+- The sales avatar, Sofia, `backend/`, `benchmark/`, `education/`, `deploy/` and every server. Copy useful code into `trainer/`; do not change it there.
+- The look of the website. Without the switch `VITE_TRAINER=1` the site stays exactly as it is.
+- `trainer/data` is finished work. Change a value only when a prompt says so, and note the old value in STATUS.md.
 
-- Install free Python and npm packages, for Python in an environment of its own outside the repository.
-- Commit and push to `main`: small commits that start with "[trainer]", `git pull --rebase` and all quick tests before each push. Never force a push.
-
-## Not allowed
-
-- Change the sales avatar, Sofia, `backend/`, `benchmark/`, `education/`, `deploy/` or any server. Copy useful code into `trainer/` instead.
-- Change the look of the website. Without the switch `VITE_TRAINER=1` the site stays exactly as it is.
-- Put photos, clips, sounds, models, keys or the plan PDF into git.
-- Say that something works when it was not tried. Everything that is only practice carries a label: still pictures, stand-in voice, example numbers.
+## Honest
+- Never say that something works when you have not tried it. Never invent a number.
+- Label everything that is only practice: still pictures, stand-in voice, stand-in face, example numbers.
+- An AI-made teacher is never shown as a real person.
 
 ## Quality
-
-- Works on Windows. Plain, short code; few packages. Tests need no GPU and no internet.
-- Look at the own result: open the pages in a browser, take screenshots, look at every picture and clip before the owner sees it. Hands, fingers and eyes first.
-- If something fails twice: write down why, take the simplest other way, or ask one clear question.
+- It has to work on Windows. Plain, short code, few packages, exact versions. Tests need no GPU and no internet.
+- Before you use a model or a library: read its own page of today. Names and options change.
+- Look at your own result: open the page, take a screenshot, look at every picture and clip before I see it. Hands, fingers and eyes first.
+- Every message that I can see is one plain sentence: what happened and what I can do.
+- Something fails twice: write down why, take the simplest other way, or ask me one clear question.
 
 ## Finish
-
-1. Run the tests. Commit and push, so that the work can go on at the other device.
-2. Bring STATUS.md up to date: next prompt, table of the prompts, measured numbers, open questions, money. Then the routine "Finish" in [worklog/START-HERE.md](../../worklog/START-HERE.md).
-3. Tell the owner in simple Hindi, in Roman letters: what works now and how they can see it (command or page), what was tested, what was not tested, and what is needed from them.
+1. Try every line under "Done when". Run all tests. Commit and push.
+2. Bring `STATUS.md` up to date: the table, the next prompt, measured numbers, open questions, money.
+3. Tell me in simple Hindi, in Roman letters: what works now and how I can see it (command or page), what you tested, what is not tested, what you need from me.
+4. If the context or my limit runs out before the end: commit, push, STATUS.md. The next session goes on from there.
