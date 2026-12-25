@@ -1,0 +1,47 @@
+{
+ "id": "equation-1",
+ "title": "Find the value of x",
+ "teacher": "Eitan",
+ "language": "en",
+ "direction": "ltr",
+ "mood": "cheerful",
+ "sound_minutes": 2.3,
+ "with_turns": "about three minutes, with turning to the board and back",
+ "about": "The sample lesson of step 7. 'at' is the second at which a part begins in its sound file; its strokes start there. A new page is empty; the old one is kept.",
+ "practice_voice": "Made with Kokoro-82M (Apache 2.0), voice am_michael. It stands in until VoxCPM2 has made Eitan's own voice. Files: private folder, practice/lesson-audio/.",
+ "stroke_seconds": "digit or letter 0.55, sign 0.4, space 0.25. A first value: measure it with your own strokes.",
+ "steps": [
+  {"id": "s01", "event": "lesson.start", "say": "Hello, class. I'm Eitan.", "audio": "lesson-audio/s01.mp3", "seconds": 1.65},
+  {"id": "s02", "event": "speak", "say": "Today we look for a number that is hiding. Its name is x.", "audio": "lesson-audio/s02.mp3", "seconds": 3.73},
+  {"id": "s03", "event": "speak", "say": "Here is our riddle. Three times this number, plus five, gives twenty.", "audio": "lesson-audio/s03.mp3", "seconds": 4.32},
+  {"id": "s04", "event": "board.write", "line": 1, "height": 1, "color": "white", "parts": [{"say": "Three x", "write": "3x", "at": 0, "speech_seconds": 0.91, "write_seconds": 1.1}, {"say": "plus five", "write": " + 5", "at": 1.22, "speech_seconds": 0.89, "write_seconds": 1.45}, {"say": "equals", "write": " =", "at": 2.79, "speech_seconds": 0.73, "write_seconds": 0.65}, {"say": "twenty.", "write": " 20", "at": 3.64, "speech_seconds": 0.7, "write_seconds": 1.35}], "audio": "lesson-audio/s04.mp3", "seconds": 5.11},
+  {"id": "s05", "event": "ask.class", "wait": 2.5, "say": "Which number is hiding behind x? Think for a moment.", "audio": "lesson-audio/s05.mp3", "seconds": 3.48},
+  {"id": "s06", "event": "speak.equal", "say": "Imagine a scale. The left side and the right side weigh the same.", "audio": "lesson-audio/s06.mp3", "seconds": 4.07},
+  {"id": "s07", "event": "speak.equal", "say": "So whatever we do on the left, we also do on the right.", "audio": "lesson-audio/s07.mp3", "seconds": 3.46},
+  {"id": "s08", "event": "board.point", "line": 1, "target": "+ 5", "say": "This plus five is in our way. We take away five, on both sides.", "audio": "lesson-audio/s08.mp3", "seconds": 4.37},
+  {"id": "s09", "event": "board.write", "line": 2, "height": 2, "color": "white", "parts": [{"say": "Three x", "write": "3x", "at": 0, "speech_seconds": 0.91, "write_seconds": 1.1}, {"say": "plus five", "write": " + 5", "at": 1.22, "speech_seconds": 0.89, "write_seconds": 1.45}, {"say": "minus five", "write": " − 5", "at": 2.79, "speech_seconds": 1.06, "write_seconds": 1.45}, {"say": "equals twenty", "write": " = 20", "at": 4.36, "speech_seconds": 1.17, "write_seconds": 2.0}, {"say": "minus five.", "write": " − 5", "at": 6.48, "speech_seconds": 1.09, "write_seconds": 1.45}], "audio": "lesson-audio/s09.mp3", "seconds": 8.05},
+  {"id": "s10", "event": "board.point", "line": 2, "target": "+ 5 − 5", "say": "Plus five and minus five cancel out.", "audio": "lesson-audio/s10.mp3", "seconds": 2.29},
+  {"id": "s11", "event": "board.write", "line": 3, "height": 3, "color": "white", "parts": [{"say": "So three x", "write": "3x", "at": 0, "speech_seconds": 1.15, "write_seconds": 1.1}, {"say": "equals", "write": " =", "at": 1.27, "speech_seconds": 0.73, "write_seconds": 0.65}, {"say": "fifteen.", "write": " 15", "at": 2.11, "speech_seconds": 0.83, "write_seconds": 1.35}], "audio": "lesson-audio/s11.mp3", "seconds": 3.58},
+  {"id": "s12", "event": "ask.class", "wait": 2.5, "say": "Three times x is fifteen. How do we find just one x?", "audio": "lesson-audio/s12.mp3", "seconds": 3.84},
+  {"id": "s13", "event": "speak.apart", "say": "We share fifteen into three equal parts.", "audio": "lesson-audio/s13.mp3", "seconds": 2.53},
+  {"id": "s14", "event": "board.write", "line": 4, "height": 3, "color": "white", "parts": [{"say": "X", "write": "x", "at": 0, "speech_seconds": 0.54, "write_seconds": 0.55}, {"say": "equals", "write": " =", "at": 0.67, "speech_seconds": 0.73, "write_seconds": 0.65}, {"say": "fifteen", "write": " 15", "at": 1.52, "speech_seconds": 0.79, "write_seconds": 1.35}, {"say": "divided by three.", "write": " ÷ 3", "at": 2.99, "speech_seconds": 1.38, "write_seconds": 1.45}], "audio": "lesson-audio/s14.mp3", "seconds": 4.56},
+  {"id": "s15", "event": "board.write", "line": 5, "height": 4, "color": "white", "parts": [{"say": "That is x", "write": "x", "at": 0, "speech_seconds": 0.94, "write_seconds": 0.55}, {"say": "equals", "write": " =", "at": 1.06, "speech_seconds": 0.73, "write_seconds": 0.65}, {"say": "five.", "write": " 5", "at": 1.91, "speech_seconds": 0.74, "write_seconds": 0.8}], "audio": "lesson-audio/s15.mp3", "seconds": 2.83},
+  {"id": "s16", "event": "board.underline", "line": 5, "color": "yellow", "say": "This is our answer.", "audio": "lesson-audio/s16.mp3", "seconds": 1.26},
+  {"id": "s17", "event": "speak", "say": "But a good mathematician always checks. We put five in the place of x.", "audio": "lesson-audio/s17.mp3", "seconds": 4.72},
+  {"id": "s18", "event": "board.new_page", "seconds": 1.5},
+  {"id": "s19", "event": "board.write", "line": 1, "height": 1, "color": "yellow", "parts": [{"say": "Three times five", "write": "3 · 5", "at": 0, "speech_seconds": 1.22, "write_seconds": 1.8}, {"say": "plus five", "write": " + 5", "at": 1.92, "speech_seconds": 0.89, "write_seconds": 1.45}, {"say": "equals", "write": " =", "at": 3.49, "speech_seconds": 0.73, "write_seconds": 0.65}, {"say": "twenty.", "write": " 20", "at": 4.34, "speech_seconds": 0.7, "write_seconds": 1.35}], "audio": "lesson-audio/s19.mp3", "seconds": 5.81},
+  {"id": "s20", "event": "speak", "expression": "big_smile", "say": "Fifteen plus five is twenty. It fits!", "audio": "lesson-audio/s20.mp3", "seconds": 2.68},
+  {"id": "s21", "event": "speak.steps", "say": "So remember: do the same on both sides, step by step, until x stands alone.", "audio": "lesson-audio/s21.mp3", "seconds": 5.51},
+  {"id": "s22", "event": "ask.class", "wait": 4, "say": "Do you have a question?", "audio": "lesson-audio/s22.mp3", "seconds": 1.17},
+  {"id": "s23", "event": "lesson.end", "say": "Well done today. See you in the next lesson.", "audio": "lesson-audio/s23.mp3", "seconds": 2.71}
+ ],
+ "questions": [
+  {"id": "q1", "student": "Maya", "at": {"step": "s09", "part": 2}, "about": "the lesson", "question": "What does three x mean?", "shown": "What does 3x mean?", "ready_sentence": "Good question, Maya.", "answer": ["Three x means three times x.", "It is x, plus x, plus x."], "side_note": "3x = x + x + x", "then": "Is it clear now? Then let us go on.", "note": "Maya asks in the middle of line 2. After the answer the writing goes on with the next stroke.", "question_audio": "lesson-audio/q1-question.mp3", "ready_sentence_audio": "lesson-audio/q1-ready.mp3", "then_audio": "lesson-audio/q1-then.mp3", "answer_audio": ["lesson-audio/q1-answer1.mp3", "lesson-audio/q1-answer2.mp3"], "seconds": 9.0},
+  {"id": "q2", "student": "Daniel", "at": {"step": "s16"}, "about": "the lesson", "question": "Why do we have to do it on both sides?", "ready_sentence": "That is an important question.", "answer": ["Think of the scale again.", "If we take five from only one side, the scale tips over.", "If we take five from both sides, it stays level."], "then": "Is it clear now? Then let us go on.", "question_audio": "lesson-audio/q2-question.mp3", "ready_sentence_audio": "lesson-audio/q2-ready.mp3", "then_audio": "lesson-audio/q2-then.mp3", "answer_audio": ["lesson-audio/q2-answer1.mp3", "lesson-audio/q2-answer2.mp3", "lesson-audio/q2-answer3.mp3"], "seconds": 14.4},
+  {"id": "q3", "student": "Maya", "at": {"step": "s22"}, "about": "something else", "question": "Who will win the football game tonight?", "ready_sentence": null, "answer": ["That is not part of our lesson, so I cannot answer it here.", "Please ask your teacher after the lesson."], "then": null, "note": "He does not guess.", "question_audio": "lesson-audio/q3-question.mp3", "answer_audio": ["lesson-audio/q3-answer1.mp3", "lesson-audio/q3-answer2.mp3"], "seconds": 8.1}
+ ],
+ "when_not_sure": {
+  "say": "I am not sure about that. I will pass your question on to your teacher.",
+  "audio": "lesson-audio/not-sure.mp3"
+ }
+}

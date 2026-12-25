@@ -1,0 +1,176 @@
+{
+ "about": "The 80 teaching movements. Each is one clip that starts in the pose 'from' and ends in the pose 'to'. The video model gets the two pose pictures and the text. 'meaning' empty: neutral, the small model may choose it. 'meaning' filled: only a fixed rule may choose it.",
+ "words": {
+  "man": {
+   "Who": "The man",
+   "he": "he",
+   "his": "his"
+  },
+  "woman": {
+   "Who": "The woman",
+   "he": "she",
+   "his": "her"
+  }
+ },
+ "add_to_every_text": "Fixed camera, nothing else moves, plain green background, even light. Natural, calm movement like a real teacher. The mouth stays closed. At the end the position is exactly the one of the last picture.",
+ "frames_per_second": 16,
+ "groups": {
+  "wait": {
+   "name": "Waiting for the class, breathing",
+   "frames": 81,
+   "clips": 6
+  },
+  "listen": {
+   "name": "Listening to a question, nodding",
+   "frames": 81,
+   "clips": 8
+  },
+  "talk": {
+   "name": "Talking with the hands",
+   "frames": 81,
+   "clips": 14
+  },
+  "ask": {
+   "name": "Asking, then waiting",
+   "frames": 81,
+   "clips": 4
+  },
+  "feel": {
+   "name": "Thinking, praising",
+   "frames": 81,
+   "clips": 4
+  },
+  "turn": {
+   "name": "Turning to the board and back",
+   "frames": 49,
+   "clips": 6
+  },
+  "write": {
+   "name": "Writing",
+   "frames": 81,
+   "clips": 12
+  },
+  "stylus": {
+   "name": "Stylus goes up to the board, down",
+   "frames": 33,
+   "clips": 8
+  },
+  "back": {
+   "name": "Looking back while writing",
+   "frames": 81,
+   "clips": 4
+  },
+  "point": {
+   "name": "Pointing, underlining, circling",
+   "frames": 65,
+   "clips": 8
+  },
+  "walk": {
+   "name": "Stepping aside, walking",
+   "frames": 65,
+   "clips": 4
+  },
+  "swipe": {
+   "name": "Swiping to a new page",
+   "frames": 49,
+   "clips": 2
+  }
+ },
+ "first_test": [
+  "wait_1",
+  "talk_open",
+  "listen_3",
+  "ask_1",
+  "to_board_1",
+  "up_2",
+  "write2_1",
+  "back_2",
+  "down_2",
+  "to_class_1",
+  "step_aside",
+  "point_2"
+ ],
+ "first_test_note": "These twelve carry a short lesson. They are made first, on every new device, model or setting.",
+ "movements": [
+  {"id": "wait_1", "group": "wait", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} stands calmly and breathes, the hands rest in front of the body, {he} blinks now and then."},
+  {"id": "wait_2", "group": "wait", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} shifts {his} weight slowly from one leg to the other and stands still again."},
+  {"id": "wait_3", "group": "wait", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} turns the stylus once between {his} fingers and holds it still again."},
+  {"id": "wait_4", "group": "wait", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} takes a deeper breath and relaxes {his} shoulders."},
+  {"id": "wait_5", "group": "wait", "from": "aside", "to": "aside", "frames": 81, "meaning": "", "text": "{Who} stands beside the board, breathes calmly and looks into the camera."},
+  {"id": "wait_6", "group": "wait", "from": "turned", "to": "turned", "frames": 81, "meaning": "", "text": "{Who} stands turned to the board, holds the stylus in the air and pauses for a moment before writing."},
+  {"id": "listen_1", "group": "listen", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} listens carefully, almost still, the head slightly tilted, eyes into the camera."},
+  {"id": "listen_2", "group": "listen", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} leans forward a little to hear better, stays like that, and comes back."},
+  {"id": "listen_3", "group": "listen", "from": "ready", "to": "ready", "frames": 81, "meaning": "I am following you", "text": "{Who} listens and nods slowly once."},
+  {"id": "listen_4", "group": "listen", "from": "ready", "to": "ready", "frames": 81, "meaning": "I am following you", "text": "{Who} listens and nods gently twice."},
+  {"id": "listen_5", "group": "listen", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} listens and tilts {his} head to the other side, then back."},
+  {"id": "listen_6", "group": "listen", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} listens, brings the left hand to {his} chin, keeps it there and lowers it again."},
+  {"id": "listen_7", "group": "listen", "from": "aside", "to": "aside", "frames": 81, "meaning": "", "text": "{Who} stands beside the board and listens carefully, almost still, eyes into the camera."},
+  {"id": "listen_8", "group": "listen", "from": "aside", "to": "aside", "frames": 81, "meaning": "I am following you", "text": "{Who} stands beside the board, listens and nods slowly once."},
+  {"id": "talk_open", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} opens both hands with the palms up at the height of the waist and brings them back together."},
+  {"id": "talk_beat", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} moves the right hand with the stylus in small, calm beats, as people do while they speak."},
+  {"id": "talk_left", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} explains something with the open left hand, the right hand stays still."},
+  {"id": "talk_both", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} moves both hands a little in front of the body, relaxed, as people do while they speak."},
+  {"id": "talk_offer", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} moves the open left hand a little towards the camera, as if offering an idea, and takes it back."},
+  {"id": "talk_together", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "together, plus, add", "text": "{Who} holds the hands apart and brings them slowly together in front of the body."},
+  {"id": "talk_apart", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "apart, divide, share", "text": "{Who} holds the hands together and moves them slowly apart, as if dividing something."},
+  {"id": "talk_bigger", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "bigger, more", "text": "{Who} holds the hands close together and opens them wide, showing that something gets bigger."},
+  {"id": "talk_smaller", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "smaller, less", "text": "{Who} holds the hands wide apart and brings them close together, showing that something gets smaller."},
+  {"id": "talk_equal", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "equal, the same on both sides", "text": "{Who} holds both hands flat at exactly the same height, like the two sides of a scale, and keeps them still for a moment."},
+  {"id": "talk_steps", "group": "talk", "from": "ready", "to": "ready", "frames": 81, "meaning": "step by step, first, then", "text": "{Who} moves the left hand in three small steps from left to right, as if showing one step after the other."},
+  {"id": "talk_aside_1", "group": "talk", "from": "aside", "to": "aside", "frames": 81, "meaning": "", "text": "{Who} stands beside the board and explains with the open left hand."},
+  {"id": "talk_aside_2", "group": "talk", "from": "aside", "to": "aside", "frames": 81, "meaning": "", "text": "{Who} stands beside the board and moves the right hand with the stylus in small, calm beats."},
+  {"id": "talk_aside_3", "group": "talk", "from": "aside", "to": "aside", "frames": 81, "meaning": "all of this on the board", "text": "{Who} stands beside the board, opens the arm towards the board and lowers it again."},
+  {"id": "ask_1", "group": "ask", "from": "ready", "to": "ready", "frames": 81, "meaning": "a question to the class", "text": "{Who} opens the left hand towards the camera, raises the eyebrows and waits with interest."},
+  {"id": "ask_2", "group": "ask", "from": "ready", "to": "ready", "frames": 81, "meaning": "a question to the class", "text": "{Who} tilts the head a little, opens both hands and waits for an answer."},
+  {"id": "ask_3", "group": "ask", "from": "ready", "to": "ready", "frames": 81, "meaning": "a question to the class", "text": "{Who} raises the left hand to the height of the shoulder, inviting others to raise theirs, and waits."},
+  {"id": "ask_4", "group": "ask", "from": "aside", "to": "aside", "frames": 81, "meaning": "a question to the class", "text": "{Who} stands beside the board, opens the left hand towards the camera and waits for an answer."},
+  {"id": "think_1", "group": "feel", "from": "ready", "to": "ready", "frames": 81, "meaning": "thinking", "text": "{Who} looks up to the side for a moment and thinks, then looks into the camera again."},
+  {"id": "think_2", "group": "feel", "from": "ready", "to": "ready", "frames": 81, "meaning": "thinking", "text": "{Who} taps the stylus lightly into the open left hand while thinking, then stops."},
+  {"id": "praise_1", "group": "feel", "from": "ready", "to": "ready", "frames": 81, "meaning": "praise", "text": "{Who} smiles, nods clearly once and opens the left hand towards the camera."},
+  {"id": "praise_2", "group": "feel", "from": "ready", "to": "ready", "frames": 81, "meaning": "praise", "text": "{Who} smiles warmly, puts the left hand on {his} chest for a moment and nods."},
+  {"id": "to_board_1", "group": "turn", "from": "ready", "to": "turned", "frames": 49, "meaning": "", "text": "{Who} turns calmly to the right and raises the stylus to the height of the chest."},
+  {"id": "to_board_2", "group": "turn", "from": "ready", "to": "turned", "frames": 49, "meaning": "", "text": "{Who} turns briskly to the right and raises the stylus to the height of the chest."},
+  {"id": "to_board_3", "group": "turn", "from": "ready", "to": "turned", "frames": 49, "meaning": "", "text": "{Who} looks to the right first, then turns the whole body to the right and raises the stylus to the height of the chest."},
+  {"id": "to_class_1", "group": "turn", "from": "turned", "to": "ready", "frames": 49, "meaning": "", "text": "{Who} turns calmly back to the camera and lowers the hands in front of the body."},
+  {"id": "to_class_2", "group": "turn", "from": "turned", "to": "ready", "frames": 49, "meaning": "", "text": "{Who} turns briskly back to the camera and lowers the hands in front of the body."},
+  {"id": "to_class_3", "group": "turn", "from": "turned", "to": "ready", "frames": 49, "meaning": "", "text": "{Who} looks over the shoulder into the camera first, then turns the whole body back to the camera."},
+  {"id": "write1_1", "group": "write", "from": "write1", "to": "write1", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus with small, even letters: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 1},
+  {"id": "write1_2", "group": "write", "from": "write1", "to": "write1", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus with larger, round strokes: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 1},
+  {"id": "write1_3", "group": "write", "from": "write1", "to": "write1", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus number by number, with very short pauses: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 1},
+  {"id": "write2_1", "group": "write", "from": "write2", "to": "write2", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus with small, even letters: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 2},
+  {"id": "write2_2", "group": "write", "from": "write2", "to": "write2", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus with larger, round strokes: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 2},
+  {"id": "write2_3", "group": "write", "from": "write2", "to": "write2", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus number by number, with very short pauses: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 2},
+  {"id": "write3_1", "group": "write", "from": "write3", "to": "write3", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus with small, even letters: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 3},
+  {"id": "write3_2", "group": "write", "from": "write3", "to": "write3", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus with larger, round strokes: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 3},
+  {"id": "write3_3", "group": "write", "from": "write3", "to": "write3", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus number by number, with very short pauses: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 3},
+  {"id": "write4_1", "group": "write", "from": "write4", "to": "write4", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus with small, even letters: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 4},
+  {"id": "write4_2", "group": "write", "from": "write4", "to": "write4", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus with larger, round strokes: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 4},
+  {"id": "write4_3", "group": "write", "from": "write4", "to": "write4", "frames": 81, "meaning": "", "text": "Seen from behind, {he} writes with the stylus number by number, with very short pauses: only the hand and the wrist move, the body stays still, the tip stays at the same height.", "height": 4},
+  {"id": "up_1", "group": "stylus", "from": "turned", "to": "write1", "frames": 33, "meaning": "", "text": "{Who} moves the stylus from the chest to the writing height and stops there.", "height": 1},
+  {"id": "down_1", "group": "stylus", "from": "write1", "to": "turned", "frames": 33, "meaning": "", "text": "{Who} takes the stylus away from the writing height and lowers it to the chest.", "height": 1},
+  {"id": "up_2", "group": "stylus", "from": "turned", "to": "write2", "frames": 33, "meaning": "", "text": "{Who} moves the stylus from the chest to the writing height and stops there.", "height": 2},
+  {"id": "down_2", "group": "stylus", "from": "write2", "to": "turned", "frames": 33, "meaning": "", "text": "{Who} takes the stylus away from the writing height and lowers it to the chest.", "height": 2},
+  {"id": "up_3", "group": "stylus", "from": "turned", "to": "write3", "frames": 33, "meaning": "", "text": "{Who} moves the stylus from the chest to the writing height and stops there.", "height": 3},
+  {"id": "down_3", "group": "stylus", "from": "write3", "to": "turned", "frames": 33, "meaning": "", "text": "{Who} takes the stylus away from the writing height and lowers it to the chest.", "height": 3},
+  {"id": "up_4", "group": "stylus", "from": "turned", "to": "write4", "frames": 33, "meaning": "", "text": "{Who} moves the stylus from the chest to the writing height and stops there.", "height": 4},
+  {"id": "down_4", "group": "stylus", "from": "write4", "to": "turned", "frames": 33, "meaning": "", "text": "{Who} takes the stylus away from the writing height and lowers it to the chest.", "height": 4},
+  {"id": "back_1", "group": "back", "from": "write1", "to": "write1", "frames": 81, "meaning": "", "text": "The tip of the stylus stays where it is. {Who} turns only the head over the shoulder, looks into the camera for two seconds and turns the head back.", "height": 1},
+  {"id": "back_2", "group": "back", "from": "write2", "to": "write2", "frames": 81, "meaning": "", "text": "The tip of the stylus stays where it is. {Who} turns only the head over the shoulder, looks into the camera for two seconds and turns the head back.", "height": 2},
+  {"id": "back_3", "group": "back", "from": "write3", "to": "write3", "frames": 81, "meaning": "", "text": "The tip of the stylus stays where it is. {Who} turns only the head over the shoulder, looks into the camera for two seconds and turns the head back.", "height": 3},
+  {"id": "back_4", "group": "back", "from": "write4", "to": "write4", "frames": 81, "meaning": "", "text": "The tip of the stylus stays where it is. {Who} turns only the head over the shoulder, looks into the camera for two seconds and turns the head back.", "height": 4},
+  {"id": "point_1", "group": "point", "from": "aside", "to": "aside", "frames": 65, "meaning": "this line", "text": "{Who} stretches the arm to the right and points with the stylus at the height of the head, holds it for two seconds and lowers the arm.", "height": 1},
+  {"id": "point_2", "group": "point", "from": "aside", "to": "aside", "frames": 65, "meaning": "this line", "text": "{Who} stretches the arm to the right and points with the stylus at the height of the chin, holds it for two seconds and lowers the arm.", "height": 2},
+  {"id": "point_3", "group": "point", "from": "aside", "to": "aside", "frames": 65, "meaning": "this line", "text": "{Who} stretches the arm to the right and points with the stylus at the height of the chest, holds it for two seconds and lowers the arm.", "height": 3},
+  {"id": "point_4", "group": "point", "from": "aside", "to": "aside", "frames": 65, "meaning": "this line", "text": "{Who} stretches the arm to the right and points with the stylus at the height of the belly, holds it for two seconds and lowers the arm.", "height": 4},
+  {"id": "underline_high", "group": "point", "from": "turned", "to": "turned", "frames": 65, "meaning": "this is important", "text": "{Who} draws one straight line from left to right with the stylus at the height of the chin and takes the hand back.", "height": 2},
+  {"id": "circle_high", "group": "point", "from": "turned", "to": "turned", "frames": 65, "meaning": "this part", "text": "{Who} draws one circle with the stylus at the height of the chin and takes the hand back.", "height": 2},
+  {"id": "underline_low", "group": "point", "from": "turned", "to": "turned", "frames": 65, "meaning": "this is important", "text": "{Who} draws one straight line from left to right with the stylus at the height of the chest and takes the hand back.", "height": 3},
+  {"id": "circle_low", "group": "point", "from": "turned", "to": "turned", "frames": 65, "meaning": "this part", "text": "{Who} draws one circle with the stylus at the height of the chest and takes the hand back.", "height": 3},
+  {"id": "step_aside", "group": "walk", "from": "ready", "to": "aside", "frames": 65, "meaning": "", "text": "{Who} takes one step to the left edge of the picture and turns half to the right."},
+  {"id": "step_back", "group": "walk", "from": "aside", "to": "ready", "frames": 65, "meaning": "", "text": "{Who} takes one step back to the middle and faces the camera."},
+  {"id": "leave_board", "group": "walk", "from": "turned", "to": "aside", "frames": 65, "meaning": "", "text": "{Who} turns away from the board, takes one step to the left edge of the picture and looks into the camera."},
+  {"id": "go_to_board", "group": "walk", "from": "aside", "to": "turned", "frames": 65, "meaning": "", "text": "{Who} takes one step towards the right, turns to the board and raises the stylus to the height of the chest."},
+  {"id": "swipe_left", "group": "swipe", "from": "turned", "to": "turned", "frames": 49, "meaning": "new page", "text": "{Who} puts the flat left hand up and swipes from right to left, as on a large screen, then lowers the hand."},
+  {"id": "swipe_right", "group": "swipe", "from": "turned", "to": "turned", "frames": 49, "meaning": "new page, for writing from right to left", "text": "{Who} puts the flat left hand up and swipes from left to right, as on a large screen, then lowers the hand."}
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "about": "The 16 facial expressions of the close-up. Each is one clip from the pose 'face' to the pose 'face', 81 pictures at 16 a second. Its best picture is also the starting picture of the live face, so that the avatar can speak in that mood. 'serious_lesson' false: switched off in a serious lesson.",
+ "add_to_every_text": "Close-up, fixed camera, nothing else moves, plain background, even light. Natural, small movement. The mouth stays closed unless the text says something else.",
+ "expressions": [
+  {"id": "neutral", "name": "Neutral with blinking", "use": "always", "serious_lesson": true, "text": "{Who} looks calmly into the camera and blinks now and then."},
+  {"id": "listening", "name": "Listening", "use": "a student speaks", "serious_lesson": true, "text": "{Who} listens carefully with the head slightly tilted and blinks now and then."},
+  {"id": "serious", "name": "Serious and caring", "use": "the lesson or the question is serious or sad", "serious_lesson": true, "text": "{Who} looks serious and caring, the eyebrows a little together, and nods very slightly."},
+  {"id": "waiting", "name": "Waiting with interest", "use": "after a question to the class", "serious_lesson": true, "text": "{Who} waits for an answer with raised eyebrows and an interested look."},
+  {"id": "smile", "name": "Smile", "use": "greeting, end of a part", "serious_lesson": false, "text": "{Who} smiles in a friendly way with the lips closed."},
+  {"id": "big_smile", "name": "Big smile for praise", "use": "a right answer, after it was checked", "serious_lesson": false, "text": "{Who} smiles broadly and happily, showing the teeth, then relaxes to a small smile."},
+  {"id": "thinking", "name": "Thinking", "use": "while an answer is being made", "serious_lesson": true, "text": "{Who} looks up to the side for a moment, thinks, and looks into the camera again."},
+  {"id": "surprise", "name": "Surprise", "use": "a surprising fact", "serious_lesson": false, "text": "{Who} raises the eyebrows in surprise, opens the eyes a little, then relaxes."},
+  {"id": "yes", "name": "Yes", "use": "a yes, after it was checked", "serious_lesson": true, "text": "{Who} nods clearly twice."},
+  {"id": "no", "name": "No", "use": "a no, after it was checked, never for a wrong answer of a student", "serious_lesson": true, "text": "{Who} shakes the head slowly and kindly once."},
+  {"id": "go_on", "name": "Go on, try it", "use": "a student hesitates", "serious_lesson": true, "text": "{Who} gives an encouraging little nod and smiles lightly with the lips closed."},
+  {"id": "check_that", "name": "Let us check that", "use": "an answer that is not right", "serious_lesson": true, "text": "{Who} tilts the head thoughtfully, presses the lips together lightly and looks friendly."},
+  {"id": "look_left", "name": "Looking at the board, left", "use": "the board is at the left of the close-up", "serious_lesson": true, "text": "{Who} looks to the left side of the picture for two seconds, only the eyes and the head turn, then looks back into the camera."},
+  {"id": "look_right", "name": "Looking at the board, right", "use": "the board is at the right of the close-up", "serious_lesson": true, "text": "{Who} looks to the right side of the picture for two seconds, only the eyes and the head turn, then looks back into the camera."},
+  {"id": "look_back", "name": "Looking back at the class", "use": "coming back from the board", "serious_lesson": true, "text": "{Who} starts with a quick glance down, then looks up into the camera and keeps looking at it."},
+  {"id": "laugh", "name": "Soft laugh", "use": "a joke of the lesson", "serious_lesson": false, "text": "{Who} laughs softly without a sound for a moment, then smiles."}
+ ]
+}

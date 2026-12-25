@@ -1,0 +1,37 @@
+{
+ "about": "What has to be true before the next step. 'plan': fixed by the plan. 'start value': a first guess, to be set again after the first twelve real clips; write the old and the new value into STATUS.md.",
+ "tries": {
+  "clip": 8,
+  "note": "The first good try is kept. After eight bad ones the clip gets a new pose picture and a new text. A part that I mark is made again three times at most."
+ },
+ "cannot_be_checked_by_program": [
+  "an extra or a missing finger",
+  "a face that looks strange although its score is good"
+ ],
+ "checks": [
+  {"what": "photo", "name": "size", "measure": "the longer side of an uploaded photo", "limit": {"min": 1024, "unit": "pixels"}, "source": "plan", "tool": "Pillow"},
+  {"what": "photo", "name": "one person", "measure": "faces in the photo", "limit": {"min": 1, "max": 1, "note": "a picture from behind has none"}, "source": "plan", "tool": "YuNet"},
+  {"what": "photo", "name": "light", "measure": "mean brightness, 0 to 255", "limit": {"min": 50, "max": 238}, "source": "the preview page", "tool": "Pillow"},
+  {"what": "picture", "name": "same face", "measure": "face score against the front photo (cosine)", "limit": {"min": 0.5}, "source": "plan", "tool": "SFace"},
+  {"what": "picture", "name": "right side", "measure": "the head looks to the side that was asked for", "limit": {"must": "match"}, "source": "plan", "tool": "MediaPipe"},
+  {"what": "picture", "name": "hands", "measure": "hands that are visible", "limit": {"max": 2}, "source": "plan", "tool": "MediaPipe"},
+  {"what": "picture", "name": "eyes of a person", "measure": "every picture is looked at once: fingers, ears, clothes", "limit": {"must": "my yes"}, "source": "plan", "tool": "the first yes"},
+  {"what": "clip", "name": "first and last picture", "measure": "mean difference to the pose picture, 0 to 255", "limit": {"max": 6}, "source": "start value", "tool": "OpenCV"},
+  {"what": "clip", "name": "same face", "measure": "face score in every picture that shows the face from the front or half from the side", "limit": {"min": 0.45}, "source": "start value", "tool": "SFace"},
+  {"what": "clip", "name": "hands", "measure": "hands that are visible, in every fourth picture", "limit": {"max": 2}, "source": "plan", "tool": "MediaPipe"},
+  {"what": "clip", "name": "no jump", "measure": "largest change between two pictures, compared with the median of the clip", "limit": {"max": 4.0, "unit": "times"}, "source": "start value", "tool": "OpenCV"},
+  {"what": "clip", "name": "background", "measure": "green pixels that stay green outside the teacher", "limit": {"min": 0.995}, "source": "start value", "tool": "OpenCV"},
+  {"what": "clip", "name": "inside the frame", "measure": "the teacher touches only the lower edge", "limit": {"must": "be true"}, "source": "start value", "tool": "BiRefNet mask"},
+  {"what": "clip", "name": "stylus", "measure": "the tip is found in every picture of a writing clip", "limit": {"min": 0.98}, "source": "start value", "tool": "SAM 2"},
+  {"what": "clip", "name": "eyes of a person", "measure": "all 96 clips are looked at once: about 10 minutes", "limit": {"must": "my yes"}, "source": "plan", "tool": "the second yes"},
+  {"what": "voice", "name": "understood words", "measure": "words of the 20 test sentences", "limit": {"min": 0.95}, "source": "plan", "tool": "faster-whisper"},
+  {"what": "voice", "name": "before playing", "measure": "a live sentence with a missing word is made again before it is played", "limit": {"must": "be true"}, "source": "plan", "tool": "faster-whisper"},
+  {"what": "lips", "name": "with the voice", "measure": "distance between lips and voice", "limit": {"max": 0.1, "unit": "seconds"}, "source": "plan", "tool": "measured on a recorded call"},
+  {"what": "live", "name": "pictures", "measure": "pictures a second over ten minutes", "limit": {"min": 25}, "source": "plan", "tool": "player"},
+  {"what": "live", "name": "stop", "measure": "from the first sound of a student to silence", "limit": {"max": 0.25, "unit": "seconds"}, "source": "plan", "tool": "player"},
+  {"what": "live", "name": "first word", "measure": "from the end of a question to the first sound", "limit": {"max": 1.5, "unit": "seconds"}, "source": "plan", "tool": "player"},
+  {"what": "board", "name": "tip on the line", "measure": "distance between the stylus tip and the stroke, on a stage of 1536 pixels", "limit": {"max": 6, "unit": "pixels"}, "source": "start value", "tool": "player"},
+  {"what": "board", "name": "right line", "measure": "a sum is checked before it is written", "limit": {"must": "be true"}, "source": "plan", "tool": "SymPy"},
+  {"what": "lesson", "name": "goes on", "measure": "after a question the lesson continues with the very next stroke", "limit": {"must": "be true"}, "source": "plan", "tool": "player"}
+ ]
+}

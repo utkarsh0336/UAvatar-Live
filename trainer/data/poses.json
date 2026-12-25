@@ -1,0 +1,77 @@
+{
+ "about": "The fixed poses. Every movement starts and ends in one of them, so any movement can follow any other. 'ready_made' lies in the private avatar folder. {person} is 'man' or 'woman'.",
+ "stage": {
+  "size": [
+   1536,
+   864
+  ],
+  "board_glass": {
+   "left": 451,
+   "top": 69,
+   "right": 1501,
+   "bottom": 646
+  },
+  "text_area": {
+   "left": 680,
+   "right": 1460,
+   "lines_y": [
+    170,
+    272,
+    374,
+    476,
+    578
+   ],
+   "letter_height": 60
+  },
+  "note": "All pictures of the board view share this frame. The teacher stands at the left, the smart board hangs at the right and is seen straight from the front. Five lines fit on a page."
+ },
+ "where_the_teacher_goes": [
+  "Writing: the pose with the nearest height, then the whole teacher is moved so that the tip of the stylus lies on the stroke: left and right with the line, up or down at most 60 pixels.",
+  "His face never leaves the picture: he moves at most 150 pixels to the left of his own place.",
+  "Pointing: the tip lies about 45 pixels below the middle of the target, so the arm covers nothing of that line.",
+  "When a line is finished he goes back to the left and the whole line can be read."
+ ],
+ "clip_frame": {
+  "final": [
+   960,
+   960
+  ],
+  "draft": [
+   640,
+   640
+  ],
+  "covers": {
+   "left": 0,
+   "top": -40,
+   "right": 960,
+   "bottom": 920
+  },
+  "note": "A square: the stretched arm needs the width. One pixel of the final clip is one pixel of the stage. It reaches 56 pixels below the stage, so that he can be moved up for the upper lines. Wan2.2 takes about 480p for the draft and about 720p for the final size."
+ },
+ "close_up_frame": {
+  "final": [
+   960,
+   960
+  ],
+  "draft": [
+   640,
+   640
+  ]
+ },
+ "background": "plain even green, #00B140, no shadow on it",
+ "always": [
+  "The white stylus is in the right hand in every pose of the board view.",
+  "Same clothes, hair, light and size of the head in every pose.",
+  "The mouth is closed: the lips come from the live face."
+ ],
+ "poses": [
+  {"id": "ready", "name": "Facing the class", "look": "camera", "ready_made": "cutouts/ready.png", "from_pictures": ["board_explaining", "board_listening", "body_front"], "text": "The same {person} stands upright and faces the camera, seen from the hips up. Both hands are relaxed in front of the belly, the right hand holds a white stylus loosely. Calm, friendly face, mouth closed, eyes into the camera."},
+  {"id": "turned", "name": "Turned to the board", "look": "board", "ready_made": null, "from_pictures": ["board_writing", "body_135_right"], "text": "The same {person} has turned to the right side of the picture, seen from behind at an angle, from the hips up. The right hand holds a white stylus at chest height, ready to write, and touches nothing."},
+  {"id": "write1", "name": "Writing at height 1, top", "look": "board", "tip_y": 170, "ready_made": null, "from_pictures": ["board_writing", "hand_with_stylus"], "text": "The same {person} writes with a white stylus, seen from behind at an angle, from the hips up. The right arm points up to the right, the tip of the stylus is at the height of the forehead."},
+  {"id": "write2", "name": "Writing at height 2", "look": "board", "tip_y": 300, "ready_made": "cutouts/write.png", "from_pictures": ["board_writing", "hand_with_stylus"], "text": "The same {person} writes with a white stylus, seen from behind at an angle, from the hips up. The right arm points to the right, the tip of the stylus is at the height of the chin."},
+  {"id": "write3", "name": "Writing at height 3", "look": "board", "tip_y": 430, "ready_made": null, "from_pictures": ["board_writing", "hand_with_stylus"], "text": "The same {person} writes with a white stylus, seen from behind at an angle, from the hips up. The right arm points to the right, the tip of the stylus is at the height of the chest."},
+  {"id": "write4", "name": "Writing at height 4, bottom", "look": "board", "tip_y": 578, "ready_made": null, "from_pictures": ["board_writing", "hand_with_stylus"], "text": "The same {person} writes with a white stylus, seen from behind at an angle, from the hips up and leaning forward a little. The right arm points down to the right, the tip of the stylus is at the height of the belly."},
+  {"id": "aside", "name": "Beside the board, the board is free", "look": "camera", "ready_made": null, "from_pictures": ["board_pointing", "body_45_right"], "text": "The same {person} stands at the left edge of the picture, body half turned to the right, face to the camera, seen from the hips up. The arms hang relaxed, the right hand holds a white stylus. Mouth closed."},
+  {"id": "face", "name": "Close-up", "look": "camera", "ready_made": "photos/board_closeup.png", "from_pictures": ["board_closeup", "head_neutral", "head_front"], "text": "Close-up of the same {person}, head and shoulders, straight from the front, eyes into the camera, neutral and friendly, mouth closed."}
+ ]
+}

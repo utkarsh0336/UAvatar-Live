@@ -1,0 +1,23 @@
+{
+ "about": "Prices of 25 December 2026. All results are estimates until stage 7 has measured the first real clip. Read the prices again before every run.",
+ "rupees_per_dollar": 92.9061,
+ "rule": "The first place that can do a job gets it: practice, desktop, then the rented place that I chose. Nothing is rented without my yes to this one run, with a limit in rupees.",
+ "places": [
+  {"id": "practice", "name": "Practice mode", "usd_per_hour": 0, "note": "Sample files on this device."},
+  {"id": "desktop", "name": "My desktop: RTX 3050 8 GB, 16 cores, 32 GB", "usd_per_hour": 0, "note": "Only electricity. 6.7 of the 8 GB were free without Unreal Editor, 3.8 with it."},
+  {"id": "modal", "name": "Modal, RTX PRO 6000", "usd_per_hour": 3.87, "note": "With 2 cores and 48 GB. 30 dollars of credit each month, unused credit is lost at the end of the month. Needs a payment card. Set the workspace budget to 30 dollars: it counts before the credit, so nothing is charged. Ten GPUs at once.", "small": {"name": "L4 24 GB", "usd_per_second": 0.000206}},
+  {"id": "runpod", "name": "RunPod, RTX 5090", "usd_per_hour": 1.39, "note": "Paid in advance. The stock of RTX 5090 is often low.", "small": {"name": "RTX 3090 24 GB", "usd_per_hour": 0.5}}
+ ],
+ "training_on_six_gpus": [
+  {"case": "careful: 90 s a try, one in four is good", "gpu_hours": 15.6, "runpod_usd": 27.1, "runpod_inr": 2518, "modal_usd_before_credit": 75.4},
+  {"case": "fast: 27 s a try, one in four is good", "gpu_hours": 8.7, "runpod_usd": 15.1, "runpod_inr": 1404, "modal_usd_before_credit": 42.1},
+  {"case": "careful, one in two is good", "gpu_hours": 10.2, "runpod_usd": 17.7, "runpod_inr": 1647, "modal_usd_before_credit": 49.3},
+  {"case": "fast, one in two is good", "gpu_hours": 7.2, "runpod_usd": 12.5, "runpod_inr": 1162, "modal_usd_before_credit": 34.8}
+ ],
+ "training_note": "80 movements and 16 expressions with the look and voice add-ons, 25 % reserve included. About 390 tries when one in four is good. Six GPUs need about 3 hours when careful, about 1 h 45 min when fast.",
+ "stages_7_and_8": {
+  "low_inr": 1400,
+  "high_inr": 4000,
+  "note": "Low: only the fast training on RunPod is paid, all tests fit into Modal's monthly credit. High: everything on RunPod, at the careful speed."
+ }
+}

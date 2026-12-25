@@ -1,0 +1,45 @@
+{
+ "about": "Fixed rules first, then the small model. The first rule that fits wins. A rule is timed to its word. 'way to' means the shortest way between two poses, from movements.json.",
+ "never": [
+  "Nod, smile or praise before a student's answer is checked.",
+  "The small model chooses a movement that has a meaning.",
+  "A movement that has not passed its check, or a jump between two poses."
+ ],
+ "small_model": {
+  "chooses_only_from": "movements with an empty meaning that start and end in the present pose: group talk while speaking, wait while waiting, listen while listening",
+  "sees": [
+   "the sentence that comes next and its length",
+   "what is on the board",
+   "the mood",
+   "the last three movements"
+  ],
+  "without_it": "random choice with the same limits: the lesson must also work like that"
+ },
+ "rules": [
+  {"event": "lesson.start", "view": "close", "expression": "smile"},
+  {"event": "lesson.end", "view": "close", "expression": "smile"},
+  {"event": "speak", "view": "as it is", "body": "neutral: talk_*, chosen by the small model", "note": "A new movement every 4 to 7 seconds, never the same one again within the last three. While speaking without anything on the board for more than 15 seconds: close-up."},
+  {"event": "speak.together", "body": "talk_together"},
+  {"event": "speak.apart", "body": "talk_apart"},
+  {"event": "speak.bigger", "body": "talk_bigger"},
+  {"event": "speak.smaller", "body": "talk_smaller"},
+  {"event": "speak.equal", "body": "talk_equal"},
+  {"event": "speak.steps", "body": "talk_steps"},
+  {"event": "board.write", "view": "board", "body": "way to turned, up_{height}, write{height}_*, one version after the other", "note": "The strokes start with their word. Lips are not visible."},
+  {"event": "board.line_done", "body": "back_{height} if a question follows, else down_{height}"},
+  {"event": "board.point", "view": "board", "body": "way to aside, point_{height}"},
+  {"event": "board.underline", "view": "board", "body": "underline_high for height 1 and 2, underline_low for 3 and 4"},
+  {"event": "board.circle", "view": "board", "body": "circle_high for height 1 and 2, circle_low for 3 and 4"},
+  {"event": "board.new_page", "view": "board", "body": "swipe_left, for right-to-left languages swipe_right"},
+  {"event": "board.show", "view": "board, or full screen for small details", "body": "way to aside, talk_aside_3"},
+  {"event": "ask.class", "view": "as it is", "body": "ask_*", "expression": "waiting"},
+  {"event": "class.silent", "after_seconds": 8, "body": "ask_*", "expression": "go_on"},
+  {"event": "student.speaks", "priority": "stop at once", "body": "listen_*, from the present pose", "expression": "listening", "note": "Voice and stylus stop within 0.25 seconds. The exact stroke is remembered."},
+  {"event": "answer.preparing", "body": "think_1 or think_2, only after one second", "expression": "thinking"},
+  {"event": "answer.right", "needs": "checked", "body": "praise_*", "expression": "big_smile"},
+  {"event": "answer.wrong", "needs": "checked", "body": "talk_open", "expression": "check_that"},
+  {"event": "answer.yes", "needs": "checked", "expression": "yes"},
+  {"event": "answer.no", "needs": "checked", "expression": "no"},
+  {"event": "mood.serious", "expression": "serious", "off": ["smile", "big_smile", "surprise", "laugh", "praise_1", "praise_2"]}
+ ]
+}
