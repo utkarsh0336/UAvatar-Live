@@ -14,8 +14,8 @@ What was done on which day stands in one file for each day: [2026-12-25.md](2026
 
 | | |
 |---|---|
-| **Turn** | desktop, since 25 December 2026, 14:50 IST |
-| **Handed over** | no, the desktop is still at work |
+| **Turn** | desktop, 25 December 2026, 14:50 to 15:34 IST |
+| **Handed over** | yes, 25 December 2026, 15:34 IST: everything is on GitHub and its checks are green (`79c6643`). Either device may go on |
 | **Next step** | Avatar Trainer, **prompt 2 of 18**: [the service](../docs/avatar-trainer/prompts/02.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. First time on this device: run the one setup command in [trainer/README.md](../trainer/README.md) |
 | **Waits for the owner** | on the laptop: the newest kit, `avatar-trainer-kit (1).zip`, has to lie in Downloads before the setup command. The six pictures of the cards, see "Only on one device" |
 
