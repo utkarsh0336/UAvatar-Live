@@ -4,6 +4,7 @@
     python -m trainer try        the same with a copy of the sample files, on other ports; everything is deleted at the end
     python -m trainer test       runs all tests, about half a minute
     python -m trainer practice   shows one practice run in this window, about a minute
+    python -m trainer contract   writes openapi.json and the examples again, after a change in trainer/contract
 
 A new device first needs the setup command of trainer/README.md, once.
 """
@@ -67,7 +68,8 @@ def attempt(exe: Path) -> int:
 
 
 def main() -> None:
-    in_window = {"test": ["-m", "pytest", "-q", "-p", "no:cacheprovider", "trainer/tests"], "practice": ["-m", "trainer.tests.practice_run"]}
+    in_window = {"test": ["-m", "pytest", "-q", "-p", "no:cacheprovider", "trainer/tests"], "practice": ["-m", "trainer.tests.practice_run"],
+                 "contract": ["-m", "trainer.contract"]}
     word = sys.argv[1] if len(sys.argv) > 1 else ""
     if word not in ("", "try", *in_window):
         sys.exit(__doc__)

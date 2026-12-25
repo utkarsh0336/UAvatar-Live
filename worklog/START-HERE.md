@@ -16,8 +16,8 @@ What was done on which day stands in one file for each day: [2026-12-25.md](2026
 |---|---|
 | **Turn** | desktop, since 25 December 2026, 14:50 IST |
 | **Handed over** | no, the desktop is still at work |
-| **Next step** | Avatar Trainer, **prompt 1 of 18**: [the foundation](../docs/avatar-trainer/prompts/01.md). State of its points: [STATUS.md of the module](../docs/avatar-trainer/STATUS.md) |
-| **Waits for the owner** | nothing |
+| **Next step** | Avatar Trainer, **prompt 2 of 18**: [the service](../docs/avatar-trainer/prompts/02.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. First time on this device: run the one setup command in [trainer/README.md](../trainer/README.md) |
+| **Waits for the owner** | on the laptop: the newest kit, `avatar-trainer-kit (1).zip`, has to lie in Downloads before the setup command. The six pictures of the cards, see "Only on one device" |
 
 ## Routine
 
@@ -36,7 +36,7 @@ What was done on which day stands in one file for each day: [2026-12-25.md](2026
 
 **Finish** (also when the owner writes "device change", and before a limit or the context runs out)
 
-1. Run the tests. Nothing half-finished without a note.
+1. Run the tests. Nothing half-finished without a note. After the push the checks on GitHub have to be green too: https://github.com/utkarsh0336/UAvatar-Live/actions
 2. The file of the day, `worklog/YYYY-MM-DD.md` (date in India): one section for each session with device and time. Done, how it was tried, what is open, what comes next. Short: facts, not stories.
 3. This file: "Now", and the table below if a state has changed. Results and numbers of a module stay in its own STATUS file; here is only the link.
 4. Commit and push. Look at GitHub's `main` to prove that everything arrived. Then "Handed over" may say yes.
@@ -54,7 +54,7 @@ Only one device works at a time. Never both.
 | Nancy, live video call | FlashTalk-14B on eight rented GPUs was fast enough in a test on 22 December | not live; every run needs the owner's yes and a limit | [plan](../docs/FLASHTALK_LIVE_PLAN.md) |
 | Sofia | 3D avatar on the first page: 215 recorded lines, chosen by fixed rules, no language model | live | [STATUS](../docs/STATUS.md) |
 | Education prototype | Nancy teaches at a chalkboard | a prototype, not part of the website | [README](../education/README.md) |
-| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**, 18 prompts; service, practice mode and studio pages run on the desktop | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md) |
+| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompt 1 of 18 is done, 2 to 6 have first parts. Everything on the pages is still practice | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md) |
 | Work of 23 December on the desktop | sales, education and training as modules, classroom, 20 avatars | set aside, not on GitHub: local branch `backup/studio-classroom-2026-12-23` on the desktop. It clashes with the new website. Do not merge it unless the owner asks | |
 
 ## What the owner has decided
@@ -76,7 +76,7 @@ Only one device works at a time. Never both.
 | Laptop | key and script for the deploy of the website | a new deploy |
 | Desktop | RTX 3050: prompts 8 to 12 and 18 of the Avatar Trainer | real work on a GPU |
 | Desktop | sales library, router model and GPU speech of Nancy, outside the repository | Nancy at full speed on this PC; the live site does not need them |
-| Both, by hand | `avatar-trainer-kit.zip` in Downloads, `.env` files | the private files of the Avatar Trainer; keys never go into git or into the chat |
+| Both, by hand | the newest `avatar-trainer-kit*.zip` in Downloads; `.env` files | the private files of the Avatar Trainer, unpacked by its setup command; keys never go into git or into the chat |
 
 ## Hands off
 
