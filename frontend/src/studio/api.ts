@@ -72,13 +72,26 @@ function keep(avatar: Avatar): Avatar {
 const read = (id: string) => ask<Avatar>("GET", `/avatars/${id}`);
 const post = async (id: string, what: string, send?: object) => keep(await ask<Avatar>("POST", `/avatars/${id}/${what}`, send));
 
-/** A new avatar. An empty draft that is there already is used again. */
+/** The empty drafts that this window made: only these are used again. Two windows that start a new avatar at the same time never share one. */
+const MADE_HERE = "uavatar-trainer-made-here";
+const madeHere = (): string[] => {
+  try {
+    return JSON.parse(sessionStorage.getItem(MADE_HERE) ?? "[]");
+  } catch {
+    return [];
+  }
+};
+
+/** A new avatar. An empty draft that this window made before is used again. */
 export async function create(there: Short[] = []) {
-  for (const { id } of there.filter((a) => a.state === "draft" && !a.name && !a.face)) {
+  const mine = madeHere();
+  for (const { id } of there.filter((a) => mine.includes(a.id) && a.state === "draft" && !a.name && !a.face)) {
     const a = await read(id).catch(() => undefined); // another window may have deleted it
     if (a && !a.photos.length && !a.consent && a.person === "ai") return keep(a);
   }
-  return keep(await ask<Avatar>("POST", "/avatars", form({ name: "" })));
+  const made = await ask<Avatar>("POST", "/avatars", form({ name: "" }));
+  sessionStorage.setItem(MADE_HERE, JSON.stringify([...mine.slice(-20), made.id]));
+  return keep(made);
 }
 export type About = Partial<Pick<Avatar, "name" | "person" | "look" | "voice_words">> & { rented?: boolean; consent?: File };
 export const change = async (id: string, about: About) => keep(await ask<Avatar>("PATCH", `/avatars/${id}`, form(about)));

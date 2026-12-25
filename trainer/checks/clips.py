@@ -19,8 +19,9 @@ SMALLEST_FACE = 60  # pixels: a smaller face is not compared, SFace needs more
 EDGE = 0.005  # the teacher may newly touch at most this share of the upper, left and right edge: a few pixels of a soft border
 
 
-def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None = None, front: np.ndarray | None = None) -> list[Check]:
-    """`first` and `last`: the two pose pictures in RGB, as the clip has to begin and end. `front`: the face of the front photo."""
+def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None = None, front: np.ndarray | None = None, people: int = PEOPLE) -> list[Check]:
+    """`first` and `last`: the two pose pictures in RGB, as the clip has to begin and end. `front`: the face of the front photo.
+    `people`: faces and hands in every so many pictures."""
     start = end = before = last_border = None
     steps, clean, edges, hands, scores, number = [], [], [], [], [], 0
     for number, both in enumerate(read_clip(file), 1):
@@ -35,7 +36,7 @@ def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None =
         if (number - 1) % EVERY == 0:
             clean.append(background(both))
             edges.append(last_border)
-        if (number - 1) % PEOPLE == 0:
+        if (number - 1) % people == 0:
             picture = Image.fromarray(np.ascontiguousarray(colour))
             hands.append(seeing.hands(picture))
             scores.append(_face(picture, front))

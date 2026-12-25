@@ -15,6 +15,8 @@ import { chromium } from "playwright-core";
 const { TRAINER_PORT = "8798", TRAINER_PAGE = "5183" } = process.env; // other numbers: two of these tests at the same time
 const BASE = `http://127.0.0.1:${TRAINER_PAGE}/`;
 const OUT = process.argv[2];
+/** A wait, not a measure: since prompt 5 the clips of practice mode get their real checks, and a training of several visitors at once takes minutes on a laptop. */
+const TRAINED = 240000;
 if (OUT) mkdirSync(OUT, { recursive: true });
 let failed = 0;
 const began = Date.now(), seconds = () => ((Date.now() - began) / 1000).toFixed(0).padStart(3);
@@ -23,7 +25,7 @@ const check = (name, ok, detail = "") => {
   if (!ok) failed++;
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-/** One visitor after the other: "New avatar" takes an empty draft that is there already, and here everyone needs one of their own. */
+/** One visitor after the other for these steps. Since prompt 5 a window takes again only an empty draft that it made itself, so this is a guard against slow photo checks, no longer a must. */
 let line = Promise.resolve();
 const alone = (act) => (line = line.then(act, act));
 
@@ -85,7 +87,7 @@ async function visitor(viewport, options = {}, base = BASE) {
       /** Waits until the page has this title. */
       until: (text, timeout = 45000) =>
         page.locator("main h1", { hasText: text }).first().waitFor({ timeout }).then(() => true, async () => (console.log(`      waited for “${text}”, the page says “${(await page.locator("main").innerText()).replace(/\s+/g, " ")}”`), false)),
-      says: (text) => page.getByText(text).first().waitFor().then(() => true, () => false),
+      says: (text, timeout = 20000) => page.getByText(text).first().waitFor({ timeout }).then(() => true, () => false),
       percent: async () => parseInt(await page.locator("#progress-title").innerText()),
       beyond: (percent) => page.waitForFunction((p) => parseInt(document.querySelector("#progress-title")?.textContent ?? "0") >= p, percent, { timeout: 45000 }), // a wait, not a measure: the clips get their real checks since prompt 5
       /** Presses a button, and says yes to the question. */
@@ -235,7 +237,7 @@ async function wholeWay() {
   await limit.fill("5000");
   await shot("13_go_on");
   await start("Go on");
-  check("the training goes to its end", await until("Adam is trained"));
+  check("the training goes to its end", await until("Adam is trained", TRAINED));
   check("a GPU that dropped out is told", await page.locator('.st-notes [data-kind="lost"]').count().then((n) => n > 0));
   await shot("14_trained");
   await press("Check the result");
@@ -256,7 +258,7 @@ async function wholeWay() {
   check("only the marked clip is made again", await says("1 of 110 parts"));
   await shot("17_again");
   await start("Make it again");
-  await until("Adam is trained");
+  await until("Adam is trained", TRAINED);
   const redone = (await v.state("Adam")).movements.filter((m) => m.tries > 1).map((m) => m.id);
   check("the others stay as they are", redone.sort().join() === "point_2,to_board_1", redone.join());
   await press("Check the result");
@@ -380,7 +382,7 @@ async function keyboard() {
   await until("Go on");
   check("the page says what is left of my limit", await says("Without a new limit it stops when the rest of the last one is used up"));
   await start("Go on");
-  check("only the keyboard: go on", await until("Kim is trained", 90000)); // since prompt 5 every clip gets its real checks: longer on a laptop
+  check("only the keyboard: go on", await until("Kim is trained", TRAINED));
   await use("Check the result");
   await until("Check Kim");
   await use("Play");
@@ -529,7 +531,7 @@ async function phone() {
   await press("Go on");
   await shot("11_question", false);
   await page.getByRole("dialog").getByRole("button", { name: "Start now" }).click();
-  await until("Eitan is trained");
+  await until("Eitan is trained", TRAINED);
   await press("Check the result");
   await until("Check Eitan");
   await press("Look at all 16");
@@ -594,7 +596,7 @@ async function noService() {
       await v.shot("41_upload_broken_off");
       cutUpload = false;
       await v.choose(() => press("Choose photos"), [front]);
-      check("the same photo again: now it is there", await says("1 of 27 pictures are yours."), await page.locator(".st-say").first().innerText());
+      check("the same photo again: now it is there", await says("1 of 27 pictures are yours.", 60000), await page.locator("main").innerText());
     });
     await press("Next: name and voice");
     await page.getByLabel("Name", { exact: true }).fill("Uri");
