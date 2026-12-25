@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 
 from ..lists import load
 from ..settings import data
-from . import START_SECONDS, Lost, Place, Result, RunPod
+from .gpu import START_SECONDS, Lost, Place, Result, RunPod
 
 GREEN = (0, 0xB1, 0x40)
 BAD_CLIP, LOST_GPU = "to_board_1", "write2_1"

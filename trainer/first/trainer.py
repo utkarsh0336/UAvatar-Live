@@ -1,4 +1,4 @@
-"""What the calls of the contract do (trainer/contract). Every method answers with the avatar as the page sees it, or raises a Problem."""
+"""What the calls of the first contract do. Every method answers with the avatar as the page sees it, or raises a Problem."""
 from __future__ import annotations
 
 import io
@@ -6,12 +6,11 @@ import re
 import secrets
 from pathlib import Path
 
-from .. import steps
-from ..gpu import estimate, places, rupees
 from ..files import now, write
 from ..lists import load
 from ..names import PICTURES
-from ..steps import checks
+from . import checks, steps
+from .gpu import estimate, places, rupees
 from .runner import Run
 from .store import NEW, Store
 

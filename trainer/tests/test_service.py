@@ -1,327 +1,664 @@
-"""The whole way of an avatar, through the web server: upload, both approvals, a bad clip, a lost GPU, my limit, a power cut, the index."""
+"""The service of prompt 2, asked over its real port: every call, and everything that can go wrong with it."""
 from __future__ import annotations
 
+import asyncio
+import errno
 import http.client
+import io
 import json
 import os
-import shutil
-import subprocess
-import sys
-import tempfile
+import re
+import socket
+import stat
 import threading
 import time
 import unittest
+import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from ..names import UPLOAD
-from ..service import first_contract as contract
-from ..service import runner
-from ..service.store import Store
-from ..service.web import Server
-from ..settings import REPO
-from .client import CALLS, Client, Refused, drawn, form, private_folder
+import httpx
+from fastapi.routing import APIRoute
+from PIL import Image
 
-PHOTOS = {p: drawn() for p in UPLOAD}
+from ..contract import Avatar, Yes, calls, schema
+from ..files import safe
+from ..names import PICTURES
+from ..service import avatars, states
+from ..service.kit import KEPT
+from .helper import KIT, WithService, drawn, said, small_eitan
+
+STATES = ("draft", "checking", "first_yes", "first_yes given", "training", "second_yes", "ready", "stopped checking", "stopped training", "failed checking", "failed training")
 
 
-class Service(unittest.TestCase):
-    """One service in this process, with an empty data folder of its own. Practice mode does not wait between its steps."""
+class TheCalls(WithService):
+    def put(self, id: str, here: str) -> None:
+        """Brings an avatar into one of the STATES, as the runs of prompt 3 will do."""
+        state, _, more = here.partition(" ")
+        with self.ask.store.edit(id) as (a, _):
+            a.state, a.before = state, more if state in ("stopped", "failed") else None
+            a.yes = Yes(first=datetime.now(timezone.utc) if here not in ("draft", "checking", "first_yes") else None)
 
-    def setUp(self):
-        self.data = Path(tempfile.mkdtemp(prefix="trainer-test-"))
-        self.addCleanup(shutil.rmtree, self.data, True)
-        for change in (mock.patch.dict(os.environ, UAVATAR_TRAINER_DATA=str(self.data)), mock.patch.object(runner, "PAUSE", 0), mock.patch("builtins.print"), mock.patch("os.fsync")):
-            change.start()
-            self.addCleanup(change.stop)
-        self.server = Server(0)
-        self.addCleanup(self.server.close)
-        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
-        self.c = Client(self.server.server_port)
+    def test_the_service_keeps_the_contract(self):
+        self.assertEqual(schema.openapi(self.ask.running.server.config.app), schema.openapi(calls.app))
 
-    def refused(self, status: int, words: str, *call, **more):
-        with self.assertRaises(Refused) as e:
-            self.c.ask(*call, **more)
-        self.assertEqual(e.exception.status, status, e.exception)
-        self.assertIn(words, e.exception.say)
+    def test_every_call(self):
+        ask = self.ask
+        id = ask.new("Noor", look="woman", voice_words=" calm, about 35 ")
+        self.assertRegex(id, "^noor-[0-9a-f]{4}$")
+        self.assertEqual([(a["id"], a["name"], a["state"], a["percent"]) for a in ask("avatars")], [(id, "Noor", "draft", 0)])
+        a = ask.avatar(id)
+        self.assertEqual([len(x) for x in (a.steps, a.parts, a.pictures, a.voices, a.poses, a.movements, a.expressions)], [8, 8, 27, 4, 8, 80, 16])
+        self.assertEqual((a.look, a.voices[0].about, a.voices[0].says.count("Noor")), ("woman", "calm, about 35", 1))
+        self.assertEqual({r.state for r in (*a.pictures, *a.voices, *a.poses, *a.movements, *a.expressions)}, {"missing"})
 
-    def test_from_the_upload_to_ready(self):
-        c = self.c
-        id = c.ask("POST /avatars", {"name": "Noor", "look": "woman", "voice_words": "calm, about 35"})["id"]
-        self.refused(409, "front photo", "POST /avatars/{id}/check", {}, id)
-        view = c.photos(id, {**PHOTOS, "head_back": drawn((800, 800)), "head_45_right": drawn(light=30)})
-        self.assertEqual({p["id"]: p["problem"] for p in view["pictures"] if p["problem"]}, {"head_back": "Too small: 800 pixels", "head_45_right": "Too dark"})
-        self.refused(409, "Too dark", "POST /avatars/{id}/check", {}, id)
-        c.photos(id, {"head_45_right": PHOTOS["head_45_right"]})
-        view = c.ask("POST /avatars/{id}/photos", {"leave_out": ["head_back"]}, id)
-        self.assertEqual(sum(p["from"] == "you" for p in view["pictures"]), 7)
-        self.assertEqual(len(list((self.data / f"avatars/{id}/photos").iterdir())), 7)  # what I replaced or left out is gone
+        self.assertEqual(ask("change", id, data={"name": "Noor B", "look": "man"})["name"], "Noor B")
+        front, dog = ask.send(id, "head_front", "my dog")
+        self.assertEqual((front["photo"]["place"], dog["photo"]["place"], front["photo"]["size"]), ("head_front", "", [1100, 1300]))
+        a = Avatar(**ask("move_photo", id, dog["photo"]["id"], json={"place": "head_back"}))
+        self.assertEqual({p.id for p in a.pictures if p.by_me}, {"head_front", "head_back"})
+        self.assertEqual((a.face, a.steps[0].state), (front["photo"]["file"], "done"))
+        picture = ask("file", id, a.face)
+        self.assertEqual((picture.headers["content-type"], Image.open(io.BytesIO(picture.content)).size), ("image/jpeg", (1100, 1300)))
+        self.assertEqual(len(ask("delete_photo", id, dog["photo"]["id"])["photos"]), 1)
+        self.assertEqual(len(list((self.data / "avatars" / id / "photos").iterdir())), 1)
 
-        # Step 2 and the first yes
-        self.refused(409, "nothing to approve", "POST /avatars/{id}/approve", {"which": "first", "voice": "calm"}, id)
-        c.ask("POST /avatars/{id}/check", {"place": "practice"}, id)
-        view = c.until(id, "first_yes")
-        self.assertEqual([p["state"] for p in view["pictures"]], ["done"] * 27)
-        self.assertEqual([v["state"] for v in view["voices"]], ["done"] * 4)
-        self.assertTrue(view["practice"])
-        self.refused(409, "first yes", "POST /avatars/{id}/train", {"place": "practice", "gpus": 6}, id)
-        c.ask("POST /avatars/{id}/again", {"part": "pictures", "item": "head_back", "wrong": "the ears"}, id)
-        self.refused(409, "Back of the head", "POST /avatars/{id}/approve", {"which": "first", "voice": "calm"}, id)
-        c.ask("POST /avatars/{id}/check", {}, id)
-        view = c.until(id, "first_yes")
-        self.assertEqual({p["id"]: p["tries"] for p in view["pictures"] if p["tries"] != 1}, {"head_back": 2})
-        c.ask("POST /avatars/{id}/approve", {"which": "first", "voice": "lively"}, id)
+        with ask.http.stream("GET", f"/avatars/{id}/events") as stream:
+            self.assertEqual(next(said(stream))["state"], "draft")
+        ask.used.add("events")
+        zipped = ask("export_avatar", id, json={"what": "everything"}).content
+        self.assertEqual(ask("delete", id, json={"name": "Noor B"}).status_code, 204)
+        self.assertEqual(ask("avatars"), [])
+        self.assertEqual(ask("import_avatar", files={"file": zipped})["id"], id)
 
-        # Training: one clip fails its check and is made again, one GPU drops out
-        seen = Events(self.c, id)
-        c.ask("POST /avatars/{id}/train", {"place": "practice", "gpus": 6, "limit_inr": 3000}, id)
-        self.refused(409, "running", "POST /avatars/{id}/train", {"place": "practice", "gpus": 6}, id)
-        view = c.until(id, "second_yes")
-        self.assertEqual((len(view["movements"]), len(view["expressions"]), view["open"], view["percent"]), (80, 16, 0, 100))
-        again = {m["id"]: (m["tries"], m["again"]) for m in view["movements"] if m["tries"] != 1}
-        self.assertEqual(again, {"to_board_1": (2, "the background was not clean")})
-        self.assertEqual([n["kind"] for n in view["notes"] if n["kind"] != "info"].count("lost"), 1)
-        self.assertEqual([s["state"] for s in view["steps"]], ["done"] * 7 + ["waiting"])
-        self.assertTrue(1500 < view["run"]["inr"] < 3000, view["run"])
-        self.assertTrue(view["run"]["example"])
-        self.assertEqual(view["inr"], 0)  # nothing was charged
-        self.assertTrue(c.ask("GET /avatars/{id}/files/{path}", id=id, path=view["movements"][0]["file"]).startswith(b"\xff\xd8"))
+        for here, call, body in (("draft", "check", {}), ("first_yes", "approve", {"which": "first", "voice": "calm"}), ("first_yes given", "train", {"place": "practice", "gpus": 6}),
+                                 ("second_yes", "verdict", {"part": "look", "word": "good"}), ("training", "stop", None), ("stopped training", "go_on", {})):
+            self.put(id, here)
+            with self.subTest(call), self.refused(501, "comes with prompt 3"):
+                ask(call, id, json=body)
+        for call in ("places", "stop_all"):
+            with self.subTest(call), self.refused(501, "comes with prompt 3"):
+                ask(call)
+        self.assertEqual(ask.used, {r.name for r in calls.app.routes if isinstance(r, APIRoute)})
 
-        # The second yes; one movement is made again before it
-        c.ask("POST /avatars/{id}/again", {"part": "movements", "item": "write2_1", "wrong": "the hand"}, id)
-        self.refused(409, "still has to be made", "POST /avatars/{id}/approve", {"which": "second"}, id)
-        c.ask("POST /avatars/{id}/train", {"place": "practice", "gpus": 2}, id)
-        view = c.until(id, "second_yes")
-        self.assertEqual({m["id"]: m["again"] for m in view["movements"] if m["again"]}, {"to_board_1": "the background was not clean", "write2_1": "the hand"})
-        view = c.ask("POST /avatars/{id}/approve", {"which": "second"}, id)
-        self.assertEqual((view["state"], view["yes"], view["steps"][-1]["state"]), ("ready", {"first": True, "second": True}, "done"))
-        states, percent = seen.end()
-        self.assertEqual((states[0], states[-1]), ("first_yes", "ready"))
-        self.assertIn("training", states)  # it is sent five times a second at most, so a short state can be missed
-        self.assertGreater(len(set(percent)), 5)
+    def test_what_is_allowed_in_which_state(self):
+        before = "draft, first_yes, first_yes given, stopped checking, failed checking"
+        allowed = {
+            ("move_photo", "x"): before, ("delete_photo", "x"): before, ("change", "look"): before, ("change", "name"): ", ".join(STATES),
+            ("check", ""): "draft", ("approve", "first"): "first_yes, first_yes given", ("train", ""): "first_yes given", ("approve", "second"): "second_yes",
+            ("verdict", "good"): "first_yes, first_yes given, second_yes", ("verdict", "again"): "first_yes, first_yes given, second_yes, ready",
+            ("stop", ""): "checking, training", ("go_on", ""): "stopped checking, stopped training, failed checking, failed training",
+            ("export_avatar", ""): ", ".join(s for s in STATES if s not in ("checking", "training"))}
+        bodies = {("move_photo", "x"): {"json": {"place": ""}}, ("check", ""): {"json": {}}, ("train", ""): {"json": {"place": "practice", "gpus": 1}}, ("go_on", ""): {"json": {}},
+                  ("export_avatar", ""): {"json": {}}, ("change", "name"): {"data": {"name": "Noor"}}}
+        id, said_first = self.ask.new(), {}
+        for (call, more), good in allowed.items():
+            for here in STATES:
+                self.put(id, here)
+                body = bodies.get((call, more)) or ({"json": {"which": more}} if call == "approve" else {"json": {"part": "look", "word": more}} if call == "verdict"
+                                                    else {"data": {"look": {"man": "woman", "woman": "man"}[self.ask.store.avatar(id).look]}} if more == "look" else {})
+                path = (id, more) if more == "x" else (id,)
+                try:
+                    self.ask(call, *path, **body)
+                    status = 200
+                except Exception as e:
+                    status, say = e.status, e.problem.say
+                with self.subTest(call=call, more=more, here=here):
+                    self.assertEqual(status == 409, here not in good.split(", "), status)
+                if status == 409:
+                    self.assertRegex(say, r"^[A-Z].+\.$")
+                    said_first[here] = said_first.get(here, set()) | {say}
+        self.assertIn("First add photos and start the check.", said_first["draft"])
+        self.assertIn("First look at the pictures, choose a voice and say yes.", said_first["first_yes"])
+        self.assertEqual({here for row in states.TABLE.values() for here in row} - set(STATES), set())
+        self.assertEqual(set(states.ALL), set(STATES))
 
-        # The remaining calls
-        self.assertEqual(c.ask("PATCH /avatars/{id}", {"name": "Noor B."}, id)["name"], "Noor B.")
-        self.refused(409, "Only the name", "PATCH /avatars/{id}", {"look": "man"}, id=id)
-        self.refused(501, "prompt 7", "WS /avatars/{id}/live", id=id)
-        self.assertEqual([p["ready"] for p in c.ask("GET /places", id=id)], [True, False, False, False, False])
-        self.assertEqual(len(c.ask("GET /avatars")), 1)
-        self.assertIsNone(c.ask("DELETE /avatars/{id}", id=id))
-        self.assertEqual((c.ask("GET /avatars"), list((self.data / "avatars").iterdir())), ([], []))
-        self.refused(404, "does not exist", "GET /avatars/{id}", id=id)
-        Client.used.add("POST /avatars/{id}/stop")  # the next test makes this one
-        self.assertEqual(Client.used & set(CALLS), set(CALLS))
+    def test_a_change_of_the_photos_leads_back_to_the_draft(self):
+        id = self.ask.new()
+        for here in ("first_yes given", "stopped checking", "failed checking"):
+            self.put(id, here)
+            self.ask.send(id, "head_front")
+            a = self.ask.avatar(id)
+            self.assertEqual((a.state, a.before, a.yes.first), ("draft", None, None))  # I have to look at the pictures again
+        self.put(id, "ready")
+        with self.refused(409, "trained with the photos that it has"):
+            self.ask.send(id, "head_front")
+        self.assertEqual(len(self.ask.avatar(id).photos), 3)
 
-    def test_my_limit_and_my_stop(self):
-        id = self.c.approved(PHOTOS)
-        self.c.ask("POST /avatars/{id}/train", {"place": "practice", "gpus": 6, "limit_inr": 900}, id)
-        view = self.c.until(id, "stopped")
-        self.assertTrue(700 < view["run"]["inr"] < 900, view["run"])  # never above my limit
-        self.assertIn("The limit of ₹900 is reached", view["reason"])
-        self.assertEqual(view["go_on"], {"call": "train", "say": "Go on with a new limit"})
-        first = finished(view)
-        self.assertTrue(20 < len(first) < 90, len(first))
-        self.assertTrue(all((self.data / "avatars" / id / f).is_file() for f in first.values()))
+    def test_only_my_own_pages_may_ask(self):
+        ask, port = self.ask, self.ask.running.port
+        id = ask.new()
+        for headers in ({"Origin": "https://example.com"}, {"Origin": "http://127.0.0.1:9999"}, {"Origin": "http://127.0.0.1.example.com:5173"}, {"Origin": "null"},
+                        {"Origin": f"https://127.0.0.1:{port}"}, {"Host": "example.com"}, {"Host": f"example.com:{port}"}, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}):
+            for call, path, more in (("avatars", (), {}), ("create", (), {"data": {"name": "Foreign"}}), ("delete", (id,), {"json": {"name": "Noor"}}), ("events", (id,), {})):
+                with self.subTest(headers=headers, call=call), self.refused(403, "may not use the service"):
+                    ask(call, *path, headers=headers, **more)
+        for origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}", "http://127.0.0.1:5173", "http://localhost:5173"):
+            for site in ("same-origin", "same-site", "cross-site"):  # localhost and 127.0.0.1 are two sites for a browser
+                self.assertEqual([a["id"] for a in ask("avatars", headers={"Origin": origin, "Sec-Fetch-Site": site})], [id])
+        for site in ("none", "same-origin"):  # the address bar, or a picture in my own page
+            self.assertEqual(len(ask("avatars", headers={"Sec-Fetch-Site": site})), 1)
+        self.assertNotIn("access-control-allow-origin", ask("change", id, data={}, headers={"Origin": "http://localhost:5173"}) and ask.http.get("/avatars").headers)
 
-        self.c.ask("POST /avatars/{id}/train", {"place": "practice", "gpus": 6, "limit_inr": 2500}, id)
-        time.sleep(0.3)
-        view = self.c.ask("POST /avatars/{id}/stop", id=id)
-        self.assertEqual((view["state"], view["go_on"]["call"]), ("stopped", "train"))
-        self.assertIn("You stopped the training.", view["reason"])
-        self.assertNotIn("running", [m["state"] for m in view["movements"]])
-        self.refused(409, "Nothing is running", "POST /avatars/{id}/stop", id=id)
-        self.c.ask("POST /avatars/{id}/train", {"place": "practice", "gpus": 8}, id)
-        last = finished(self.c.until(id, "second_yes"))
-        self.assertEqual(len(last), 96)
-        self.assertEqual({k: last[k] for k in first}, first)  # finished work was not made again
+    def test_the_live_lesson_is_not_there_yet_and_foreign_pages_do_not_reach_it(self):
+        id = self.ask.new()
+        for headers, words in (({}, "comes with prompt 7"), ({b"origin": b"https://example.com"}, "may not use")):
+            answers = []
 
-    def test_a_clip_that_never_succeeds(self):
-        id = self.c.approved(PHOTOS)
-        real = runner.checks.check
-        bad = [runner.checks.result("hands", False, 3, "three hands")]
-        with mock.patch.object(runner.checks, "check", lambda job, files: bad if job["item"] == "point_2" else real(job, files)):
-            self.c.ask("POST /avatars/{id}/train", {"place": "practice", "gpus": 6}, id)
-            view = self.c.until(id, "failed")
-        self.assertRegex(view["reason"], "No good result after 8 tries: “Pointing.* 2”. Everything else is kept.")
-        clip = next(m for m in view["movements"] if m["id"] == "point_2")
-        self.assertEqual((clip["state"], clip["tries"], clip["problem"]), ("failed", 8, "three hands"))
-        self.assertEqual(len(finished(view)), 95)
-        self.c.ask("POST /avatars/{id}/train", {"place": "practice", "gpus": 1}, id)  # another eight tries
-        view = self.c.until(id, "second_yes")
-        self.assertEqual(next(m["tries"] for m in view["movements"] if m["id"] == "point_2"), 9)
+            async def receive() -> dict:
+                return {"type": "websocket.connect"}
 
-    def test_the_index_can_be_built_again(self):
-        id = self.c.approved(PHOTOS)
-        store = self.server.trainer.store
-        before = [(store.avatar(i), store.jobs(i)) for i in store.ids()]
-        store.close()
-        (self.data / "index.sqlite").unlink()
-        (self.data / "avatars/broken").mkdir()
-        (self.data / "avatars/broken/avatar.json").write_text('{"id": "bro')  # half a file never stops the others
-        store.build()
-        self.assertEqual([(store.avatar(i), store.jobs(i)) for i in store.ids()], before)
-        self.assertEqual(self.c.ask("GET /avatars/{id}", id=id)["voice"], "calm")
+            async def send(message: dict) -> None:
+                answers.append(message)
+            asyncio.run(self.ask.running.server.config.app({"type": "websocket", "path": f"/avatars/{id}/live", "query_string": b"", "subprotocols": [], "headers": [(b"host", b"127.0.0.1"), *headers.items()]}, receive, send))
+            self.assertEqual([m["type"] for m in answers], ["websocket.close"])
+            self.assertIn(words, answers[0]["reason"])
 
-    def test_a_real_person_needs_a_signed_form(self):
-        id = self.c.ask("POST /avatars", {"person": "real"})["id"]
-        with self.assertRaisesRegex(Refused, "consent form"):
-            self.c.photos(id, PHOTOS)
-        self.assertFalse((self.data / "avatars" / id / "photos").exists())
-        view = self.c.ask("PATCH /avatars/{id}", form({"consent": b"%PDF"}), id)
-        self.assertEqual(view["consent"], True)
-        self.c.photos(id, PHOTOS)
-        self.refused(404, "no such file", "GET /avatars/{id}/files/{path}", id=id, path="consent/form.jpg")
-        # And the other way round: photos are there, then it turns out that the person is real
-        id = self.c.ask("POST /avatars", {})["id"]
-        self.c.photos(id, {"head_front": PHOTOS["head_front"]})
-        self.refused(409, "consent form", "PATCH /avatars/{id}", {"person": "real"}, id)
+    def test_the_page_with_all_calls(self):
+        answer = self.ask.http.get("/docs")
+        self.assertEqual(answer.status_code, 200)
+        for route in calls.app.routes:
+            if isinstance(route, APIRoute):
+                self.assertIn(f"</b> {route.path_format}</code>", answer.text)
+        self.assertNotRegex(answer.text, r"https?://|<script|@import")  # nothing from the internet
+        for name in re.findall('href="#(.+?)"', answer.text):
+            self.assertIn(f'id="{name}"', answer.text)
 
-    def test_who_may_ask_and_for_what(self):
-        id = self.c.ask("POST /avatars", {"name": "Noor"})["id"]
-        for headers in ({"Origin": "https://example.com"}, {"Sec-Fetch-Site": "cross-site"}, {"Host": "example.com:8788"}):
-            self.refused(403, "may not", "GET /avatars", headers=headers)
-        self.c.ask("GET /avatars", headers={"Origin": "http://localhost:5173"})
-        for path in ("../../index.sqlite", "avatar.json", "..%2f..%2findex.sqlite", "C:/Windows/win.ini", "jobs/x.json", "nothing.jpg"):
-            self.refused(404, "no such file", "GET /avatars/{id}/files/{path}", id=id, path=path)
-        with self.assertRaisesRegex(Refused, "422.*Front, smiling"):
-            self.c.photos(id, {"head_front": b"no picture"})
-        with self.assertRaisesRegex(Refused, "400.*no place"):
-            self.c.photos(id, {"../x": PHOTOS["head_front"]})
-        c = http.client.HTTPConnection("127.0.0.1", self.c.port, timeout=10)
-        for body, status in ((b'{"name": "", "person": 3}', 400), (b"[1]", 400), (b"{", 400), (b'{"name": "A name that is longer than twenty"}', 400)):
-            c.request("POST", "/avatars", body)
-            answer = c.getresponse()
-            contract.check("error", json.loads(answer.read()))
-            self.assertEqual(answer.status, status)
-        c.close()
+    def test_wrong_values_get_one_sentence(self):
+        id = self.ask.new()
+        for status, words, call, path, more in (
+                (422, "name: ", "create", (), {"data": {"name": "x" * 21}}), (422, "look: ", "create", (), {"data": {"look": "robot"}}), (422, "Please enter a name", "change", (id,), {"data": {"name": " "}}),
+                (422, "gpus: ", "train", (id,), {"json": {"place": "practice", "gpus": 9}}), (422, "colour: ", "check", (id,), {"json": {"colour": "red"}}),
+                (404, "does not exist any more", "avatar", ("nobody",), {}), (404, "does not exist any more", "avatar", ("NOBODY",), {}), (404, "does not exist any more", "events", ("nobody",), {}),
+                (404, "photo does not exist", "delete_photo", (id, "nothing"), {}), (422, "no such place", "move_photo", (id, "x"), {"json": {"place": "head_top"}})):
+            with self.subTest(call=call, words=words), self.assertRaises(Exception) as e:
+                self.ask(call, *path, **more)
+            self.assertEqual((e.exception.status, words in e.exception.problem.say), (status, True), e.exception)
+        for verb, path, status in (("GET", "/nothing", 404), ("PUT", "/avatars", 405)):
+            self.assertEqual((self.ask.http.request(verb, path).status_code, self.ask.http.request(verb, path).json()["say"]), (status, "There is no such call."))
+        self.assertEqual(self.ask.http.post(f"/avatars/{id}/check", content=b"{", headers={"Content-Type": "application/json"}).status_code, 422)
 
-    def test_many_questions_at_the_same_moment(self):
-        """The page of the second yes asks for 80 clips at once."""
-        refused, gate = [], threading.Barrier(120)
+    def test_a_mistake_in_the_code_and_a_full_disk_get_a_sentence_too(self):
+        id, full = self.ask.new(), OSError(errno.ENOSPC, "No space left on device")
+        with mock.patch("starlette.datastructures.UploadFile.write", side_effect=full), self.refused(507, "not enough room"):
+            self.ask.send(id, "head_front")
+        with mock.patch.object(avatars.Service, "_read", side_effect=full), self.assertLogs("uvicorn.error", "ERROR"), self.refused(507, "not enough room"):
+            self.ask.send(id, "head_front")
+        self.nothing_unfinished()
+        self.ask.store.list = None
+        with self.assertLogs("uvicorn.error", "ERROR"), self.refused(500, "The service made a mistake"):
+            self.ask("avatars")
+        self.assertRegex(self.log()[-1], r"GET /avatars \| - \| 500")
 
-        def one():
-            gate.wait()
+
+class PhotosAndFiles(WithService):
+    def test_27_photos_at_once(self):
+        ask = self.ask
+        id = ask.new()
+        answers = ask.send(id, *PICTURES)
+        self.assertEqual([a["photo"]["place"] for a in answers], list(PICTURES))
+        a = ask.avatar(id)
+        self.assertEqual((len(a.photos), {p.state for p in a.pictures}, a.steps[0].done, a.steps[1].done), (27, {"done"}, 27, 27))
+        self.assertEqual(len({p.file for p in a.photos}), 27)
+        with self.refused(413, "at most 27 photos"):
+            ask.send(id, *PICTURES, "one more")
+        one_more = ask.send(id, "head_front")[0]
+        self.assertEqual((one_more["photo"], one_more["problem"]), (None, "An avatar has 27 photos at most. Delete one first."))
+        self.assertEqual(len(self.files(self.data / "avatars" / id / "photos")), 27)
+        self.nothing_unfinished()
+
+    def test_what_is_wrong_with_a_photo(self):
+        id = self.ask.new()
+        for name, data, taken, words in (
+                ("a.txt", b"no picture", False, "not a picture that can be read"), ("half.jpg", drawn()[:900], False, "not a picture"), ("empty.png", b"", False, "not a picture"),
+                ("big.jpg", drawn() + bytes(25_000_000), False, "Too large: 25 MB"), ("small.png", drawn((800, 600), kind="PNG"), True, "Too small: 800 pixels"), ("dark.webp", drawn(light=20, kind="WEBP"), True, "Too dark")):
+            with self.subTest(name):
+                answer = self.ask("photos", id, files=[("files", (name, data))])[0]
+                self.assertEqual((answer["file"], bool(answer["photo"])), (name, taken))
+                self.assertIn(words, answer["problem"])
+        self.assertEqual([p.problem for p in self.ask.avatar(id).photos], ["Too small: 800 pixels", "Too dark"])
+
+    def test_the_best_photo_of_a_place_counts(self):
+        ask = self.ask
+        id = ask.new()
+        first, second, third = ask.send(id, "head_front", "IMG head-front 2", "other")
+        front = lambda: next(p.file for p in ask.avatar(id).pictures if p.id == "head_front")
+        self.assertEqual(front(), second["photo"]["file"])  # the newest
+        ask("move_photo", id, third["photo"]["id"], json={"place": "head_front"})
+        ask.send(id, "head_front")
+        self.assertEqual(front(), third["photo"]["file"])  # the one that I chose myself
+        ask("delete_photo", id, third["photo"]["id"])
+        ask("photos", id, files=[("files", ("head_front.jpg", drawn(light=10)))])
+        self.assertEqual(ask.avatar(id).pictures[0].problem, "")  # a dark one never comes before a good one
+
+    def test_hidden_data_goes_and_the_photo_stands_upright(self):
+        exif = Image.Exif()
+        exif[0x0112], exif[0x010F] = 6, "The maker of the phone"  # lying on its side
+        exif.get_ifd(0x8825).update({1: "N", 2: (18.0, 30.0, 0.0), 3: "E", 4: (73.0, 50.0, 0.0)})  # the place
+        out = io.BytesIO()
+        Image.new("RGB", (1300, 1100), (170, 170, 170)).save(out, "JPEG", exif=exif, comment=b"a private note")
+        self.assertIn(b"The maker", out.getvalue())
+        id = self.ask.new()
+        photo = self.ask.send(id, "head_front", picture=out.getvalue())[0]["photo"]
+        self.assertEqual(photo["size"], [1100, 1300])
+        kept = (self.data / "avatars" / id / photo["file"]).read_bytes()
+        self.assertEqual((dict(Image.open(io.BytesIO(kept)).getexif()), b"maker" in kept, b"note" in kept), ({}, False, False))
+
+    def test_a_real_person_needs_the_signed_form_first(self):
+        ask, form = self.ask, {"consent": ("signed.pdf", b"%PDF-1.7 my signature")}
+        id = ask.new("Mira", person="real")
+        with self.refused(409, "First add the signed consent form"):
+            ask.send(id, "head_front")
+        with self.refused(422, "PDF or a picture"):
+            ask("change", id, files={"consent": ("form.txt", b"yes")})
+        with self.refused(409, "whether rented machines"):
+            ask("change", id, data={"rented": "true"})
+        a = ask("change", id, files=form)
+        self.assertEqual((a["consent"]["rented"], len(ask.send(id, "head_front"))), (False, 1))
+        self.assertTrue(ask("change", id, data={"rented": "true"})["consent"]["rented"])
+        for path in (a["consent"]["file"], a["consent"]["file"].replace("consent", "CONSENT"), "photos/../" + a["consent"]["file"]):
+            with self.subTest(path), self.refused(404, "no such file"):
+                ask("file", id, path.replace("..", "%2e%2e"))
+        new = ask("change", id, files={"consent": ("photo.png", drawn(kind="PNG"))}, data={"rented": "false"})["consent"]
+        self.assertEqual(list(self.files(self.data / "avatars" / id / "consent")), [Path(new["file"]).name])  # the old form is gone
+        other = ask.new("Noor")
+        ask.send(other, "head_front")
+        with self.refused(409, "First add the signed consent form"):
+            ask("change", other, data={"person": "real"})  # its photos are here already
+        self.assertEqual(ask("create", data={"name": "Mira", "person": "real", "rented": "true"}, files=form)["consent"]["rented"], True)
+
+    def test_strange_file_names(self):
+        ask = self.ask
+        id, other = ask.new(), ask.new("Other")
+        photo = ask.send(id, "head_front")[0]["photo"]["file"]
+        (self.data / "secret.png").write_bytes(b"secret")
+        for path in ("../../secret.png", "..%2f..%2fsecret.png", "%2e%2e/%2e%2e/secret.png", "..\\..\\secret.png", "%2e%2e%5c%2e%2e%5csecret.png", "photos/../../../secret.png", "photos/..%2f..%2f..%2fsecret.png",
+                     str(self.data / "secret.png").replace("\\", "/"), "/" + str(self.data / "secret.png"), f"{photo}:stream", f"{photo}.", f"{photo}%20", f"{photo}%00.png", f"./{photo}", f"photos//{Path(photo).name}",
+                     "nul.png", "photos/con.jpg", "photos", "photos/", "", "avatar.json", "events.jsonl", f"../{other}/avatar.json", "photos/nothing.jpg", "x" * 5000 + ".png", "x/" * 2000 + "x.png", "x" * 300 + ".png", "%ff.png"):
+            with self.subTest(path):
+                page = http.client.HTTPConnection("127.0.0.1", ask.running.port)  # sends the address as it stands here; others clean it first
+                page.request("GET", f"/avatars/{id}/files/{path}")
+                answer = page.getresponse()
+                self.assertEqual((answer.status, b"secret" in answer.read()), (404, False))
+                page.close()
+        for name in ("../../x.png", "C:\\Windows\\x.png", "/etc/x.png", "con", "x\r\ny.png", "प्रणव.png", "a" * 300 + ".png"):
+            answer = ask("photos", id, files=[("files", (name, drawn()))])[0]
+            self.assertRegex(answer["photo"]["file"], r"^photos/[0-9a-f]{8}\.jpg$")
+        self.assertEqual({p.split("/")[1] for p in self.files()}, {"avatar.json", "events.jsonl", "photos"})
+        for bad in ("", ".", "..", "/x", "x/", "a//b", "a/../b", "a\\b", "C:x", "a:b", "nul", "a/con.txt", "x.", "x ", "a\nb", "a\0b", "x?", "x" * 256, "x/" * 600 + "x"):
+            self.assertFalse(safe(bad), bad)
+        self.assertTrue(safe("clips/point_2/try-01/a clip (1).mp4"))
+
+    def test_a_video_can_be_jumped_through(self):
+        id, clip = self.ask.new(), bytes(range(256)) * 3000
+        file = self.data / "avatars" / id / "clips/point_2/try-01/clip.mp4"
+        file.parent.mkdir(parents=True)
+        file.write_bytes(clip)
+        get = lambda part: self.ask.http.get(f"/avatars/{id}/files/clips/point_2/try-01/clip.mp4", headers={"Range": part} if part else {})
+        size = len(clip)
+        for part, start, end in (("bytes=0-", 0, size), ("bytes=0-0", 0, 1), ("bytes=700000-", 700_000, size), ("bytes=5-600000", 5, 600_001), ("bytes=-10", size - 10, size), ("bytes=-9999999", 0, size),
+                                 (f"bytes={size - 1}-{size + 50}", size - 1, size)):
+            answer = get(part)
+            self.assertEqual((answer.status_code, answer.headers["content-range"], answer.content == clip[start:end]), (206, f"bytes {start}-{end - 1}/{size}", True), part)
+        whole = get("")
+        self.assertEqual((whole.status_code, whole.content == clip, whole.headers["content-type"], whole.headers["accept-ranges"]), (200, True, "video/mp4", "bytes"))
+        self.assertIn("immutable", whole.headers["cache-control"])
+        for part in (f"bytes={size}-", "bytes=9-3", "bytes=-", "bytes=-0", "bytes=0-1,5-6", "lines=0-1"):
+            self.assertEqual((get(part).status_code, get(part).json()["say"][-1]), (416, "."), part)
+
+    def test_a_paused_video_does_not_stop_me_from_deleting(self):
+        id = self.ask.new()
+        (self.data / "avatars" / id / "clip.mp4").write_bytes(bytes(30_000_000))
+        with self.ask.http.stream("GET", f"/avatars/{id}/files/clip.mp4") as paused:
+            next(pieces := paused.iter_raw())  # without the name `pieces` the connection would end here
+            began = time.monotonic()
+            self.ask("delete", id, json={"name": "Noor"})
+            self.assertLess(time.monotonic() - began, 2)  # if somebody held the file, it would take four seconds and then be refused
+            del pieces
+        self.assertEqual(self.files(), {})
+
+    def test_an_upload_that_breaks_off_in_the_middle(self):
+        ask = self.ask
+        id = ask.new()
+        zipped = ask("export_avatar", id, json={"what": "everything"}).content + bytes(3_000_000)
+        before = self.files()
+        for hard in (True, False):  # the connection is simply gone, or the browser closes it
+            for path, more in ((f"/avatars/{id}/photos", {"files": [("files", (f"{p}.jpg", drawn() + bytes(1_500_000))) for p in PICTURES]}), ("/avatars/import", {"files": {"file": zipped}}),
+                               ("/avatars", {"data": {"name": "Half", "person": "real"}, "files": {"consent": b"%PDF-" + bytes(2_000_000)}})):
+                whole = httpx.Request("POST", f"http://127.0.0.1:{ask.running.port}{path}", **more)
+                body = whole.read()
+                head = f"POST {path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in whole.headers.items()) + "\r\n"
+                with socket.create_connection(("127.0.0.1", ask.running.port)) as s:
+                    s.sendall(head.encode() + body[: len(body) * 2 // 3])
+                    if hard:
+                        s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\1\0\0\0" if os.name == "nt" else b"\1\0\0\0\0\0\0\0")
+        end = time.monotonic() + 10
+        while (sum("| 400 |" in line for line in self.log()) < 3 or ask.running.server.server_state.tasks) and time.monotonic() < end:
+            time.sleep(0.02)  # the service notices it a moment later
+        self.assertEqual(self.files(), before)
+        self.nothing_unfinished()
+        self.assertEqual([a["problem"] for a in ask.send(id, *PICTURES)], [""] * 27)
+        self.nothing_unfinished()
+
+    def test_the_log_holds_nothing_private(self):
+        ask = self.ask
+        id = ask.new("Zebulon", voice_words="Quietwords")
+        ask.send(id, "holiday_in_goa")
+        ask("change", id, data={"name": "Zebulona"})
+        ask.http.get(f"/avatars/{id}/files/Secretfile.png")
+        ask.http.get("/Secretplace?key=Secretvalue")
+        with self.assertRaises(Exception):
+            ask("delete", id, json={"name": "Wrongname"})
+        ask("delete", id, json={"name": "Zebulona"})
+        lines = self.log()
+        self.assertEqual(len(lines), 7)
+        for line in lines:
+            self.assertRegex(line, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \| (GET|POST|PATCH|DELETE) [^|]+ \| ([0-9a-f]{6}|-) \| \d{3} \| \d+ ms \| in [\d.]+ MB, out [\d.]+ MB$")
+        self.assertNotRegex("\n".join(lines).lower(), "zebulon|quiet|holiday|goa|secret|wrong")
+
+
+class AtTheSameMoment(WithService):
+    def together(self, *work) -> list:
+        """Everything begins at the same moment. The answers, or what was refused."""
+        start, answers = threading.Barrier(len(work)), [None] * len(work)
+
+        def do(i, call):
+            start.wait()
             try:
-                self.c.ask("GET /avatars")
-            except OSError as e:
-                refused.append(e)
-
-        askers = [threading.Thread(target=one) for _ in range(120)]
-        for t in askers:
+                answers[i] = call()
+            except Exception as e:
+                answers[i] = e
+        threads = [threading.Thread(target=do, args=(i, call)) for i, call in enumerate(work)]
+        for t in threads:
             t.start()
-        for t in askers:
+        for t in threads:
             t.join()
-        self.assertEqual(refused, [])
+        return answers
 
-    def test_pieces_of_a_file(self):
-        id = self.c.ask("POST /avatars", {"name": "Noor"})["id"]
-        file = next(p["file"] for p in self.c.photos(id, {"head_front": PHOTOS["head_front"]})["pictures"] if p["id"] == "head_front")
-        whole = self.c.ask("GET /avatars/{id}/files/{path}", id=id, path=file)
-        for asked, wanted in (("bytes=0-9", whole[:10]), ("bytes=100-", whole[100:]), ("bytes=-7", whole[-7:]), (f"bytes={len(whole)}-", None)):
-            self.assertEqual(self.c.ask("GET /avatars/{id}/files/{path}", id=id, path=file, headers={"Range": asked}), wanted)
+    def test_no_change_is_lost(self):
+        ask = self.ask
+        id = ask.new()
+        for round_ in range(5):
+            self.together(lambda: ask("change", id, data={"name": f"Noor {round_}"}), lambda: ask("change", id, data={"voice_words": f"calm {round_}"}),
+                          lambda: ask("change", id, data={"look": ["man", "woman"][round_ % 2]}), *[lambda p=p: ask.send(id, p) for p in ("head_front", "head_back", "body_front")])
+            a = ask.avatar(id)
+            self.assertEqual((a.name, a.voice_words, a.look, len(a.photos)), (f"Noor {round_}", f"calm {round_}", ["man", "woman"][round_ % 2], 3 * round_ + 3))
+        events = [json.loads(line) for line in (self.data / "avatars" / id / "events.jsonl").read_text("utf-8").splitlines()]
+        self.assertEqual([e["id"] for e in events], list(range(1, len(events) + 1)))
+        self.assertEqual(sum(e["kind"] == "result" for e in events), 15)
+        self.nothing_unfinished()
 
-
-class PowerCut(unittest.TestCase):
-    def test_the_run_goes_on_with_the_next_open_job(self):
-        """The service is killed in the middle of a training, twice, as in a power cut."""
-        data = private_folder(Path(tempfile.mkdtemp(prefix="trainer-test-")))
-        self.addCleanup(shutil.rmtree, data, True)
-        env = os.environ | {"UAVATAR_TRAINER_DATA": str(data), "TRAINER_PAUSE": "0", "TRAINER_PORT": "0", "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
-
-        def start() -> tuple[subprocess.Popen, Client]:
-            p = subprocess.Popen([sys.executable, "-m", "trainer.service"], cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
-            self.addCleanup(p.stdout.close)
-            self.addCleanup(p.kill)
-            port = int(p.stdout.readline().rsplit(":", 1)[1])
-            threading.Thread(target=lambda: [None for _ in p.stdout], daemon=True).start()
-            return p, Client(port)
-
-        service, c = start()
-        id = c.approved(PHOTOS)
-        c.ask("POST /avatars/{id}/train", {"place": "practice", "gpus": 6, "limit_inr": 3000}, id)
-        kept, spent = {}, 0
-        for part in (25, 60):
-            while (view := c.ask("GET /avatars/{id}", id=id))["percent"] < part:
-                time.sleep(0.02)
-            self.assertEqual(view["state"], "training")
-            self.assertGreaterEqual(view["run"]["inr"], spent)  # the costs go on too
-            done = finished(view)
-            self.assertEqual({k: done[k] for k in kept}, kept)
-            kept, spent = done, view["run"]["inr"]
-            service.kill()
-            service.wait()
-            service, c = start()
-        view = c.until(id, "second_yes")
-        done = finished(view)
-        self.assertEqual((len(done), {k: done[k] for k in kept}), (96, kept))
-        self.assertIn("The service was started again. The run goes on with the next open job.", [n["say"] for n in view["notes"]])
-        self.assertLess(view["run"]["inr"], 3000)
-        service.kill()
-        service.wait()
-        # Every finished clip was made once. Only the one that failed its check, and those that were interrupted, have a second try.
-        jobs = [json.loads(f.read_text("utf-8")) for f in (data / "avatars" / id / "jobs").glob("*.json")]
-        self.assertEqual([j["item"] for j in jobs if sum(not t["lost"] for t in j["tries"]) > 1], ["to_board_1"])
-        self.assertLessEqual(sum(t["lost"] for j in jobs for t in j["tries"]), 1 + 2 * 6)
+    def test_the_same_thing_twice(self):
+        ask = self.ask
+        id = ask.new()
+        photo = ask.send(id, "head_front")[0]["photo"]["id"]
+        zipped = ask("export_avatar", id, json={"what": "everything"}).content
+        for work, second in ((lambda: ask("delete_photo", id, photo), 404), (lambda: ask("delete", id, json={"name": "Noor"}), 404), (lambda: ask("import_avatar", files={"file": zipped}), 409)):
+            answers = self.together(work, work)
+            self.assertEqual([getattr(a, "status", 0) for a in sorted(answers, key=lambda a: isinstance(a, Exception))], [0, second], answers)
+        self.assertEqual(len(ask.avatar(id).photos), 1)
+        self.nothing_unfinished()
 
 
-class Events:
-    """Listens to the events of one avatar and keeps the states."""
+class Events(WithService):
+    def test_after_a_lost_connection_they_go_on(self):
+        ask = self.ask
+        id = ask.new()
+        address = f"/avatars/{id}/events"
+        with ask.http.stream("GET", address) as stream:
+            self.assertEqual(stream.headers["content-type"].split(";")[0], "text/event-stream")
+            events = said(stream)
+            now = next(events)
+            self.assertEqual((now["kind"], now["id"]), ("state", 1))  # how things stand, not everything that ever happened
+            ask.send(id, "head_front")
+            new = next(events)
+            self.assertEqual((new["kind"], new["item"]), ("result", f"photos/{ask.avatar(id).photos[0].id}"))
+        ask("change", id, data={"name": "Noor B"})
+        ask.send(id, "head_back", "body_front")
+        with ask.http.stream("GET", address, headers={"Last-Event-ID": "2"}) as stream:
+            events = said(stream)
+            missed = [next(events) for _ in range(4)]
+            self.assertEqual([(e["id"], e["kind"]) for e in missed], [(3, "state"), (4, "result"), (5, "result"), (5, "state")])  # and at the end how things stand now
+            ask("delete", id, json={"name": "Noor B"})
+            self.assertEqual([(e["kind"], e["say"]) for e in events], [("gone", "This avatar does not exist any more.")])  # the last one: the connection ends
+        with self.refused(404, "does not exist any more"):
+            ask("events", id, headers={"Last-Event-ID": "5"})
 
-    def __init__(self, client: Client, id: str) -> None:
-        client.used.add("GET /avatars/{id}/events")
-        self.c = http.client.HTTPConnection("127.0.0.1", client.port, timeout=20)
-        self.c.request("GET", f"/avatars/{id}/events")
-        self.stream = self.c.getresponse()
-        self.states, self.percent = [], []
-        self.thread = threading.Thread(target=self._read, daemon=True)
-        self.thread.start()
+    def test_a_number_from_the_future_does_no_harm(self):
+        id = self.ask.new()
+        with self.ask.http.stream("GET", f"/avatars/{id}/events", headers={"Last-Event-ID": "900"}) as stream:
+            events = said(stream)
+            self.assertEqual(next(events)["id"], 1)
+            self.ask("change", id, data={"name": "Noor B"})
+            self.assertEqual(next(events)["id"], 2)
 
-    def _read(self) -> None:
-        for line in self.stream:
-            if line.startswith(b"data: "):
-                view = json.loads(line[6:])
-                contract.check("avatar", view)
-                self.states.append(view["state"])
-                self.percent.append(view["percent"])
-                if view["state"] == "ready":
-                    return
-
-    def end(self) -> tuple[list[str], list[int]]:
-        self.thread.join(10)
-        self.c.close()
-        return self.states, self.percent
+    def test_the_service_ends_although_somebody_listens(self):
+        id = self.ask.new()
+        other = httpx.Client(base_url=self.ask.http.base_url)
+        with other.stream("GET", f"/avatars/{id}/events") as stream:
+            next(events := said(stream))
+            began = time.monotonic()
+            self.ended(self.ask)
+            self.assertEqual(list(events), [])  # it has ended for the page too
+            self.assertLess(time.monotonic() - began, 3)
+        other.close()
 
 
-def finished(view: dict) -> dict[str, str]:
-    return {c["name"]: c["file"] for c in view["movements"] + view["expressions"] if c["state"] == "done"}
+class TheIndex(WithService):
+    def filled(self) -> tuple:
+        ids = [self.ask.new(name) for name in ("Noor", "Mira")]
+        self.ask.send(ids[0], "head_front", "head_back")
+        self.ask("change", ids[1], data={"voice_words": "calm"})
+        return self.view(self.ask, ids)
+
+    def view(self, ask, ids) -> tuple:
+        return ask("avatars"), [ask("avatar", id) for id in ids], [[e.model_dump() for e in ask.store.events(id, 0)] for id in ids], ids
+
+    def test_deleted_or_damaged_it_comes_back_complete(self):
+        before = self.filled()
+        for harm in (lambda file: file.unlink(), lambda file: file.write_bytes(b"this is no index at all" * 400), lambda file: file.write_bytes(file.read_bytes()[:5000]), lambda file: file.write_bytes(b"")):
+            self.ended(self.ask)
+            for file in self.data.glob("index.sqlite?*"):
+                file.unlink()
+            harm(self.data / "index.sqlite")
+            self.ask = self.started()
+            self.assertEqual(self.view(self.ask, before[3]), before)
+
+    def test_a_folder_from_the_other_device_is_simply_there(self):
+        before = self.filled()
+        self.ended(self.ask)
+        folder = self.data / "avatars"
+        (folder / before[3][0]).rename(folder / "copied-by-hand")
+        with open(folder / "copied-by-hand/events.jsonl", "ab") as f:
+            f.write(b'{"id": 5, "at": "2026-')  # a power cut
+        for name, text in (("empty", None), ("broken", b"{"), ("other-form", b'{"id": "other-form"}'), ("Capital letters", b"{}")):
+            (folder / name).mkdir()
+            if text:
+                (folder / name / "avatar.json").write_bytes(text)
+        (folder / "a file.txt").write_bytes(b"")
+        self.ask = self.started()
+        self.assertEqual({a["id"] for a in self.ask("avatars")}, {"copied-by-hand", before[3][1]})
+        self.assertEqual(self.ask.avatar("copied-by-hand").name, "Noor")
+        last = self.ask.store.last("copied-by-hand")
+        self.ask("change", "copied-by-hand", data={"name": "Noor B"})
+        self.assertEqual([e.id for e in self.ask.store.events("copied-by-hand", 0)], list(range(1, last + 2)))
+        self.assertEqual(json.loads((folder / "copied-by-hand/events.jsonl").read_text("utf-8").splitlines()[-1])["id"], last + 1)
+
+    def test_without_its_form_a_real_person_has_no_consent(self):
+        id = self.ask("create", data={"name": "Mira", "person": "real"}, files={"consent": ("form.pdf", b"%PDF-1.7")})["id"]
+        self.ended(self.ask)
+        (self.data / "avatars" / id / self.view_form(id)).unlink()
+        self.ask = self.started()
+        self.assertIsNone(self.ask.avatar(id).consent)
+        with self.refused(409, "First add the signed consent form"):
+            self.ask.send(id, "head_front")
+
+    def view_form(self, id: str) -> str:
+        return json.loads((self.data / "avatars" / id / "avatar.json").read_text("utf-8"))["consent"]["file"]
+
+    def test_what_was_not_finished_is_thrown_away_at_the_start(self):
+        self.ended(self.ask)
+        (self.data / "work/now/photos-x").mkdir()
+        (self.data / "work/now/photos-x/half.jpg").write_bytes(b"half")
+        (self.data / "work/jobs/one").mkdir(parents=True)  # prompt 3: what a run has begun stays
+        self.ask = self.started()
+        self.nothing_unfinished()
+        self.assertTrue((self.data / "work/jobs/one").is_dir())
+
+    def test_a_deleted_name_is_not_in_it_any_more(self):
+        id = self.ask.new("Zebulon")
+        self.ask("delete", id, json={"name": "Zebulon"})
+        self.ended(self.ask)
+        for file in self.data.rglob("*"):
+            if file.is_file():
+                self.assertNotIn(b"zebulon", file.read_bytes().lower(), file)
 
 
-class Folders(unittest.TestCase):
-    def test_nothing_leads_out_of_the_folder_of_an_avatar(self):
-        with tempfile.TemporaryDirectory() as data, mock.patch.dict(os.environ, UAVATAR_TRAINER_DATA=data):
-            store = Store()
-            for name in ("../other/avatar.json", "", ".", "C:/x", "/etc/passwd", "photos/../../x"):
-                with self.assertRaises(ValueError):
-                    store.file("noor", name)
-            store.close()
+class ExportAndImport(WithService):
+    def trained(self) -> str:
+        """An avatar with results: one try that was taken and one that was not."""
+        id = self.ask.new()
+        self.ask.send(id, "head_front", "head_back")
+        folder = self.data / "avatars" / id
+        for name in ("clips/point_2/try-01/clip.mp4", "clips/point_2/try-02/clip.mp4", "clips/point_2/try-02/raw/clip.mp4", "clips/point_2/chosen.json", "pictures/head_neutral-1.png", "pictures/head_neutral-2.png",
+                     "voices/calm-1.mp3", "look/look.bin", "consent/form.pdf", "Notizen für später (1).txt", "empty.bin"):
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(b"" if name == "empty.bin" else os.urandom(70_000))
+        with self.ask.store.edit(id) as (a, _):
+            a.state = "second_yes"
+            for list_, one, file in ((a.movements, "point_2", "clips/point_2/try-02/clip.mp4"), (a.pictures, "head_neutral", "pictures/head_neutral-2.png"), (a.voices, "calm", "voices/calm-1.mp3")):
+                r = next(r for r in list_ if r.id == one)
+                r.state, r.file = "done", file
+        return id
+
+    def test_everything_arrives_identical_on_the_other_device(self):
+        id = self.trained()
+        here = self.files()
+        zipped = self.ask("export_avatar", id, json={"what": "everything"})
+        self.assertEqual((zipped.headers["content-type"], zipped.headers["content-disposition"]), ("application/zip", f'attachment; filename="{id}.zip"'))
+        self.assertIsNone(zipfile.ZipFile(io.BytesIO(zipped.content)).testzip())
+        mine = self.ask("avatar", id)
+        other = self.folder()
+        self.use(other)
+        there = self.started()
+        self.assertEqual(there("import_avatar", files={"file": zipped.content}), mine)
+        self.assertEqual(self.files(other / "avatars"), here)
+        self.assertEqual(there("avatars"), self.ask("avatars"))
+        self.assertEqual(there.store.events(id, 0), self.ask.store.events(id, 0))
+        with self.refused(409, "on this device already"):
+            there("import_avatar", files={"file": zipped.content})
+        self.assertEqual(self.files(other / "avatars"), here)
+        self.nothing_unfinished(there)
+
+    def test_only_what_was_chosen(self):
+        id = self.trained()
+        names = set(zipfile.ZipFile(io.BytesIO(self.ask("export_avatar", id, json={"what": "chosen"}).content)).namelist())
+        everything = {f"{id}/{name}" for name in self.files(self.data / "avatars" / id)} | {"checksums.json"}
+        self.assertEqual(everything - names, {f"{id}/clips/point_2/try-01/clip.mp4", f"{id}/pictures/head_neutral-1.png"})
+        self.assertLess(names, everything)
+
+    def test_a_damaged_or_foreign_file_is_refused(self):
+        id = self.trained()
+        good = self.ask("export_avatar", id, json={"what": "everything"}).content
+        self.ask("delete", id, json={"name": "Noor"})
+
+        def packed(change) -> bytes:
+            """The same zip after a change of its files."""
+            files = {i.filename: zipfile.ZipFile(io.BytesIO(good)).read(i) for i in zipfile.ZipFile(io.BytesIO(good)).infolist()}
+            told = json.loads(files["checksums.json"])
+            change(files, told)
+            files["checksums.json"] = json.dumps(told).encode()
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w") as z:
+                for name, data in files.items():
+                    z.writestr(name, data)
+            return out.getvalue()
+
+        def named(name):
+            def change(files, told):
+                files[f"{id}/{name}"] = b"x"
+                told["files"][name] = {"size": 1, "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}
+            return change
+
+        look = good.index(b"look/look.bin") + 5000
+        for words, data in {
+            "not an exported avatar": b"no zip", "not an exported avatar.": good[:-3000], "not an exported avatar. ": packed(lambda f, t: t.pop("files")), "damaged": good[:look] + b"\0\1\2" + good[look + 3:],
+            "damaged. Export": packed(lambda f, t: f.update({f"{id}/look/look.bin": b"other"})), "not complete": packed(lambda f, t: f.pop(f"{id}/look/look.bin")), "not complete. Export": packed(lambda f, t: f.update(more=b"x")),
+            **{f"not an exported avatar{' ' * i}": packed(named(name)) for i, name in enumerate(("../../x", "../x", "a/../../../x", "/x", "C:/x", "a\\..\\x", "nul", "look/look.bin:x", "LOOK/look.bin"))},
+            "not an exported avatar\t": packed(lambda f, t: t.update(avatar="..")), "not an exported avatar\n": packed(lambda f, t: (t.update(avatar="nul"), [f.update({n.replace(id, "nul"): f.pop(n)}) for n in list(f)])),
+        }.items():
+            with self.subTest(words), self.refused(422, words.strip()):
+                self.ask("import_avatar", files={"file": data})
+        self.assertEqual((self.files(), self.ask("avatars")), ({}, []))
+        self.assertEqual({p.name for p in self.data.iterdir()}, {"avatars", "work", "logs", "index.sqlite", "index.sqlite-wal", "index.sqlite-shm"})
+        self.nothing_unfinished()
+        self.assertEqual(self.ask("import_avatar", files={"file": good})["id"], id)
+
+    def test_while_an_export_goes_out_nothing_of_it_is_deleted(self):
+        id = self.trained()
+        photo = self.ask.avatar(id).photos[0].id
+        (self.data / "avatars" / id / "large.bin").write_bytes(bytes(40_000_000))
+        with self.ask.http.stream("POST", f"/avatars/{id}/export", json={"what": "everything"}) as going:
+            next(pieces := going.iter_raw())
+            with self.refused(409, "being exported right now"):
+                self.ask("delete", id, json={"name": "Noor"})
+            self.ask("change", id, data={"name": "Noor B"})  # this is allowed
+            del pieces
+        for _ in range(100):  # the page has broken it off
+            if not self.ask.store.leaving[id]:
+                break
+            time.sleep(0.05)
+        with self.ask.store.edit(id) as (a, _):
+            a.state = "draft"
+        self.ask("delete_photo", id, photo)
+        self.ask("delete", id, json={"name": "Noor B"})
+        self.assertEqual(self.files(), {})
+
+    def test_the_name_has_to_be_typed(self):
+        id = self.ask.new("Noor")
+        for typed in ("", "noor", "Noor B"):
+            with self.refused(409, "not the name"):
+                self.ask("delete", id, json={"name": typed})
+        self.assertEqual(len(self.ask("avatars")), 1)
+        for folder in (self.data / "avatars" / id, *(self.data / "avatars" / id).rglob("*")):
+            os.chmod(folder, stat.S_IREAD if os.name == "nt" else 0o700)  # Windows marks the folders in Documents as read-only
+        self.ask("delete", id, json={"name": " Noor "})
+        self.assertEqual((self.ask("avatars"), list((self.data / "avatars").iterdir())), ([], []))
+        self.nothing_unfinished()
 
 
-class FirstContract(unittest.TestCase):
-    """The contract of this first service, until prompts 2 and 4 replace both."""
+class Eitan(WithService):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ended(self.ask)
 
-    def test_examples(self):
-        for c in contract.CONTRACT["calls"]:
-            with self.subTest(c["call"]):
-                if "send" in c:
-                    contract.check(c["send"], c["example"])
-                if "answer_example" in c:
-                    contract.check(c["answer"], c["answer_example"])
-                for name, examples in c.get("messages", {}).items():
-                    for example in examples:
-                        contract.check(name, example)
+    def test_he_is_there_from_the_start(self):
+        small_eitan(self.data / "avatars/eitan")
+        before = self.files()
+        self.ask = self.started()
+        a = self.ask.avatar("eitan")
+        self.assertEqual((a.name, a.state, a.example, a.practice, len(a.photos), len(a.voices)), ("Eitan", "draft", True, True, 27, 4))
+        self.assertEqual([(p.id, p.place, p.problem) for p in a.photos], [(id, id, "") for id in PICTURES])
+        self.assertEqual({(v.state, v.practice) for v in a.voices}, {("done", True)})
+        after = self.files()
+        self.assertEqual({k: v for k, v in after.items() if k != "eitan/avatar.json"}, {k: v for k, v in before.items() if k != "eitan/avatar.json"} | {f"eitan/{KEPT}": before["eitan/avatar.json"]})
+        self.ended(self.ask)
+        self.ask = self.started()
+        self.assertEqual(self.files(), after)  # only once
+        self.assertEqual(self.ask("file", "eitan", a.face).headers["content-type"], "image/png")
+        self.ask("delete", "eitan", json={"name": "Eitan"})
+        self.assertEqual(self.files(), {})
 
-    def test_wrong_values_are_named(self):
-        for name, value, words in (("train", {"place": "practice", "gpus": 9}, "gpus"), ("train", {"place": "moon", "gpus": 1}, "place"),
-                                   ("approve", {"which": "third"}, "this"), ("about", {"nme": "x"}, "nme")):
-            with self.subTest(name), self.assertRaisesRegex(contract.Wrong, words):
-                contract.check(name, value)
+    @unittest.skipUnless(KIT.is_dir(), "the kit is not on this device")
+    def test_the_real_one(self):
+        import shutil
+        from .helper import MODELS
+        shutil.copytree(KIT, self.data / "avatars/eitan")
+        shutil.copytree(MODELS, self.data / "models", ignore=lambda folder, names: [n for n in names if "yunet" not in n]) if MODELS.is_dir() else None
+        if (kept := self.data / "avatars/eitan" / KEPT).is_file():
+            kept.replace(kept.with_name("avatar.json"))
+        self.ask = self.started()
+        a = self.ask.avatar("eitan")
+        self.assertEqual(([p.problem for p in a.photos], a.steps[0].state, a.steps[1].done), ([""] * 27, "done", 31))
+        self.assertEqual({len(p.checks) for p in a.photos}, {3})

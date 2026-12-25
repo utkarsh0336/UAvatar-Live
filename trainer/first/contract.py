@@ -1,4 +1,4 @@
-"""The contract of the first service, with first_contract.json. The pages still speak it. Prompt 2 puts the service, prompt 4 the pages on trainer/contract; then this goes."""
+"""The contract of the first version, with contract.json."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import fastjsonschema
 
-CONTRACT = json.loads((Path(__file__).parent / "first_contract.json").read_text("utf-8"))
+CONTRACT = json.loads((Path(__file__).parent / "contract.json").read_text("utf-8"))
 
 
 class Wrong(ValueError):

@@ -1,138 +1,232 @@
 """The avatars on the disk. One avatar is one folder, and this folder is the truth:
 
-    avatars/<id>/avatar.json      name, photos, state, yes, runs with their costs
-    avatars/<id>/jobs/*.json      every job with all its tries and checks
-    avatars/<id>/<step>/          every result, for example movements/write2_1-1.jpg
-
-SQLite is only a fast index. It is built again from the folders at every start, so a folder that was copied here from my other device is simply there.
+    avatars/<id>/avatar.json     the avatar, in the form of the contract. Only the service writes it
+    avatars/<id>/events.jsonl    what happened, one line each
+    avatars/<id>/photos/ ...     its files. A file that is there is complete
+    work/now/                    everything unfinished: uploads, imports, files that are just being written or deleted. Every start empties it
+    index.sqlite                 a fast index for lists and events. Every start builds it again from the folders, so it can be deleted, and a folder that
+                                 was copied here from my other device is simply there
 """
 from __future__ import annotations
 
 import json
-import shutil
+import re
+import secrets
 import sqlite3
+import tempfile
 import threading
-import time
+from collections import Counter
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
 
-from ..files import now, write
+from ..contract import Avatar, Event, Short, ValidationError
+from ..files import gone, move, safe, write
 from ..settings import data
+from . import kit
+from .overview import complete
+from .problems import Refused
 
-NEW = {"id": "", "name": "", "person": "ai", "look": "man", "about": "", "created": "", "changed": "", "state": "draft", "reason": "", "before": "",
-       "voice_words": "", "consent": "", "pictures": [], "voices": [], "voice": "", "yes": {}, "runs": [], "notes": []}
-NOTES = 40
+GONE = "This avatar does not exist any more."
+NO_FILE = "There is no such file."
+NO_ROOM = "There is not enough room on this disk. Delete something and try again."
 
 
 class Store:
     def __init__(self) -> None:
         self.home = data()
-        self.folder = self.home / "avatars"
-        self.folder.mkdir(parents=True, exist_ok=True)
-        self.lock = threading.Condition()  # everything here happens under this lock; it also wakes those who wait for a change
-        self.version: dict[str, int] = {}
-        self.build()
+        self.avatars, self.now = self.home / "avatars", self.home / "work/now"
+        for folder in (self.avatars, self.now):
+            folder.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()  # every change happens under it, so two at the same moment come one after the other
+        self.version: Counter[str] = Counter()  # counts up with every news of an avatar: who listens looks here first
+        self.leaving: Counter[str] = Counter()  # exports that are on their way out
+        self.db: sqlite3.Connection | None = None
 
-    def build(self) -> None:
-        """Forgets the index and reads every folder again."""
-        with self.lock:
-            index = self.home / "index.sqlite"
-            index.unlink(missing_ok=True)
-            self.db = sqlite3.connect(index, check_same_thread=False, isolation_level=None)
-            self.db.executescript("""
-                pragma journal_mode = off; pragma synchronous = off;
-                create table avatars (id text primary key, created text, data text);
-                create table jobs (avatar text, id text, n integer, data text, primary key (avatar, id));""")
-            for file in sorted(self.folder.glob("*/avatar.json")):
-                try:
-                    avatar = {**NEW, **json.loads(file.read_text("utf-8")), "id": file.parent.name}
-                    jobs = [json.loads(f.read_text("utf-8")) for f in (file.parent / "jobs").glob("*.json")]
-                except (OSError, ValueError) as e:
-                    print(f"{file.parent} cannot be read and is left out: {e}")
-                    continue
-                self._index(avatar)
-                for job in jobs:
-                    self._index_job(avatar["id"], job)
+    def begin(self) -> None:
+        """Before the first call: throws away what an earlier service did not finish. Uploads wait in the same folder until they are complete."""
+        gone(self.now)
+        self.now.mkdir(parents=True, exist_ok=True)
+        tempfile.tempdir = str(self.now)
 
     def close(self) -> None:
+        tempfile.tempdir = None
         with self.lock:
             self.db.close()
 
-    # --- avatars ---
-    def ids(self) -> list[str]:
-        with self.lock:
-            return [r[0] for r in self.db.execute("select id from avatars order by created, id")]
+    @contextmanager
+    def unfinished(self, what: str) -> Iterator[Path]:
+        """A folder for something that is not complete yet. What is still in it at the end goes."""
+        folder = Path(tempfile.mkdtemp(prefix=f"{what}-", dir=self.now))
+        try:
+            yield folder
+        finally:
+            gone(folder)
 
-    def avatar(self, id: str) -> dict | None:
+    # --- the index ---
+    def build(self) -> tuple[int, int]:
+        """Reads every folder again. Tells how many avatars and events there are."""
         with self.lock:
-            row = self.db.execute("select data from avatars where id = ?", (id,)).fetchone()
-        return json.loads(row[0]) if row else None
+            try:
+                return self._build()
+            except sqlite3.DatabaseError:  # the file is damaged, and it is only an index
+                self.db.close()
+                for ending in ("", "-wal", "-shm"):
+                    (self.home / f"index.sqlite{ending}").unlink(missing_ok=True)
+                return self._build()
+
+    def _build(self) -> tuple[int, int]:
+        self.db = db = sqlite3.connect(self.home / "index.sqlite", check_same_thread=False, isolation_level=None, timeout=30)
+        for setting in ("journal_mode = wal", "synchronous = normal", "secure_delete = on"):  # a deleted name is gone from this file too
+            db.execute(f"pragma {setting}")
+        db.execute("begin immediate")
+        for (table,) in db.execute("select name from sqlite_master where type = 'table'").fetchall():  # also those of an older version
+            db.execute(f'drop table "{table}"')
+        db.execute("create table avatars (id text primary key, created text, short text)")
+        db.execute("create table events (avatar text, id integer, data text, primary key (avatar, id)) without rowid")
+        for folder in sorted(f for f in self.avatars.iterdir() if f.is_dir()):
+            try:
+                self._index(self._read(folder))
+            except (OSError, ValueError) as e:
+                print(f"{folder} is left out: {str(e).splitlines()[0]}")
+        db.execute("commit")
+        return tuple(db.execute(f"select count(*) from {table}").fetchone()[0] for table in ("avatars", "events"))
+
+    def _read(self, folder: Path) -> Avatar:
+        if not re.fullmatch("[a-z0-9-]{1,40}", folder.name):
+            raise ValueError("the name of its folder may only have small letters, digits and hyphens")
+        text = (folder / "avatar.json").read_bytes()
+        try:
+            avatar = Avatar.model_validate_json(text)
+        except ValidationError:
+            if not kit.is_kit(old := json.loads(text)):
+                raise
+            avatar = complete(kit.avatar(old, folder))
+            write(folder / kit.KEPT, text, self.now)  # the points of the stylus in the cut-outs stand only there
+            write(folder / "avatar.json", _json(avatar), self.now)
+        before = avatar.model_copy()
+        avatar.id = folder.name  # it may have been copied by hand
+        if avatar.consent and not (folder / avatar.consent.file).is_file():
+            avatar.consent = None  # no form, no consent
+        if avatar != before:
+            write(folder / "avatar.json", _json(avatar), self.now)
+        return avatar
+
+    def _index(self, a: Avatar) -> None:
+        """A whole folder: the avatar and its events."""
+        self._list(a)
+        self.db.executemany("insert or replace into events values (?, ?, ?)", [(a.id, e.id, e.model_dump_json()) for e in _events(self.avatars / a.id / "events.jsonl")])
+
+    def _list(self, a: Avatar) -> None:
+        short = Short(**{name: getattr(a, name) for name in Short.model_fields})
+        self.db.execute("insert or replace into avatars values (?, ?, ?)", (a.id, a.created.isoformat(), short.model_dump_json()))
+
+    # --- avatars ---
+    def list(self) -> list[Short]:
+        with self.lock:
+            return [Short.model_validate_json(row[0]) for row in self.db.execute("select short from avatars order by created, id")]
+
+    def avatar(self, id: str) -> Avatar:
+        with self.lock:
+            try:
+                return Avatar.model_validate_json((self.avatars / id / "avatar.json").read_bytes())
+            except FileNotFoundError:
+                raise Refused(404, GONE) from None
 
     @contextmanager
-    def edit(self, id: str) -> Iterator[dict]:
-        """The avatar to change. It is saved when the block ends without an error."""
+    def edit(self, id: str) -> Iterator[tuple[Avatar, Callable]]:
+        """The avatar to change, and `tell(kind, say, item)` for what the pages should hear. It is saved when the block ends without an error."""
         with self.lock:
-            avatar = self.avatar(id)
-            yield avatar
-            self.save(avatar)
+            avatar, news = self.avatar(id), []
+            yield avatar, lambda kind, say="", item="": news.append((kind, say, item))
+            avatar.changed = datetime.now(timezone.utc)
+            write(self.avatars / id / "avatar.json", _json(complete(avatar)), self.now)
+            self._list(avatar)
+            for kind, say, item in news or [("state", "", "")]:
+                self.tell(avatar, kind, say, item)
 
-    def save(self, avatar: dict) -> None:
+    def free(self, id: str) -> None:
+        if (self.avatars / id).exists():
+            raise Refused(409, "This avatar is on this device already. Delete it here first if you want the one from the file.")
+
+    def take_in(self, folder: Path, avatar: Avatar) -> None:
+        """A complete folder moves in, in one go. It never takes the place of an avatar that is there."""
         with self.lock:
-            avatar["changed"] = now()
-            avatar["notes"] = avatar["notes"][-NOTES:]
-            write(self.folder / avatar["id"] / "avatar.json", avatar)
+            self.free(avatar.id)
+            move(folder, self.avatars / avatar.id)
             self._index(avatar)
-            self._tell(avatar["id"])
+            self.version[avatar.id] += 1
 
-    def remove(self, id: str) -> None:
+    def delete(self, id: str) -> None:
+        """Everything of it goes."""
         with self.lock:
-            for pause in (0.1, 0.5, 2, 0):  # Windows: a page may still be reading a file
-                try:
-                    shutil.rmtree(self.folder / id)
-                    break
-                except FileNotFoundError:
-                    break
-                except PermissionError:
-                    if not pause:
-                        raise
-                    time.sleep(pause)
+            self._away(id, self.avatars / id)
             self.db.execute("delete from avatars where id = ?", (id,))
-            self.db.execute("delete from jobs where avatar = ?", (id,))
-            self._tell(id)
+            self.db.execute("delete from events where avatar = ?", (id,))
+            self.version[id] += 1
 
-    # --- jobs ---
-    def jobs(self, id: str) -> list[dict]:
+    def remove(self, id: str, name: str) -> None:
+        """One file goes from the disk, not only from the page."""
         with self.lock:
-            return [json.loads(r[0]) for r in self.db.execute("select data from jobs where avatar = ? order by n", (id,))]
+            self._away(id, self.file(id, name))
 
-    def save_job(self, id: str, job: dict) -> None:
-        with self.lock:
-            write(self.folder / id / "jobs" / f"{job['id']}.json", job)
-            self._index_job(id, job)
+    def _away(self, id: str, path: Path) -> None:
+        """First out of sight in one go, then from the disk. What a virus scanner still holds goes at the next start."""
+        if self.leaving[id]:
+            raise Refused(409, "This avatar is being exported right now. Wait until the file is complete.")
+        old = self.now / f"deleted-{secrets.token_hex(4)}"
+        try:
+            move(path, old)
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            raise Refused(409, "Another program has a file of this avatar open. Close it and try again.") from None
+        gone(old)
 
-    # --- files ---
     def file(self, id: str, name: str) -> Path:
         """A file of this avatar. A path that leads out of its folder is refused."""
-        folder = (self.folder / id).resolve()
-        path = (folder / name).resolve()
-        if folder not in path.parents or set(name) & set(":\\"):  # C:/x or a hidden stream of a file on Windows; refused on every device
-            raise ValueError("outside of the folder")
+        folder = (self.avatars / id).resolve()
+        if not safe(name) or folder not in (path := (folder / name).resolve()).parents:
+            raise Refused(404, NO_FILE)
         return path
 
-    # --- waiting for a change ---
-    def wait(self, id: str, seen: int, seconds: float) -> int:
-        """Comes back when the avatar has changed since version `seen`, or after some seconds."""
+    # --- events ---
+    def tell(self, a: Avatar, kind: str, say: str = "", item: str = "") -> None:
+        """Keeps one event in the folder and in the index, and wakes the pages that listen."""
         with self.lock:
-            self.lock.wait_for(lambda: self.version.get(id, 0) != seen, seconds)
-            return self.version.get(id, 0)
+            event = Event(id=self.last(a.id) + 1, at=datetime.now(timezone.utc), kind=kind, say=say, state=a.state, progress=a.progress, item=item)
+            with open(self.avatars / a.id / "events.jsonl", "ab") as f:
+                f.write(event.model_dump_json().encode() + b"\n")
+            self.db.execute("insert into events values (?, ?, ?)", (a.id, event.id, event.model_dump_json()))
+            self.version[a.id] += 1
 
-    def _tell(self, id: str) -> None:
-        self.version[id] = self.version.get(id, 0) + 1
-        self.lock.notify_all()
+    def last(self, id: str) -> int:
+        with self.lock:
+            return self.db.execute("select coalesce(max(id), 0) from events where avatar = ?", (id,)).fetchone()[0]
 
-    def _index(self, a: dict) -> None:
-        self.db.execute("insert or replace into avatars values (?, ?, ?)", (a["id"], a["created"], json.dumps(a)))
+    def events(self, id: str, after: int) -> list[Event]:
+        with self.lock:
+            return [Event.model_validate_json(row[0]) for row in self.db.execute("select data from events where avatar = ? and id > ? order by id", (id, after))]
 
-    def _index_job(self, id: str, job: dict) -> None:
-        self.db.execute("insert or replace into jobs values (?, ?, ?, ?)", (id, job["id"], job["n"], json.dumps(job)))
+
+def _json(a: Avatar) -> bytes:
+    return a.model_dump_json(indent=1).encode()
+
+
+def _events(file: Path) -> list[Event]:
+    """All events of a folder. A power cut can leave half a line at the end: it is cut off, so that the next event begins on a line of its own."""
+    if not file.is_file():
+        return []
+    text = file.read_bytes()
+    whole = text[: text.rfind(b"\n") + 1]
+    if whole != text:
+        with open(file, "r+b") as f:
+            f.truncate(len(whole))
+    events = []
+    for line in whole.splitlines():
+        try:
+            events.append(Event.model_validate_json(line))
+        except ValidationError:
+            continue
+    return events

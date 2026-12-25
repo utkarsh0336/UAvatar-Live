@@ -6,15 +6,16 @@ at the end; with a path behind the command the folder is kept there.
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
 
+from ..files import gone
 from ..names import UPLOAD
 from ..settings import big, data as private
+from . import sample
 from .client import Client, drawn
 
 
@@ -23,9 +24,9 @@ def main(keep: str = "") -> None:
     if not kit.is_dir():
         sys.exit(f"The files of the kit are missing: {kit}")
     data = Path(keep) if keep else Path(tempfile.mkdtemp(prefix="trainer-practice-"))
-    shutil.copytree(kit, data / "avatars/eitan")
+    sample(kit, data / "avatars/eitan")
     os.environ |= {"UAVATAR_TRAINER_BIG": str(big("")), "UAVATAR_TRAINER_DATA": str(data)}  # the models stay where they are
-    from ..service.web import Server  # only now: it opens the folder
+    from .web import Server  # only now: it opens the folder
 
     server, began = Server(0), time.monotonic()
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -62,7 +63,7 @@ def main(keep: str = "") -> None:
     finally:
         server.close()
         if not keep:
-            shutil.rmtree(data, ignore_errors=True)
+            gone(data)
 
 
 if __name__ == "__main__":

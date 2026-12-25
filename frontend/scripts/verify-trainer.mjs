@@ -279,17 +279,23 @@ async function realPerson() {
   await until("Your first yes");
   const focus = () => page.evaluate(() => (({ activeElement: e }) => (e.getAttribute("aria-label") || e.closest("label")?.innerText || e.innerText || e.labels?.[0]?.innerText || "").trim())(document));
   const tabTo = async (name) => {
+    const passed = new Set();
     for (let i = 0; i < 90; i++) {
       await page.keyboard.press("Tab");
-      if ((await focus()).startsWith(name)) return page.evaluate(() => [document.activeElement, document.activeElement.closest("label")].some((e) => e && (getComputedStyle(e).outlineStyle !== "none" || getComputedStyle(e).boxShadow !== "none")));
+      const at = await focus();
+      if (at.startsWith(name)) return page.evaluate(() => [document.activeElement, document.activeElement.closest("label")].some((e) => e && (getComputedStyle(e).outlineStyle !== "none" || getComputedStyle(e).boxShadow !== "none")));
+      passed.add(at.split("\n")[0]);
     }
+    console.log(`      the Tab key did not lead to "${name}", only to: ${[...passed].join(", ")}`);
     return false;
   };
   const keys = [await tabTo("Calm")];
   await page.keyboard.press("ArrowDown");
   keys.push(await page.getByRole("radio", { name: "British" }).isChecked(), await tabTo("Yes, this is right"));
   await page.keyboard.press("Enter");
-  keys.push(await until("Time and cost"), await tabTo("Practice mode"), await tabTo("6"));
+  keys.push(await until("Time and cost"));
+  await page.getByRole("radio", { name: /^Practice mode/ }).waitFor(); // the places come with a call of their own, a moment after the title
+  keys.push(await tabTo("Practice mode"), await tabTo("6"));
   await page.keyboard.press("ArrowRight");
   keys.push(await page.getByRole("radio", { name: /^7 / }).isChecked(), await tabTo("My limit in rupees"));
   await page.keyboard.type("1500");

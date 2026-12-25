@@ -11,10 +11,9 @@ import time
 import traceback
 from typing import Callable
 
-from .. import steps
-from ..gpu import Lost, NoGpu, Place, rupees
 from ..files import now, write
-from ..steps import checks
+from . import checks, steps
+from .gpu import Lost, NoGpu, Place, rupees
 from .store import Store
 
 PAUSE = float(os.environ.get("TRAINER_PAUSE", "0.05"))  # seconds between two looks at the GPUs; the tests do not wait

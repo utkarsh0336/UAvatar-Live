@@ -2,6 +2,7 @@
 
 This folder is the common memory of the desktop and the laptop. Claude reads this file first in every session, on both devices, and goes on by itself with "Next step".
 What was done on which day stands in one file for each day: [2026-12-25.md](2026-12-25.md) is the newest, [before-2026-12-25.md](before-2026-12-25.md) holds everything before it.
+The owner's plan for the work of now is the PDF [Avatar_Trainer_backend_prompts_English.pdf](Avatar_Trainer_backend_prompts_English.pdf). The same 18 prompts as text, one file each: [prompts](../docs/avatar-trainer/prompts/README.md).
 
 **Aapke liye (simple Hindi):**
 
@@ -14,9 +15,9 @@ What was done on which day stands in one file for each day: [2026-12-25.md](2026
 
 | | |
 |---|---|
-| **Turn** | desktop, 25 December 2026, 14:50 to 15:34 IST |
-| **Handed over** | yes, 25 December 2026, 15:34 IST: everything is on GitHub and its checks are green (`79c6643`). Either device may go on |
-| **Next step** | Avatar Trainer, **prompt 2 of 18**: [the service](../docs/avatar-trainer/prompts/02.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. First time on this device: run the one setup command in [trainer/README.md](../trainer/README.md) |
+| **Turn** | desktop, since 25 December 2026, 15:38 IST |
+| **Handed over** | no, the desktop is at work on prompt 3 |
+| **Next step** | Avatar Trainer, **prompt 3 of 18**: [jobs, costs and the practice run](../docs/avatar-trainer/prompts/03.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. First time on this device: run the one setup command in [trainer/README.md](../trainer/README.md) |
 | **Waits for the owner** | on the laptop: the newest kit, `avatar-trainer-kit (1).zip`, has to lie in Downloads before the setup command. The six pictures of the cards, see "Only on one device" |
 
 ## Routine
@@ -54,12 +55,13 @@ Only one device works at a time. Never both.
 | Nancy, live video call | FlashTalk-14B on eight rented GPUs was fast enough in a test on 22 December | not live; every run needs the owner's yes and a limit | [plan](../docs/FLASHTALK_LIVE_PLAN.md) |
 | Sofia | 3D avatar on the first page: 215 recorded lines, chosen by fixed rules, no language model | live | [STATUS](../docs/STATUS.md) |
 | Education prototype | Nancy teaches at a chalkboard | a prototype, not part of the website | [README](../education/README.md) |
-| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompt 1 of 18 is done, 2 to 6 have first parts. Everything on the pages is still practice | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md) |
+| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompts 1 and 2 of 18 are done, 3 to 6 have first parts. Everything on the pages is still practice | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md), [the owner's PDF](Avatar_Trainer_backend_prompts_English.pdf) |
 | Work of 23 December on the desktop | sales, education and training as modules, classroom, 20 avatars | set aside, not on GitHub: local branch `backup/studio-classroom-2026-12-23` on the desktop. It clashes with the new website. Do not merge it unless the owner asks | |
 
 ## What the owner has decided
 
 - **GitHub:** the repository is public, and that is fine for the owner (25 December 2026). So nothing private may ever go in. Only `main`. No other branches there, never a forced push. Both devices pull before the work and push after it.
+- **Avatar Trainer:** when a prompt is completely done, the next one starts without asking (25 December 2026). Prompts 14 to 17 still need the owner's yes, with a place and a limit.
 - **Money:** free first. No rented GPU, no paid service, no new account without the owner's yes to exactly that run, with a limit in rupees. The desktop's own RTX 3050 may be used.
 - **Answers to the owner:** simple Hindi in Roman letters, short. Times in IST. Show pictures and demos where there are any.
 - **Avatars:** they have to look like a real person: natural, never generated or robotic, and the face must never change. An AI-made teacher is never called a real person. No job labels: any avatar can do anything.

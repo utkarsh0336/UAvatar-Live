@@ -9,9 +9,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from ..lists import load
 from ..names import UPLOAD
-from ..service import first_contract as contract
+from . import contract
 
 CALLS = {c["call"]: c for c in contract.CONTRACT["calls"]}
 
@@ -84,15 +83,6 @@ def form(files: dict[str, bytes], fields: dict[str, str] | None = None) -> tuple
     for name, data in files.items():
         out += f'--{border}\r\nContent-Disposition: form-data; name="{name}"; filename="{name}.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode() + data + b"\r\n"
     return out + f"--{border}--\r\n".encode(), {"Content-Type": f"multipart/form-data; boundary={border}"}
-
-
-def private_folder(data: Path) -> Path:
-    """What the start of the service looks for in the private folder, as small files: on GitHub there is no kit."""
-    from ..contract import Lesson
-    for sound in Lesson(**load("sample_lesson")).sounds():
-        (data / "practice" / sound).parent.mkdir(parents=True, exist_ok=True)
-        (data / "practice" / sound).write_bytes(b"a sound")
-    return data
 
 
 def drawn(size=(1100, 1100), light=170, kind="JPEG", **save) -> bytes:

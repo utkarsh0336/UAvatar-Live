@@ -27,7 +27,8 @@ python="$(find_python)"
 if [ -z "$python" ]; then
   echo "This computer has no Python 3.12. A free one is loaded, 31 MB ..."
   mkdir -p "$envs"
-  curl -fsSL -o "$envs/python.tar.gz" "https://github.com/astral-sh/python-build-standalone/releases/download/$release/${name/+/%2B}"
+  # A connection that hangs is given up and tried again.
+  curl -fsSL --connect-timeout 20 --speed-time 30 --speed-limit 1000 --retry 5 --retry-all-errors -o "$envs/python.tar.gz" "https://github.com/astral-sh/python-build-standalone/releases/download/$release/${name/+/%2B}"
   if ! echo "$sha  $envs/python.tar.gz" | sha256sum --check --status; then
     rm "$envs/python.tar.gz"
     echo "The loaded Python is not the one that was expected. It was deleted and not used. Run this command again."

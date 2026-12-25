@@ -2,7 +2,8 @@
 
 The owner's file "The whole backend in 18 prompts" (25 December 2026), word for word, one file for each prompt. They replace the eight stages of the first kit.
 
-- Do **one** prompt only, exactly as it stands: the one that is named. If none is named: the next open one in [../STATUS.md](../STATUS.md). Then stop and report.
+- Do **one** prompt at a time, exactly as it stands: the one that is named. If none is named: the next open one in [../STATUS.md](../STATUS.md).
+- When every line under "Done when" is true, report and go on with the next prompt without asking. The owner wants it so since 25 December 2026; the sentence "Do not start prompt ..." at the end of each prompt was written before that.
 - Prompts 14 to 17 never start without the owner's place and limit, or their yes. Without that, not one rupee is spent.
 
 | No. | Prompt | Where | Cost |

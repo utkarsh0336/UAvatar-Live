@@ -11,7 +11,7 @@ from unittest import mock
 
 from .. import lists, prepare
 from ..settings import REPO, Limits, Settings, Wrong, settings
-from .client import private_folder
+from .helper import private_folder
 
 
 class Folder(unittest.TestCase):

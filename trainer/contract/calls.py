@@ -6,8 +6,15 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from .models import (Approve, Avatar, AvatarId, Delete, Export, GoOnWith, MovePhoto, Place, Problem, Short, StartCheck, Stopped, Train, Upload, Verdict)
 
-app = FastAPI(title="Avatar Trainer", version="1", summary="Photos of one person become a teacher at a smart board. Only for the pages on this PC.",
-              responses={"4XX": {"model": Problem, "description": "One plain sentence, and what helps."}}, generate_unique_id_function=lambda route: route.name)
+
+def empty() -> FastAPI:
+    """An app without calls. The contract and the service begin with the same one."""
+    return FastAPI(title="Avatar Trainer", version="1", summary="Photos of one person become a teacher at a smart board. Only for the pages on this PC.",
+                   responses={"4XX": {"model": Problem, "description": "One plain sentence, and what helps."}}, generate_unique_id_function=lambda route: route.name,
+                   docs_url=None, redoc_url=None, telemetry={"tracing": False, "metrics": False, "logs": False})  # nothing from the internet, and nothing goes there
+
+
+app = empty()
 
 NAME, WORDS = Form(max_length=20), Form(max_length=80, description="Words about the voice.")
 PERSON = Form(description="A real person: no photo is taken in without the signed form as `consent`.")
