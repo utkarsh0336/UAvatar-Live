@@ -55,6 +55,7 @@ OTHERS = {
     "lips": ("face", "Lips and voice", "face/lips"),
     "lesson": ("teach", "The sample lesson", "lesson"),
 }
+LESSON = "lesson.json"  # the file of the sample lesson, in the form of contract.Lesson
 # What I judge: the first two at the first yes, the other six at the second.
 PARTS = {
     "pictures": "Pictures",

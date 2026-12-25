@@ -124,13 +124,22 @@ def website() -> str:
     return "loaded"
 
 
+def switch(file: Path = REPO / "frontend/.env.local") -> str:
+    """With VITE_TRAINER=1 the studio pages use the service. Everything else in the file stays, also when I set the switch to something else."""
+    lines = file.read_text("utf-8").splitlines() if file.is_file() else []
+    if mine := next((line for line in lines if line.replace(" ", "").startswith("VITE_TRAINER=")), ""):
+        return f"is there: {mine}"
+    write(file, "\n".join([*lines, "VITE_TRAINER=1", ""]).encode())
+    return "written: VITE_TRAINER=1"
+
+
 def main() -> None:
     if sys.version_info[:2] != (3, 12):
         sys.exit("The module is tried out with Python 3.12 only. Use trainer/setup.ps1 or trainer/setup.sh: they find it or load it.")
     print(f"The private data of this device: {data()}")
     done = {"Python packages": packages(), "Private part of the kit": kit(), "Pictures of the pages": studio_pictures(), "Face finder YuNet": face_finder()}
     if "--without-pages" not in sys.argv:
-        done["Packages of the website"] = website()
+        done |= {"Packages of the website": website(), "Switch of the pages": switch()}
     for name, say in done.items():
         print(f"  {name:24} {say}")
     if "MISSING" in done["Private part of the kit"]:

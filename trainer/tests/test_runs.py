@@ -240,6 +240,64 @@ class Again(Quick):
         self.assertEqual([v.tries for v in ask.until(id).voices], [3, 2, 2, 2])
 
 
+class Marks(Quick):
+    """Several parts at once: first I only mark them, then one run makes them all."""
+
+    def test_two_parts_in_one_run_and_a_mark_that_i_take_back(self):
+        ask = self.ask
+        id = ask.checked()
+        self.almost(id, "write2_1")
+        ask.train(id, 2)
+        a = ask.until(id)
+        self.assertEqual({p.id: len(p.made) for p in a.parts}, {"pictures": 27, "voices": 4, "look": 9, "movements": 80, "expressions": 16, "voice": 4, "writing": 24, "questions": 1})
+        self.assertEqual(next(p.made[0] for p in a.parts if p.id == "writing"), "movements/write1_1")
+        for part in ("look", "movements", "expressions", "voice", "writing", "questions"):
+            ask("verdict", id, json={"part": part, "word": "good"})
+        mark = lambda part, *items, **more: Avatar(**ask("verdict", id, json={"part": part, "word": "again", "items": items, "start": False, **more}))
+        waiting = lambda a: {r.id for r in (*a.poses, *a.movements, *a.expressions, *a.others) if r.state != "done"}
+        for part, items in (("writing", ["write2_1", "write2_2"]), ("expressions", ["smile"]), ("writing", ["write2_2"]), ("movements", ["point_2"]), ("questions", [])):
+            a = mark(part, *items, wrong="too fast")
+        self.assertEqual((a.state, waiting(a), len(a.costs)), ("second_yes", {"write2_2", "smile", "point_2", "lesson"}, 2))  # nothing runs
+        with self.refused(409, "Still open: Movements, Facial expressions, Writing on the smart board, Answering questions"):
+            ask("approve", id, json={"which": "second"})
+        a = Avatar(**ask("verdict", id, json={"part": "movements", "word": "good"}))  # writing shares its clips and stays marked
+        self.assertEqual(waiting(a), {"write2_2", "smile", "lesson"})
+        a = Avatar(**ask("verdict", id, json={"part": "questions", "word": ""}))
+        self.assertEqual((waiting(a), [p.again for p in a.parts if p.at == "second"], a.parts[-1].word), ({"write2_2", "smile"}, [0] * 6, ""))
+        ask("verdict", id, json={"part": "questions", "word": "good"})
+        practice = ask("places", params={"avatar": id})[0]
+        self.assertLess(practice["training"][0]["seconds"], 3000)  # the price of two clips, not of everything
+        ask.train(id, 2)
+        a = ask.until(id)
+        self.assertEqual({p.id: (p.word, p.new, p.again) for p in a.parts if p.at == "second"}, {
+            "look": ("good", False, 0), "movements": ("", True, 0), "expressions": ("", True, 1), "voice": ("good", False, 0), "writing": ("", True, 1), "questions": ("good", False, 0)})
+        self.assertEqual({r.id: (r.tries, r.again) for r in (*a.movements, *a.expressions) if r.tries > 1}, {"write2_2": (2, "too fast"), "smile": (2, "too fast")})
+
+    def test_a_mark_takes_my_yes_away(self):
+        ask = self.ask
+        id = ask.checked()
+        self.assertTrue(ask.avatar(id).yes.first)
+        a = Avatar(**ask("verdict", id, json={"part": "pictures", "word": "again", "items": ["head_neutral"], "start": False}))
+        self.assertEqual((a.state, a.yes.first, [p.id for p in a.pictures if p.state != "done"]), ("first_yes", None, ["head_neutral"]))
+        with self.refused(409, "You marked something to be made again"):
+            ask("approve", id, json={"which": "first", "voice": "calm"})
+        ask("check", id, json={})
+        a = ask.until(id)
+        self.assertEqual(({p.id for p in a.pictures if p.tries == 2}, [p.again for p in a.parts][:2]), ({"head_neutral"}, [1, 0]))
+        ask("approve", id, json={"which": "first", "voice": "calm"})
+        self.almost(id, "write2_1")
+        ask.train(id, 1)
+        ask.until(id)
+        for part in PARTS:
+            if part not in ("pictures", "voices"):
+                ask("verdict", id, json={"part": part, "word": "good"})
+        self.assertEqual(ask("approve", id, json={"which": "second"})["state"], "ready")
+        a = Avatar(**ask("verdict", id, json={"part": "look", "word": "again", "items": ["ready"], "start": False}))
+        self.assertEqual((a.state, a.yes.second, a.version), ("second_yes", None, 1))
+        self.assertEqual(ask("verdict", id, json={"part": "look", "word": "good"})["state"], "second_yes")  # taken back; publishing needs my yes again
+        self.assertEqual(ask("approve", id, json={"which": "second"})["version"], 2)
+
+
 class StopAndGoOn(Quick):
     def test_stop_keeps_everything_that_is_finished(self):
         ask = self.ask

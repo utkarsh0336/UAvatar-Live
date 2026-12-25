@@ -26,8 +26,9 @@ def run(folder: Path) -> JobResult:
     result = JobResult(job=job.id, place=job.place, seconds=0, practice=job.place == "practice")
     try:
         result.files, result.checks = work(job)(job, folder / "in", out)
-        for file in out.iterdir():  # before anybody hears that it is finished
-            keep(file)
+        for file in out.rglob("*"):  # before anybody hears that it is finished
+            if file.is_file():
+                keep(file)
     except Exception as e:
         traceback.print_exc()
         said = str(e).strip().splitlines()

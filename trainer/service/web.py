@@ -112,9 +112,11 @@ class Door:
             if not (no := self._no(scope, headers)):
                 try:
                     await self.app(scope, receive, sending)
-                except Exception:
-                    told["status"] = told["status"] or 500
-                    raise
+                except Exception as wrong:
+                    gone = told["status"] and isinstance(wrong, OSError)  # a file that I deleted while it was on its way: the answer breaks off
+                    told["status"] = 0 if gone else told["status"] or 500
+                    if not gone:
+                        raise
             elif scope["type"] == "http":
                 await _answer(no)(scope, receive, sending)
             else:

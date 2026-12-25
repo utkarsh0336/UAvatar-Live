@@ -8,7 +8,7 @@ from pydantic import TypeAdapter
 
 from .. import contract, names
 from ..contract import models
-from ..contract.__main__ import HERE, files
+from ..contract.__main__ import HERE, TYPES, files, first_line
 from ..contract.calls import app
 from ..contract.examples import EXAMPLES
 from ..lists import load
@@ -35,7 +35,8 @@ class Contract(unittest.TestCase):
 
     def test_the_files_are_as_new_as_the_models(self):
         for name, text in files().items():
-            self.assertEqual((HERE / name).read_text("utf-8"), text, f"{name} is old: python -m trainer.contract")
+            self.assertEqual((HERE / name).read_text("utf-8"), text, f"{name} is old: python -m trainer contract")
+        self.assertEqual(TYPES.read_text("utf-8").split("\n")[0], first_line(files()["openapi.json"]), "the types of the pages are old: python -m trainer contract")
 
     def test_one_example_of_each(self):
         self.assertEqual(set(THINGS), set(EXAMPLES))
@@ -92,9 +93,8 @@ PAGES = {
         Own.photos Avatar.photos       Own.person Avatar.person       Own.consent Consent.file       Own.voiceWords Avatar.voice_words
         Own.cards Cost.gpus            Own.voice Avatar.voice         Own.moment Progress.percent    Own.verdict Part.word          Own.redoing Part.state
         Own.redone Part.new            Own.tries Part.again
-        example Short.example          useAvatars -                   find -                         change -                       remove -
-        create -                       isTheirs Short.example         called Avatar.name             release -                      samplePhotos Short.example
-        checkPhoto Photo.checks""",
+        useAvatars -                   find -                         change -                       remove -                       create -
+        isTheirs Short.example         called Avatar.name             release -                      samplePhotos Short.example     checkPhoto Photo.checks""",
 }
 
 

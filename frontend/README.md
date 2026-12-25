@@ -40,8 +40,8 @@ With the dev server running (or the production build: `npm run build`, `npm run 
 | `node scripts/verify-sofia-talk.mjs` | 14 spoken talks with a simulated visitor: she answers once, never repeats herself, can be interrupted |
 | `node scripts/verify-sofia-brain.mjs` | what she understands, and that every line has a recording (no browser needed) |
 | `node scripts/verify-sofia-speed.mjs` | how long she needs to answer |
-| `node scripts/verify-studio.mjs <outDir>` | the whole way through the custom module |
-| `node scripts/verify-trainer.mjs <outDir>` | the same pages with the service of [trainer](../trainer/README.md), which it starts by itself; needs the private sample files |
+| `node scripts/verify-studio.mjs <outDir>` | the whole way through the preview of the custom module: start the website with `VITE_TRAINER=0` for it, if `.env.local` has the switch |
+| `node scripts/verify-trainer.mjs <outDir>` | the same way with the service of [trainer](../trainer/README.md): with the mouse, with the keyboard alone, on a phone, in two windows, and with a lost connection. It starts everything by itself and needs the private sample files |
 
 The pictures in `<outDir>` contain private portraits, so keep them out of Git. The spoken talks run in real time, 14 at once: do not start other tests beside them. Tools to change Sofia's lines and her picture: `scripts/sofia/README.md`. The older tests (`verify-voice`, `verify-conversation`, …) need the backend, and some of them paid services; `scripts/enter.mjs` leads them from the first page to the microphone check.
 
@@ -51,7 +51,9 @@ The pictures in `<outDir>` contain private portraits, so keep them out of Git. T
 - `src/screens/*`: Home, AvatarSelect, PreCall, CallRoom.
 - `src/home/*`: header, cards, tabs and drawings of the first page (`home.css`).
 - `src/sofia/*`: the talk window and the corner; the engine itself is in `public/assets/sofia/v1/` and is loaded with a script tag.
-- `src/studio/*`: "Create your own avatar"; `data.ts` holds the example numbers that the real module will replace.
+- `src/studio/*`: "Create your own avatar", the preview; `data.ts` holds its example numbers. This is what the public website shows.
+- `src/studio/trainer/*`: the same pages for the service of [trainer](../trainer/README.md), in development only, with `VITE_TRAINER=1` in `.env.local`. `api.ts` is the only file that talks to it;
+  its types are in `contract.ts`, made by `python -m trainer contract`.
 - `src/avatars.ts`: the avatars. Only avatars that can be called are in `AVATARS`; `TEACHERS` and `PLANNED` are shown as "In the making" and "Planned".
 - `src/session/types.ts`: the `AvatarSession` interface the UI depends on.
 - `src/session/previewSession.ts`: the simulated implementation. `createSession.ts` beside it is the single switch point between it and the real calls.

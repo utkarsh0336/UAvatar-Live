@@ -250,7 +250,7 @@
   "/avatars/{id}/photos": {
    "post": {
     "summary": "Photos",
-    "description": "One or more photos. The answer says for each file which place it has and what the checks found.",
+    "description": "One or more photos. The answer says for each file which place it has and what the checks found. With `place` it is one photo for this place, and what was there\ngoes. Without it the service finds the places.",
     "operationId": "photos",
     "parameters": [
      {
@@ -715,7 +715,7 @@
   "/avatars/{id}/events": {
    "get": {
     "summary": "Events",
-    "description": "Progress while it happens. After a lost connection it goes on behind the last number that the browser has seen.",
+    "description": "Progress while it happens. A new page first gets the last twenty sentences; after a lost connection it goes on behind the last number that the browser has seen.",
     "operationId": "events",
     "parameters": [
      {
@@ -766,7 +766,7 @@
   "/avatars/{id}/files/{path}": {
    "get": {
     "summary": "File",
-    "description": "One picture, sound or clip. With ranges, so that a video can be jumped through.",
+    "description": "One picture, sound or clip. With ranges, so that a video can be jumped through. The sample lesson is a JSON file in the form of Lesson; its sounds lie beside it.",
     "operationId": "file",
     "parameters": [
      {
@@ -1457,6 +1457,10 @@
        "contentMediaType": "application/octet-stream"
       },
       "type": "array"
+     },
+     "place": {
+      "type": "string",
+      "default": ""
      }
     },
     "type": "object",
@@ -1612,6 +1616,17 @@
       "description": "A small still picture of a clip.",
       "default": ""
      },
+     "at": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When this version was finished."
+     },
      "practice": {
       "type": "boolean",
       "description": "A stand-in from practice mode. The page says so.",
@@ -1663,6 +1678,7 @@
      "state",
      "file",
      "preview",
+     "at",
      "practice",
      "tries",
      "refused",
@@ -2792,6 +2808,14 @@
       "description": "The single items that I named. None: the whole part.",
       "default": []
      },
+     "made": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "Everything that belongs to it, as in the field `item` of an Event.",
+      "default": []
+     },
      "new": {
       "type": "boolean",
       "description": "It was made again and I have not judged the new version yet.",
@@ -2816,6 +2840,7 @@
      "word",
      "wrong",
      "items",
+     "made",
      "new",
      "again",
      "most_again"
@@ -2949,6 +2974,17 @@
       "description": "A small still picture of a clip.",
       "default": ""
      },
+     "at": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When this version was finished."
+     },
      "practice": {
       "type": "boolean",
       "description": "A stand-in from practice mode. The page says so.",
@@ -2998,6 +3034,7 @@
      "state",
      "file",
      "preview",
+     "at",
      "practice",
      "tries",
      "refused",
@@ -3274,6 +3311,17 @@
       "description": "A small still picture of a clip.",
       "default": ""
      },
+     "at": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When this version was finished."
+     },
      "practice": {
       "type": "boolean",
       "description": "A stand-in from practice mode. The page says so.",
@@ -3318,6 +3366,7 @@
      "state",
      "file",
      "preview",
+     "at",
      "practice",
      "tries",
      "refused",
@@ -3727,11 +3776,8 @@
       "$ref": "#/components/schemas/PartId"
      },
      "word": {
-      "type": "string",
-      "enum": [
-       "good",
-       "again"
-      ]
+      "$ref": "#/components/schemas/Word",
+      "description": "\"\": I take my word back."
      },
      "wrong": {
       "type": "string",
@@ -3743,7 +3789,13 @@
        "type": "string"
       },
       "type": "array",
+      "description": "None: the whole part.",
       "default": []
+     },
+     "start": {
+      "type": "boolean",
+      "description": "false: \"again\" only marks. The next check or training makes everything that is marked, in one run.",
+      "default": true
      }
     },
     "additionalProperties": false,
@@ -3752,7 +3804,7 @@
      "part",
      "word"
     ],
-    "description": "My word on a part, or on single items of it. \"again\" leads back to checking or training, only for this."
+    "description": "My word on a part, or on single items of it. \"again\" leads back to checking or training, only for this. Every other word takes a mark back."
    },
    "View": {
     "additionalProperties": false,
@@ -3810,6 +3862,17 @@
       "description": "A small still picture of a clip.",
       "default": ""
      },
+     "at": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When this version was finished."
+     },
      "practice": {
       "type": "boolean",
       "description": "A stand-in from practice mode. The page says so.",
@@ -3862,6 +3925,7 @@
      "state",
      "file",
      "preview",
+     "at",
      "practice",
      "tries",
      "refused",

@@ -96,6 +96,8 @@ class Result(Model):
     """The version that was chosen."""
     preview: FilePath = ""
     """A small still picture of a clip."""
+    at: Time | None = None
+    """When this version was finished."""
     practice: bool = False
     """A stand-in from practice mode. The page says so."""
     tries: int = 0
@@ -160,6 +162,8 @@ class Part(Model):
     """What is wrong, in my words."""
     items: list[str] = []
     """The single items that I named. None: the whole part."""
+    made: list[str] = []
+    """Everything that belongs to it, as in the field `item` of an Event."""
     new: bool = False
     """It was made again and I have not judged the new version yet."""
     again: int = 0
@@ -365,12 +369,16 @@ class GoOnWith(Model):
 
 
 class Verdict(Model):
-    """My word on a part, or on single items of it. "again" leads back to checking or training, only for this."""
+    """My word on a part, or on single items of it. "again" leads back to checking or training, only for this. Every other word takes a mark back."""
 
     part: PartId
-    word: Literal["good", "again"]
+    word: Word
+    """"": I take my word back."""
     wrong: Annotated[str, Field(max_length=300)] = ""
     items: list[str] = []
+    """None: the whole part."""
+    start: bool = True
+    """false: "again" only marks. The next check or training makes everything that is marked, in one run."""
 
 
 class Export(Model):

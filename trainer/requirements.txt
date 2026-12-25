@@ -11,8 +11,6 @@ numpy==2.5.5
 opencv-python-headless==5.1.0.95
 # Writes the clips. It brings the program ffmpeg along (GPL; it runs as a program of its own), about 40 MB.
 imageio-ffmpeg==0.8.2
-# Only for the first version of the service. It goes with prompt 2.
-fastjsonschema==2.22.3
 # Tests.
 pytest==9.2.0
 httpx==0.29.0

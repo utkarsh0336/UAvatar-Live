@@ -19,7 +19,8 @@ def complete(a: Avatar) -> Avatar:
     a.poses = _kept(a.poses, [Result(id=p["id"], name=p["name"]) for p in POSES["poses"]])
     a.movements, a.expressions = _kept(a.movements, _movements()), _kept(a.expressions, _expressions())
     a.others = _kept(a.others, [Result(id=id, name=name) for id, (_, name, _) in OTHERS.items()])
-    a.parts = [_part(a, id, name) for id, name in PARTS.items()]
+    where = {id(r): f"{name}/{r.id}" for name in ("pictures", "voices", "poses", "movements", "expressions", "others") for r in getattr(a, name)}
+    a.parts = [_part(a, part, name, [where[id(r)] for r in of_part(a, part)]) for part, name in PARTS.items()]
     a.steps = [_step(a, id, name, text) for id, (name, text) in STEPS.items()]
     a.face = front.file if front else ""
     a.practice = any(r.practice for r in (*a.pictures, *a.voices, *a.poses, *a.movements, *a.expressions, *a.others))
@@ -109,8 +110,8 @@ def _step(a: Avatar, id: str, name: str, text: str) -> Step:
     return Step(id=id, name=name, text=text, state=state, done=done, total=total)
 
 
-def _part(a: Avatar, id: str, name: str) -> Part:
+def _part(a: Avatar, id: str, name: str, made: list[str]) -> Part:
     part = next((p for p in a.parts if p.id == id), None) or Part(id=id, name=name, at="first" if id in ("pictures", "voices") else "second")
-    states = {r.state for r in of_part(a, id)}
+    part.made, states = made, {r.state for r in of_part(a, id)}
     part.state = "done" if states == {"done"} else "running" if "running" in states else "waiting"
     return part

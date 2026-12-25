@@ -276,7 +276,7 @@ class Runs:
             return True
         files = {key: f"{this}/{file}" for key, file in result.files.items()}
         r.preview = files.pop("preview", "")
-        r.state, r.file, r.practice, r.checks, r.problem, r.refused, r.word = "done", next(iter(files.values())), result.practice, result.checks, "", 0, ""
+        r.state, r.file, r.at, r.practice, r.checks, r.problem, r.refused, r.word = "done", next(iter(files.values())), datetime.now(timezone.utc), result.practice, result.checks, "", 0, ""
         tell("result", "", item)
         return True
 

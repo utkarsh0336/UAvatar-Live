@@ -51,13 +51,15 @@ interface ProfileProps {
   onLesson: () => void;
   onAgain: () => void;
   onRename: (name: string) => void;
-  onDelete: () => void;
+  onDelete?: () => void;
+  /** A button and a question of its own for deleting, instead of `onDelete`. */
+  deleting?: ReactNode;
   /** A real avatar has more to say about itself here. */
   children?: ReactNode;
 }
 
 /** The upper part of the page of one avatar: its portrait, its facts, and what can be done with it. */
-export function Profile({ name, face, stage, state, voice, onLesson, onAgain, onRename, onDelete, children }: ProfileProps) {
+export function Profile({ name, face, stage, state, voice, onLesson, onAgain, onRename, onDelete, deleting, children }: ProfileProps) {
   const [asking, setAsking] = useState<"name" | "delete" | null>(null);
   const close = () => setAsking(null);
   return (
@@ -100,9 +102,11 @@ export function Profile({ name, face, stage, state, voice, onLesson, onAgain, on
             <button type="button" className="hm-textlink" onClick={() => setAsking("name")}>
               Rename
             </button>
-            <button type="button" className="hm-textlink st-delete" onClick={() => setAsking("delete")}>
-              Delete avatar
-            </button>
+            {deleting ?? (
+              <button type="button" className="hm-textlink st-delete" onClick={() => setAsking("delete")}>
+                Delete avatar
+              </button>
+            )}
           </div>
           <Hint>What the avatar teaches comes from your documents. The knowledge base gets its own page later.</Hint>
         </div>
@@ -116,9 +120,11 @@ export function Profile({ name, face, stage, state, voice, onLesson, onAgain, on
           close();
         }}
       />
-      <Ask open={asking === "delete"} title={`Delete ${name}?`} no="Keep" yes="Delete avatar" danger onNo={close} onYes={onDelete}>
-        <p>The photos, the voice and everything that was trained are gone then. You can't take this back.</p>
-      </Ask>
+      {onDelete && (
+        <Ask open={asking === "delete"} title={`Delete ${name}?`} no="Keep" yes="Delete avatar" danger onNo={close} onYes={onDelete}>
+          <p>The photos, the voice and everything that was trained are gone then. You can't take this back.</p>
+        </Ask>
+      )}
     </>
   );
 }

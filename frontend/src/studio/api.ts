@@ -1,127 +1,57 @@
 /**
- * The service of the Avatar Trainer on this PC (trainer/service), behind the path /trainer of the Vite server.
- * This is the only file that talks to it. The types follow trainer/service/first_contract.json.
+ * The service of the Avatar Trainer on this PC (trainer/service), behind the path /trainer of the Vite server. This is the only file that talks to it.
+ * The types come from its contract: `python -m trainer contract` makes contract.ts from trainer/contract/openapi.json.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import type { components } from "./contract";
+
+type Contract = components["schemas"];
+export type Avatar = Contract["Avatar"];
+export type Short = Contract["Short"];
+export type State = Contract["State"];
+export type Phase = Contract["Phase"];
+export type Photo = Contract["Photo"];
+export type Upload = Contract["Upload"];
+export type Result = Contract["Result"];
+export type Clip = Contract["Clip"];
+export type Step = Contract["Step"];
+export type Part = Contract["Part"];
+export type PartId = Contract["PartId"];
+export type Cost = Contract["Cost"];
+export type Place = Contract["Place"];
+export type PlaceId = Contract["PlaceId"];
+export type Event = Contract["Event"];
+export type Lesson = Contract["Lesson"];
+export type LessonStep = Contract["LessonStep"];
+export type Problem = Contract["Problem"];
 
 const BASE = "/trainer";
 
-export type State = "draft" | "checking" | "first_yes" | "training" | "second_yes" | "ready" | "stopped" | "failed";
-/** One result: a picture, a voice or a clip. */
-export interface Item {
-  id: string;
-  state: "missing" | "open" | "running" | "done" | "failed";
-  /** For fileUrl(), or "" while there is none. */
-  file: string;
-  /** A stand-in of practice mode, not a real result. */
-  practice: boolean;
-  tries: number;
-  /** Why it was made again, or "". */
-  again: string;
-  problem: string;
-}
-export interface Picture extends Item {
-  text: string;
-  from: "you" | "module";
-}
-export interface Voice extends Item {
-  name: string;
-  about: string;
-}
-export interface Clip extends Item {
-  name: string;
-  group: string;
-}
-export interface Step {
-  id: string;
-  name: string;
-  state: "waiting" | "running" | "done";
-  done: number;
-  total: number;
-}
-export interface Run {
-  for: "check" | "training";
-  place: string;
-  gpus: number;
-  limit_inr: number | null;
-  seconds: number;
-  seconds_left: number;
-  inr: number;
-  /** Practice mode: the time and the rupees are examples, nothing is charged. */
-  example: boolean;
-}
-export interface Avatar {
-  id: string;
-  name: string;
-  person: "ai" | "real";
-  look: "man" | "woman";
-  state: State;
-  /** Why it was stopped or failed. */
-  reason: string;
-  go_on: { call: "check" | "train"; say: string } | null;
-  voice_words: string;
-  /** The voice that I chose, or "". */
-  voice: string;
-  /** The signed form of a real person is there. */
-  consent: boolean;
-  practice: boolean;
-  face: string;
-  yes: { first: boolean; second: boolean };
-  /** Parts of the present phase that still have to be made. */
-  open: number;
-  percent: number;
-  steps: Step[];
-  run: Run | null;
-  /** What was really charged so far, without practice. */
-  inr: number;
-  pictures: Picture[];
-  voices: Voice[];
-  movements: Clip[];
-  expressions: Clip[];
-  notes: { at: string; kind: "info" | "again" | "lost"; say: string }[];
-}
-export type Short = Pick<Avatar, "id" | "name" | "state" | "practice" | "face" | "percent">;
-export interface Estimate {
-  gpus: number;
-  seconds: number;
-  inr: number;
-}
-export interface Place {
-  id: string;
-  name: string;
-  ready: boolean;
-  why: string;
-  note: string;
-  example: boolean;
-  inr_per_hour: number;
-  most_gpus: number;
-  needs_limit: boolean;
-  /** Step 2 of the avatar that was asked for, and its open training on 1 to 8 graphics cards. */
-  check: Estimate | null;
-  estimates: Estimate[];
-}
-export type Part = "pictures" | "voices" | "look" | "movements" | "expressions" | "voice" | "writing" | "questions";
-
-/** The service said no; the message is for the page. Status 0: it does not answer at all. */
+/** The service said no, with one sentence and one button for the page. Status 0: it did not answer at all. */
 class Refused extends Error {
   status: number;
-  constructor(status: number, say: string) {
-    super(say);
+  problem: Problem;
+  constructor(status: number, problem: Problem) {
+    super(problem.say);
     this.status = status;
+    this.problem = problem;
   }
 }
+const SILENT = "The service on this PC does not answer.";
+const BROKEN = "The connection broke off during the upload. What you don't see on this page has to be added again.";
+
 async function ask<T>(verb: string, path: string, send?: object): Promise<T> {
   const form = send instanceof FormData;
   const answer = await fetch(BASE + path, { method: verb, body: form ? send : send && JSON.stringify(send), headers: send && !form ? { "Content-Type": "application/json" } : undefined }).catch(() => null);
   if (answer?.status === 204) return undefined as T;
-  const json = answer?.headers.get("Content-Type")?.startsWith("application/json") ? await answer.json() : null;
+  const json = answer?.headers.get("Content-Type")?.startsWith("application/json") ? await answer.json().catch(() => null) : null;
   if (answer?.ok && json) return json;
-  throw json ? new Refused(answer!.status, json.error) : new Refused(0, "The service does not answer.");
+  const files = form && [...send.values()].some((v) => v instanceof File);
+  throw json?.say ? new Refused(answer!.status, json) : new Refused(0, { say: files ? BROKEN : SILENT, do: "", button: "" });
 }
-function form(files: Record<string, File | Blob>, fields: Record<string, string> = {}) {
+function form(fields: Record<string, string | boolean | File | undefined>) {
   const data = new FormData();
-  Object.entries(fields).forEach(([name, value]) => data.append(name, value));
-  Object.entries(files).forEach(([name, file]) => data.append(name, file, file instanceof File ? file.name : `${name}.png`));
+  for (const [name, value] of Object.entries(fields)) if (value !== undefined) data.append(name, value instanceof File ? value : String(value));
   return data;
 }
 
@@ -130,75 +60,131 @@ function form(files: Record<string, File | Blob>, fields: Record<string, string>
 const known = new Map<string, Avatar>();
 const readers = new Set<() => void>();
 const listen = (tell: () => void) => (readers.add(tell), () => void readers.delete(tell));
+/** An answer that was on its way for longer never takes the place of a newer one. */
 function keep(avatar: Avatar): Avatar {
-  known.set(avatar.id, avatar);
-  readers.forEach((tell) => tell());
+  const old = known.get(avatar.id);
+  if (!old || Date.parse(avatar.changed) >= Date.parse(old.changed)) {
+    known.set(avatar.id, avatar);
+    readers.forEach((tell) => tell());
+  }
   return avatar;
 }
+const read = (id: string) => ask<Avatar>("GET", `/avatars/${id}`);
 const post = async (id: string, what: string, send?: object) => keep(await ask<Avatar>("POST", `/avatars/${id}/${what}`, send));
 
-export const create = async () => keep(await ask<Avatar>("POST", "/avatars", {}));
-export const change = async (id: string, about: Partial<Pick<Avatar, "name" | "person" | "look" | "voice_words">>, consent?: File) =>
-  keep(await ask<Avatar>("PATCH", `/avatars/${id}`, consent ? form({ consent }, about) : about));
-export async function remove(id: string) {
-  await ask<void>("DELETE", `/avatars/${id}`);
+/** A new avatar. An empty draft that is there already is used again. */
+export async function create(there: Short[] = []) {
+  for (const { id } of there.filter((a) => a.state === "draft" && !a.name && !a.face)) {
+    const a = await read(id).catch(() => undefined); // another window may have deleted it
+    if (a && !a.photos.length && !a.consent && a.person === "ai") return keep(a);
+  }
+  return keep(await ask<Avatar>("POST", "/avatars", form({ name: "" })));
+}
+export type About = Partial<Pick<Avatar, "name" | "person" | "look" | "voice_words">> & { rented?: boolean; consent?: File };
+export const change = async (id: string, about: About) => keep(await ask<Avatar>("PATCH", `/avatars/${id}`, form(about)));
+/** Everything of it goes. The name has to be typed. */
+export async function remove(id: string, name: string) {
+  await ask<void>("DELETE", `/avatars/${id}`, { name });
   known.delete(id);
 }
-export const addPhotos = (id: string, photos: Record<string, File | Blob>) => post(id, "photos", form(photos));
-export const leaveOut = (id: string, place: string) => post(id, "photos", { leave_out: [place] });
+
+/** Every file gets an answer of its own: its place, and what is wrong with it. One photo for one `place` replaces what is there; "": the service finds the places. */
+export async function addPhotos(id: string, files: File[], place = "") {
+  const data = form({ place });
+  files.forEach((file) => data.append("files", file));
+  const came = await ask<Upload[]>("POST", `/avatars/${id}/photos`, data);
+  keep(await read(id));
+  return came;
+}
+export const movePhoto = async (id: string, photo: string, place: string) => keep(await ask<Avatar>("PATCH", `/avatars/${id}/photos/${photo}`, { place }));
+export const deletePhoto = async (id: string, photo: string) => keep(await ask<Avatar>("DELETE", `/avatars/${id}/photos/${photo}`));
+/** The photos of the sample avatar on this PC, for trying things out. */
+export async function samplePhotos(sample: string, places: readonly string[]): Promise<File[]> {
+  const wanted = (await read(sample)).pictures.filter((p) => p.file && places.includes(p.id));
+  return Promise.all(wanted.map(async (p) => new File([await (await fetch(fileUrl(sample, p.file))).blob()], `${p.id}.png`)));
+}
+
+/** Where a run works, on how many graphics cards, and where it stops by itself. */
+export interface How {
+  place: PlaceId;
+  gpus: number;
+  limit_inr: number | null;
+}
 /** Step 2: the missing pictures and four voices. */
-export const makePictures = (id: string, place: string, limit_inr: number | null) => post(id, "check", { place, limit_inr });
+export const makePictures = (id: string, { place, limit_inr }: How) => post(id, "check", { place, limit_inr });
+export const train = (id: string, how: How) => post(id, "train", how);
+export const goOn = (id: string, how: How) => post(id, "go-on", how);
+export const stop = (id: string) => post(id, "stop");
 export const firstYes = (id: string, voice: string) => post(id, "approve", { which: "first", voice });
 export const secondYes = (id: string) => post(id, "approve", { which: "second" });
-export const train = (id: string, place: string, gpus: number, limit_inr: number | null) => post(id, "train", { place, gpus, limit_inr });
-/** Marks a part, or one item of it. The next run makes it again. */
-export const again = (id: string, part: Part, item?: string, wrong?: string) => post(id, "again", { part, item, wrong });
-export const stop = (id: string) => post(id, "stop");
-export const fileUrl = (id: string, file: string) => file && `${BASE}/avatars/${id}/files/${file}`;
+/** My word on a part, or on single items of it. "again" only marks them: the next run makes them. */
+export const judge = (id: string, part: PartId, word: Part["word"], items: string[] = [], wrong = "") => post(id, "verdict", { part, word, items, wrong, start: false });
 
-/** The eight photos of the sample avatar on this PC, for trying things out. */
-export async function samplePhotos(places: readonly { id: string }[]): Promise<Record<string, Blob>> {
-  const sample = await ask<Avatar>("GET", "/avatars/eitan");
-  const files = sample.pictures.filter((p) => p.file && places.some((x) => x.id === p.id));
-  return Object.fromEntries(await Promise.all(files.map(async (p) => [p.id, await (await fetch(fileUrl("eitan", p.file))).blob()])));
-}
+export const fileUrl = (id: string, file: string) => file && `${BASE}/avatars/${id}/files/${file}`;
 
 /* ---------- What the pages follow ---------- */
 
-/** One avatar, live. "lost": the service does not answer now, and the page keeps on trying. "gone": the avatar was deleted. */
+/**
+ * One avatar, live. `link` is "lost" while the service does not answer: the page keeps on trying, and then shows how things stand.
+ * "gone": the avatar was deleted, here or in another window. `news`: the last sentences of the service, the newest last.
+ */
 export function useAvatar(id: string) {
   const avatar = useSyncExternalStore(listen, () => known.get(id));
   const [link, setLink] = useState<"" | "lost" | "gone">("");
+  const [news, setNews] = useState<Event[]>([]);
   useEffect(() => {
-    if (!id) return setLink("");
-    let events: EventSource, again = 0, over = false;
+    setLink("");
+    setNews([]);
+    if (!id) return;
+    let events: EventSource, timer = 0, over = false, first = true, wanted = false, busy = false;
+    const refresh = async () => {
+      const now = await read(id);
+      if (over) return;
+      if (first) known.delete(id); // what this page still knows from earlier may come from another time
+      first = false;
+      keep(now);
+    };
+    /** After an event: at most twice a second, and one question after the other. */
+    const look = async () => {
+      wanted = true;
+      if (busy) return;
+      busy = true;
+      while (wanted && !over) {
+        wanted = false;
+        await refresh().catch(() => undefined); // the events notice a lost connection themselves
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      busy = false;
+    };
     const connect = () => {
       events = new EventSource(`${BASE}/avatars/${id}/events`);
-      events.addEventListener("avatar", (e) => {
+      events.onmessage = ({ data }) => {
+        const event: Event = JSON.parse(data);
+        if (event.kind === "gone") {
+          events.close();
+          known.delete(id);
+          return setLink("gone");
+        }
         setLink("");
-        keep(JSON.parse(e.data));
-      });
-      events.addEventListener("gone", () => {
-        events.close();
-        known.delete(id);
-        setLink("gone");
-      });
+        if (event.say) setNews((old) => (old.some((e) => e.id === event.id) ? old : [...old, event].slice(-20)));
+        void look();
+      };
       events.onerror = async () => {
         events.close(); // the browser itself does not try again after every kind of error
-        const why = await ask("GET", `/avatars/${id}`).then(() => 200, (e: Refused) => e.status);
+        const why = await refresh().then(() => 200, (e: Refused) => e.status);
         if (over) return;
         setLink(why === 404 ? "gone" : why === 200 ? "" : "lost");
-        if (why !== 404) again = window.setTimeout(connect, 1000);
+        if (why !== 404) timer = window.setTimeout(connect, 1000);
       };
     };
     connect();
     return () => {
       over = true;
       events.close();
-      clearTimeout(again);
+      clearTimeout(timer);
     };
   }, [id]);
-  return { avatar, link };
+  return { avatar, link, news };
 }
 
 /** All avatars of this PC, asked for again every two seconds. `list` is empty until the first answer. */
@@ -221,31 +207,49 @@ export function useAvatars() {
   return found;
 }
 
-/** Prices, and time and cost of the open work of this avatar. */
-export function usePlaces({ id, state, open }: Avatar) {
-  const [places, setPlaces] = useState<Place[]>([]);
+/** One answer of the service, asked for again when `when` changes. undefined: there is none, or it is on its way. */
+function useAnswer<T>(path: string, when = "") {
+  const [answer, setAnswer] = useState<T>();
   useEffect(() => {
-    let over = false;
-    ask<Place[]>("GET", `/places?avatar=${id}`).then((p) => over || setPlaces(p), () => undefined);
-    return () => void (over = true);
-  }, [id, state, open]);
-  return places;
+    let timer = 0, over = false;
+    const look = () =>
+      ask<T>("GET", path).then(
+        (a) => over || setAnswer(a),
+        (e: Refused) => {
+          if (!over && !e.status) timer = window.setTimeout(look, 1000); // the service did not answer: it may come back
+        },
+      );
+    if (path) void look();
+    return () => {
+      over = true;
+      clearTimeout(timer);
+    };
+  }, [path, when]);
+  return answer;
+}
+/** Where jobs can run: price, ready or why not, and time and cost of the open work of this avatar. */
+export const usePlaces = ({ id, changed }: Avatar) => useAnswer<Place[]>(`/places?avatar=${id}`, changed);
+/** The sample lesson of an avatar, and the address of its sounds. */
+export function useLesson({ id, others }: Avatar) {
+  const { file = "", practice = false } = others.find((r) => r.id === "lesson") ?? {};
+  const lesson = useAnswer<Lesson>(file && `/avatars/${id}/files/${file}`);
+  return lesson && { ...lesson, practice, url: (sound: string) => fileUrl(id, file.replace(/[^/]+$/, sound)) };
 }
 
-/** For the buttons: runs calls, and keeps what the service says when it refuses. */
+/** For the buttons: runs calls one after the other, and keeps what the service says when it refuses. */
 export function useCall() {
-  const [say, setSay] = useState("");
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const run = useCallback(async (act: () => Promise<unknown>) => {
     setBusy(true);
-    setSay("");
+    setProblem(null);
     try {
       await act();
     } catch (e) {
-      setSay((e as Error).message);
+      setProblem(e instanceof Refused ? e.problem : { say: `This page has a mistake: ${(e as Error).message}`, do: "", button: "" });
     } finally {
       setBusy(false);
     }
   }, []);
-  return { say, busy, run };
+  return { problem, busy, run };
 }

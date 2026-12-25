@@ -1,16 +1,16 @@
-import { useEffect } from "react";
-import { create, useAvatar, useAvatars, useCall, type State } from "../api";
+import { useEffect, useState } from "react";
+import { create, useAvatar, useAvatars, useCall, type Avatar as OneAvatar, type State } from "../api";
 import { Frame, Start, type Card, type StudioProps } from "../Frame";
 import { Hint, Sounds, type OpenPage } from "../ui";
-import { Face, running } from "./parts";
-import { Avatar, Done, Lesson } from "./Ready";
+import { Lesson } from "./Lesson";
+import { atSecond, Face, phaseOf, running, type At } from "./parts";
+import { Avatar, Done } from "./Ready";
 import { Plan, Training } from "./Run";
 import { Photos, Voice } from "./Setup";
 import { Check } from "./Yes";
 import "./trainer.css";
 
 const PAGES = { photos: Photos, voice: Voice, plan: Plan, training: Training, check: Check, done: Done, avatar: Avatar, lesson: Lesson };
-type At = keyof typeof PAGES;
 
 /** The state of an avatar in the list: its colour, its words, what its button says, and which page it opens. */
 const STATES: Record<State, [Card["stage"], state: string, action: string, At]> = {
@@ -24,29 +24,53 @@ const STATES: Record<State, [Card["stage"], state: string, action: string, At]> 
   failed: ["check", "Stopped by a problem", "See why", "training"],
 };
 
+/** A page that does not fit the state of the avatar: the browser's Back button leads there, or something has happened in another window. Then the progress says how things stand. */
+function pageFor(at: At, avatar?: OneAvatar): At {
+  if (!avatar) return at;
+  const fits = at === "check" ? ["first_yes", "second_yes", "ready"].includes(avatar.state) : at === "done" ? avatar.state === "ready" : !["photos", "voice", "plan"].includes(at) || !running(avatar);
+  return fits ? at : "training";
+}
+function pageBefore(at: At, avatar: OneAvatar): At | undefined {
+  if (at === "plan") return avatar.before ? "training" : avatar.state === "draft" ? "voice" : "check";
+  return at === "voice" ? "photos" : at === "lesson" ? "avatar" : undefined;
+}
+
 /** "Create your own avatar" with the service of trainer/ on this PC: the switch VITE_TRAINER=1. Without it Studio.tsx shows the preview. */
 export default function Trainer({ page, open, ...site }: StudioProps) {
-  const { avatar, link } = useAvatar(page.at === "start" ? "" : page.id);
+  const { avatar, link, news } = useAvatar(page.at === "start" ? "" : page.id);
+  const [gone, setGone] = useState(false);
   useEffect(() => {
+    if (page.at !== "start") setGone(link === "gone");
     if (link === "gone") open({ at: "start" }, true);
-  }, [link, open]);
-  // While something runs there is nothing to check: this happens after the browser's Back button.
-  const at = page.at === "start" ? undefined : page.at === "check" && avatar && running(avatar) ? "training" : page.at;
+  }, [link, open, page.at]);
+  const at = page.at === "start" ? undefined : pageFor(page.at, avatar), id = avatar?.id;
+  useEffect(() => {
+    if (at && id && at !== page.at) open({ at, id }, true); // and it stays there when the run is over
+  }, [at, id, open, page.at]);
   const Page = at && PAGES[at];
-  const practice = avatar?.practice || avatar?.run?.example;
-  const names: Record<At, string> = { photos: "Photos", voice: "Name and voice", plan: "Time and cost", training: "Progress", check: avatar?.yes.first ? "Your second yes" : "Your first yes", done: "Published", avatar: "Avatar", lesson: "Lesson" };
-  const back = at && ({ voice: "photos", plan: avatar?.yes.first ? "check" : "voice", lesson: "avatar" } as Partial<Record<At, At>>)[at];
+  const practice = avatar && (avatar.practice || avatar.costs.at(-1)?.example);
+  const names: Record<At, string> = {
+    photos: "Photos",
+    voice: "Name and voice",
+    plan: avatar && phaseOf(avatar) === "checking" ? "Pictures and voices" : "Time and cost",
+    training: "Progress",
+    check: avatar && atSecond(avatar) ? "Your second yes" : "Your first yes",
+    done: "Published",
+    avatar: "Avatar",
+    lesson: "Lesson",
+  };
+  const back = at && avatar && pageBefore(at, avatar);
   return (
     <Frame
       {...site}
       open={open}
       label={practice ? "Practice mode" : "On this PC"}
-      about={practice ? "Nothing is trained or charged. What the module makes are stand-ins from the sample Eitan; times and rupees are examples." : "Your photos stay on this PC. Nothing is trained, rented or charged before your yes."}
+      about={practice ? "Nothing is trained or charged. What the module makes are stand-ins; times and rupees are examples." : "Your photos stay on this PC. Nothing is trained, rented or charged before your yes."}
       where={avatar && at && { avatar: avatar.name, page: names[at], back: back && { name: names[back], page: { at: back, id: avatar.id } } }}
     >
       <Sounds key={`${at} ${avatar?.id}`}>
         {link === "lost" && <NoService />}
-        {Page ? avatar && <Page avatar={avatar} open={open} /> : <Mine open={open} />}
+        {Page ? avatar && <Page avatar={avatar} news={news} open={open} /> : <Mine open={open} note={gone ? "The avatar was deleted. " : ""} />}
       </Sounds>
     </Frame>
   );
@@ -61,21 +85,20 @@ const NoService = () => (
 );
 
 /** The first page with the avatars of this PC. */
-function Mine({ open }: { open: OpenPage }) {
+function Mine({ open, note }: { open: OpenPage; note: string }) {
   const { list = [], lost } = useAvatars();
-  const { say, run } = useCall();
-  /** A new, empty avatar. An empty draft that is there already is used again. */
-  const begin = () => run(async () => open({ at: "photos", id: (list.find((a) => a.state === "draft" && !a.name && !a.face) ?? (await create())).id }));
+  const { problem, run } = useCall();
+  const begin = () => run(async () => open({ at: "photos", id: (await create(list)).id }));
   const cards = list.map((a): Card => {
     const [stage, state, action, at] = STATES[a.state];
-    const percent = running(a) ? ` · ${a.percent} %` : "";
-    return { id: a.id, name: a.name, face: <Face avatar={a} alt={a.name ? `${a.name}, an AI avatar` : ""} />, stage, state: state + percent, action, page: { at, id: a.id } };
+    return { id: a.id, name: a.name, face: <Face avatar={a} alt={a.name ? `${a.name}, an AI avatar` : ""} />, stage, state: running(a) ? `${state} · ${a.percent} %` : state, action, page: { at, id: a.id } };
   });
   return (
     <>
       {lost && <NoService />}
       <Start cards={cards} onNew={begin} open={open}>
-        {say || "These avatars are stored on this PC, each in a folder of its own."}
+        <span role="status">{problem?.say ?? note}</span>
+        {!problem && "These avatars are stored on this PC, each in a folder of its own."}
       </Start>
     </>
   );

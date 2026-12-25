@@ -55,8 +55,9 @@ def delete(id: AvatarId, typed: Delete) -> None:
 
 
 @app.post("/avatars/{id}/photos")
-def photos(id: AvatarId, files: list[UploadFile]) -> list[Upload]:
-    """One or more photos. The answer says for each file which place it has and what the checks found."""
+def photos(id: AvatarId, files: list[UploadFile], place: Annotated[str, Form()] = "") -> list[Upload]:
+    """One or more photos. The answer says for each file which place it has and what the checks found. With `place` it is one photo for this place, and what was there
+    goes. Without it the service finds the places."""
 
 
 @app.patch("/avatars/{id}/photos/{photo}")
@@ -102,12 +103,12 @@ def go_on(id: AvatarId, how: GoOnWith) -> Avatar:
 @app.get("/avatars/{id}/events", response_class=StreamingResponse, responses={
     200: {"description": "Server-sent events. The data of each is one Event.", "content": {"text/event-stream": {"schema": {"$ref": "#/components/schemas/Event"}}}}})
 def events(id: AvatarId, last_event_id: Annotated[int, Header()] = 0):
-    """Progress while it happens. After a lost connection it goes on behind the last number that the browser has seen."""
+    """Progress while it happens. A new page first gets the last twenty sentences; after a lost connection it goes on behind the last number that the browser has seen."""
 
 
 @app.get("/avatars/{id}/files/{path:path}", response_class=FileResponse)
 def file(id: AvatarId, path: str, range: Annotated[str, Header()] = ""):
-    """One picture, sound or clip. With ranges, so that a video can be jumped through."""
+    """One picture, sound or clip. With ranges, so that a video can be jumped through. The sample lesson is a JSON file in the form of Lesson; its sounds lie beside it."""
 
 
 @app.post("/avatars/{id}/export", response_class=StreamingResponse, responses={200: {"description": "One zip.", "content": {"application/zip": {}}}})

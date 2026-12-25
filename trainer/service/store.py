@@ -212,6 +212,12 @@ class Store:
         with self.lock:
             return self.db.execute("select coalesce(max(id), 0) from events where avatar = ?", (id,)).fetchone()[0]
 
+    def said(self, id: str, many: int) -> list[Event]:
+        """The last events that have a sentence."""
+        with self.lock:
+            rows = self.db.execute("select data from events where avatar = ? and json_extract(data, '$.say') != '' order by id desc limit ?", (id, many)).fetchall()
+            return [Event.model_validate_json(row[0]) for row in reversed(rows)]
+
     def events(self, id: str, after: int) -> list[Event]:
         with self.lock:
             return [Event.model_validate_json(row[0]) for row in self.db.execute("select data from events where avatar = ? and id > ? order by id", (id, after))]

@@ -23,18 +23,20 @@ In the folder of the repository:
 
 | Command | What it does |
 |---|---|
-| `python -m trainer` | starts the service and the website. All calls of the service, with what they take and answer: http://127.0.0.1:8788/docs. Until prompt 4 the pages do not speak to it yet, they are the preview |
-| `python -m trainer try` | the pages with the first version of the service, in practice mode, with a copy of the sample Eitan: my avatars are not touched, and the copy is deleted at the end |
+| `python -m trainer` | starts the service and the website, and shows the address of the pages. All calls of the service, with what they take and answer: http://127.0.0.1:8788/docs |
+| `python -m trainer try` | the same for trying out, on other ports and with a copy of the sample Eitan: my avatars are not touched, and everything is deleted at the end |
 | `python -m trainer index` | reads the folders of all avatars again and builds the index; every start does this too |
 | `python -m trainer test` | runs all tests, a little more than a minute: one of them is a whole practice run; `python -m trainer test -k export` only those with this word in their name |
 | `python -m trainer.run_job <folder>` | does one job by hand, for example one of `work/jobs`. The worker does it in the same way |
 | `python -m trainer practice` | shows one practice run in this window, about a minute |
-| `python -m trainer contract` | writes `openapi.json` and the examples again, after a change in `contract` |
+| `python -m trainer contract` | after a change in `contract`: writes `openapi.json`, the examples, and the types of the pages (`frontend/src/studio/contract.ts`) again |
 
 Ctrl+C ends it. After a `git pull` that changed the packages, the next start loads the difference by itself.
 
-The browser test of the pages is `node scripts/verify-trainer.mjs` in the folder `frontend`. The website uses a service only with the switch
-`VITE_TRAINER=1`. Without it, and on the public website, the pages stay the preview.
+The browser test of the pages is `node scripts/verify-trainer.mjs` in the folder `frontend`, about a minute.
+
+The pages use the service only with the switch `VITE_TRAINER=1`. The setup writes it into `frontend/.env.local`, so `npm run dev` has it too, and the commands above set it
+themselves. Without it the pages are the preview. A build (`npm run build`) is for the public website and always the preview, whatever stands in `.env.local`.
 
 ## Folders and files
 
@@ -53,7 +55,6 @@ The browser test of the pages is `node scripts/verify-trainer.mjs` in the folder
 | `video.py` | writes and reads clips |
 | `checks` | what is checked in a photo and in a clip |
 | `files.py` | writes a file under another name first and then renames it: a file that is there is complete |
-| `first` | the first version of service, jobs and practice mode. The pages still use it with `try`; it goes with prompt 4 |
 | `prepare.py`, `setup.ps1`, `setup.sh` | make a new device ready |
 | `tests` | tests without GPU, internet or private files |
 
@@ -68,8 +69,12 @@ Private data lies in `Documents/UAvatar-private/avatar-trainer`, or where the en
 | `logs/service.log` | one line for each call: time, call, a short form of the avatar's id, answer, duration, size. No names, no photos, no texts |
 | `logs/jobs.log` | one line for each beginning and each end of a job |
 
+The pages are in `frontend/src/studio/trainer`, and `frontend/src/studio/api.ts` is the only file there that talks to the service.
+
 ## Good to know
 
+- "Make again" on the pages only marks a part. The next start makes everything that is marked in one run, and nothing else. A mark can be taken back, and then all is as before.
+- When the service does not answer, the pages say so, keep what they show, and go on by themselves when it is back. Two windows with the same avatar always show the same.
 - Only the website of this device and the service itself may ask the service. Every other page gets a 403.
 - What is not allowed in a state gets a 409, with one sentence that says what has to happen first.
 - Two exports: "only the chosen results", or "everything". Each zip carries a checksum for every file. An import checks them and never overwrites an avatar.

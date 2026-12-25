@@ -148,6 +148,7 @@ class Asked:
 class WithService(Folder):
     def setUp(self) -> None:
         super().setUp()
+        private_folder(self.data)
         self.ask = self.started()
 
     def started(self) -> Asked:

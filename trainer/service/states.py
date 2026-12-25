@@ -20,6 +20,7 @@ TABLE: dict[str, dict[str, str]] = {
     "second yes":        {"second_yes": "ready"},
     "good":              {"first_yes": "first_yes", "first_yes given": "first_yes", "second_yes": "second_yes"},
     "again":             {"first_yes": "checking", "first_yes given": "checking", "second_yes": "training", "ready": "training"},
+    "mark":              {"first_yes": "first_yes", "first_yes given": "first_yes", "second_yes": "second_yes", "ready": "second_yes"},  # it is made with the next run
     "stop":              {"checking": "stopped", "training": "stopped"},
     "go on":             {"stopped checking": "checking", "failed checking": "checking", "stopped training": "training", "failed training": "training"},
     "everything is made": {"checking": "first_yes", "training": "second_yes"},
@@ -71,8 +72,8 @@ def change(a: Avatar, what: str) -> None:
         a.before = a.state
     else:
         a.before = a.problem = None
-    if to in ("draft", "checking"):  # other photos or pictures: I have to look at them again
+    if to in ("draft", "checking") or (what, to) == ("mark", "first_yes"):  # other photos or pictures: I have to look at them again
         a.yes = Yes()
-    elif to == "training":
+    elif to == "training" or what == "mark":
         a.yes.second = None
     a.state = to

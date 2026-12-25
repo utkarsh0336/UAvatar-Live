@@ -57,7 +57,7 @@ live lesson (trainer/live): timeline, rules, session, speech, answers, face
 | `trainer/store.py` | the free models: size, licence, checksum, folder |
 | `trainer/live` | the lesson while it runs |
 | `trainer/tests` | tests without GPU and without internet |
-| `frontend/src/studio` | the pages, as a preview already there; `api.ts` is their only way to the service |
+| `frontend/src/studio` | the pages: without the switch the preview, with it those in `trainer/`; `api.ts` is their only way to the service |
 | `frontend/src/teacher` | smart board, digital ink, player |
 
 FastAPI instead of a hand-written server: uploads of many photos, videos that can be jumped through, live progress and the live socket come ready and tested, and pages and service share one description of the calls.
@@ -69,12 +69,12 @@ POST   /avatars                      name, person (ai or real), words about the 
 PATCH  /avatars/{id}                 new name
 DELETE /avatars/{id}                 with the typed name; everything goes
 GET    /avatars   /avatars/{id}      state, eight steps, six parts, checks, costs, problem, files
-POST   /avatars/{id}/photos          one or more photos; answer: place and check of each
+POST   /avatars/{id}/photos          one or more photos, or one for a place, where it replaces what is there; answer: place and check of each
 PATCH  /avatars/{id}/photos/{photo}  another place;  DELETE removes it
 POST   /avatars/{id}/check           start step 2: place and limit in rupees
 POST   /avatars/{id}/approve         first: with the chosen voice, after it "train" is allowed; second: publish
 POST   /avatars/{id}/train           place, number of GPUs, limit in rupees
-POST   /avatars/{id}/verdict         part, good or again, what is wrong, single items if I name them
+POST   /avatars/{id}/verdict         part, good or again, what is wrong, single items if I name them; "again" starts at once, or only marks for the next start
 POST   /avatars/{id}/stop            /go-on
 GET    /avatars/{id}/events          progress while it happens (server-sent events)
 GET    /avatars/{id}/files/{path}    with ranges

@@ -113,6 +113,7 @@
     "word": "",
     "wrong": "",
     "items": [],
+    "made": [],
     "new": false,
     "again": 0,
     "most_again": 3
@@ -125,6 +126,7 @@
     "word": "",
     "wrong": "",
     "items": [],
+    "made": [],
     "new": false,
     "again": 0,
     "most_again": 3
@@ -137,6 +139,7 @@
     "word": "",
     "wrong": "",
     "items": [],
+    "made": [],
     "new": false,
     "again": 0,
     "most_again": 3
@@ -149,6 +152,7 @@
     "word": "",
     "wrong": "",
     "items": [],
+    "made": [],
     "new": false,
     "again": 0,
     "most_again": 3
@@ -161,6 +165,7 @@
     "word": "",
     "wrong": "",
     "items": [],
+    "made": [],
     "new": false,
     "again": 0,
     "most_again": 3
@@ -173,6 +178,7 @@
     "word": "",
     "wrong": "",
     "items": [],
+    "made": [],
     "new": false,
     "again": 0,
     "most_again": 3
@@ -185,6 +191,7 @@
     "word": "",
     "wrong": "",
     "items": [],
+    "made": [],
     "new": false,
     "again": 0,
     "most_again": 3
@@ -197,6 +204,7 @@
     "word": "",
     "wrong": "",
     "items": [],
+    "made": [],
     "new": false,
     "again": 0,
     "most_again": 3
@@ -278,6 +286,7 @@
     "state": "done",
     "file": "photos/p1.jpg",
     "preview": "",
+    "at": null,
     "practice": false,
     "tries": 0,
     "refused": 0,
@@ -293,6 +302,7 @@
     "state": "done",
     "file": "pictures/head_back/try-01/picture.jpg",
     "preview": "",
+    "at": null,
     "practice": false,
     "tries": 1,
     "refused": 0,
@@ -310,6 +320,7 @@
     "state": "done",
     "file": "voices/calm/try-01/voice.mp3",
     "preview": "",
+    "at": null,
     "practice": false,
     "tries": 1,
     "refused": 0,
@@ -328,6 +339,7 @@
     "state": "done",
     "file": "poses/write2/try-01/pose.png",
     "preview": "",
+    "at": null,
     "practice": false,
     "tries": 1,
     "refused": 0,
@@ -358,6 +370,7 @@
     "state": "done",
     "file": "clips/write2_1/try-02/clip.mp4",
     "preview": "clips/write2_1/try-02/clip.webp",
+    "at": null,
     "practice": false,
     "tries": 2,
     "refused": 0,
@@ -390,6 +403,7 @@
     "state": "running",
     "file": "",
     "preview": "",
+    "at": null,
     "practice": false,
     "tries": 1,
     "refused": 0,
@@ -408,6 +422,7 @@
     "state": "done",
     "file": "look/try-01/look.safetensors",
     "preview": "",
+    "at": null,
     "practice": false,
     "tries": 1,
     "refused": 0,
@@ -515,6 +530,7 @@
   "state": "done",
   "file": "poses/write2/try-01/pose.png",
   "preview": "",
+  "at": null,
   "practice": false,
   "tries": 1,
   "refused": 0,
@@ -543,6 +559,7 @@
   "state": "done",
   "file": "pictures/head_back/try-01/picture.jpg",
   "preview": "",
+  "at": null,
   "practice": false,
   "tries": 1,
   "refused": 0,
@@ -558,6 +575,7 @@
   "state": "done",
   "file": "voices/calm/try-01/voice.mp3",
   "preview": "",
+  "at": null,
   "practice": false,
   "tries": 1,
   "refused": 0,
@@ -574,6 +592,7 @@
   "state": "done",
   "file": "clips/write2_1/try-02/clip.mp4",
   "preview": "clips/write2_1/try-02/clip.webp",
+  "at": null,
   "practice": false,
   "tries": 2,
   "refused": 0,
@@ -617,6 +636,7 @@
   "items": [
    "write2_1"
   ],
+  "made": [],
   "new": false,
   "again": 1,
   "most_again": 3
@@ -736,7 +756,8 @@
   "wrong": "The hand covers the last sign.",
   "items": [
    "write2_1"
-  ]
+  ],
+  "start": true
  },
  "Export": {
   "what": "everything"

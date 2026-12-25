@@ -146,14 +146,14 @@ export function PhotoPlaces({ places, photos, about, note, busy = [], locked = f
 }
 
 /** How many of the 27 pictures are there, and what a good photo is. */
-export const AboutPhotos = ({ good }: { good: number }) => (
+export const AboutPhotos = ({ good, all = PICTURES }: { good: number; all?: number }) => (
   <>
     <section className="st-card">
       <h2>
-        {good} of {PICTURES} pictures
+        {good} of {all} pictures
       </h2>
-      <progress max={PICTURES} value={good} aria-label="Your pictures" />
-      <p>{good === PICTURES ? `All ${PICTURES} pictures are yours.` : good ? `${good} of ${PICTURES} pictures are yours. The module makes the other ${PICTURES - good}.` : `One front photo is enough: the module makes the other ${PICTURES - 1} pictures.`}</p>
+      <progress max={all} value={good} aria-label="Your pictures" />
+      <p>{good === all ? `All ${all} pictures are yours.` : good ? `${good} of ${all} pictures are yours. The module makes the other ${all - good}.` : `One front photo is enough: the module makes the other ${all - 1} pictures.`}</p>
     </section>
     <section className="st-card">
       <h2>Good photos</h2>
@@ -170,7 +170,7 @@ export const AboutPhotos = ({ good }: { good: number }) => (
 );
 
 /** A real person has to agree in writing, and `form` says what is there of it. */
-export function WhoIsIt({ person, signed, form, onPerson, onForm }: { person: Own["person"]; signed: boolean; form: string; onPerson: (person: Own["person"]) => void; onForm: (file: File) => void }) {
+export function WhoIsIt({ person, signed, form, onPerson, onForm, children }: { person: Own["person"]; signed: boolean; form: string; onPerson: (person: Own["person"]) => void; onForm: (file: File) => void; children?: ReactNode }) {
   const field = useId();
   return (
     <fieldset className="st-card">
@@ -190,6 +190,7 @@ export function WhoIsIt({ person, signed, form, onPerson, onForm }: { person: Ow
           </label>
           <input id={field} className="hm-hidden" type="file" accept=".pdf,image/*" onChange={(e) => e.target.files?.[0] && onForm(e.target.files[0])} />
           <p className="st-consent__name">{form}</p>
+          {children}
         </div>
       )}
     </fieldset>
@@ -286,11 +287,13 @@ interface VoiceProps {
   onBack: () => void;
   onNext: (name: string) => void;
   next: string;
+  /** When the voice is chosen. */
+  hint?: string;
   /** What went wrong at the last try, or "". */
   problem?: string;
 }
 
-export function VoiceForm({ steps, name, words, face, onName, onWords, onBack, onNext, next, problem = "" }: VoiceProps) {
+export function VoiceForm({ steps, name, words, face, onName, onWords, onBack, onNext, next, hint = "You choose one of four voices while the avatar is being trained.", problem = "" }: VoiceProps) {
   const [left, setLeft] = useState(false); // the visitor was in the field for the name and has left it
   const field = useRef<HTMLInputElement>(null);
   const ids = { name: useId(), problem: useId(), voice: useId(), hint: useId() };
@@ -334,7 +337,7 @@ export function VoiceForm({ steps, name, words, face, onName, onWords, onBack, o
               ))}
             </div>
             <p id={ids.hint} className="uav-field__hint">
-              You choose one of four voices while the avatar is being trained.
+              {hint}
             </p>
           </div>
         </div>

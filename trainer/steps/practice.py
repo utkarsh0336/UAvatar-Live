@@ -6,6 +6,7 @@ import io
 import json
 import math
 import os
+import shutil
 import wave
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,9 +16,9 @@ from PIL import Image, ImageDraw, ImageOps
 
 from ..checks import clips, photos, problem
 from ..checks.clips import GREEN
-from ..contract import Check, Job
+from ..contract import Check, Job, Lesson
 from ..lists import load
-from ..names import MAYBE_NO_FACE
+from ..names import LESSON, MAYBE_NO_FACE
 from ..settings import data
 from ..video import cv2, write_clip
 
@@ -32,7 +33,7 @@ def mishaps() -> bool:
 
 
 def make(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
-    kinds = {"picture.make": _picture, "voice.make": _voice, "voice.prove": _voice, "pose.make": _pose, "clip.make": _clip, "face.film": _clip}
+    kinds = {"picture.make": _picture, "voice.make": _voice, "voice.prove": _voice, "pose.make": _pose, "clip.make": _clip, "face.film": _clip, "lesson.make": _lesson}
     return kinds.get(job.kind, _note)(job, given, out)
 
 
@@ -124,6 +125,16 @@ def _pictures(first: np.ndarray, last: np.ndarray, frames: int, rate: int, bad: 
         if bad and 0.3 < t < 0.7:  # as if the video model had painted something into the green
             cv2.ellipse(both, (SIDE * 5 // 6, SIDE // 7), (SIDE // 7, SIDE // 10), 0, 0, 360, (150, 140, 130), -1)
         yield both
+
+
+def _lesson(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
+    """The sample lesson of the kit, with the voice of the kit."""
+    lesson = Lesson(**load("sample_lesson"))
+    (out / LESSON).write_text(lesson.model_dump_json(indent=1), "utf-8")
+    for sound in lesson.sounds():
+        (out / sound).parent.mkdir(exist_ok=True)
+        shutil.copyfile(data() / "practice" / sound, out / sound)
+    return {"lesson": LESSON}, []
 
 
 def _note(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:

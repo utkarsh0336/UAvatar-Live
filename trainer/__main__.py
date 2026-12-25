@@ -5,7 +5,7 @@
     python -m trainer try        a practice run in the pages, with a copy of the sample files; everything is deleted at the end
     python -m trainer test       runs all tests, a little more than a minute; `test -k export` only those with this word in their name
     python -m trainer practice   shows one practice run in this window, about a minute
-    python -m trainer contract   writes openapi.json and the examples again, after a change in trainer/contract
+    python -m trainer contract   writes openapi.json, the examples and the types of the pages again, after a change in trainer/contract
 
 A new device first needs the setup command of trainer/README.md, once.
 """
@@ -22,14 +22,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import prepare
-from .first import sample
 from .settings import REPO, Wrong, big, data, settings
 
 UTF8 = {"PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
 UNTIL_CLOSED = "TRAINER_UNTIL_CLOSED"  # a program with this in its environment ends when its input is closed
 
 
-def pages(exe: Path, service: str, env: dict[str, str], port: int, page: int, show: bool) -> int:
+def pages(exe: Path, env: dict[str, str], port: int, page: int, show: bool) -> int:
     """The service and the website together, until one of them ends or Ctrl+C is pressed."""
     node, front = shutil.which("node"), REPO / "frontend"
     if "missing" in (say := prepare.website()) or not node:
@@ -37,11 +36,11 @@ def pages(exe: Path, service: str, env: dict[str, str], port: int, page: int, sh
     closed = threading.Event()
     if os.environ.get(UNTIL_CLOSED):  # a test started this, and it ends with the test
         threading.Thread(target=lambda: (sys.stdin.read(), closed.set()), daemon=True).start()
-    env = os.environ | UTF8 | env | {"TRAINER_PORT": str(port), "TRAINER_PAGE": str(page), UNTIL_CLOSED: "1"}
+    env = os.environ | UTF8 | env | {"VITE_TRAINER": "1", "TRAINER_PORT": str(port), "TRAINER_PAGE": str(page), UNTIL_CLOSED: "1"}
     listens = ["--import", "data:text/javascript,process.stdin.resume()"]  # Vite ends with its input, but only if somebody reads it
     vite = [node, *listens, "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", str(page), "--strictPort", "--logLevel", "silent"]
     # Both hold a pipe from here and end when it closes: nothing stays behind, whatever happens to this program.
-    both = [subprocess.Popen([exe, "-m", service], cwd=REPO, env=env, stdin=subprocess.PIPE),
+    both = [subprocess.Popen([exe, "-m", "trainer.service"], cwd=REPO, env=env, stdin=subprocess.PIPE),
             subprocess.Popen(vite + ["--open", "/#create"] * show, cwd=front, env=env, stdin=subprocess.PIPE)]
     print(f"The pages: http://127.0.0.1:{page}/#create", flush=True)
     try:
@@ -63,13 +62,21 @@ def pages(exe: Path, service: str, env: dict[str, str], port: int, page: int, sh
 
 
 def attempt(exe: Path) -> int:
-    """A place to try everything out: my own avatars are not touched. Until prompt 4 the pages speak to the first version of the service."""
+    """A place to try everything out, with a copy of the sample files: my own avatars are not touched."""
     with tempfile.TemporaryDirectory(prefix="trainer-try-", ignore_cleanup_errors=True) as folder:
-        for part, copy in {"avatars/eitan": sample, "classroom": shutil.copytree, "practice": shutil.copytree}.items():
+        for part in ("avatars/eitan", "classroom", "practice"):
             if (data() / part).is_dir():
-                copy(data() / part, Path(folder) / part)
-        env = {"UAVATAR_TRAINER_BIG": str(big("")), "UAVATAR_TRAINER_DATA": folder, "VITE_TRAINER": "1"}
-        return pages(exe, "trainer.first", env, int(os.environ.get("TRAINER_PORT", 8798)), int(os.environ.get("TRAINER_PAGE", 5183)), False)
+                shutil.copytree(data() / part, Path(folder) / part, ignore=as_it_came if part == "avatars/eitan" else None)
+        first = Path(folder) / "avatars/eitan/kit.json"
+        if first.is_file():
+            first.replace(first.with_name("avatar.json"))
+        env = {"UAVATAR_TRAINER_BIG": str(big("")), "UAVATAR_TRAINER_DATA": folder}
+        return pages(exe, env, int(os.environ.get("TRAINER_PORT", 8798)), int(os.environ.get("TRAINER_PAGE", 5183)), False)
+
+
+def as_it_came(folder: str, names: list[str]) -> list[str]:
+    """Only what the kit brought. What was made of the sample avatar since then stays out of the copy."""
+    return [name for name in names if Path(folder).name == "eitan" and name not in ("avatar.json", "kit.json", "photos", "voices", "cutouts")]
 
 
 def tests(exe: Path, more: list[str]) -> int:
@@ -112,7 +119,7 @@ def main() -> None:
         mine = settings()
     except Wrong as e:
         sys.exit(str(e))
-    sys.exit(pages(exe, "trainer.service", {}, mine.port, mine.page, True))
+    sys.exit(pages(exe, {}, mine.port, mine.page, True))
 
 
 if __name__ == "__main__":

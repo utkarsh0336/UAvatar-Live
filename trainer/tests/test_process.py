@@ -4,7 +4,6 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from .. import __main__ as command
-from .helper import KIT, TEMP, Programs, small_eitan
+from .helper import TEMP, Programs, small_eitan
 
 MB = 1_000_000
 
@@ -91,16 +90,16 @@ class AProgram(Programs):
 
 
 class TheCommand(unittest.TestCase):
-    @unittest.skipUnless(KIT.is_dir(), "the kit is not on this device")
-    def test_try_still_has_eitan_in_the_form_of_the_first_version(self):
-        """Until prompt 4: his folder may be in the new form already."""
+    def test_try_works_with_a_copy_of_the_sample_as_it_came(self):
+        """Whatever was made of Eitan on this device since then stays where it is."""
         with tempfile.TemporaryDirectory(dir=TEMP) as folder, mock.patch.dict(os.environ, UAVATAR_TRAINER_DATA=folder), mock.patch.object(command, "pages") as pages:
-            shutil.copytree(KIT, Path(folder) / "avatars/eitan")
-            old, new = Path(folder) / "avatars/eitan/kit.json", Path(folder) / "avatars/eitan/avatar.json"
-            if not old.exists():
-                shutil.copy(new, old)
-            new.write_text("{}")
+            mine = {"avatar.json": "my trained Eitan", "kit.json": "as he came", "photos/head_front.png": "a photo", "photos/kit.json/x.png": "deep", "clips/point_2/try-01/clip.mp4": "a film"}
+            for name, text in mine.items():
+                (Path(folder) / "avatars/eitan" / name).parent.mkdir(parents=True, exist_ok=True)
+                (Path(folder) / "avatars/eitan" / name).write_text(text)
+            files = lambda place: {f.relative_to(place).as_posix(): f.read_text() for f in Path(place).rglob("*") if f.is_file()}
             found = []
-            pages.side_effect = lambda exe, service, env, *_: found.append((service, env["VITE_TRAINER"], '"made_with"' in (Path(env["UAVATAR_TRAINER_DATA"]) / "avatars/eitan/avatar.json").read_text("utf-8")))
+            pages.side_effect = lambda exe, env, *_: found.append((env["UAVATAR_TRAINER_DATA"] != folder, files(env["UAVATAR_TRAINER_DATA"])))
             command.attempt(Path(sys.executable))
-            self.assertEqual(found, [("trainer.first", "1", True)])
+            self.assertEqual(found, [(True, {"avatars/eitan/avatar.json": "as he came", "avatars/eitan/photos/head_front.png": "a photo", "avatars/eitan/photos/kit.json/x.png": "deep"})])
+            self.assertEqual(files(Path(folder) / "avatars/eitan"), mine)

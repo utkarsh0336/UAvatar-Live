@@ -247,6 +247,20 @@ class PhotosAndFiles(WithService):
         ask("photos", id, files=[("files", ("head_front.jpg", drawn(light=10)))])
         self.assertEqual(ask.avatar(id).pictures[0].problem, "")  # a dark one never comes before a good one
 
+    def test_a_photo_for_one_place_takes_the_place_of_the_old_one(self):
+        ask = self.ask
+        id = ask.new()
+        ask.send(id, *PICTURES)  # no room for one more, but for another one
+        new = ask("photos", id, data={"place": "head_front"}, files=[("files", ("IMG head_back 7.jpg", drawn()))])[0]["photo"]
+        a = ask.avatar(id)
+        self.assertEqual((new["place"], new["by_me"], [p.id for p in a.photos if p.place == "head_front"], len(a.photos)), ("head_front", True, [new["id"]], 27))
+        self.assertEqual(len(self.files(self.data / "avatars" / id / "photos")), 27)  # the old one is gone from the disk too
+        self.assertIsNone(ask("photos", id, data={"place": "head_front"}, files=[("files", ("a.txt", b"no picture"))])[0]["photo"])
+        self.assertEqual(ask.avatar(id).pictures[0].file, new["file"])  # only a real picture takes the place
+        for place, names, words in (("nowhere", ["a"], "no such place"), ("head_front", ["a", "b"], "takes one photo")):
+            with self.refused(422, words):
+                ask("photos", id, data={"place": place}, files=[("files", (f"{n}.jpg", drawn())) for n in names])
+
     def test_hidden_data_goes_and_the_photo_stands_upright(self):
         exif = Image.Exif()
         exif[0x0112], exif[0x010F] = 6, "The maker of the phone"  # lying on its side
@@ -305,6 +319,17 @@ class PhotosAndFiles(WithService):
             self.assertFalse(safe(bad), bad)
         self.assertTrue(safe("clips/point_2/try-01/a clip (1).mp4"))
 
+    def test_the_sample_lesson_is_the_only_text_that_goes_out(self):
+        id = self.ask.new()
+        folder = self.data / "avatars" / id / "lesson/try-01"
+        folder.mkdir(parents=True)
+        for name in ("lesson.json", "job.json", "practice.json"):
+            (folder / name).write_text('{"id": "x"}')
+        self.assertEqual(self.ask("file", id, "lesson/try-01/lesson.json"), {"id": "x"})
+        for name in ("job.json", "practice.json"):
+            with self.refused(404, "There is no such file."):
+                self.ask("file", id, f"lesson/try-01/{name}")
+
     def test_a_video_can_be_jumped_through(self):
         id, clip = self.ask.new(), bytes(range(256)) * 3000
         file = self.data / "avatars" / id / "clips/point_2/try-01/clip.mp4"
@@ -321,6 +346,18 @@ class PhotosAndFiles(WithService):
         self.assertIn("immutable", whole.headers["cache-control"])
         for part in (f"bytes={size}-", "bytes=9-3", "bytes=-", "bytes=-0", "bytes=0-1,5-6", "lines=0-1"):
             self.assertEqual((get(part).status_code, get(part).json()["say"][-1]), (416, "."), part)
+
+    def test_a_file_that_is_deleted_on_its_way_breaks_off(self):
+        id = self.ask.new()
+        (self.data / "avatars" / id / "clip.mp4").write_bytes(bytes(30_000_000))
+        with self.assertLogs("uvicorn.error") as told, self.assertRaises(httpx.RemoteProtocolError):
+            with self.ask.http.stream("GET", f"/avatars/{id}/files/clip.mp4") as answer:
+                next(pieces := answer.iter_raw())
+                self.ask.store.remove(id, "clip.mp4")
+                for _ in pieces:
+                    pass
+        self.assertEqual([r.getMessage() for r in told.records], ["ASGI callable returned without completing response."])  # one line, not a page
+        self.assertIn("| broken off |", (self.data / "logs/service.log").read_text("utf-8").splitlines()[-1])
 
     def test_a_paused_video_does_not_stop_me_from_deleting(self):
         id = self.ask.new()
@@ -439,6 +476,17 @@ class Events(WithService):
             self.assertEqual([(e["kind"], e["say"]) for e in events], [("gone", "This avatar does not exist any more.")])  # the last one: the connection ends
         with self.refused(404, "does not exist any more"):
             ask("events", id, headers={"Last-Event-ID": "5"})
+
+    def test_a_new_page_gets_the_last_sentences(self):
+        id = self.ask.new()
+        a = self.ask.avatar(id)
+        for n in range(1, 26):
+            self.ask.store.tell(a, "info", f"Sentence {n}.")
+            self.ask.store.tell(a, "result", item=f"movements/{n}")
+        with self.ask.http.stream("GET", f"/avatars/{id}/events") as stream:
+            events = said(stream)
+            self.assertEqual([next(events)["say"] for _ in range(20)], [f"Sentence {n}." for n in range(6, 26)])
+            self.assertEqual({k: v for k, v in next(events).items() if k in ("id", "kind", "say")}, {"id": 51, "kind": "state", "say": ""})
 
     def test_a_number_from_the_future_does_no_harm(self):
         id = self.ask.new()
@@ -607,7 +655,7 @@ class ExportAndImport(WithService):
             with self.subTest(words), self.refused(422, words.strip()):
                 self.ask("import_avatar", files={"file": data})
         self.assertEqual((self.files(), self.ask("avatars")), ({}, []))
-        self.assertEqual({p.name for p in self.data.iterdir()}, {"avatars", "work", "logs", "index.sqlite", "index.sqlite-wal", "index.sqlite-shm"})
+        self.assertEqual({p.name for p in self.data.iterdir()}, {"avatars", "practice", "work", "logs", "index.sqlite", "index.sqlite-wal", "index.sqlite-shm"})
         self.nothing_unfinished()
         self.assertEqual(self.ask("import_avatar", files={"file": good})["id"], id)
 

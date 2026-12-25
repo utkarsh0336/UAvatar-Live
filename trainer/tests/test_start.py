@@ -128,6 +128,14 @@ class ANewDevice(Folder):
                 prepare.kit(self.zip("avatar-trainer-kit.zip", {name: "x"}))
         self.assertEqual(list(self.data.iterdir()), [])
 
+    def test_the_switch_of_the_pages(self):
+        file = self.data / ".env.local"
+        self.assertEqual((prepare.switch(file), file.read_text()), ("written: VITE_TRAINER=1", "VITE_TRAINER=1\n"))
+        for before, after in (("OTHER=2", "OTHER=2\nVITE_TRAINER=1\n"), ("VITE_TRAINER=0\nOTHER=2\n", "VITE_TRAINER=0\nOTHER=2\n")):  # what I set myself stays
+            file.write_text(before)
+            prepare.switch(file)
+            self.assertEqual(file.read_text(), after)
+
     def test_git_leaves_out_no_code(self):
         try:
             out = subprocess.run(["git", "status", "--ignored", "--porcelain", "--untracked-files=all", "-z", "trainer", "frontend/src", "frontend/scripts", ".github"], cwd=REPO, capture_output=True, encoding="utf-8", check=True).stdout

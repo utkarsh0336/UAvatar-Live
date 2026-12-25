@@ -16,13 +16,13 @@ from fastapi.responses import StreamingResponse
 
 from ..checks import photos as look_at
 from ..checks import problem
-from ..contract import (Approve, Avatar, Consent, Cost, Delete, Event, Export, GoOnWith, MovePhoto, Phase, Photo, Picture, Place, Problem, Short, StartCheck, Stopped, Train, Upload,
-                        Verdict)
+from ..contract import (Approve, Avatar, Consent, Cost, Delete, Event, Export, GoOnWith, MovePhoto, Part, Phase, Photo, Picture, Place, Problem, Result, Short, StartCheck, Stopped,
+                        Train, Upload, Verdict)
 from ..files import move, write
 from ..gpu import PLACES
 from ..jobs import ledger
 from ..jobs.plan import plan
-from ..names import PICTURES
+from ..names import LESSON, PICTURES
 from ..settings import settings
 from . import states, transfer
 from .overview import complete, of_part
@@ -30,8 +30,10 @@ from .problems import Refused
 from .runs import NEW_LIMIT, Runs
 from .store import GONE, NO_FILE, Store
 
-TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4"}
+TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4", ".json": "application/json"}
 MOST_PHOTOS = len(PICTURES)
+NO_PLACE = "There is no such place for a photo."
+SENTENCES = 20  # so many of the last ones a new page gets
 FOR_EVER = {"Cache-Control": "private, max-age=31536000, immutable"}  # a new version always has a new path
 
 
@@ -101,17 +103,24 @@ class Service:
             self.store.delete(id)
 
     # --- photos ---
-    def photos(self, id: str, files: list[UploadFile]) -> list[Upload]:
+    def photos(self, id: str, files: list[UploadFile], place: str) -> list[Upload]:
         a = self.store.avatar(id)
         self._may_have_photos(a)
+        if place and place not in PICTURES:
+            raise Refused(422, NO_PLACE)
+        if place and len(files) > 1:
+            raise Refused(422, "One place takes one photo.")
         if len(files) > self.limits.photos:
             raise Refused(413, f"Please send at most {self.limits.photos} photos at once.")
         with self.store.unfinished("photos") as work:
             with ThreadPoolExecutor(4) as pool:
-                answers = list(pool.map(lambda f: self._read(f, work), files))  # outside of the lock: nobody has to wait for it
+                answers = list(pool.map(lambda f: self._read(f, work, place), files))  # outside of the lock: nobody has to wait for it
             if any(u.photo for u in answers):
                 with self.store.edit(id) as (a, tell):
                     self._may_have_photos(a)
+                    for old in [p for p in a.photos if place and p.place == place]:
+                        a.photos.remove(old)
+                        self.store.remove(id, old.file)
                     for u in answers:
                         if u.photo and len(a.photos) >= MOST_PHOTOS:
                             u.photo, u.problem = None, f"An avatar has {MOST_PHOTOS} photos at most. Delete one first."
@@ -126,7 +135,7 @@ class Service:
 
     def move_photo(self, id: str, photo: str, to: MovePhoto) -> Avatar:
         if to.place and to.place not in PICTURES:
-            raise Refused(422, "There is no such place for a photo.")
+            raise Refused(422, NO_PLACE)
         with self.store.edit(id) as (a, _):
             states.change(a, "photos")
             p = _photo(a, photo)
@@ -148,7 +157,7 @@ class Service:
         if a.person == "real" and not a.consent:
             raise Refused(409, "First add the signed consent form. Without it no photo of a real person is stored.", "consent", "Add the form")
 
-    def _read(self, file: UploadFile, work: Path) -> Upload:
+    def _read(self, file: UploadFile, work: Path, chosen: str) -> Upload:
         """One photo gets its form for the folder: upright, as a JPEG, without the notes of the phone."""
         name = Path(file.filename or "").name
         if file.size > self.limits.photo_mb * 1_000_000:
@@ -158,9 +167,9 @@ class Service:
             return Upload(file=name, problem="This is not a picture that can be read. Use JPEG, PNG, WebP or HEIC.")
         id = secrets.token_hex(4)
         picture.save(work / f"{id}.jpg", "JPEG", quality=95, subsampling=0)
-        place = next((p for p in sorted(PICTURES, key=len, reverse=True) if p in name.lower().replace("-", "_")), "")
+        place = chosen or next((p for p in sorted(PICTURES, key=len, reverse=True) if p in name.lower().replace("-", "_")), "")
         found = look_at.check(picture, place)
-        return Upload(file=name, problem=problem(found), photo=Photo(id=id, place=place, file=f"photos/{id}.jpg", size=picture.size, checks=found, problem=problem(found)))
+        return Upload(file=name, problem=problem(found), photo=Photo(id=id, place=place, by_me=bool(chosen), file=f"photos/{id}.jpg", size=picture.size, checks=found, problem=problem(found)))
 
     def _form(self, file: UploadFile | None) -> tuple[str, bytes] | None:
         """The signed form: its ending, and what is in it."""
@@ -182,9 +191,9 @@ class Service:
 
     # --- files, events, export and import ---
     def file(self, id: str, path: str, range: str) -> StreamingResponse:
-        """Pictures, sounds and clips. The signed form is not for the pages."""
+        """Pictures, sounds, clips and the sample lesson. The signed form and the notes of the module are not for the pages."""
         file = self.store.file(id, path)
-        if file.suffix not in TYPES or path.lower().startswith("consent/") or not file.is_file():
+        if file.suffix not in TYPES or file.suffix == ".json" and file.name != LESSON or path.lower().startswith("consent/") or not file.is_file():
             raise Refused(404, NO_FILE)
         size = file.stat().st_size
         start, end = _part(range, size)
@@ -196,7 +205,7 @@ class Service:
         return StreamingResponse(self._events(id, last_event_id), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
     async def _events(self, id: str, last: int) -> AsyncIterator[str]:
-        """First what this page has missed, then how things stand now, then everything new."""
+        """First what this page has missed, or for a new page the last sentences; then how things stand now, then everything new."""
         yield "retry: 1000\n\n"
         first, seen, quiet, state = True, -1, 0, "draft"
         while not self.ending():
@@ -220,7 +229,7 @@ class Service:
     def _news(self, id: str, last: int, first: bool) -> list[Event]:
         with self.store.lock:
             a = self.store.avatar(id)
-            news = self.store.events(id, last) if last or not first else []
+            news = self.store.events(id, last) if last or not first else self.store.said(id, SENTENCES)
             if first or not news:
                 news.append(Event(id=self.store.last(id), at=datetime.now(timezone.utc), kind="state" if first else "progress", state=a.state, progress=a.progress))
             return news
@@ -240,6 +249,7 @@ class Service:
             if a.state != "draft" and not plan(a, "checking", how.place):
                 raise Refused(409, "All pictures and voices are there already.", "approve", "Look at the pictures")
             states.change(a, "check")
+            _count_marks(a, "checking")
             self._run(a, tell, "checking", how.place, 1, how.limit_inr)
         return a
 
@@ -248,6 +258,8 @@ class Service:
             states.may(a, f"{yes.which} yes")
             now = datetime.now(timezone.utc)
             if yes.which == "first":
+                if any(r.word == "again" for r in (*a.pictures, *a.voices)):
+                    raise Refused(409, "You marked something to be made again. First let that happen, or take the mark back.", "check", "Make it again")
                 if yes.voice not in {v.id for v in a.voices if v.state == "done"}:
                     raise Refused(409, "First listen to the four voices and choose one.", "approve", "Choose a voice")
                 if a.voice not in ("", yes.voice):  # what was made with the other voice
@@ -274,13 +286,15 @@ class Service:
             if not plan(a, "training", how.place):
                 raise Refused(409, "Everything is made already. Mark a part that has to be made again.", "approve", "Look at the parts")
             states.change(a, "train")
+            _count_marks(a, "training")
             self._run(a, tell, "training", how.place, how.gpus, how.limit_inr)
         return a
 
     def verdict(self, id: str, my: Verdict) -> Avatar:
-        """"good" counts for the part. "again" makes the part, or the items that I named, new at once. The old version stays on the disk."""
+        """"good" counts for the part. "again" marks the part, or the items that I named, and makes them new at once or with the next run. Every other word takes the
+        mark back. The old version stays on the disk."""
         with self.store.edit(id) as (a, tell):
-            states.may(a, my.word)
+            states.may(a, what := "good" if my.word != "again" else "again" if my.start else "mark")
             phase: Phase = "checking" if a.state == "first_yes" else "training"
             part = next(p for p in a.parts if p.id == my.part)
             if part.at != ("first" if phase == "checking" else "second"):
@@ -288,25 +302,19 @@ class Service:
             its = of_part(a, part.id)
             if strange := set(my.items) - {r.id for r in its}:
                 raise Refused(422, f"“{part.name}” has nothing with the name “{strange.pop()}”.")
-            named = [r for r in its if not my.items or r.id in my.items]
-            if my.word == "good":
-                states.change(a, "good")
-                part.word, part.wrong, part.items, part.new = "good", "", [], False
-                for r in named:
-                    r.word = "good"
+            if my.word != "again":
+                part.word, part.wrong, part.items, part.new = my.word, "", [], part.new and not my.word
+            else:
+                if part.again >= part.most_again:
+                    raise Refused(409, f"“{part.name}” was made again {part.again} times already. More is not possible.")
+                part.word, part.wrong, part.items = "again", my.wrong.strip(), my.items
+                if not _marked(a, part):
+                    raise Refused(409, "These are your own photos. Put better ones in their place.", "photos", "Change the photos")
+            _mark(a, part.at)
+            states.change(a, what)
+            if what != "again":
                 return a
-            if part.again >= part.most_again:
-                raise Refused(409, f"“{part.name}” was made again {part.again} times already. More is not possible.")
-            named = [r for r in named if not (isinstance(r, Picture) and r.by_me)]
-            if not named:
-                raise Refused(409, "These are your own photos. Put better ones in their place.", "photos", "Change the photos")
-            part.word, part.wrong, part.items, part.again = "again", my.wrong.strip(), my.items, part.again + 1
-            for r in named:
-                r.state, r.word, r.again, r.refused = "waiting", "again", my.wrong.strip() or "you asked for it", 0
-            for other in a.parts:  # writing is also a part of the movements
-                if other is not part and other.word == "good" and any(r in named for r in of_part(a, other.id)):
-                    other.word, other.new = "", True
-            states.change(a, "again")
+            _count_marks(a, phase)
             last = self._last(a, phase)
             try:
                 self._run(a, tell, phase, last.place, last.gpus, self._rest(last))
@@ -393,6 +401,36 @@ class Service:
 
     async def live(self, socket: WebSocket, id: str) -> None:
         await socket.close(reason="The live lesson comes with prompt 7.")
+
+
+def _marked(a: Avatar, part: Part) -> list[Result]:
+    """What has to be made again because of this part. My own photos never."""
+    return [r for r in of_part(a, part.id) if part.word == "again" and (not part.items or r.id in part.items) and not (isinstance(r, Picture) and r.by_me)]
+
+
+def _mark(a: Avatar, at: str) -> None:
+    """Exactly what I marked at this yes waits for a new version. A mark that I took back: the version that is there counts again."""
+    parts = [part for part in a.parts if part.at == at]
+    marked = {id(r) for part in parts for r in _marked(a, part)}
+    for r in (r for part in parts for r in of_part(a, part.id)):
+        if id(r) in marked:
+            r.state, r.word, r.refused = "waiting", "again", 0
+        elif r.word == "again":
+            r.state, r.word = "done", ""
+
+
+def _count_marks(a: Avatar, phase: Phase) -> None:
+    """The marks go into the run that begins now: one more of the three times for each part. What shares something with it waits for my word again: writing is also a
+    part of the movements."""
+    parts = [part for part in a.parts if part.at == ("first" if phase == "checking" else "second")]
+    new = {id(r) for part in parts for r in _marked(a, part)}
+    for part in parts:
+        if part.word == "again":
+            part.again += 1
+            for r in _marked(a, part):
+                r.again = part.wrong or "you asked for it"
+        elif part.word == "good" and any(id(r) in new for r in of_part(a, part.id)):
+            part.word, part.new = "", True
 
 
 def _photo(a: Avatar, id: str) -> Photo:

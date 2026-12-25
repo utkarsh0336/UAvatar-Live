@@ -11,13 +11,29 @@ The owner's plan for the work of now is the PDF [Avatar_Trainer_backend_prompts_
 3. Device badalna ho to likho: **device change**. Claude test karega, aaj ki file likhega, push karega aur batayega ki koi file haath se copy karni hai ya nahi.
 4. Ek time par sirf ek device. "device change" ka jawab aane ke baad hi doosra device chalao.
 
+**Laptop par pehli baar** (sirf ek baar; uske baad "start" kaafi hai). Pehle `avatar-trainer-kit (1).zip` (43 MB) laptop ke Downloads mein rakho, phir yeh message Claude ko do:
+
+```text
+Is repo (UAvatar-Live) par aage ka kaam karo. Desktop par Avatar Trainer ke prompt 1 se 4 poore ho chuke hain aur GitHub par hain. Ab is laptop par prompt 5 se khud aage badho.
+
+1. Pehle "git status", phir "git pull --rebase origin main". Is laptop par koi aisa change mile jo kisi log mein nahi likha hai, to usse chhedne se pehle mujhse poochho.
+2. worklog/START-HERE.md padho aur uska "Start" karo. Phir docs/avatar-trainer mein RULES.md, STATUS.md aur PLAN.md padho.
+3. Kit (avatar-trainer-kit (1).zip) Downloads mein hai. Ek baar setup chalao: powershell -ExecutionPolicy Bypass -File trainer\setup.ps1
+   Phir saare tests: python -m trainer test (agar laptop par Python nahi hai, to "python" ki jagah wahi command lo jo setup ke ant mein dikhe). Sab pass hone chahiye, tabhi aage badho.
+4. docs/avatar-trainer/prompts/05.md ka kaam poora karo: "Done when" ki har line sach mein try karo, saare tests chalao, aur jo bane usse khud dekho.
+5. Prompt poora hone par: commit, git pull --rebase, main par push, GitHub ke checks green, phir STATUS.md aur worklog update. Uske baad agla prompt khud shuru karo: 5, 6, 7. Ek time par ek hi prompt.
+6. Prompt 7 ke baad ruk jao aur mujhe batao: 8 se 12 desktop par honge. 14 se 17 mere haan aur rupaye ki limit ke bina kabhi shuru mat karo.
+7. Kharcha 0 rupaye: koi cloud GPU, paid service ya naya account nahi. Photo, awaaz, key ya private file git mein kabhi nahi. Live website ko mat chhedo.
+8. Mujhe chhote, simple Hinglish mein jawab do, time IST mein. Har prompt ke baad batao: kya ban gaya, main kaise dekhu, kya test hua, kya nahi hua.
+```
+
 ## Now
 
 | | |
 |---|---|
-| **Turn** | desktop, since 25 December 2026, 15:38 IST |
-| **Handed over** | no, the desktop is at work on prompt 4 |
-| **Next step** | Avatar Trainer, **prompt 4 of 18**: [the pages use the service](../docs/avatar-trainer/prompts/04.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. First time on this device: run the one setup command in [trainer/README.md](../trainer/README.md) |
+| **Turn** | the laptop. The desktop worked until 25 December 2026, 18:30 IST, and stops here: the owner wants it so |
+| **Handed over** | not yet: prompt 4 is done and pushed, the checks on GitHub are still running |
+| **Next step** | Avatar Trainer, **prompt 5 of 18**: [photos and checks](../docs/avatar-trainer/prompts/05.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. First time on this device: run the one setup command in [trainer/README.md](../trainer/README.md). Then 6 and 7. After 7 the desktop is needed again |
 | **Waits for the owner** | on the laptop: the newest kit, `avatar-trainer-kit (1).zip`, has to lie in Downloads before the setup command. The six pictures of the cards, see "Only on one device" |
 
 ## Routine
@@ -55,13 +71,13 @@ Only one device works at a time. Never both.
 | Nancy, live video call | FlashTalk-14B on eight rented GPUs was fast enough in a test on 22 December | not live; every run needs the owner's yes and a limit | [plan](../docs/FLASHTALK_LIVE_PLAN.md) |
 | Sofia | 3D avatar on the first page: 215 recorded lines, chosen by fixed rules, no language model | live | [STATUS](../docs/STATUS.md) |
 | Education prototype | Nancy teaches at a chalkboard | a prototype, not part of the website | [README](../education/README.md) |
-| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompts 1 to 3 of 18 are done, 4 to 6 have first parts. Everything on the pages is still practice | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md), [the owner's PDF](Avatar_Trainer_backend_prompts_English.pdf) |
+| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompts 1 to 4 of 18 are done, 5 and 6 have first parts. The whole way works in the browser, but everything in it is still practice | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md), [the owner's PDF](Avatar_Trainer_backend_prompts_English.pdf) |
 | Work of 23 December on the desktop | sales, education and training as modules, classroom, 20 avatars | set aside, not on GitHub: local branch `backup/studio-classroom-2026-12-23` on the desktop. It clashes with the new website. Do not merge it unless the owner asks | |
 
 ## What the owner has decided
 
 - **GitHub:** the repository is public, and that is fine for the owner (25 December 2026). So nothing private may ever go in. Only `main`. No other branches there, never a forced push. Both devices pull before the work and push after it.
-- **Avatar Trainer:** when a prompt is completely done, the next one starts without asking (25 December 2026). Prompts 14 to 17 still need the owner's yes, with a place and a limit.
+- **Avatar Trainer:** when a prompt is completely done, the next one starts without asking (25 December 2026). The desktop stopped after prompt 4; from prompt 5 on the owner goes on from the laptop. Prompts 14 to 17 still need the owner's yes, with a place and a limit.
 - **Money:** free first. No rented GPU, no paid service, no new account without the owner's yes to exactly that run, with a limit in rupees. The desktop's own RTX 3050 may be used.
 - **Answers to the owner:** simple Hindi in Roman letters, short. Times in IST. Show pictures and demos where there are any.
 - **Avatars:** they have to look like a real person: natural, never generated or robotic, and the face must never change. An AI-made teacher is never called a real person. No job labels: any avatar can do anything.
