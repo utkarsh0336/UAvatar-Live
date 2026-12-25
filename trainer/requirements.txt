@@ -1,0 +1,5 @@
+# The service and its tests. Real work on a GPU (stage 5) has a list of its own.
+pillow==13.0.0
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+fastjsonschema==2.22.3

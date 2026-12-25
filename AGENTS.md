@@ -8,6 +8,7 @@ These rules apply to every human or AI agent working in this repository.
 - The separate image + script → recorded-video project is out of scope; never modify it from here.
 - Ask for missing information only when it blocks the current task; otherwise proceed and record the assumption.
 - After every prompt, update `docs/STATUS.md` (completed work, evidence, blockers, next steps) and `checklist.md`.
+- The module Avatar Trainer (`trainer/`) keeps its own status instead: `docs/avatar-trainer/STATUS.md`.
 
 ## Honesty and evidence
 - Never fabricate generated media, benchmark results, test passes, latency numbers, or deployment status.

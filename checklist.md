@@ -1,5 +1,7 @@
 # Checklist
 
+The module Avatar Trainer has its own stages and status: [docs/avatar-trainer/STATUS.md](docs/avatar-trainer/STATUS.md).
+
 ## Phase 3 — FlashTalk-14B live renderer (owner choice 2026-12-22: most realistic)
 - [x] Sync latest main in a clean worktree; merge the desktop's uncommitted work on a branch; all offline suites pass.
 - [x] Research: InfiniteTalk is not real-time; SoulX-FlashTalk-14B is its streaming distillation (8xH800-class for real time).

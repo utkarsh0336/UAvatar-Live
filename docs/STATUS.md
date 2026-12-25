@@ -1,5 +1,7 @@
 # Status
 
+The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
+
 ## 2026-12-25 — New first page, Sofia's new picture and answers, preview of the custom module (on `main`, joined with the two newer commits `bec5674` and `dc079cb`)
 - **What the owner asked for:** no page for a name and a code; a first page built like talking-avatar.dev in our own colours; Sofia talks more naturally, does not repeat herself and looks more real; more avatars in the cards, and the cards can be scrolled; "Create your own avatar" as a complete UI; Nancy described as what she is, a live **voice** call; a test of the whole website.
 - **First page** (`src/screens/Home.tsx`, `src/home/`): replaces `SignIn.tsx`. Its order, shapes and spacing follow the reference; texts, pictures, icons and code are our own. The reference shows customer logos, numbers and reviews; we have none, so these places show the tools we use, true facts about the site and our own measurement. The access code is asked for in a small window, and only where the server requires one and a call is started. The server itself still checks the code; the backend was not changed.
