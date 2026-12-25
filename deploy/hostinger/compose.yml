@@ -17,6 +17,8 @@ services:
       DEPLOY_MODE: hosted
       VIDEO_RENDERER: none                         # Video replies off. No GPU is ever started by this app.
       TRUST_PROXY: "1"
+      SALES_NANCY: "1"                             # Sales Nancy on the site (owner, 2026-12-22). Rollback: remove
+      LLM_PROVIDER: groq-sales                     # these two lines and `docker compose -p uavatar-live up -d`.
     ports:
       - "${UAV_BIND_IP:-127.0.0.1}:8795:8787"
     volumes:

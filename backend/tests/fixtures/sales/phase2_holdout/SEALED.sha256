@@ -1,0 +1,9 @@
+89246eb3dba5da74d4961736a00b634c1739e251a8a35101c75b57f84a9218d6 *holdout_A.json
+b817b3432e4ee3f794c6b14994ce6083b6a59f470887597329a2b57059a6e20d *holdout_B.json
+sealed 2026-12-22T04:01:27Z before any run
+d9680cbfc105dc615f8c92133af4f92f9cef5413789a9f50d193497b2516ac84 *holdout_C.json
+holdout_C sealed 2026-12-22T08:58:49Z before any run
+cbdeb6df615e7b4e641b989c76e0bfdf1ed4c1f3ff0b933e40883dd233d2c2bb *holdout_D.json
+holdout_D sealed 2026-12-22T09:20:22Z before any run (stage directions stripped, re-sealed before first run)
+14c4186eac0c89f0d40f737b6af774075b0394bea914a74e9975d82d1ec1a5a5 *holdout_E.json
+holdout_E (coaching DEV set, not blind) sealed 2026-12-22T09:36:19Z before any run

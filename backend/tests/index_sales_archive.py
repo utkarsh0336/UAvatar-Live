@@ -127,6 +127,41 @@ def search(index, query, limit=5, kind='reference_pdf'):
         return [dict(zip(("source","page","status","excerpt"),r)) for r in rows]
 
 
+TEXT_SUFFIXES = (".md", ".txt", ".jsonl", ".json", ".csv")
+
+
+def add_all(archive, index, transcripts=None):
+    """Owner decision 2026-12-22: every dataset source may be ingested. Adds each remaining text member (kind
+    dataset_text) and the local media transcripts (kinds from transcribe_sales_media.py) to an existing index.
+    Local only: nothing is sent to a provider."""
+    from zipfile import ZipFile
+    done = {name for name, _, _ in DS_TEXT}
+    stats = {"text_members": 0, "text_chunks": 0, "transcript_members": 0, "transcript_chunks": 0, "skipped": []}
+    with closing(sqlite3.connect(index)) as db, ZipFile(archive) as z:
+        for m in sorted(z.infolist(), key=lambda x: x.filename):
+            if Path(m.filename).suffix.lower() not in TEXT_SUFFIXES or m.filename in done:
+                continue
+            if m.file_size > 50_000_000:
+                stats["skipped"].append({"member": m.filename, "reason": "over 50 MB"})
+                continue
+            text = z.read(m).decode("utf-8", "replace")
+            n = add(db, m.filename, 1, "dataset_text", text)
+            stats["text_members"] += bool(n)
+            stats["text_chunks"] += n
+        if transcripts:
+            by_member = {}
+            for line in Path(transcripts).read_text(encoding="utf-8").splitlines():
+                row = json.loads(line)
+                by_member.setdefault((row["member"], row["kind"]), []).append(row["text"])
+            for (member, kind), parts in sorted(by_member.items()):
+                n = add(db, member, "transcript", kind, " ".join(parts))
+                stats["transcript_members"] += bool(n)
+                stats["transcript_chunks"] += n
+        db.commit()
+    print(json.dumps(stats, indent=1), flush=True)
+    return stats
+
+
 def main():
     root = argparse.ArgumentParser(description=__doc__)
     modes = root.add_subparsers(dest="mode",required=True)
@@ -134,13 +169,19 @@ def main():
     write.add_argument("archive",type=Path)
     write.add_argument("index",type=Path)
     write.add_argument("--include-text",action="store_true")
+    more = modes.add_parser("add-all")
+    more.add_argument("archive",type=Path)
+    more.add_argument("index",type=Path)
+    more.add_argument("--transcripts",type=Path)
     read = modes.add_parser("search")
     read.add_argument("index",type=Path)
     read.add_argument("query")
-    read.add_argument("--kind",choices=["reference_pdf","synthetic_sales_examples","retail_examples"],default="reference_pdf")
+    read.add_argument("--kind",choices=["reference_pdf","synthetic_sales_examples","retail_examples","dataset_text","purchased_call_transcript","roleplay_call_transcript","video_audio_transcript","dataset_audio_transcript"],default="reference_pdf")
     args = root.parse_args()
     if args.mode=="build":
         build(args.archive,args.index,args.include_text)
+    elif args.mode=="add-all":
+        add_all(args.archive,args.index,args.transcripts)
     else:
         print(json.dumps(search(args.index,args.query,kind=args.kind),ensure_ascii=True,indent=2))
 

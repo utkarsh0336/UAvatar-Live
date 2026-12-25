@@ -80,6 +80,7 @@ export class VoiceSession implements AvatarSession {
   private ended = false;
   // playback
   private playTurn: number | null = null;
+  private playStartAt = 0; // audio-clock time the current turn's first chunk started
   private nextTime = 0;
   private sources: { node: AudioBufferSourceNode; startAt: number; turn: number }[] = [];
   // pacing check: silent gaps inside a reply (a chunk arrived after the previous one had finished playing)
@@ -171,9 +172,9 @@ export class VoiceSession implements AvatarSession {
       opened = true;
       // A live video call allocates a GPU: only with a usable microphone. Without one the call is voice (listen-only).
       const mode = this.mode === "live" && !this.hasMic ? "voice" : this.mode;
-      const loopback = (host: string) => host === "127.0.0.1" || host === "localhost" || host === "[::1]";
-      const local = loopback(window.location.hostname) && loopback(new URL(this.url, window.location.href).hostname);
-      ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode, display_name: local ? displayName : undefined }));
+      // The name the caller typed at sign-in, so Nancy can greet them by it (owner, 2026-12-23). Our server uses it
+      // only for the welcome and "what's my name?"; it is never put in a model prompt, logged or saved.
+      ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode, display_name: displayName || undefined }));
       if (mode !== this.mode) this.emit({ type: "notice", text: "No usable microphone, so video was not started." });
       if (!this.micEnabled) ws.send(JSON.stringify({ type: "mic", enabled: false }));
       // heartbeat: the server treats 30 s without any message as a lost connection (silence and mute still ping)
@@ -390,6 +391,7 @@ export class VoiceSession implements AvatarSession {
       this.maybeEnded();
     };
     if (first) {
+      this.playStartAt = startAt;
       if (this.live?.enabled) this.live.audioStarted(turn, startAt);
       this.set("speaking");
       this.send({
@@ -429,6 +431,10 @@ export class VoiceSession implements AvatarSession {
     this.cutTurns.add(turn);
     const now = this.ctx?.currentTime ?? 0;
     const wasPlaying = this.playTurn === turn;
+    // A line cut off before it was really heard must not stay on screen as if Nancy had said it.
+    if (!wasPlaying || now - this.playStartAt < 0.4) {
+      this.emit({ type: "caption", speaker: "avatar", text: "", final: true });
+    }
     let discarded = 0;
     for (const s of this.sources) {
       if (s.turn !== turn) continue;  // a late interrupt must not stop a newer reply

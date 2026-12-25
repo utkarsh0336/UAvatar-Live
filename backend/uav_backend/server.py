@@ -33,9 +33,9 @@ def log(msg: str) -> None:
 class App:
     def __init__(self, settings, stt=None, tts=None, llm=None):
         self.settings = settings
-        if settings.llm_provider in {"sales-pilot-local", "groq-sales-local"}:
-            from .sales_pilot import validate_local_settings
-            validate_local_settings(settings)
+        if settings.llm_provider in {"sales-pilot-local", "groq-sales-local", "groq-sales"}:
+            from .sales_pilot import validate_hosted_sales, validate_local_settings
+            (validate_hosted_sales if settings.llm_provider == "groq-sales" else validate_local_settings)(settings)
             if stt is None and not all((Path(settings.whisper_model_dir) / name).is_file()
                                        for name in ("model.bin", "config.json", "tokenizer.json")):
                 raise ValueError("sales-pilot-local needs installed Whisper files; no automatic downloads")
@@ -49,23 +49,29 @@ class App:
             if hasattr(m, "warm"):
                 m.warm()
         self.llm = llm or make_llm(settings)
-        if (settings.llm_provider in {"sales-pilot-local", "groq-sales-local"}
+        if (settings.llm_provider in {"sales-pilot-local", "groq-sales-local", "groq-sales"}
                 and settings.sales_pilot_prewarm and tts is None):
             from .sales_pilot import AVATAR_DEFINITION, PilotSpeechCache, QUICK_FACTS
             from .sales_grounded import PREWARM
+            from .sales_flow import PREWARM_TEXTS
             from .sales_coaching import FUNNEL, SKILLS, PRACTICE_CLARIFY, PRACTICE_REPLIES
-            local_groq = settings.llm_provider == "groq-sales-local"
-            replies = (*QUICK_FACTS.values(), AVATAR_DEFINITION, *(a.text for a in PREWARM),
-                       FUNNEL, *(skill.reply for skill in SKILLS), PRACTICE_CLARIFY, *PRACTICE_REPLIES.values()) if local_groq else None
-            self.tts = PilotSpeechCache(self.tts, replies, whole_reply=local_groq)
+            local_groq = settings.sales_pipeline
+            # The welcome and small talk first: right after a deploy the cache is still filling.
+            replies = (*PREWARM_TEXTS, *QUICK_FACTS.values(), AVATAR_DEFINITION, *(a.text for a in PREWARM),
+                       FUNNEL, *(skill.reply for skill in SKILLS), PRACTICE_CLARIFY,
+                       *PRACTICE_REPLIES.values()) if local_groq else None
+            self.tts = PilotSpeechCache(self.tts, replies, whole_reply=local_groq,
+                                        background=settings.hosted, log=log)
         self.load_s = time.perf_counter() - t0
         self.active = 0
+        warm_every = float(os.environ.get("SPEECH_KEEP_WARM_S", "180"))
+        if warm_every > 0:
+            threading.Thread(target=self._keep_warm, args=(warm_every,), daemon=True, name="speech-keep-warm").start()
         self.lock = threading.Lock()
         self.clips = ClipStore()
         inner = make_video_renderer(settings)
         self.video_renderer = BoundedRenderer(inner, 1, settings.video_max_waiting) if inner else None
         hashes = [h for h in settings.access_code_hashes.split(",") if h.strip()]
-        import os
         self.gate = AccessGate(hashes, settings.session_secret, secure_cookie=settings.hosted,
                                invites_file=os.environ.get("ACCESS_INVITES_FILE", ""))
         if os.environ.get("ACCESS_OPEN", "") == "1":  # owner decision: anyone with the link may call (GPU caps still apply)
@@ -77,6 +83,20 @@ class App:
         self.sales_store = SalesSessionStore()  # in memory only: reconnect of the same call (SALES_NANCY=1)
         if settings.sales_nancy:
             log("sales: Sales Nancy instructions ON (SALES_NANCY=1)")
+
+    def _keep_warm(self, every: float) -> None:
+        """After hours idle the first reply took 10 s (STT 1.8 s, TTS 6.6 s on the VPS, 2026-12-23).
+        Re-run the speech models every few minutes, only while no call is active."""
+        while True:
+            time.sleep(every)
+            if self.active:
+                continue
+            for model in (self.stt, getattr(self.tts, "tts", self.tts)):
+                try:
+                    if hasattr(model, "warm"):
+                        model.warm()
+                except Exception as exc:  # noqa: BLE001 - warming is best effort, never fatal
+                    log(f"keep-warm: {type(exc).__name__}")
 
 
 def make_video_renderer(settings):
@@ -358,7 +378,7 @@ def serve(settings, app: App | None = None, extra_origins: set[str] | None = Non
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="UAvatar-Live voice-preview backend")
     ap.add_argument("--env-file", type=Path, default=None, help="default: backend/.env")
-    ap.add_argument("--llm", choices=["groq", "fixture", "sales-pilot-local", "groq-sales-local"], default=None, help="override LLM_PROVIDER")
+    ap.add_argument("--llm", choices=["groq", "fixture", "sales-pilot-local", "groq-sales-local", "groq-sales"], default=None, help="override LLM_PROVIDER")
     ap.add_argument("--video-renderer", choices=["none", "fixture", "infinitetalk"], default=None,
                     help="override VIDEO_RENDERER (video replies mode)")
     args = ap.parse_args(argv)

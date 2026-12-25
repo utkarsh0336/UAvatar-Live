@@ -125,22 +125,37 @@ def local_quick_fact(text: str, *, avg_logprob: float, no_speech_prob: float) ->
 class PilotSpeechCache:
     """Read-only cache of first chunks for this one voice. Unknown text is never retained."""
 
-    def __init__(self, tts, replies=None, *, whole_reply=False):
-        from .speech import SentenceChunker, clean_for_speech
-
+    def __init__(self, tts, replies=None, *, whole_reply=False, background=False, log=None):
         self.tts = tts
         self.sample_rate = tts.sample_rate
         self.first_chunks = {}
-        for reply in COPY.values() if replies is None else replies:
+        self.ready = threading.Event()
+        items = list(COPY.values() if replies is None else replies)
+        if background:
+            # Hosted: ~200 phrases took 3.4 min on 4 CPUs (6+ min on 2), and the site was down for all of it
+            # during a deploy. Serve at once; until a phrase is cached it is synthesized on demand.
+            threading.Thread(target=self._fill, args=(items, whole_reply, log), daemon=True,
+                             name="speech-prewarm").start()
+        else:
+            self._fill(items, whole_reply, log)
+
+    def _fill(self, items, whole_reply, log=None) -> None:
+        from .speech import SentenceChunker, clean_for_speech
+
+        t0 = time.perf_counter()
+        for reply in items:
             if whole_reply:
                 first = clean_for_speech(reply)
             else:
                 c = SentenceChunker()
                 first = (c.feed(reply) + c.flush())[0]
             if first not in self.first_chunks:
-                pcm = tts.synthesize(first).copy()
+                pcm = self.tts.synthesize(first).copy()
                 pcm.setflags(write=False)
                 self.first_chunks[first] = pcm
+        self.ready.set()
+        if log:
+            log(f"speech prewarm: {len(self.first_chunks)} phrases in {time.perf_counter() - t0:.0f}s")
 
     def synthesize(self, text: str):
         cached = self.first_chunks.get(text)
@@ -235,10 +250,21 @@ def _allowed_live_gpu() -> set[str]:
     return {"none", "runpod"} if os.environ.get("SALES_LIVE_GPU_APPROVED") == "1" else {"none"}
 
 
+def validate_hosted_sales(settings) -> None:
+    """The hosted site (groq-sales): the local pilot's Sales pipeline, the official Groq endpoint, SALES_NANCY=1."""
+    if settings.deploy_mode != "hosted" or not settings.sales_nancy:
+        raise ValueError("groq-sales is the hosted Sales provider: it needs DEPLOY_MODE=hosted and SALES_NANCY=1")
+    if not settings.groq_api_key.strip().startswith("gsk_"):
+        raise ValueError("groq-sales needs GROQ_API_KEY in the private env file")
+    if settings.groq_base_url != "https://api.groq.com/openai/v1":
+        raise ValueError("Hosted Sales sends Groq requests only to the official HTTPS endpoint.")
+
+
 def validate_local_settings(settings) -> None:
     """Must run before speech/renderer setup; refusing is safer than overriding unknown config."""
     if (settings.deploy_mode != "local" or settings.host not in ("127.0.0.1", "localhost")
-            or not settings.sales_nancy or settings.whisper_device != "cpu"
+            or not settings.sales_nancy
+            or settings.whisper_device not in (("cpu", "cuda") if settings.llm_provider == "groq-sales-local" else ("cpu",))
             or settings.live_gpu not in _allowed_live_gpu() or settings.live_avatar not in {"none", "local-fixture"}
             or settings.video_renderer != "none" or settings.live_speech_port != 0):
         raise ValueError("Local Sales requires loopback, SALES_NANCY=1, CPU speech, and no real live/video provider")

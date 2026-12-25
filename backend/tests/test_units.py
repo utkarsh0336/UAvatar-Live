@@ -180,9 +180,51 @@ def test_english_gate() -> None:
           "a lone 'by' is the farewell; 'by' inside a sentence is kept")
     import inspect
     from uav_backend import speech as _sp
-    src = inspect.getsource(_sp.WhisperSTT.transcribe)
+    src = inspect.getsource(_sp.WhisperSTT._decode)
     check(_sp.STT_BEAM == 5 and "STT_PROMPT_MIN_S" in src,
           "STT: beam 5, product-term prompt only on utterances longer than STT_PROMPT_MIN_S")
+
+
+def test_second_pass():
+    """An unsure base.en line is heard again by the larger model; a confident one is not."""
+    print("Second opinion (larger Whisper model)")
+    import threading
+    import types
+    from uav_backend import speech as _sp
+
+    class FakeModel:
+        def __init__(self, text, lp):
+            self.text, self.lp, self.calls = text, lp, []
+
+        def transcribe(self, audio, **kw):
+            self.calls.append(kw)
+            seg = types.SimpleNamespace(text=self.text, avg_logprob=self.lp, tokens=[1, 2, 3],
+                                        compression_ratio=1.2, no_speech_prob=0.05)
+            return iter([seg]), None
+
+    def stt(first, second):
+        s = object.__new__(_sp.WhisperSTT)
+        s.model, s.escalate, s.lock = first, second, threading.Lock()
+        return s
+
+    import numpy as np
+    pcm = (np.zeros(16000, dtype="<i2")).tobytes()
+    base, small = FakeModel(" What does UApprove do?", -0.2), FakeModel(" What does UApprove do?", -0.1)
+    tr = stt(base, small).transcribe(pcm, 16000)
+    check(len(small.calls) == 0 and tr.second_pass == "" and base.calls[0].get("temperature") == 0.0,
+          "confident line: one greedy pass, larger model not asked")
+    base, small = FakeModel(" What does a UB do?", -1.2), FakeModel(" What does UApprove do?", -0.3)
+    tr = stt(base, small).transcribe(pcm, 16000)
+    check(tr.text == "What does UApprove do?" and tr.second_pass == "used" and small.calls[0].get("temperature") == 0.0,
+          "unsure line: the larger model's more confident text is used")
+    base, small = FakeModel(" What does a UB do?", -1.2), FakeModel(" UAvatar AI, UAvatar AI, UAvatar", -0.2)
+    tr = stt(base, small).transcribe(pcm, 16000)
+    check(tr.text == "What does a UB do?" and tr.second_pass == "kept_first",
+          "a second answer that only repeats the prompt is ignored")
+    base = FakeModel(" Hello.", -1.2)
+    tr = stt(base, None).transcribe(pcm, 16000)
+    check(tr.second_pass == "" and "temperature" not in base.calls[0],
+          "no second model (local PC): unchanged single pass with Whisper's temperature fallback")
 
 
 class _FakeWS:
@@ -321,6 +363,41 @@ def test_turn_reliability() -> None:
           "'Thank you' is a normal phrase, never blacklisted")
 
 
+def test_level_gate() -> None:
+    """Noise, far voices and Nancy's echo: the VAD level gate and the echo check (no audio model needed)."""
+    import math
+    import types
+
+    from uav_backend.conversation import Conversation
+    from uav_backend.vad import StreamingVAD
+
+    off = StreamingVAD(level_gate=False)
+    check(off.gates() == (-math.inf, -math.inf), "level gate off: VAD behaves as before")
+    v = StreamingVAD(level_gate=True)
+    check(v.gates() == (-math.inf, -math.inf), "level gate: no limits before the room is measured")
+    v.noise.extend([-60.0] * 20)
+    check(v.gates() == (-56.0, -50.0), "level gate: speech must stand 10 dB above the noise floor")
+    v.set_strict(True)
+    check(v.gates()[1] == -46.0, "level gate: 14 dB while Nancy thinks or talks")
+    v.set_strict(False)
+    v.learn_speaker(-20.0)
+    check(v.gates() == (-32.0, -35.0), "level gate: a start must come within 15 dB of the caller's own level")
+    v.set_strict(True)
+    check(v.gates()[1] == -30.0, "level gate: barge-in within 10 dB of the caller")
+    v.learn_speaker(-40.0)
+    check(abs(v.speaker_db + 24.0) < 1e-9, "level gate: a quieter clean line moves the caller level slowly")
+    v.learn_speaker(-10.0)
+    check(abs(v.speaker_db + 17.0) < 1e-9, "level gate: a louder (nearer) line moves it fast")
+    v.learn_speaker(None)
+    v.learn_speaker(-90.0)
+    check(abs(v.speaker_db + 17.0) < 1e-9, "level gate: no level or digital silence is not learned")
+    me = types.SimpleNamespace(nancy_text="UApprove helps your team manage approvals, based on who needs to sign off.")
+    check(Conversation.is_echo(me, "helps your team manage approvals"), "echo: Nancy's own words are ignored")
+    check(not Conversation.is_echo(me, "What does UApprove cost?"), "echo: a real question is not echo")
+    check(not Conversation.is_echo(me, "who needs it"), "echo: a short overlap is not echo")
+    check(not Conversation.is_echo(types.SimpleNamespace(nancy_text=""), "helps your team"), "echo: nothing said yet")
+
+
 if __name__ == "__main__":
     import tempfile
 
@@ -328,8 +405,10 @@ if __name__ == "__main__":
     test_groq_offline()
     test_chunker()
     test_english_gate()
+    test_second_pass()
     test_fallbacks()
     test_turn_reliability()
+    test_level_gate()
     with tempfile.TemporaryDirectory() as d:
         test_config(Path(d))
     test_repo_hygiene()

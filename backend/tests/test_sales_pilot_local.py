@@ -142,6 +142,24 @@ class LocalSalesTests(unittest.TestCase):
         self.assertEqual(len(tts.calls), n + 2)
         self.assertNotIn("Novel local speech.", c.first_chunks)
 
+    def test_hosted_prewarm_does_not_block_startup(self):
+        """Hosted: the server serves at once while the speech cache fills in the background."""
+        import threading
+        gate = threading.Event()
+
+        class SlowSpeech:
+            sample_rate = 24000
+            def synthesize(self, text):
+                gate.wait(5)
+                return np.ones(12, dtype=np.float32)
+
+        c = PilotSpeechCache(SlowSpeech(), ["One line.", "Two lines."], whole_reply=True, background=True)
+        self.assertFalse(c.ready.is_set())  # constructed without waiting for synthesis
+        gate.set()
+        self.assertTrue(c.ready.wait(5))
+        self.assertEqual(set(c.first_chunks), {"One line.", "Two lines."})
+        self.assertTrue(PilotSpeechCache(SlowSpeech(), ["One line."]).ready.is_set())  # local: filled first
+
     def test_non_sales_persona_gets_no_product_facts(self):
         c, s = self.session()
         c.on_hello_sales({"persona": "teacher"})

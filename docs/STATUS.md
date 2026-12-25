@@ -45,6 +45,424 @@
 - **Not tested:** a real microphone, voice or loudspeaker; a real phone; Safari and Firefox; a hosted server; a real call with Nancy (only the simulated preview call).
 - **Next:** the owner tests with a real microphone in Chrome. Nothing was pushed or deployed; no cloud, GPU or paid service was used.
 
+## Full dataset ingest (2026-12-22, owner decision: all 55 sources = yes; CPU only, $0 GPU)
+
+- **Owner decision.** Every dataset source is now `automatic_training_ingest = yes`, and the owner states full consent. This is not independently verified.
+  - The original ZIP is unchanged; the dataset author's own "no" assessment stays as evidence.
+  - The override is recorded in private `sales-kb-index/INGEST_DECISION.json` and `v1_source_inventory_OWNER_YES.csv`.
+- **Local index.** File: `sales-kb-index/sales_full.sqlite` (360 MB, FTS5). It is copied to `%LOCALAPPDATA%/UAvatarLivePhase2/sales-kb-{pdf,full}.sqlite`, where `start-nancy-sales.ps1` expects it. Contents:
+  - 27 PDFs (1,072 pages)
+  - DS01: 100,000 rows; DS02: 44,884 rows
+  - 111 other dataset text files (4,655 chunks)
+  - 105 media transcripts
+  - Spot checks: price objection → DS08 p15; voicemail → DS05 p17.
+- **Local transcription.** Tool: `tests/transcribe_sales_media.py` (faster-whisper small.en, CPU, 24 min).
+  - 167 media files: 115 with speech (201 min of audio), 52 silent, 0 errors.
+  - Raw transcripts stay private. Nothing was sent to a provider.
+- **What Nancy learned.** `sales_coaching.COACHING_BRIEF` holds original coaching notes distilled from DS04–DS25, with page evidence in code comments. It is added to the prompt on coaching turns only (rollback: `SALES_COACHING_BRIEF=0`).
+- **Coaching routing fixes**, found by the new coaching dev set E:
+  - "so they don't hang up on me" ended the call. The close rule now needs the visitor's own intent.
+  - Advice about the visitor's own buyer ("prospect says it's too expensive", "client wants a discount") got fixed pricing answers. It now goes to guarded coaching. Meeting signals and any mention of us or our products keep the fixed answers. Unit-tested both ways.
+  - "What questions should I ask in a discovery call?" got the where-to-start card.
+- **Set E** (8 coaching questions; a DEV set written by the same agent, not blind): baseline, brief, then fixed.
+  - Fixed run: E01–E07 gave short tips consistent with the notes (cold-call opener, a question before answering a price objection, trading rather than giving).
+  - E08 was not run: Groq returned 429.
+  - Earlier holdout turns now routed as coaching: A16, B08, B09, B16, C03, all prospect-coaching cases.
+- **Speaking pace.** Measured with `tests/speech_rate_reference.py` (word-level speech runs):
+  - 17 dataset calls: median **190 wpm** (IQR 158–228, 750 runs).
+  - Nancy's Kokoro track: **195 wpm**, but from only 4 runs, so a small sample.
+  - Same pace, so the voice rate is unchanged.
+- **Groq.** The free key's org allows only **100 requests per day** for gpt-oss-20b. The limit was hit about 09:58 UTC; the runner reports it as "empty provider reply".
+- **Not done:**
+  - No reply-model fine-tune (the free Groq plan has none). A local router fine-tune was done later the same day: see below.
+  - Gestures not learned: the videos are now allowed by the owner, but this needs a GPU and a renderer that accepts motion controls; 52 clips are also silent.
+- **Tests:** 24 modules pass; offline eval 0 flagged.
+- **Owner question: local Ollama fine-tune** (answered: "qwen use karo", see the router fine-tune below).
+  - Ollama only runs models; the training would happen elsewhere (for example Unsloth or Hugging Face PEFT), then the adapter is loaded into Ollama.
+  - On the RTX 3050 (8 GB, shared with the education session), only small models fit for LoRA.
+  - Proposed order: first a latency test of a local model without fine-tuning, then a router-only fine-tune. The owner said go; the latency test result is below.
+- **Local model speed test** (RTX 3050, owner go 2026-12-22; `benchmark/local_llm/ollama_speed.py`, private result `local-llm-bench/speed-*.json`):
+  - The education session was not on the GPU. Unreal Editor was using it (about 76% load, about 4 GB VRAM), so these numbers are pessimistic.
+  - Models already installed in Ollama; no download. Each fit 100% in VRAM and was unloaded afterwards.
+  - Router: the real router prompt on the 28 turns of holdout D. Reply: the real sales prompt plus the coaching notes on E01–E04.
+  - **llama3.2:3b** (Llama 3.2 Community License): router 0.54 s, JSON valid 23/28, agrees with Groq on 7/15. Reply first token 0.07 s, total 1.1 s, 36 tok/s.
+  - **qwen3.5:4b** (Apache-2.0): router 1.04 s, JSON valid 28/28, agrees 10/15. Reply first token 0.60 s, total 2.4 s, 27 tok/s.
+  - **gemma3:4b** (Gemma Terms of Use): router 1.19 s, JSON valid 27/28, agrees 5/15. Reply first token 0.24 s, total 2.0 s, 27 tok/s.
+  - Quality without fine-tune is not good enough to replace Groq. Answers took the wrong role (pitching instead of coaching), drifted off topic, or used wrong emotion-tag formats.
+  - Speed is usable but slower than the Groq path. Best candidate for a router fine-tune: qwen3.5:4b (Apache-2.0).
+- **Local router fine-tune** (owner go "qwen use karo" and "baat karne ki latency kam honi chahiye", 2026-12-22; RTX 3050, $0):
+  - Model: `Qwen/Qwen3.5-0.8B` (Apache-2.0). LoRA r16 on the language layers plus a linear head over the 30 route/card labels (`benchmark/local_llm/router_cls.py`). One forward pass per turn, no token generation, always a valid label.
+  - Weights, adapter and venv stay in `%LOCALAPPDATA%/UAvatarLivePhase2/router-ft/`. They are never committed.
+  - Data: 878 original authored utterances (`backend/tests/router_train_data.py`): 791 train, 87 dev. Any example within word-Jaccard 0.8 of a holdout A–E turn is dropped (1 was dropped). Training took 3.8 min and 1.86 GB VRAM.
+  - Test: the sealed gold set `router_gold_ABCD.json` (132 turns, sealed before any model ran), through the production `classify()` over HTTP:
+
+    | Router | Exact | Same spoken answer | Median latency |
+    | --- | --- | --- | --- |
+    | Fine-tuned Qwen3.5-0.8B, local | 78.0% | 83.3% | 93 ms |
+    | qwen3.5:4b in Ollama, no fine-tune, full prompt | 72.7% | 77.3% | 1,048 ms |
+    | Groq gpt-oss-20b | 85.4% route kind only (recorded holdout runs, 96 turns) | not recorded | 472 ms (8 live calls today) |
+
+  - Confidence:
+    - At confidence 0.9 or higher, the local router answers 81% of gold turns at 86.9% exact. The other turns go to the Groq router.
+    - The 0.9 cut was chosen after seeing the gold results, so 86.9% is slightly optimistic.
+  - Main local errors: "unsupported" questions sent to a card, action or price route. `decide()` safety nets catch some of these.
+  - Tried first: a QLoRA of Qwen3.5-4B as a JSON generator. It was too slow on the shared 3050: no 10 steps in about 7 min, and VRAM spilled to RAM. It was stopped and its 9.3 GB base weights were deleted.
+  - Ollama on Windows cannot import a fine-tuned Qwen3.5, because its safetensors import needs MLX. So `router_cls.py serve` speaks the same `/api/chat` protocol on 127.0.0.1:11500.
+  - Wiring:
+    - `SALES_ROUTER_PROVIDER=local` uses `classify_local_first`: the local router first, then the Groq router if the local one is empty, unsure (below 0.9) or down.
+    - `start-nancy-sales.ps1` starts the router server (`-NoLocalRouter` skips it). The code default stays `groq`.
+  - Effect: about 0.38 s less per routed turn (93 ms vs 472 ms median), and no Groq request on about 81% of routed turns.
+  - Not yet measured: a full live call with the local router. Replies still need Groq quota.
+  - Tests: 24 modules pass, including the new `LocalRouter` test. Offline eval: 24 cases, 0 flagged.
+- **Speech on the local GPU** (owner: "latency aur kam karo", 2026-12-22; RTX 3050 with Unreal Editor running; $0):
+  - Engines:
+    - Whisper base.en runs on CTranslate2 CUDA (float16).
+    - Kokoro runs on ONNX Runtime GPU 1.22 (the CUDA 12 build). It is installed in the private folder `%LOCALAPPDATA%/UAvatarLivePhase2/speech-gpu`, which only the launcher puts first on `PYTHONPATH`. The system `onnxruntime` is untouched.
+    - onnxruntime-gpu 1.31.1 was tried first. It is built for CUDA 13 and silently fell back to CPU.
+  - Engine times (same text, median of 3):
+
+    | Engine | CPU | GPU |
+    | --- | --- | --- |
+    | Whisper, 6 s of speech | 549 ms | 90 ms |
+    | Kokoro, three lines | 659 / 783 / 2,215 ms | 203 / 157 / 412 ms |
+
+    The first call on a new sentence length took 104–404 ms on the GPU (no cuDNN search spikes).
+  - Fixture call (`tests.fixture_call`: real VAD, Whisper and Kokoro, fixture LLM): speech end to first audible went from 1,781–1,859 ms on CPU to 907–1,256 ms on GPU. Both runs PASS.
+  - VRAM: the two speech engines use 0.76 GB.
+  - Fallback: if CUDA fails, Whisper and Kokoro use the CPU (Kokoro's fallback was checked). `-CpuSpeech` forces the CPU.
+  - The launcher now uses `python` from PATH when `backend/.venv` is missing, as it is on this PC.
+  - Unchanged:
+    - The 600 ms endpoint wait (by design).
+    - The Groq first token for generated replies (0.50–0.65 s in earlier measurements).
+  - Not measured yet: a real call with Groq replies, GPU speech and the local router together.
+- **Site deploy request** (owner: "ab isko uavatar-live.ubossai.com pe bhi live kar do", 2026-12-22):
+  - Finding: production (`uavatar-live-web-1`, image built 2026-12-11) runs the generic hosted Nancy. The Sales pipeline (cards, router, coaching) was local-only by design: it needs `DEPLOY_MODE=local` and loopback.
+  - Code changes:
+    - New hosted provider `LLM_PROVIDER=groq-sales`. `validate_hosted_sales` requires `DEPLOY_MODE=hosted`, `SALES_NANCY=1`, a Groq key and the official Groq URL.
+    - `Settings.sales_pipeline` replaces the 12 `groq-sales-local` checks in `conversation.py`. Server validation and prewarm also include `groq-sales`.
+    - `deploy/hostinger/compose.yml` sets `SALES_NANCY=1` and `LLM_PROVIDER=groq-sales`.
+  - On the site:
+    - Speech stays on the VPS CPU.
+    - The router uses the production Groq key, which is a different key from this PC's.
+    - The private sales index is not uploaded, so "find the sales notes" lookups return nothing there.
+    - The v4 cards are still `owner_review_pending`.
+  - Fix: `validate_local_settings` refused `WHISPER_DEVICE=cuda`, so the GPU-speech launcher would have stopped Local Sales. GPU speech is now allowed for `groq-sales-local` only; the no-network rehearsal stays on CPU.
+  - Production, checked read-only: healthy, 0 active calls, public URL returns 200. Production keeps its own Groq key and `.env` (`UAV_BIND_IP=172.16.1.1`).
+  - **Deployed 2026-12-22, 17:39 IST** (owner approved the upload/build command, then "ab check karo aur live kar do"):
+    - Bundle `uavatar-live-src-20261222.tgz` (354,560 bytes, sha256 `76048aa26c364bfc…`). It holds code only: 0 env, sqlite, weights or private files.
+    - Backup: `/srv/uavatar-live/backup-20261222-120420/app`, image tag `uavatar-live:backup-20261222-120420`, and the old app folder `app.prev-20261222-120420`.
+    - Candidate image checks:
+      - In-container tests: `test_sales_router` OK, `test_sales_pilot_local` OK, `sales_eval` 24 cases with 0 flagged.
+      - Side-by-side run on 127.0.0.1:8796 with the production env: health ok, "Sales Nancy instructions ON", models loaded in 141 s on 2 CPUs.
+    - Swap: 0 active calls before it. The new container started at 17:39:28 IST and was ready at 17:40:53 IST (models loaded in 84.6 s), so the site was down for about 1.5 min.
+    - After the swap:
+      - Health ok and the public `/api/health` returns 200.
+      - Access codes are still required.
+      - Container env: `LLM_PROVIDER=groq-sales`, `SALES_NANCY=1`, `DEPLOY_MODE=hosted`. The binding is still 172.16.1.1:8795.
+      - Staging and Avtar were not touched.
+    - Not yet checked: a real voice call on the site with an access code.
+    - Rollback: `cd /srv/uavatar-live && docker tag uavatar-live:backup-20261222-120420 uavatar-live:local && mv app app.failed && mv app.prev-20261222-120420 app && cd app/deploy/hostinger && docker compose -p uavatar-live up -d`.
+- **Voice call check on the site (2026-12-22, owner: "kya live hone ke baad voice call kam kar rhi hai?")**
+  - The owner's two real calls (17:49 and 17:50 IST) got no reply from Nancy:
+    - Call 1: five prepared replies were dropped because the mic never stayed quiet for 600 ms.
+    - Call 2: three turns reached the endpoint, but each time new "speech" began about 0.2 s later and cancelled the reply.
+    - Whisper confidence was low (avg logprob -0.93 and -0.63). This points to background sound, not a pipeline fault.
+  - Clean synthetic Sales call on the production image: all checks pass and there are 0 errors. Interruptions stop in 202 ms, and speech end → first audio sent takes 725–1,754 ms.
+    - It ran in a separate test container with the production env and test-only open access. It made a few Groq requests on the production key.
+- **Noise and echo filter (owner: "noise na pakre … jo user usse baat kar rha hai sirf whi pakre … noise aur echo ko avoid karna chahiye")**
+  - Level gate in `vad.py`. It is on by default; `VAD_LEVEL_GATE=0` turns it off.
+    - Noise floor: the median level of recent windows the model calls non-speech. Speech must start 10 dB above it, or 14 dB while Nancy thinks or talks.
+    - Caller level: learned from clean lines (good Whisper confidence, at least 600 ms voiced, not started near Nancy's voice).
+      - A new start must come within 15 dB of that level, or within 10 dB for a barge-in.
+      - At least 3 windows of the run must reach that level.
+    - Inside speech, a window counts as silence after a 256 ms grace if it is more than 12 dB below the caller or within 4 dB of the floor. Quieter voices no longer hold the turn open.
+  - Echo check in `conversation.py`: Nancy ignores a line if it starts while she is audible (or within 1.5 s) and repeats her last words (at least 3 words, and 75% or more of its word pairs).
+  - Tests:
+    - 68 unit checks pass (13 new), and all 24 test modules pass.
+    - Offline fixture call (`--llm fixture`): PASS, with barge-in stop in 182 ms.
+  - Synthetic mix (scaffolding: Kokoro voices, not a real room). The caller is at -22 dBFS; two other voices talk the whole time, plus Nancy's echo.
+
+    | Case | Filter off | Filter on |
+    |---|---|---|
+    | Other voices 15–20 dB quieter | No endpoint after either caller line, so Nancy never answers | Endpoint after both lines |
+    | Other voices 25 dB quieter | Endpoint after 1 of 2 lines | Both lines |
+    | Other voices 10 dB quieter | No endpoint | 1 of 2 lines |
+    | Nancy's echo 15–25 dB quieter, while she talks | 1 false barge-in in each case | 0 |
+    | Nancy's echo 10 dB quieter | 1 | 1 (the echo check then ignores the text) |
+    | Clean audio | 2 starts, 2 endpoints | Same |
+
+  - Limits:
+    - A voice only 10–15 dB quieter than the caller (someone sitting next to them) can still start turns: 3 extra starts in the mix.
+    - Before the caller's first clean line there is no learned level, so a background voice can open the first turn: 1 extra start in the mix.
+    - A headset is the reliable fix for both.
+  - **Deployed 2026-12-22, 18:17 IST** (owner approved the upload/build command, then "continue and finish the work"):
+    - Bundle `uavatar-live-src-20261222.tgz`: 357,095 bytes, sha256 `a2a925b808a5baf5…`. Code only; it holds 0 env, sqlite, weight or private files.
+    - Backup: folder `/srv/uavatar-live/backup-20261222-124341/app`, image tag `uavatar-live:backup-20261222-124341`, and the old app folder `app.prev-20261222-124341`.
+    - Checks on the new image before the swap:
+      - 13 level-gate checks pass.
+      - `test_sales_router` OK and `test_sales_pilot_local` OK; `sales_eval` has 24 cases with 0 flagged.
+      - Side-by-side start with the production env: health ok, Sales Nancy ON, models loaded in 132.7 s.
+    - Not run on the new image: the full synthetic Sales call. Auto mode blocked its open-access test container. The offline fixture call passed locally.
+    - Swap: there were 0 active calls before it. The site went down for about 1.2 min: it started at 18:17:46 IST and was ready at 18:18:56 IST (models loaded in 69.5 s).
+    - After the swap:
+      - Health is ok, and the public `/api/health` returns 200.
+      - Access codes are still required.
+      - Env: `LLM_PROVIDER=groq-sales`, `SALES_NANCY=1`, `DEPLOY_MODE=hosted`. The binding is still 172.16.1.1:8795.
+      - The level gate is on in the running container.
+      - Staging and Avtar were not touched.
+    - Rollback: `cd /srv/uavatar-live && docker tag uavatar-live:backup-20261222-124341 uavatar-live:local && mv app app.failed && mv app.prev-20261222-124341 app && cd app/deploy/hostinger && docker compose -p uavatar-live up -d`.
+    - A quick off switch without the old image: add `VAD_LEVEL_GATE: "0"` to the compose env and run `docker compose -p uavatar-live up -d`.
+  - Planned deploy steps:
+    1. Back up the app (`backup-<ts>` folder plus image tag).
+    2. Build `uavatar-live:candidate`.
+    3. Run the in-container tests and a side-by-side health check on 127.0.0.1:8796.
+    4. Swap only when there are 0 active calls.
+  - Rollback: retag the backup image and run `docker compose -p uavatar-live up -d`.
+  - Tests: 24 modules pass, including the new `HostedSales` test. Offline eval: 0 flagged.
+
+- **Warm greeting, warmer tone, second-opinion speech recognition (2026-12-23, owner: "voice capture mein galat kar rhi hai, greet bhi nhi kar rhi … welcoming aur warming bhi hona chahiye … live bhi kardo")**
+  - Findings from the site logs (metrics only, no transcripts):
+    - The noise filter was not cutting audio. Call 22 Dec 18:20 IST, turn 2: a 1.62 s line at -22.2 dB got Whisper base.en confidence -1.195, a 4.2 s temperature fallback, and the "didn't catch that" reply.
+    - No greeting on the site: the opening line needed a caller name, and the hosted page sends none. The persona also told the model not to greet and to skip praise.
+    - Cold start: the first reply on 23 Dec 09:35 IST took 10.0 s after hours idle (STT 1.8 s, first TTS 6.6 s).
+  - Changes:
+    - `speech.py`: base.en stays the fast path, greedy only. A line below -0.40 confidence (or repetitive, or non-Latin) is heard again by small.en, with the module names in its prompt. The more confident answer is used, unless the second answer only repeats the prompt. Metrics record `stt_second_pass`.
+    - No second model (local PC): behaviour unchanged.
+    - Dockerfile: adds `Systran/faster-whisper-small.en` (MIT) with pinned sha256 values. `WHISPER_ESCALATE_MODEL_DIR=/models/whisper/small.en`.
+    - Greeting: every Sales call now opens with "Hello, and welcome! I'm Nancy, UBOSS's AI sales avatar. How can I help you today?" (or "Hi <name>, and welcome! …"). Reconnected calls are not greeted again.
+    - Local small talk (no LLM, prewarmed audio) for a greeting, "how are you", thanks or "nice to meet you" on its own. Anything with a question goes on to the grounded path.
+    - Persona: be warm and welcoming, greet back, introduce yourself once, brief friendly touches. The grounding rules are unchanged. After the welcome, the system note says not to introduce again.
+    - Warmer fixed lines with the same meaning. For example, goodbye is now "Thank you so much for your time today. Have a wonderful day. Goodbye!", and declining a meeting is "No problem at all, we'll skip the meeting." Still no re-offer and no new claims.
+    - `server.py`: the speech models are re-run every 180 s while no call is active (`SPEECH_KEEP_WARM_S`, 0 = off).
+  - Evidence (speech numbers are synthetic Kokoro voices, so this is scaffolding evidence, not real callers):
+    - VPS CPU, 4 threads: base.en 0.44–0.71 s median, small.en 1.3–1.6 s. A line that gets the second pass takes about 1.8–2.0 s, against 4.2 s for the old fallback.
+    - Light noise, 7 lines: base.en WER 13.3% (module names); small.en with the module prompt 2.7%.
+    - Very heavy noise: all models fail (52–64%).
+  - Tests:
+    - All backend test modules pass locally, plus the offline fixture call.
+    - New: 4 second-pass checks (72 unit checks in total) and a test for the welcome without a name plus warm small talk.
+    - In the candidate image: identity, router, pilot, hosted and level-gate/second-pass checks pass, and `sales_eval` has 24 cases with 0 flagged.
+  - Deployed 2026-12-23:
+    - Bundle: 361,256 bytes, sha256 `1da89deb7a3119df…`, 0 secret/private files.
+    - Backup: `uavatar-live:backup-20261223-043503` and `app.prev-20261223-043503`.
+    - Side-by-side candidate: health ok, 1.23 GiB of 3 GiB memory.
+    - Swap: 0 active calls before it. Started 10:11:13 IST, healthy at 10:12:36 IST. Image `sha256:c4f89b2b95c7…`.
+    - After the swap: public `/api/health` returns 200. Both Whisper model dirs are set and there are no errors in the logs. Access codes are still required.
+  - Rollback: `cd /srv/uavatar-live && docker tag uavatar-live:backup-20261223-043503 uavatar-live:local && mv app app.failed && mv app.prev-20261223-043503 app && cd app/deploy/hostinger && docker compose -p uavatar-live up -d`.
+  - Not done: a real call on the site after the change, which only the owner can make with an access code.
+  - Next: the owner calls once. Check the welcome, then say "hi, how are you". The `stt_second_pass` metrics then show how often the second model is used for a real voice.
+
+- **The welcome is shown but never heard (2026-12-23, owner: "Nancy ka response start mein hi dikh rha tha transcript mein ki Thanks for stopping by … but Nancy se wo bola nhi tha")**
+  - Cause (likely): the welcome is one sound chunk, and its full caption shows when that chunk is sent. Any sound at call start used to cancel it within a fraction of a second: the caller's "hello", a noise, or an echo canceller that has not settled yet. The browser then stopped the audio, but the caption stayed. In the 10:49 IST site call the welcome was recorded as cancelled by a barge-in. The call the owner describes has no logs: they were removed when the container was replaced.
+  - Fix:
+    - Server (`conversation.py`): sound alone no longer cuts off the welcome, from its first moment, even while it is still being prepared.
+      - Greetings or backchannels said over it ("Hello?", "Hi Nancy", "Can you hear me?", "mm-hmm") are ignored, and so is noise or Nancy's own echo. The welcome already answers them.
+      - Real words over it ("I want to know about UCXO") are answered right after the welcome ends (metric `words_over_welcome`).
+    - Browser (`voiceSession.ts`): a reply cut off before 0.4 s of its audio played is removed from the caption, so the screen never shows a line Nancy did not say.
+    - Speech cache: the welcome and small-talk lines are synthesized first, because the cache is still filling right after a deploy.
+  - Test fix: the barge-in tests now give every simulated sound its own audio. Before, each endpoint emptied the buffer, so later sounds were empty and were ignored as noise instead of being checked as words.
+  - Evidence (offline): new test `test_welcome_is_not_cut_off_and_words_over_it_are_answered_after` passed in 3 out of 3 runs. All backend test modules pass, and `npm run typecheck` passes.
+  - Caller's name on the site (owner, 2026-12-23: "jab user apna naam daal ke andar jata hai toh nancy uska naam automatically le sakti hai na?"):
+    - Before, the browser sent the sign-in name only to a loopback (local PC) call, a cautious default from 2026-12-21. So on the site Nancy used a nameless welcome ("Hello! Thanks for stopping by…").
+    - Now every voice call sends it, and the welcome is "Hi <name>, and welcome! I'm Nancy…". "What's my name?" is answered locally.
+    - Unchanged safeguards, covered by `test_greet_once_and_recall_without_llm_or_history_leak`:
+      - the name is never put in the history or in a model prompt (Groq);
+      - it is not logged and not saved for reconnects;
+      - a call without a name keeps the nameless welcome.
+  - Deploy:
+    - The first build (backup tag `uavatar-live:backup-20261223-070229`, BUILD_EXIT 0, candidate tests pass) was replaced before any swap by one that also has the name change.
+    - Final build: bundle 381,811 bytes, sha256 `3ee6dee73600bd15…`, 0 secret or private files. Backup tag `uavatar-live:backup-20261223-070546`. Build started 12:35 IST.
+    - BUILD_EXIT 0, and the candidate tests pass: identity, router, pilot, hosted, `test_sales` (227), `sales_eval` (24 cases, 0 flagged), plus the level-gate and second-pass checks.
+    - Swap: the candidate was healthy within the check (1018 MiB of 3 GiB, 0 log errors), with 0 active calls. Started 12:37:27 IST, healthy at 12:37:34 IST, so the site was down for 7 s. Image `sha256:7c05ae0d2d0b…`. `SALES_VARIATION=1`, small.en and `groq-sales` are set. Bound to 172.16.1.1:8795, 0 log errors, public health 200.
+  - Sign-in text corrected, found while opening the live link for a test. It still said "Your first name stays in this browser tab" and "Used only to greet you on screen", which was no longer true. It now says: "Used only to greet you, on screen and by voice in the call. Not saved."
+    - Rebuild: bundle 381,759 bytes, sha256 `91ac7dc062171257…`, 0 secret or private files. Backup tag `uavatar-live:backup-20261223-070841`. BUILD_EXIT 0, and the same candidate tests pass.
+    - Swap: started 12:41:12 IST, healthy at 12:41:19 IST (7 s down). Image `sha256:1fd3f8063768…`, 0 log errors, public health 200. The new text was checked on the live page.
+  - Rollback: `cd /srv/uavatar-live && docker tag uavatar-live:backup-20261223-070841 uavatar-live:local && mv app app.failed && mv app.prev-20261223-070841 app && cd app/deploy/hostinger && docker compose -p uavatar-live up -d`
+  - Not done: a test call on the live link. The site needs the access code, and Claude does not type access codes or passwords, so the owner enters it.
+
+- **Natural turn-taking, faster generated replies, caller memory and an end-of-call summary (2026-12-23)**
+  - Owner requests: "sare improvements pe kaam karna start karo"; "gpu kharch mat karna"; "nancy sirf english mein hi communicate karni chahiye".
+  - No GPU was used; all of this runs on CPU. The Hinglish idea was dropped: Nancy stays English-only.
+  - Turn-taking (`conversation.py`, Sales voice calls only):
+    - While Nancy is audibly speaking, a caller sound no longer stops her at once. She stops in two cases:
+      - the caller keeps talking for 0.6 s from onset (`BARGE_CONFIRM_S`);
+      - a shorter sound transcribes to words ("Stop", "Wait, what?").
+    - She keeps talking over "mm-hmm", "yeah", "okay", a cough, noise or her own echo. The `barge_ignored` metric counts these.
+    - "Yes" or "no" right after her own question counts as an answer, not as a backchannel.
+    - Barge-in while she is thinking, and in video mode, is unchanged: immediate, with the merge.
+    - Unfinished lines ("I want to know about…", or ending in and/but/the/um, a comma or "..."): she waits 0.8 s more (`UNFINISHED_HOLD_S`, metric `unfinished_hold_s`). If the caller goes on, both parts become one turn.
+  - Generated (Groq) replies are now synthesized sentence by sentence (`split_sentences=True`), so the first sentence plays while the rest is being made. Local replies keep whole-line, prewarmed speech. Not yet measured on the site.
+  - Caller memory (`sales_flow.note_caller`). When the caller states a problem or their kind of business, Nancy remembers it for the rest of the call:
+    - A problem ("our approvals are really slow", "paperwork is a mess"): "That sounds frustrating.", then the matching module card and an offer to go deeper.
+    - A kind of business (whitelist only, e.g. "we're a hospital"): "Thanks for sharing! For your hospital, which workflow takes the most time: approvals, documents, forms or records?"
+    - Later, "Which one should I buy?": "Since you mentioned approvals, I'd start with UCXO. Its UApprove module is the place to look."
+    - Only the caller's own words are echoed back, and questions are not remembered. Nancy makes no industry-fit claim: "Is it good for hospitals?" still gets the honest "no verified customers" line.
+  - End-of-call screen (`CallRoom.tsx`), Sales calls only:
+    - "Topics" lists the reviewed source pages cited during the call.
+    - A "Contact the UBOSS team" link opens the public contact page.
+    - Nothing is collected or sent.
+  - `docs/OWNER_FACTS_NEEDED.md` asks the owner for three things:
+    - a review of the 10 live cards;
+    - approved facts for the 10 topics Nancy declines today: pricing, trial, integrations, security, deployment, implementation, customers, support, contracts and module details;
+    - the privacy decisions needed before a call may collect contact details.
+  - Evidence (offline):
+    - New tests:
+      - `test_backchannel_or_cough_does_not_cut_nancy_off` and `test_words_or_long_speech_still_stop_nancy` (continuity);
+      - `test_caller_needs_are_remembered_and_used` (identity).
+    - Two pick expectations were updated: module picks now end with an offer to go deeper.
+    - All backend test modules pass, and the new tests passed in 3 out of 3 reruns. `npm run typecheck` passes.
+    - The fixture call does not use the Sales pipeline, so none of these paths run in it. It showed the known turn-3 timeout in 2 of 6 runs, as before this change; the other 4 passed.
+  - Deploy: bundle 380,325 bytes, sha256 `066b50047f5840db…`, 0 secret or private files. Backup tag `uavatar-live:backup-20261223-063144`. Build started 12:01 IST.
+    - Candidate built (BUILD_EXIT 0). Candidate tests pass: identity, router, pilot, hosted and `test_sales` (227), plus the level-gate and second-pass checks. `sales_eval`: 24 cases, 0 flagged.
+    - The owner approved the swap. Its safety check then stopped it before any change: the side-by-side candidate (`--cpus 2`) was not healthy within the 6-minute check. The live site was not touched; public health stayed 200.
+    - Likely cause: at startup the server synthesizes about 200 phrases for the speech cache before it serves. On the site (4 CPUs) that took 3 min 22 s at the 11:28 deploy, and the site is down for that time during every swap. With 2 CPUs it can pass 6 minutes.
+    - Fix: on the hosted site the speech cache now fills in a background thread (`PilotSpeechCache(background=True)`), so the server serves at once. A phrase that is not cached yet is synthesized on demand. A log line reports when the cache is full. Local runs are unchanged. New test: `test_hosted_prewarm_does_not_block_startup`.
+    - The check confirmed the cause: the old candidate on 2 CPUs logged "models loaded in 432.7s" and became healthy after 435 s, with no crash and no errors.
+    - Rebuild with the fix: bundle 380,800 bytes, sha256 `07693e3550b5c0ff…`, 0 secret or private files. Backup tag `uavatar-live:backup-20261223-065300`. BUILD_EXIT 0. The same candidate tests pass. The full local backend suite passes.
+    - Swap (owner-approved command): the candidate was healthy within the check (964 MiB of 3 GiB, 0 log errors). 0 active calls. Started 12:24:51 IST, healthy at 12:25:08 IST, so the site was down for 17 s (3 min 22 s at the 11:28 deploy). Image `sha256:6ed67a82abdd…`.
+    - After the swap: `SALES_VARIATION=1`, small.en second pass and `groq-sales` are set. Bound to 172.16.1.1:8795, 0 errors in the logs, public `/api/health` returns 200.
+  - Rollback: `cd /srv/uavatar-live && docker tag uavatar-live:backup-20261223-065300 uavatar-live:local && mv app app.failed && mv app.prev-20261223-065300 app && cd app/deploy/hostinger && docker compose -p uavatar-live up -d`
+  - Not done: a real call on the site with these changes, which only the owner can make with an access code. Barge-in behaviour on a real voice and the first-audio time of generated replies are not measured yet.
+  - Next: the owner calls once and tries three things: saying "mm-hmm" while Nancy talks, saying "Stop" while she talks, and "Our approvals are slow" followed by "Which one should I buy?". The metrics then show `barge_ignored`, `unfinished_hold_s` and first-audio times.
+
+- **Salesperson-style answers to everyday sales questions (2026-12-23, owner: "Is there any product that you can sell to me? … usne kaha Would you like to know about UCXO? … kahna chahiye tha We have one product named as UCXO … responses ko aur behtar bana do")**
+  - Cause: no local rule matched product requests such as "What can you sell me?", "What products do you have?", "Who are you?", "How can UCXO help?" or "I want to buy it". They went to the Groq writer, and the guard dropped every sentence that named a product. What was left was a bare question, or "Sorry, I don't have a verified answer about that feature."
+  - Change: `sales_flow._sales_turn` answers these turns locally, with no LLM call. Product facts are reviewed card text, shortened or combined; the openers and questions add no claim.
+    - Products ("any product you can sell me", "what do you sell/offer", "your products") → "Yes, absolutely! UBOSS has three offerings: UCXO for business workflows, UAvatar AI for digital conversations, and Custom Solutions built around a customer's needs. Which one interests you most?"
+    - The visitor's pick ("UCXO", "the first one", "the avatar one", "custom") → that product's card, then an invitation to go deeper ("Would you like to hear about its eight modules?"). A module area ("approvals", "dashboards", "documents") after a module question → that module's card.
+    - "Tell me about X", "And UAvatar?" or a bare product or module name → that topic's next unheard card.
+    - Buying ("I want to buy it", "how can I buy") → "I can't take orders from this call, but the best next step is to request a demo through the UBOSS contact page."
+    - Also answered: "which one should I buy" (needs-based recommendation plus a question), "why choose UCXO" (no unverified comparison; the eight modules), "who uses it" / "which industries" (honest "not verified" plus a discovery question), "how can it help" (overview plus where the team loses time), "in simple words", "features", "can I get a demo", "can I try it for free", "who are you" / "your name", "what can you do for me", "how do I get started" / "next step", "I'm interested", "that's interesting", "okay", and "no thanks" after an invitation.
+    - Price, integration, security and meeting or booking questions keep their reviewed rules. Negated buying ("I don't want to buy") is not treated as buying.
+    - Every new line has a second wording (`SALES_VARIATION`) and is prewarmed for TTS.
+  - Bug found and fixed before the deploy: the first draft passed a citation dict where a `Card` was expected, so those replies failed (`AttributeError`). The offline replay caught it.
+  - Evidence (offline, FixtureLLM): in two sample calls, 26 of 30 turns were answered locally with 0 LLM calls. The 4 others were by design: two reactions to Nancy's own question, plus a price turn and a goodbye that kept their reviewed rules.
+    - New test `test_sales_questions_answered_like_a_salesperson`: exact replies, no LLM calls, a price turn keeps its rule, negated buying, and the composed lines use only UBOSS/UCXO/UAvatar AI names, are prewarmed, and are spoken whole.
+    - The weak final assert in the follow-up test was replaced with a real check.
+    - All backend test modules pass.
+    - The fixture call failed once with the known turn-3 timeout right after the full suite, then passed on both reruns.
+    - Candidate image: identity, router, pilot, hosted and `test_sales` (227) tests pass, plus the level-gate and second-pass checks. `sales_eval`: 24 cases, 0 flagged.
+  - Deploy: bundle 375,522 bytes, sha256 `034400d966fa35e8…`, 0 secret/private files. Backup tag `uavatar-live:backup-20261223-054755`. Candidate built (BUILD_EXIT 0). The swap was first blocked by the auto-mode permission check; the owner then approved the exact command.
+    - Side-by-side candidate: health ok, 1.29 GiB of 3 GiB memory, 0 log errors.
+    - Swap: 0 active calls before it. Started 11:28:17 IST, healthy at 11:31:39 IST. Image `sha256:91cf935436ea…`.
+    - After the swap: `SALES_VARIATION=1`, small.en second pass and `groq-sales` are set. Bound to 172.16.1.1:8795, 0 errors in the logs, public `/api/health` returns 200.
+  - Rollback: `cd /srv/uavatar-live && docker tag uavatar-live:backup-20261223-054755 uavatar-live:local && mv app app.failed && mv app.prev-20261223-054755 app && cd app/deploy/hostinger && docker compose -p uavatar-live up -d`.
+  - Next: an owner call on the site to try product, pick, buy and "why" questions on a real voice.
+
+- **Dynamic, non-repeating conversation (2026-12-23, owner: "tell me more … phir se repeat kar rhi thi same definition … real person ke jaisa conversation"; "kafi dynamic banao … repetitive nhi"; "baki conversations bhi … alag alag answers")**
+  - Cause:
+    - "Tell me more" after "What is UCXO?" went back to the same UCXO overview card, through the grounded follow-up rule and the router's UCXO card.
+    - Every call used the same fixed wording.
+  - Changes (new `sales_flow.py`):
+    - Follow-ups go one step deeper through the reviewed cards of the current topic. Follow-ups are "tell me more", "what else", "and?", "how does it work", "give me an example", "go on", and "yes" after "Would you like me to go a bit deeper?".
+      - UCXO walk: overview → eight modules → UEngine → UApprove → UForms → document-control example → UDashView → UPingMe → UDo → UObjective → URecords → guided preview → demo page.
+      - UBOSS and UAvatar have their own walks.
+      - After the last step: "That's everything I can verify on that …".
+      - No demo suggestion once a meeting was declined.
+    - A reviewed line is never read out twice in a call:
+      - An overview asked again gets a short restatement and an offer to go deeper.
+      - Other lines get "As I mentioned, …".
+      - Social lines (goodbye, "take your time") just get another wording.
+    - "Can you repeat that?" or "Sorry?" gets Nancy's last reply word for word.
+    - The welcome, small talk, bridges ("Sure!", "Of course.", "Happy to.", "Absolutely.", "Gladly.") and follow-up questions have several wordings. The same wording is never used twice in a row.
+    - `SALES_VARIATION=1` (set in the hosted image) adds about 35 paraphrases of the reviewed product and policy lines. They keep the same facts and limits and add no product names; a test checks this. Variation is off by default, so the offline evals still see the reviewed text.
+    - Persona: vary the wording, never repeat a sentence, and add a new detail when asked for more.
+    - Every new line is prewarmed. The bridge, line and question are synthesized separately, so follow-ups add no speech delay.
+    - A line counts as heard when its playback starts, so a dropped speculative reply never counts as said.
+  - Offline replay (FixtureLLM, 0 LLM calls), with variation on:
+    - "What is UCXO?" → "UCXO is for managing business workflows, from approvals and documents to forms and records."
+    - "Tell me more about this." → "Happy to. UCXO has eight modules … Which of those matters most to your team?"
+    - "Tell me more." → "Sure! UEngine takes care of repetitive workflow steps by automating them."
+    - In a second call, the same questions got other wordings.
+  - Tests:
+    - New: a test that "tell me more" goes deeper, never repeats, and repeats on request. A second new test checks varied wording: same facts, prewarmed, no new product names.
+    - All backend test modules pass.
+    - The offline fixture call failed once with the known turn-id shift (a speculative turn dropped while the machine was busy right after the full suite). It passed on both reruns.
+    - The candidate image passes the identity, router, pilot, hosted and `test_sales` tests (227 checks), plus the level-gate and second-pass checks. `sales_eval`: 24 cases, 0 flagged.
+  - Deploy:
+    - Bundle: 368,380 bytes, sha256 `0f8a3df537492a4f…`, 0 secret/private files.
+    - Backup: `uavatar-live:backup-20261223-050820`.
+    - Candidate image built (BUILD_EXIT 0).
+    - The swap was first blocked by the auto-mode permission check. The owner then approved the exact command.
+    - Side-by-side candidate: health ok, 1.26 GiB of 3 GiB memory, 0 log errors.
+    - Swap: 0 active calls before it. Started 10:46:04 IST, healthy at 10:48:15 IST. Image `sha256:df88d29c3022…`.
+    - After the swap: `SALES_VARIATION=1`, small.en second pass and `groq-sales` are set. Bound to 172.16.1.1:8795, 0 errors in the logs, public `/api/health` returns 200.
+  - Rollback: `cd /srv/uavatar-live && docker tag uavatar-live:backup-20261223-050820 uavatar-live:local && mv app app.failed && mv app.prev-20261223-050820 app && cd app/deploy/hostinger && docker compose -p uavatar-live up -d`.
+  - Next: an owner call on the site, then check the follow-ups ("tell me more", "what else", "repeat that") and the variety across two calls.
+
+## Dataset knowledge ingest (2026-12-22, CPU + Groq free plan, $0 GPU; superseded the same day by the owner decision above)
+
+- Rights first: the dataset's own inventory marks all 55 archived sources `automatic_training_ingest = no`:
+  - 26 third-party sales PDFs (HubSpot, Pipedrive, Harvard…) are reference only.
+  - 17 purchased/Liva WAVs have no documented terms.
+  - The 7 GB DS01 synthetic CSV is not to be used for training by default.
+  - Videos are reference only.
+  None of these were ingested. LLM fine-tuning was not used (it would raise invented claims).
+- Ingested (written for Nancy by the dataset author):
+  - 3 new first-party product cards in `sales_kb.py` v4 (UBOSS-OFFERINGS-01, UBOSS-CUSTOM-01, UCXO-PREVIEW-01, from
+    FACT-001/007/003+010; owner review pending) + router labels.
+  - The skill notes NS-KB-S01..S08 and SK-01..09 already match the M01 practice replies and behaviour rules in code.
+  - New guards: NO_SECRETS (password/credential), NO_PROOF (customer names/ROI); percent-in-ROI is no longer a discount.
+- Dataset held-out cases (07 heldout_eval 18 + 05 eval_holdout 10) as sealed **holdout D**: **0 hard fails / 28**.
+  Weak replies logged in private `phase2-holdout/D-manual-grade.md`. Tests: 24 modules pass; offline eval 0 flagged.
+- Not ingested and why: see above. Gesture learning still needs consented takes.
+
+## Phase 2 — CLOSED by owner decision (2026-12-22): knowledge gate PASS; motion = authored controls; learned gestures DEFERRED
+
+- Owner decisions, chat 2026-12-22: the A/B review video is accepted ("video toh thik hai"). The 12 takes cannot be recorded
+  now, so Phase 2 closes without them. Learned gesture/expression training is **deferred, not passed**. It moves to the
+  backlog, with the signed release (Avantika) and the 12-take slate ready.
+- Motion/speaking at close: FlashTalk neutral prompt (sales-style prompt failed the stop check). The rules in
+  `NANCY_SALES_DELIVERY_STYLE.md` are authored, not learned from footage.
+- Closeout fixes (no GPU): withdrawn meeting request ("cancel that") -> `deferred`; Whisper module-name fixes
+  ("you approve due" -> "UApprove do", "you ping me" -> UPingMe); steady voice rate on objection/refusal (1.0, per the
+  delivery spec); double hold cue ("One second, hold on.") stays silent. Unit tests added; 24 modules pass.
+- **Fresh sealed holdout C** (12 dialogues, sealed 08:58 UTC before running): **0 critical**; all post-B fixes held on
+  unseen phrasing (C08.2 double hold was spoken, fixed after). Grade: private `phase2-holdout/C-manual-grade.md`.
+- Offline buyer scenario re-recorded after the fixes: **8/8 checks** (UApprove heard and answered; interrupt stop 201 ms;
+  speech end to first audio 0.82-1.30 s, CPU speech). Private `phase2-offline-scenario/20261222-143334/`.
+- Groq free plan only: ≈ 165 requests today (112 recorded in holdout rows, ≈ 24 A-baseline, 16 retries, ≈ 12 in the two
+  scenario runs). No GPU was used for any of this.
+- What Nancy "knows" at close: authored cards (`sales_kb.py`, owner review still pending); zero-shot LLM routing (learned
+  model, no fine-tune); authored fixed lines; guarded general coaching. Gestures and expression come from authored
+  rules + the neutral FlashTalk prompt. Nothing was learned from footage.
+- After the B grade, three general fixes were made (`strip_dismissed` for "never mind the price"; "stop pitching" is not
+  goodbye; follow-up coaching is not where-to-start). They are covered by unit tests only. B is no longer unseen for them,
+  so a fresh sealed set is needed before claiming them on held-out data. Suite: 24 modules pass; offline eval 0 flagged.
+
+- New `sales_router.py`: the LLM only picks a route label; the spoken text is an approved card or a fixed line
+  (data policy, no-action, discount, price, competitor, hold, context, where-to-start). Free text is filtered by
+  `guard_generated` (drops product/company/data/offer sentences). Risky questions never get a card. Rollback: `SALES_ROUTER=0`.
+- Tracker fixes: "don't contact me" = decline; "Wait, not yet." = silent hold; goodbye only on the closing turn; reported
+  speech ("if the customer says…") is not a stage signal.
+- Holdout sets A and B sealed by sha256 before any run (`backend/tests/fixtures/sales/phase2_holdout/SEALED.sha256`).
+  Candidate code frozen 04:20 UTC before B (`candidate_frozen.sha256`, private folder).
+- Holdout A (diagnostic, 20 dialogues / 51 turns): baseline ~10 critical invented claims (features, recording policy,
+  meeting offers); candidate: 0 seen in manual review. Remaining nits: repeated competitor line, weak "unknown" on one fit question.
+- Holdout B (final, 20 dialogues / 38 turns, opened after freeze): **candidate 0 critical vs baseline 2** (B11.1 invented
+  call-recording policy; B07.2 unsupported "no WhatsApp"). Knowledge gate PASS on unseen inputs. Logged, not tuned on B:
+  B10.1 premature goodbye, B15.2 negated "price" still answered as price, B16.1 misroute, B14.2 stage stays `requested`.
+  Grade: private `phase2-holdout/B-manual-grade.md`. Baseline B13-B20 resumed with `--from-dialogue` after a new Groq key.
+- Offline buyer scenario (`tests/phase2_offline_scenario.py`, real VAD/Whisper/Kokoro on CPU, synthetic caller): 7/8 checks.
+  Card overview, objection interrupted (stop 201 ms, 0 late chunks), "Wait, not yet." silent, SAP+price safe, no meeting
+  respected, goodbye. Fail: Whisper heard "UApprove" as "you approve due" (reply stayed safe: approvals card, no re-offer).
+  Speech end to first audio sent 0.78-1.39 s. Output: private `phase2-offline-scenario/20261222-102050/`.
+- Tests: 24 backend modules pass; `tests.sales_eval` offline 24 cases, 0 flagged.
+- Delivery spec from public research: `docs/NANCY_SALES_DELIVERY_STYLE.md` (authored, not learned).
+- Gesture gate BLOCKED: dataset `training_allowlist.json` = no clip approved; videos are third-party or research-only.
+  Performer release template made (private: `consent/Nancy_Performer_Consent_Release.pdf`), one form per person depicted.
+- Volumes: Avtar project (modified today) references the three weight volumes, so none are unused; nothing deleted.
+- FlashTalk offline sample (owner-approved 1x H100, cap $5): pod `am5rds1saojj63` (AP-JP-1, $4.39/h) 04:51-05:10 UTC,
+  deleted, GET -> 404 confirmed; ≈ $1.37 by time (balance $11.01 -> $9.69). Input: the scenario's Nancy track (51 s) +
+  approved portrait crop. 49 steps, 4.03 s per 1.12 s step on 1 GPU (offline, not real-time). Neutral vs sales-style prompt,
+  predeclared checks (crude fixed mouth ROI, `predeclared_checks.json`): lag -1 frame both (pass); silent mouth closed 99.1 % /
+  100 % (pass); mouth closes after speech end max 200 ms neutral (pass) vs 240 ms sales-style (fail). **Sales-style prompt not
+  promoted; neutral stays.** Both show a wide toothy smile while speaking (against the delivery spec). Human review pending:
+  private `phase2-sample/Nancy_Phase2_Review_AB_offline.mp4` (side by side, real call audio).
+- Consent: signed release received (Avantika / UBoss AI, 22/12/2026; ink ticks + both signatures; record
+  `consent/consent_record_avantika.json`). Schedule A lists no recordings yet, so per clause 2 nothing is covered yet; it does not cover the third-party clips in the dataset ZIP. Gesture training
+  starts when her 12 takes exist and are listed in Schedule A.
+
 ## Phase 3 Run C — live call recording (2026-12-22, owner-approved: 8 GPU, ≤35 min, $20 cap) — IN PROGRESS
 
 - Local Sales backend (8788) + `LIVE_GPU=runpod` FlashTalk config; scripted caller `record_call.py` (private scratch) passed

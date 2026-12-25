@@ -388,3 +388,62 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [x] Run and inspect the real open-source CPU facial render on the fixed Nancy portrait. Keep it separate from live product acceptance.
 - [x] Prepare an opt-in FlashHead Pro setup with matching Pro model and Wan VAE; keep existing Lite defaults.
 - [ ] Obtain a compatible real-time runner and separately budget the first short speech/lip-sync test. Do not train body/hand movements or mark Phase 2 done based on the silent offline clip.
+
+### Phase 2 - Knowledge gate and holdout (Dec 22)
+- [x] Point 28: text-chat workflow image (private `text-chat-28/Nancy-Text-Chat-Workflow.png`).
+- [x] Router "LLM classifies, approved cards speak" + guard; tracker fixes; 24 test modules pass.
+- [x] Seal holdout A/B; run A baseline and candidate; freeze candidate before B.
+- [x] Holdout B: candidate 0 critical vs baseline 2 (manual grade).
+- [x] Offline buyer scenario recorded: 7/8 checks (ASR misheard "UApprove").
+- [x] FlashTalk offline sample, neutral vs sales prompt (~$1.37, pod deleted). [x] Human review of the A/B video (owner: OK).
+- [x] Signed performer release (Avantika).
+- [x] Phase 2 closed by owner decision; learned gesture training deferred to backlog (12 takes -> Schedule A -> GPU approval).
+- [x] Fresh sealed holdout C: 0 critical; post-B fixes hold on unseen phrasing.
+- [x] Tracker "cancel that" -> deferred; Whisper module-name fixes; steady voice rate; double hold cue.
+- [x] Offline buyer scenario re-run after fixes: 8/8.
+- [ ] Backlog (needs footage): learned gesture/expression training from Avantika's 12 takes.
+- [ ] Owner review of `sales_kb.py` card facts (`owner_review_pending`).
+
+### Dataset knowledge ingest (Dec 22)
+- [x] Rights check of all dataset files (55 archived sources: automatic training ingest = no).
+- [x] 3 new product cards (v4) + router labels; secret/proof guards; percent fix.
+- [x] Dataset held-out cases sealed as holdout D: 0 hard fails / 28.
+- [ ] Owner review of v4 cards and logged weak replies (EVAL-002/004/018, E10).
+
+### Full dataset ingest (Dec 22, owner decision: all sources yes)
+- [x] Owner override recorded (55 sources set to yes; original ZIP unchanged).
+- [x] Full local index: PDFs, DS01, DS02, all text files, media transcripts. Installed for start-nancy-sales.ps1.
+- [x] Local transcription of all 167 media files (115 with speech, 201 min).
+- [x] Distilled coaching notes (coaching turns only) and coaching routing fixes, unit-tested.
+- [ ] Re-run coaching set E (E08) after the Groq daily limit resets.
+- [ ] Gesture learning: needs GPU approval and a motion-controllable renderer.
+- [x] Local model speed test on RTX 3050 (llama3.2:3b, qwen3.5:4b, gemma3:4b): usable speed, not yet usable quality.
+- [x] Router fine-tune on the 3050: Qwen3.5-0.8B classifier. Gold set: 78.0% exact, 83.3% same answer, 93 ms (Groq 472 ms). Wired local-first with Groq fallback.
+- [x] Speech (Whisper + Kokoro) on the local GPU with CPU fallback. Fixture call, speech end to first audible: 1.8 s → 0.9–1.26 s.
+- [ ] Live call with the local router and GPU speech (needs Groq quota for the replies).
+- [x] Sales Nancy (`groq-sales`) live on uavatar-live.ubossai.com, 2026-12-22 17:39 IST (backup tag `uavatar-live:backup-20261222-120420`).
+- [ ] Real voice call on the site with an access code (owner). The two calls at 17:49 and 17:50 IST got no reply because background sound held the mic open; retry once the noise filter is live.
+- [x] Noise and echo filter in code (VAD level gate + echo check). 24 test modules and the offline fixture call pass.
+- [x] Noise and echo filter live on uavatar-live.ubossai.com, 2026-12-22 18:17 IST (backup tag `uavatar-live:backup-20261222-124341`).
+- [x] Warm welcome at call start (no name needed), warm small talk, warmer persona and fixed lines (2026-12-23).
+- [x] Second-opinion speech recognition: base.en, then small.en on unsure lines; idle keep-warm for the speech models.
+- [x] Both live on uavatar-live.ubossai.com, 2026-12-23 10:12 IST (backup tag `uavatar-live:backup-20261223-043503`).
+- [ ] Owner call on the site to confirm the welcome, the tone and recognition on a real voice.
+- [x] "Tell me more" goes deeper through the reviewed cards; no line repeated in a call; "repeat that" repeats (2026-12-23).
+- [x] Varied wording (`SALES_VARIATION=1` on the site): welcome, small talk, bridges, paraphrased reviewed lines.
+- [x] Dynamic conversation live on uavatar-live.ubossai.com, 2026-12-23 10:48 IST (backup tag `uavatar-live:backup-20261223-050820`).
+- [x] Salesperson-style answers to product, pick, buy, recommend, why, who-uses, benefit, demo, trial and identity questions, local with no LLM call (2026-12-23).
+- [x] Salesperson answers live on uavatar-live.ubossai.com, 2026-12-23 11:31 IST (backup tag `uavatar-live:backup-20261223-054755`).
+- [x] Natural turn-taking: Nancy keeps talking over "mm-hmm", coughs and noise. She stops for words or continued speech, and waits on unfinished lines (2026-12-23).
+- [x] Generated (Groq) replies are spoken sentence by sentence.
+- [x] Caller memory: a problem or kind of business the caller states shapes the next answers.
+- [x] End-of-call summary for Sales calls: the topics' source pages and a contact link.
+- [x] Hosted speech cache fills in the background: the site serves at once, and a deploy now takes it down for 17 s instead of 3 min 22 s.
+- [x] All of the above live on uavatar-live.ubossai.com, 2026-12-23 12:25 IST (backup tag `uavatar-live:backup-20261223-065300`).
+- [ ] Owner call on the site: "mm-hmm" and "Stop" while Nancy talks, a stated problem, then "Which one should I buy?".
+- [x] The welcome is not cut off by sound at call start; words over it are answered after it. Unheard reply captions are removed (2026-12-23).
+- [x] The caller's sign-in name is used on site calls too: "Hi <name>, and welcome!". It stays out of model prompts, logs and saved state (2026-12-23).
+- [x] Welcome and name fixes live on uavatar-live.ubossai.com, 2026-12-23 12:37 IST (backup tag `uavatar-live:backup-20261223-070546`).
+- [x] Sign-in text matches the name use; live 2026-12-23 12:41 IST (backup tag `uavatar-live:backup-20261223-070841`).
+- [ ] Test call on the live link (greeting heard in full, name used).
+- [ ] Owner: fill in `docs/OWNER_FACTS_NEEDED.md` (card review, missing facts, privacy decision for lead capture).

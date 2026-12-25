@@ -6,21 +6,57 @@ import re
 import threading
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
+
+_CUDA_READY = False
+
+
+def use_cuda_libs() -> None:
+    """Windows: put the pip-installed CUDA libraries (nvidia/*/bin on sys.path) where CTranslate2 and ONNX Runtime
+    look for them. They load cuBLAS/cuDNN lazily by name, so PATH is needed as well as add_dll_directory."""
+    global _CUDA_READY
+    if _CUDA_READY or os.name != "nt":
+        return
+    import glob
+    import sys
+    bins = sorted({b for p in sys.path if p for b in glob.glob(os.path.join(p, "nvidia", "*", "bin"))})
+    os.environ["PATH"] = os.pathsep.join(bins + [os.environ.get("PATH", "")])
+    for b in bins:
+        os.add_dll_directory(b)
+    _CUDA_READY = True
 
 
 # Names and product terms that must survive transcription unchanged.
 PRODUCT_TERMS = ["UAvatar-Live", "Nancy", "UBOSS", "UCXO"]
 STT_PROMPT = ", ".join(PRODUCT_TERMS) + "."
+# Second opinion (hosted CPU, 2026-12-23): base.en stays the fast path (~0.7 s on the 4-vCPU VPS); a line it
+# is unsure of is heard again by small.en (~1.5 s) with the module names in its prompt. Synthetic Kokoro
+# lines with light noise (scaffolding evidence): base.en 13.3% WER, small.en with this prompt 2.7%.
+# Before, an unsure line fell back through higher temperatures on base.en: 4.2 s and still unusable.
+ESCALATE_BELOW = float(os.environ.get("WHISPER_ESCALATE_BELOW", "-0.4"))
+STT_PROMPT_EXT = "UBOSS, UCXO, UAvatar AI, UApprove, UPingMe, UDashView, Nancy."
+_WORD = re.compile(r"[a-z0-9']+")
+_PROMPT_WORDS = frozenset(_WORD.findall((STT_PROMPT + " " + STT_PROMPT_EXT).lower()))
+
+
+def prompt_echo(text: str) -> bool:
+    """small.en sometimes answers unclear audio with its own prompt ("UAvatar AI, UAvatar AI")."""
+    words = _WORD.findall(text.lower())
+    return len(words) >= 2 and all(w in _PROMPT_WORDS for w in words)
 # Known mis-hearings of those terms by base.en (whole words, case-insensitive).
 _TERM_FIXES = [
     (re.compile(r"\bU-?BOS\b", re.I), "UBOSS"),
     (re.compile(r"\bU-?C-?X-?O\b|\bU-?XO\b", re.I), "UCXO"),
     (re.compile(r"\b(you|u)[ -]?avatar[ -]live\b", re.I), "UAvatar-Live"),
     (re.compile(r"\byou boss\b", re.I), "UBOSS"),
+    # Module names heard as English words (Phase 2 scenario: "What does UApprove do?" -> "you approve due").
+    (re.compile(r"\b(?:does|is|about|of) (?:the )?you[ -]?approve(?= (?:do|due|does|for|module)\b)", re.I), lambda m: m.group(0)[:m.group(0).lower().rfind("you")] + "UApprove"),
+    (re.compile(r"\bUApprove due\b", re.I), "UApprove do"),
+    (re.compile(r"\byou ping me\b", re.I), "UPingMe"),
+    (re.compile(r"\byou dash view\b", re.I), "UDashView"),
     # A lone "by" (optionally "by Nancy") is the farewell "Bye", never the preposition.
     (re.compile(r"^\s*by\b(?=[\s,.!]*(nancy)?[\s.!]*$)", re.I), "Bye"),
 ]
@@ -39,6 +75,11 @@ class Transcript:
     avg_logprob: float = 0.0
     compression_ratio: float = 0.0
     no_speech_prob: float = 0.0
+    second_pass: str = ""  # "" | "used" | "kept_first": the larger model was asked
+
+    def unsure(self) -> bool:
+        return (self.avg_logprob < ESCALATE_BELOW or self.compression_ratio > 2.4
+                or bool(_NON_LATIN.search(self.text)))
 
     def unusable_reason(self) -> str | None:
         """Local English gate. Deliberately loose so accented English passes; the LLM catches the rest."""
@@ -91,11 +132,28 @@ def cpu_slot(lock, cancel: threading.Event | None = None):
 class WhisperSTT:
     """English-only: base.en with language="en", task="transcribe" (no translation)."""
 
-    def __init__(self, model_dir: str, device: str = "cpu", compute_type: str = "int8"):
+    def __init__(self, model_dir: str, device: str = "cpu", compute_type: str = "int8",
+                 escalate_dir: str | None = None):
         from faster_whisper import WhisperModel
 
         threads = int(os.environ.get("WHISPER_CPU_THREADS", "8"))  # lower it on small hosts (e.g. 3 on a 4-vCPU VPS)
-        self.model = WhisperModel(model_dir, device=device, compute_type=compute_type, cpu_threads=threads)
+        self.device = device
+        if device == "cuda":
+            try:
+                use_cuda_libs()
+                self.model = WhisperModel(model_dir, device="cuda", compute_type=compute_type)
+                # CUDA libraries load on first use: fail here at startup, never in the middle of a call
+                list(self.model.transcribe(np.zeros(8000, dtype=np.float32), language="en", beam_size=1,
+                                           without_timestamps=True)[0])
+            except Exception as e:  # noqa: BLE001 - any CUDA problem means CPU speech, not a dead call
+                print(f"[speech] Whisper on CUDA failed ({type(e).__name__}); using CPU", flush=True)
+                self.device, compute_type = "cpu", "int8"
+        if self.device != "cuda":
+            self.model = WhisperModel(model_dir, device=self.device, compute_type=compute_type, cpu_threads=threads)
+        self.escalate = None
+        esc = os.environ.get("WHISPER_ESCALATE_MODEL_DIR", "") if escalate_dir is None else escalate_dir
+        if esc and os.path.isfile(os.path.join(esc, "model.bin")):
+            self.escalate = WhisperModel(esc, device=self.device, compute_type=compute_type, cpu_threads=threads)
         self.lock = threading.Lock()
 
     def transcribe_cancelable(self, pcm16: bytes, sample_rate: int,
@@ -111,11 +169,23 @@ class WhisperSTT:
         with cpu_slot(self.lock, cancel) as ready:
             if not ready:
                 return Transcript("")
-            prompt = STT_PROMPT if len(audio) > STT_PROMPT_MIN_S * 16000 else None
-            segments, _ = self.model.transcribe(audio, language="en", task="transcribe", beam_size=STT_BEAM,
-                                                vad_filter=False, condition_on_previous_text=False,
-                                                without_timestamps=True, initial_prompt=prompt)
-            segs = list(segments)
+            # With a second model, no temperature fallback: it cost seconds and rarely rescued a line.
+            first = self._decode(self.model, audio, STT_PROMPT, greedy=self.escalate is not None)
+            if (self.escalate is None or not first.text or not first.unsure()
+                    or (cancel is not None and cancel.is_set())):
+                return first
+            second = self._decode(self.escalate, audio, STT_PROMPT_EXT, greedy=True)
+        if second.text and not prompt_echo(second.text) and second.avg_logprob > first.avg_logprob:
+            return replace(second, second_pass="used")
+        return replace(first, second_pass="kept_first")
+
+    def _decode(self, model, audio: np.ndarray, prompt_text: str, *, greedy: bool) -> Transcript:
+        prompt = prompt_text if len(audio) > STT_PROMPT_MIN_S * 16000 else None
+        extra = {"temperature": 0.0} if greedy else {}
+        segments, _ = model.transcribe(audio, language="en", task="transcribe", beam_size=STT_BEAM,
+                                       vad_filter=False, condition_on_previous_text=False,
+                                       without_timestamps=True, initial_prompt=prompt, **extra)
+        segs = list(segments)
         if not segs:
             return Transcript("")
         weights = [max(1, len(s.tokens)) for s in segs]
@@ -125,6 +195,10 @@ class WhisperSTT:
 
     def warm(self) -> None:
         self.transcribe(np.zeros(8000, dtype="<i2").tobytes(), 16000)
+        if self.escalate is not None:
+            with self.lock:
+                list(self.escalate.transcribe(np.zeros(8000, dtype=np.float32), language="en", beam_size=1,
+                                              without_timestamps=True)[0])
 
 
 def speech_pronunciation(text: str) -> str:
@@ -139,13 +213,26 @@ class KokoroTTS:
         from kokoro_onnx import Kokoro
 
         threads = int(os.environ.get("KOKORO_CPU_THREADS", "0"))  # 0 = onnxruntime default (all cores)
-        if threads > 0:
+        want_cuda = os.environ.get("KOKORO_DEVICE", "cpu").strip().lower() == "cuda"
+        self.device = "cpu"
+        if threads > 0 or want_cuda:
             import onnxruntime as ort
 
             opts = ort.SessionOptions()
-            opts.intra_op_num_threads = threads
-            opts.inter_op_num_threads = 1
-            sess = ort.InferenceSession(model_path, sess_options=opts, providers=["CPUExecutionProvider"])
+            if threads > 0:
+                opts.intra_op_num_threads = threads
+                opts.inter_op_num_threads = 1
+            providers: list = ["CPUExecutionProvider"]
+            if want_cuda:
+                use_cuda_libs()
+                # heuristic cuDNN choice and no arena over-growth: no first-call search spikes, small VRAM share
+                providers.insert(0, ("CUDAExecutionProvider", {"cudnn_conv_algo_search": "HEURISTIC",
+                                                               "arena_extend_strategy": "kSameAsRequested"}))
+            sess = ort.InferenceSession(model_path, sess_options=opts, providers=providers)
+            if sess.get_providers()[0] == "CUDAExecutionProvider":
+                self.device = "cuda"
+            elif want_cuda:
+                print("[speech] Kokoro on CUDA unavailable (needs onnxruntime-gpu for CUDA 12); using CPU", flush=True)
             self.k = Kokoro.from_session(sess, voices_path)
         else:
             self.k = Kokoro(model_path, voices_path)

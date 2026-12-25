@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { AvatarProfile } from "../avatars";
 import { Brand, Portrait } from "../components/Brand";
 import { Icon } from "../components/Icon";
@@ -7,8 +7,17 @@ import { audioConstraints, describeMediaError, stopStream, videoConstraints, typ
 import { PreviewSession } from "../session/previewSession";
 import { liveMediaLabel } from "../session/callMediaLabel";
 import { localQaEnabled, QA_MAX_TURNS, qaReport, qaSample, type QASample } from "../session/qaMetrics";
-import type { AvatarSession, CallState, ReplyState, ReplyStatus, TurnMetrics } from "../session/types";
+import type { AvatarSession, CallState, ReplyState, ReplyStatus, SalesSource, TurnMetrics } from "../session/types";
 import type { CallPrefs } from "./PreCall";
+
+// Reviewed first-party pages behind each Sales fact card. Never a URL from the model or the transcript.
+const SALES_SOURCE_URL: Record<SalesSource, string> = {
+  UCXO: "https://ubossai.com/products/ucxo",
+  "UCXO modules": "https://ucxo.ai/",
+  "UAvatar AI": "https://ubossai.com/products/ai-avatar",
+  "UBOSS AI": "https://ubossai.com/",
+  "UBOSS contact": "https://ubossai.com/contact",
+};
 
 interface Props {
   avatar: AvatarProfile;
@@ -70,7 +79,8 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
   const [captionsOn, setCaptionsOn] = useState(true);
   const [userLine, setUserLine] = useState("");
   const [avatarLine, setAvatarLine] = useState("");
-  const [salesSource, setSalesSource] = useState<"UCXO" | "UCXO modules" | "UAvatar AI" | "UBOSS AI" | "UBOSS contact">();
+  const [salesSource, setSalesSource] = useState<SalesSource>();
+  const [topics, setTopics] = useState<SalesSource[]>([]); // Sales topics covered, for the end-of-call summary
   const [metrics, setMetrics] = useState<TurnMetrics | null>(null);
   const [qaEnabled] = useState(() => typeof location !== "undefined" && localQaEnabled(location.href));
   const [qaTurns, setQaTurns] = useState<QASample[]>([]);
@@ -123,6 +133,8 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
         } else {
           setAvatarLine(e.text);
           setSalesSource(e.salesSource);
+          const topic = e.salesSource;
+          if (topic) setTopics((t) => (t.includes(topic) ? t : [...t, topic]));
         }
       } else if (e.type === "metrics") {
         setMetrics(e.metrics);
@@ -175,8 +187,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
       }
       micRef.current = mic;
       setMicStream(mic);
-      // The page asks for no name any more. Nancy greets only a caller with a name, so she says "Hi there" to everybody.
-      session.connect({ avatarId: avatar.id, displayName: displayName || "there", microphone: mic?.getAudioTracks()[0] ?? null });
+      session.connect({ avatarId: avatar.id, displayName, microphone: mic?.getAudioTracks()[0] ?? null });
       if (prefs.cameraOn) void startCamera(prefs.cameraDeviceId ?? undefined);
     })();
     return () => {
@@ -357,6 +368,20 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
               <dt>Mode</dt>
               <dd>{modeLabel ?? "Live"}</dd>
             </div>
+            {topics.some((t) => t !== "UBOSS contact") && (
+              <div>
+                <dt>Topics</dt>
+                <dd>
+                  {topics.filter((t) => t !== "UBOSS contact").map((t, i) => (
+                    <Fragment key={t}>
+                      {i > 0 && ", "}
+                      <a href={SALES_SOURCE_URL[t]} target="_blank" rel="noopener noreferrer"
+                        style={{ color: "inherit", textDecoration: "underline" }}>{t}</a>
+                    </Fragment>
+                  ))}
+                </dd>
+              </div>
+            )}
           </dl>
           <p className="uav-ended__media" role="status">
             <Icon name="check" size={18} /> Your microphone and camera are off.
@@ -365,6 +390,12 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
             <button type="button" className="uav-btn uav-btn--primary uav-btn--lg" onClick={onRejoin}>
               Call {avatar.name} again
             </button>
+            {topics.length > 0 && (
+              <a className="uav-btn uav-btn--on-dark uav-btn--lg" href={SALES_SOURCE_URL["UBOSS contact"]}
+                target="_blank" rel="noopener noreferrer">
+                Contact the UBOSS team
+              </a>
+            )}
             <button type="button" className="uav-btn uav-btn--on-dark uav-btn--lg" onClick={onLeave}>
               Back to avatars
             </button>
@@ -610,10 +641,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
               <p className="uav-room__caption">
                 <b>{avatar.name}</b> {captionTail(avatarLine)}
                 {salesSource && <>{" "}<a
-                  href={salesSource === "UCXO" ? "https://ubossai.com/products/ucxo"
-                    : salesSource === "UCXO modules" ? "https://ucxo.ai/"
-                    : salesSource === "UAvatar AI" ? "https://ubossai.com/products/ai-avatar"
-                    : salesSource === "UBOSS AI" ? "https://ubossai.com/" : "https://ubossai.com/contact"}
+                  href={SALES_SOURCE_URL[salesSource]}
                   target="_blank" rel="noopener noreferrer"
                   style={{ color: "inherit", textDecoration: "underline", whiteSpace: "nowrap" }}
                 >{salesSource} source</a></>}

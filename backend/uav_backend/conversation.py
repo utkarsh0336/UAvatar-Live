@@ -29,6 +29,7 @@ from __future__ import annotations
 import collections
 import json
 import queue
+import re
 import secrets
 import shutil
 import struct
@@ -78,7 +79,22 @@ VIDEO_MODE_RULE = ("\nThis call uses video replies: each answer is rendered as a
 HISTORY_TURNS = 8
 PRE_ROLL_S = 0.3
 MAX_CARRY_S = 30.0  # longest caller audio kept across "kept talking before Nancy answered" merges
+ECHO_WINDOW_S = 1.5  # caller audio starting this soon after Nancy's voice may be her echo
 MERGE_WITHIN_S = 1.5  # caller resumes within this long after Nancy started speaking: same question, merge
+# Natural turn-taking (Sales, owner 2026-12-23: replies were cut off mid-sentence).
+BARGE_CONFIRM_S = 0.6  # while Nancy is audible, the caller must keep talking this long (from onset) to stop her
+UNFINISHED_HOLD_S = 0.8  # "I want to know about..." : wait this much longer after the endpoint before answering
+_UNFINISHED = re.compile(r"(?:\b(?:and|but|or|so|because|cause|if|the|a|an|to|of|for|with|about|in|on|at|from|into|"
+                         r"my|your|our|their|its|um+|uh+|er+|erm|like)|,|-|\.\.\.|\u2026)\s*[.\u2026]*\s*$", re.I)
+# Said while Nancy talks, these mean "I'm listening", not "stop" (unless she just asked a yes/no question).
+_BACKCHANNEL = re.compile(r"^(?:(?:m{1,4}|m{1,4}[ -]?hm{1,4}|hmm+|uh[ -]?huh|mhm|ah+|oh+|wow|yeah|yes|yep|ok(?:ay)?|"
+                          r"right|sure|i see|got it|alright|all right|cool|nice|great|true|exactly|interesting|good|"
+                          r"perfect|indeed)[\s,.!]*){1,3}$", re.I)
+_ANSWER_WORD = re.compile(r"\b(?:yes|yeah|yep|sure|ok(?:ay)?|no|nope|right|alright|all right|please)\b", re.I)
+# Said over Nancy's welcome, these are answered by the welcome itself: she finishes it.
+_GREETING_ONLY = re.compile(r"^(?:(?:hi|hello|hey|hiya|there|good (?:morning|afternoon|evening)|nancy|yeah|yes|"
+                            r"ok(?:ay)?|m{1,4}|hmm+|mhm|can you hear me)[\s,.!?]*){1,5}$", re.I)
+_STOP_WORD = re.compile(r"\b(?:stop|wait|hold on|sorry|excuse me|no|hello|hey|nancy|question|pause)\b", re.I)
 SPEC_PAUSE_MS = 300  # silence after which the reply is prepared speculatively (released only at the endpoint)
 # A transcript Whisper flags as unusable is answered with "please repeat" only when there was
 # real speech; short or barely voiced fragments (a cough, "uh", noise) are ignored silently.
@@ -114,6 +130,8 @@ class Turn:
     delivered: bool = False  # clip URL sent to the client
     utter: object = None  # the caller's audio for this turn (float32, 16 kHz), incl. merged earlier audio
     voiced_ms: int = 0  # VAD-voiced time in that audio
+    level_db: float | None = None  # typical level of the caller's voiced audio (dBFS)
+    near_nancy: bool = False  # it began while Nancy was audible (or just after): may be her echo
     # Speculative turn: started at a short pause, before the endpoint. Nothing reaches the caller until the
     # endpoint confirms it (commit); if the caller speaks again first it is dropped without a trace.
     committed: threading.Event = field(default_factory=_set_event)
@@ -121,6 +139,9 @@ class Turn:
     carry: object = None  # carried audio this turn consumed (restored if a speculative turn is dropped)
     held: list = field(default_factory=list)  # messages for the caller held until commit
     reply_full: str = ""  # the complete reply text once all of it was sent (Sales Nancy: heard at playback end)
+    said_core: str = ""  # Sales: the reviewed line this reply speaks (counted as heard once playback starts)
+    said_topic: str = ""  # Sales: the topic a "tell me more" walk is on
+    said_text: str = ""  # Sales: the whole fixed reply, for "can you repeat that?"
 
 
 class Conversation:
@@ -133,6 +154,9 @@ class Conversation:
         self.sales_enabled = bool(getattr(settings, "sales_nancy", False))
         self.caller_name = ""
         self.greeting_started = False
+        self.introduced = False  # Nancy welcomed the caller and said who she is in this call
+        from .sales_flow import Memory
+        self.flow = Memory(vary=getattr(settings, "sales_variation", False))  # no repeats; "tell me more" goes deeper
         self.persona = "sales"           # Nancy's role in this app; hello may name another persona (no sales text)
         self.meeting = sales_mod.MeetingTracker()
         self.meeting_epoch = self.meeting.new_epoch()
@@ -166,6 +190,9 @@ class Conversation:
                                 pause_ms=SPEC_PAUSE_MS if self.speculate else 0)
         self.listen_min_ms = 96
         self.barge_in_min_ms = barge_in_min_ms
+        self.spoke_until = 0.0  # when Nancy last stopped speaking
+        self.nancy_text = ""  # what Nancy said last (to recognise her echo)
+        self.onset_near_nancy = False
         self.lock = threading.RLock()
         self.state = "listening"
         self.mic_enabled = True
@@ -178,6 +205,7 @@ class Conversation:
         self.samples_in = 0
         self.utter_start_sample: int | None = None
         self.barge_onset_t: float | None = None
+        self.barge_hold = None  # (turn, onset sample): caller sound while Nancy talks, not yet a confirmed barge-in
         self.interrupted: dict[int, Turn] = {}
         # Caller audio of a turn cancelled before Nancy said anything (the caller kept talking after a
         # pause): it is transcribed again together with the next utterance, so no words are lost.
@@ -406,8 +434,11 @@ class Conversation:
         with self.lock:
             if self.state == state:
                 return
+            if self.state == "speaking":
+                self.spoke_until = now()
             self.state = state
             self.vad.set_min_speech_ms(self.listen_min_ms if state == "listening" else self.barge_in_min_ms)
+            self.vad.set_strict(state != "listening")  # starting speech needs more while Nancy is busy
         self.send({"type": "state", "state": state})
         if state == "thinking":
             self.avatar_presence("thinking")
@@ -550,6 +581,8 @@ class Conversation:
 
     @property
     def local_name_enabled(self) -> bool:
+        if self.sales_active and self.settings.llm_provider == "groq-sales":
+            return True  # the hosted site runs the same Sales pipeline (owner, 2026-12-22)
         return (self.sales_active and self.settings.deploy_mode == "local"
                 and self.settings.host in ("localhost", "127.0.0.1")
                 and self.settings.llm_provider in ("sales-pilot-local", "groq-sales-local", "groq"))
@@ -563,17 +596,22 @@ class Conversation:
         if not self.local_name_enabled or self.greeting_started:
             return
         self.greeting_started = True
-        if not self.caller_name or self.meeting.resumed:
-            return
+        if self.meeting.resumed:
+            return  # a reconnected call continues; no second welcome
+        from .sales_flow import OPENINGS
+        line = (f"Hi {self.caller_name}, and welcome! I'm Nancy, UBOSS's AI sales avatar. How can I help you today?"
+                if self.caller_name else self.flow.pick(OPENINGS))
         with self.lock:
             if self.closed or self.turn is not None:
                 return
             self.turn_seq += 1
             turn = Turn(self.turn_seq, fallback="local_greeting")
+            turn.said_text = line
             self.turn = turn
+        self.introduced = True
         def greet():
             try:
-                self.speak_stream(turn, None, fixed_reply=f"Hi {self.caller_name}. I'm Nancy, UBOSS's AI sales avatar.")
+                self.speak_stream(turn, None, fixed_reply=line)
             except Exception as exc:
                 self.log(f"local greeting unavailable: {type(exc).__name__}")
                 with self.lock:
@@ -581,6 +619,12 @@ class Conversation:
                         self.turn = None
                         self.set_state("listening")
         threading.Thread(target=greet, daemon=True).start()
+
+    def _local_router(self):
+        if getattr(self, "_router_llm", None) is None:
+            from .llm import OllamaChat
+            self._router_llm = OllamaChat(self.settings.sales_router_url, self.settings.sales_router_model, timeout_s=1.5)
+        return self._router_llm
 
     def system_prompt(self, user_text: str) -> str:
         """The one system message of this turn. Flag off or another persona: the unchanged default."""
@@ -591,11 +635,12 @@ class Conversation:
         stage = m.preview(user_text)
         pacing = ""
         facts = None
-        if (self.settings.llm_provider == "groq-sales-local" and self.local_voice_knowledge):
+        if (self.settings.sales_pipeline and self.local_voice_knowledge):
             pacing = (
                 " Answer the latest question first in a short, complete sentence, about five to eight words."
                 " Make this a useful, direct answer, not a filler or a fragment. Add at most one brief"
                 " sentence, and only if helpful. Preserve negations. General definitions are not product claims."
+                " Sound warm and friendly, never curt."
             )
             from .sales_kb import context
             previous = next((message["content"] for message in reversed(self.history)
@@ -603,7 +648,17 @@ class Conversation:
             facts = context(user_text, previous)
         return (sales_mod.PERSONA + LANGUAGE_RULES + EMOTION_RULES + video + pacing + "\n"
                 + sales_mod.sales_context(enabled=True, persona="sales", stage=stage,
-                                          offer_cut=m.offer_cut, resumed=m.resumed, facts=facts))
+                                          offer_cut=m.offer_cut, resumed=m.resumed, facts=facts,
+                                          introduced=self.introduced))
+
+    def _say_fresh(self, turn: Turn, core: str) -> str:
+        """A reviewed line, but never twice in one call: deeper on an overview, acknowledged otherwise."""
+        from .sales_flow import citation, fresh
+        reply, canon, topic = fresh(self.flow, core, stage=self.meeting.stage)
+        if reply != core:
+            turn.llm.reply_source = citation(canon) or turn.llm.reply_source
+        turn.said_core, turn.said_topic, turn.said_text = canon, topic, reply
+        return reply
 
     def _sales_user(self, turn: Turn) -> None:
         """The visitor's utterance entered the history: its meeting signal now counts."""
@@ -637,8 +692,14 @@ class Conversation:
                     self.set_state("speaking")
                 turn.m["client_wait_ms"] = float(msg.get("wait_ms") or 0)
                 turn.m["output_latency_ms"] = float(msg.get("output_latency_ms") or 0)
+                if turn.said_core:
+                    self.flow.heard(turn.said_core, turn.said_topic or None)
+                if turn.said_text:
+                    self.flow.last = turn.said_text
             elif ev == "ended" and turn.audio_done:
                 turn.m["playback_ended"] = now()
+                if turn.reply_full and not turn.said_text:
+                    self.flow.last = turn.reply_full  # a generated reply, for "can you repeat that?"
                 if self.sales_active and not turn.video and not turn.fallback:
                     self.remember(turn.user_text, turn.reply_full)
                     self._sales_user(turn)
@@ -668,21 +729,104 @@ class Conversation:
             if ev.kind == "speech_start":
                 self.on_speech_start(ev.sample)
             elif ev.kind == "speech_end":
-                self.on_speech_end(ev.sample, ev.voiced_ms)
+                self.on_speech_end(ev.sample, ev.voiced_ms, ev.level_db)
             elif ev.kind == "speech_pause":
-                self.on_speech_pause(ev.sample, ev.voiced_ms)
+                self.on_speech_pause(ev.sample, ev.voiced_ms, ev.level_db)
             elif ev.kind == "speech_resume":
                 self.drop_speculative()
 
     def on_speech_start(self, sample: int) -> None:
         self.utter_start_sample = max(self.audio_start_sample, sample - int(PRE_ROLL_S * 16000))
+        self.onset_near_nancy = self.state == "speaking" or now() - self.spoke_until < ECHO_WINDOW_S
         with self.lock:
-            busy = self.turn is not None
-        if busy:
+            turn = self.turn
+            # The welcome counts from its first moment: at call start the caller's "hello", a noise or an
+            # echo canceller that has not settled yet used to cut it off before a word was heard.
+            audible = (turn is not None and self.settings.sales_pipeline and not self.video_mode
+                       and (self.state == "speaking" or turn.fallback == "local_greeting"))
+            if audible:
+                self.barge_hold = (turn, sample)
+        if turn is not None:
             self.barge_onset_t = self.time_of_sample(sample)
-            self.cancel_turn(notify=True, reason="barge_in")
-        self.avatar_presence("listening")
+            if audible:
+                # Nancy is talking: "mm-hmm", a cough or her own echo must not cut her off. She stops once the
+                # caller keeps talking (_confirm_barge) or a short sound turns out to be words (_short_barge).
+                timer = threading.Timer(max(0.05, BARGE_CONFIRM_S - (now() - self.barge_onset_t)),
+                                        self._confirm_barge, args=(turn, sample))
+                timer.daemon = True
+                timer.start()
+            else:
+                self.cancel_turn(notify=True, reason="barge_in")
+        if not audible:
+            self.avatar_presence("listening")
         self.send({"type": "vad", "event": "speech_start"})
+
+    def _confirm_barge(self, turn: Turn, sample: int) -> None:
+        """Still talking after BARGE_CONFIRM_S: a real interruption, so Nancy stops."""
+        with self.lock:
+            if self.barge_hold != (turn, sample) or turn.fallback == "local_greeting":
+                return  # already being checked, or the welcome: never cut off by sound alone
+            self.barge_hold = None
+            stop = self.utter_start_sample is not None and self.turn is turn
+        if stop:
+            self.cancel_turn(notify=True, reason="barge_in")
+
+    def _short_barge(self, turn: Turn, utter: np.ndarray, t_end: float, voiced_ms: int,
+                     level_db: float | None) -> None:
+        """A short sound while Nancy spoke. "Mm-hmm", a cough or her own echo: she keeps talking.
+        Words ("Stop", "What?", "Wait"): she stops, and the caller's line is a new turn."""
+        with self.lock:
+            current = self.turn is turn
+        if not current:  # she had already finished: an ordinary turn
+            self.start_turn(utter, t_end, voiced_ms, level_db=level_db)
+            return
+        tr = Transcript("")
+        if len(utter) > 1600:
+            try:
+                tr = self.stt.transcribe((np.clip(utter, -1, 1) * 32767).astype("<i2").tobytes(), 16000)
+            except Exception as e:  # a check must never break the call
+                self.log(f"turn {turn.turn_id} barge check failed: {type(e).__name__}")
+        text = " ".join(tr.text.split())
+        reason = tr.unusable_reason()
+        said = (turn.said_text or " ".join(turn.spoken_text)).strip()
+        noise = (reason in ("empty", "no_speech", "repetitive", "non_latin_script")
+                 or (reason == "low_confidence" and not _STOP_WORD.search(text)) or self.is_echo(text))
+        greeting = turn.fallback == "local_greeting"
+        backchannel = bool(_BACKCHANNEL.match(text)) and not (said.endswith("?") and _ANSWER_WORD.search(text))
+        if greeting and not (noise or backchannel) and not _GREETING_ONLY.match(text):
+            # Words over the welcome ("I want to know about UCXO"): she finishes it, a few seconds, then
+            # answers them, as a person would.
+            turn.m["words_over_welcome"] = True
+            deadline = now() + 15
+            while now() < deadline:
+                with self.lock:
+                    if self.turn is not turn:
+                        break
+                time.sleep(0.05)
+            else:
+                self.cancel_turn(notify=True, reason="barge_in")
+            self.start_turn(utter, t_end, voiced_ms, level_db=level_db)
+            return
+        if noise or backchannel or greeting:
+            turn.m["barge_ignored"] = turn.m.get("barge_ignored", 0) + 1
+            self.barge_onset_t = None
+            self.log(f"turn {turn.turn_id} kept talking over a short {'backchannel' if backchannel else 'sound'}")
+            return
+        with self.lock:
+            current = self.turn is turn
+        if current:
+            self.cancel_turn(notify=True, reason="barge_in")
+        self.start_turn(utter, t_end, voiced_ms, level_db=level_db)
+
+    def is_echo(self, text: str) -> bool:
+        """The caller's line repeats what Nancy just said: her voice leaked from the speakers into the mic."""
+        said = re.findall(r"[a-z0-9']+", self.nancy_text.lower())
+        heard = re.findall(r"[a-z0-9']+", text.lower())
+        if len(heard) < 3 or len(said) < 2:
+            return False
+        pairs = set(zip(said, said[1:]))
+        heard_pairs = list(zip(heard, heard[1:]))
+        return sum(p in pairs for p in heard_pairs) >= 0.75 * len(heard_pairs)
 
     def utterance(self, start: int, sample: int) -> np.ndarray:
         audio = np.concatenate(list(self.audio)) if self.audio else np.zeros(0, dtype=np.float32)
@@ -690,7 +834,7 @@ class Conversation:
         a1 = sample - self.audio_start_sample + int(0.15 * 16000)
         return audio[max(0, a0):max(0, a1)]
 
-    def on_speech_pause(self, sample: int, voiced_ms: int = 0) -> None:
+    def on_speech_pause(self, sample: int, voiced_ms: int = 0, level_db: float | None = None) -> None:
         """Short pause inside speech: prepare the reply now; it is released only if the endpoint follows."""
         start = self.utter_start_sample
         if start is None or self.video_mode:
@@ -698,7 +842,8 @@ class Conversation:
         with self.lock:
             if self.turn is not None:
                 return
-        self.start_turn(self.utterance(start, sample), self.time_of_sample(sample), voiced_ms, spec_sample=sample)
+        self.start_turn(self.utterance(start, sample), self.time_of_sample(sample), voiced_ms, spec_sample=sample,
+                        level_db=level_db)
 
     def drop_speculative(self) -> None:
         """The caller spoke again (or muted) before the endpoint: drop the speculative turn silently."""
@@ -726,13 +871,16 @@ class Conversation:
                 self.send(obj)
             turn.committed.set()
 
-    def on_speech_end(self, sample: int, voiced_ms: int = 0) -> None:
+    def on_speech_end(self, sample: int, voiced_ms: int = 0, level_db: float | None = None) -> None:
         start = self.utter_start_sample
         self.utter_start_sample = None
         if start is None:
             return
         with self.lock:
+            hold, self.barge_hold = self.barge_hold, None
             spec = self.turn if (self.turn is not None and not self.turn.committed.is_set()) else None
+            busy = self.turn if (self.turn is not None and self.turn.committed.is_set()
+                                 and not self.turn.cancel.is_set()) else None
         if spec is not None and spec.spec_sample != sample:
             self.drop_speculative()
             spec = None
@@ -746,11 +894,16 @@ class Conversation:
             self.commit(spec)
             return
         t_speech_end = self.time_of_sample(sample)
-        self.start_turn(utter, t_speech_end, voiced_ms)
+        if hold is not None or busy is not None:
+            # A short sound while Nancy was talking: check it before cutting her off.
+            threading.Thread(target=self._short_barge, args=(busy or hold[0], utter, t_speech_end, voiced_ms, level_db),
+                             daemon=True).start()
+            return
+        self.start_turn(utter, t_speech_end, voiced_ms, level_db=level_db)
 
     # ---------- turns ----------
     def start_turn(self, utter: np.ndarray, t_speech_end: float, voiced_ms: int = 0,
-                   spec_sample: int | None = None) -> None:
+                   spec_sample: int | None = None, level_db: float | None = None) -> None:
         with self.lock:
             self.turn_seq += 1
             turn = Turn(self.turn_seq)
@@ -764,6 +917,8 @@ class Conversation:
                 voiced_ms += carry[1]
                 turn.m["merged_s"] = round(len(carry[0]) / 16000, 2)
             turn.utter, turn.voiced_ms = utter, voiced_ms
+            turn.level_db, turn.near_nancy = level_db, self.onset_near_nancy
+            turn.m["level_db"] = level_db
             turn.m.update(speech_end=t_speech_end, endpointed=now(), utter_s=own_s, voiced_ms=voiced_ms)
             if spec_sample is not None:
                 turn.m["spec_started"] = turn.m["endpointed"]
@@ -789,7 +944,7 @@ class Conversation:
                 pass  # the reply was complete: neither carried into the next turn nor remembered (never seen)
             elif (reason == "barge_in" and turn.utter is not None
                   and (turn.chunks_sent == 0 or "playback_started" not in turn.m
-                       or (self.settings.llm_provider != "groq-sales-local"
+                       or (not self.settings.sales_pipeline
                            and now() - turn.m["playback_started"] < MERGE_WITHIN_S))):
                 # Before audible playback, preserve a thought split by an early endpoint.
                 # Once local Nancy is audible, the next utterance is a fresh interruption.
@@ -835,20 +990,27 @@ class Conversation:
             abortable_stt = getattr(self.stt, "transcribe_cancelable", None)
             if len(utter) <= 1600:
                 tr = Transcript("")
-            elif self.settings.llm_provider == "groq-sales-local" and abortable_stt is not None:
+            elif self.settings.sales_pipeline and abortable_stt is not None:
                 tr = abortable_stt(pcm16, 16000, turn.cancel)
             else:
                 tr = self.stt.transcribe(pcm16, 16000)
             turn.m["stt_ms"] = (now() - t0) * 1000
             turn.m["stt_avg_logprob"] = round(tr.avg_logprob, 3)
+            if getattr(tr, "second_pass", ""):
+                turn.m["stt_second_pass"] = tr.second_pass
             if turn.cancel.is_set():
                 return
             reason = tr.unusable_reason()
+            if reason is None and turn.near_nancy and self.is_echo(tr.text):
+                reason = "echo"  # Nancy's own voice came back through the caller's speakers
+            elif (reason is None and not turn.near_nancy and turn.voiced_ms >= 600
+                  and tr.avg_logprob > -0.6 and tr.no_speech_prob < 0.5):
+                self.vad.learn_speaker(turn.level_db)  # a clean line from the caller: their level
             turn.m["stt_no_speech_prob"] = round(tr.no_speech_prob, 3)
             turn.m["stt_reason"] = reason
             short = (turn.m.get("utter_s", 0) + turn.m.get("merged_s", 0) < UNCLEAR_MIN_UTTER_S
                      or turn.voiced_ms < UNCLEAR_MIN_VOICED_MS)
-            if reason == "empty" or (reason and short):
+            if reason in ("empty", "echo") or (reason and short):
                 # Cough, click, breath, "uh", or noise Whisper could not read: stay quiet, keep listening.
                 if not self.await_commit(turn):
                     return
@@ -860,8 +1022,15 @@ class Conversation:
                 self.finish_metrics(turn)
                 return
             turn.user_text = tr.text
+            if reason is None and self.settings.sales_pipeline and _UNFINISHED.search(tr.text.strip()):
+                # "I want to know about..." : they are probably still thinking, so give them a moment first.
+                if not self.await_commit(turn):
+                    return
+                turn.m["unfinished_hold_s"] = UNFINISHED_HOLD_S
+                if turn.cancel.wait(UNFINISHED_HOLD_S):
+                    return  # they went on talking: this audio is carried into their next line
             if (self.local_name_enabled and self.local_voice_knowledge
-                    and self.settings.llm_provider == "groq-sales-local"):
+                    and self.settings.sales_pipeline):
                 from .sales_grounded import listening_cue
                 cue = listening_cue(tr.text, turn.m.get("utter_s", 0) + turn.m.get("merged_s", 0))
                 if cue:
@@ -889,8 +1058,23 @@ class Conversation:
                 reply = f"You entered {self.caller_name}." if self.caller_name else "I don't have a name for you in this call."
                 self.speak_stream(turn, None, fixed_reply=reply)
                 return
+            if self.local_name_enabled and self.settings.sales_pipeline and self.meeting.stage != "closed":
+                from .sales_flow import citation, local_turn
+                hit = local_turn(tr.text, self.flow, introduced=self.introduced or self.meeting.resumed,
+                                 stage=self.meeting.stage)
+                if hit is not None:
+                    reply, core, kind, topic = hit
+                    if kind == "small_talk":
+                        self.introduced = True
+                    turn.llm.model = "local-" + kind.replace("_", "-")
+                    turn.llm.reply_source = citation(core) or turn.llm.reply_source
+                    turn.said_core, turn.said_topic, turn.said_text = core, topic, reply
+                    self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
+                                          "final": True, "turn_id": turn.turn_id})
+                    self.speak_stream(turn, None, fixed_reply=reply)
+                    return
             if (self.local_name_enabled and self.local_voice_knowledge
-                    and self.settings.llm_provider == "groq-sales-local"):
+                    and self.settings.sales_pipeline):
                 import os
                 from .local_sales_refs import locate, practice_topic, requested_topic
                 topic, practice = requested_topic(tr.text), practice_topic(tr.text)
@@ -917,10 +1101,10 @@ class Conversation:
                         turn.llm.model = "local-everyday-definition"
                         self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
                                               "final": True, "turn_id": turn.turn_id})
-                        self.speak_stream(turn, None, fixed_reply=definition)
+                        self.speak_stream(turn, None, fixed_reply=self._say_fresh(turn, definition))
                         return
             if (self.local_name_enabled and self.local_voice_knowledge
-                    and self.settings.llm_provider == "groq-sales-local"
+                    and self.settings.sales_pipeline
                     and self.settings.sales_pilot_prewarm and not self.history
                     and self.meeting.stage == "open" and not self.meeting.resumed
                     and not self.meeting.offer_cut):
@@ -932,10 +1116,10 @@ class Conversation:
                     turn.llm.model = "local-ucxo-fact" if source.id.startswith("UCXO-") else "local-sales-fact"
                     self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
                                           "final": True, "turn_id": turn.turn_id})
-                    self.speak_stream(turn, None, fixed_reply=quick)
+                    self.speak_stream(turn, None, fixed_reply=self._say_fresh(turn, quick))
                     return
             if (self.local_name_enabled and self.local_voice_knowledge
-                    and self.settings.llm_provider == "groq-sales-local"):
+                    and self.settings.sales_pipeline):
                 from .sales_coach_model import INTENT_PREFIX, RISK, coaching_intent, live_model
                 if (self.meeting.stage != "closed" and INTENT_PREFIX.match(tr.text.strip())
                         and not RISK.search(tr.text) and live_model() is not None):
@@ -945,7 +1129,7 @@ class Conversation:
                     turn.llm.model = "local-trained-sales-coach" if skill_id else "local-sales-coach-clarify"
                     self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
                                           "final": True, "turn_id": turn.turn_id})
-                    self.speak_stream(turn, None, fixed_reply=advice)
+                    self.speak_stream(turn, None, fixed_reply=self._say_fresh(turn, advice))
                     return
                 from .sales_grounded import answer
                 previous = next((m["content"] for m in reversed(self.history) if m["role"] == "user"), "")
@@ -955,21 +1139,69 @@ class Conversation:
                 grounded = answer(tr.text, previous, stage=self.meeting.stage,
                                   next_stage=self.meeting.preview(tr.text),
                                   recent_product="UCXO" if recent_ucxo else "")
-                if grounded:
+                from .sales_grounded import UNKNOWN
+                if grounded and grounded is not UNKNOWN:
                     turn.llm.model = "local-sales-grounded"
                     turn.llm.reply_source = grounded.citation
                     self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
                                           "final": True, "turn_id": turn.turn_id})
-                    self.speak_stream(turn, None, fixed_reply=grounded.text)
+                    self.speak_stream(turn, None, fixed_reply=self._say_fresh(turn, grounded.text))
                     return
-                from .sales_coaching import lookup_funnel, lookup_skill
-                skill = lookup_skill(tr.text)
-                advice = skill.reply if skill else lookup_funnel(tr.text)
-                if advice:
-                    turn.llm.model = "local-sales-coaching"
+                if grounded is None:
+                    from .sales_coaching import lookup_funnel, lookup_skill
+                    skill = lookup_skill(tr.text)
+                    advice = skill.reply if skill else lookup_funnel(tr.text)
+                    if advice:
+                        turn.llm.model = "local-sales-coaching"
+                        self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
+                                              "final": True, "turn_id": turn.turn_id})
+                        self.speak_stream(turn, None, fixed_reply=self._say_fresh(turn, advice))
+                        return
+                if self.settings.sales_router:
+                    # The model only labels the turn; approved cards (or guarded coaching/small talk) are spoken.
+                    from .sales_router import classify as route_turn, classify_local_first, decide, guard_generated
+                    if self.settings.sales_router_provider in ("local", "ollama"):
+                        route, turn.m["router_ms"], turn.m["router_provider"] = classify_local_first(
+                            self._local_router(), self.llm, tr.text, previous, turn.cancel)
+                    else:
+                        route, turn.m["router_ms"] = route_turn(self.llm, tr.text, previous, turn.cancel)
+                    turn.m["router_route"] = route[0] if route else "unavailable"
+                    choice = decide(route, tr.text, grounded=grounded)
+                    if choice is not None and choice != "generate":
+                        turn.llm.model = "local-sales-routed"
+                        turn.llm.reply_source = choice.citation
+                        self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
+                                              "final": True, "turn_id": turn.turn_id})
+                        self.speak_stream(turn, None, fixed_reply=self._say_fresh(turn, choice.text))
+                        return
+                    if choice == "generate":
+                        system = self.system_prompt(tr.text)
+                        if self.settings.sales_coaching_brief:
+                            from .sales_coaching import with_brief
+                            system = with_brief(system, route, tr.text)
+                        messages = [{"role": "system", "content": system}, *self.history,
+                                    {"role": "user", "content": tr.text}]
+                        turn.m["llm_request"] = now()
+                        try:
+                            raw = "".join(self.llm.stream(messages, turn.cancel, turn.llm)).strip()
+                        except Cancelled:
+                            return
+                        turn.llm.model = "groq-guarded"
+                        if raw.startswith(NOT_ENGLISH):
+                            turn.fallback = "llm_not_english"
+                            self.turn_send(turn, {"type": "caption", "speaker": "user", "text": UNCLEAR_CAPTION,
+                                                  "final": True, "turn_id": turn.turn_id})
+                            self.speak_stream(turn, None, fixed_reply=FALLBACK_REPLY)
+                            return
+                        self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
+                                              "final": True, "turn_id": turn.turn_id})
+                        self.speak_stream(turn, None, fixed_reply=guard_generated(raw), split_sentences=True)
+                        return
+                if grounded is UNKNOWN:
+                    turn.llm.model = "local-sales-grounded"
                     self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text,
                                           "final": True, "turn_id": turn.turn_id})
-                    self.speak_stream(turn, None, fixed_reply=advice)
+                    self.speak_stream(turn, None, fixed_reply=self._say_fresh(turn, grounded.text))
                     return
             system = self.system_prompt(tr.text)
             messages = [{"role": "system", "content": system}, *self.history,
@@ -993,7 +1225,8 @@ class Conversation:
                     self.turn = None
             self.set_state("listening")
 
-    def speak_stream(self, turn: Turn, messages: list[dict] | None, *, fixed_reply: str | None = None) -> None:
+    def speak_stream(self, turn: Turn, messages: list[dict] | None, *, fixed_reply: str | None = None,
+                     split_sentences: bool = False) -> None:
         """Speak a streamed model reply or a local prompt/identity response."""
         texts: queue.Queue[str | None] = queue.Queue()
         reply: list[str] = []
@@ -1003,17 +1236,25 @@ class Conversation:
                                   "turn_id": turn.turn_id})
 
         def produce() -> None:
-            chunker = SentenceChunker(sentence_first=self.settings.llm_provider == "groq-sales-local")
+            chunker = SentenceChunker(sentence_first=self.settings.sales_pipeline)
             emo = EmotionTagParser()
             decided = messages is None
             try:
                 if messages is None:
                     local_line = fixed_reply or FALLBACK_REPLY
                     reply.append(local_line)
-                    if self.settings.llm_provider == "groq-sales-local":
+                    if self.settings.sales_pipeline and split_sentences:
+                        # A generated reply is not in the speech cache: the first sentence is synthesized
+                        # first, so the caller hears it while the rest is still being made.
+                        from .speech import clean_for_speech
+                        for c in chunker.feed(clean_for_speech(local_line)):
+                            texts.put(c)
+                    elif self.settings.sales_pipeline:
                         # These bounded local replies are known in full: synthesize once, with natural prosody.
                         from .speech import clean_for_speech
-                        texts.put(clean_for_speech(local_line))
+                        from .sales_flow import speech_parts
+                        for part in speech_parts(local_line):  # bridge / line / question: each prewarmed
+                            texts.put(clean_for_speech(part))
                     else:
                         for c in chunker.feed(local_line):
                             texts.put(c)
@@ -1085,7 +1326,7 @@ class Conversation:
         seq = 0
         pts = 0.0  # seconds of this turn's audio already sent
         while True:
-            local_cpu_path = self.settings.llm_provider == "groq-sales-local"
+            local_cpu_path = self.settings.sales_pipeline
             try:
                 chunk = texts.get(timeout=0.05) if local_cpu_path else texts.get()
             except queue.Empty:
@@ -1123,6 +1364,7 @@ class Conversation:
                 turn.video = True  # held back for the render; never played as separate audio
                 turn.render_audio.append(audio)
                 turn.spoken_text.append(chunk)
+                self.nancy_text = " ".join(turn.spoken_text)
                 seq += 1
                 continue
             pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
@@ -1149,9 +1391,10 @@ class Conversation:
             self.avatar.push_audio(turn.turn_id, seq, audio, pts)
             pts += len(audio) / 24000
             turn.spoken_text.append(chunk)
+            self.nancy_text = " ".join(turn.spoken_text)
             turn.chunks_sent += 1
             seq += 1
-        if self.settings.llm_provider == "groq-sales-local" and turn.cancel.is_set():
+        if self.settings.sales_pipeline and turn.cancel.is_set():
             return
         producer.join(timeout=5)
         if not self.await_commit(turn):
@@ -1281,7 +1524,7 @@ class Conversation:
         out["llm_first_text_ms"] = ms("llm_request", "first_text")
         out["first_tts_ms"] = round(m["first_tts_ms"], 1) if "first_tts_ms" in m else None
         out["first_tts_chars"] = m.get("first_tts_chars")
-        if self.settings.llm_provider == "groq-sales-local":
+        if self.settings.sales_pipeline:
             out["first_text_to_tts_ms"] = ms("first_text", "first_tts_requested")
             out["first_tts_lock_wait_ms"] = round(m["first_tts_lock_wait_ms"], 1) if "first_tts_lock_wait_ms" in m else None
             out["audio_sent_to_playout_ack_ms"] = ms("first_audio_sent", "playback_started")
@@ -1331,7 +1574,11 @@ class Conversation:
                                   "rtt": self.live_avatar.rtt_summary()}
         out["stt_avg_logprob"] = m.get("stt_avg_logprob")
         out["stt_no_speech_prob"] = m.get("stt_no_speech_prob")
+        if m.get("stt_second_pass"):
+            out["stt_second_pass"] = m["stt_second_pass"]
         out["voiced_ms"] = m.get("voiced_ms")
+        out["level_db"] = m.get("level_db")
+        out["speaker_db"] = None if self.vad.speaker_db is None else round(self.vad.speaker_db, 1)
         out["merged_s"] = m.get("merged_s")
         if "spec_lead_ms" in m:  # reply prepared this long before the endpoint confirmed it
             out["spec_lead_ms"] = m["spec_lead_ms"]

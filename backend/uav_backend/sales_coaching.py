@@ -58,4 +58,36 @@ PRACTICE_REPLIES = {
     "M01-S07": "Ask whether they want a next step. If they do, agree on one action and who owns it, without treating it as a sale.",
     "M01-S08": "If they agreed to follow-up, recap the need and the next action. If they declined, don't send another pitch.",
 }
+# Distilled from the dataset knowledge base (owner decision 2026-12-22: every source may be ingested). Original
+# wording, no copied text. Evidence: DS05 p2,p17 | DS16 p1,p5 | DS06 p11 | DS25 p2 | DS13 p2,p11,p12 | DS07 p5,p7 |
+# DS08 p5,p6,p15 | DS20 p2 | DS10 p8 | DS14 p2,p3,p5 | DS04 p149 (private index sales-kb-index/sales_full.sqlite).
+# Coaching turns only; it carries no product facts, prices or results.
+COACHING_BRIEF = (
+    "Sales coaching notes from the UBOSS sales knowledge base. Use them only when the visitor asks for sales "
+    "advice: give one or two practical tips in your own words, not a list.\n"
+    "Cold calls: say who you are and why you are calling in one line, ask if they have a moment, and accept a "
+    "no. On voicemail, give your name, company and the need you can help with, without selling.\n"
+    "Discovery: ask open questions in order: their situation, the problem, what the problem costs them, then "
+    "what solving it would be worth. Listen more than you talk and build on their last answer.\n"
+    "Demos: learn who will watch and what hurts first, then show the one workflow that fixes it and check it did.\n"
+    "Objections: pause and ask one question before answering; a price objection often hides a concern about "
+    "value, risk or justifying the spend. Weigh risk against reward instead of arguing.\n"
+    "Negotiation: trade rather than give; tie any concession to one from the other side, and learn which terms "
+    "matter most to them.\n"
+    "Closing: don't ask too early, skip an objection, push, or end without a clear next step the buyer owns.\n"
+    "Follow-up: plan a cadence, bring something useful each time, recap the agreed next step, and stop on a no.\n"
+    "Online shoppers: show the full cost early, since surprise shipping or fees drive checkout abandonment, and "
+    "keep checkout free of distractions and forced sign-ups.\n"
+    "Business buyers: map who decides, who influences and who controls access before you pitch.\n"
+)
+COACHING_ROUTES = ("coaching", "where_to_start")
+
+
+def with_brief(system: str, route, text: str = "") -> str:
+    """Coaching turns get the distilled playbook; every other turn keeps its prompt unchanged."""
+    from .sales_grounded import coaching_question
+    coaching = bool(route and route[0] in COACHING_ROUTES) or coaching_question(text)
+    return system + "\n" + COACHING_BRIEF if coaching else system
+
+
 PRACTICE_CLARIFY = "Which sales skill do you want to practice: opening, discovery, demo, objections, negotiation, closing, or follow-up?"
