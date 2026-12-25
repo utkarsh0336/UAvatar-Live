@@ -13,6 +13,8 @@ let failed = 0, count = 0;
 
 async function visitor(name, options, run) {
   const ctx = await browser.newContext(options), page = await ctx.newPage(), errors = [];
+  // The real site asks for an access code before a call. These tests are about the pages, so here no code is needed.
+  await page.route("**/api/access", (r) => r.fulfill({ json: { required: false, ok: true, video_replies: false, live_video: false, calls_available: true } }));
   page.setDefaultTimeout(12000);
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("response", (r) => r.status() >= 400 && !/\/api\/|\/local-media\//.test(r.url()) && errors.push(`${r.status()} ${r.url()}`)); // without a server there is no /api and no private picture

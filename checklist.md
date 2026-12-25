@@ -36,10 +36,11 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [x] Fix the covered bar of the call room; move the older tests to the new first page.
 - [x] Test the production build in Chrome and Edge: site, Sofia, spoken talks, custom module, simulated call.
 - [ ] Test with a real microphone and loudspeaker, on a real phone, and in Safari and Firefox.
-- [ ] Copy the private pictures and sounds to the hosted server before a deploy (list in `frontend/README.md`).
+- [x] Copy the private pictures and sounds to the hosted server (list in `frontend/README.md`).
 - [ ] Decide about the access code of the hosted server.
 - [x] Only `main` on GitHub, with everything in it; the two finished branches removed (2026-12-25).
-- [ ] Deploy to uavatar-live.ubossai.com (asked for on 2026-12-25): bundle ready; waits for the laptop's key on the server.
+- [x] Deploy to uavatar-live.ubossai.com (2026-12-25, 12:45 IST), checked on the public address.
+- [ ] A call with Nancy on the live site after this deploy (the owner types the access code).
 - [ ] Connect the custom module to a real training service (needs the owner's plan, GPU budget and consent records).
 - [ ] Real live video call with Nancy (GPU, owner's approval for every run).
 
@@ -51,7 +52,7 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [x] Check the licences against the project the face comes from; keep the "Credits" link in the frame.
 - [ ] Test with a real microphone and loudspeaker in Chrome, and on a real phone.
 - [x] Decide whether phones need a visible "AI avatar" label and "Credits" link before a talk starts: her card on the new first page shows the label on phones too, and the credit is in the footer.
-- [ ] Deploy (asked for on 2026-12-25, see the list above).
+- [x] Deploy (2026-12-25, see the list above).
 
 ## Phase 2. Nancy Sales local preflight
 - [x] Replay one sourced UCXO product question, a price/SAP objection and a refusal without a paid model.
