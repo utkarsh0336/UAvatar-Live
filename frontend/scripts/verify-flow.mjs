@@ -5,6 +5,7 @@
 import { chromium } from "playwright-core";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { toMicrophoneCheck } from "./enter.mjs";
 
 // The simulated preview session keeps this flow test offline; tests/voice-call.mjs covers the voice session.
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5173/?session=preview";
@@ -39,7 +40,7 @@ async function inViewport(page, locator) {
 }
 
 async function fullFlow(label, viewport) {
-  const browser = await chromium.launch({ channel: "chrome", headless: true, args: [...FAKE, "--use-fake-ui-for-media-stream"] });
+  const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: [...FAKE, "--use-fake-ui-for-media-stream"] });
   const ctx = await browser.newContext({ viewport, permissions: ["microphone", "camera"] });
   await ctx.addInitScript(TRACK_SPY);
   const page = await ctx.newPage();
@@ -49,20 +50,19 @@ async function fullFlow(label, viewport) {
   page.on("response", (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
 
   await page.goto(BASE, { waitUntil: "networkidle" });
-  await page.waitForFunction(() => [...document.images].every((i) => i.complete));
-  check(`[${label}] sign-in shows brand`, await page.getByText("UAvatar-Live").first().isVisible());
-  check(`[${label}] sign-in has no password field`, (await page.locator('input[type="password"]').count()) === 0);
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete || i.loading === "lazy")); // lazy pictures load when they are scrolled into view
+  check(`[${label}] home page shows brand`, await page.getByText("UAvatar-Live").first().isVisible());
+  check(`[${label}] home page asks for no name and no code`, (await page.locator("input").count()) === 0);
   const portraitOk = await page.evaluate(() => [...document.images].some((i) => i.naturalWidth > 0));
   check(`[${label}] Nancy portrait loaded`, portraitOk);
-  check(`[${label}] no mic access before explicit click (sign-in)`, (await totalTracks(page)) === 0);
-  await page.screenshot({ path: `${OUT}/${label}_1_signin.png`, fullPage: label === "mobile" });
+  check(`[${label}] no mic access before explicit click (home page)`, (await totalTracks(page)) === 0);
+  await page.screenshot({ path: `${OUT}/${label}_1_home.png` });
 
-  await page.getByLabel(/first name/i).fill("Alex");
-  await page.getByRole("button", { name: "Continue to preview" }).click();
+  await page.locator(".hm-header__right").getByRole("button", { name: "Start a call" }).click();
   await page.getByRole("heading", { name: /who would you like/i }).waitFor();
   const cards = await page.locator(".uav-avatar-card").count();
-  check(`[${label}] avatar grid lists only existing avatars`, cards === 1, `${cards} card(s)`);
-  await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+  check(`[${label}] avatar page offers a call only with the avatar that takes calls`, cards === 1, `${cards} card(s)`);
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete || i.loading === "lazy")); // lazy pictures load when they are scrolled into view
   await page.screenshot({ path: `${OUT}/${label}_2_select.png`, fullPage: true });
 
   await page.getByRole("button", { name: "Start a call with Nancy" }).click();
@@ -76,6 +76,7 @@ async function fullFlow(label, viewport) {
   await page.waitForFunction(() => Number(document.querySelector('[role="meter"]')?.getAttribute("aria-valuenow")) > 5, null, { timeout: 5000 }).catch(() => undefined);
   const level = Number(await meter.getAttribute("aria-valuenow"));
   check(`[${label}] level meter responds`, level > 5, `aria-valuenow=${level}`);
+  await page.locator("select option").first().waitFor({ state: "attached", timeout: 5000 }).catch(() => undefined); // the list comes a moment after the level
   const options = await page.locator("select option").count();
   check(`[${label}] microphone chooser populated`, options >= 1, `${options} option(s)`);
   await page.getByRole("switch", { name: "Camera self-view" }).click();
@@ -105,7 +106,7 @@ async function fullFlow(label, viewport) {
   check(`[${label}] End call visible in viewport`, await inViewport(page, endBtn));
   check(`[${label}] Mute visible in viewport`, await inViewport(page, page.getByRole("button", { name: /Mute microphone/ })));
   const captions = page.getByRole("button", { name: /Captions unavailable/ });
-  check(`[${label}] captions control disabled + labelled`, (await captions.isDisabled()) && (await captions.innerText()).includes("No captions"));
+  check(`[${label}] captions control disabled + labelled`, (await captions.isDisabled()) && /aren't available/.test((await captions.getAttribute("title")) ?? "")); // the room shows icons only
 
   await page.getByText("Listening").first().waitFor({ timeout: 6000 });
   check(`[${label}] listening state reached`, true);
@@ -123,9 +124,14 @@ async function fullFlow(label, viewport) {
   check(`[${label}] End call still enabled while reconnecting`, await endBtn.isEnabled());
   await page.screenshot({ path: `${OUT}/${label}_6_call_reconnecting.png` });
 
-  // Camera toggle in room.
+  // Camera toggle in room. On a busy computer the simulated camera of a freshly started browser sometimes dies once; then press the button, as a visitor would.
   const camOff = page.getByRole("button", { name: /Turn camera off/ });
-  if (await camOff.count()) {
+  const cameraOn = () => camOff.waitFor({ timeout: 5000 }).then(() => true, () => false);
+  const first = await cameraOn();
+  if (!first) await page.getByRole("button", { name: /Turn camera on/ }).click();
+  const camera = first || (await cameraOn());
+  check(`[${label}] camera on in the call`, camera, first ? "" : "at the second try");
+  if (camera) {
     await camOff.click();
     const vids = await page.evaluate(() => window.__tracks.filter((t) => t.kind === "video" && t.readyState === "live").length);
     check(`[${label}] camera toggle off stops video track`, vids === 0);
@@ -147,7 +153,7 @@ async function fullFlow(label, viewport) {
 
 async function deniedFlow(viewport) {
   // No fake-UI flag and no granted permission: Chrome denies getUserMedia.
-  const browser = await chromium.launch({ channel: "chrome", headless: true, args: FAKE });
+  const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: FAKE });
   const ctx = await browser.newContext({ viewport });
   await ctx.addInitScript(TRACK_SPY);
   await ctx.addInitScript(() => {
@@ -158,8 +164,7 @@ async function deniedFlow(viewport) {
   });
   const page = await ctx.newPage();
   await page.goto(BASE, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "Continue to preview" }).click();
-  await page.getByRole("button", { name: "Start a call with Nancy" }).click();
+  await toMicrophoneCheck(page);
   await page.getByRole("button", { name: "Test microphone" }).click();
   const alert = page.getByRole("alert");
   await alert.waitFor();
@@ -181,13 +186,12 @@ async function deniedFlow(viewport) {
 
 async function unmountCleanup() {
   // Leaving the room without pressing End (e.g. navigating back) must also release tracks.
-  const browser = await chromium.launch({ channel: "chrome", headless: true, args: [...FAKE, "--use-fake-ui-for-media-stream"] });
+  const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: [...FAKE, "--use-fake-ui-for-media-stream"] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ["microphone", "camera"] });
   await ctx.addInitScript(TRACK_SPY);
   const page = await ctx.newPage();
   await page.goto(BASE, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "Continue to preview" }).click();
-  await page.getByRole("button", { name: "Start a call with Nancy" }).click();
+  await toMicrophoneCheck(page);
   await page.getByRole("button", { name: "Test microphone" }).click();
   await page.getByRole("meter").waitFor();
   await page.getByRole("button", { name: "Back to avatars" }).click(); // back out of pre-call
@@ -196,10 +200,10 @@ async function unmountCleanup() {
   await browser.close();
 }
 
-await fullFlow("desktop", { width: 1440, height: 900 });
-await fullFlow("mobile", { width: 390, height: 844 });
-await deniedFlow({ width: 390, height: 844 });
-await unmountCleanup();
+// Two visitors at a time: quicker, and still easy for a small computer.
+const run = async (name, visit) => visit().catch((e) => check(`[${name}] went to the end`, false, String(e).split("\n")[0]));
+await Promise.all([run("desktop", () => fullFlow("desktop", { width: 1440, height: 900 })), run("denied", () => deniedFlow({ width: 390, height: 844 }))]);
+await Promise.all([run("mobile", () => fullFlow("mobile", { width: 390, height: 844 })), run("cleanup", unmountCleanup)]);
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed. Screenshots: ${OUT}`);

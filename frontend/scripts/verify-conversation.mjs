@@ -10,6 +10,7 @@
 import { chromium } from "playwright-core";
 import { readFileSync, mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { resolve, join as pjoin } from "node:path";
+import { toMicrophoneCheck } from "./enter.mjs";
 
 const BASE = process.argv[2] ?? "http://127.0.0.1:5173/";
 const OUT = resolve(process.argv[3] ?? "verify-out/conversation");
@@ -153,14 +154,7 @@ const caps = (i, who) => since(i, (e) => e.type === "caption" && e.final && e.sp
 const mets = (i) => since(i, (e) => e.type === "metrics");
 
 await page.goto(BASE, { waitUntil: "networkidle" });
-const codeBox = page.getByLabel("Access code");
-if (process.env.ACCESS_CODE && (await codeBox.count())) await codeBox.fill(process.env.ACCESS_CODE);
-const first = page.getByLabel(/first name/i);
-if (await first.count()) {
-  await first.fill("Test");
-  await page.getByRole("button", { name: "Continue to preview" }).click();
-}
-await page.getByRole("button", { name: "Start a call with Nancy" }).click();
+await toMicrophoneCheck(page);
 await page.getByRole("button", { name: "Test microphone" }).click();
 await page.getByRole("meter", { name: "Microphone input level" }).waitFor();
 if (LIVE_MODE) await page.getByRole("radio", { name: /Live video call/ }).check();

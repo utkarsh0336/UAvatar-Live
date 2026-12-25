@@ -1,5 +1,22 @@
 /* UAvatar-Live design tokens: the single source for colour, spacing, type, radius,
    elevation, focus and motion. Components use only these variables. */
+
+/* Cal Sans UI (SIL Open Font License, see public/assets/fonts/OFL.txt), Latin letters only. Rename the file when it changes: it is cached for a year. */
+@font-face {
+  font-family: "Cal Sans UI";
+  src: url("/assets/fonts/cal-sans-ui-v1.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+/* Arial with the size of Cal Sans, so that nothing moves when the font arrives. */
+@font-face {
+  font-family: "Cal Sans Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans");
+  size-adjust: 107.25%;
+  ascent-override: 83.92%;
+  descent-override: 22.84%;
+  line-gap-override: 0%;
+}
 :root {
   /* Brand violet scale */
   --uav-violet-950: #2e1065;
@@ -43,7 +60,8 @@
   --uav-glow: 0 0 0 1px rgba(196, 181, 253, 0.35), 0 0 28px rgba(167, 139, 250, 0.55), 0 0 80px rgba(124, 58, 237, 0.35);
 
   /* Type */
-  --uav-font: Inter, "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  --uav-font: "Cal Sans UI", "Cal Sans Fallback", "Segoe UI", system-ui, sans-serif;
+  --uav-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   --uav-fs-xs: 0.75rem;
   --uav-fs-sm: 0.875rem;
   --uav-fs-md: 1rem;
@@ -54,7 +72,7 @@
   --uav-fw-regular: 400;
   --uav-fw-medium: 500;
   --uav-fw-semibold: 600;
-  --uav-fw-bold: 750;
+  --uav-fw-bold: 700;
   --uav-lh-tight: 1.15;
   --uav-lh: 1.5;
 

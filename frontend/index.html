@@ -4,9 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#4c1d95" />
-    <meta name="description" content="UAvatar-Live: talk face to face with a live AI avatar." />
+    <meta name="description" content="Talk live with AI avatars. Sofia answers you by voice right on the page, and Nancy talks about products in a live voice call. You can interrupt them at any time." />
+    <link rel="preload" href="/assets/fonts/cal-sans-ui-v1.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- Sofia's still picture is the largest picture of the first page. Without this line the browser would find it only after the script has run. -->
+    <link rel="preload" href="/assets/sofia/v1/img/poster.jpg" as="image" fetchpriority="high" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>UAvatar-Live</title>
+    <title>Talk live with AI avatars · UAvatar-Live</title>
   </head>
   <body>
     <div id="root"></div>

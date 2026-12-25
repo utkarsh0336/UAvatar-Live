@@ -4,10 +4,9 @@ import { Icon } from "./Icon";
 interface Props {
   onBack?: () => void;
   backLabel?: string;
-  onSignOut?: () => void;
 }
 
-export function AppHeader({ onBack, backLabel = "Back", onSignOut }: Props) {
+export function AppHeader({ onBack, backLabel = "Back" }: Props) {
   return (
     <header className="uav-header">
       <div className="uav-container uav-header__inner">
@@ -18,17 +17,7 @@ export function AppHeader({ onBack, backLabel = "Back", onSignOut }: Props) {
               <span className="uav-back-text">{backLabel}</span>
             </button>
           )}
-          <Brand tone="light" />
-        </div>
-        <div className="uav-header__right">
-          <span className="uav-badge uav-badge--on-dark" title="Sign-in and live calls are simulated in this preview">
-            Preview
-          </span>
-          {onSignOut && (
-            <button type="button" className="uav-btn uav-btn--ghost" onClick={onSignOut}>
-              Leave preview
-            </button>
-          )}
+          <Brand tone="dark" />
         </div>
       </div>
     </header>

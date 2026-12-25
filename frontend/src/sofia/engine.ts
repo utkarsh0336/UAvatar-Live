@@ -3,11 +3,11 @@
 /** Everything in this folder is served with "immutable" caching: rename the folder (v2, v3 ...) here whenever a file in it changes after a release. */
 export const SOFIA_BASE = `${import.meta.env.BASE_URL}assets/sofia/v1/`;
 
-export type SofiaPage = "home" | "select" | "call";
+export type SofiaPage = "home" | "select" | "create" | "call";
 export type SofiaState = "off" | "connecting" | "listening" | "thinking" | "speaking";
 
 export interface SofiaEngine {
-  /** Downloads and draws the face (about 23 MB, then cached). Resolves to false when the browser cannot draw it. */
+  /** Downloads and draws the face (about 24 MB, then cached). Resolves to false when the browser cannot draw it. */
   load(): Promise<boolean>;
   /** Frees the graphics memory. */
   unload(): void;
@@ -31,7 +31,12 @@ export interface SofiaOptions {
   canvas: () => HTMLCanvasElement;
   page: () => SofiaPage;
   can: (page: SofiaPage) => boolean;
+  /** Opens the page. For a page that may not be opened yet: the box for the access code. */
   go: (page: SofiaPage) => void;
+  /** Scrolls to a part of the home page (its id), or "down" / "up". */
+  show: (part: string) => void;
+  /** The AudioContext she speaks with. It is made in the visitor's click, because browsers allow sound only then. */
+  audio: () => AudioContext;
   on: {
     state?: (state: SofiaState) => void;
     caption?: (who: string, text: string) => void;

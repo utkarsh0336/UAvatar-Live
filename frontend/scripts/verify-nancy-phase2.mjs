@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
+import { toMicrophoneCheck } from "./enter.mjs";
 
 const root = resolve(process.env.LOCALAPPDATA, "UAvatarLivePhase2", "browser-phase2");
 mkdirSync(root,{recursive:true});
@@ -78,9 +79,7 @@ for (const [label,viewport,full] of [
       return route.fulfill({contentType:"audio/wav",body:readFileSync(resolve(root,n))});
     });
     await page.goto(host,{waitUntil:"domcontentloaded"});
-    await page.getByLabel(/first name/i).fill("Alex");
-    await page.getByRole("button",{name:"Continue to preview"}).click();
-    await page.getByRole("button",{name:"Start a call with Nancy"}).click();
+    await toMicrophoneCheck(page);
     assert.equal(await page.evaluate(()=>window.__micRequests),0);
     await page.getByRole("button",{name:"Test microphone"}).click();
     await page.getByRole("meter",{name:"Microphone input level"}).waitFor();
@@ -92,7 +91,7 @@ for (const [label,viewport,full] of [
       await page.getByText("Stream test", {exact:true}).waitFor({timeout:15000});
       await page.locator("canvas.uav-room__live-canvas").waitFor({timeout:15000});
     }
-    const welcome=page.locator(".uav-room__caption:not(.uav-room__caption--user)").filter({hasText:/Hi Alex/});
+    const welcome=page.locator(".uav-room__caption:not(.uav-room__caption--user)").filter({hasText:/^Hi /});
     await welcome.waitFor({timeout:20000});
     await page.waitForFunction(()=>document.querySelector(".uav-room")?.dataset.state==="listening",{},{timeout:20000});
     const portrait=page.locator("img.uav-room__portrait");

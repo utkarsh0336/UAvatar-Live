@@ -14,7 +14,7 @@ an interruption. It runs locally and changes nothing on the hosted site.
    $env:LIVE_AVATAR="musetalk"; $env:LIVE_AVATAR_PORT="8790"; python -m uav_backend.server --llm groq
    ```
    It serves the frontend locally. Open the printed URL in Chrome.
-3. Enter your first name, then "Continue to preview".
+3. Press "Start a call", then "Start a call" on Nancy's card.
 4. Pick **Live video call**, then "Test microphone", then "Join the call". Use headphones, so Nancy's voice does
    not reach your microphone.
 5. Say: "Hi Nancy, what can you help me with today?" Wait for the full answer.

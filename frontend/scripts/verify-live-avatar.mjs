@@ -6,6 +6,7 @@
 import { chromium } from "playwright-core";
 import { readFileSync, mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { resolve, join as pjoin } from "node:path";
+import { toMicrophoneCheck } from "./enter.mjs";
 
 const BASE = process.argv[2] ?? "http://localhost:8796/";
 const OUT = resolve(process.argv[3] ?? "verify-out/live-avatar");
@@ -114,11 +115,7 @@ page.on("websocket", (ws) => {
   });
 });
 await page.goto(BASE, { waitUntil: "networkidle" });
-const code = page.getByLabel("Access code");
-if (await code.count()) await code.fill(CODE);
-await page.getByLabel(/first name/i).fill("Bench");
-await page.getByRole("button", { name: "Continue to preview" }).click();
-await page.getByRole("button", { name: "Start a call with Nancy" }).click();
+await toMicrophoneCheck(page, CODE);
 await page.getByRole("button", { name: "Test microphone" }).click();
 await page.getByRole("meter", { name: "Microphone input level" }).waitFor();
 if (LIVE_MODE) await page.getByRole("radio", { name: /Live video call/ }).check();

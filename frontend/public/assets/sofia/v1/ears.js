@@ -50,6 +50,18 @@ export function createEars({ lang, onWords, onVoice, onLevel, onLost }) {
 const split = (t) => t.toLowerCase().replace(/[’'`.]/g, '').replace(/[^a-z0-9\u0900-\u097f]+/g, ' ').trim().split(' ').filter(Boolean);
 const same = (a, b) => a === b || (a.length > 3 && b.length > 3 && (a.slice(0, 4) === b.slice(0, 4) || near(a, b)));
 function near(a, b) { if (Math.abs(a.length - b.length) > 1) return false; let i = 0, j = 0, d = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; } else { if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } } return d + (a.length - i) + (b.length - j) <= 1; }
+const common = (T, S) => { const L = Array.from({ length: T.length + 1 }, () => new Uint16Array(S.length + 1)); for (let i = T.length - 1; i >= 0; i--) for (let j = S.length - 1; j >= 0; j--) L[i][j] = same(T[i], S[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]); return L[0][0]; };
+// Speech recognition sends one sentence several times: first guesses, later the final text. Returns the words of `text` that come after `start`
+// when both are the same sentence (some words may have been corrected), or null when `text` is another sentence.
+export function beyond(text, start) {
+  const T = split(text), S = split(start); if (!T.length || !S.length) return null;
+  const n = Math.min(T.length, S.length), hits = common(T.slice(0, S.length + 1), S); return hits >= Math.max(1, Math.ceil(n * .6)) ? T.slice(S.length) : null;
+}
+// Puts two final texts together. Some phones send "what", "what does", "what does it cost" as three final texts: then the longest one counts.
+export function join(a, b) {
+  if (!a || !b) return (a || b || '').trim(); const A = split(a), B = split(b);
+  if (B.length >= A.length && A.every((w, i) => w === B[i])) return b.trim(); return A.length >= B.length && B.every((w, i) => w === A[A.length - B.length + i]) ? a.trim() : (a + ' ' + b).trim();
+}
 // Returns `text` without the runs of words that come from the avatar (`own`: what she has said of her line so far).
 // least: how many words in a row count as an echo. tail: she has just finished, so only the end of her line can still be heard.
 export function withoutEcho(text, own, least = 2, tail = false) {

@@ -6,6 +6,7 @@
 import { chromium } from "playwright-core";
 import { readFileSync, mkdirSync } from "node:fs";
 import { resolve, join as pjoin } from "node:path";
+import { toMicrophoneCheck } from "./enter.mjs";
 
 const BASE = process.argv[2] ?? "http://localhost:8795/";
 const OUT = resolve(process.argv[3] ?? "verify-out/hosted");
@@ -89,10 +90,7 @@ async function caller(name) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(BASE, { waitUntil: "networkidle" });
-  await page.getByLabel("Access code").fill(CODE);
-  await page.getByLabel(/first name/i).fill(name);
-  await page.getByRole("button", { name: "Continue to preview" }).click();
-  await page.getByRole("button", { name: "Start a call with Nancy" }).click();
+  await toMicrophoneCheck(page, CODE);
   await page.getByRole("button", { name: "Test microphone" }).click();
   await page.getByRole("meter", { name: "Microphone input level" }).waitFor();
   const state = () => page.locator(".uav-room").getAttribute("data-state").catch(() => null);
@@ -140,10 +138,12 @@ try {
         }),
     );
     check("unauthenticated WebSocket stream refused", wsStatus === "refused");
-    await ap.getByRole("button", { name: "Continue to preview" }).click();
+    await ap.locator(".hm-header__right").getByRole("button", { name: "Start a call" }).click();
+    await ap.getByRole("button", { name: "Start a call with Nancy" }).click();
+    await ap.getByRole("button", { name: "Go on to the call" }).click();
     check("empty code refused", await ap.getByRole("alert").filter({ hasText: "Enter the access code" }).isVisible());
     await ap.getByLabel("Access code").fill("definitely-wrong-code");
-    await ap.getByRole("button", { name: "Continue to preview" }).click();
+    await ap.getByRole("button", { name: "Go on to the call" }).click();
     await waitFor(() => ap.getByRole("alert").filter({ hasText: "access code isn" }).isVisible(), 5000, "wrong-code msg");
     check("wrong code refused", true);
     await anon.close();

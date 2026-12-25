@@ -1,5 +1,6 @@
 /*
- * CHANGED for UAvatar, 24 Dec 2026: an optional picture behind the avatar (options.backdrop, api.setBackdrop). Search for "UAvatar". The rest is the
+ * CHANGED for UAvatar, 24 and 25 Dec 2026: an optional picture behind the avatar (options.backdrop, api.setBackdrop), an upper limit for the frame rate
+ * (render.maxFps), and no empty frame after a change of the size. Search for "UAvatar". The rest is the
  * file of OpenIris (https://github.com/mblakemore/OpenIris), Copyright 2026 Mike Blakemore, Apache-2.0.
  *
  * OpenAvatar viewer: a dependency-free ES module (no imports, no build step) that renders a Gaussian-splat
@@ -2518,13 +2519,16 @@ async function create(canvas, options = {}) {
   }
   function loop(now) {
     if (destroyed) return; raf = requestAnimationFrame(loop);
+    if (playing && RS.maxFps > 0 && lastNow && now - lastNow < 1000 / RS.maxFps - 5) return;   // UAvatar: fewer frames while she only stands there
+    const w0 = canvas.width, h0 = canvas.height;
     if (!playing || !resize()) { lastNow = now; return; }
+    const sized = canvas.width !== w0 || canvas.height !== h0;    // UAvatar: a new size empties the canvas, so this frame is drawn at once and does not wait for the sort worker
     const dt = lastNow ? Math.min(0.25, (now - lastNow) / 1000) : 0; lastNow = now;
     if (!named) { phase += dt; const per = D.frames / D.fps; if (phase >= per) phase -= per; dirty = true; }   // plain clip models loop their stored motion
     if (named && (preset.idle.enabled || driver || layers.length || M.on || EY.on || EY.off || gazeTarget || idle.blink.pending())) dirty = true;
     if (BE.on) dirty = true;
     if (orb && orb.gainP !== followTarget()) dirty = true;
-    if (!dirty) return; dirty = false; renderFrame(dt, now, false);
+    if (!dirty) return; dirty = false; renderFrame(dt, now, sized);
   }
 
   // ---- public API

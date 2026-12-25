@@ -175,7 +175,8 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
       }
       micRef.current = mic;
       setMicStream(mic);
-      session.connect({ avatarId: avatar.id, displayName, microphone: mic?.getAudioTracks()[0] ?? null });
+      // The page asks for no name any more. Nancy greets only a caller with a name, so she says "Hi there" to everybody.
+      session.connect({ avatarId: avatar.id, displayName: displayName || "there", microphone: mic?.getAudioTracks()[0] ?? null });
       if (prefs.cameraOn) void startCamera(prefs.cameraDeviceId ?? undefined);
     })();
     return () => {

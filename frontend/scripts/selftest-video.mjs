@@ -5,6 +5,7 @@
 import { chromium } from "playwright-core";
 import { readFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { toMicrophoneCheck } from "./enter.mjs";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5173/";
 const OUT = resolve(process.argv[2] ?? "selftest-out");
@@ -78,9 +79,7 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(BASE, { waitUntil: "networkidle" });
-  await page.getByLabel(/first name/i).fill("Selftest");
-  await page.getByRole("button", { name: "Continue to preview" }).click();
-  await page.getByRole("button", { name: "Start a call with Nancy" }).click();
+  await toMicrophoneCheck(page);
   await page.getByRole("button", { name: "Test microphone" }).click();
   await page.getByRole("meter", { name: "Microphone input level" }).waitFor();
   await page.getByLabel(/Video replies/).check();

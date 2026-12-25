@@ -1,28 +1,47 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../components/Icon";
 import { loadSofia, SOFIA_BASE, type SofiaEngine, type SofiaPage, type SofiaState } from "./engine";
 import "./sofia.css";
 
 /**
- * Sofia, the talking AI avatar of the home page. She lives in one stage element for the whole visit:
- * inside the hero picture frame on the home page, and in a corner while a talk goes on elsewhere.
- * Moving the stage keeps her canvas, her voice and the talk alive when the screen changes.
+ * Sofia, the talking AI avatar of the site. She lives in one stage element for the whole visit and only moves from place to place:
+ * her card on the home page, the large talk window, and the corner while she shows the visitor a page.
+ * Moving the stage keeps her canvas, her voice and the talk alive.
  */
 const POSTER = `${SOFIA_BASE}img/poster.jpg`;
-const NARROW = "(max-width: 820px)"; // the same breakpoint at which the hero picture becomes a small circle
-const LABEL: Record<SofiaState, string> = { off: "Sofia · AI avatar", connecting: "Connecting", listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
-const DOT: Record<SofiaState, string> = { off: "live", connecting: "connecting", listening: "listening", thinking: "connecting", speaking: "speaking" };
+/** Names the authors of her face and voice. Her licence (CC BY 4.0) asks for it: keep a link to this page on every screen she stands on. */
+export const SOFIA_CREDITS = `${SOFIA_BASE}credits.html`;
+const LABEL: Record<SofiaState, string> = { off: "Connecting", connecting: "Connecting", listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
+const DOT: Record<SofiaState, string> = { off: "connecting", connecting: "connecting", listening: "listening", thinking: "connecting", speaking: "speaking" };
 
-const SlotContext = createContext<(el: HTMLElement | null) => void>(() => undefined);
+interface SofiaControls {
+  /** Opens the talk window. With a question she answers it at once, and the microphone stays closed. Call it in a click. */
+  talk: (question?: string) => void;
+  talking: boolean;
+  /** Another sound plays on the page: she stops and does not listen until `quiet(false)`. */
+  quiet: (on: boolean) => void;
+  setSlot: (el: HTMLElement | null) => void;
+}
+const SofiaContext = createContext<SofiaControls>({ talk: () => undefined, talking: false, quiet: () => undefined, setSlot: () => undefined });
+export const useSofia = () => useContext(SofiaContext);
 
-/** Put this inside the picture frame of the home page. */
+/** Put this into the picture frame of a card: a still picture first, then the live face. */
 export function SofiaSlot() {
-  const setSlot = useContext(SlotContext);
+  const { setSlot } = useSofia();
   return (
     <div className="sofia-slot" ref={setSlot}>
-      <img className="sofia__face" src={POSTER} alt="Sofia, an AI avatar" />
+      <img className="sofia__face" src={POSTER} alt="Sofia, an AI avatar" width={1600} height={900} fetchPriority="high" decoding="sync" />
     </div>
+  );
+}
+
+/** Her still picture in 16:9, or with `round` only her face. */
+export function SofiaPicture({ round = false, alt = "" }: { round?: boolean; alt?: string }) {
+  return (
+    <span className={round ? "sofia-round" : "sofia-wide"}>
+      <img src={POSTER} alt={alt} width={1600} height={900} loading="lazy" decoding="async" />
+    </span>
   );
 }
 
@@ -32,66 +51,99 @@ interface Props {
   /** May the visitor open this page now? (false while an access code is still missing) */
   can: (page: SofiaPage) => boolean;
   go: (page: SofiaPage) => void;
+  /** Scrolls to a part of the home page, or "down" / "up". */
+  show: (part: string) => void;
   children: ReactNode;
 }
 
-export function Sofia({ page, can, go, children }: Props) {
+export function Sofia({ page, can, go, show, children }: Props) {
   const [stage] = useState(() => Object.assign(document.createElement("div"), { className: "sofia-stage" }));
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const [narrow, setNarrow] = useState(() => matchMedia(NARROW).matches);
+  const [cardSeen, setCardSeen] = useState(true);
   const [state, setState] = useState<SofiaState>("off");
+  const [starting, setStarting] = useState(false);
+  const [large, setLarge] = useState(false);
   const [face, setFace] = useState<"none" | "loading" | "ready">("none");
   const [done, setDone] = useState(0);
   const [caption, setCaption] = useState({ who: "", text: "" });
+  const [captions, setCaptions] = useState(true);
+  const [note, setNote] = useState("");
   const [text, setText] = useState("");
+  const [typing, setTyping] = useState(false);
   const [muted, setMuted] = useState(false);
   const [hears, setHears] = useState(true);
   const [sheet, setSheet] = useState(0);
-  const dock = useRef<HTMLDivElement>(null);
+  const talkWindow = useRef<HTMLDialogElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const corner = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const meter = useRef<HTMLSpanElement>(null);
-  const site = useRef({ page, can, go });
+  const audio = useRef<AudioContext | null>(null);
+  const site = useRef({ page, can, go, show });
   const engine = useRef<Promise<SofiaEngine> | null>(null);
   const live = useRef<SofiaEngine | null>(null);
-  const talking = state !== "off";
+  const wanted = useRef(false);
+  const resting = useRef(false);
+  const titleId = useId();
+
+  const talking = starting || state !== "off";
+  const place = !talking ? "card" : large ? "window" : "corner";
 
   useLayoutEffect(() => {
-    site.current = { page, can, go };
+    site.current = { page, can, go, show };
   });
 
-  // Large in the hero; in the corner during a talk on other screens and on phones; otherwise nowhere.
+  // Moves the stage. The talk window is a modal dialog: the page behind it rests while she fills the screen.
   useLayoutEffect(() => {
-    const docked = talking && (!slot || narrow);
-    stage.classList.toggle("sofia-stage--dock", docked);
-    const home = docked ? dock.current : slot;
+    const box = talkWindow.current;
+    if (box && place === "window" && !box.open) box.showModal();
+    if (box && place !== "window" && box.open) box.close();
+    const home = place === "window" ? frame.current : place === "corner" ? corner.current : slot;
     if (home) home.append(stage);
     else stage.remove();
-    live.current?.show(!!home);
-  }, [stage, slot, narrow, talking]);
+    live.current?.show(!!home && (talking || cardSeen));
+  }, [stage, slot, place, talking, cardSeen, face]);
 
+  // Her face rests while the card is out of sight. On phones the small round button then takes over.
   useEffect(() => {
-    const query = matchMedia(NARROW);
-    const change = () => setNarrow(query.matches);
-    query.addEventListener("change", change);
-    return () => query.removeEventListener("change", change);
-  }, []);
+    if (!slot) return setCardSeen(false);
+    const eye = new IntersectionObserver(([entry]) => setCardSeen(entry.isIntersecting), { threshold: 0.25 });
+    eye.observe(slot);
+    return () => eye.disconnect();
+  }, [slot]);
 
   const ready = useCallback(() => {
     engine.current ??= loadSofia()
       .then((sofia) => {
         const e = sofia.create({
           canvas: () => canvas.current!,
+          audio: () => (audio.current ??= new AudioContext()),
           page: () => site.current.page ?? "home",
           can: (p) => site.current.can(p),
-          go: (p) => site.current.go(p),
+          go: (p) => {
+            setLarge(false); // the visitor should see the page: she goes on in the corner
+            site.current.go(p);
+          },
+          show: (part) => {
+            setLarge(false);
+            site.current.show(part);
+          },
           on: {
             state: (s) => {
               setState(s);
+              setStarting(false);
               setMuted(live.current?.muted ?? false);
               setHears(live.current?.hears ?? true);
             },
-            caption: (who, t) => setCaption({ who, text: t }),
-            level: (x) => meter.current?.style.setProperty("--sofia-level", x.toFixed(2)),
+            caption: (who, t) => {
+              if (live.current?.on) setCaption({ who, text: t });
+              else {
+                setCaption({ who: "", text: "" });
+                setNote(t); // a last word after the talk, for example why the microphone was closed
+              }
+            },
+            level: (x) => {
+              for (const el of [stage, talkWindow.current]) el?.style.setProperty("--sofia-level", x.toFixed(2));
+            },
             face: (f, part) => {
               setFace(f);
               setDone(part);
@@ -106,13 +158,14 @@ export function Sofia({ page, can, go, children }: Props) {
         throw error;
       });
     return engine.current;
-  }, []);
+  }, [stage]);
 
   useEffect(
     () => () => {
       live.current?.destroy();
       live.current = null;
       engine.current = null;
+      audio.current = null; // destroy() has closed it
     },
     [],
   );
@@ -120,26 +173,57 @@ export function Sofia({ page, can, go, children }: Props) {
   // On the microphone check and in a call she ends the talk, closes the microphone and gives the graphics memory back.
   useEffect(() => {
     if (page) return;
+    wanted.current = false;
+    setStarting(false);
     live.current?.stop("");
     live.current?.unload();
     setSheet((n) => n + 1); // the old canvas cannot be drawn on again
   }, [page]);
 
-  // The face is large (23 MB): fetch it when the home page is quiet; on phones and with data saving only after the button.
+  // The face is large (24 MB): fetch it when the home page is quiet; on phones and with data saving only after the button.
   useEffect(() => {
     const saves = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-    if (page !== "home" || narrow || saves) return;
+    if (page !== "home" || saves || matchMedia("(max-width: 820px)").matches) return;
     const timer = window.setTimeout(() => void ready().then((e) => e.load()).catch(() => undefined), 900);
     return () => window.clearTimeout(timer);
-  }, [page, narrow, ready]);
+  }, [page, ready]);
 
-  const failed = () => setCaption({ who: "", text: "Sofia could not start. Please reload the page." });
-  const start = () => void ready().then((e) => e.start()).catch(failed);
+  useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => setNote(""), 8000);
+    return () => window.clearTimeout(timer);
+  }, [note]);
+
+  const talk = useCallback(
+    (question?: string) => {
+      audio.current ??= new AudioContext();
+      void audio.current.resume();
+      wanted.current = true;
+      setNote("");
+      setLarge(true);
+      if (!live.current?.on) {
+        setStarting(true);
+        setTyping(false);
+      }
+      void ready()
+        .then((e) => (wanted.current ? e.start(question) : undefined))
+        .catch(() => {
+          setStarting(false);
+          setNote("Sofia could not start. Please reload the page.");
+        });
+    },
+    [ready],
+  );
+  const end = useCallback(() => {
+    wanted.current = false;
+    setStarting(false);
+    live.current?.stop("");
+  }, []);
   const send = (event: FormEvent) => {
     event.preventDefault();
     const question = text.trim();
     setText("");
-    if (question) void ready().then((e) => e.ask(question)).catch(failed);
+    if (question) live.current?.ask(question);
   };
   const toggleMute = () => {
     const quiet = !muted;
@@ -147,63 +231,164 @@ export function Sofia({ page, can, go, children }: Props) {
     void live.current?.mute(quiet);
   };
 
-  const label = state === "listening" && muted ? "Muted" : state === "listening" && !hears ? "Type to me" : LABEL[state];
+  const quiet = useCallback((on: boolean) => {
+    const e = live.current;
+    if (!e?.on) return void (resting.current = false);
+    if (on) e.interrupt();
+    if (on ? e.muted : !resting.current) return; // muted by the visitor: it stays like that
+    resting.current = on;
+    setMuted(on);
+    void e.mute(on);
+  }, []);
+
+  const controls = useMemo(() => ({ talk, talking, quiet, setSlot }), [talk, talking, quiet]);
+  const waiting = starting || state === "connecting";
+  const label = state === "listening" && muted ? "Microphone off" : state === "listening" && !hears ? "Type to me" : LABEL[state];
+  const types = typing || (!waiting && (muted || !hears));
+  const input = (
+    <input
+      className="sofia__input"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      placeholder={hears && !muted ? "Or type here" : "Type here"}
+      aria-label="Type to Sofia"
+      autoComplete="off"
+      maxLength={200}
+    />
+  );
 
   return (
-    <SlotContext.Provider value={setSlot}>
+    <SofiaContext.Provider value={controls}>
       {children}
-      <div className="sofia-dock" ref={dock} />
-      {createPortal(
-        <section className="sofia" data-state={state} aria-label="Sofia, an AI avatar you can talk to">
-          <canvas key={sheet} ref={canvas} className="sofia__face" width={480} height={672} onClick={() => live.current?.interrupt()} />
-          {face !== "ready" && <img className="sofia__face" src={POSTER} alt="" />}
-          <span className="uav-glass-chip sofia__chip">
-            <span className={`uav-dot uav-dot--${DOT[state]}`} aria-hidden="true" />
-            {label}
-          </span>
-          <a className="sofia__credit" href={`${SOFIA_BASE}credits.html`} target="_blank" rel="noopener noreferrer">
-            Credits
-          </a>
-          <div className="sofia__foot">
-            {(caption.text || face === "loading") && (
-              <p className="sofia__caption" aria-live="polite">
-                {caption.who && <b>{caption.who}: </b>}
-                {caption.text || `Loading Sofia, ${Math.round(done * 100)} %`}
-              </p>
-            )}
-            {talking ? (
+
+      {page === "home" && !talking && (
+        <button type="button" className="sofia-bubble" data-shown={!cardSeen} onClick={() => talk()} aria-label="Talk to Sofia, the AI avatar of this page">
+          <SofiaPicture round />
+          <span className="sofia-bubble__dot" aria-hidden="true" />
+        </button>
+      )}
+      {note && !talking && (
+        <p className="sofia-note" role="status">
+          {note}
+        </p>
+      )}
+
+      <div className="sofia-corner" ref={corner} />
+
+      <dialog
+        className="sofia-window"
+        ref={talkWindow}
+        aria-labelledby={titleId}
+        onCancel={(e) => {
+          e.preventDefault();
+          end();
+        }}
+      >
+        <div className="sofia-window__panel">
+          <header className="sofia-window__head">
+            <SofiaPicture round />
+            <p id={titleId} className="sofia-window__name">
+              <b>Sofia</b>
+              <span>AI avatar · {label}</span>
+            </p>
+            <button type="button" className="sofia-window__icon" onClick={() => setLarge(false)} aria-label="Make the talk small and see the page">
+              <Icon name="shrink" size={20} />
+            </button>
+            <button type="button" className="sofia-window__icon" onClick={end} aria-label="Close and end the talk">
+              <Icon name="close" size={20} />
+            </button>
+          </header>
+          <div className="sofia-window__middle">
+            <div className="sofia-window__frame" ref={frame} />
+          </div>
+          <footer className="sofia-window__foot">
+            {types && (
               <form className="sofia__bar" onSubmit={send}>
-                <input
-                  className="sofia__input"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder={hears && !muted ? "Or type here" : "Type here"}
-                  aria-label="Type to Sofia"
-                  autoComplete="off"
-                  maxLength={200}
-                />
-                <button type="button" className="sofia__button" onClick={toggleMute} aria-pressed={muted} aria-label={muted ? "Turn the microphone on" : "Mute the microphone"}>
-                  <span className="sofia__level" ref={meter} aria-hidden="true" />
-                  <Icon name={muted ? "micOff" : "mic"} size={20} />
-                </button>
-                <button type="button" className="sofia__button sofia__button--end" onClick={() => live.current?.stop()} aria-label="End the talk with Sofia">
-                  <Icon name="phoneEnd" size={20} />
+                {input}
+                <button type="submit" className="sofia__button" aria-label="Send">
+                  <Icon name="arrowRight" size={20} />
                 </button>
               </form>
-            ) : (
-              <button type="button" className="uav-btn uav-btn--primary uav-btn--block" onClick={start}>
-                Talk to Sofia
-              </button>
             )}
-          </div>
-          {!talking && (
-            <button type="button" className="sofia__tap" onClick={start} aria-label="Talk to Sofia">
-              <Icon name="mic" size={18} />
-            </button>
+            <div className="sofia-window__controls">
+              <button type="button" className="sofia-control" onClick={toggleMute} disabled={waiting} aria-pressed={muted}>
+                <span className="sofia-control__disc">
+                  <span className="sofia__level" aria-hidden="true" />
+                  <Icon name={muted ? "micOff" : "mic"} size={22} />
+                </span>
+                {muted ? "Unmute" : "Mute"}
+              </button>
+              <button type="button" className="sofia-control" onClick={() => setCaptions((on) => !on)} aria-pressed={captions}>
+                <span className="sofia-control__disc">
+                  <Icon name="captions" size={22} />
+                </span>
+                {captions ? "Captions on" : "Captions off"}
+              </button>
+              <button type="button" className="sofia-control" onClick={() => setTyping((on) => !on)} disabled={waiting} aria-pressed={types}>
+                <span className="sofia-control__disc">
+                  <Icon name="keyboard" size={22} />
+                </span>
+                Type
+              </button>
+              <button type="button" className="sofia-control sofia-control--end" onClick={end}>
+                <span className="sofia-control__disc">
+                  <Icon name="phoneEnd" size={22} />
+                </span>
+                End call
+              </button>
+            </div>
+            <p className="sofia-window__small">Your browser turns your voice into text. This page does not save the talk.</p>
+          </footer>
+        </div>
+      </dialog>
+
+      {createPortal(
+        <section className="sofia" data-state={state} data-place={place} aria-label={place === "card" ? undefined : "Sofia, an AI avatar you are talking to"} aria-hidden={place === "card" ? true : undefined}>
+          <canvas key={sheet} ref={canvas} className="sofia__face" width={480} height={360} onClick={() => live.current?.interrupt()} />
+          <img className="sofia__face sofia__still" data-shown={face !== "ready"} src={POSTER} alt="" width={1600} height={900} decoding="sync" />
+          {place === "corner" && (
+            <>
+              <span className="uav-glass-chip sofia__chip">
+                <span className={`uav-dot uav-dot--${DOT[state]}`} aria-hidden="true" />
+                AI avatar · {label}
+              </span>
+              <button type="button" className="sofia__expand" onClick={() => setLarge(true)} aria-label="Make the talk large">
+                <Icon name="expand" size={16} />
+              </button>
+            </>
+          )}
+          {place === "window" && waiting && (
+            <div className="sofia__wait" role="status">
+              <span className="sofia__spinner" aria-hidden="true" />
+              <b>Connecting you to Sofia…</b>
+              <span>{face === "loading" && done < 0.99 ? `Her face is loading, ${Math.round(done * 100)} %` : "Allow the microphone, then just start to talk."}</span>
+            </div>
+          )}
+          {place !== "card" && (
+            <div className="sofia__foot">
+              {caption.text && !waiting && (place === "corner" || captions) && (
+                <p className="sofia__caption" aria-live="polite">
+                  {caption.who && <b>{caption.who}: </b>}
+                  {caption.text}
+                </p>
+              )}
+              {place === "corner" && (
+                <form className="sofia__bar" onSubmit={send}>
+                  {input}
+                  <button type="button" className="sofia__button" onClick={toggleMute} aria-pressed={muted} aria-label={muted ? "Turn the microphone on" : "Mute the microphone"}>
+                    <span className="sofia__level" aria-hidden="true" />
+                    <Icon name={muted ? "micOff" : "mic"} size={20} />
+                  </button>
+                  <button type="button" className="sofia__button sofia__button--end" onClick={end} aria-label="End the talk with Sofia">
+                    <Icon name="phoneEnd" size={20} />
+                  </button>
+                </form>
+              )}
+            </div>
           )}
         </section>,
         stage,
       )}
-    </SlotContext.Provider>
+    </SofiaContext.Provider>
   );
 }

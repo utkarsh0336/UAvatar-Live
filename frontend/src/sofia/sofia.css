@@ -1,4 +1,6 @@
-/* Sofia on the home page. Only new class names, and only the design tokens of theme.css: nothing of the existing design changes. */
+/* Sofia. Only the design tokens of theme.css.
+   Her face and the room are always drawn with the same height, so every frame only chooses which part it shows:
+   --up is hidden above the frame, --down below it (in percent of the frame). */
 .sofia-slot,
 .sofia-stage,
 .sofia {
@@ -8,46 +10,39 @@
 }
 .sofia-slot,
 .sofia {
+  --up: 9%;
+  --down: 1%;
   overflow: hidden;
-}
-.sofia {
   background: var(--uav-violet-950);
   color: var(--uav-on-violet);
 }
-/* The lowest part of the picture (below her top) stays outside the frame. */
+/* The colour of her room, for the moment before the picture is there. Only in the card: on phones her words stand on the dark colour of the bar. */
+.sofia-slot,
+.sofia[data-place="card"] {
+  background: #9f9282;
+}
 .sofia__face {
   position: absolute;
   left: 0;
-  top: 0;
+  top: calc(-1 * var(--up));
   width: 100%;
-  height: 112%;
+  max-width: none;
+  height: calc(100% + var(--up) + var(--down));
   object-fit: cover;
-  object-position: 50% 0;
 }
-.sofia::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: 44%;
-  background: linear-gradient(rgba(26, 11, 61, 0), rgba(26, 11, 61, 0.86));
+/* The still picture stays in front until the live face is drawn, then it melts into it. */
+.sofia__still {
   pointer-events: none;
 }
-.sofia__chip {
-  position: absolute;
-  z-index: 1;
-  left: var(--uav-s-3);
-  top: var(--uav-s-3);
+.sofia__still[data-shown="false"] {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.7s ease-in-out,
+    visibility 0s 0.7s;
 }
-.sofia__credit {
-  position: absolute;
-  z-index: 1;
-  right: var(--uav-s-3);
-  top: var(--uav-s-3);
-  padding: var(--uav-s-2) var(--uav-s-3);
-  border-radius: var(--uav-r-pill);
-  background: rgba(26, 11, 61, 0.55);
-  color: var(--uav-on-violet);
-  font-size: var(--uav-fs-xs);
+.sofia[data-place="card"] {
+  pointer-events: none;
 }
 .sofia__foot {
   position: absolute;
@@ -63,6 +58,7 @@
   overflow: auto;
   font-size: var(--uav-fs-sm);
   line-height: 1.4;
+  text-wrap: pretty;
   text-shadow: 0 1px 6px rgba(26, 11, 61, 0.9);
 }
 .sofia__caption b {
@@ -82,7 +78,6 @@
   border-radius: var(--uav-r-pill);
   background: rgba(26, 11, 61, 0.72);
   color: var(--uav-on-violet);
-  font: inherit;
   font-size: var(--uav-fs-md);
 }
 .sofia__input::placeholder {
@@ -95,6 +90,7 @@
   place-items: center;
   width: 44px;
   height: 44px;
+  padding: 0;
   overflow: hidden;
   border: 1px solid var(--uav-glass-border);
   border-radius: 50%;
@@ -117,47 +113,374 @@
   transform: scaleY(var(--sofia-level, 0));
   transform-origin: 50% 100%;
 }
-.sofia__tap {
-  display: none;
+.sofia :focus-visible,
+.sofia-window :focus-visible {
+  box-shadow: var(--uav-focus-ring-on-dark);
 }
 
-/* In the corner, only while a talk goes on outside the hero. */
-.sofia-dock {
+/* ---------- The talk window: she fills the screen like in a video call ---------- */
+.sofia-window {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--uav-s-2);
+  border: 0;
+  background: transparent;
+  color: var(--uav-on-violet);
+}
+.sofia-window::backdrop {
+  background: rgba(17, 7, 40, 0.88);
+  backdrop-filter: blur(12px);
+}
+html:has(.sofia-window[open]) {
+  overflow: hidden;
+}
+.sofia-window__panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 28px;
+  background: #0f0624;
+}
+.sofia-window__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+}
+.sofia-window__head .sofia-round {
+  width: 40px;
+  height: 40px;
+}
+.sofia-window__name {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+.sofia-window__name b {
+  font-weight: var(--uav-fw-semibold);
+}
+.sofia-window__name span {
+  font-size: 0.8125rem;
+  color: rgba(255, 255, 255, 0.68);
+}
+.sofia-window__icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+}
+.sofia-window__icon:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.sofia-window__middle {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  margin-inline: var(--uav-s-2);
+}
+.sofia-window__frame {
+  position: relative;
+  width: 100cqw;
+  height: 100cqh;
+  border-radius: 24px;
+  overflow: hidden;
+}
+/* The same 16:9 picture as in a video call, as large as the space allows; on upright screens she fills all of it. */
+@container (min-aspect-ratio: 1 / 1) {
+  .sofia-window__frame {
+    width: min(100cqw, 100cqh * 16 / 9);
+    height: min(100cqh, 100cqw * 9 / 16);
+  }
+}
+.sofia[data-place="window"] {
+  --up: 16%;
+  --down: 12%;
+}
+.sofia[data-place="window"] .sofia__foot {
+  inset-inline: 0;
+  bottom: var(--uav-s-5);
+  justify-items: center;
+  padding-inline: var(--uav-s-4);
+}
+.sofia[data-place="window"] .sofia__caption {
+  max-width: 44rem;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: rgba(15, 6, 36, 0.72);
+  font-size: clamp(1rem, 0.9rem + 0.5vw, 1.25rem);
+  text-align: center;
+  text-shadow: none;
+  backdrop-filter: blur(6px);
+}
+.sofia__wait {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  margin: auto;
+  width: min(100% - 2 * var(--uav-s-4), 29rem);
+  height: fit-content;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: var(--uav-s-6);
+  border-radius: 24px;
+  background: rgba(15, 6, 36, 0.62);
+  text-align: center;
+  backdrop-filter: blur(14px);
+}
+.sofia__wait b {
+  margin-top: var(--uav-s-2);
+  font-size: var(--uav-fs-lg);
+  font-weight: var(--uav-fw-semibold);
+}
+.sofia__wait span:last-child {
+  font-size: 0.9375rem;
+  color: var(--uav-on-violet-muted);
+}
+.sofia__spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: sofia-turn 0.9s linear infinite;
+}
+@keyframes sofia-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.sofia-window__foot {
+  display: grid;
+  justify-items: center;
+  gap: var(--uav-s-3);
+  padding: var(--uav-s-4) var(--uav-s-3) max(var(--uav-s-3), env(safe-area-inset-bottom));
+}
+.sofia-window__foot .sofia__bar {
+  width: min(100%, 30rem);
+}
+.sofia-window__controls {
+  display: flex;
+  justify-content: center;
+  gap: clamp(0.75rem, 3vw, 1.75rem);
+}
+.sofia-control {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-width: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.8125rem;
+  font-weight: var(--uav-fw-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sofia-control:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.sofia-control__disc {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background-color var(--uav-dur) var(--uav-ease);
+}
+.sofia-control:hover:not(:disabled) .sofia-control__disc {
+  background: rgba(255, 255, 255, 0.24);
+}
+.sofia-control__disc svg {
+  position: relative;
+}
+.sofia-control--end .sofia-control__disc,
+.sofia-control--end:hover:not(:disabled) .sofia-control__disc {
+  background: var(--uav-danger);
+}
+.sofia-window__small {
+  font-size: var(--uav-fs-xs);
+  color: rgba(255, 255, 255, 0.62);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* ---------- The corner: while a talk goes on and the visitor sees the page ---------- */
+.sofia-corner {
   position: fixed;
   z-index: 40;
   right: var(--uav-s-5);
   bottom: var(--uav-s-5);
-  width: 280px;
-  aspect-ratio: 4 / 5;
-  border: 1px solid var(--uav-glass-border);
-  border-radius: var(--uav-r-xl);
-  box-shadow: var(--uav-shadow-pop);
+  width: 288px;
+  aspect-ratio: 3 / 4;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 24px;
+  box-shadow: 0 25px 50px -12px rgba(76, 29, 149, 0.55);
 }
-.sofia-dock:empty {
+.sofia-corner:empty {
   display: none;
 }
+.sofia[data-place="corner"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 56%;
+  background: linear-gradient(rgba(26, 11, 61, 0), rgba(26, 11, 61, 0.55) 50%, rgba(26, 11, 61, 0.92));
+  pointer-events: none;
+}
+.sofia__chip {
+  position: absolute;
+  z-index: 1;
+  left: var(--uav-s-3);
+  top: var(--uav-s-3);
+  white-space: nowrap;
+}
+.sofia__expand {
+  position: absolute;
+  z-index: 1;
+  right: var(--uav-s-2);
+  top: var(--uav-s-2);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(26, 11, 61, 0.55);
+  color: var(--uav-on-violet);
+  cursor: pointer;
+}
 
+/* ---------- Her face as a still picture ---------- */
+.sofia-wide,
+.sofia-round {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: #cdbda8;
+}
+.sofia-wide {
+  width: 100%;
+  height: 100%;
+}
+.sofia-wide img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sofia-round {
+  flex: none;
+  border-radius: 50%;
+}
+.sofia-round img {
+  position: absolute;
+  left: 50%;
+  top: -20%;
+  width: auto;
+  max-width: none;
+  height: 176%;
+  transform: translateX(-50%);
+}
+
+/* ---------- The round button that stays in reach on the home page ---------- */
+.sofia-bubble {
+  position: fixed;
+  z-index: 35;
+  right: var(--uav-s-5);
+  bottom: max(var(--uav-s-5), env(safe-area-inset-bottom));
+  width: 68px;
+  height: 68px;
+  padding: 3px;
+  border: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 210deg, var(--uav-violet-700), var(--uav-violet-300), var(--uav-violet-500), var(--uav-violet-700));
+  box-shadow: 0 12px 28px -8px rgba(109, 40, 217, 0.6);
+  cursor: pointer;
+  visibility: hidden;
+  opacity: 0;
+  translate: 0 12px;
+  transition:
+    opacity 0.25s var(--uav-ease),
+    translate 0.25s var(--uav-ease),
+    scale 0.25s var(--uav-ease),
+    visibility 0.25s;
+}
+.sofia-bubble[data-shown="true"] {
+  visibility: visible;
+  opacity: 1;
+  translate: none;
+}
+.sofia-bubble:hover {
+  scale: 1.06;
+}
+.sofia-bubble .sofia-round {
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--uav-surface);
+}
+.sofia-bubble__dot {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--uav-surface);
+  border-radius: 50%;
+  background: #16a34a;
+}
+.sofia-note {
+  position: fixed;
+  z-index: 45;
+  left: 50%;
+  bottom: var(--uav-s-6);
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(92vw, 30rem);
+  padding: 12px 20px;
+  border-radius: 16px;
+  background: var(--uav-violet-950);
+  color: var(--uav-on-violet);
+  font-size: var(--uav-fs-sm);
+  text-align: center;
+  box-shadow: var(--uav-shadow-pop);
+}
+
+@media (min-width: 640px) {
+  .sofia-bubble {
+    visibility: visible;
+    opacity: 1;
+    translate: none;
+  }
+  .sofia-window {
+    padding: var(--uav-s-5);
+  }
+  .sofia-window__head {
+    padding: 14px 20px;
+  }
+}
 @media (max-width: 820px) {
-  /* The hero picture is a small circle here: a tap on it starts the talk, which then opens at the bottom of the screen. */
-  .sofia-slot .sofia__chip,
-  .sofia-slot .sofia__credit,
-  .sofia-slot .sofia__foot {
-    display: none;
-  }
-  .sofia-slot .sofia__tap {
-    position: absolute;
-    z-index: 2;
-    inset: 0;
-    display: grid;
-    place-items: end center;
-    padding: 0 0 6px;
-    border: 0;
-    border-radius: 50%;
-    background: linear-gradient(rgba(26, 11, 61, 0) 55%, rgba(26, 11, 61, 0.8));
-    color: var(--uav-on-violet);
-    cursor: pointer;
-  }
-  .sofia-dock {
+  /* In the corner of a phone she would hide too much: here the corner is a bar at the lower edge. */
+  .sofia-corner {
     left: var(--uav-s-3);
     right: var(--uav-s-3);
     bottom: max(var(--uav-s-3), env(safe-area-inset-bottom));
@@ -166,21 +489,20 @@
     aspect-ratio: auto;
   }
   /* During a talk the page is longer by the height of this bar, so that its buttons can be scrolled above it. */
-  body:has(.sofia-dock:not(:empty)) {
+  body:has(.sofia-corner:not(:empty)) {
     padding-bottom: calc(168px + max(var(--uav-s-3), env(safe-area-inset-bottom)));
   }
-  .sofia-dock .sofia__face {
+  .sofia[data-place="corner"] .sofia__face {
     width: 118px;
-    height: 174px;
   }
-  .sofia-dock .sofia::after {
+  .sofia[data-place="corner"]::after {
     display: none;
   }
-  .sofia-dock .sofia__chip,
-  .sofia-dock .sofia__foot {
+  .sofia[data-place="corner"] .sofia__chip,
+  .sofia[data-place="corner"] .sofia__foot {
     left: 130px;
   }
-  .sofia-dock .sofia__caption {
+  .sofia[data-place="corner"] .sofia__caption {
     max-height: 2.8em;
   }
 }

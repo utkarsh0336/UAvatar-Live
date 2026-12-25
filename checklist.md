@@ -27,14 +27,28 @@
 
 Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/STATUS.md).
 
+## New first page, Sofia's new picture, custom module preview (2026-12-25)
+- [x] Replace the page for name and code by the new first page; ask for the code only where a server requires one.
+- [x] Sofia: 215 recorded lines, no repeating, new hair, jaw edge, skin and room; no visible change from the still picture to the live face.
+- [x] More avatars in scrollable cards (Noa, Eitan, Riya, Daniel, Meera, Kabir), marked "In the making" or "Planned".
+- [x] "Create your own avatar": all pages of the custom module as a labelled preview (scaffolding, no training).
+- [x] Describe Nancy everywhere as a live voice call, also in Sofia's answers.
+- [x] Fix the covered bar of the call room; move the older tests to the new first page.
+- [x] Test the production build in Chrome and Edge: site, Sofia, spoken talks, custom module, simulated call.
+- [ ] Test with a real microphone and loudspeaker, on a real phone, and in Safari and Firefox.
+- [ ] Copy the private pictures and sounds to the hosted server before a deploy (list in `frontend/README.md`).
+- [ ] Decide about the access code of the hosted server.
+- [ ] Connect the custom module to a real training service (needs the owner's plan, GPU budget and consent records).
+- [ ] Real live video call with Nancy (GPU, owner's approval for every run).
+
 ## Sofia on the home page (2026-12-25)
 - [x] Put Sofia live into the hero picture frame of the home page; Nancy stays on the avatar page.
 - [x] Pass `verify-sofia.mjs` on the dev server and the production preview (desktop, access code, phone size).
 - [x] Check speaking, interrupting, "go on" and opening pages with a simulated voice in Chrome and Edge.
 - [x] Compare the home page before and after: nothing outside the picture frame moved.
-- [x] Check the licences against upstream OpenIris; keep the "Credits" link in the frame.
+- [x] Check the licences against the project the face comes from; keep the "Credits" link in the frame.
 - [ ] Test with a real microphone and loudspeaker in Chrome, and on a real phone.
-- [ ] Decide whether phones need a visible "AI avatar" label and "Credits" link before a talk starts.
+- [x] Decide whether phones need a visible "AI avatar" label and "Credits" link before a talk starts: her card on the new first page shows the label on phones too, and the credit is in the footer.
 - [ ] Deploy (only when the owner asks).
 
 ## Phase 2. Nancy Sales local preflight

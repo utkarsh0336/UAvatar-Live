@@ -31,7 +31,7 @@ if unknown or not ids or not Path(a.model).is_file() or not Path(a.voices).is_fi
 voice = Kokoro(a.model, a.voices)
 (HERE / "wav").mkdir(exist_ok=True)
 for i in ids:
-    text = re.sub(r"\s+", " ", re.sub(r"\[\w+\] ?", "", lines[i])).strip().replace("UAvatar", "You Avatar").replace("AI ", "A.I. ")  # lips.mjs reads the line in the same way
+    text = re.sub(r"\s+", " ", re.sub(r"\[\w+\] ?", "", lines[i])).strip().replace("UAvatar", "You Avatar").replace("Eitan", "Aitahn").replace("AI ", "A.I. ")  # lips.mjs reads the line in the same way
     x, rate = voice.create(text, voice="af_heart", speed=1.03, lang="en-us")
     x = np.asarray(x, np.float32)
     loud = np.sqrt(np.mean(x[np.abs(x) > 0.02] ** 2) + 1e-9)

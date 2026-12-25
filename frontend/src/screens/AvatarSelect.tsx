@@ -1,56 +1,93 @@
 import { AVATARS, type AvatarProfile } from "../avatars";
 import { Portrait } from "../components/Brand";
-import { AppHeader } from "../components/AppHeader";
+import { Icon } from "../components/Icon";
+import { OwnArt } from "../home/art";
+import { SiteHeader } from "../home/SiteHeader";
+import { SOFIA_CREDITS, SofiaPicture, useSofia } from "../sofia/Sofia";
+import "../home/home.css";
 
 interface Props {
-  displayName: string;
   onStart: (avatar: AvatarProfile) => void;
-  onSignOut: () => void;
+  onHome: () => void;
+  /** Opens the home page at one of its parts. */
+  onPart: (part: string) => void;
+  /** Opens the custom module for an own avatar. */
+  onCreate: () => void;
 }
 
-export function AvatarSelect({ displayName, onStart, onSignOut }: Props) {
+export function AvatarSelect({ onStart, onHome, onPart, onCreate }: Props) {
+  const { talk, talking } = useSofia();
   return (
-    <div className="uav-page">
-      <AppHeader onSignOut={onSignOut} />
-      <main className="uav-container uav-select uav-on-band" aria-labelledby="select-title">
-        <p className="uav-eyebrow">{displayName ? `Hi ${displayName}` : "Welcome"}</p>
-        <h1 id="select-title" className="uav-page-title">
-          Who would you like to talk to?
-        </h1>
-        <p className="uav-page-lead">Choose an avatar to start a face-to-face call. You'll check your microphone first.</p>
+    <div className="hm hm-choose">
+      <div className="hm-hero__lines" aria-hidden="true" />
+      <div className="hm-hero__glow" aria-hidden="true" />
+      <SiteHeader home={false} onHome={onHome} onPart={onPart} onStart={() => onStart(AVATARS[0])} onTalk={() => talk()} />
+      <main className="hm-wrap hm-choose__in" aria-labelledby="select-title">
+        <p className="hm-eyebrow">Avatars</p>
+        <h1 id="select-title">Who would you like to talk to?</h1>
+        <p className="hm-lead">Choose an avatar to start a live voice call. You'll check your microphone first.</p>
 
-        <ul className="uav-avatar-grid" aria-label="Available avatars">
+        <ul className="hm-people" aria-label="Available avatars">
           {AVATARS.map((a) => (
-            <li key={a.id} className="uav-avatar-card">
-              <div className="uav-avatar-card__media">
-                <Portrait avatar={a} className="uav-avatar-card__img" eager />
-                <span className="uav-glass-chip uav-avatar-card__chip" title="Calls are simulated in this preview">
-                  Preview avatar
+            <li key={a.id} className="hm-person uav-avatar-card">
+              <div className="hm-person__picture">
+                <Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar`} eager />
+                <span className="hm-chip">
+                  <span className="hm-red" aria-hidden="true" />
+                  AI avatar · Voice call
                 </span>
               </div>
-              <div className="uav-avatar-card__body">
-                <h2 className="uav-avatar-card__name">{a.name}</h2>
-                <p className="uav-avatar-card__role">{a.role}</p>
-                <p className="uav-avatar-card__desc">{a.description}</p>
-                <ul className="uav-tags" aria-label="Languages">
+              <div className="hm-person__text">
+                <h2>{a.name}</h2>
+                <p className="hm-person__role">{a.role}</p>
+                <p>{a.description}</p>
+                <ul className="hm-person__tags" aria-label="Languages">
                   {a.languages.map((l) => (
-                    <li key={l} className="uav-tag">
-                      {l}
-                    </li>
+                    <li key={l}>{l}</li>
                   ))}
                 </ul>
-                <button
-                  type="button"
-                  className="uav-btn uav-btn--primary uav-btn--block"
-                  onClick={() => onStart(a)}
-                  aria-label={`Start a call with ${a.name}`}
-                >
+                <button type="button" className="hm-btn hm-btn--main hm-btn--large" onClick={() => onStart(a)} aria-label={`Start a call with ${a.name}`}>
                   Start a call
                 </button>
               </div>
             </li>
           ))}
+          <li className="hm-person">
+            <div className="hm-person__picture">
+              <SofiaPicture alt="Sofia, an AI avatar" />
+              <span className="hm-chip">AI avatar · On this site</span>
+            </div>
+            <div className="hm-person__text">
+              <h2>Sofia</h2>
+              <p className="hm-person__role">Guide on this site</p>
+              <p>Sofia answers short questions about UAvatar and shows you around. She is free and needs no call.</p>
+              <ul className="hm-person__tags" aria-label="Languages">
+                <li>English</li>
+              </ul>
+              <button type="button" className="hm-btn hm-btn--line hm-btn--large" onClick={() => talk()}>
+                {talking ? "Back to the talk" : "Talk to Sofia"}
+              </button>
+            </div>
+          </li>
         </ul>
+        <section className="hm-panel hm-choose__own" aria-labelledby="own-title">
+          <span className="hm-choose__art" aria-hidden="true">
+            <OwnArt />
+          </span>
+          <div className="hm-panel__text">
+            <h2 id="own-title">Create your own avatar</h2>
+            <p>Upload photos, choose a voice and approve the result. You can try every step today as a preview.</p>
+          </div>
+          <button type="button" className="hm-btn hm-btn--line" onClick={onCreate}>
+            Try the steps <Icon name="arrowRight" size={15} />
+          </button>
+        </section>
+        <p className="hm-choose__foot">
+          Nancy and Sofia are AI avatars.{" "}
+          <a href={SOFIA_CREDITS} target="_blank" rel="noopener">
+            Credits and licences
+          </a>
+        </p>
       </main>
     </div>
   );
