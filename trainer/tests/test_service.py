@@ -200,15 +200,27 @@ class TheCalls(WithService):
         id, full = self.ask.new(), OSError(errno.ENOSPC, "No space left on device")
         with mock.patch("starlette.datastructures.UploadFile.write", side_effect=full), self.refused(507, "not enough room"):
             self.ask.send(id, "head_front", picture=bytes(5_000_000))  # the answer comes in the middle of the upload
-        with mock.patch.object(avatars.Service, "_read", side_effect=full), self.assertLogs("uvicorn.error", "ERROR"), self.refused(507, "not enough room"):
-            self.ask.send(id, "head_front")
+        with mock.patch.object(avatars.Service, "_read", side_effect=full), self.assertLogs("uvicorn.error", "ERROR") as seen:
+            with self.refused(507, "not enough room"):
+                self.ask.send(id, "head_front")
+            logged(seen)
         self.nothing_unfinished()
         self.ask.store.list = None
-        with self.assertLogs("uvicorn.error", "ERROR"), self.refused(500, "The service made a mistake"):
-            self.ask("avatars")
-        with self.assertLogs("uvicorn.error", "ERROR"):
+        with self.assertLogs("uvicorn.error", "ERROR") as seen:
+            with self.refused(500, "The service made a mistake"):
+                self.ask("avatars")
+            logged(seen)  # on Linux the line may come a moment after the answer
+        with self.assertLogs("uvicorn.error", "ERROR") as seen:
             self.assertEqual(self.ask.http.get("/avatars").headers["connection"], "close")
+            logged(seen)
         self.assertRegex(self.log()[-1], r"GET /avatars \| - \| 500")
+
+
+def logged(seen, seconds: float = 3) -> None:
+    """Waits until the server has written its line into the log."""
+    end = time.monotonic() + seconds
+    while not seen.records and time.monotonic() < end:
+        time.sleep(0.02)
 
 
 class PhotosAndFiles(WithService):
