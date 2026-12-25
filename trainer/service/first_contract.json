@@ -98,7 +98,7 @@
      "id": "runpod",
      "name": "RunPod",
      "ready": false,
-     "why": "Comes with stage 6. You decide then.",
+     "why": "Comes with prompt 13. You decide then.",
      "note": "",
      "example": false,
      "inr_per_hour": 129.14,
@@ -111,7 +111,7 @@
   },
   {
    "call": "WS /avatars/{id}/live",
-   "about": "Lesson, questions, sound, movements. Until stage 4 it answers with an error.",
+   "about": "Lesson, questions, sound, movements. Until prompt 7 it answers with an error.",
    "messages": {
     "live_in": [
      {"type": "start", "lesson": "equation-1"},
@@ -368,7 +368,7 @@
    }
   },
   "photos": {
-   "description": "Photos come as a form: one file for each place, the name of the field is the id of the picture (trainer/data/pictures.json). As JSON: photos to leave out.",
+   "description": "Photos come as a form: one file for each place, the name of the field is the id of the picture (trainer/names.py). As JSON: photos to leave out.",
    "type": "object",
    "additionalProperties": false,
    "required": ["leave_out"],
@@ -379,7 +379,7 @@
    "type": "object",
    "additionalProperties": false,
    "required": [],
-   "properties": {"place": {"type": "string", "enum": ["practice", "desktop", "modal", "runpod"]}, "limit_inr": {"anyOf": [{"type": "number", "exclusiveMinimum": 0}, {"type": "null"}]}}
+   "properties": {"place": {"type": "string", "enum": ["practice", "desktop", "amd", "modal", "runpod"]}, "limit_inr": {"anyOf": [{"type": "number", "exclusiveMinimum": 0}, {"type": "null"}]}}
   },
   "approve": {
    "oneOf": [
@@ -399,7 +399,7 @@
    "additionalProperties": false,
    "required": ["place", "gpus"],
    "properties": {
-    "place": {"type": "string", "enum": ["practice", "desktop", "modal", "runpod"]},
+    "place": {"type": "string", "enum": ["practice", "desktop", "amd", "modal", "runpod"]},
     "gpus": {"type": "integer", "minimum": 1, "maximum": 8},
     "limit_inr": {"anyOf": [{"type": "number", "exclusiveMinimum": 0}, {"type": "null"}]}
    }
@@ -423,7 +423,7 @@
    "properties": {"step": {"type": "string"}, "part": {"type": "integer", "minimum": 0}, "stroke": {"type": "integer", "minimum": 0}}
   },
   "live_in": {
-   "description": "From the page. First version: stage 4 completes it. The sound of a spoken question follows as binary messages.",
+   "description": "From the page. Prompt 7 replaces it. The sound of a spoken question follows as binary messages.",
    "oneOf": [
     {"description": "Begins a lesson.", "type": "object", "additionalProperties": false, "required": ["type", "lesson"], "properties": {"type": {"const": "start"}, "lesson": {"type": "string"}}},
     {
@@ -445,7 +445,7 @@
    ]
   },
   "live_out": {
-   "description": "From the service. First version: stage 4 completes it.",
+   "description": "From the service. Prompt 7 replaces it.",
    "oneOf": [
     {
      "description": "What was understood of a spoken question.",

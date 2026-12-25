@@ -15,7 +15,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from ..home import home, load
+from ..lists import load
+from ..settings import data
 from . import START_SECONDS, Lost, Place, Result, RunPod
 
 GREEN = (0, 0xB1, 0x40)
@@ -34,7 +35,7 @@ class Practice(Place):
     usd_per_hour, most_gpus = RunPod.usd_per_hour, 8
 
     def __init__(self) -> None:
-        self.kit = home() / "avatars/eitan"
+        self.kit = data() / "avatars/eitan"
         self.step = 0.0  # example seconds from one look to the next
         self.now = 0.0  # example seconds since the start
         self.count = 0

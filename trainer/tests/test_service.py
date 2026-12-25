@@ -14,12 +14,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from .. import contract
-from ..home import REPO
+from ..names import UPLOAD
+from ..service import first_contract as contract
 from ..service import runner
 from ..service.store import Store
 from ..service.web import Server
-from .client import CALLS, UPLOAD, Client, Refused, drawn, form
+from ..settings import REPO
+from .client import CALLS, Client, Refused, drawn, form, private_folder
 
 PHOTOS = {p: drawn() for p in UPLOAD}
 
@@ -102,8 +103,8 @@ class Service(unittest.TestCase):
         # The remaining calls
         self.assertEqual(c.ask("PATCH /avatars/{id}", {"name": "Noor B."}, id)["name"], "Noor B.")
         self.refused(409, "Only the name", "PATCH /avatars/{id}", {"look": "man"}, id=id)
-        self.refused(501, "stage 4", "WS /avatars/{id}/live", id=id)
-        self.assertEqual([p["ready"] for p in c.ask("GET /places", id=id)], [True, False, False, False])
+        self.refused(501, "prompt 7", "WS /avatars/{id}/live", id=id)
+        self.assertEqual([p["ready"] for p in c.ask("GET /places", id=id)], [True, False, False, False, False])
         self.assertEqual(len(c.ask("GET /avatars")), 1)
         self.assertIsNone(c.ask("DELETE /avatars/{id}", id=id))
         self.assertEqual((c.ask("GET /avatars"), list((self.data / "avatars").iterdir())), ([], []))
@@ -223,7 +224,7 @@ class Service(unittest.TestCase):
 class PowerCut(unittest.TestCase):
     def test_the_run_goes_on_with_the_next_open_job(self):
         """The service is killed in the middle of a training, twice, as in a power cut."""
-        data = Path(tempfile.mkdtemp(prefix="trainer-test-"))
+        data = private_folder(Path(tempfile.mkdtemp(prefix="trainer-test-")))
         self.addCleanup(shutil.rmtree, data, True)
         env = os.environ | {"UAVATAR_TRAINER_DATA": str(data), "TRAINER_PAUSE": "0", "TRAINER_PORT": "0", "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
 
@@ -303,3 +304,24 @@ class Folders(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     store.file("noor", name)
             store.close()
+
+
+class FirstContract(unittest.TestCase):
+    """The contract of this first service, until prompts 2 and 4 replace both."""
+
+    def test_examples(self):
+        for c in contract.CONTRACT["calls"]:
+            with self.subTest(c["call"]):
+                if "send" in c:
+                    contract.check(c["send"], c["example"])
+                if "answer_example" in c:
+                    contract.check(c["answer"], c["answer_example"])
+                for name, examples in c.get("messages", {}).items():
+                    for example in examples:
+                        contract.check(name, example)
+
+    def test_wrong_values_are_named(self):
+        for name, value, words in (("train", {"place": "practice", "gpus": 9}, "gpus"), ("train", {"place": "moon", "gpus": 1}, "place"),
+                                   ("approve", {"which": "third"}, "this"), ("about", {"nme": "x"}, "nme")):
+            with self.subTest(name), self.assertRaisesRegex(contract.Wrong, words):
+                contract.check(name, value)

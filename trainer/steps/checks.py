@@ -10,7 +10,9 @@ from threading import Lock
 import numpy as np
 from PIL import Image, ImageOps, ImageStat, UnidentifiedImageError
 
-from ..home import big, load
+from ..lists import load
+from ..names import MAYBE_NO_FACE
+from ..settings import big
 
 os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
 import cv2  # noqa: E402
@@ -63,17 +65,18 @@ def count_faces(picture: Image.Image) -> int | None:
     return 0 if found is None else len(found)
 
 
-def photo(picture: Image.Image, faces: list[int]) -> list[dict]:
-    """Size, light and one person. `faces`: how few and how many faces this picture may show."""
+def photo(picture: Image.Image, place: str) -> list[dict]:
+    """Size, light and one person. `place`: which of the 27 pictures it is; from behind there may be no face."""
+    fewest = 0 if place in MAYBE_NO_FACE else 1
     side, least = max(picture.size), limit("photo", "size")["min"]
     light, range_ = ImageStat.Stat(picture.convert("L")).mean[0], limit("photo", "light")
     found = count_faces(picture)
     return [
         result("size", side >= least, side, "" if side >= least else f"Too small: {side:,} pixels"),
         result("light", range_["min"] <= light <= range_["max"], light, "Too dark" if light < range_["min"] else "Too bright" if light > range_["max"] else ""),
-        result("one person", None if found is None else faces[0] <= found <= faces[1], found,
+        result("one person", None if found is None else fewest <= found <= 1, found,
                "Not checked: the face finder is missing on this device" if found is None
-               else "No face found" if found < faces[0] else f"{found} people in the picture" if found > faces[1] else ""),
+               else "No face found" if found < fewest else f"{found} people in the picture" if found > 1 else ""),
     ]
 
 
@@ -92,9 +95,8 @@ def clip_picture(both: np.ndarray) -> list[dict]:
 def check(job: dict, files: list[Path]) -> list[dict]:
     """The checks of one result. Which ones are possible depends on the kind of the job and on what lies in the file."""
     if job["kind"] == "picture":
-        faces = next(p["faces"] for p in load("pictures")["pictures"] if p["id"] == job["item"])
         picture = open_photo(files[0].read_bytes())
-        return photo(picture, faces) if picture else [result("size", False, None, "This is not a picture")]
+        return photo(picture, job["item"]) if picture else [result("size", False, None, "This is not a picture")]
     if job["kind"] == "clip" and files[0].suffix == ".jpg":
         return clip_picture(np.asarray(Image.open(files[0]).convert("RGB")))
     return []

@@ -1,7 +1,9 @@
-# After every push: does the website build, and do the tests of the Avatar Trainer pass? No GPU, no keys, no private files.
+# After a push that changes trainer/ or frontend/: a fresh copy of the repository, the one setup command, all tests of the Avatar Trainer, on Windows and on
+# Linux; and the build of the website. No GPU, no keys, no private files. A newer push ends an older run.
 name: checks
 on:
   push:
+    paths: ["trainer/**", "frontend/**", ".github/workflows/checks.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,6 +11,19 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  trainer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, setup: "bash trainer/setup.sh" }
+          - { os: windows-latest, setup: 'powershell -ExecutionPolicy Bypass -File trainer\setup.ps1' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: ${{ matrix.setup }} --without-pages
+      - run: python -m trainer test
   website:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -16,23 +31,11 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
-  trainer:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: trainer/requirements.txt
-      - run: pip install -r trainer/requirements.txt
-      - run: python -m unittest discover -t . -s trainer/tests

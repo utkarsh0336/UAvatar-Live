@@ -13,12 +13,13 @@ import threading
 import time
 from pathlib import Path
 
-from ..home import big, home
-from .client import UPLOAD, Client, drawn
+from ..names import UPLOAD
+from ..settings import big, data as private
+from .client import Client, drawn
 
 
 def main(keep: str = "") -> None:
-    kit = home() / "avatars/eitan"
+    kit = private() / "avatars/eitan"
     if not kit.is_dir():
         sys.exit(f"The files of the kit are missing: {kit}")
     data = Path(keep) if keep else Path(tempfile.mkdtemp(prefix="trainer-practice-"))

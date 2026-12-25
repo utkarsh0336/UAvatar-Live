@@ -129,7 +129,7 @@ async function wholeWay() {
   await press("Next: pictures and voices");
 
   await until("Pictures and voices");
-  check("a place that is not ready says why", (await page.getByRole("radio", { name: /RunPod/ }).isDisabled()) && (await says("Comes with stage 6")));
+  check("a place that is not ready says why", (await page.getByRole("radio", { name: /RunPod/ }).isDisabled()) && (await says("Comes with prompt 13")));
   await says("19 pictures, 4 voices");
   await shot("05_plan_pictures");
   await press("Make them now");

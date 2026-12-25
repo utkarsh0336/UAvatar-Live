@@ -8,7 +8,7 @@ import { Clips } from "./Yes";
 
 export const Done = ({ avatar, open }: PageProps) => <IsReady name={called(avatar)} face={<Face avatar={avatar} />} onLesson={() => open({ at: "lesson", id: avatar.id })} onOpen={() => open({ at: "avatar", id: avatar.id })} />;
 
-/** The lesson of the preview: still pictures with sound of the sample Eitan. The real board and the moving teacher come with stage 3. */
+/** The lesson of the preview: still pictures with sound of the sample Eitan. The real board and the moving teacher come with prompt 6. */
 export const Lesson = ({ avatar, open }: PageProps) => <StillLesson avatar={example(avatar.id, avatar.name)} open={open} />;
 
 export function Avatar({ avatar, open }: PageProps) {

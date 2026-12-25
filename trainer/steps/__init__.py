@@ -4,15 +4,16 @@ A job is small, knows its input, its settings and its memory, and runs the same 
 """
 from __future__ import annotations
 
-from ..home import load
+from ..lists import load
+from ..names import MOST_AGAIN, PICTURES
+from ..names import STEPS as WORDS
 
-STEPS = {"upload": "Upload", "check": "Check", "look": "Look", "movements": "Movements", "voice": "Voice",
-         "face": "Face and lips", "teach": "Teach", "publish": "Publish"}
+STEPS = {id: name for id, (name, _) in WORDS.items()}
 CLIP_TRIES = load("checks")["tries"]["clip"]
-AGAIN = 3  # so often a part that I mark is made again
+AGAIN = MOST_AGAIN
 
 # Estimated seconds on one RTX 5090 until a job is good. From the time table of the plan: a clip needs four tries of 90 seconds,
-# and 25 for loading, checking and saving each. Stage 7 measures the real ones.
+# and 25 for loading, checking and saving each. Prompts 10 to 15 measure the real ones.
 SECONDS = {"picture": 40, "voice": 60, "pose": 60, "look-addon": 3600, "clip": 4 * (90 + 25), "voice-text": 600,
            "voice-addon": 1500, "voice-test": 300, "lips": 120, "lesson": 300}
 MEMORY_GB = {"picture": 8, "voice": 8, "pose": 8, "look-addon": 12, "clip": 8, "voice-text": 8, "voice-addon": 16, "voice-test": 8, "lips": 24, "lesson": 8}
@@ -28,7 +29,7 @@ def check_jobs(avatar: dict) -> list[dict]:
     """Step 2: the pictures that nobody uploaded, and four voices to choose from."""
     own = {p["id"]: p["file"] for p in avatar["pictures"]}
     voices = load("voice")
-    jobs = [_job("check", p["id"], "picture", p["text"], inputs=list(own.values())) for p in load("pictures")["pictures"] if p["id"] not in own]
+    jobs = [_job("check", id, "picture", text, inputs=list(own.values())) for id, text in PICTURES.items() if id not in own]
     for i, v in enumerate(voices["voices"]):
         words = avatar["voice_words"] if i == 0 and avatar["voice_words"] else v["description"].replace("A man", f"A {avatar['look']}")
         jobs.append(_job("check", f"voice_{v['id']}", "voice", v["name"], description=words, say=_named(voices["sample_sentence"], avatar)))

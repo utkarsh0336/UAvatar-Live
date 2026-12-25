@@ -17,7 +17,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from ..home import home, now, write
+from ..files import now, write
+from ..settings import data
 
 NEW = {"id": "", "name": "", "person": "ai", "look": "man", "about": "", "created": "", "changed": "", "state": "draft", "reason": "", "before": "",
        "voice_words": "", "consent": "", "pictures": [], "voices": [], "voice": "", "yes": {}, "runs": [], "notes": []}
@@ -26,7 +27,7 @@ NOTES = 40
 
 class Store:
     def __init__(self) -> None:
-        self.home = home()
+        self.home = data()
         self.folder = self.home / "avatars"
         self.folder.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Condition()  # everything here happens under this lock; it also wakes those who wait for a change
@@ -115,7 +116,7 @@ class Store:
         """A file of this avatar. A path that leads out of its folder is refused."""
         folder = (self.folder / id).resolve()
         path = (folder / name).resolve()
-        if folder not in path.parents:
+        if folder not in path.parents or set(name) & set(":\\"):  # C:/x or a hidden stream of a file on Windows; refused on every device
             raise ValueError("outside of the folder")
         return path
 

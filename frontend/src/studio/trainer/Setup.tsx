@@ -5,7 +5,7 @@ import { AboutPhotos, count, missingPhoto, PhotoPlaces, VoiceForm, WhoIsIt } fro
 import { Choice, Foot, Stepper } from "../ui";
 import { Face, type PageProps } from "./parts";
 
-/** The places for photos, with the names of trainer/data/pictures.json. */
+/** The places for photos, with the names of trainer/names.py. */
 const PLACES = [
   { id: "head_front", label: "Front" },
   { id: "head_45_left", label: "45° left" },

@@ -8,12 +8,13 @@ from pathlib import Path
 
 from .. import steps
 from ..gpu import estimate, places, rupees
-from ..home import load, now, write
+from ..files import now, write
+from ..lists import load
+from ..names import PICTURES
 from ..steps import checks
 from .runner import Run
 from .store import NEW, Store
 
-PICTURES = {p["id"]: p for p in load("pictures")["pictures"]}
 RUNNING = ("checking", "training")
 VOICES = {v["id"]: v for v in load("voice")["voices"]}
 
@@ -94,7 +95,7 @@ class Trainer:
             for place, data in files.items():
                 picture = checks.open_photo(data)
                 if not picture:
-                    unread.append(PICTURES[place]["text"])
+                    unread.append(PICTURES[place])
                     continue
                 picture.thumbnail((4096, 4096))
                 out = io.BytesIO()
@@ -102,7 +103,7 @@ class Trainer:
                 name = f"photos/{place}-{secrets.token_hex(2)}.jpg"  # a new name each time: a page never shows the old picture
                 write(self.store.file(id, name), out.getvalue())
                 self._forget(id, own.get(place))
-                own[place] = {"id": place, "text": PICTURES[place]["text"], "file": name, "size": list(picture.size), "checks": checks.photo(picture, PICTURES[place]["faces"])}
+                own[place] = {"id": place, "text": PICTURES[place], "file": name, "size": list(picture.size), "checks": checks.photo(picture, place)}
             for place in leave_out:
                 self._forget(id, own.pop(place, None))
             avatar["pictures"] = [own[p] for p in PICTURES if p in own]
@@ -127,7 +128,7 @@ class Trainer:
             self._must(avatar, ("draft", "first_yes", "stopped", "failed"), "The pictures and voices cannot be made now.", phase="checking")
             for p in avatar["pictures"]:  # a folder that was copied here: its photos have not been checked on this device
                 if "checks" not in p and (picture := checks.open_photo(self.store.file(id, p["file"]).read_bytes())):
-                    p["checks"] = checks.photo(picture, PICTURES[p["id"]]["faces"])
+                    p["checks"] = checks.photo(picture, p["id"])
             self._may_train(avatar)
             self.store.save(avatar)
             jobs = {j["id"]: j for j in self.store.jobs(id) if j["step"] == "check"}
@@ -241,14 +242,14 @@ class Trainer:
         by = {j["id"]: j for j in jobs}
         pictures = []
         own = {p["id"]: p for p in a["pictures"]}
-        for p in PICTURES.values():
-            made, mine = by.get(f"check.{p['id']}"), own.get(p["id"])
+        for pid, text in PICTURES.items():
+            made, mine = by.get(f"check.{pid}"), own.get(pid)
             if mine:
                 found = mine.get("checks", [])
-                pictures.append({"id": p["id"], "text": p["text"], "from": "you", "state": "done", "file": mine["file"], "practice": False, "tries": 1, "again": "",
+                pictures.append({"id": pid, "text": text, "from": "you", "state": "done", "file": mine["file"], "practice": False, "tries": 1, "again": "",
                                  "problem": checks.problem(found), "checks": found})
             else:
-                pictures.append({"id": p["id"], "text": p["text"], "from": "module", **self._item(made)})
+                pictures.append({"id": pid, "text": text, "from": "module", **self._item(made)})
         voices = [{"id": v["id"], "name": v["name"], "about": v["description"], **self._item(by.get(f"check.voice_{v['id']}"))} for v in VOICES.values()]
         for v, kit in zip(voices, a["voices"]):  # voices that came with the folder
             if v["state"] == "missing":

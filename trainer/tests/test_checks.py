@@ -8,14 +8,14 @@ import numpy as np
 from PIL import Image
 
 from ..gpu.practice import Practice
-from ..home import big
+from ..settings import big
 from ..steps import checks
 from .client import drawn
 
 
-def say(picture: Image.Image, found: int | None = 1, faces=(1, 1)) -> str:
+def say(picture: Image.Image, found: int | None = 1, place="head_front") -> str:
     with mock.patch.object(checks, "count_faces", return_value=found):
-        return checks.problem(checks.photo(picture, list(faces)))
+        return checks.problem(checks.photo(picture, place))
 
 
 class Photos(unittest.TestCase):
@@ -30,9 +30,9 @@ class Photos(unittest.TestCase):
         photo = Image.new("RGB", (1200, 1200), (128, 128, 128))
         self.assertEqual(say(photo, 0), "No face found")
         self.assertEqual(say(photo, 3), "3 people in the picture")
-        self.assertEqual(say(photo, 0, (0, 1)), "")  # from behind there is no face
+        self.assertEqual(say(photo, 0, "head_back"), "")  # from behind there is no face
         with mock.patch.object(checks, "count_faces", return_value=None):
-            found = checks.photo(photo, [1, 1])
+            found = checks.photo(photo, "head_front")
         self.assertIsNone(found[2]["ok"])
         self.assertTrue(checks.passed(found))  # it could not be checked: that is said, but it does not stop anything
 

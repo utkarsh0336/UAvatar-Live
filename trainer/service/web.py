@@ -9,11 +9,11 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from .. import contract
+from ..settings import settings
+from . import first_contract as contract
 from .trainer import Problem, Trainer
 
-HOST, PORT = "127.0.0.1", 8788
-ORIGINS = {f"http://{host}:{os.environ.get('TRAINER_PAGE', 5173)}" for host in (HOST, "localhost")}  # the website on this device
+HOST = "127.0.0.1"
 MOST_BYTES = 200_000_000
 TYPES = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4", ".json": "application/json"}
 
@@ -81,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def live(self, id):
         self.trainer.view(id)
-        raise Problem(501, "The live lesson comes with stage 4.")
+        raise Problem(501, "The live lesson comes with prompt 7.")
 
     def events(self, id):
         """Sends the avatar now and after every change, five times a second at most. The page closes the connection when it has seen enough."""
@@ -164,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
     def guard(self):
         """Only the website on this device may ask: no other website in my browser, and nobody from outside (as in backend/uav_backend/server.py)."""
         origin, host = self.headers.get("Origin", ""), (self.headers.get("Host") or "").rsplit(":", 1)[0]
-        if origin and origin not in ORIGINS or host not in ("127.0.0.1", "localhost") or self.headers.get("Sec-Fetch-Site") == "cross-site":
+        if origin and origin not in self.server.origins or host not in ("127.0.0.1", "localhost") or self.headers.get("Sec-Fetch-Site") == "cross-site":
             self.close_connection = True
             raise Problem(403, "This page may not use the service.")
 
@@ -216,7 +216,8 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 512  # a page with 80 clips asks for all of them at once; Python's own number is 5, and the rest would be refused
     allow_reuse_address = os.name != "nt"  # on Windows this would let two services use the same port
 
-    def __init__(self, port: int = PORT) -> None:
+    def __init__(self, port: int) -> None:
+        self.origins = {f"http://{host}:{settings().page}" for host in (HOST, "localhost")}  # the website on this device
         self.closing = threading.Event()
         super().__init__((HOST, port), type("Bound", (Handler,), {}))  # first the port: two services never work on the same folders
         self.trainer = self.RequestHandlerClass.trainer = Trainer()

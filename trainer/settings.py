@@ -1,0 +1,91 @@
+"""Where the private files of this device lie, the ports, and the limits.
+
+They are read from trainer.toml in the data folder. The file is not needed: for everything that it does not name, these safe values count.
+
+    port = 8788             # the service, only for this PC
+    page = 5173             # the website while `python -m trainer` runs
+
+    [limits]
+    rupees = 0              # the most that one run on rented GPUs may cost. 0: nothing can be rented, whatever a page asks for
+    gpus = 8                # rented at the same time
+    idle_minutes = 5        # then a rented machine ends by itself
+    run_hours = 12          # the longest run on rented machines
+    photo_mb = 25           # one photo
+    photos = 27             # in one upload
+
+Never a key in it: with one the service does not start.
+"""
+from __future__ import annotations
+
+import math
+import os
+import re
+import tomllib
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+MOST = {"port": 65535, "page": 65535, "gpus": 8, "photos": 27}
+
+
+class Wrong(ValueError):
+    """trainer.toml cannot be used. The message says why, in one sentence."""
+
+
+@dataclass(frozen=True)
+class Limits:
+    rupees: float = 0.0
+    gpus: int = 8
+    idle_minutes: float = 5.0
+    run_hours: float = 12.0
+    photo_mb: float = 25.0
+    photos: int = 27
+
+
+@dataclass(frozen=True)
+class Settings:
+    port: int = 8788
+    page: int = 5173
+    limits: Limits = Limits()
+
+
+def data() -> Path:
+    """The private data folder of this device. It is never inside the repository."""
+    return Path(os.environ.get("UAVATAR_TRAINER_DATA") or Path.home() / "Documents/UAvatar-private/avatar-trainer")
+
+
+def big(name: str) -> Path:
+    """The folder for the models and for the Python environments. Never where OneDrive would copy it into the cloud."""
+    here = os.environ.get("UAVATAR_TRAINER_BIG") or (Path.home() / "UAvatar-trainer" if "onedrive" in str(data()).lower() else data())
+    return Path(here) / name
+
+
+def settings() -> Settings:
+    file = data() / "trainer.toml"
+    try:
+        said = tomllib.loads(file.read_text("utf-8-sig"))
+    except FileNotFoundError:
+        said = {}
+    except (OSError, ValueError) as e:
+        raise Wrong(f"{file} cannot be read: {e}.") from None
+    limits = said.pop("limits", {})
+    if not isinstance(limits, dict):
+        raise Wrong(f"{file}: the limits stand below a line [limits].")
+    for name, variable in (("port", "TRAINER_PORT"), ("page", "TRAINER_PAGE")):  # a second one beside it: the tests, and `python -m trainer try`
+        if os.environ.get(variable):
+            said[name] = int(os.environ[variable])
+    return Settings(**_checked(file, Settings, said), limits=Limits(**_checked(file, Limits, limits)))
+
+
+def _checked(file: Path, kind: type, said: dict) -> dict:
+    known = {f.name: f.default for f in fields(kind) if f.name != "limits"}
+    for name, value in said.items():
+        if re.search("key|token|secret|password", name, re.I):
+            raise Wrong(f"{file}: “{name}” looks like a key. Keys never stand in a file: delete this line and make a new key, because others could read this one.")
+        if name not in known:
+            raise Wrong(f"{file} does not know “{name}”. It knows {', '.join(known)}.")
+        whole = isinstance(known[name], int)
+        most = MOST.get(name, math.inf)
+        if isinstance(value, bool) or not isinstance(value, int if whole else (int, float)) or not 0 <= value <= most or value == math.inf:
+            raise Wrong(f"{file}: “{name}” has to be a {'whole ' * whole}number from 0 {'on' if most == math.inf else f'to {most}'}.")
+    return said

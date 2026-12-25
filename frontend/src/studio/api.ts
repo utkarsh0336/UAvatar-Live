@@ -1,6 +1,6 @@
 /**
  * The service of the Avatar Trainer on this PC (trainer/service), behind the path /trainer of the Vite server.
- * This is the only file that talks to it. The types follow trainer/contract/contract.json.
+ * This is the only file that talks to it. The types follow trainer/service/first_contract.json.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 

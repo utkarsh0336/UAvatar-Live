@@ -1,0 +1,3911 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Avatar Trainer",
+  "summary": "Photos of one person become a teacher at a smart board. Only for the pages on this PC.",
+  "version": "1"
+ },
+ "paths": {
+  "/avatars": {
+   "get": {
+    "summary": "Avatars",
+    "description": "All avatars on this device.",
+    "operationId": "avatars",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Short"
+         },
+         "type": "array"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Create",
+    "description": "A new avatar: a draft.",
+    "operationId": "create",
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_create"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/import": {
+   "post": {
+    "summary": "Import Avatar",
+    "description": "An avatar from the other device, as export wrote it. It never overwrites one that is here.",
+    "operationId": "import_avatar",
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_import_avatar"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}": {
+   "get": {
+    "summary": "Avatar",
+    "description": "State, eight steps, parts, checks, costs, problem, files.",
+    "operationId": "avatar",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "summary": "Change",
+    "description": "A new name. Until the training also the rest. What is left out stays as it is.",
+    "operationId": "change",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_change"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Delete",
+    "description": "Everything of it goes.",
+    "operationId": "delete",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Delete"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/photos": {
+   "post": {
+    "summary": "Photos",
+    "description": "One or more photos. The answer says for each file which place it has and what the checks found.",
+    "operationId": "photos",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_photos"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Upload"
+         }
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/photos/{photo}": {
+   "patch": {
+    "summary": "Move Photo",
+    "description": "Another place for a photo.",
+    "operationId": "move_photo",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     },
+     {
+      "name": "photo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MovePhoto"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Delete Photo",
+    "description": "The photo goes.",
+    "operationId": "delete_photo",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     },
+     {
+      "name": "photo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/check": {
+   "post": {
+    "summary": "Check",
+    "description": "Step 2 begins: the missing pictures and four voices.",
+    "operationId": "check",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StartCheck"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/approve": {
+   "post": {
+    "summary": "Approve",
+    "description": "My first or my second yes.",
+    "operationId": "approve",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Approve"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/train": {
+   "post": {
+    "summary": "Train",
+    "description": "Steps 3 to 7 begin. Only after the first yes.",
+    "operationId": "train",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Train"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/verdict": {
+   "post": {
+    "summary": "Verdict",
+    "description": "A part is good, or has to be made again.",
+    "operationId": "verdict",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Verdict"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/stop": {
+   "post": {
+    "summary": "Stop",
+    "description": "Stops everything of this avatar. What is finished stays.",
+    "operationId": "stop",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/go-on": {
+   "post": {
+    "summary": "Go On",
+    "description": "Goes on where it was stopped.",
+    "operationId": "go_on",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GoOnWith"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/events": {
+   "get": {
+    "summary": "Events",
+    "description": "Progress while it happens. After a lost connection it goes on behind the last number that the browser has seen.",
+    "operationId": "events",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     },
+     {
+      "name": "last-event-id",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "default": 0
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Server-sent events. The data of each is one Event.",
+      "content": {
+       "text/event-stream": {
+        "schema": {
+         "$ref": "#/components/schemas/Event"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/files/{path}": {
+   "get": {
+    "summary": "File",
+    "description": "One picture, sound or clip. With ranges, so that a video can be jumped through.",
+    "operationId": "file",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     },
+     {
+      "name": "path",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "range",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": ""
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/export": {
+   "post": {
+    "summary": "Export Avatar",
+    "description": "The avatar for the other device.",
+    "operationId": "export_avatar",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Export"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "One zip.",
+      "content": {
+       "application/zip": {}
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/places": {
+   "get": {
+    "summary": "Places",
+    "description": "Price, ready or why not, and an estimate for this avatar.",
+    "operationId": "places",
+    "parameters": [
+     {
+      "name": "avatar",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "$ref": "#/components/schemas/AvatarId"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Place"
+         }
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/places/stop-all": {
+   "post": {
+    "summary": "Stop All",
+    "description": "Ends every rented machine, and asks the providers for the proof.",
+    "operationId": "stop_all",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Stopped"
+         },
+         "type": "array"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/avatars/{id}/live": {
+   "get": {
+    "operationId": "live",
+    "description": "The live lesson. The browser sends FromBrowser, the server FromServer.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/AvatarId"
+      }
+     }
+    ],
+    "responses": {
+     "101": {
+      "description": "A WebSocket."
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "Answer": {
+    "additionalProperties": false,
+    "description": "The answer to a question. Its sentences are spoken as sounds.",
+    "properties": {
+     "type": {
+      "const": "answer",
+      "type": "string"
+     },
+     "question": {
+      "type": "string"
+     },
+     "heard": {
+      "description": "What was understood of a spoken question.",
+      "type": "string"
+     },
+     "sentences": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "sure": {
+      "type": "boolean"
+     },
+     "about_lesson": {
+      "type": "boolean"
+     },
+     "passed_on": {
+      "description": "It is on the list for the human teacher.",
+      "type": "boolean"
+     },
+     "sources": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "type",
+     "question",
+     "heard",
+     "sentences",
+     "sure",
+     "about_lesson",
+     "passed_on",
+     "sources"
+    ],
+    "type": "object"
+   },
+   "Approve": {
+    "properties": {
+     "which": {
+      "type": "string",
+      "enum": [
+       "first",
+       "second"
+      ]
+     },
+     "voice": {
+      "type": "string",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "which"
+    ],
+    "description": "The first yes needs the voice that I chose. The second publishes."
+   },
+   "At": {
+    "additionalProperties": false,
+    "description": "An exact place in the lesson.",
+    "properties": {
+     "step": {
+      "type": "string"
+     },
+     "part": {
+      "default": 0,
+      "type": "integer"
+     },
+     "stroke": {
+      "default": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "step"
+    ],
+    "type": "object"
+   },
+   "Avatar": {
+    "properties": {
+     "id": {
+      "$ref": "#/components/schemas/AvatarId"
+     },
+     "name": {
+      "type": "string"
+     },
+     "state": {
+      "$ref": "#/components/schemas/State"
+     },
+     "percent": {
+      "type": "integer",
+      "default": 0
+     },
+     "face": {
+      "$ref": "#/components/schemas/FilePath",
+      "default": ""
+     },
+     "changed": {
+      "$ref": "#/components/schemas/Time"
+     },
+     "practice": {
+      "type": "boolean",
+      "description": "Some of its results are stand-ins from practice mode.",
+      "default": false
+     },
+     "example": {
+      "type": "boolean",
+      "description": "The sample avatar of the kit.",
+      "default": false
+     },
+     "person": {
+      "type": "string",
+      "enum": [
+       "ai",
+       "real"
+      ],
+      "default": "ai"
+     },
+     "look": {
+      "type": "string",
+      "enum": [
+       "man",
+       "woman"
+      ],
+      "description": "How the texts for the picture and video models call the person.",
+      "default": "man"
+     },
+     "about": {
+      "type": "string",
+      "default": ""
+     },
+     "created": {
+      "$ref": "#/components/schemas/Time"
+     },
+     "version": {
+      "type": "integer",
+      "description": "Counts up each time that I publish it.",
+      "default": 0
+     },
+     "voice_words": {
+      "type": "string",
+      "description": "My own words about the voice.",
+      "default": ""
+     },
+     "voice": {
+      "type": "string",
+      "description": "The voice that I chose.",
+      "default": ""
+     },
+     "consent": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Consent"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "yes": {
+      "$ref": "#/components/schemas/Yes",
+      "default": {}
+     },
+     "before": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Phase"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "After a stop: what go_on leads back to."
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Problem"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "progress": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Progress"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null: nothing runs."
+     },
+     "steps": {
+      "items": {
+       "$ref": "#/components/schemas/Step"
+      },
+      "type": "array",
+      "default": []
+     },
+     "parts": {
+      "items": {
+       "$ref": "#/components/schemas/Part"
+      },
+      "type": "array",
+      "default": []
+     },
+     "costs": {
+      "items": {
+       "$ref": "#/components/schemas/Cost"
+      },
+      "type": "array",
+      "default": []
+     },
+     "photos": {
+      "items": {
+       "$ref": "#/components/schemas/Photo"
+      },
+      "type": "array",
+      "default": []
+     },
+     "pictures": {
+      "items": {
+       "$ref": "#/components/schemas/Picture"
+      },
+      "type": "array",
+      "default": []
+     },
+     "voices": {
+      "items": {
+       "$ref": "#/components/schemas/Voice"
+      },
+      "type": "array",
+      "default": []
+     },
+     "poses": {
+      "items": {
+       "$ref": "#/components/schemas/Result"
+      },
+      "type": "array",
+      "default": []
+     },
+     "movements": {
+      "items": {
+       "$ref": "#/components/schemas/Clip"
+      },
+      "type": "array",
+      "default": []
+     },
+     "expressions": {
+      "items": {
+       "$ref": "#/components/schemas/Clip"
+      },
+      "type": "array",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "state",
+     "percent",
+     "face",
+     "changed",
+     "practice",
+     "example",
+     "person",
+     "look",
+     "about",
+     "created",
+     "version",
+     "voice_words",
+     "voice",
+     "consent",
+     "yes",
+     "before",
+     "problem",
+     "progress",
+     "steps",
+     "parts",
+     "costs",
+     "photos",
+     "pictures",
+     "voices",
+     "poses",
+     "movements",
+     "expressions"
+    ],
+    "description": "Everything about one avatar. avatar.json in its folder has this form too."
+   },
+   "AvatarId": {
+    "type": "string",
+    "pattern": "^[a-z0-9-]{1,40}$",
+    "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+   },
+   "Back": {
+    "additionalProperties": false,
+    "description": "One step back.",
+    "properties": {
+     "type": {
+      "const": "back",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "type": "object"
+   },
+   "Body_change": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 20
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "person": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "ai",
+         "real"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A real person: no photo is taken in without the signed form as `consent`."
+     },
+     "look": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "man",
+         "woman"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "voice_words": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 80
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Words about the voice."
+     },
+     "rented": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The signed form allows it that rented machines get the photos."
+     },
+     "consent": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "binary",
+        "contentMediaType": "application/octet-stream"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "Body_create": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 20,
+      "default": ""
+     },
+     "person": {
+      "type": "string",
+      "enum": [
+       "ai",
+       "real"
+      ],
+      "description": "A real person: no photo is taken in without the signed form as `consent`.",
+      "default": "ai"
+     },
+     "look": {
+      "type": "string",
+      "enum": [
+       "man",
+       "woman"
+      ],
+      "default": "man"
+     },
+     "voice_words": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Words about the voice.",
+      "default": ""
+     },
+     "rented": {
+      "type": "boolean",
+      "description": "The signed form allows it that rented machines get the photos.",
+      "default": false
+     },
+     "consent": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "binary",
+        "contentMediaType": "application/octet-stream"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "Body_import_avatar": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "format": "binary",
+      "contentMediaType": "application/octet-stream"
+     }
+    },
+    "type": "object",
+    "required": [
+     "file"
+    ]
+   },
+   "Body_photos": {
+    "properties": {
+     "files": {
+      "items": {
+       "type": "string",
+       "format": "binary",
+       "contentMediaType": "application/octet-stream"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "files"
+    ]
+   },
+   "Bye": {
+    "additionalProperties": false,
+    "properties": {
+     "type": {
+      "const": "bye",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "type": "object"
+   },
+   "Caption": {
+    "additionalProperties": false,
+    "properties": {
+     "type": {
+      "const": "caption",
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "text": {
+      "type": "string"
+     },
+     "who": {
+      "default": "",
+      "description": "\"\": the teacher.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "at",
+     "seconds",
+     "text",
+     "who"
+    ],
+    "type": "object"
+   },
+   "Check": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "As in trainer/data/checks.json, for example \"same face\"."
+     },
+     "ok": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null: it could not be made on this device, or it needs my own eyes."
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "limit": {
+      "$ref": "#/components/schemas/Limit",
+      "default": {
+       "unit": "",
+       "must": "",
+       "note": ""
+      }
+     },
+     "say": {
+      "type": "string",
+      "description": "One sentence for me. \"\": all is well.",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name",
+     "ok",
+     "value",
+     "limit",
+     "say"
+    ],
+    "description": "One check of a photo or of a result."
+   },
+   "Clear": {
+    "additionalProperties": false,
+    "description": "The answer to \"Is it clear now?\".",
+    "properties": {
+     "type": {
+      "const": "clear",
+      "type": "string"
+     },
+     "question": {
+      "type": "string"
+     },
+     "clear": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "type",
+     "question",
+     "clear"
+    ],
+    "type": "object"
+   },
+   "Clip": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "description": "In plain words."
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "missing",
+       "waiting",
+       "running",
+       "done",
+       "failed"
+      ],
+      "default": "missing"
+     },
+     "file": {
+      "$ref": "#/components/schemas/FilePath",
+      "description": "The version that was chosen.",
+      "default": ""
+     },
+     "preview": {
+      "$ref": "#/components/schemas/FilePath",
+      "description": "A small still picture of a clip.",
+      "default": ""
+     },
+     "practice": {
+      "type": "boolean",
+      "description": "A stand-in from practice mode. The page says so.",
+      "default": false
+     },
+     "tries": {
+      "type": "integer",
+      "default": 0
+     },
+     "again": {
+      "type": "string",
+      "description": "Why it was made again, for example \"a finger was wrong\".",
+      "default": ""
+     },
+     "problem": {
+      "type": "string",
+      "description": "Why no try was good enough.",
+      "default": ""
+     },
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/Check"
+      },
+      "type": "array",
+      "default": []
+     },
+     "word": {
+      "$ref": "#/components/schemas/Word",
+      "default": ""
+     },
+     "group": {
+      "type": "string",
+      "description": "In plain words, for example \"Talking with the hands\"."
+     },
+     "seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "state",
+     "file",
+     "preview",
+     "practice",
+     "tries",
+     "again",
+     "problem",
+     "checks",
+     "word",
+     "group",
+     "seconds"
+    ],
+    "description": "One of the 80 movements or 16 facial expressions."
+   },
+   "Consent": {
+    "properties": {
+     "file": {
+      "$ref": "#/components/schemas/FilePath"
+     },
+     "at": {
+      "$ref": "#/components/schemas/Time"
+     },
+     "rented": {
+      "type": "boolean",
+      "description": "The form allows it that rented machines get the photos."
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "file",
+     "at",
+     "rented"
+    ],
+    "description": "The signed form of a real person."
+   },
+   "Cost": {
+    "properties": {
+     "phase": {
+      "$ref": "#/components/schemas/Phase"
+     },
+     "place": {
+      "$ref": "#/components/schemas/PlaceId"
+     },
+     "gpus": {
+      "type": "integer"
+     },
+     "limit_inr": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rupees"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "My limit, a wall. null: this place costs nothing."
+     },
+     "began": {
+      "$ref": "#/components/schemas/Time"
+     },
+     "ended": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Time"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "end": {
+      "type": "string",
+      "enum": [
+       "",
+       "done",
+       "me",
+       "limit",
+       "failed"
+      ],
+      "description": "Who or what ended it.",
+      "default": ""
+     },
+     "seconds": {
+      "$ref": "#/components/schemas/Seconds",
+      "default": 0
+     },
+     "gpu_seconds": {
+      "$ref": "#/components/schemas/Seconds",
+      "default": 0
+     },
+     "inr": {
+      "$ref": "#/components/schemas/Rupees",
+      "default": 0
+     },
+     "example": {
+      "type": "boolean",
+      "description": "Practice: the rupees are examples, nothing is charged.",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "phase",
+     "place",
+     "gpus",
+     "limit_inr",
+     "began",
+     "ended",
+     "end",
+     "seconds",
+     "gpu_seconds",
+     "inr",
+     "example"
+    ],
+    "description": "One run: where, how long, for how much. In the list of an avatar the newest is the last one; it grows while it runs."
+   },
+   "Cue": {
+    "additionalProperties": false,
+    "description": "One row of the timeline: what begins at which second.",
+    "properties": {
+     "at": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "step": {
+      "type": "string"
+     },
+     "what": {
+      "enum": [
+       "say",
+       "write",
+       "movement",
+       "expression",
+       "view",
+       "page",
+       "wait"
+      ],
+      "type": "string"
+     },
+     "id": {
+      "default": "",
+      "description": "Which movement, expression or view.",
+      "type": "string"
+     },
+     "speed": {
+      "default": 1,
+      "description": "Turning, walking and raising the stylus may play up to 1.3 times as fast.",
+      "type": "number"
+     },
+     "why": {
+      "default": "",
+      "description": "The rule that chose it.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "seconds",
+     "step",
+     "what",
+     "id",
+     "speed",
+     "why"
+    ],
+    "type": "object"
+   },
+   "Delete": {
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "description": "Everything of the avatar goes. It needs the name, typed by me."
+   },
+   "Estimate": {
+    "properties": {
+     "gpus": {
+      "type": "integer"
+     },
+     "seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "inr": {
+      "$ref": "#/components/schemas/Rupees",
+      "description": "With the reserve."
+     },
+     "reserve_inr": {
+      "$ref": "#/components/schemas/Rupees"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "gpus",
+     "seconds",
+     "inr",
+     "reserve_inr"
+    ],
+    "description": "Time and cost of the open work of an avatar on so many GPUs."
+   },
+   "Event": {
+    "additionalProperties": false,
+    "description": "One line of GET /avatars/{id}/events. After a lost connection the browser sends the last number it has seen, and the rest follows.",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "at": {
+      "$ref": "#/components/schemas/Time"
+     },
+     "kind": {
+      "description": "state, result, again: ask for the avatar again. lost: a GPU dropped out. gone: the avatar was deleted.",
+      "enum": [
+       "state",
+       "progress",
+       "result",
+       "again",
+       "lost",
+       "info",
+       "gone"
+      ],
+      "type": "string"
+     },
+     "say": {
+      "default": "",
+      "description": "One plain sentence for the page. \"\": there is nothing to say.",
+      "type": "string"
+     },
+     "state": {
+      "$ref": "#/components/schemas/State"
+     },
+     "progress": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Progress"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "item": {
+      "default": "",
+      "description": "The result that is new, for example \"movements/point_2\".",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "at",
+     "kind",
+     "say",
+     "state",
+     "progress",
+     "item"
+    ],
+    "type": "object"
+   },
+   "Export": {
+    "properties": {
+     "what": {
+      "type": "string",
+      "enum": [
+       "chosen",
+       "everything"
+      ],
+      "default": "chosen"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "description": "The whole avatar as one zip for the other device, or only what was chosen."
+   },
+   "FacePicture": {
+    "additionalProperties": false,
+    "description": "One picture of the live face. The JPEG is the next binary message. A picture that comes too late is dropped.",
+    "properties": {
+     "type": {
+      "const": "face",
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "expression": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "at",
+     "expression"
+    ],
+    "type": "object"
+   },
+   "FilePath": {
+    "type": "string",
+    "description": "A path in the folder of the avatar, for GET /avatars/{id}/files/{path}. \"\": there is none yet. A new version always has a new path."
+   },
+   "FromBrowser": {
+    "discriminator": {
+     "mapping": {
+      "back": "#/components/schemas/Back",
+      "bye": "#/components/schemas/Bye",
+      "clear": "#/components/schemas/Clear",
+      "go_on": "#/components/schemas/GoOn",
+      "hello": "#/components/schemas/Hello",
+      "pause": "#/components/schemas/Pause",
+      "question": "#/components/schemas/Question",
+      "ready": "#/components/schemas/Ready",
+      "stroke": "#/components/schemas/Stroke"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/Hello"
+     },
+     {
+      "$ref": "#/components/schemas/Ready"
+     },
+     {
+      "$ref": "#/components/schemas/Stroke"
+     },
+     {
+      "$ref": "#/components/schemas/Question"
+     },
+     {
+      "$ref": "#/components/schemas/Clear"
+     },
+     {
+      "$ref": "#/components/schemas/Pause"
+     },
+     {
+      "$ref": "#/components/schemas/GoOn"
+     },
+     {
+      "$ref": "#/components/schemas/Back"
+     },
+     {
+      "$ref": "#/components/schemas/Bye"
+     }
+    ]
+   },
+   "FromServer": {
+    "discriminator": {
+     "mapping": {
+      "answer": "#/components/schemas/Answer",
+      "caption": "#/components/schemas/Caption",
+      "face": "#/components/schemas/FacePicture",
+      "line": "#/components/schemas/Line",
+      "plan": "#/components/schemas/Plan",
+      "problem": "#/components/schemas/LiveProblem",
+      "side_note": "#/components/schemas/SideNote",
+      "sound": "#/components/schemas/Sound",
+      "status": "#/components/schemas/Status",
+      "view": "#/components/schemas/View"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/Plan"
+     },
+     {
+      "$ref": "#/components/schemas/Line"
+     },
+     {
+      "$ref": "#/components/schemas/Sound"
+     },
+     {
+      "$ref": "#/components/schemas/Caption"
+     },
+     {
+      "$ref": "#/components/schemas/FacePicture"
+     },
+     {
+      "$ref": "#/components/schemas/View"
+     },
+     {
+      "$ref": "#/components/schemas/Answer"
+     },
+     {
+      "$ref": "#/components/schemas/SideNote"
+     },
+     {
+      "$ref": "#/components/schemas/Status"
+     },
+     {
+      "$ref": "#/components/schemas/LiveProblem"
+     }
+    ]
+   },
+   "GoOn": {
+    "additionalProperties": false,
+    "properties": {
+     "type": {
+      "const": "go_on",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "type": "object"
+   },
+   "GoOnWith": {
+    "properties": {
+     "place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceId"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "gpus": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 8.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "limit_inr": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rupees"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "description": "Goes on where it was stopped. null: as before."
+   },
+   "Hello": {
+    "additionalProperties": false,
+    "description": "The first message.",
+    "properties": {
+     "type": {
+      "const": "hello",
+      "type": "string"
+     },
+     "lesson": {
+      "type": "string"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/At"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "After a lost connection: go on here. null: from the beginning."
+     }
+    },
+    "required": [
+     "type",
+     "lesson"
+    ],
+    "type": "object"
+   },
+   "Job": {
+    "additionalProperties": false,
+    "description": "job.json: one piece of work. `python -m trainer.run_job <folder>` does it, the same way on every place.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "avatar": {
+      "$ref": "#/components/schemas/AvatarId"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/JobKind"
+     },
+     "step": {
+      "$ref": "#/components/schemas/StepId"
+     },
+     "item": {
+      "description": "What it makes: a picture, a pose, a movement, an expression, a voice.",
+      "type": "string"
+     },
+     "name": {
+      "description": "In plain words.",
+      "type": "string"
+     },
+     "attempt": {
+      "description": "Which try this is.",
+      "minimum": 1,
+      "type": "integer"
+     },
+     "needs": {
+      "default": [],
+      "description": "Results that have to be there first, for example \"poses/write2\".",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "inputs": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "default": {},
+      "description": "Name of the input: file in the folder in/.",
+      "type": "object"
+     },
+     "settings": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/JsonValue"
+      },
+      "default": {},
+      "type": "object"
+     },
+     "memory_gb": {
+      "type": "number"
+     },
+     "minutes": {
+      "description": "Expected.",
+      "type": "number"
+     }
+    },
+    "required": [
+     "id",
+     "avatar",
+     "kind",
+     "step",
+     "item",
+     "name",
+     "attempt",
+     "needs",
+     "inputs",
+     "settings",
+     "memory_gb",
+     "minutes"
+    ],
+    "type": "object"
+   },
+   "JobKind": {
+    "enum": [
+     "picture.make",
+     "pose.make",
+     "look.train",
+     "clip.make",
+     "clip.finish",
+     "voice.make",
+     "voice.read",
+     "voice.train",
+     "voice.prove",
+     "face.film",
+     "lesson.make"
+    ],
+    "type": "string"
+   },
+   "JobResult": {
+    "additionalProperties": false,
+    "description": "result.json. It is written last: a job folder that has one is complete. A check that failed is normal work, not an error.",
+    "properties": {
+     "job": {
+      "type": "string"
+     },
+     "error": {
+      "default": "",
+      "description": "What broke, in one sentence. \"\": it worked.",
+      "type": "string"
+     },
+     "files": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "default": {},
+      "description": "Name of the result: file in the folder out/.",
+      "type": "object"
+     },
+     "checks": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Check"
+      },
+      "type": "array"
+     },
+     "place": {
+      "$ref": "#/components/schemas/PlaceId"
+     },
+     "gpu": {
+      "default": "",
+      "type": "string"
+     },
+     "seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "memory_gb": {
+      "default": 0,
+      "type": "number"
+     },
+     "practice": {
+      "default": false,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "job",
+     "error",
+     "files",
+     "checks",
+     "place",
+     "gpu",
+     "seconds",
+     "memory_gb",
+     "practice"
+    ],
+    "type": "object"
+   },
+   "JsonValue": {},
+   "Lesson": {
+    "additionalProperties": false,
+    "description": "A lesson: a list of small steps. The timeline gives every sentence, stroke and pose its time.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "teacher": {
+      "type": "string"
+     },
+     "language": {
+      "type": "string"
+     },
+     "direction": {
+      "enum": [
+       "ltr",
+       "rtl"
+      ],
+      "type": "string"
+     },
+     "mood": {
+      "description": "In a serious lesson nobody smiles, praises or laughs.",
+      "enum": [
+       "cheerful",
+       "serious"
+      ],
+      "type": "string"
+     },
+     "about": {
+      "default": "",
+      "type": "string"
+     },
+     "sound_minutes": {
+      "type": "number"
+     },
+     "with_turns": {
+      "default": "",
+      "type": "string"
+     },
+     "practice_voice": {
+      "default": "",
+      "type": "string"
+     },
+     "stroke_seconds": {
+      "default": "",
+      "type": "string"
+     },
+     "when_not_sure": {
+      "$ref": "#/components/schemas/Spoken"
+     },
+     "steps": {
+      "items": {
+       "$ref": "#/components/schemas/LessonStep"
+      },
+      "type": "array"
+     },
+     "questions": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/LessonQuestion"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "teacher",
+     "language",
+     "direction",
+     "mood",
+     "about",
+     "sound_minutes",
+     "with_turns",
+     "practice_voice",
+     "stroke_seconds",
+     "when_not_sure",
+     "steps",
+     "questions"
+    ],
+    "type": "object"
+   },
+   "LessonEvent": {
+    "enum": [
+     "lesson.start",
+     "lesson.end",
+     "speak",
+     "speak.together",
+     "speak.apart",
+     "speak.bigger",
+     "speak.smaller",
+     "speak.equal",
+     "speak.steps",
+     "board.write",
+     "board.point",
+     "board.underline",
+     "board.circle",
+     "board.new_page",
+     "board.show",
+     "ask.class"
+    ],
+    "type": "string"
+   },
+   "LessonPlace": {
+    "additionalProperties": false,
+    "properties": {
+     "step": {
+      "type": "string"
+     },
+     "part": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "step",
+     "part"
+    ],
+    "type": "object"
+   },
+   "LessonQuestion": {
+    "additionalProperties": false,
+    "description": "A question that is asked in the sample lesson, with its answer.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "student": {
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/LessonPlace"
+     },
+     "about": {
+      "enum": [
+       "the lesson",
+       "something else"
+      ],
+      "type": "string"
+     },
+     "question": {
+      "type": "string"
+     },
+     "shown": {
+      "default": "",
+      "description": "How the question is written, if not as it is spoken.",
+      "type": "string"
+     },
+     "ready_sentence": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What he says at once, while the answer is being made."
+     },
+     "answer": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "side_note": {
+      "default": "",
+      "type": "string"
+     },
+     "then": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "note": {
+      "default": "",
+      "type": "string"
+     },
+     "question_audio": {
+      "type": "string"
+     },
+     "ready_sentence_audio": {
+      "default": "",
+      "type": "string"
+     },
+     "answer_audio": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "then_audio": {
+      "default": "",
+      "type": "string"
+     },
+     "seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     }
+    },
+    "required": [
+     "id",
+     "student",
+     "at",
+     "about",
+     "question",
+     "shown",
+     "ready_sentence",
+     "answer",
+     "side_note",
+     "then",
+     "note",
+     "question_audio",
+     "ready_sentence_audio",
+     "answer_audio",
+     "then_audio",
+     "seconds"
+    ],
+    "type": "object"
+   },
+   "LessonStep": {
+    "additionalProperties": false,
+    "description": "One small step of a lesson. Its event chooses the movement, after choice_rules.json.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "event": {
+      "$ref": "#/components/schemas/LessonEvent"
+     },
+     "say": {
+      "default": "",
+      "type": "string"
+     },
+     "audio": {
+      "default": "",
+      "description": "Its sound file.",
+      "type": "string"
+     },
+     "seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "line": {
+      "anyOf": [
+       {
+        "maximum": 5,
+        "minimum": 1,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The line on the page of the board."
+     },
+     "height": {
+      "anyOf": [
+       {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The pose in which he writes."
+     },
+     "color": {
+      "default": "",
+      "enum": [
+       "",
+       "white",
+       "yellow",
+       "blue"
+      ],
+      "type": "string"
+     },
+     "parts": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Writing"
+      },
+      "type": "array"
+     },
+     "target": {
+      "default": "",
+      "description": "What he points at.",
+      "type": "string"
+     },
+     "wait": {
+      "$ref": "#/components/schemas/Seconds",
+      "default": 0,
+      "description": "So long he waits after a question to the class."
+     },
+     "expression": {
+      "default": "",
+      "description": "Another facial expression than the rule would take.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "say",
+     "audio",
+     "seconds",
+     "line",
+     "height",
+     "color",
+     "parts",
+     "target",
+     "wait",
+     "expression"
+    ],
+    "type": "object"
+   },
+   "Limit": {
+    "properties": {
+     "min": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "max": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "unit": {
+      "type": "string",
+      "default": ""
+     },
+     "must": {
+      "type": "string",
+      "default": ""
+     },
+     "note": {
+      "type": "string",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "min",
+     "max",
+     "unit",
+     "must",
+     "note"
+    ],
+    "description": "What a value has to keep, as in trainer/data/checks.json: a number, or words."
+   },
+   "Line": {
+    "additionalProperties": false,
+    "description": "What he writes into one line of the board.",
+    "properties": {
+     "type": {
+      "const": "line",
+      "type": "string"
+     },
+     "step": {
+      "type": "string"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "line": {
+      "type": "integer"
+     },
+     "color": {
+      "enum": [
+       "white",
+       "yellow",
+       "blue"
+      ],
+      "type": "string"
+     },
+     "parts": {
+      "items": {
+       "$ref": "#/components/schemas/Writing"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "type",
+     "step",
+     "page",
+     "line",
+     "color",
+     "parts"
+    ],
+    "type": "object"
+   },
+   "LiveProblem": {
+    "additionalProperties": false,
+    "description": "Something does not work. The lesson goes on in a simpler way where it can.",
+    "properties": {
+     "type": {
+      "const": "problem",
+      "type": "string"
+     },
+     "problem": {
+      "$ref": "#/components/schemas/Problem"
+     }
+    },
+    "required": [
+     "type",
+     "problem"
+    ],
+    "type": "object"
+   },
+   "MovePhoto": {
+    "properties": {
+     "place": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "place"
+    ],
+    "description": "Another place for a photo."
+   },
+   "Part": {
+    "properties": {
+     "id": {
+      "$ref": "#/components/schemas/PartId"
+     },
+     "name": {
+      "type": "string"
+     },
+     "at": {
+      "type": "string",
+      "enum": [
+       "first",
+       "second"
+      ],
+      "description": "At which yes."
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "waiting",
+       "running",
+       "done"
+      ],
+      "default": "waiting"
+     },
+     "word": {
+      "$ref": "#/components/schemas/Word",
+      "default": ""
+     },
+     "wrong": {
+      "type": "string",
+      "description": "What is wrong, in my words.",
+      "default": ""
+     },
+     "items": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "The single items that I named. None: the whole part.",
+      "default": []
+     },
+     "new": {
+      "type": "boolean",
+      "description": "It was made again and I have not judged the new version yet.",
+      "default": false
+     },
+     "again": {
+      "type": "integer",
+      "default": 0
+     },
+     "most_again": {
+      "type": "integer",
+      "default": 3
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "at",
+     "state",
+     "word",
+     "wrong",
+     "items",
+     "new",
+     "again",
+     "most_again"
+    ],
+    "description": "One thing that I judge as a whole."
+   },
+   "PartId": {
+    "type": "string",
+    "enum": [
+     "pictures",
+     "voices",
+     "look",
+     "movements",
+     "expressions",
+     "voice",
+     "writing",
+     "questions"
+    ],
+    "description": "pictures and voices belong to the first yes, the other six to the second."
+   },
+   "Pause": {
+    "additionalProperties": false,
+    "properties": {
+     "type": {
+      "const": "pause",
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/At"
+     }
+    },
+    "required": [
+     "type",
+     "at"
+    ],
+    "type": "object"
+   },
+   "Phase": {
+    "type": "string",
+    "enum": [
+     "checking",
+     "training"
+    ],
+    "description": "checking makes the missing pictures and four voices, training does everything after the first yes."
+   },
+   "Photo": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "place": {
+      "type": "string",
+      "description": "Which of the 27 pictures it is, for example \"head_45_left\". \"\": the program is not sure, I choose.",
+      "default": ""
+     },
+     "by_me": {
+      "type": "boolean",
+      "description": "I chose this place myself.",
+      "default": false
+     },
+     "file": {
+      "$ref": "#/components/schemas/FilePath"
+     },
+     "size": {
+      "prefixItems": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "integer"
+       }
+      ],
+      "type": "array",
+      "maxItems": 2,
+      "minItems": 2,
+      "description": "Width and height in pixels."
+     },
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/Check"
+      },
+      "type": "array",
+      "default": []
+     },
+     "problem": {
+      "type": "string",
+      "description": "What is wrong with it. \"\": it is good.",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "place",
+     "by_me",
+     "file",
+     "size",
+     "checks",
+     "problem"
+    ],
+    "description": "A photo that I uploaded. Place, time and camera are removed from the file before it is stored."
+   },
+   "Picture": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "description": "In plain words."
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "missing",
+       "waiting",
+       "running",
+       "done",
+       "failed"
+      ],
+      "default": "missing"
+     },
+     "file": {
+      "$ref": "#/components/schemas/FilePath",
+      "description": "The version that was chosen.",
+      "default": ""
+     },
+     "preview": {
+      "$ref": "#/components/schemas/FilePath",
+      "description": "A small still picture of a clip.",
+      "default": ""
+     },
+     "practice": {
+      "type": "boolean",
+      "description": "A stand-in from practice mode. The page says so.",
+      "default": false
+     },
+     "tries": {
+      "type": "integer",
+      "default": 0
+     },
+     "again": {
+      "type": "string",
+      "description": "Why it was made again, for example \"a finger was wrong\".",
+      "default": ""
+     },
+     "problem": {
+      "type": "string",
+      "description": "Why no try was good enough.",
+      "default": ""
+     },
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/Check"
+      },
+      "type": "array",
+      "default": []
+     },
+     "word": {
+      "$ref": "#/components/schemas/Word",
+      "default": ""
+     },
+     "by_me": {
+      "type": "boolean",
+      "description": "My own photo. Otherwise the module made it.",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "state",
+     "file",
+     "preview",
+     "practice",
+     "tries",
+     "again",
+     "problem",
+     "checks",
+     "word",
+     "by_me"
+    ],
+    "description": "One of the 27 pictures of an avatar."
+   },
+   "Place": {
+    "properties": {
+     "id": {
+      "$ref": "#/components/schemas/PlaceId"
+     },
+     "name": {
+      "type": "string"
+     },
+     "about": {
+      "type": "string"
+     },
+     "ready": {
+      "type": "boolean"
+     },
+     "why": {
+      "type": "string",
+      "description": "Why it is not ready.",
+      "default": ""
+     },
+     "example": {
+      "type": "boolean",
+      "description": "Practice: time and rupees are examples, nothing is charged.",
+      "default": false
+     },
+     "inr_per_hour": {
+      "$ref": "#/components/schemas/Rupees",
+      "description": "For one GPU."
+     },
+     "most_gpus": {
+      "type": "integer"
+     },
+     "best_gpus": {
+      "type": "integer",
+      "description": "The number that the page suggests."
+     },
+     "needs_limit": {
+      "type": "boolean",
+      "description": "Rented: it never starts without my limit in rupees."
+     },
+     "running": {
+      "type": "integer",
+      "description": "Machines that are at work now.",
+      "default": 0
+     },
+     "checking": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Estimate"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "For the avatar that was asked for. null: nothing is open."
+     },
+     "training": {
+      "items": {
+       "$ref": "#/components/schemas/Estimate"
+      },
+      "type": "array",
+      "description": "For 1, 2, 3 ... GPUs.",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "about",
+     "ready",
+     "why",
+     "example",
+     "inr_per_hour",
+     "most_gpus",
+     "best_gpus",
+     "needs_limit",
+     "running",
+     "checking",
+     "training"
+    ],
+    "description": "Where jobs can run."
+   },
+   "PlaceId": {
+    "type": "string",
+    "enum": [
+     "practice",
+     "desktop",
+     "amd",
+     "modal",
+     "runpod"
+    ]
+   },
+   "Plan": {
+    "additionalProperties": false,
+    "description": "What comes next, at least two seconds ahead. It replaces everything that was planned from `start` on.",
+    "properties": {
+     "type": {
+      "const": "plan",
+      "type": "string"
+     },
+     "start": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "cues": {
+      "items": {
+       "$ref": "#/components/schemas/Cue"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "type",
+     "start",
+     "cues"
+    ],
+    "type": "object"
+   },
+   "Problem": {
+    "properties": {
+     "say": {
+      "type": "string"
+     },
+     "do": {
+      "type": "string",
+      "enum": [
+       "",
+       "go_on",
+       "photos",
+       "consent",
+       "check",
+       "approve",
+       "train",
+       "places",
+       "setup"
+      ],
+      "description": "Where the button leads. \"\": there is nothing to press.",
+      "default": ""
+     },
+     "button": {
+      "type": "string",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "say",
+     "do",
+     "button"
+    ],
+    "description": "One plain sentence, and the one button that helps. Every answer with a status from 400 on has this form."
+   },
+   "Progress": {
+    "properties": {
+     "percent": {
+      "type": "integer",
+      "maximum": 100.0,
+      "minimum": 0.0
+     },
+     "seconds_left": {
+      "$ref": "#/components/schemas/Seconds",
+      "description": "An estimate."
+     },
+     "now": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "What is being made at this moment, one entry for each GPU.",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "percent",
+     "seconds_left",
+     "now"
+    ],
+    "description": "How far the present run is."
+   },
+   "Question": {
+    "additionalProperties": false,
+    "description": "The lesson has stopped in the browser already. A typed question has its text. A spoken one is a message with \"begins\", then its sound as binary\nmessages (16 bit, 16,000 values a second, one channel), then a message with \"ends\".",
+    "properties": {
+     "type": {
+      "const": "question",
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/At"
+     },
+     "text": {
+      "default": "",
+      "type": "string"
+     },
+     "sound": {
+      "default": "",
+      "enum": [
+       "",
+       "begins",
+       "ends"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "at"
+    ],
+    "type": "object"
+   },
+   "Ready": {
+    "additionalProperties": false,
+    "description": "The clips and sounds up to this second of the lesson are loaded.",
+    "properties": {
+     "type": {
+      "const": "ready",
+      "type": "string"
+     },
+     "until": {
+      "$ref": "#/components/schemas/Seconds"
+     }
+    },
+    "required": [
+     "type",
+     "until"
+    ],
+    "type": "object"
+   },
+   "Result": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "description": "In plain words."
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "missing",
+       "waiting",
+       "running",
+       "done",
+       "failed"
+      ],
+      "default": "missing"
+     },
+     "file": {
+      "$ref": "#/components/schemas/FilePath",
+      "description": "The version that was chosen.",
+      "default": ""
+     },
+     "preview": {
+      "$ref": "#/components/schemas/FilePath",
+      "description": "A small still picture of a clip.",
+      "default": ""
+     },
+     "practice": {
+      "type": "boolean",
+      "description": "A stand-in from practice mode. The page says so.",
+      "default": false
+     },
+     "tries": {
+      "type": "integer",
+      "default": 0
+     },
+     "again": {
+      "type": "string",
+      "description": "Why it was made again, for example \"a finger was wrong\".",
+      "default": ""
+     },
+     "problem": {
+      "type": "string",
+      "description": "Why no try was good enough.",
+      "default": ""
+     },
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/Check"
+      },
+      "type": "array",
+      "default": []
+     },
+     "word": {
+      "$ref": "#/components/schemas/Word",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "state",
+     "file",
+     "preview",
+     "practice",
+     "tries",
+     "again",
+     "problem",
+     "checks",
+     "word"
+    ],
+    "description": "What the pages show of everything that the module makes."
+   },
+   "Rupees": {
+    "type": "number",
+    "minimum": 0.0
+   },
+   "Seconds": {
+    "type": "number",
+    "minimum": 0.0
+   },
+   "Short": {
+    "properties": {
+     "id": {
+      "$ref": "#/components/schemas/AvatarId"
+     },
+     "name": {
+      "type": "string"
+     },
+     "state": {
+      "$ref": "#/components/schemas/State"
+     },
+     "percent": {
+      "type": "integer",
+      "default": 0
+     },
+     "face": {
+      "$ref": "#/components/schemas/FilePath",
+      "default": ""
+     },
+     "changed": {
+      "$ref": "#/components/schemas/Time"
+     },
+     "practice": {
+      "type": "boolean",
+      "description": "Some of its results are stand-ins from practice mode.",
+      "default": false
+     },
+     "example": {
+      "type": "boolean",
+      "description": "The sample avatar of the kit.",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "state",
+     "percent",
+     "face",
+     "changed",
+     "practice",
+     "example"
+    ],
+    "description": "One avatar in the list."
+   },
+   "SideNote": {
+    "additionalProperties": false,
+    "description": "A short note beside the lesson on the board.",
+    "properties": {
+     "type": {
+      "const": "side_note",
+      "type": "string"
+     },
+     "question": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/Seconds"
+     }
+    },
+    "required": [
+     "type",
+     "question",
+     "text",
+     "at"
+    ],
+    "type": "object"
+   },
+   "Sound": {
+    "additionalProperties": false,
+    "description": "One sentence.",
+    "properties": {
+     "type": {
+      "const": "sound",
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "file": {
+      "$ref": "#/components/schemas/FilePath",
+      "default": "",
+      "description": "\"\": the sound follows as the next binary message."
+     },
+     "words": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/SpokenWord"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "at",
+     "seconds",
+     "file",
+     "words"
+    ],
+    "type": "object"
+   },
+   "Spoken": {
+    "additionalProperties": false,
+    "properties": {
+     "say": {
+      "type": "string"
+     },
+     "audio": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "say",
+     "audio"
+    ],
+    "type": "object"
+   },
+   "SpokenWord": {
+    "additionalProperties": false,
+    "properties": {
+     "word": {
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     }
+    },
+    "required": [
+     "word",
+     "at",
+     "seconds"
+    ],
+    "type": "object"
+   },
+   "StartCheck": {
+    "properties": {
+     "place": {
+      "$ref": "#/components/schemas/PlaceId",
+      "default": "practice"
+     },
+     "limit_inr": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rupees"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "description": "Step 2: the missing pictures and four voices."
+   },
+   "State": {
+    "type": "string",
+    "enum": [
+     "draft",
+     "checking",
+     "first_yes",
+     "training",
+     "second_yes",
+     "ready",
+     "stopped",
+     "failed"
+    ],
+    "description": "first_yes and second_yes wait for me. stopped (by me or by my limit) and failed (with a reason) can come from any working state."
+   },
+   "Status": {
+    "additionalProperties": false,
+    "properties": {
+     "type": {
+      "const": "status",
+      "type": "string"
+     },
+     "now": {
+      "enum": [
+       "loading",
+       "teaching",
+       "listening",
+       "thinking",
+       "answering",
+       "paused",
+       "ended"
+      ],
+      "type": "string"
+     },
+     "say": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "now",
+     "say"
+    ],
+    "type": "object"
+   },
+   "Step": {
+    "properties": {
+     "id": {
+      "$ref": "#/components/schemas/StepId"
+     },
+     "name": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string",
+      "description": "What happens in it."
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "waiting",
+       "running",
+       "done",
+       "failed"
+      ],
+      "default": "waiting"
+     },
+     "done": {
+      "type": "integer",
+      "default": 0
+     },
+     "total": {
+      "type": "integer",
+      "default": 0
+     },
+     "result": {
+      "type": "string",
+      "description": "What came out, for example \"Face match 0.63, needs 0.50\".",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "text",
+     "state",
+     "done",
+     "total",
+     "result"
+    ],
+    "description": "One of the eight steps."
+   },
+   "StepId": {
+    "type": "string",
+    "enum": [
+     "upload",
+     "check",
+     "look",
+     "movements",
+     "voice",
+     "face",
+     "teach",
+     "publish"
+    ]
+   },
+   "Stopped": {
+    "properties": {
+     "place": {
+      "$ref": "#/components/schemas/PlaceId"
+     },
+     "stopped": {
+      "type": "integer"
+     },
+     "left": {
+      "type": "integer",
+      "description": "Machines that the provider still lists. It has to be 0."
+     },
+     "say": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "place",
+     "stopped",
+     "left",
+     "say"
+    ],
+    "description": "The proof after \"stop everything\": what the provider itself says."
+   },
+   "Stroke": {
+    "additionalProperties": false,
+    "description": "This stroke is drawn.",
+    "properties": {
+     "type": {
+      "const": "stroke",
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/At"
+     }
+    },
+    "required": [
+     "type",
+     "at"
+    ],
+    "type": "object"
+   },
+   "Time": {
+    "type": "string",
+    "format": "date-time"
+   },
+   "Train": {
+    "properties": {
+     "place": {
+      "$ref": "#/components/schemas/PlaceId"
+     },
+     "gpus": {
+      "type": "integer",
+      "maximum": 8.0,
+      "minimum": 1.0
+     },
+     "limit_inr": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rupees"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "place",
+     "gpus"
+    ],
+    "description": "My yes to this one run. A rented place does not start without a limit."
+   },
+   "Upload": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "description": "Its name on my device."
+     },
+     "photo": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Photo"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null: it was not taken in."
+     },
+     "problem": {
+      "type": "string",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "file",
+     "photo",
+     "problem"
+    ],
+    "description": "What became of one file that I sent."
+   },
+   "Verdict": {
+    "properties": {
+     "part": {
+      "$ref": "#/components/schemas/PartId"
+     },
+     "word": {
+      "type": "string",
+      "enum": [
+       "good",
+       "again"
+      ]
+     },
+     "wrong": {
+      "type": "string",
+      "maxLength": 300,
+      "default": ""
+     },
+     "items": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "part",
+     "word"
+    ],
+    "description": "My word on a part, or on single items of it. \"again\" leads back to checking or training, only for this."
+   },
+   "View": {
+    "additionalProperties": false,
+    "properties": {
+     "type": {
+      "const": "view",
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "view": {
+      "enum": [
+       "close",
+       "board",
+       "full"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "at",
+     "view"
+    ],
+    "type": "object"
+   },
+   "Voice": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "description": "In plain words."
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "missing",
+       "waiting",
+       "running",
+       "done",
+       "failed"
+      ],
+      "default": "missing"
+     },
+     "file": {
+      "$ref": "#/components/schemas/FilePath",
+      "description": "The version that was chosen.",
+      "default": ""
+     },
+     "preview": {
+      "$ref": "#/components/schemas/FilePath",
+      "description": "A small still picture of a clip.",
+      "default": ""
+     },
+     "practice": {
+      "type": "boolean",
+      "description": "A stand-in from practice mode. The page says so.",
+      "default": false
+     },
+     "tries": {
+      "type": "integer",
+      "default": 0
+     },
+     "again": {
+      "type": "string",
+      "description": "Why it was made again, for example \"a finger was wrong\".",
+      "default": ""
+     },
+     "problem": {
+      "type": "string",
+      "description": "Why no try was good enough.",
+      "default": ""
+     },
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/Check"
+      },
+      "type": "array",
+      "default": []
+     },
+     "word": {
+      "$ref": "#/components/schemas/Word",
+      "default": ""
+     },
+     "about": {
+      "type": "string",
+      "description": "The description from which it was made."
+     },
+     "says": {
+      "type": "string",
+      "description": "The sentence in the sound file."
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "state",
+     "file",
+     "preview",
+     "practice",
+     "tries",
+     "again",
+     "problem",
+     "checks",
+     "word",
+     "about",
+     "says"
+    ],
+    "description": "One of the four voices to choose from."
+   },
+   "Word": {
+    "type": "string",
+    "enum": [
+     "",
+     "good",
+     "again"
+    ],
+    "description": "My word on it. \"\": I have not judged it yet."
+   },
+   "Writing": {
+    "additionalProperties": false,
+    "description": "A few signs on the board, and the words that are spoken with them.",
+    "properties": {
+     "say": {
+      "type": "string"
+     },
+     "write": {
+      "type": "string"
+     },
+     "at": {
+      "$ref": "#/components/schemas/Seconds",
+      "description": "The second in the sound file at which the words begin. Its strokes start there."
+     },
+     "speech_seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     },
+     "write_seconds": {
+      "$ref": "#/components/schemas/Seconds"
+     }
+    },
+    "required": [
+     "say",
+     "write",
+     "at",
+     "speech_seconds",
+     "write_seconds"
+    ],
+    "type": "object"
+   },
+   "Yes": {
+    "properties": {
+     "first": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Time"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "second": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Time"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "first",
+     "second"
+    ],
+    "description": "My two approvals, with their time."
+   }
+  }
+ }
+}

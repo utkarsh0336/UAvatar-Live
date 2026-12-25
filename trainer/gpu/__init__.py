@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..home import load
+from ..lists import load
 
 
 class Lost(Exception):
@@ -60,7 +60,7 @@ class Place:
 
 
 class Later(Place):
-    """A place that a later stage brings."""
+    """A place that a later prompt brings."""
 
     def why_not(self) -> str:
         return self.note
@@ -71,22 +71,27 @@ def _price(id: str) -> dict:
 
 
 class Desktop(Later):
-    id, name, note = "desktop", "My desktop", "Real work on the RTX 3050 comes with stage 5."
+    id, name, note = "desktop", "My desktop", "Real work on the RTX 3050 comes with prompt 9."
+
+
+class Amd(Later):
+    id, name, note = "amd", "AMD Developer Cloud", "Comes with prompt 13. You decide then."
+    usd_per_hour, needs_limit = _price("amd")["usd_per_hour"], True
 
 
 class Modal(Later):
-    id, name, note = "modal", "Modal", "Comes with stage 6. You decide then."
+    id, name, note = "modal", "Modal", "Comes with prompt 13. You decide then."
     usd_per_hour, most_gpus, needs_limit = _price("modal")["usd_per_hour"], 8, True
 
 
 class RunPod(Later):
-    id, name, note = "runpod", "RunPod", "Comes with stage 6. You decide then."
+    id, name, note = "runpod", "RunPod", "Comes with prompt 13. You decide then."
     usd_per_hour, most_gpus, needs_limit = _price("runpod")["usd_per_hour"], 8, True
 
 
 def places() -> dict[str, type[Place]]:
     from .practice import Practice
-    return {p.id: p for p in (Practice, Desktop, Modal, RunPod)}
+    return {p.id: p for p in (Practice, Desktop, Amd, Modal, RunPod)}
 
 
 def rupees(place: Place | type[Place], gpu_seconds: float) -> float:
@@ -98,7 +103,7 @@ RESERVE = 1.25  # late machines, and parts that are made again
 
 
 def estimate(place: Place | type[Place], gpus: int, jobs: list[dict]) -> dict:
-    """Time and cost of these jobs. The lesson waits for all the others. The cost holds a reserve of 25 %. Both are estimates until stage 7."""
+    """Time and cost of these jobs. The lesson waits for all the others. The cost holds a reserve of 25 %. Both are estimates until prompt 14."""
     last = sum(j["seconds"] for j in jobs if j["step"] == "teach")
     seconds = START_SECONDS + sum(j["seconds"] for j in jobs if j["step"] != "teach") / gpus + last
     return {"gpus": gpus, "seconds": round(seconds), "inr": round(rupees(place, gpus * seconds) * RESERVE)}
