@@ -1,0 +1,85 @@
+# Start here: one log for both devices
+
+This folder is the common memory of the desktop and the laptop. Claude reads this file first in every session, on both devices, and goes on by itself with "Next step".
+What was done on which day stands in one file for each day: [2026-12-25.md](2026-12-25.md) is the newest, [before-2026-12-25.md](before-2026-12-25.md) holds everything before it.
+
+**Aapke liye (simple Hindi):**
+
+1. VS Code mein repo folder kholo aur Claude Code start karo.
+2. Likho: **start**. Claude khud `git pull` karega, yeh file padhega aur "Next step" se kaam aage badhayega.
+3. Device badalna ho to likho: **device change**. Claude test karega, aaj ki file likhega, push karega aur batayega ki koi file haath se copy karni hai ya nahi.
+4. Ek time par sirf ek device. "device change" ka jawab aane ke baad hi doosra device chalao.
+
+## Now
+
+| | |
+|---|---|
+| **Turn** | desktop, since 25 December 2026, 14:50 IST |
+| **Handed over** | no, the desktop is still at work |
+| **Next step** | Avatar Trainer, **prompt 1 of 18**: [the foundation](../docs/avatar-trainer/prompts/01.md). State of its points: [STATUS.md of the module](../docs/avatar-trainer/STATUS.md) |
+| **Waits for the owner** | 1. The repository is public: make it private, or is public fine? 2. The new `avatar-trainer-kit.zip` with RULES.md and the new PLAN.md: only the old one (25 December, 13:44 IST) lies in Downloads. |
+
+## Routine
+
+**Start** (Claude does this without being asked)
+
+1. Which device is this? The graphics card says it: NVIDIA RTX 3050 is the desktop, Intel Iris the laptop.
+2. `git status`, then `git pull --rebase origin main`. If there are changes that no log explains, ask the owner before touching them.
+3. Read this file, the newest day file, and what "Next step" links to.
+4. "Handed over" says no, and the turn belongs to the **other** device? Then its last work may not be on GitHub yet. Ask the owner one question about it before going on.
+5. Tell the owner in two lines where we stand and what comes now. Then start.
+
+**While working**
+
+- After every finished step: quick tests, commit, `git pull --rebase`, push to `main`. A limit or a power cut then costs one step at most.
+- The first commit of a session puts this device and the time (IST) under "Turn", and "no" under "Handed over". Every push keeps "Next step" true.
+
+**Finish** (also when the owner writes "device change", and before a limit or the context runs out)
+
+1. Run the tests. Nothing half-finished without a note.
+2. The file of the day, `worklog/YYYY-MM-DD.md` (date in India): one section for each session with device and time. Done, how it was tried, what is open, what comes next. Short: facts, not stories.
+3. This file: "Now", and the table below if a state has changed. Results and numbers of a module stay in its own STATUS file; here is only the link.
+4. Commit and push. Look at GitHub's `main` to prove that everything arrived. Then "Handed over" may say yes.
+5. Private files that the other device needs are never in git: name each one and where the owner has to copy it.
+
+Only one device works at a time. Never both.
+
+## Everything so far
+
+| Part | What it is | State | More |
+|---|---|---|---|
+| Website | first page, avatar cards, microphone check, call room | live on uavatar-live.ubossai.com since 25 December 2026, 12:45 IST | [STATUS](../docs/STATUS.md) |
+| Nancy, voice call | speaks English like a good salesperson, only with facts from checked cards; can be interrupted | live; natural conversation since 23 December; no call was made on the live site after the deploy of the 25th | [SALES_NANCY](../docs/SALES_NANCY.md) |
+| Nancy, knowledge and training | sales library, own small router model, speech on the RTX 3050 | phase 2 closed by the owner on 22 December; learning gestures from video waits for new recordings | [STATUS](../docs/STATUS.md) |
+| Nancy, live video call | FlashTalk-14B on eight rented GPUs was fast enough in a test on 22 December | not live; every run needs the owner's yes and a limit | [plan](../docs/FLASHTALK_LIVE_PLAN.md) |
+| Sofia | 3D avatar on the first page: 215 recorded lines, chosen by fixed rules, no language model | live | [STATUS](../docs/STATUS.md) |
+| Education prototype | Nancy teaches at a chalkboard | a prototype, not part of the website | [README](../education/README.md) |
+| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**, 18 prompts; service, practice mode and studio pages run on the desktop | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md) |
+| Work of 23 December on the desktop | sales, education and training as modules, classroom, 20 avatars | set aside, not on GitHub: local branch `backup/studio-classroom-2026-12-23` on the desktop. It clashes with the new website. Do not merge it unless the owner asks | |
+
+## What the owner has decided
+
+- **GitHub:** only `main`. No other branches there, never a forced push. Both devices pull before the work and push after it.
+- **Money:** free first. No rented GPU, no paid service, no new account without the owner's yes to exactly that run, with a limit in rupees. The desktop's own RTX 3050 may be used.
+- **Answers to the owner:** simple Hindi in Roman letters, short. Times in IST. Show pictures and demos where there are any.
+- **Avatars:** they have to look like a real person: natural, never generated or robotic, and the face must never change. An AI-made teacher is never called a real person. No job labels: any avatar can do anything.
+- **Nancy** speaks only English, and behaves the same in voice and video calls. No answer twice in the same words.
+- **Teaching:** for the whole world, no NCERT and nothing that looks made for India only. Live video, no voice-only class. The teacher stands at the board, writes, explains, goes on alone, and can be asked at any time.
+- **Modules** stay separate, each in its own folder.
+- **Real people** only with their signed consent. No recordings of students.
+
+## Only on one device
+
+| Device | What | Needed for |
+|---|---|---|
+| Laptop | six pictures of the cards in `frontend/public/local-media/`: `noa.jpg`, `eitan.jpg`, `riya.jpg`, `daniel.jpg`, `meera.jpg`, `kabir.jpg` | the cards on the desktop show letters until they are copied |
+| Laptop | key and script for the deploy of the website | a new deploy |
+| Desktop | RTX 3050: prompts 8 to 12 and 18 of the Avatar Trainer | real work on a GPU |
+| Desktop | sales library, router model and GPU speech of Nancy, outside the repository | Nancy at full speed on this PC; the live site does not need them |
+| Both, by hand | `avatar-trainer-kit.zip` in Downloads, `.env` files | the private files of the Avatar Trainer; keys never go into git or into the chat |
+
+## Hands off
+
+- Never write a key, a password, a photo, a voice, a private path of the server or a person's data into this folder: it is in git, and the repository can be read by others.
+- Other projects share the server and the cloud account. Never stop, change or delete anything that this project did not make.
+- The project that turns an image and a script into a recorded video is not ours. Do not touch it.

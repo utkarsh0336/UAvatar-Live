@@ -1,6 +1,6 @@
 # Checklist
 
-The module Avatar Trainer has its own stages and status: [docs/avatar-trainer/STATUS.md](docs/avatar-trainer/STATUS.md).
+Start of every session, on both devices: [worklog/START-HERE.md](worklog/START-HERE.md). The module Avatar Trainer has its own status: [docs/avatar-trainer/STATUS.md](docs/avatar-trainer/STATUS.md).
 
 ## Phase 3 — FlashTalk-14B live renderer (owner choice 2026-12-22: most realistic)
 - [x] Sync latest main in a clean worktree; merge the desktop's uncommitted work on a branch; all offline suites pass.

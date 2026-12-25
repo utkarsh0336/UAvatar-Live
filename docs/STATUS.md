@@ -1,5 +1,7 @@
 # Status
 
+Start of every session, on both devices: [worklog/START-HERE.md](../worklog/START-HERE.md), the common log.
+
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
 ## 2026-12-25 — New first page, Sofia's new picture and answers, preview of the custom module (on `main`, joined with the two newer commits `bec5674` and `dc079cb`)

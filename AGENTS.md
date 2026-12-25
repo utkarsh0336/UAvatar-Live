@@ -2,13 +2,22 @@
 
 These rules apply to every human or AI agent working in this repository.
 
+## Every session: one common log for two devices
+- The owner works on a desktop and on a laptop, one at a time. The folder `worklog/` is the common memory of both.
+- **First thing in every session, before anything else:** do the routine "Start" in [worklog/START-HERE.md](worklog/START-HERE.md) and go on with "Next step" there. A greeting, "start" or "go on" from the owner is enough for that. If the owner asks for something else, do the routine first and then what they ask.
+- After every finished step and before the session ends: the routine "Finish" in the same file. The work of the day goes into `worklog/YYYY-MM-DD.md`.
+
 ## Scope and process
 - Work incrementally, only within the currently authorized prompt/task. Do not start the next prompt early.
 - Preserve unrelated work. Read existing files before changing them.
 - The separate image + script → recorded-video project is out of scope; never modify it from here.
 - Ask for missing information only when it blocks the current task; otherwise proceed and record the assumption.
 - After every prompt, update `docs/STATUS.md` (completed work, evidence, blockers, next steps) and `checklist.md`.
-- The module Avatar Trainer (`trainer/`) keeps its own status instead: `docs/avatar-trainer/STATUS.md`.
+
+## Avatar Trainer
+- The custom module in `trainer/` turns photos of one person into a teacher at a smart board. Its rules, plan, 18 prompts and status are in [docs/avatar-trainer](docs/avatar-trainer/STATUS.md): read `RULES.md` and `STATUS.md` there before you work on it.
+- One prompt at a time. Prompts 14 to 17 never start without the owner's place and limit, or their yes.
+- It keeps its own status in that folder, not in `docs/STATUS.md` and `checklist.md`.
 
 ## Honesty and evidence
 - Never fabricate generated media, benchmark results, test passes, latency numbers, or deployment status.
