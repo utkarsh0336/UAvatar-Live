@@ -31,6 +31,7 @@ interface TurnState {
   frames: Map<number, ImageBitmap>;
   received: number;
   firstAudioPerf: number | null;
+  firstFramePerf: number | null;
   releasePerf: number | null;
   releasedBy: "frame" | "timeout" | null;
   start: number | null;          // AudioContext time of the first audio sample
@@ -130,7 +131,7 @@ export class LiveAvatarPlayer {
     let s = this.turns.get(turn);
     if (!s) {
       s = {
-        frames: new Map(), received: 0, firstAudioPerf: null, releasePerf: null, releasedBy: null, start: null,
+        frames: new Map(), received: 0, firstAudioPerf: null, firstFramePerf: null, releasePerf: null, releasedBy: null, start: null,
         audioS: 0, drawn: new Set(), drawPerf: [], offsets: [], late: 0, lastK: -1, interruptPerf: null, stopPerf: null,
       };
       this.turns.set(turn, s);
@@ -164,6 +165,7 @@ export class LiveAvatarPlayer {
   }
 
   onFrame(buf: ArrayBuffer): void {
+    if (!this.enabled || buf.byteLength <= 17) return;
     const v = new DataView(buf);
     const kind = v.getUint8(4);
     const turn = v.getUint32(5, true);
@@ -173,6 +175,7 @@ export class LiveAvatarPlayer {
     const webp = img.length > 12 && img[0] === 0x52 && img[1] === 0x49 && img[8] === 0x57 && img[9] === 0x45; // RIFF....WEBP
     const blob = new Blob([img], { type: webp ? "image/webp" : "image/jpeg" });
     void createImageBitmap(blob).then((bmp) => {
+      if (!this.enabled) { bmp.close(); return; }
       if (kind === 0) {
         if (this.playing === null && this.g) {
           this.painted(bmp);
@@ -189,8 +192,11 @@ export class LiveAvatarPlayer {
       const s = this.st(turn);
       s.frames.set(k, bmp);
       s.received++;
-      if (k === 0) this.onFrameZero(turn);
-    });
+      if (k === 0) {
+        s.firstFramePerf ??= performance.now();
+        this.onFrameZero(turn);
+      }
+    }).catch(() => { /* a broken frame does not terminate the speech stream */ });
   }
 
   private audiblePos(ctx: AudioContext, start: number): number {
@@ -261,7 +267,8 @@ export class LiveAvatarPlayer {
       fps_delivered: span > 0 ? r((s.drawn.size - 1) / span) : null,
       offset_ms_mean_abs: off.length ? r(off.reduce((a, b) => a + b, 0) / off.length) : null,
       offset_ms_p95_abs: off.length ? r(off[Math.min(off.length - 1, Math.floor(off.length * 0.95))]) : null,
-      first_frame_after_audio_ms: null,
+      first_frame_after_audio_ms: s.firstFramePerf !== null && s.firstAudioPerf !== null ?
+        r(s.firstFramePerf - s.firstAudioPerf) : null,
       interrupted: s.interruptPerf !== null,
       video_stop_ms: s.interruptPerf !== null && s.stopPerf !== null ? r(s.stopPerf - s.interruptPerf) : null,
     };

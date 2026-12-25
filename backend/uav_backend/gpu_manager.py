@@ -67,6 +67,8 @@ class GpuError(RuntimeError):
 @dataclass
 class GpuConfig:
     gpu_type: str = "NVIDIA GeForce RTX 4090"
+    gpu_count: int = 1                       # FlashTalk-14B needs 8 (H100/H800-class) for real time
+    renderer: str = "flashhead"              # flashhead | flashtalk (bundle must contain that renderer)
     cloud: str = "SECURE"                    # SECURE | COMMUNITY
     data_center: str = "EU-RO-1"
     network_volume_id: str = ""              # optional volume mode; default is volume-less bundle mode
@@ -96,7 +98,7 @@ class GpuConfig:
     @staticmethod
     def from_env(get: Callable[[str, str], str]) -> "GpuConfig":
         c = GpuConfig()
-        for f, typ in (("gpu_type", str), ("cloud", str), ("data_center", str), ("network_volume_id", str),
+        for f, typ in (("gpu_type", str), ("gpu_count", int), ("renderer", str), ("cloud", str), ("data_center", str), ("network_volume_id", str),
                        ("bundle_path", str), ("image", str), ("container_disk_gb", int), ("min_cuda", str),
                        ("price_per_hr", float), ("max_pod_minutes", int), ("idle_seconds", float),
                        ("lease_ttl_s", float), ("max_sessions", int), ("day_cap_usd", float),
@@ -429,17 +431,20 @@ class LivePodManager:
             raise GpuError(f"start cap: {self.ledger.starts_today()} pods started today", "budget")
 
     # ---- lifecycle ----
-    def _spec(self, name: str, pubkey: str) -> dict:
+    def _spec(self, name: str, pubkey: str, gpu_type: str | None = None) -> dict:
         """POST /pods body. stopAt makes RunPod stop the pod after its lifetime even if this backend is gone."""
         c = self.cfg
         stop_at = datetime.fromtimestamp(self.clock() + (c.max_pod_minutes + c.cleanup_margin_min) * 60,
                                          timezone.utc)
-        spec = {"name": name, "cloud": c.cloud, "image": c.image, "dataCenterIds": [c.data_center],
-                "gpu": {"id": c.gpu_type, "count": 1, "minCudaVersion": c.min_cuda},
+        spec = {"name": name, "cloud": c.cloud, "image": c.image,
+                "gpu": {"id": gpu_type or c.gpu_type.split(",")[0].strip(), "count": c.gpu_count,
+                        "minCudaVersion": c.min_cuda},
                 "disk": c.container_disk_gb, "ports": ["22/tcp"],
                 "env": {"PUBLIC_KEY": pubkey, "UAV_LIVE": "1",
                         "UAV_SELF_DELETE_AT": str(int(self.clock() + (c.max_pod_minutes + c.cleanup_margin_min) * 60))},
                 "stopAt": stop_at.isoformat().replace("+00:00", "Z")}
+        if c.data_center:  # "" = any data center with stock (8-GPU SXM pods are scarce per region)
+            spec["dataCenterIds"] = [c.data_center]
         if c.network_volume_id:
             spec["mounts"] = {"network": [{"volumeId": c.network_volume_id, "path": "/workspace"}]}
         return spec
@@ -450,9 +455,17 @@ class LivePodManager:
         key = str(self.keygen(name))
         creating = {"name": name, "gen": self.gen, "t": self.clock(), "key": key}
         self._save(creating)  # persisted before the request: a lost response is reconciled by name
-        spec = self._spec(name, Path(key + ".pub").read_text().strip())
+        pub = Path(key + ".pub").read_text().strip()
+        types = [t.strip() for t in self.cfg.gpu_type.split(",") if t.strip()] or [self.cfg.gpu_type]
         try:
-            res = self.api.create_pod(spec)
+            for i, gt in enumerate(types):  # comma list = fallbacks when a type is out of stock
+                try:
+                    res = self.api.create_pod(self._spec(name, pub, gt))
+                    break
+                except GpuError as e:
+                    if e.code != "no_stock" or i == len(types) - 1:
+                        raise
+                    self.log(f"live gpu: no {gt} in stock; trying {types[i + 1]}")
         except GpuError as e:
             if not getattr(e, "ambiguous", False):
                 self._save()
@@ -476,6 +489,10 @@ class LivePodManager:
         self._save()
         self.log(f"live gpu: created pod {pid} {name} ({self.cfg.gpu_type}, {self.cfg.cloud}, "
                  f"${self._price(res)}/h)")
+        billed = float(res.get("cost") or res.get("costPerHr") or 0)
+        if billed > self.cfg.price_per_hr * 1.03:  # the cap check assumed the configured rate: never run above it
+            self._terminate(self.pod, f"price ${billed}/h above the approved ${self.cfg.price_per_hr}/h")
+            raise GpuError(f"pod price ${billed}/h is above the approved ${self.cfg.price_per_hr}/h", "budget")
         return self.pod
 
     def _wait_ready(self, p: PodState, on_status, cancel: threading.Event) -> None:
@@ -684,6 +701,11 @@ class BundleProvisioner:
         return subprocess.run(["ssh", *_ssh_opts(Path(self.cfg.key_dir), p), "-p", str(p.ssh_port), f"root@{p.ip}",
                                cmd], capture_output=True, text=True, timeout=timeout)
 
+    def _setup_env(self) -> str:
+        """Renderer selection for setup_eval.sh/boot.sh (SSH sessions do not see the pod-spec env)."""
+        r = self.cfg.renderer if self.cfg.renderer in ("flashhead", "flashtalk") else "flashhead"
+        return f"UAV_RENDERER={r} UAV_GPUS={max(1, int(self.cfg.gpu_count))}"
+
     def step(self, p: PodState) -> str:
         """waiting (ssh not up yet) | running | ready | failed"""
         try:
@@ -697,7 +719,7 @@ class BundleProvisioner:
                     self.log(f"live gpu: bundle upload to {p.pod_id} failed: {r.stderr[-200:]}")
                     return "waiting"
                 r = self._ssh(p, GUARD + "cd /root && tar -xzf mt_bundle.tgz && cd uav-mt && "
-                              "sed -i 's/\\r$//' *.sh && (nohup bash setup_eval.sh > logs_setup_eval.log 2>&1 "
+                              "sed -i 's/\\r$//' *.sh && (" + self._setup_env() + " nohup bash setup_eval.sh > logs_setup_eval.log 2>&1 "
                               "< /dev/null &) && echo STARTED", 120)
                 if "STARTED" not in r.stdout:
                     self.log(f"live gpu: setup start on {p.pod_id} failed: {r.stderr[-200:]}")

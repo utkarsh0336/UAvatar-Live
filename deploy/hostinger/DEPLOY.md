@@ -153,6 +153,8 @@ Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Productio
 - Limits (all required, else every start is refused): `LIVE_GPU_PRICE_PER_HR`, `LIVE_GPU_DAY_CAP_USD`,
   `LIVE_GPU_MONTH_CAP_USD`, `LIVE_GPU_MAX_STARTS_PER_DAY`; also `LIVE_GPU_MAX_POD_MINUTES`, `LIVE_GPU_GPU_TYPE`,
   `LIVE_GPU_CLOUD`, `LIVE_GPU_DATA_CENTER`, and `RUNPOD_API_KEY`.
+  FlashTalk-14B (8 GPUs): `LIVE_GPU_RENDERER=flashtalk`, `LIVE_GPU_GPU_COUNT=8` and the FlashTalk bundle; see
+  `docs/FLASHTALK_LIVE_PLAN.md`.
 - Invitations: `docker exec uavatar-live-staging-web-1 python -m uav_backend.access invite add <label> [days]`
   (prints the code once), `... invite revoke <label>`, `... invite list`.
 - Stop new video starts (kill switch): `touch /srv/uavatar-live-staging/private/live-gpu/disabled` (remove to re-enable).

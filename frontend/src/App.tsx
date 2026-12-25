@@ -27,6 +27,7 @@ interface AccessInfo {
   video_replies: boolean;
   /** Live video call (streaming avatar on a GPU) is switched on for this server. */
   live_video?: boolean;
+  local_video_rehearsal?: boolean;
 }
 
 export function App() {
@@ -80,6 +81,7 @@ export function App() {
         onBack={() => setRoute({ screen: "select" })}
         videoRepliesAvailable={access.video_replies}
         liveVideoAvailable={!!access.live_video}
+        localVideoRehearsal={!!access.local_video_rehearsal}
         onJoin={(prefs) => setRoute({ screen: "call", avatarId: avatar.id, prefs, key: Date.now() })}
       />
     );
@@ -89,6 +91,7 @@ export function App() {
         key={route.key}
         avatar={avatar}
         prefs={route.prefs}
+        displayName={displayName}
         createSession={() => createSession(route.prefs.replyMode)}
         onLeave={() => setRoute({ screen: "select" })}
         onRejoin={() => setRoute({ screen: "precall", avatarId: avatar.id })}

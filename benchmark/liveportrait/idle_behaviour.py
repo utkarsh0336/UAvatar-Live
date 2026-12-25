@@ -48,7 +48,9 @@ class StateStyle:
     smile_amp: tuple = (0.12, 0.3)
     smile_rest: float = 0.04               # relaxed, approachable resting expression
     brow_rest: float = 0.0
+    brow_smile_lift: float = 0.35
     nod_gap_s: tuple | None = None         # listening acknowledgement (rare, never tied to mic events)
+    nod_depth: tuple = (0.55, 1.05)         # degrees; acknowledgment, not an exaggerated agreement
     breath_period: tuple = (3.5, 5.0)
     deep_breath_p: float = 0.12
 
@@ -56,11 +58,11 @@ class StateStyle:
 STYLES = {
     "idle": StateStyle(),
     "listening": StateStyle(head_gap_s=(5.0, 0.5), yaw_sd=0.6, pitch_sd=0.45, roll_sd=0.6, tilt_p=0.25,
-                            blink_mean_s=4.4, gaze_gap_s=(4.5, 0.5), glance_p=0.08, smile_gap_s=(12.0, 0.4),
-                            smile_amp=(0.15, 0.32), smile_rest=0.07, brow_rest=0.8, nod_gap_s=(14.0, 0.4)),
+                            blink_mean_s=4.4, gaze_gap_s=(4.5, 0.5), glance_p=0.08, smile_gap_s=(17.0, 0.4),
+                            smile_amp=(0.09, 0.22), smile_rest=0.05, brow_rest=0.28, nod_gap_s=(15.0, 0.4)),
     "thinking": StateStyle(head_gap_s=(1.0, 0.3), yaw_sd=0.6, pitch_sd=0.4, roll_sd=0.4, tilt_p=0.0,
-                           blink_mean_s=2.8, gaze_gap_s=(0.4, 0.2), glance_p=1.0, smile_gap_s=(99.0, 0.1),
-                           smile_rest=0.02, brow_rest=0.4),
+                           blink_mean_s=3.6, gaze_gap_s=(2.0, 0.25), glance_p=0.35, smile_gap_s=(99.0, 0.1),
+                           smile_rest=0.02, brow_rest=0.18),
 }
 
 
@@ -124,6 +126,8 @@ def generate(state: str, seconds: float, seed: int, settle_s: float = 1.2) -> Tr
     st = STYLES[state]
     rng = np.random.default_rng(seed)
     n = int(round(seconds * FPS))
+    if n < 2:
+        raise ValueError("an idle segment needs at least two frames")
     T = Tracks(n)
     c = T.ch
     end_free = n - int(settle_s * FPS)  # last stretch is reserved for settling back to neutral
@@ -158,7 +162,7 @@ def generate(state: str, seconds: float, seed: int, settle_s: float = 1.2) -> Tr
     if st.nod_gap_s:
         j = int(_lognormal(rng, st.nod_gap_s) * FPS)
         while j < end_free - 2 * FPS:
-            depth, d1, d2 = rng.uniform(0.8, 1.4), int(0.3 * FPS), int(0.45 * FPS)
+            depth, d1, d2 = rng.uniform(*st.nod_depth), int(0.35 * FPS), int(0.5 * FPS)
             base = c["pitch"][j]
             c["pitch"][j:j + d1] += depth * min_jerk(d1)
             c["pitch"][j + d1:j + d1 + d2] += depth * (1 - min_jerk(d2))
@@ -207,8 +211,9 @@ def generate(state: str, seconds: float, seed: int, settle_s: float = 1.2) -> Tr
         _place(c["smile"], s, on, st.smile_rest, amp)
         _place(c["smile"], s + on + hold, off, amp, st.smile_rest)
         if st.brow_rest > 0:  # engaged listening: brows lift a touch with the smile
-            _place(c["brow"], s, on, st.brow_rest, st.brow_rest + 1.2)
-            _place(c["brow"], s + on + hold, off, st.brow_rest + 1.2, st.brow_rest)
+            brow_up = st.brow_rest + st.brow_smile_lift
+            _place(c["brow"], s, on, st.brow_rest, brow_up)
+            _place(c["brow"], s + on + hold, off, brow_up, st.brow_rest)
         s += on + hold + off + int(_lognormal(rng, st.smile_gap_s) * FPS)
 
     # blinks: gamma intervals, asymmetric lid motion (fast close, slower open), occasional double blink
@@ -225,10 +230,13 @@ def generate(state: str, seconds: float, seed: int, settle_s: float = 1.2) -> Tr
             c["eye_open"][f0:e] = np.minimum(c["eye_open"][f0:e], prof[: e - f0])
 
     # settle back to the exact neutral anchor at the end (so segments chain and speech can start)
-    m = int(settle_s * FPS)
+    m = min(n, max(2, int(settle_s * FPS)))
     w = min_jerk(m)
+    entry = min(n, FPS // 2)
+    rise = min_jerk(entry)
     for k in CHANNELS:
         tgt = 1.0 if k == "eye_open" else 0.0
+        c[k][:entry] = tgt + (c[k][:entry] - tgt) * rise
         tail = c[k][n - m:].copy()
         c[k][n - m:] = tail + (tgt - tail) * w
     c["eye_open"][:] = np.clip(c["eye_open"], 0.0, 1.0)

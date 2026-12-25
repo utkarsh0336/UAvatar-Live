@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -126,8 +127,8 @@ def test_conversation_video() -> None:
         jd = clip.parent
         meta = json.loads((jd / "job.json").read_text())
         check(meta["emotion"] == "happy" and meta["reply_text"] == "Hello! Nice to meet you.", "job metadata saved")
-        dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-                                    str(jd / "speech.wav")], capture_output=True, text=True).stdout)
+        with wave.open(str(jd / "speech.wav"), "rb") as wav:
+            dur = wav.getnframes() / wav.getframerate()
         check(abs(dur - max(MIN_RENDER_AUDIO_S, meta["reply_audio_s"])) < 0.01 and
               meta["trailing_silence_pad_s"] == round(max(0, MIN_RENDER_AUDIO_S - meta["reply_audio_s"]), 3),
               f"short reply padded with trailing silence to {MIN_RENDER_AUDIO_S} s (and recorded)")

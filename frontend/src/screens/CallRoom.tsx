@@ -5,12 +5,15 @@ import { Icon } from "../components/Icon";
 import { LevelMeter } from "../components/LevelMeter";
 import { audioConstraints, describeMediaError, stopStream, videoConstraints, type MediaProblem } from "../media/media";
 import { PreviewSession } from "../session/previewSession";
+import { liveMediaLabel } from "../session/callMediaLabel";
+import { localQaEnabled, QA_MAX_TURNS, qaReport, qaSample, type QASample } from "../session/qaMetrics";
 import type { AvatarSession, CallState, ReplyState, ReplyStatus, TurnMetrics } from "../session/types";
 import type { CallPrefs } from "./PreCall";
 
 interface Props {
   avatar: AvatarProfile;
   prefs: CallPrefs;
+  displayName: string;
   createSession: () => AvatarSession;
   onLeave: () => void;
   onRejoin: () => void;
@@ -49,7 +52,7 @@ function replyTitle(s: ReplyStatus): string {
   }
 }
 
-export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Props) {
+export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, onRejoin }: Props) {
   // One session per mount: StrictMode's mount/unmount/mount must not reuse an ended session.
   const [session, setSession] = useState<AvatarSession | null>(null);
   const sessionRef = useRef<AvatarSession | null>(null);
@@ -61,12 +64,16 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
   const [camStream, setCamStream] = useState<MediaStream | null>(null);
   const [camProblem, setCamProblem] = useState<MediaProblem | null>(null);
   const [selfView, setSelfView] = useState(true);
+  const [layout, setLayout] = useState<"spotlight" | "side-by-side">("spotlight");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [captionsOn, setCaptionsOn] = useState(true);
   const [userLine, setUserLine] = useState("");
   const [avatarLine, setAvatarLine] = useState("");
+  const [salesSource, setSalesSource] = useState<"UCXO" | "UCXO modules" | "UAvatar AI" | "UBOSS AI" | "UBOSS contact">();
   const [metrics, setMetrics] = useState<TurnMetrics | null>(null);
+  const [qaEnabled] = useState(() => typeof location !== "undefined" && localQaEnabled(location.href));
+  const [qaTurns, setQaTurns] = useState<QASample[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [replyStatus, setReplyStatus] = useState<ReplyStatus | null>(null);
   const [videoOn, setVideoOn] = useState<{ fixture: boolean; renderer: string } | null>(null);
@@ -74,6 +81,8 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
   const videoSlotRef = useRef<HTMLDivElement>(null);
   const liveSlotRef = useRef<HTMLDivElement>(null);
   const [liveAvatar, setLiveAvatar] = useState<{ renderer: string; label: string } | null>(null);
+  const [livePainted, setLivePainted] = useState(false);
+  const [mediaStatus, setMediaStatus] = useState<string>();
   const [liveStatus, setLiveStatus] = useState<
     { state: string; message: string; etaS?: number; code?: string; requestId?: string; t0: number } | null
   >(null);
@@ -99,6 +108,7 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
     let cancelled = false;
     const session = createSession();
     sessionRef.current = session;
+    setQaTurns([]);
     setSession(session);
     setState(session.getState());
     const unsub = session.subscribe((e) => {
@@ -109,9 +119,17 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
         if (e.speaker === "user") {
           setUserLine(e.text);
           setAvatarLine("");
-        } else setAvatarLine(e.text);
+          setSalesSource(undefined);
+        } else {
+          setAvatarLine(e.text);
+          setSalesSource(e.salesSource);
+        }
       } else if (e.type === "metrics") {
         setMetrics(e.metrics);
+        if (qaEnabled && session.capabilities.label === "Live video call" && !session.capabilities.simulated) {
+          const sample = qaSample(e.metrics);
+          setQaTurns((xs) => [...xs.filter((x) => x.turn !== sample.turn), sample].slice(-QA_MAX_TURNS));
+        }
       } else if (e.type === "notice") {
         setNotice(e.text);
       } else if (e.type === "reply-state") {
@@ -120,7 +138,10 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
         setVideoOn(e.showing ? { fixture: e.fixture, renderer: e.renderer } : null);
       } else if (e.type === "live-avatar") {
         setLiveAvatar(e.on ? { renderer: e.renderer, label: e.label ?? "" } : null);
+        if (!e.on) setLivePainted(false);
       } else if (e.type === "live-status") {
+        setMediaStatus(e.state);
+        setLivePainted(e.state === "ready");
         if (e.state === "ready") setLiveStatus(null);
         else if (e.state === "voice") {
           setLiveStatus(null);
@@ -154,7 +175,7 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
       }
       micRef.current = mic;
       setMicStream(mic);
-      session.connect({ avatarId: avatar.id, microphone: mic?.getAudioTracks()[0] ?? null });
+      session.connect({ avatarId: avatar.id, displayName, microphone: mic?.getAudioTracks()[0] ?? null });
       if (prefs.cameraOn) void startCamera(prefs.cameraDeviceId ?? undefined);
     })();
     return () => {
@@ -293,7 +314,11 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
   const hasCam = !!camStream;
   // Until the session exists, assume simulated so the Preview label never flickers off.
   const simulated = session?.capabilities.simulated ?? true;
-  const modeLabel = session ? session.capabilities.label : "Preview";
+  const requestedLive = session?.capabilities.label === "Live video call";
+  const actualLiveMedia = requestedLive ? liveMediaLabel(livePainted, mediaStatus) : null;
+  const modeLabel = session && prefs.localVideoRehearsal
+    ? "Local video rehearsal"
+    : actualLiveMedia?.title ?? (session ? session.capabilities.label : "Preview");
   const liveCaptions = !!session?.capabilities.liveCaptions;
   const videoReplies = !!session?.capabilities.videoReplies;
   const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");
@@ -342,6 +367,11 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
             <button type="button" className="uav-btn uav-btn--on-dark uav-btn--lg" onClick={onLeave}>
               Back to avatars
             </button>
+            {qaEnabled && qaTurns.length > 0 && (
+              <button type="button" className="uav-btn uav-btn--on-dark uav-btn--lg" onClick={() => saveTimings(qaTurns)}>
+                Download test timings ({qaTurns.length})
+              </button>
+            )}
           </div>
         </section>
       </main>
@@ -373,7 +403,7 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
                     ? "States are simulated; no live avatar is connected"
                     : videoReplies
                       ? "Each reply is rendered into a video before it plays (render wait)"
-                      : "Spoken conversation with a stock voice; no avatar video yet"
+                      : actualLiveMedia?.detail ?? "Spoken conversation with a stock voice; still portrait"
                 }
               >
                 {modeLabel}
@@ -395,8 +425,10 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
           <p className="uav-room__notice">
             <Icon name="sparkle" size={16} />
             <span>
-              {liveAvatar
-                ? `Live video call: ${avatar.name}'s face is AI-generated in real time from her reference video. `
+              {prefs.localVideoRehearsal
+                ? "Rehearsal: Nancy still photo. Inset tests streaming. "
+                : actualLiveMedia
+                ? `${actualLiveMedia.detail} `
                 : `${modeLabel}: ${avatar.name} is a still portrait. `}
               You'll hear a stock AI voice, not {avatar.name}'s own. Use headphones to avoid echo.
             </span>
@@ -411,13 +443,24 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
           </p>
         )}
 
+        <section className="uav-room__media" data-layout={layout} data-camera={hasCam && selfView ? "on" : "off"} aria-label="Call layout">
         <div className={`uav-room__frame uav-room__frame--${state}`}>
-          <Portrait avatar={avatar} className="uav-room__portrait" eager alt={avatar.name} />
+          <div className="uav-room__portrait-fill" aria-hidden="true">
+            <Portrait avatar={avatar} className="uav-room__portrait-fill-img" eager alt="" />
+          </div>
+          <Portrait avatar={avatar} className="uav-room__portrait" eager alt={avatar.name} position="center" />
           <div className="uav-room__video-slot" ref={videoSlotRef} hidden={!videoOn} data-testid="reply-video-slot" />
-          <div className="uav-room__video-slot" ref={liveSlotRef} hidden={!liveAvatar} data-testid="live-avatar-slot" />
-          {liveAvatar && (
+          {prefs.localVideoRehearsal ? (
+            <div className="uav-room__rehearsal-tile" hidden={!liveAvatar} aria-label="Video transport test">
+              <span>Stream test</span>
+              <div className="uav-room__video-slot" ref={liveSlotRef} data-testid="live-avatar-slot" />
+            </div>
+          ) : (
+            <div className="uav-room__video-slot" ref={liveSlotRef} hidden={!liveAvatar} data-testid="live-avatar-slot" />
+          )}
+          {liveAvatar && !prefs.localVideoRehearsal && (
             <span className={`uav-room__video-tag ${liveAvatar.label ? "uav-room__video-tag--fixture" : ""}`}>
-              {liveAvatar.renderer} · AI-generated{liveAvatar.label ? ` · ${liveAvatar.label}` : ""}
+              {prefs.localVideoRehearsal ? "TEST GRAPHIC: no rendered avatar" : liveAvatar.renderer + " · AI-generated" + (liveAvatar.label ? " · " + liveAvatar.label : "")}
             </span>
           )}
           {liveStatus && liveStatus.state !== "failed" && (
@@ -513,21 +556,6 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
             {simulated && <span className="uav-call__state-tag">simulated</span>}
           </div>
 
-          {liveCaptions && captionsOn && (userLine || avatarLine) && state !== "connecting" && (
-            <div className="uav-room__captions" aria-live="polite">
-              {userLine && (
-                <p className="uav-room__caption uav-room__caption--user">
-                  <b>You</b> {captionTail(userLine)}
-                </p>
-              )}
-              {avatarLine && (
-                <p className="uav-room__caption">
-                  <b>{avatar.name}</b> {captionTail(avatarLine)}
-                </p>
-              )}
-            </div>
-          )}
-
           {busy && (
             <div className="uav-room__overlay">
               <span className="uav-spinner" aria-hidden="true" />
@@ -538,6 +566,7 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
             </div>
           )}
 
+        </div>
           <div className="uav-room__self">
             {hasMic && (
               <div className={`uav-room__you ${micOn ? "" : "uav-room__you--muted"}`}>
@@ -560,7 +589,37 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
               </button>
             )}
           </div>
-        </div>
+          {!(hasCam && selfView) && (
+            <div className="uav-room__self-placeholder" aria-label={hasCam ? "Self-view hidden" : "Your camera is off"}>
+              <span className="uav-room__self-initial" aria-hidden="true">{displayName.trim().charAt(0).toUpperCase() || "Y"}</span>
+              <strong>You</strong>
+              <span>{hasCam ? "Self-view hidden" : "Camera off"}</span>
+            </div>
+          )}
+        </section>
+
+        {liveCaptions && captionsOn && (userLine || avatarLine) && state !== "connecting" && (
+          <div className="uav-room__captions" aria-live="polite">
+            {userLine && (
+              <p className="uav-room__caption uav-room__caption--user">
+                <b>You</b> {captionTail(userLine)}
+              </p>
+            )}
+            {avatarLine && (
+              <p className="uav-room__caption">
+                <b>{avatar.name}</b> {captionTail(avatarLine)}
+                {salesSource && <>{" "}<a
+                  href={salesSource === "UCXO" ? "https://ubossai.com/products/ucxo"
+                    : salesSource === "UCXO modules" ? "https://ucxo.ai/"
+                    : salesSource === "UAvatar AI" ? "https://ubossai.com/products/ai-avatar"
+                    : salesSource === "UBOSS AI" ? "https://ubossai.com/" : "https://ubossai.com/contact"}
+                  target="_blank" rel="noopener noreferrer"
+                  style={{ color: "inherit", textDecoration: "underline", whiteSpace: "nowrap" }}
+                >{salesSource} source</a></>}
+              </p>
+            )}
+          </div>
+        )}
 
         {(micProblem || camProblem || notice) && (
           <div className="uav-room__toasts">
@@ -586,7 +645,9 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
         )}
 
         <div className="uav-room__dock">
+          <div className="uav-room__dock-info">{mm}:{ss}<span aria-hidden="true">|</span>Nancy Sales</div>
           <nav className="uav-controls" aria-label="Call controls">
+            <div className="uav-room__main-controls">
             <ControlButton
               icon={micOn ? "mic" : "micOff"}
               label={hasMic ? (micOn ? "Mute" : "Unmute") : "No mic"}
@@ -603,6 +664,12 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
               pressed={hasCam}
               onClick={() => void toggleCamera()}
             />
+            <button ref={endBtnRef} type="button" className="uav-end" onClick={endCall} aria-label="End call">
+              <Icon name="phoneEnd" size={24} />
+              <span>End call</span>
+            </button>
+            </div>
+            <div className="uav-room__tools-controls">
             {liveCaptions ? (
               <ControlButton
                 icon="captions"
@@ -622,6 +689,13 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
                 onClick={() => undefined}
               />
             )}
+            <ControlButton
+              icon="layout"
+              label={layout === "spotlight" ? "Layout" : "Spotlight"}
+              ariaLabel={layout === "spotlight" ? "Switch to side-by-side layout" : "Switch to spotlight layout"}
+              pressed={layout === "side-by-side"}
+              onClick={() => setLayout((v) => v === "spotlight" ? "side-by-side" : "spotlight")}
+            />
             {fullscreenSupported && (
               <ControlButton
                 icon={isFullscreen ? "fullscreenExit" : "fullscreen"}
@@ -631,11 +705,7 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
                 onClick={() => void toggleFullscreen()}
               />
             )}
-            <span className="uav-controls__sep" aria-hidden="true" />
-            <button ref={endBtnRef} type="button" className="uav-end" onClick={endCall} aria-label="End call">
-              <Icon name="phoneEnd" size={24} />
-              <span>End call</span>
-            </button>
+            </div>
           </nav>
 
           {!simulated && (
@@ -702,6 +772,17 @@ export function CallRoom({ avatar, prefs, createSession, onLeave, onRejoin }: Pr
       </div>
     </main>
   );
+}
+
+function saveTimings(samples: QASample[]) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(qaReport(samples), null, 2)], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "nancy-call-timings.json";
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Captions show the latest words only, cut at a word boundary. */

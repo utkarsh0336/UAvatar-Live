@@ -4,6 +4,8 @@ from __future__ import annotations
 import os
 import re
 import threading
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -69,6 +71,23 @@ class TTS(Protocol):
     def synthesize(self, text: str) -> np.ndarray: ...  # float32 mono
 
 
+@contextmanager
+def cpu_slot(lock, cancel: threading.Event | None = None):
+    """A speculative or interrupted turn should not start inference after waiting."""
+    if cancel is None:
+        with lock:
+            yield True
+        return
+    while not cancel.is_set():
+        if lock.acquire(timeout=0.025):
+            try:
+                yield not cancel.is_set()
+            finally:
+                lock.release()
+            return
+    yield False
+
+
 class WhisperSTT:
     """English-only: base.en with language="en", task="transcribe" (no translation)."""
 
@@ -79,12 +98,19 @@ class WhisperSTT:
         self.model = WhisperModel(model_dir, device=device, compute_type=compute_type, cpu_threads=threads)
         self.lock = threading.Lock()
 
-    def transcribe(self, pcm16: bytes, sample_rate: int) -> Transcript:
+    def transcribe_cancelable(self, pcm16: bytes, sample_rate: int,
+                              cancel: threading.Event | None = None) -> Transcript:
+        return self.transcribe(pcm16, sample_rate, cancel=cancel)
+
+    def transcribe(self, pcm16: bytes, sample_rate: int, *,
+                   cancel: threading.Event | None = None) -> Transcript:
         audio = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
         if sample_rate != 16000:
             n = int(len(audio) * 16000 / sample_rate)
             audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
-        with self.lock:
+        with cpu_slot(self.lock, cancel) as ready:
+            if not ready:
+                return Transcript("")
             prompt = STT_PROMPT if len(audio) > STT_PROMPT_MIN_S * 16000 else None
             segments, _ = self.model.transcribe(audio, language="en", task="transcribe", beam_size=STT_BEAM,
                                                 vad_filter=False, condition_on_previous_text=False,
@@ -99,6 +125,11 @@ class WhisperSTT:
 
     def warm(self) -> None:
         self.transcribe(np.zeros(8000, dtype="<i2").tobytes(), 16000)
+
+
+def speech_pronunciation(text: str) -> str:
+    """Speech-only brand spelling; leave captions and conversation text intact."""
+    return re.sub(r"\bUCXO\b", "you see ex oh", text, flags=re.I)
 
 
 class KokoroTTS:
@@ -123,10 +154,27 @@ class KokoroTTS:
         self.lock = threading.Lock()
 
     def synthesize(self, text: str) -> np.ndarray:
-        with self.lock:
-            audio, sr = self.k.create(text, voice=self.voice, speed=self.speed, lang="en-us")
+        audio, _ = self.synthesize_timed(text)
+        return audio
+
+    def synthesize_timed(self, text: str) -> tuple[np.ndarray, float]:
+        return self.synthesize_cancelable(text)
+
+    def synthesize_cancelable(self, text: str,
+                              cancel: threading.Event | None = None) -> tuple[np.ndarray, float]:
+        return self.synthesize_styled(text, cancel, rate_scale=1.0)
+
+    def synthesize_styled(self, text: str, cancel=None, *, rate_scale: float = 1.0) -> tuple[np.ndarray, float]:
+        if rate_scale not in (1.0, 0.96, 0.97):
+            raise ValueError("Unsupported speaking-rate preset")
+        requested = time.perf_counter()
+        with cpu_slot(self.lock, cancel) as ready:
+            wait_ms = (time.perf_counter() - requested) * 1000
+            if not ready:
+                return np.empty(0, dtype=np.float32), wait_ms
+            audio, sr = self.k.create(speech_pronunciation(text), voice=self.voice, speed=self.speed * rate_scale, lang="en-us")
         self.sample_rate = sr
-        return np.asarray(audio, dtype=np.float32)
+        return np.asarray(audio, dtype=np.float32), wait_ms
 
     def warm(self) -> None:
         self.synthesize("Hello.")
@@ -152,8 +200,10 @@ class SentenceChunker:
     audio starts sooner; later chunks wait for a sentence end, or a comma in long text.
     """
 
-    def __init__(self, first_min_chars: int = 10, min_chars: int = 40, max_chars: int = 220):
+    def __init__(self, first_min_chars: int = 10, min_chars: int = 40, max_chars: int = 220,
+                 *, sentence_first: bool = False):
         self.buf = ""
+        self.sentence_first = sentence_first
         self.emitted = 0
         self.first_min_chars = first_min_chars
         self.min_chars = min_chars
@@ -171,6 +221,28 @@ class SentenceChunker:
 
     def _cut(self) -> str | None:
         min_len = self.first_min_chars if self.emitted == 0 else self.min_chars
+        if self.sentence_first:
+            # Local voice: don't split a short answer in the middle of a sentence.
+            # A complete opening sentence lets the next synthesis overlap playback.
+            for m in _SENTENCE_END.finditer(self.buf):
+                end = m.end(1)
+                if min_len <= end <= self.max_chars and m.group(2):
+                    before = self.buf[:end]
+                    if re.search(r"\b(?:[A-Za-z]|Mr|Mrs|Ms|Dr|vs|etc)\.$", before, re.I):
+                        continue
+                    return self._take(end)
+            if self.emitted == 0 and len(self.buf) > 72:
+                # For a longer opening, prefer a substantial clause, never a tiny lead-in.
+                for m in _CLAUSE_BREAK.finditer(self.buf, 34, 80):
+                    if m.end(1) <= 78:
+                        return self._take(m.end(1))
+            if len(self.buf) > self.max_chars:
+                safe = max(self.buf.rfind(", ", 0, self.max_chars), self.buf.rfind("; ", 0, self.max_chars))
+                if safe >= self.max_chars // 2:
+                    return self._take(safe + 1)
+                space = self.buf.rfind(" ", 0, self.max_chars)
+                return self._take(space if space > 0 else self.max_chars)
+            return None
         if self.emitted == 0 and FIRST_CHUNK_MODE == "clause":  # first chunk: first natural break
             ends = [m.end(1) for m in _SENTENCE_END.finditer(self.buf) if m.end(1) >= min_len and m.group(2)]
             ends += [m.end(1) for m in _CLAUSE_BREAK.finditer(self.buf, FIRST_CLAUSE_MIN)]

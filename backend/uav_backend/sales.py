@@ -100,7 +100,7 @@ RESUMED_NOTE = " The call reconnected: do not greet again; continue from where y
 
 
 def sales_context(*, enabled: bool = False, persona: str = "", stage: str = "open",
-                  offer_cut: bool = False, resumed: bool = False) -> str:
+                  offer_cut: bool = False, resumed: bool = False, facts: str | None = None) -> str:
     """Sales sections for the system message, or "" (leave the host prompt unchanged)."""
     if enabled is not True or persona != "sales":
         return ""
@@ -108,7 +108,7 @@ def sales_context(*, enabled: bool = False, persona: str = "", stage: str = "ope
         raise ValueError("unknown meeting stage")
     note = STAGE_NOTES[stage] + (OFFER_CUT_NOTE if offer_cut and stage == "open" else "") + (
         RESUMED_NOTE if resumed else "")
-    return FACTS + note
+    return (FACTS if facts is None else facts) + note
 
 
 # ---------------- visitor-side signals (deterministic) ----------------
@@ -121,7 +121,16 @@ _CLOSE = re.compile(r"\b(?:good ?bye|bye|i'?m done|we'?re done|(?:don't|do not) 
                     r"|^(?:ok(?:ay)?[, ]+)?(?:please )?stop(?: there| now| please| it| here| talking)?(?: please)?$", re.I)
 _DECLINE = re.compile(r"\bno (?:meeting|meetings|sales (?:call|meeting)s?|calls?|demo|thanks|thank you)\b|"
                       rf"\b{_NEG} (?:want|need|like) (?:a |an |any |the |to )?(?:sales )?(?:meeting|call|demo|meet)\b|"
-                      r"\bnot interested\b|\bno,? sales\b|\bnot (?:a )?meeting\b", re.I)
+                      r"\bnot interested\b|\bno,? sales\b|\bnot (?:a )?meeting\b|"
+                      r"^(?:please )?(?:take me off (?:your|the) (?:outreach|follow[ -]?up)|stop (?:the pitch|selling)|"
+                      r"i (?:won't|will not) (?:take|attend|join) (?:that|the|a) (?:meeting|demo)|"
+                      r"no more (?:reminders|outreach|follow[ -]?ups?))\b|"
+                      r"\b(?:we(?:'ve| have)|i(?:'ve| have)) (?:passed on|declined) (?:the|that|your) (?:sales chat|sales call|demo|meeting)\b|"
+                      r"\bi(?:'ve| have) decided to pass on (?:the|a|your) (?:demo|meeting|invitation)\b|"
+                      r"\bi(?:'d| would) prefer no (?:more|further) (?:invitations?|meetings?|follow[ -]?ups?)\b|"
+                      r"\bi (?:don't|do not) want (?:a |any )?follow[ -]?up (?:invitation|call)\b|"
+                      r"\b(?:i )?(?:don't|do not) want you (?:calling|contacting|emailing|following up)(?: me)?\b|"
+                      r"\b(?:don't|do not) (?:arrange|schedule|book) (?:a |the |any )?(?:appointment|meeting|demo|anything)\b", re.I)
 _DEFER = re.compile(r"\bnot (?:right )?now\b|\blater\b|\bnot yet\b|\bthink (?:about it|it over|it through|on it)\b|"
                     r"\bget back to you\b|\brun (?:this|it) (?:past|by)\b|\bcheck with (?:my|our)\b|"
                     r"\bneed (?:some )?time\b|\bnext (?:week|month|quarter|year) maybe\b", re.I)
@@ -155,6 +164,8 @@ def _clauses(text: str) -> list[str]:
 
 
 def _clause_signal(c: str, offer_in_context: bool, stage: str) -> str | None:
+    if is_identity_question(c):
+        return None
     if _CLOSE.search(c):
         return "close"
     if _DECLINE.search(c):
@@ -173,6 +184,24 @@ def _clause_signal(c: str, offer_in_context: bool, stage: str) -> str | None:
         if _ACCEPT.search(c):
             return "accept"
     return None
+
+
+_IDENTITY_QUESTION = re.compile(
+    r"^(?:are you|am i (?:talking|speaking) (?:to|with)|is (?:there|nancy|this|that)|"
+    r"who (?:is|are)|who.s)\b.{0,100}\b"
+    r"(?:human (?:employee|rep|account rep|sales rep|speaking)|ai (?:system|avatar|character|assistant)|"
+    r"real (?:person|employee)|bot or|prerecorded|person named nancy)\b|"
+    r"^if you(?:'re| are) not (?:a )?(?:person|human)\b.{0,60}\bwhat\b.{0,18}\bare you\b|"
+    r"\b(?:human|person|ai)\b.{0,75}\b(?:what|who) are you\s*[?.!]*$", re.I)
+
+
+_ASK_IS_AI = re.compile(r"\b(?:are you|is this|is that) (?:really )?(?:a |an )?ai\s*[?! .]*$|"
+                        r"^(?:tell me|i want to know) (?:if|whether) (?:a )?(?:person|human) is "
+                        r"(?:talking|speaking) to me\b|"
+                        r"^(?:sorry[ ,]+)?who.s speaking\b.{0,85}\b(?:nancy ai|ai assistant|a human)\b", re.I)
+def is_identity_question(text: str) -> bool:
+    question = text.strip()
+    return bool(_IDENTITY_QUESTION.search(question) or _ASK_IS_AI.search(question))
 
 
 def classify(text: str, stage: str, offer_in_context: bool) -> str | None:

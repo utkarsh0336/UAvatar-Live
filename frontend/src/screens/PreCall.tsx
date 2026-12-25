@@ -19,6 +19,7 @@ export interface CallPrefs {
   micDeviceId: string | null;
   /** "voice": instant spoken replies (still portrait). "video": each reply is rendered into a video first. */
   replyMode: "voice" | "video" | "live";
+  localVideoRehearsal?: boolean;
   /** False when joining listen-only (no microphone). */
   useMicrophone: boolean;
   cameraOn: boolean;
@@ -32,12 +33,13 @@ interface Props {
   /** False when this server has no video renderer configured (the default on a hosted deploy). */
   videoRepliesAvailable?: boolean;
   liveVideoAvailable?: boolean;
+  localVideoRehearsal?: boolean;
 }
 
 type MicStatus = "idle" | "requesting" | "live" | "error";
 type CamStatus = "off" | "requesting" | "on" | "error";
 
-export function PreCall({ avatar, onBack, onJoin, videoRepliesAvailable = true, liveVideoAvailable = false }: Props) {
+export function PreCall({ avatar, onBack, onJoin, videoRepliesAvailable = true, liveVideoAvailable = false, localVideoRehearsal = false }: Props) {
   const supported = mediaSupported();
   const [micStatus, setMicStatus] = useState<MicStatus>("idle");
   const [micStream, setMicStream] = useState<MediaStream | null>(null);
@@ -154,6 +156,7 @@ export function PreCall({ avatar, onBack, onJoin, videoRepliesAvailable = true, 
   const join = (useMicrophone: boolean) => {
     onJoin({
       replyMode,
+      localVideoRehearsal: replyMode === "live" && localVideoRehearsal,
       micDeviceId: useMicrophone ? micId || null : null,
       useMicrophone,
       cameraOn: camStatus === "on",
@@ -303,11 +306,13 @@ export function PreCall({ avatar, onBack, onJoin, videoRepliesAvailable = true, 
                 onChange={() => setReplyMode("live")}
               />
               <span>
-                <b>Live video call</b>{" "}
+                <b>{localVideoRehearsal ? "Local video rehearsal" : "Live video call"}</b>{" "}
                 <span className="uav-muted uav-small">
-                  {liveVideoAvailable
+                  {localVideoRehearsal
+                    ? "Test the camera, captions and interruption with real voice and a test graphic. No rendered Nancy or GPU."
+                    : liveVideoAvailable
                     ? `· talk face to face; ${avatar.name} listens and answers on camera in real time. The video may need a short moment to start.`
-                    : "· not switched on for this server yet."}
+                    : "· unavailable on this server. Voice calls use a still portrait, not animated video."}
                 </span>
               </span>
             </label>

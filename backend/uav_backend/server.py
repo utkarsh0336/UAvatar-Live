@@ -33,6 +33,14 @@ def log(msg: str) -> None:
 class App:
     def __init__(self, settings, stt=None, tts=None, llm=None):
         self.settings = settings
+        if settings.llm_provider in {"sales-pilot-local", "groq-sales-local"}:
+            from .sales_pilot import validate_local_settings
+            validate_local_settings(settings)
+            if stt is None and not all((Path(settings.whisper_model_dir) / name).is_file()
+                                       for name in ("model.bin", "config.json", "tokenizer.json")):
+                raise ValueError("sales-pilot-local needs installed Whisper files; no automatic downloads")
+            if tts is None and not all(Path(name).is_file() for name in (settings.kokoro_model, settings.kokoro_voices)):
+                raise ValueError("sales-pilot-local needs installed Kokoro model and voice files")
         t0 = time.perf_counter()
         self.stt = stt or WhisperSTT(settings.whisper_model_dir, settings.whisper_device, settings.whisper_compute_type)
         self.tts = tts or KokoroTTS(settings.kokoro_model, settings.kokoro_voices, settings.kokoro_voice,
@@ -41,6 +49,15 @@ class App:
             if hasattr(m, "warm"):
                 m.warm()
         self.llm = llm or make_llm(settings)
+        if (settings.llm_provider in {"sales-pilot-local", "groq-sales-local"}
+                and settings.sales_pilot_prewarm and tts is None):
+            from .sales_pilot import AVATAR_DEFINITION, PilotSpeechCache, QUICK_FACTS
+            from .sales_grounded import PREWARM
+            from .sales_coaching import FUNNEL, SKILLS, PRACTICE_CLARIFY, PRACTICE_REPLIES
+            local_groq = settings.llm_provider == "groq-sales-local"
+            replies = (*QUICK_FACTS.values(), AVATAR_DEFINITION, *(a.text for a in PREWARM),
+                       FUNNEL, *(skill.reply for skill in SKILLS), PRACTICE_CLARIFY, *PRACTICE_REPLIES.values()) if local_groq else None
+            self.tts = PilotSpeechCache(self.tts, replies, whole_reply=local_groq)
         self.load_s = time.perf_counter() - t0
         self.active = 0
         self.lock = threading.Lock()
@@ -126,10 +143,34 @@ def make_handler(app: App, extra_origins: set[str]):
                     return self._json(200, {"ok": True, "active_calls": app.active})
                 return self._json(200, {"ok": True, "load_s": round(app.load_s, 1), "active_calls": app.active,
                                         **app.settings.describe()})
+            if path == "/api/local-pilot/portrait.png":
+                if (settings.host not in {"127.0.0.1", "localhost"}
+                        or settings.deploy_mode != "local" or settings.llm_provider != "groq-sales-local"
+                        or not self._allowed()):
+                    return self._json(404, {"error": "not found"})
+                portrait = Path(settings.presenter_image)
+                try:
+                    if portrait.suffix.lower() != ".png" or not 0 < portrait.stat().st_size <= 8_000_000:
+                        return self._json(404, {"error": "not found"})
+                    body = portrait.read_bytes()
+                except OSError:
+                    return self._json(404, {"error": "not found"})
+                if not body.startswith(bytes.fromhex("89504e470d0a1a0a")):
+                    return self._json(404, {"error": "not found"})
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "private, no-store")
+                for key, value in SECURITY_HEADERS.items():
+                    self.send_header(key, value)
+                self.end_headers()
+                return self._body(body)
             if path == "/api/access":
                 return self._json(200, {"required": app.gate.required, "ok": self._allowed(),
                                         "video_replies": app.video_renderer is not None,
                                         "live_video": app.live_provider is not None,
+                                        **({"local_video_rehearsal": True}
+                                           if getattr(app.live_provider, "name", "") == "local-fixture" else {}),
                                         "calls_available": app.active < settings.max_calls})
             if path == "/ws":
                 if not self._allowed():
@@ -317,7 +358,7 @@ def serve(settings, app: App | None = None, extra_origins: set[str] | None = Non
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="UAvatar-Live voice-preview backend")
     ap.add_argument("--env-file", type=Path, default=None, help="default: backend/.env")
-    ap.add_argument("--llm", choices=["groq", "fixture"], default=None, help="override LLM_PROVIDER")
+    ap.add_argument("--llm", choices=["groq", "fixture", "sales-pilot-local", "groq-sales-local"], default=None, help="override LLM_PROVIDER")
     ap.add_argument("--video-renderer", choices=["none", "fixture", "infinitetalk"], default=None,
                     help="override VIDEO_RENDERER (video replies mode)")
     args = ap.parse_args(argv)
@@ -326,6 +367,13 @@ def main(argv: list[str] | None = None) -> int:
         settings.llm_provider = args.llm
     if args.video_renderer:
         settings.video_renderer = args.video_renderer
+    if settings.llm_provider in {"sales-pilot-local", "groq-sales-local"}:
+        from .sales_pilot import validate_local_settings
+        try:
+            validate_local_settings(settings)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
     if settings.hosted:
         missing = [k for k, ok in (("ACCESS_CODE_HASHES or ACCESS_INVITES_FILE",
                                              settings.access_code_hashes.strip() or os.environ.get("ACCESS_INVITES_FILE", "")

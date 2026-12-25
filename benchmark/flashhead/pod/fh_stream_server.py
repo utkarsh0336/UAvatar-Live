@@ -1,4 +1,4 @@
-"""SoulX-FlashHead Lite live avatar server: the same wire protocol as benchmark/musetalk/pod/mt_stream_server.py,
+"""SoulX-FlashHead live avatar server: the same wire protocol as benchmark/musetalk/pod/mt_stream_server.py,
 so the UAvatar-Live backend and browser are unchanged. One caller at a time, 127.0.0.1 only (reached via SSH tunnel).
 
 FlashHead generates the WHOLE face (expressions, head motion, blinks, lips) from one portrait + audio, in chunks of
@@ -15,6 +15,7 @@ Nothing here starts, stops or provisions cloud resources.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import queue
@@ -43,10 +44,16 @@ class FlashHead:
 
     def __init__(self, code: Path, ckpt: Path, wav2vec: Path, image: Path, model_type: str, seed: int):
         t0 = time.time()
+        self.model_type = model_type
         os.chdir(code)  # upstream reads flash_head/configs/infer_params.yaml relative to its tree
         sys.path.insert(0, str(code))
         import torch
         from flash_head.inference import get_audio_embedding, get_base_data, get_infer_params, get_pipeline, run_pipeline
+        if os.environ.get("UAV_FLASHHEAD_EAGER", "0") == "1":
+            # Private first-frame checks can skip the long autotune startup; model weights/precision are unchanged.
+            from flash_head.src.pipeline import flash_head_pipeline
+            flash_head_pipeline.COMPILE_MODEL = False
+            flash_head_pipeline.COMPILE_VAE = False
         self.torch, self._emb, self._run = torch, get_audio_embedding, run_pipeline
         self.pipe = get_pipeline(world_size=1, ckpt_dir=str(ckpt), model_type=model_type, wav2vec_dir=str(wav2vec))
         get_base_data(self.pipe, cond_image_path_or_dir=str(image), base_seed=seed, use_face_crop=False)
@@ -121,22 +128,39 @@ class IdleLib:
     then backward, so every clip ends where it started and the next one joins without a jump."""
 
     XF = 6
+    face_enabled = False  # set per instance only for a hash-verified Nancy face library
 
-    def __init__(self, d: Path, size: int, colour_ref: np.ndarray | None = None, hd_on: bool = False):
+    def __init__(self, d: Path, size: int, colour_ref: np.ndarray | None = None, hd_on: bool = False,
+                 anchor: Path | None = None):
         idx = json.loads((d / "index.json").read_text())
-        self.clips, self.hd = [], []
+        self.clips, self.hd, self.states = [], [], []
+        self.state = "idle"
+        self.face_enabled = False
+        if idx.get("face_profile") == "nancy-sales-face-v1":
+            if anchor is None or hashlib.sha256(anchor.read_bytes()).hexdigest() != idx.get("anchor_sha256"):
+                raise ValueError("Face library must use the exact speaking-portrait bytes.")
+            self.face_enabled = True
         for seg in idx["segments"]:
-            cap, fr = cv2.VideoCapture(str(d / seg["file"])), []
+            filename = seg["file"]
+            clip = (d / filename).resolve()
+            if (clip.parent != d.resolve() or Path(filename).name != filename
+                    or clip.suffix.lower() != ".mp4"):
+                raise ValueError("Idle library entries must be direct local MP4 files.")
+            cap, fr = cv2.VideoCapture(str(clip)), []
             while True:
                 ok, f = cap.read()
                 if not ok:
                     break
                 fr.append(cv2.resize(f, (size, size), interpolation=cv2.INTER_AREA) if f.shape[:2] != (size, size) else f)
+            cap.release()
             if len(fr) > 2 * self.XF:
                 self.clips.append(np.stack(fr))
+                self.states.append(seg.get("state", "idle"))
                 hdp = d / (Path(seg["file"]).stem + ".hd")
                 self.hd.append(_read_hd(hdp) if (hd_on and hdp.exists()) else None)
         assert self.clips, "empty idle library"
+        if self.face_enabled and not {"idle", "listening", "thinking"}.issubset(self.states):
+            raise ValueError("Face library needs all three validated presence states.")
         gain0 = (idx.get("hd") or {}).get("colour_gain")
         if hd_on and gain0:  # HD clips were rendered with this gain; the 512 copies (blends) get the same
             g = np.array(gain0, np.float32)
@@ -151,13 +175,18 @@ class IdleLib:
             self.clips = [np.clip(c.astype(np.float32) * gain, 0, 255).astype(np.uint8) for c in self.clips]
             log(f"idle library colour gain {np.round(gain, 3).tolist()}")
         self.rng = np.random.default_rng(7)
+        self.state = "idle"
         self.cur, self.i = self._pick(), 0
         log(f"idle library: {len(self.clips)} clips, {sum(len(c) for c in self.clips)} frames, hd={self.hd_ok}")
 
     def _pick(self):
-        j = int(self.rng.integers(len(self.clips)))
+        candidates = [i for i, state in enumerate(self.states) if state == self.state]
+        candidates = candidates or [i for i, state in enumerate(self.states) if state == "idle"]
+        j = int(self.rng.choice(candidates or range(len(self.clips))))
         n = len(self.clips[j])
-        return [(j, i) for i in list(range(n)) + list(range(n - 2, -1, -1))]
+        # Face clips are authored with neutral start/end; do not play a blink backward.
+        return [(j, i) for i in (range(n) if self.face_enabled else list(range(n)) + list(range(n - 2, -1, -1)))]
+
 
     def next(self):
         """-> (512 frame, pre-encoded HD bytes or None)"""
@@ -166,6 +195,30 @@ class IdleLib:
         j, i = self.cur[self.i]
         self.i += 1
         return self.clips[j][i], (self.hd[j][i] if self.hd_ok else None)
+
+    def set_presence(self, state):
+        if state in ("idle", "listening", "thinking"):
+            # Switch at an anchored clip boundary, never jump to a random pose mid-clip.
+            self.state = state
+
+    set_state = set_presence  # name used by the Nancy face-library worker path
+
+
+class CachedSilentMotion:
+    """Same portrait and same model, rendered once before calls; frees the GPU while the caller speaks."""
+
+    def __init__(self, frames, encode):
+        self.frames = list(frames)
+        if len(self.frames) < 2:
+            raise ValueError("silent motion cache needs at least two frames")
+        self.encoded = [encode(f) for f in self.frames]
+        self.order = tuple(range(len(self.frames))) + tuple(range(len(self.frames) - 2, 0, -1))
+        self.i = 0
+
+    def next(self):
+        k = self.order[self.i]
+        self.i = (self.i + 1) % len(self.order)
+        return self.frames[k], self.encoded[k]
 
 
 def _read_hd(p: Path) -> list:
@@ -192,6 +245,7 @@ class Session:
         self.cancelled: set[int] = set()
         self.n_idle_sent = 0
         self.lib = fh.lib
+        self.idle_source = getattr(fh, "idle_source", "FlashHead silence")
         self.xfading = False
 
     # ---- io ----
@@ -239,6 +293,8 @@ class Session:
                 elif typ == b"B":
                     msg = json.loads(p)
                     with self.lock:
+                        if msg["turn"] in self.cancelled:
+                            continue
                         self.pending = {"turn": msg["turn"], "audio": np.zeros(0, np.int16), "end": False, "k": 0,
                                         "pos": 0, "t_begin": time.time(), "t_first_audio": None,
                                         "emotion": msg.get("emotion"), "batches": []}
@@ -268,7 +324,9 @@ class Session:
                             self.pending = None
                         self.lock.notify_all()
                     self.event(type="cancelled", turn=turn)
-                # b"S" (idle/listening/thinking): FlashHead's silent motion already listens; nothing to switch
+                elif typ == b"S" and isinstance(self.lib, IdleLib):
+                    with self.lock:
+                        self.lib.set_presence(json.loads(p).get("state"))
         except (ConnectionError, OSError):
             pass
         self.alive = False
@@ -340,6 +398,8 @@ class Session:
                     self.lock.wait(0.02)
                     continue
             tg = time.time()
+            if st is not None and st["k"] == 0:
+                st["t_generate_started"] = tg
             frames = fh.step(audio if audio is not None else np.zeros(need, np.float32))
             if fh.detail is not None and fh.hd is None:
                 frames = fh.detail(frames)
@@ -375,6 +435,7 @@ class Session:
                     st["t_first_frame"] = time.time()
                     self.event(type="first_frame", turn=st["turn"],
                                audio_rx_to_first_frame_ms=round((st["t_first_frame"] - (st["t_first_audio"] or st["t_begin"])) * 1000, 1),
+                               audio_rx_to_generate_ms=round((st["t_generate_started"] - (st["t_first_audio"] or st["t_begin"])) * 1000, 1),
                                feat_ms=0, first_batch_ms=round(tgen * 1000, 1), batch=len(frames))
                 st["k"] += 1
             st["pos"] += need
@@ -416,10 +477,15 @@ class Session:
             pass
 
     def run(self):
+        capability = ({"motion_profile": "nancy-sales-face-v1",
+                       "motion_channels": ["facial_idle", "audio_lips"]}
+                      if getattr(self.lib, "face_enabled", False) else {})
         try:
-            self.event(type="hello", fake=False, frames=0, renderer="SoulX-FlashHead Lite" + (" HD" if self.fh.hd is not None else ""),
-                       idle=("LivePortrait idle library" if self.lib else "FlashHead silence"), load_s=self.fh.load_s,
-                       first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s)
+            self.event(type="hello", fake=False, frames=0,
+                       renderer=getattr(self.fh, "display_name", f"SoulX-FlashHead {self.fh.model_type.capitalize()}")
+                       + (" HD" if self.fh.hd is not None else ""),
+                       idle=self.idle_source, load_s=self.fh.load_s,
+                       first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s, **capability)
         except OSError:
             return
         ths = [threading.Thread(target=f, daemon=True) for f in (self.pacer, self.reader, self.generator)]
@@ -434,8 +500,14 @@ def main():
     ap.add_argument("--code", type=Path, required=True, help="SoulX-FlashHead source tree (pinned)")
     ap.add_argument("--ckpt", type=Path, required=True)
     ap.add_argument("--wav2vec", type=Path, required=True)
-    ap.add_argument("--image", type=Path, required=True, help="Nancy portrait (consented), 512x512")
-    ap.add_argument("--model-type", default="lite")
+    ap.add_argument("--image", type=Path, required=True, help="Nancy portrait (consented): 512x512 for FlashHead; FlashTalk centre-crops to 416x720")
+    ap.add_argument("--engine", choices=("flashhead", "flashtalk"), default="flashhead",
+                    help="flashtalk = SoulX-FlashTalk-14B (InfiniteTalk-derived); launch with torchrun for N GPUs")
+    ap.add_argument("--model-type", choices=("lite", "pro"), default="lite", help="FlashHead variant")
+    ap.add_argument("--prompt", default=None, help="FlashTalk text prompt (default: neutral talking prompt)")
+    ap.add_argument("--cpu-offload", action="store_true", help="FlashTalk single-GPU low-VRAM mode (not real-time)")
+    ap.add_argument("--ft-frame-num", type=int, default=None,
+                    help="FlashTalk chunk length 4k+1 (vendor 33); shorter = lower latency, unvalidated quality")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--av-shift", type=int, default=0, help="frames the mouth is delayed against the audio")
     ap.add_argument("--jpeg-q", type=int, default=92)
@@ -445,9 +517,22 @@ def main():
     ap.add_argument("--webp-q", type=int, default=80)
     ap.add_argument("--port", type=int, default=8790)
     ap.add_argument("--idle-lib", type=Path, default=None, help="LivePortrait idle clips (index.json) for listening")
+    ap.add_argument("--cache-idle-chunks", type=int, choices=range(0, 13), default=0,
+                    help="opt-in: pre-render silent motion before serving, without extra work during calls")
     args = ap.parse_args()
     args.image, args.ckpt, args.wav2vec = args.image.resolve(), args.ckpt.resolve(), args.wav2vec.resolve()
-    fh = FlashHead(args.code.resolve(), args.ckpt, args.wav2vec, args.image, args.model_type, args.seed)
+    if args.engine == "flashtalk":
+        from flashtalk_engine import DEFAULT_PROMPT, FlashTalk
+        if args.idle_lib or args.hd_ref or not args.no_detail:
+            log("flashtalk: idle library, HD and Detail are 512x512 FlashHead tools; disabled for 416x720 output")
+        args.idle_lib, args.hd_ref, args.no_detail = None, None, True
+        fh = FlashTalk(args.code.resolve(), args.ckpt, args.wav2vec, args.image, args.seed,
+                       prompt=args.prompt or DEFAULT_PROMPT, cpu_offload=args.cpu_offload, frame_num=args.ft_frame_num)
+        if fh.rank != 0:  # sequence-parallel helper ranks never open a socket
+            fh.follow()
+            return
+    else:
+        fh = FlashHead(args.code.resolve(), args.ckpt, args.wav2vec, args.image, args.model_type, args.seed)
     fh.detail = None if args.no_detail else Detail(cv2.imread(str(args.image)))
     fh.hd = None
     if args.hd_ref and args.hd_ref.exists():
@@ -455,13 +540,24 @@ def main():
         fh.hd = DetailHD(cv2.imread(str(args.hd_ref)), args.hd_size, threads=max(4, (os.cpu_count() or 8) - 4))
         log(f"HD output {args.hd_size}px WebP q{args.webp_q}, {fh.hd.pool._max_workers} threads")
     fh.lib = (IdleLib(args.idle_lib.resolve(), 512, fh.detail(fh.sample[None])[0] if fh.detail else fh.sample,
-                      hd_on=fh.hd is not None)
+                      hd_on=fh.hd is not None, anchor=args.image)
               if args.idle_lib and (args.idle_lib / "index.json").exists() else None)
+    fh.idle_source = "LivePortrait idle library" if fh.lib else f"{getattr(fh, 'display_name', 'FlashHead').split()[0]} silence"
+    if fh.lib is None and args.cache_idle_chunks:
+        enc = Session(None, fh, args).enc  # encoder only; no socket operations
+        frames = []
+        for _ in range(args.cache_idle_chunks):
+            batch = fh.step(np.zeros(fh.slice * SPF, np.float32))
+            if fh.detail is not None and fh.hd is None:
+                batch = fh.detail(batch)
+            frames.extend(batch)
+        fh.lib = CachedSilentMotion(frames, enc)
+        fh.idle_source = "FlashHead cached silent motion"
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", args.port))
     srv.listen(1)
-    log(f"READY port {args.port} fake=False renderer=SoulX-FlashHead-{args.model_type}")
+    log(f"READY port {args.port} fake=False renderer={getattr(fh, 'display_name', 'SoulX-FlashHead-' + args.model_type)}")
     n = 0
     while True:
         c, _ = srv.accept()
