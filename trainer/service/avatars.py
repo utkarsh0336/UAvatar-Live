@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from fastapi import BackgroundTasks, UploadFile, WebSocket
+from fastapi import BackgroundTasks, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
@@ -27,7 +27,7 @@ from ..files import move, write
 from ..gpu import PLACES
 from ..jobs import ledger
 from ..jobs.plan import plan
-from ..live import timeline
+from ..live import session, timeline
 from ..names import LESSON, PICTURES, TIMELINE
 from ..settings import settings
 from . import states, transfer
@@ -449,7 +449,23 @@ class Service:
         return [Stopped(place=place, stopped=many - left[place], left=left[place], say=f"{PLACES[place].name}: no machine is at work any more.") for place, many in before.items()]
 
     async def live(self, socket: WebSocket, id: str) -> None:
-        await socket.close(reason="The live lesson comes with prompt 7.")
+        """The live lesson of the sample lesson of this avatar (trainer/live/session.py)."""
+        await socket.accept()
+        try:
+            a = await run_in_threadpool(self.store.avatar, id)
+            made = next((r for r in a.others if r.id == "lesson" and r.state == "done" and r.file), None)
+            if made is None:
+                await socket.close(1008, "This avatar has no finished sample lesson yet.")
+                return
+            file = self.store.file(id, made.file)
+            lesson = Lesson.model_validate_json(await run_in_threadpool(file.read_bytes))
+            lesson_session = await run_in_threadpool(session.Session, lesson, made.file.rsplit("/", 1)[0] + "/" if "/" in made.file else "")
+            await session.run(socket.receive_text, socket.send_text, lesson_session)
+            await socket.close()
+        except Refused as no:
+            await socket.close(1008, no.problem.say)
+        except WebSocketDisconnect:
+            pass  # the browser has gone: after a lost connection it says hello again
 
 
 def _marked(a: Avatar, part: Part) -> list[Result]:

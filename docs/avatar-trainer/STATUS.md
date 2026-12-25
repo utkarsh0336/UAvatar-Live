@@ -2,7 +2,7 @@
 
 Read this first in every session. Keep it short: facts, not stories. Newest on top.
 
-**Next prompt:** 7, on the laptop. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop does 5, 6 and 7. After them the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12.
+**Next prompt:** 8, on the desktop. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop did 5, 6 and 7. Now the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12. Prompts 14 to 17 never start without the owner's yes and a limit in rupees.
 
 | Prompt | State | Tried on | Evidence |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 | 4 The pages use the service | **done** | desktop, Linux, GitHub | `verify-trainer.mjs` in Chrome and Edge: 84 checks. The whole way with the mouse, the whole way with the keyboard alone, a real person with a form in two windows, a phone, and a service that is not there, goes away and comes back. All pages looked at, 1440 and 390 pixels wide. Without the switch `verify-studio.mjs` passes as before, and a build is the preview even on a PC with the switch. 106 Python tests; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51787773911) |
 | 5 Photos and checks | **done** | laptop, GitHub | Eitan's 27 pictures pass, each at its place; Noa's 19 pictures with a face are "another person" against his front photo; each of seven drawn clips is judged right (one good, six with one mistake each); the practice run uses every check without a GPU. Values below. 121 Python tests; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51828499213) green. `verify-trainer.mjs` on the laptop: all 85 checks green, five visitors at once. The voice check waits for the desktop |
 | 6 Smart board, player and timeline | **done** | laptop, GitHub | `#teacher/eitan` teaches the sample lesson in 99 s, captions, pause, one step back, pages, close-up and board, full screen. `verify-teacher.mjs`: 17 of 17 checks in Chrome. The tip lies on the stroke at ten moments (0 px each, 6 allowed); no silence over a second except after the three questions to the class; the face never leaves the picture and every finished line can be read once; 20 random stops in real time: 57 strokes, none lost or doubled; phone width; clips mode with drawn practice clips cut out by their masks. Six screenshots and the phone looked at, compared with `look_like_this.jpg`. 127 Python tests (200 random lessons among them), 9 node tests (`npm test`, now also on GitHub); [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51863063279) green |
-| 7 Movement decisions and the live session | open | | |
+| 7 Movement decisions and the live session | **done on the laptop**; the small model waits for the desktop | laptop | 200 random lessons, cheerful and serious: no nod, smile or praise before an answer is checked, no jump, no second without a plan, nothing cheerful in a serious lesson, the limits of repeating kept. `verify-teacher.mjs` with 300 ms on each way of the line, 20 of 20: the sample lesson through WS `/avatars/{id}/live` from the first to the last stroke (57 of 57, 100 s for 99 s); the connection cut ten times, back each time after 0.3 to 1.2 s at the right stroke; "stop" in 38 ms. `python -m trainer.live.rehearse` writes the whole plan. 136 Python tests, 9 node tests. Without the small model only: Qwen3.5-0.8B waits for the desktop |
 | 8 Questions: listen, answer, go on | open, desktop | | |
 | 9 The desktop's own GPU: pictures and poses | open, desktop | | |
 | 10 Movements: from two pictures to a finished clip | open, desktop | | |
@@ -26,6 +26,8 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 | 18 The last check: everything end to end | open, desktop | | |
 
 ## Waits for the desktop
+
+- **The small model of prompt 7** (`trainer/live/chooser.py`): Qwen3.5-0.8B, trained in the way of `benchmark/local_llm/router_cls.py` on about 1,000 examples (a sentence and the neutral movement that fits); read 100 of them and throw out bad ones; keep it only if it is better than random in a blind comparison. Then run the sample lesson through the session once with it. Until then `chooser()` gives the random one, which the lesson needs anyway.
 
 - **The voice check** (`trainer/checks/voice.py`, prompt 5): faster-whisper cannot run on the laptop, because Windows blocks its library ctranslate2 (Smart App Control). Its rules are tested with a stand-in hearing. On the desktop: install `faster-whisper==1.2.1` beside the service where the voice is made (prompt 11), put `Systran/faster-whisper-base.en` into `models/whisper-base.en`, and try it with the four voices of the kit.
 
@@ -122,12 +124,22 @@ Still start values: stylus and tip on the line, for prompts 6 and 10.
 - **The last line** of the sample is white with a yellow underline, as `sample_lesson.json` says; in `look_like_this.jpg` it is yellow. The lesson was not changed.
 - **Sounds and clips:** only the sentences of the next five seconds load early, and a clip is fetched whole and played from memory. Thirty sounds that loaded at once held every connection of the browser, and then a paused clip could not jump. With three lesson pages open in one browser a clip still waited; one page works.
 
+## Prompt 7: what was decided (laptop, 26 December 2026)
+
+- **Every second planned:** `trainer/live/rules.py` fills every time between the movements of the timeline with movements that start and end in the present pose: a rule with a meaning first (talk_equal with its sentence, ask_* with a question, back_* after a line when a question follows, write*_* one version after the other while writing), else a neutral one from the chooser. A clip of 81 pictures lasts 5.06 s; a longer time gets several, a shorter one the beginning of one. Every cue has its reason.
+- **Repeating:** never the same twice in a row, and not within the last three, where the pose has enough others; where it has only one (`wait_6` when turned, `wait_5` aside), that one may come again. "A meaning not within 20 s" is kept for talk, ask and feel; pointing, underlining and writing are what the lesson asks for and are not replaced.
+- **The session** (`trainer/live/session.py`): on every "ready" of the browser (twice a second) the server sends the next 8 seconds when fewer than 3 are left. The plan got a new field `until`: up to there everything is planned, and the browser waits there if no newer plan has come (contract changed, types made again). The same lesson gives the same plan, so after a lost connection it goes on with the same cues; the browser says hello with the last stroke.
+- **The service needs `wsproto`** (MIT, plain Python) for WebSocket: uvicorn has none of its own, and the packages with compiled parts are a risk on the laptop (Smart App Control).
+- Answers of students (`rules.react`) are ready: nothing that nods or praises before the answer is checked. The questions themselves come with prompt 8; until then the session says so.
+
 ## Money
 
 Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small models of the checks (69 MB, MIT and Apache 2.0), and Python 3.12 (22 MB) where it is missing.
 `imageio-ffmpeg` is BSD-2-Clause. The ffmpeg inside is GPL: it runs only as a program of its own and is never copied into this repository. Before the module goes to other people as one package, look at this again.
 
 ## Sessions
+
+- 26 December 2026, laptop: prompt 7 done without the small model, movement decisions and the live session. Found on the way and repaired: the service had no WebSocket library at all; a line just looked back at the class twice in a row; a movement of no length between two others.
 
 - 26 December 2026, laptop: prompt 6 done, smart board, player and timeline. Found on the way and repaired: the teacher vanished while he pointed with still pictures; his picture covered the line he had just underlined; a paused clip never found its picture, because thirty sounds loading at once used every connection.
 

@@ -3141,7 +3141,7 @@
    },
    "Plan": {
     "additionalProperties": false,
-    "description": "What comes next, at least two seconds ahead. It replaces everything that was planned from `start` on.",
+    "description": "What comes next, at least two seconds ahead. It replaces what was planned from `start` to `until`.",
     "properties": {
      "type": {
       "const": "plan",
@@ -3149,6 +3149,10 @@
      },
      "start": {
       "$ref": "#/components/schemas/Seconds"
+     },
+     "until": {
+      "$ref": "#/components/schemas/Seconds",
+      "description": "Up to here everything is planned: the browser waits there if no newer plan has come. The end of the lesson in its last plan."
      },
      "cues": {
       "items": {
@@ -3160,6 +3164,7 @@
     "required": [
      "type",
      "start",
+     "until",
      "cues"
     ],
     "type": "object"

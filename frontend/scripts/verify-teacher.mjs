@@ -58,14 +58,24 @@ try {
 
   browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] });
   const errors = [];
-  const open = async (viewport) => {
-    const page = await (await browser.newContext({ viewport, deviceScaleFactor: 1 })).newPage();
+  const open = async (viewport, learn = true) => {
+    const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+    await context.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play;
+      window.sounds = [];
+      HTMLMediaElement.prototype.play = function () {
+        if (!window.sounds.includes(this)) window.sounds.push(this);
+        return play.call(this);
+      };
+    });
+    const page = await context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => m.type() === "error" && errors.push(`${m.text()} ${m.location().url}`));
     page.on("response", (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
     await page.goto(`${BASE}#teacher/eitan`);
     await page.waitForFunction(() => window.__lesson && window.__teacher, null, { timeout: 30000 });
     await page.evaluate(() => window.__lesson.ready());
+    if (learn) await page.evaluate(() => window.__lesson.learn()); // the whole plan from the session, for the checks of the whole lesson
     return page;
   };
   const page = await open({ width: 1440, height: 1000 });
@@ -193,12 +203,59 @@ try {
   check("at the width of a phone nothing is too wide", wide <= 0, `${wide} px`);
 
   for (const p of [page, phone]) await p.context().close(); // each page holds its sounds and pictures
+
+  // The live session: the whole lesson in real time from the beginning, with the plan as the server sends it, and the connection cut ten times.
+  const live = await open({ width: 1440, height: 1000 }, false);
+  const delay = Number(process.env.TRAINER_LIVE_DELAY ?? 0);
+  await live.evaluate(() => __lesson.go(0, true));
+  let luck = 5;
+  const chance = () => (luck = (luck * 16807) % 2147483647) / 2147483647;
+  const cuts = Array.from({ length: 10 }, () => 4 + chance() * (L.length - 12)).sort((a, b) => a - b);
+  const back = [], lostStrokes = [], first = await live.evaluate(() => performance.now());
+  for (const [i, at] of cuts.entries()) {
+    await live.waitForFunction((at) => window.__teacher.t >= at, at, { timeout: 120000 });
+    const before = await live.evaluate(() => ({ strokes: __lesson.counted(window.__teacher.t), stroke: __lesson.live().stroke, t: window.__teacher.t }));
+    const cutAt = Date.now();
+    await live.evaluate(() => __lesson.cut());
+    await live.waitForFunction((n) => __lesson.live().back >= n && __lesson.live().open, i + 1, { timeout: 30000 }).catch(() => null);
+    const after = await live.evaluate(() => ({ ...__lesson.live(), t: window.__teacher.t, strokes: __lesson.counted(window.__teacher.t) }));
+    back.push({ seconds: (Date.now() - cutAt) / 1000, ok: after.open && after.back >= i + 1 && after.t >= before.t && after.strokes >= before.strokes });
+    if (after.strokes < before.strokes) lostStrokes.push(`${before.t.toFixed(1)} s`);
+  }
+  await live.waitForFunction((end) => window.__teacher.t >= end - 0.05, L.length, { timeout: 120000 }).catch(() => null);
+  const ended = await live.evaluate(() => ({ t: window.__teacher.t, strokes: __lesson.counted(window.__teacher.t), all: __lesson.all, ...__lesson.live(), took: (performance.now()) / 1000 }));
+  const took = ended.took - first / 1000;
+  check("the sample lesson runs through the live session, with the plan a few seconds ahead", ended.t >= L.length - 0.05 && ended.strokes === L.all,
+    `${ended.strokes} of ${L.all} strokes, ${took.toFixed(0)} s for a lesson of ${L.length.toFixed(0)} s, ${delay * 1000} ms on each way of the line`);
+  check("the connection cut ten times: each time the lesson goes on at the right stroke within 30 s", back.length === 10 && back.every((b) => b.ok) && !lostStrokes.length,
+    `back after ${back.map((b) => b.seconds.toFixed(1)).join(", ")} s${lostStrokes.length ? `; strokes lost at ${lostStrokes.join(", ")}` : ""}`);
+
+  // Stop happens in the browser at once: the voice and the pen within a quarter of a second, whatever the line does.
+  await live.evaluate(() => __lesson.go(30, true));
+  await wait(2500);
+  const stop = await live.evaluate(async () => {
+    const sounding = window.sounds.filter((s) => !s.paused && s.tagName === "AUDIO").length;
+    const began = performance.now();
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "Pause").click();
+    let last = window.__teacher.t, still = 0;
+    while (still < 3) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const t = window.__teacher.t;
+      still = t === last ? still + 1 : 0;
+      last = t;
+    }
+    return { sounding, playing: window.sounds.filter((s) => !s.paused && s.tagName === "AUDIO").length, seconds: (performance.now() - began) / 1000 };
+  });
+  check(`"stop" works within 0.25 seconds, with ${delay * 1000} ms of delay on the line`, stop.sounding > 0 && stop.playing === 0 && stop.seconds <= 0.25,
+    `${(stop.seconds * 1000).toFixed(0)} ms until the clock stood still (3 pictures); sounds playing before ${stop.sounding}, after ${stop.playing}`);
+  await live.context().close();
   // Clips mode: the drawn clips of practice mode play during the movements, cut out by their masks.
   const clips = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   clips.on("pageerror", (e) => errors.push(e.message));
   clips.on("response", (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
   await clips.goto(`${BASE}#teacher/eitan/clips`);
   await clips.waitForFunction(() => window.__lesson, null, { timeout: 30000 });
+  await clips.evaluate(() => window.__lesson.learn());
   const moved = L.cues.filter((c) => c.what === "movement").slice(0, 4);
   const cut = [];
   for (const m of moved) cut.push({ id: m.id, ...(await clips.evaluate((t) => __lesson.opaque(t), m.at + m.seconds / 2)) });

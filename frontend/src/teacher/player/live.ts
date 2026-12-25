@@ -1,0 +1,89 @@
+/**
+ * The line to the live lesson of the service (WS /avatars/{id}/live, PLAN.md section 10). The server plans ahead; the browser keeps the clock.
+ * After a lost connection it says hello again with the last stroke that was drawn, a little later each time, and the lesson goes on there.
+ */
+import type { components } from "../../studio/contract";
+import type { Cue } from "../board/board.ts";
+
+type Schemas = components["schemas"];
+export type At = Schemas["At"];
+type FromServer = Schemas["FromServer"];
+type FromBrowser = Schemas["FromBrowser"];
+
+/** After a lost connection: try again after so many seconds, then always after the last one. Well within the 30 seconds of the plan. */
+const AGAIN = [0.25, 0.5, 1, 2, 3];
+
+export class Live {
+  cues: Cue[] = [];
+  /** Up to here everything is planned. */
+  until = 0;
+  open = false;
+  /** How often the connection was lost, and how often it came back. */
+  lost = 0;
+  back = 0;
+  stroke: At | null = null;
+  problem = "";
+  private socket: WebSocket | null = null;
+  private tries = 0;
+  private ended = false;
+  private changed: () => void;
+
+  constructor(private url: string, private lesson: string, changed: () => void) {
+    this.changed = changed;
+    this.connect();
+  }
+
+  private connect() {
+    const s = (this.socket = new WebSocket(this.url));
+    s.onopen = () => {
+      if (this.tries || this.lost) this.back++;
+      this.open = true;
+      this.tries = 0;
+      this.send({ type: "hello", lesson: this.lesson, at: this.stroke });
+      this.changed();
+    };
+    s.onmessage = (e) => this.take(JSON.parse(String(e.data)) as FromServer);
+    s.onclose = () => {
+      if (this.socket !== s) return;
+      const was = this.open;
+      this.open = false;
+      if (was) this.lost++;
+      this.changed();
+      if (!this.ended) setTimeout(() => this.connect(), 1000 * AGAIN[Math.min(this.tries++, AGAIN.length - 1)]);
+    };
+  }
+
+  private take(m: FromServer) {
+    if (m.type === "plan") {
+      // It replaces what was planned from its start to its end.
+      this.cues = [...this.cues.filter((c) => c.at < m.start || c.at >= m.until), ...m.cues].sort((a, b) => a.at - b.at);
+      this.until = Math.max(this.until, m.until);
+      this.changed();
+    } else if (m.type === "problem") {
+      this.problem = m.problem.say;
+      this.changed();
+    }
+  }
+
+  send(m: FromBrowser) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(m));
+  }
+
+  /** The stroke that is drawn now: the server keeps it, for a lost connection. */
+  drawn(at: At | null) {
+    if (!at || (this.stroke && at.step === this.stroke.step && at.part === this.stroke.part && at.stroke === this.stroke.stroke)) return;
+    this.stroke = at;
+    this.send({ type: "stroke", at });
+  }
+
+  /** For the test: the connection breaks, as if the line went down. */
+  cut() {
+    this.socket?.close(4000, "cut");
+  }
+
+  close() {
+    this.ended = true;
+    this.send({ type: "bye" });
+    this.socket?.close();
+  }
+}

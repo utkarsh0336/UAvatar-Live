@@ -43,7 +43,7 @@ export interface Pen {
 export interface Board {
   pages: Page[];
   /** Each group of strokes with its time, for the pen: in the air between its strokes, on the board in them. */
-  groups: { step: string; start: number; end: number; strokes: Stroke[] }[];
+  groups: { step: string; part: number; start: number; end: number; strokes: Stroke[] }[];
 }
 
 const COLORS: Ink[] = ["white", "yellow", "blue"];
@@ -76,7 +76,7 @@ export function lay(lesson: Lesson, cues: Cue[], stage: Stage): Board {
       line.boxes.push(...written.boxes);
       const strokes = timed(written.strokes, cue.at, cue.seconds);
       page.strokes.push(...strokes);
-      groups.push({ step: step.id, start: cue.at, end: cue.at + cue.seconds, strokes });
+      groups.push({ step: step.id, part: Number(cue.id), start: cue.at, end: cue.at + cue.seconds, strokes });
       continue;
     }
     const target = targetBox(page, row, step.target);
@@ -90,7 +90,7 @@ export function lay(lesson: Lesson, cues: Cue[], stage: Stage): Board {
       const mark = step.event === "board.circle" ? circle(target, color === "white" ? "yellow" : color) : underline(target, color);
       const strokes = timed([mark], cue.at, cue.seconds);
       page.strokes.push(...strokes);
-      groups.push({ step: step.id, start: cue.at, end: cue.at + cue.seconds, strokes });
+      groups.push({ step: step.id, part: 0, start: cue.at, end: cue.at + cue.seconds, strokes });
     }
   }
   return { pages, groups };
@@ -149,4 +149,12 @@ export function along(s: Stroke, part: number): Point {
 }
 
 /** How many strokes stand on all pages at this second, whole or in part: for the tests of stop and go on. */
+/** The last stroke that has begun at this second: its step, the part of the step and its number in the part. */
+export function strokeAt(board: Board, t: number): { step: string; part: number; stroke: number } | null {
+  const group = [...board.groups].reverse().find((g) => g.start <= t);
+  if (!group) return null;
+  const begun = group.strokes.filter((s) => s.start <= t).length;
+  return { step: group.step, part: group.part, stroke: Math.max(0, begun - 1) };
+}
+
 export const counted = (board: Board, t: number) => board.pages.reduce((n, p) => n + p.strokes.filter((s) => s.start <= t).length, 0);

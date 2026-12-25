@@ -4,8 +4,9 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Avatar, Lesson } from "../studio/api";
-import { counted, lay, pageAt, penAt, type Board, type Cue } from "./board/board.ts";
+import { counted, lay, pageAt, penAt, strokeAt, type Cue } from "./board/board.ts";
 import { Clip, classroom, drawBoard, Still, type Seen, type Teacher as Picture } from "./player/layers.ts";
+import { Live } from "./player/live.ts";
 import { prepare, sceneAt, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
 import "./teacher.css";
 
@@ -20,8 +21,8 @@ const get = async <T,>(path: string): Promise<T> => {
 interface Loaded {
   avatar: Avatar;
   lesson: Lesson;
+  /** The stage and the poses (timeline.json); the cues come from the live session. */
   geometry: Geometry;
-  board: Board;
   folder: string;
   practice: boolean;
 }
@@ -36,7 +37,7 @@ async function load(wanted: string): Promise<Loaded | string> {
     if (!avatar || !lesson) continue;
     const folder = lesson.file.replace(/[^/]+$/, "");
     const [text, geometry] = await Promise.all([get<Lesson>(`/avatars/${id}/files/${lesson.file}`), get<Geometry>(`/avatars/${id}/files/${folder}timeline.json`)]);
-    return { avatar, lesson: text, geometry, board: lay(text, geometry.cues, geometry.stage), folder, practice: !!lesson.practice || avatar.poses.some((p) => p.practice) };
+    return { avatar, lesson: text, geometry, folder, practice: !!lesson.practice || avatar.poses.some((p) => p.practice) };
   }
   return wanted ? `The avatar “${wanted}” has no finished sample lesson yet.` : "No avatar has a finished sample lesson yet. Train one first, in practice mode if you like.";
 }
@@ -61,9 +62,24 @@ export function TeacherPage() {
 /** The frame of a clip on the stage (poses.json, clip_frame.covers). */
 const CLIP_FRAME: [number, number, number, number] = [0, -40, 960, 960];
 
-function Player({ avatar, lesson, geometry, board, practice, clips, folder }: Loaded & { clips: boolean }) {
+function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loaded & { clips: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null), frame = useRef<HTMLDivElement>(null);
-  const clock = useRef({ t: 0, from: 0, since: 0, playing: false });
+  const clock = useRef({ t: 0, from: 0, since: 0, playing: false, waiting: false });
+  // The plan comes from the live session of the service, a few seconds ahead; the clock is here.
+  const line = useRef<Live | null>(null);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const where = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${BASE}/avatars/${avatar.id}/live`;
+    const live = (line.current = new Live(where, lesson.id, () => setVersion((v) => v + 1)));
+    const ready = setInterval(() => live.send({ type: "ready", until: clock.current.t }), 500);
+    return () => {
+      clearInterval(ready);
+      live.close();
+    };
+  }, [avatar.id, lesson.id]);
+  const cues = useMemo(() => line.current?.cues ?? [], [version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const geometry = useMemo(() => ({ ...base, cues }), [base, cues]);
+  const board = useMemo(() => lay(lesson, cues, base.stage), [lesson, cues, base.stage]);
   const [shown, setShown] = useState({ t: 0, playing: false, say: "", view: "board" as View, page: 0, pages: 1 });
   const [view, setView] = useState<"auto" | View>("auto");
   const [lookAt, setLookAt] = useState<number | null>(null); // an older page that I look at
@@ -71,8 +87,9 @@ function Player({ avatar, lesson, geometry, board, practice, clips, folder }: Lo
   const room = useMemo(() => classroom(geometry.stage), [geometry]);
   const poses = useMemo(() => Object.fromEntries(Object.entries(geometry.poses).filter(([, p]) => p.file).map(([id, p]) => [id, new Still(file(avatar.id, p.file))])), [geometry, avatar.id]);
   const clipsOf = useRef(new Map<string, Picture>());
-  // The sounds lie beside the lesson. Only the next ones load: thirty sounds that load at once hold every connection, and then no clip can jump.
-  const sounds = useMemo(() => new Map(geometry.cues.filter((c) => c.what === "say" && c.id).map((c) => [c, Object.assign(new Audio(), { preload: "none", src: file(avatar.id, folder + c.id) })])), [geometry, avatar.id, folder]);
+  // The sounds lie beside the lesson, one for each step. Only the next ones load: thirty sounds that load at once hold every connection, and then no clip can jump.
+  const sounds = useMemo(() => new Map(lesson.steps.filter((s) => s.audio).map((s) => [s.id, Object.assign(new Audio(), { preload: "none", src: file(avatar.id, folder + s.audio) })])), [lesson, avatar.id, folder]);
+  const voice = useRef<HTMLAudioElement | null>(null);
 
   /** The clip of a movement: made ready a little before it is needed. */
   const clipFor = (id: string) => {
@@ -120,16 +137,21 @@ function Player({ avatar, lesson, geometry, board, practice, clips, folder }: Lo
 
   useEffect(() => {
     const ctx = canvas.current!.getContext("2d")!;
-    let frameId = 0, playing: HTMLAudioElement | null = null;
+    let frameId = 0;
     const tick = () => {
-      const c = clock.current;
-      if (c.playing) c.t = Math.min(geometry.length, c.from + (performance.now() - c.since) / 1000);
+      const c = clock.current, planned = line.current?.until ?? 0;
+      if (c.playing) {
+        c.t = Math.min(geometry.length, c.from + (performance.now() - c.since) / 1000);
+        // Further than the plan reaches: he waits there until the next plan comes.
+        c.waiting = c.t > planned && planned < geometry.length - 0.01;
+        if (c.waiting) Object.assign(c, { t: planned, from: planned, since: performance.now() });
+      }
       let t = c.t;
       const scene = sceneAt(geometry, board, moments, t);
       // The voice: the sentence of this second plays from the right place; the clock follows it.
-      const sound = scene.say ? sounds.get(scene.say) ?? null : null;
+      const sound = scene.say ? sounds.get(scene.say.step) ?? null : null, playing = voice.current;
       if (playing && playing !== sound) playing.pause();
-      if (sound && c.playing) {
+      if (sound && c.playing && !c.waiting) {
         const inside = t - scene.say!.at;
         if (sound.paused || playing !== sound) {
           sound.currentTime = inside;
@@ -140,11 +162,15 @@ function Player({ avatar, lesson, geometry, board, practice, clips, folder }: Lo
           t = c.t = c.from;
         }
       } else sound?.pause();
-      playing = sound;
+      voice.current = sound;
+      if (c.playing) line.current?.drawn(strokeAt(board, t));
       if (c.playing && t >= geometry.length) c.playing = false;
       // Load the next movement and the next sentences early.
       for (const m of geometry.cues) if (m.what === "movement" && m.at > t && m.at < t + 3) clipFor(m.id);
-      for (const [cue, s] of sounds) if (cue.at + cue.seconds > t && cue.at < t + 5 && s.preload !== "auto") s.preload = "auto";
+      for (const cue of geometry.cues) {
+        const s = cue.what === "say" && cue.at + cue.seconds > t && cue.at < t + 5 ? sounds.get(cue.step) : null;
+        if (s && s.preload !== "auto") s.preload = "auto";
+      }
       const page = lookAt ?? pageAt(board, t), want = view === "auto" ? scene.view : view;
       const stage = geometry.stage.size;
       if (want === "close" && poses.face) {
@@ -164,24 +190,40 @@ function Player({ avatar, lesson, geometry, board, practice, clips, folder }: Lo
       frameId = requestAnimationFrame(tick);
     };
     frameId = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(frameId);
-      for (const s of sounds.values()) s.pause();
-    };
+    return () => cancelAnimationFrame(frameId);
   }, [geometry, board, moments, room, poses, sounds, lesson, view, lookAt]);
 
-  useEffect(() => () => clipsOf.current.forEach((c) => c.dispose?.()), []);
+  useEffect(() => () => {
+    clipsOf.current.forEach((c) => c.dispose?.());
+    for (const s of sounds.values()) s.pause();
+  }, [sounds]);
 
+  /** Stop happens here at once: the voice and the pen stop in this frame. The server hears of it after that. */
   const go = (t: number, playing = clock.current.playing) => {
-    Object.assign(clock.current, { t, from: t, since: performance.now(), playing });
+    const was = clock.current.playing;
+    Object.assign(clock.current, { t, from: t, since: performance.now(), playing, waiting: false });
     if (!playing) for (const s of sounds.values()) s.pause();
     setLookAt(null);
+    if (was && !playing) line.current?.send({ type: "pause", at: strokeAt(board, t) ?? { step: sceneAt(geometry, board, moments, t).step, part: 0, stroke: 0 } });
+    if (!was && playing) line.current?.send({ type: "go_on" });
   };
   const toggle = () => (clock.current.playing ? go(clock.current.t, false) : go(clock.current.t >= geometry.length ? 0 : clock.current.t, true));
   const minutes = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   // The test drives the clock through this, the same way as the buttons do.
   (window as unknown as { __lesson: unknown }).__lesson = {
     go, length: geometry.length, cues: geometry.cues, poses: geometry.poses, stage: geometry.stage, covered,
+    live: () => { const l = line.current!; return { open: l.open, until: l.until, lost: l.lost, back: l.back, stroke: l.stroke, problem: l.problem, waiting: clock.current.waiting }; },
+    cut: () => line.current?.cut(),
+    /** For the test: the whole plan from the session, as the browser would get it while the lesson runs. */
+    learn: async () => {
+      const l = line.current!;
+      for (let i = 0; i < 200 && !l.open; i++) await new Promise((r) => setTimeout(r, 50));
+      for (let t = 0; l.until < geometry.length - 0.01 && t < geometry.length + 12; t += 6) {
+        const before = l.until;
+        l.send({ type: "ready", until: t });
+        for (let i = 0; i < 100 && l.until === before && t + 3 > before; i++) await new Promise((r) => setTimeout(r, 20));
+      }
+    },
     drawn: (t: number) => seenAt(sceneAt(geometry, board, moments, t), false).filter((x) => x.share > 0).length,
     /** How much of the stage he covers at this second, and how much of that is fully opaque: a clip cut out by its mask covers a part, never all. */
     opaque: async (t: number) => {
@@ -227,7 +269,10 @@ function Player({ avatar, lesson, geometry, board, practice, clips, folder }: Lo
       </div>
       <div className="tc-controls" role="group" aria-label="The lesson">
         <button type="button" onClick={toggle}>{shown.playing ? "Pause" : shown.t > 0 && shown.t < geometry.length ? "Go on" : "Play"}</button>
-        <button type="button" onClick={() => go(stepBack(geometry, clock.current.t))}>One step back</button>
+        <button type="button" onClick={() => {
+          line.current?.send({ type: "back" });
+          go(stepBack(geometry, clock.current.t));
+        }}>One step back</button>
         <span className="tc-time">{minutes(shown.t)} / {minutes(geometry.length)}</span>
         <span className="tc-views" role="group" aria-label="View">
           {(["auto", "close", "board"] as const).map((v) => (

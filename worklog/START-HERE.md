@@ -32,8 +32,8 @@ Is repo (UAvatar-Live) par aage ka kaam karo. Desktop par Avatar Trainer ke prom
 | | |
 |---|---|
 | **Turn** | the laptop, since 25 December 2026, 19:00 IST. The desktop stopped after prompt 4: the owner wants it so |
-| **Handed over** | no: the laptop works on prompts 5 to 7 |
-| **Next step** | Avatar Trainer, **prompt 7 of 18**: [movement decisions and the live session](../docs/avatar-trainer/prompts/07.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. After 7 the desktop is needed again |
+| **Handed over** | yes, 26 December 2026, 05:30 IST: the laptop finished prompts 5 to 7; the desktop goes on |
+| **Next step** | Avatar Trainer, **prompt 8 of 18** on the **desktop**: [questions: listen, answer, go on](../docs/avatar-trainer/prompts/08.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. First the small model of prompt 7 and the voice check of prompt 5, see "Waits for the desktop" there. Prompts 14 to 17 only with the owner's yes and a limit in rupees |
 | **Waits for the owner** | nothing for prompts 6 and 7. The six pictures of the cards, see "Only on one device" |
 
 ## Routine

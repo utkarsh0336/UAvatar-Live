@@ -620,10 +620,12 @@ class Cue(Model):
 
 
 class Plan(Model):
-    """What comes next, at least two seconds ahead. It replaces everything that was planned from `start` on."""
+    """What comes next, at least two seconds ahead. It replaces what was planned from `start` to `until`."""
 
     type: Literal["plan"]
     start: Seconds
+    until: Seconds
+    """Up to here everything is planned: the browser waits there if no newer plan has come. The end of the lesson in its last plan."""
     cues: list[Cue]
 
 

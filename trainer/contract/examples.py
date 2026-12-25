@@ -66,7 +66,7 @@ EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     m.Question(type="question", id="q1", at=at, text="What does 3x mean?"), m.Clear(type="clear", question="q1", clear=True), m.Pause(type="pause", at=at), m.GoOn(type="go_on"),
     m.Back(type="back"), m.Bye(type="bye"),
     # the server in a live lesson
-    cue, m.Plan(type="plan", start=12, cues=[cue]), m.Line(type="line", step="s04", page=1, line=1, color="white", parts=[writing]), sound.words[0], sound,
+    cue, m.Plan(type="plan", start=12, until=20, cues=[cue]), m.Line(type="line", step="s04", page=1, line=1, color="white", parts=[writing]), sound.words[0], sound,
     m.Caption(type="caption", at=31.2, seconds=1.9, text="Three x means three times x."), m.FacePicture(type="face", at=31.24, expression="neutral"),
     m.View(type="view", at=30, view="close"),
     m.Answer(type="answer", question="q1", heard="what does three x mean", sentences=["Three x means three times x.", "It is x, plus x, plus x."], sure=True, about_lesson=True,

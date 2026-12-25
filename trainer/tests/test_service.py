@@ -160,9 +160,9 @@ class TheCalls(WithService):
             self.assertEqual(len(ask("avatars", headers={"Sec-Fetch-Site": site})), 1)
         self.assertNotIn("access-control-allow-origin", ask("change", id, data={}, headers={"Origin": "http://localhost:5173"}) and ask.http.get("/avatars").headers)
 
-    def test_the_live_lesson_is_not_there_yet_and_foreign_pages_do_not_reach_it(self):
+    def test_the_live_lesson_needs_a_finished_lesson_and_foreign_pages_do_not_reach_it(self):
         id = self.ask.new()
-        for headers, words in (({}, "comes with prompt 7"), ({b"origin": b"https://example.com"}, "may not use")):
+        for headers, words, said in (({}, "no finished sample lesson", ["websocket.accept", "websocket.close"]), ({b"origin": b"https://example.com"}, "may not use", ["websocket.close"])):
             answers = []
 
             async def receive() -> dict:
@@ -171,8 +171,8 @@ class TheCalls(WithService):
             async def send(message: dict) -> None:
                 answers.append(message)
             asyncio.run(self.ask.running.server.config.app({"type": "websocket", "path": f"/avatars/{id}/live", "query_string": b"", "subprotocols": [], "headers": [(b"host", b"127.0.0.1"), *headers.items()]}, receive, send))
-            self.assertEqual([m["type"] for m in answers], ["websocket.close"])
-            self.assertIn(words, answers[0]["reason"])
+            self.assertEqual([m["type"] for m in answers], said)
+            self.assertIn(words, answers[-1]["reason"])
 
     def test_the_page_with_all_calls(self):
         answer = self.ask.http.get("/docs")
