@@ -31,8 +31,8 @@ Is repo (UAvatar-Live) par aage ka kaam karo. Desktop par Avatar Trainer ke prom
 
 | | |
 |---|---|
-| **Turn** | the laptop. The desktop worked until 25 December 2026, 18:30 IST, and stops here: the owner wants it so |
-| **Handed over** | not yet: prompt 4 is done and pushed, the checks on GitHub are still running |
+| **Turn** | the laptop. The desktop worked until 25 December 2026, 18:25 IST, and stops here: the owner wants it so |
+| **Handed over** | yes, by the desktop: prompt 4 is done, everything is on GitHub, the checks are green, nothing is half-finished |
 | **Next step** | Avatar Trainer, **prompt 5 of 18**: [photos and checks](../docs/avatar-trainer/prompts/05.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. First time on this device: run the one setup command in [trainer/README.md](../trainer/README.md). Then 6 and 7. After 7 the desktop is needed again |
 | **Waits for the owner** | on the laptop: the newest kit, `avatar-trainer-kit (1).zip`, has to lie in Downloads before the setup command. The six pictures of the cards, see "Only on one device" |
 
