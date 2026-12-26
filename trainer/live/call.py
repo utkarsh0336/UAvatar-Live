@@ -292,7 +292,13 @@ class Call:
             self.ended = True
             await self.send(CallNews(now="ended"), b"")
             return
-        if sure < UNSURE or (sure < ASK_BACK and (len(turns.words(text)) < 3 or not self._plausible(text))):
+        w = turns.words(text)
+        if self.asked_name and not self.name and w and w[0] not in turns.QUESTION_WORDS and (sure < ASK_BACK or "name" in w):
+            return await self._say(turn, [self.choose("name_again")])  # the answer to "What is your name?" was not understood
+        if sure < ASK_BACK and voiced < 0.8 and not self.asked_student:
+            await self._sign(turn, sound=True)  # a short word after his explanation, "okay": like "mhm" on a call, no question back
+            return await self._go_on(turn, "here")
+        if sure < UNSURE or (sure < ASK_BACK and (len(w) < 3 or not self._plausible(text))):
             return await self._say(turn, [self.choose("unclear")])
         if sure < ASK_BACK:
             self.confirm = text

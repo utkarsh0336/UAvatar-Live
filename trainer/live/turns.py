@@ -55,6 +55,7 @@ SAY = {  # what he says, in short sentences. One of the choices, never the same 
     "resume": ("As I was saying,", "So, as I said,", "Where was I? Yes,"),
     "nudge": ("Take your time.", "It is fine not to know. Would a hint help?", "Just say what you think."),
     "together": ("Let us look at it together.",),
+    "name_again": ("Sorry, I did not catch your name. What is it?", "Sorry, what was your name?"),
     "said_before": ("As I said before,", "Like before,"),
     "open": ("What would you like to know?", "Ask me anything about our lesson.", "What shall we look at?"),
 }
@@ -142,7 +143,7 @@ def needed(text: str, habit: float = 0.0) -> float:
         return LONG  # something was heard, but no word: wait
     leads_on = w[-1] in HANGING or w[-2:] == ["i", "mean"] or text.rstrip().endswith(("-", ",", "..."))
     if kind(text) == "thanks":
-        return NORMAL + habit  # "Thank you ... bye."
+        return LONG + habit  # "Thank you ... bye.": nothing waits for an answer, so he lets the student finish
     if kind(text) in ("hello", "bye", "yes", "no", "stop", "again", "slower") and w[-1] not in ("and", "but", "so", "um", "uh", "the", "a"):
         return QUICK + habit  # "Bye.", "Can you say that again?"
     if leads_on:
@@ -162,7 +163,7 @@ NO = {"no", "nope", "no no", "not really", "not that", "no that's not it", "that
 STOP = ("stop", "wait", "enough", "skip", "move on", "i know this", "i know that", "i got it", "never mind", "forget it", "let's go on", "next")
 AGAIN = ("again", "repeat", "say that again", "what did you say", "pardon", "sorry what", "come again", "one more time", "once more")
 SLOWER = ("slower", "too fast", "slow down", "more slowly")
-NAME = re.compile(r"\b(?:my name is|i am|i'm|call me|this is|it's|its)\s+([a-z][a-z'-]+)\b", re.I)
+NAME = re.compile(r"\b(?:my name is|i am|i'm|im|call me|this is|it's|its)\s+([a-z][a-z'-]+)\b", re.I)
 NOT_NAMES = set("a an the not so very really here sorry confused lost fine good ok okay ready back done new still also from in on at going trying asking".split())
 
 

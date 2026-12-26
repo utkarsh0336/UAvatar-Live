@@ -5,6 +5,7 @@ written to a disk. Practice: the page says so. On with TRAINER_PRACTICE_SPEECH=w
 from __future__ import annotations
 
 import base64
+import re
 import json
 import os
 import subprocess
@@ -67,7 +68,7 @@ class Windows:
             gain = min(20.0, 0.1 / max(float(np.sqrt((voice ** 2).mean())), 1e-4))
             sound = (np.clip(s * gain, -1, 1) * 32767).astype("<i2").tobytes()
         out = self._ask("hear", {"hear": base64.b64encode(sound).decode()})
-        return str(out.get("text", "")).strip(), float(out.get("sure", 0))
+        return homophones(str(out.get("text", "")).strip()), float(out.get("sure", 0))
 
     def close(self) -> None:
         for p in self._programs.values():
@@ -91,3 +92,13 @@ def shared() -> Windows:
     global _shared
     _shared = _shared or Windows()
     return _shared
+
+
+SOUNDS_LIKE = ((r"^high\b", "hi"), (r"\bby\W*$", "bye"), (r"\b(ex|eggs|axe)\b", "x"), (r"^im\b", "I'm"), (r"\bhigh im\b", "hi I'm"))
+
+
+def homophones(text: str) -> str:
+    """The dictation of Windows knows no lesson: "high im" is "hi I'm", "three ex" is "three x", "thanks by" is "thanks bye"."""
+    for a, b in SOUNDS_LIKE:
+        text = re.sub(a, b, text, flags=re.I)
+    return text

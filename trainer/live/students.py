@@ -7,6 +7,9 @@ are practice: on Windows the student is the voice Zira and he the voice David (w
     python -m trainer.live.students                      all thirty, with the voices of Windows; recordings and transcripts in the private folder
     python -m trainer.live.students --only shy --many 1  one shy student
     python -m trainer.live.students --text               without voices: a hum for each word and an ear that knows the words (for the tests)
+    python -m trainer.live.students --voices gpu --voice-file <his chosen voice.wav> [--addon <voice add-on>] [--door <address>] --only "step c"
+        on the rented GPU (step c of part 4): his own voice (VoxCPM2, Kokoro where it fails), the real ear (faster-whisper) and the knowledge door
+        of that address (else the stand-in); the student speaks with Kokoro. "step c": two minutes, two questions and one interruption.
 
 For each conversation: a WAV (left the student, right the teacher, as it was heard), a transcript with the seconds, and the measures: did he speak into a
 sentence, how fast he was silent when interrupted, how long after the end of a turn his first sound and the first word of the answer came, whether a sign
@@ -37,7 +40,7 @@ from .speech import Spoken
 from .turns import FRAME, RATE
 
 ROOM = 0.0025  # the noise of a quiet room, as a share of the loudest sound
-KINDS = ("shy", "fast", "silent", "interrupting", "unclear", "off the subject")
+KINDS = ("shy", "fast", "silent", "interrupting", "unclear", "off the subject", "step c")
 NAMES = ("Maya", "Leo", "Noa", "Omar", "Dana", "Yosef", "Lina", "Ari", "Sara", "Tom", "Rami", "Eli", "Hila", "Adam", "Nour", "Ben", "Tamar", "Karim", "Ella",
          "Sami", "Yael", "Ziad", "Gal", "Mira", "Dan", "Rana", "Uri", "Lea", "Amir", "Shira")
 
@@ -84,7 +87,7 @@ def students(seed: int = 7) -> list[Student]:
     for i in range(5):
         n = next(names)
         first, second = (q_x, q_sides) if i % 2 == 0 else (q_sides, q_x)
-        out.append(Student("fast", n, rate=4, steps=[
+        out.append(Student("fast", n, rate=2, steps=[
             Step(f"Hi, I'm {n}.", gap=0.15, expect=n),
             Step(first, gap=0.15, expect="scale|three times x|times"),
             Step(second, gap=0.1, expect="scale|three times x|times"),
@@ -129,6 +132,14 @@ def students(seed: int = 7) -> list[Student]:
             Step(q_x, gap=0.6, expect="three times x"),
             Step("Goodbye.", gap=0.6, expect="(?i)bye|goodbye"),
         ]))
+    out.append(Student("step c", "Dana", steps=[
+        Step("Hello, I'm Dana.", gap=0.5, expect="Dana"),
+        Step("What does three x mean?", gap=0.6, expect="three times x"),
+        Step("Why do we have to do it on both sides?", gap=0.6, expect="scale"),
+        Step("Sorry, what does that mean, the scale?", when="into", after=2.5, why="one interruption"),
+        Step("Okay, thank you.", gap=0.8),
+        Step("Bye!", gap=0.8, expect="(?i)bye|goodbye"),
+    ]))
     return out
 
 
@@ -147,12 +158,27 @@ class Part:
 
 
 class Voices:
-    """The voice of the students: Windows (Zira), or a hum for each word."""
+    """The voice of the students: Windows (Zira), Kokoro (another voice than his stand-in, on the GPU), or a hum for each word."""
 
-    def __init__(self, text_only: bool) -> None:
-        self.text_only = text_only
+    def __init__(self, text_only: bool, kind: str = "windows") -> None:
+        self.text_only, self.kind = text_only, "text" if text_only else kind
+        self.kokoro = None
 
     def student(self, text: str, s: Student) -> np.ndarray:
+        if self.kind == "gpu":
+            from .sound import open_wav, slower_rate
+            if self.kokoro is None:
+                import subprocess
+                from ..settings import REPO, big
+                from .speech import Speech
+                self.kokoro = subprocess.Popen([Speech.python(), "-X", "utf8", REPO / "trainer/live/speech_program.py", big("models"), "af_bella"], cwd=REPO,
+                                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8")
+                self.kokoro.stdout.readline()
+            self.kokoro.stdin.write(json.dumps({"speak": text, "speed": 1.0 + 0.05 * s.rate}) + "\n")
+            self.kokoro.stdin.flush()
+            import base64
+            sound, r = open_wav(base64.b64decode(json.loads(self.kokoro.stdout.readline())["wav"]))
+            return (slower_rate(sound, r, RATE) * s.loud).astype(np.float32)
         if self.text_only:
             n = max(1, len(text.split()))
             t = np.arange(int(n * 0.28 * RATE)) / RATE
@@ -373,6 +399,16 @@ def hands_for(voices: Voices, door: str, avatar: str, rehearsal: list[Rehearsal]
             n = max(1, len(text.split()))
             return Spoken(b"", round(0.33 * n + 0.2, 3), tuple((w, round(i * 0.33, 3), 0.3) for i, w in enumerate(text.split())))
         practice = "no voices: a hum and an ear that knows the words"
+    elif voices.kind == "gpu":
+        speech = GPU["speech"]
+
+        def hear(sound: bytes) -> tuple[str | None, float]:
+            return speech.hear_sure(sound, f"A lesson: {lesson.title}.")
+
+        def speak(text: str, tone: str) -> Spoken:
+            from .sentences import tone_of
+            return speech.speak(text, tone_of(text, mood=lesson.mood) if tone == "calm" else tone)
+        practice = speech.practice()
     else:
         def hear(sound: bytes) -> tuple[str | None, float]:
             return windows.shared().hear(sound)
@@ -391,9 +427,14 @@ def lesson_said(lesson) -> list[str]:
     return [s.say or " ".join(p.say for p in s.parts) for s in lesson.steps if s.say or s.parts]
 
 
-async def rehearse(chosen: list[Student], text_only: bool, folder: Path | None, avatar: str = "eitan", seed: int = 1) -> list[dict]:
-    voices, out = Voices(text_only), []
-    with knowledge_server.running() as door:
+GPU: dict = {}  # the Speech of the GPU with his own voice
+
+
+async def rehearse(chosen: list[Student], text_only: bool, folder: Path | None, avatar: str = "eitan", seed: int = 1, kind: str = "windows",
+                   address: str = "") -> list[dict]:
+    voices, out = Voices(text_only, kind), []
+    from contextlib import nullcontext
+    with (nullcontext(address) if address else knowledge_server.running()) as door:
         for i, s in enumerate(chosen):
             box: list[Rehearsal] = []
             r = Rehearsal(s, voices, hands_for(voices, door, avatar, box), seed + i)
@@ -440,14 +481,23 @@ def main() -> None:
     a.add_argument("--text", action="store_true")
     a.add_argument("--out", type=Path, default=Path(os.environ.get("LOCALAPPDATA", Path.home())) / "UAvatar-school" / "M20" / "recordings")
     a.add_argument("--avatar", default="eitan")
+    a.add_argument("--voices", choices=("windows", "gpu"), default="windows")
+    a.add_argument("--voice-file", type=Path, help="his chosen voice (gpu)")
+    a.add_argument("--addon", type=Path, help="the add-on of his voice (gpu)")
+    a.add_argument("--door", default="", help="the address of the knowledge door; else the stand-in")
     args = a.parse_args()
-    if not args.text:
+    if args.voices == "gpu" and not args.text:
+        from .speech import Speech, own_voice
+        speech = Speech().of(own_voice(args.voice_file, args.addon, None, ["Eitan"]))
+        print(speech.warm() or "His own voice is loaded.", flush=True)
+        GPU["speech"] = speech
+    elif not args.text:
         os.environ["TRAINER_PRACTICE_SPEECH"] = "windows"
         if not windows.on():
             sys.exit("The voices of Windows are only on Windows. Use --text.")
-    chosen = [s for s in students() if not args.only or s.kind == args.only]
+    chosen = [s for s in students() if (s.kind == args.only if args.only else s.kind != "step c")]
     chosen = [s for k in KINDS for s in [x for x in chosen if x.kind == k][:args.many]]
-    out = asyncio.run(rehearse(chosen, args.text, args.out, args.avatar))
+    out = asyncio.run(rehearse(chosen, args.text, args.out, args.avatar, kind=args.voices, address=args.door))
     all_ = totals(out)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "totals.json").write_text(json.dumps(all_, indent=1), "utf-8")
