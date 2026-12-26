@@ -196,3 +196,14 @@ export function lookFor(script: Script, step: Step | null, moment: "lesson" | "a
   if (moment === "answer") return { clip: ["talk_open", "wait_1"].find((c) => clips[c]) ?? "", pose: "ready" };
   return (moment !== "lesson" && script.still[moment]) || { clip: "", pose: "ready" };
 }
+
+/** Before the start: the title of the lesson on the empty board. */
+export function drawTitle(ctx: CanvasRenderingContext2D, title: string, rtl: boolean) {
+  ctx.save();
+  ctx.font = `600 64px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive`;
+  ctx.direction = rtl ? "rtl" : "ltr";
+  ctx.textAlign = "center";
+  ctx.fillStyle = INK.white;
+  ctx.fillText(title, (BOARD.left + BOARD.right) / 2, (BOARD.top + BOARD.bottom) / 2, BOARD.right - BOARD.left - 80);
+  ctx.restore();
+}

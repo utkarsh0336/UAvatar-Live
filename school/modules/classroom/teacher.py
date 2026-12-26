@@ -248,14 +248,17 @@ class Practice:
             return None
         known = ask("knowledge.answer", c, question.text, lesson_id=question.lesson_id or None, language=question.language, level=0.5, before=[],
                     avatar_id=question.avatar_id or None, stand_in=STAND_IN)
-        if known is not STAND_IN:
+        books = None
+        if known is not STAND_IN:  # module 4: what this avatar may know, from the approved books of its sets
             sentences = [s for s in known.get("sentences", []) if s]
             sources = [s if isinstance(s, str) else f"{s.get('book', '')} {s.get('page', '')}".strip() for s in known.get("sources", [])]
-            return Reply(sentences, bool(known.get("sure")) and bool(sentences), side_note=known.get("side_note", ""), sources=sources)
-        if q := prepared(lesson, question.text):
+            books = Reply(sentences, bool(known.get("sure")) and bool(sentences), side_note=known.get("side_note", ""), sources=sources)
+            if books.sure:
+                return books
+        if q := prepared(lesson, question.text):  # the books do not know it, but the sample lesson has it ready: labelled practice
             return Reply(q["answer"], True, ready=q["ready"], audio=q["audio"], seconds=q["seconds"], side_note=q["side_note"],
                          practice="prepared")  # a code: the pages say it in every language
-        return Reply([], False, practice="no_knowledge")
+        return books or Reply([], False, practice="no_knowledge")
 
 
 # --- the service of module 1 ---------------------------------------------------------------------------------------------------------------------------------

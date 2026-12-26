@@ -16,6 +16,17 @@ interface Today {
   sessions: Session[];
 }
 
+/** A lesson that cannot be opened: what the service said, "Try again" only when trying again can help, and always a way back. */
+function Refusal({ error, again, back = "/classroom" }: { error: Refused; again: () => void; back?: string }) {
+  const { t } = useTexts();
+  return (
+    <>
+      <Wrong error={error} again={error.status === 0 || error.status >= 500 ? again : undefined} />
+      <p><a href={link(back)}>{t("classroom.to_classroom")}</a></p>
+    </>
+  );
+}
+
 const KIND: Record<State, "good" | "warning" | "bad" | "info"> = { planned: "info", running: "good", paused: "warning", taken_over: "warning", ended: "info" };
 
 function StatePill({ state }: { state: State }) {
@@ -164,16 +175,16 @@ function Screen({ params }: { params: Record<string, string> }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === " ") (e.preventDefault(), stop());
+      if (e.code === "Space") (e.preventDefault(), stop());
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [stop]);
-  if (lesson.error) return <div className="cl-screen"><h1 className="ks-hidden">{t("classroom.screen")}</h1><Wrong error={lesson.error} again={lesson.again} /></div>;
+  if (lesson.error) return <div className="cl-screen cl-screen--wrong"><h1>{t("classroom.screen")}</h1><Refusal error={lesson.error} again={lesson.again} /></div>;
   return (
     <div className="cl-screen">
       <h1 className="ks-hidden">{s ? `${s.lesson_title} · ${s.class_name}` : t("classroom.screen")}</h1>
-      <Stage lesson={lesson} sound />
+      <div className="cl-screen__stage"><Stage lesson={lesson} sound /></div>
       {s && (
         <div className="cl-screen__bar">
           {showCode && s.state !== "ended" && (
@@ -185,9 +196,14 @@ function Screen({ params }: { params: Record<string, string> }) {
               </div>
             </div>
           )}
+          {s.state === "ended" && (
+            <p className="cl-screen__over">
+              {t("classroom.over")} <a href={link("/classroom")}>{t("classroom.to_classroom")}</a>
+            </p>
+          )}
           <div className="cl-screen__do">
-            <Button kind="primary" icon="mic" onClick={() => setAsking(true)} disabled={s.state === "ended"}>{t("classroom.ask")}</Button>
-            <Button kind="ghost" small onClick={() => setShowCode((v) => !v)}>{showCode ? t("classroom.hide_code") : t("classroom.show_code")}</Button>
+            {s.state !== "ended" && <Button kind="primary" icon="mic" onClick={() => setAsking(true)}>{t("classroom.ask")}</Button>}
+            {s.state !== "ended" && <Button kind="ghost" small onClick={() => setShowCode((v) => !v)}>{showCode ? t("classroom.hide_code") : t("classroom.show_code")}</Button>}
             <Button kind="ghost" small icon="fullscreen" onClick={() => void document.documentElement.requestFullscreen?.()}>{t("classroom.full_screen")}</Button>
           </div>
         </div>
@@ -309,7 +325,7 @@ function StudentClass({ params }: { params: Record<string, string> }) {
   });
   useEffect(load, [load]);
   const s = lesson.session;
-  if (lesson.error) return <><PageHead title={t("classroom.title")} /><Wrong error={lesson.error} again={lesson.again} /></>;
+  if (lesson.error) return <><PageHead title={t("classroom.title")} /><Refusal error={lesson.error} again={lesson.again} back="/classroom/lessons" /></>;
   if (!s) return <Busy />;
   if (!s.joined) {
     return (
@@ -410,14 +426,14 @@ function Console({ params }: { params: Record<string, string> }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!s || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === " " && !(e.target instanceof HTMLButtonElement)) (e.preventDefault(), act(lesson.state === "running" ? "stop" : lesson.state === "planned" ? "start" : "go_on"));
-      if (e.key.toLowerCase() === "m") act(lesson.muted ? "unmute" : "mute");
-      if (e.key.toLowerCase() === "t" && lesson.state !== "taken_over") act("take_over");
+      if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) (e.preventDefault(), act(lesson.state === "running" ? "stop" : lesson.state === "planned" ? "start" : "go_on"));
+      if (e.code === "KeyM") act(lesson.muted ? "unmute" : "mute");
+      if (e.code === "KeyT" && lesson.state !== "taken_over") act("take_over");
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [s, act, lesson.state, lesson.muted]);
-  if (lesson.error) return <><PageHead title={t("classroom.console")} /><Wrong error={lesson.error} again={lesson.again} /></>;
+  if (lesson.error) return <><PageHead title={t("classroom.console")} /><Refusal error={lesson.error} again={lesson.again} /></>;
   if (!s || !lesson.script) return <Busy />;
   const script = lesson.script, at = clockNow(lesson.clock, lesson.since, script.length), i = stepAt(script.steps, at.t);
   const now = i >= 0 ? script.steps[i] : null, next = script.steps[i + 1] ?? null;
@@ -525,7 +541,10 @@ function Console({ params }: { params: Record<string, string> }) {
                   {p.here ? (
                     <span className="cl-muted">{t(`classroom.joined_by.${p.way}`)}{p.asked + p.answers > 0 && ` · ${t("classroom.took_part", { n: p.asked + p.answers })}`}</span>
                   ) : (
-                    <Button small kind="ghost" onClick={() => void here(p)} aria-label={t("classroom.is_here_named", { name: p.name })}>{t("classroom.is_here")}</Button>
+                    <>
+                      <span className="cl-muted">{t("classroom.not_here")}</span>
+                      <Button small onClick={() => void here(p)} aria-label={t("classroom.mark_here_named", { name: p.name })}>{t("classroom.mark_here")}</Button>
+                    </>
                   )}
                   {p.hand_up && <span className="cl-seat__hand"><Icon name="hand" size={16} /><span className="ks-hidden">{t("classroom.hand_raised")}</span></span>}
                 </li>

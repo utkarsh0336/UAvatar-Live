@@ -4,7 +4,7 @@ import { Offered } from "../../kit/offers";
 import { useTexts } from "../../kit/texts";
 import { Icon } from "../../kit/ui";
 import { clockNow, fileOf, isHushed, sing, stepAt, unhush, useChannel, voice as newVoice, type Answer, type Clock, type Message, type Script, type Session, type State } from "./live";
-import { boardAt, Clip, drawBoard, lookFor, room, STAGE, Still, type Figure } from "./stage";
+import { boardAt, Clip, drawBoard, drawTitle, lookFor, room, STAGE, Still, type Figure } from "./stage";
 
 /** Everything a screen knows about the running lesson, from the service and from its channel. One channel per page. */
 export interface Lesson {
@@ -132,6 +132,7 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
         else now?.pause();
         ctx.drawImage(back, 0, 0);
         drawBoard(ctx, boardAt(script, m.at.t), script.direction === "rtl");
+        if (l.state === "planned") drawTitle(ctx, script.title, script.direction === "rtl");
         const k = Math.min(1, (performance.now() - changed) / 280);
         if (last && k < 1) last.draw(ctx, 1 - k);
         now?.draw(ctx, l.state === "taken_over" ? 0.55 : k < 1 && last ? k : 1);
@@ -163,7 +164,7 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
           const next = m.answering ? "" : said || (m.kind === "lesson" && m.step ? m.step.say : "");
           return m.answering ? c : next;
         });
-        const kind = isHushed() ? "hushed" : m.kind;
+        const kind = isHushed() ? "hushed" : l.state === "running" && !m.answering && m.at.t >= script.length - 0.05 ? "end" : m.kind;
         setShown((s) => (s.kind === kind ? s : { kind, part: 0 }));
       }
       frame = requestAnimationFrame(tick);
@@ -217,23 +218,23 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
   }, [lesson.answer, lesson.state, quiet, sessionId]);
 
   if (!script || !session) return <div className="cl-stage cl-stage--empty" aria-busy="true"><p>{t("kit.loading")}</p></div>;
-  const name = script.teacher.name || session.avatar_name;
+  const name = script.teacher.name || session.avatar_name, dir = language === "en" ? "ltr" : "rtl";
   const status = shown.kind === "hushed" && lesson.state === "running" ? t("classroom.status.paused") : lesson.state === "taken_over" ? t("classroom.status.taken_over") : lesson.state === "paused" ? t("classroom.status.paused") : lesson.state === "ended" ? t("classroom.status.ended")
-    : lesson.state === "planned" ? t("classroom.status.planned") : lesson.listening ? t("classroom.status.listening") : shown.kind === "answer" ? t("classroom.status.answering") : t("classroom.status.teaching");
+    : lesson.state === "planned" ? t("classroom.status.planned") : shown.kind === "end" ? t("classroom.status.at_end") : lesson.listening ? t("classroom.status.listening") : shown.kind === "answer" ? t("classroom.status.answering") : t("classroom.status.teaching");
   return (
     <figure className={`cl-stage ${small ? "cl-stage--small" : ""}`} lang={script.language} dir={script.direction}>
       <canvas ref={canvas} width={STAGE.width} height={STAGE.height} role="img" aria-label={t("classroom.stage", { name })} />
-      <span className="cl-chip cl-chip--start" dir={language === "en" ? "ltr" : "rtl"} lang={language}><Icon name="sparkle" size={16} />{t("classroom.ai_teacher", { name })}</span>
-      <span className={`cl-chip cl-chip--end cl-chip--${lesson.listening ? "listen" : lesson.state}`} role="status" lang={language} dir={language === "en" ? "ltr" : "rtl"}>
+      <span className="cl-chip cl-chip--start" dir={dir} lang={language}><Icon name="sparkle" size={16} />{t("classroom.ai_teacher", { name })}</span>
+      <span className={`cl-chip cl-chip--end cl-chip--${lesson.listening ? "listen" : lesson.state}`} role="status" lang={language} dir={dir}>
         <Icon name={lesson.listening ? "mic" : lesson.state === "running" ? "voice" : lesson.state === "taken_over" ? "user" : "pause"} size={16} />
         {status}
         {lesson.muted && <> · {t("classroom.status.muted")}</>}
       </span>
-      {lesson.state === "taken_over" && <p className="cl-banner" lang={language}>{t("classroom.banner.taken_over")}</p>}
-      {lesson.line === "lost" && <p className="cl-banner cl-banner--line" lang={language}>{t("classroom.banner.line")}</p>}
-      {lesson.answer?.a.practice && shown.kind === "answer" && <p className="cl-tag" lang={language}>{t("classroom.practice.title")} {t(`classroom.practice.${lesson.answer.a.practice}`)}</p>}
-      <figcaption className="cl-caption" aria-live="polite">
-        {caption && <Offered name="access.Captions" text={caption} lang={script.language} otherwise={<p>{caption}</p>} />}
+      {lesson.state === "taken_over" && <p className="cl-banner" lang={language} dir={dir}>{t("classroom.banner.taken_over")}</p>}
+      {lesson.line === "lost" && <p className="cl-banner cl-banner--line" lang={language} dir={dir}>{t("classroom.banner.line")}</p>}
+      {lesson.answer?.a.practice && shown.kind === "answer" && <p className="cl-tag" lang={language} dir={dir}>{t("classroom.practice.title")} {t(`classroom.practice.${lesson.answer.a.practice}`)}</p>}
+      <figcaption className="cl-caption" aria-live="polite" dir="auto">
+        {caption && <Offered name="access.Captions" text={caption} lang={script.language} otherwise={<p dir="auto"><Said text={caption} /></p>} />}
       </figcaption>
     </figure>
   );
@@ -245,4 +246,10 @@ export function Practice({ script, answer = "" }: { script?: Script; answer?: st
   const all = [...(script?.teacher.practice ?? []), ...(answer ? [answer] : [])];
   if (!all.length) return null;
   return <p className="cl-practice">{t("classroom.practice.title")} {all.map((p) => t(`classroom.practice.${p}`)).join(" · ")}</p>;
+}
+
+/** Maths stays one piece from left to right, also inside a sentence in Hebrew or Arabic: "נבדוק: 3x + 5 = 20". */
+const MATHS = /([0-9A-Za-z()]+(?:[.,][0-9]+)?(?:\s*[-+−×÷*/=<>^]\s*[0-9A-Za-z()]+(?:[.,][0-9]+)?)+)/;
+export function Said({ text }: { text: string }) {
+  return <>{text.split(MATHS).map((part, i) => (i % 2 ? <bdi key={i} dir="ltr">{part}</bdi> : part))}</>;
 }
