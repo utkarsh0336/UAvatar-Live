@@ -149,8 +149,9 @@ def script(body: dict, look: dict, media: Media | None, skipped: list[str]) -> d
         parts = mine.get("parts") or step.get("parts") or []
         move = next((m for m in MOVES.get(step["event"], TALK if step["event"].startswith("speak") or step["event"].startswith("lesson") else ["wait_1"]) if m in look["clips"]), "")
         steps.append({"id": step["id"], "event": step["event"], "say": step.get("say") or " ".join(p.get("say", "") for p in parts), "start": round(start, 3), "seconds": seconds,
-                      "audio": folder + mine["audio"] if own and mine.get("audio") else "", "parts": [{"say": p.get("say", ""), "write": p.get("write", ""), "at": p.get("at", 0)} for p in parts],
-                      "line": step.get("line"), "target": step.get("target", ""), "clip": move, "pose": POSES.get(step["event"], "ready")})
+                      "audio": folder + mine["audio"] if own and mine.get("audio") else "", "parts": [{"say": p.get("say", ""), "write": p.get("write", ""), "at": p.get("at", 0), "seconds": p.get("write_seconds", 0)} for p in parts],
+                      "line": step.get("line"), "color": step.get("color") or "white", "target": step.get("target", ""), "clip": move,
+                      "pose": POSES.get(step["event"], "ready")})
         start += seconds
     sure = (own or body).get("when_not_sure") or {}
     still = {k: {"clip": next((m for m in moves if m in look["clips"]), ""), "pose": pose} for k, (moves, pose) in STILL.items()}
