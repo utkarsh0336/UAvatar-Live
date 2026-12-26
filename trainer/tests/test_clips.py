@@ -115,6 +115,7 @@ class OneTry(Folder):
         with mock.patch.object(clips.HAND, "ask", side_effect=lambda tool, how: asked.append(how) or ask(tool, how)):
             clips.make(self.job, given, self.data / "out")
         self.assertEqual([(Path(a["first"]).name, Path(a["last"]).name, a["frames"]) for a in asked], [("a.png", "d.png", 17), ("d.png", "c.png", 17)])
+        self.assertEqual([a["text"] == self.job.settings["text"] for a in asked], [False, True])
         made, way = self.finished[0][0], np.concatenate([self.frames, self.frames[1:]])
         self.assertTrue(np.array_equal(made, np.concatenate([way, way[-2::-1]])) and len(made) == 65)
 

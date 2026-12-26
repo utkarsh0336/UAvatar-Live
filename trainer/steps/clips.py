@@ -23,6 +23,8 @@ from .finish import finish
 RAW = "raw.mkv"
 ROOM, BESIDE = 0.05, {"talk": 0.22, "ask": 0.22, "point": 1, "swipe": 1}  # so much stays free around him, and to the right of him for his arm (else 0.13), as shares of the side
 
+TOGETHER = "The {person} brings both hands together in front of the belly, close to the body. The right hand holds the white stylus. The feet stay. "
+
 
 def make(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
     if (given / RAW).is_file():  # it was made before, and is only finished again
@@ -55,7 +57,7 @@ def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
                                     s.get("point", 0)))
         if "low" in job.inputs:  # straight up from the hanging arm his hand flies out of the picture. So both hands come together in front of the belly first
             files.insert(1, given / job.inputs["low"])
-            said = _through(files, (s["frames"] + 3) // 4, job, to)
+            said = _through(files, (s["frames"] + 3) // 4, job, to, TOGETHER.format(person=s.get("person", "person")) + load("movements")["add_to_every_text"])
             way = np.load(to)
             np.save(to, np.concatenate([way, way[-2::-1]]))
             return said
@@ -78,14 +80,14 @@ def _two_halves(job: Job, given: Path, to: Path) -> dict:
     return _through([files["first"], middle, files["last"]], (s["frames"] + 1) // 2, job, to)
 
 
-def _through(files: list[Path], frames: int, job: Job, to: Path) -> dict:
-    """From picture to picture, so many pictures for each part."""
+def _through(files: list[Path], frames: int, job: Job, to: Path, begin: str = "") -> dict:
+    """From picture to picture, so many pictures for each part. `begin`: another sentence for the first part."""
     HAND.small.put_down()
     s, parts, said = job.settings, [], {}
     box = window(files, s["size"], job.item, s.get("wrong", ""))
     for n, (a, b) in enumerate(zip(files, files[1:])):
         part = to.with_name(f"half-{n + 1}.npy")
-        one = HAND.ask("clips", {"text": s["text"], "first": str(a), "last": str(b), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(part), "window": box})
+        one = HAND.ask("clips", {"text": begin if begin and n == 0 else s["text"], "first": str(a), "last": str(b), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(part), "window": box})
         said = {"seconds": said.get("seconds", 0) + one["seconds"], "memory_gb": max(said.get("memory_gb", 0), one["memory_gb"])}
         parts.append(np.load(part))
         part.unlink()
