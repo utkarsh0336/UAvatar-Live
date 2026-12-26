@@ -6,13 +6,15 @@ interface Props {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** The name of the ✕ for a screen reader; the school gives it in the language of the page. */
+  closeLabel?: string;
 }
 
 /**
  * A native modal dialog. The browser keeps the focus inside, closes it with Esc or a click beside it, and gives the focus back afterwards.
  * The element with `data-first` gets the focus: the first field, or the safe answer to a question.
  */
-export function Dialog({ open, title, onClose, children }: Props) {
+export function Dialog({ open, title, onClose, children, closeLabel = "Close" }: Props) {
   const box = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useEffect(() => {
@@ -44,7 +46,7 @@ export function Dialog({ open, title, onClose, children }: Props) {
     >
       {open && (
         <>
-          <button type="button" className="uav-dialog__close" onClick={onClose} aria-label="Close">
+          <button type="button" className="uav-dialog__close" onClick={onClose} aria-label={closeLabel}>
             <Icon name="close" size={18} />
           </button>
           <h1 id={heading}>{title}</h1>

@@ -7,7 +7,7 @@ import { PAGES, type Me } from "./pages";
 import { go, link, match, useAddress } from "./router";
 import { setLanguage, useTexts } from "./texts";
 import { LANGUAGES, type Language } from "./texts-core";
-import { Button, Busy, Card, Empty, Notice, Wrong } from "./ui";
+import { Button, Busy, Card, Empty, Messages, Notice, Wrong } from "./ui";
 
 /** Finds the page for the address. Header, menu and languages are here; everything else belongs to the modules. */
 export function SchoolApp() {
@@ -31,10 +31,14 @@ export function SchoolApp() {
   if (!me) return <main className="ks-main"><Busy /></main>;
 
   let content = <Start pages={own.filter((p) => p.menu)} me={me} />;
-  if (found && !own.includes(found.page)) content = <Notice kind="warning" title={t("kit.no_right")} />;
+  if (found && !own.includes(found.page)) content = (
+      <Notice kind="warning" title={t("kit.no_right")}>
+        <a className="uav-btn uav-btn--secondary" href={link("/")}>{t("kit.back_home")}</a>
+      </Notice>
+    );
   else if (found) content = <found.page.view params={found.params!} me={me} />;
   else if (address !== "/") content = <Empty title={t("kit.not_found")} />;
-  if (found?.page.bare && own.includes(found.page)) return <main ref={main} tabIndex={-1}>{content}</main>;
+  if (found?.page.bare && own.includes(found.page)) return <><main ref={main} tabIndex={-1}>{content}</main><Messages /></>;
 
   return (
     <div className="ks-app">
@@ -42,6 +46,7 @@ export function SchoolApp() {
       <Head me={me} />
       <Menu pages={own} address={address} />
       <main id="content" className="ks-main" ref={main} tabIndex={-1}>{content}</main>
+      <Messages />
     </div>
   );
 }
