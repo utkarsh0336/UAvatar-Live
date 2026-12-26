@@ -1,0 +1,51 @@
+/* The sign-in and the pages of module 3, in the look of the website. Only inline-start and inline-end: every page also works from right to left. */
+.pp-head { display: grid; gap: var(--uav-s-1); }
+.pp-head .uav-page-lead { margin-top: var(--uav-s-1); }
+.pp-tabs { display: flex; flex-wrap: wrap; gap: var(--uav-s-2); padding: var(--uav-s-1); background: var(--uav-violet-50); border: 1px solid var(--uav-violet-100); border-radius: var(--uav-r-pill); width: fit-content; max-width: 100%; }
+.pp-tab { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--uav-s-5); border-radius: var(--uav-r-pill); font-weight: var(--uav-fw-semibold); color: var(--uav-violet-900); cursor: pointer; transition: background var(--uav-dur) var(--uav-ease), box-shadow var(--uav-dur) var(--uav-ease); }
+.pp-tab input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.pp-tab.is-on { background: var(--uav-surface); box-shadow: var(--uav-shadow-card); color: var(--uav-violet-800); }
+.pp-tab:has(input:focus-visible) { outline: 3px solid var(--uav-focus-ring); outline-offset: 2px; }
+.pp-card { padding: var(--uav-s-8); box-shadow: var(--uav-shadow-card); border-radius: var(--uav-r-xl); }
+.pp-card .ks-form { max-width: none; }
+.pp-wide { width: 100%; justify-content: center; }
+.pp-password { display: grid; }
+.pp-password__show { justify-self: end; margin-top: calc(-1 * var(--uav-s-2)); }
+.pp-step { display: grid; gap: var(--uav-s-5); }
+.pp-step h2 { font-size: var(--uav-fs-xl); }
+.pp-steps { display: grid; gap: var(--uav-s-5); padding: 0; margin: 0; list-style: none; counter-reset: step; }
+.pp-steps > li { display: grid; gap: var(--uav-s-3); padding: var(--uav-s-5); padding-inline-start: calc(var(--uav-s-5) + 44px); position: relative; background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); counter-increment: step; }
+.pp-steps > li::before { content: counter(step); position: absolute; inset-inline-start: var(--uav-s-5); top: var(--uav-s-5); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--uav-ink); color: #fff; font-weight: var(--uav-fw-bold); font-size: var(--uav-fs-sm); }
+.pp-enrol { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-5); }
+.pp-enrol > div { display: grid; gap: var(--uav-s-2); }
+.pp-qr { display: block; border-radius: var(--uav-r-md); border: 1px solid var(--uav-border); background: #fff; }
+.pp-key { font-family: var(--uav-mono); font-size: var(--uav-fs-md); letter-spacing: 0.06em; padding: var(--uav-s-2) var(--uav-s-3); background: var(--uav-violet-50); border-radius: var(--uav-r-md); word-break: break-word; }
+.pp-spare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--uav-s-2) var(--uav-s-6); padding-inline-start: var(--uav-s-6); font-family: var(--uav-mono); font-size: var(--uav-fs-lg); }
+.pp-practice { display: grid; gap: var(--uav-s-4); margin-top: var(--uav-s-6); padding-top: var(--uav-s-6); border-top: 1px solid var(--uav-border); }
+.pp-practice h2 { font-size: var(--uav-fs-lg); }
+.pp-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--uav-s-4); }
+.pp-fact { display: grid; gap: var(--uav-s-1); align-content: start; padding: var(--uav-s-4) var(--uav-s-5); background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); }
+.pp-fact b { font-weight: var(--uav-fw-semibold); overflow-wrap: anywhere; }
+.pp-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--uav-s-4); align-items: end; }
+.pp-mono { font-family: var(--uav-mono); font-size: var(--uav-fs-sm); overflow-wrap: anywhere; }
+.pp-startcard { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--uav-s-5); padding: var(--uav-s-5); border: 2px dashed var(--uav-violet-300); border-radius: var(--uav-r-lg); background: var(--uav-surface); }
+.pp-startcard__text { display: grid; gap: var(--uav-s-1); align-content: start; }
+.pp-startcard__name { font-size: var(--uav-fs-xl); margin-bottom: var(--uav-s-2); }
+.pp-startcard code { font-family: var(--uav-mono); font-size: var(--uav-fs-lg); margin-bottom: var(--uav-s-2); }
+.pp-startcard .pp-startcard__code { font-size: var(--uav-fs-xl); font-weight: var(--uav-fw-bold); letter-spacing: 0.08em; color: var(--uav-violet-800); }
+.pp-print { display: grid; gap: var(--uav-s-4); }
+@media (max-width: 560px) {
+  .pp-card { padding: var(--uav-s-5); }
+  .pp-tabs { border-radius: var(--uav-r-lg); width: 100%; }
+  .pp-tab { flex: 1 1 auto; justify-content: center; padding-inline: var(--uav-s-3); }
+  .pp-spare { grid-template-columns: 1fr; }
+  .pp-filters { grid-template-columns: 1fr; }
+  .pp-steps > li { padding-inline-start: var(--uav-s-5); padding-top: calc(var(--uav-s-5) + 40px); }
+}
+/* Printing a card or the spare codes: only that, without menu and buttons. */
+@media print {
+  body * { visibility: hidden; }
+  .pp-print, .pp-print * { visibility: visible; }
+  .pp-print { position: absolute; inset-inline-start: 0; top: 0; width: 100%; }
+  .pp-no-print, .pp-no-print * { display: none !important; }
+}

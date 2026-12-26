@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Brand } from "../../components/Brand";
 import { Icon } from "../../components/Icon";
 import { call, standIn, useCall } from "./api";
+import { Offered } from "./offers";
 import { PAGES, type Me } from "./pages";
 import { go, link, match, useAddress } from "./router";
 import { setLanguage, useTexts } from "./texts";
@@ -98,22 +99,25 @@ function Start({ pages, me }: { pages: typeof PAGES; me: Me }) {
 }
 
 const PRACTICE = ["admin", "principal", "teacher", "teacher2", "student1", "student2", "parent", "trustee"];
-/** Only practice: whom do these pages stand for? Module 3 puts the real sign-in here, and this list stays only on a PC. */
+/** The real sign-in of module 3 (people.SignIn). The practice list below stays only on a PC: the sign-in shows it when the service says it is in practice mode. */
 function SignIn({ done }: { done: () => void }) {
   const { t } = useTexts();
   const as = (name: string) => (standIn.set(name), go("/"), done());
+  const practice = (
+    <>
+      {["haifa", "bergen"].map((school) => (
+        <Card key={school} title={school}>
+          <div className="ks-row">{PRACTICE.map((who) => <Button key={who} small onClick={() => as(`${who}@${school}`)}>{who}</Button>)}</div>
+        </Card>
+      ))}
+      <Card title="uavatar"><div className="ks-row"><Button small onClick={() => as("platform@uavatar")}>platform</Button></div></Card>
+    </>
+  );
   return (
     <div className="ks-app ks-app--plain">
       <Head />
       <main id="content" className="ks-main ks-main--narrow">
-        <div className="ks-head"><h1>{t("kit.sign_in")}</h1></div>
-        <Notice kind="warning" title={t("kit.practice")} />
-        {["haifa", "bergen"].map((school) => (
-          <Card key={school} title={school}>
-            <div className="ks-row">{PRACTICE.map((who) => <Button key={who} small onClick={() => as(`${who}@${school}`)}>{who}</Button>)}</div>
-          </Card>
-        ))}
-        <Card title="uavatar"><div className="ks-row"><Button small onClick={() => as("platform@uavatar")}>platform</Button></div></Card>
+        <Offered name="people.SignIn" done={done} practice={practice} otherwise={<><div className="ks-head"><h1>{t("kit.sign_in")}</h1></div><Notice kind="warning" title={t("kit.practice")} />{practice}</>} />
       </main>
     </div>
   );
