@@ -110,11 +110,12 @@ def line(layer: np.ndarray, held: np.ndarray) -> Line | None:
 
 
 def _above(layer: np.ndarray, found: Line) -> float:
-    """So far from the tip the line goes until skin lies on both sides of it."""
+    """So far from the tip the line goes until a finger lies over it, or skin on both sides of it."""
     warm, way = _warm(layer, 1.0), _way(found.angle)
     for k in np.arange(2, found.long, 0.5):
         x, y = found.tip + way * k
-        if min(warm[int(y), int(np.clip(x + s, 0, len(layer) - 1))] for s in (-7, 7)) > 22:
+        here = [warm[int(y), int(np.clip(x + s, 0, len(layer) - 1))] for s in (-7, -2, -1, 0, 1, 2, 7)]
+        if min(here[1:-1]) > 22 or min(here[0], here[-1]) > 22:
             return float(k)
     return found.long
 
