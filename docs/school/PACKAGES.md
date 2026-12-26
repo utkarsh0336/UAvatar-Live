@@ -10,3 +10,4 @@ One line for each package that we chose ourselves. What they bring along stands 
 | pytest, httpx | see requirements.txt | MIT, BSD-3 | tests |
 | react, vite, typescript | see package.json | MIT, MIT, Apache-2.0 | the pages, as in the website |
 | axe-core, playwright-core | see package.json | MPL-2.0, Apache-2.0 | only for checks, never in the product |
+| Rubik, Hebrew and Arabic letters (from @fontsource-variable/rubik, two files copied, no package installed) | 6.0.0, of 25 December 2026; font by the Rubik Project Authors | SIL Open Font License 1.1: may be bundled and sold with software, not sold alone; licence beside the files | the letters of Hebrew and Arabic in the school pages, also without internet: `frontend/src/school/kit/fonts`, licence `fonts/OFL.txt` |

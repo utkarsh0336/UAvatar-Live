@@ -43,3 +43,108 @@ test("no page names left or right: it has to work in both directions", () => {
         for (const [i, line] of readFileSync(join(folder, file), "utf8").split("\n").entries())
           assert.ok(!/(margin|padding|border)-(left|right)|text-align:\s*(left|right)|(^|[;{\s])(left|right):/.test(line) || line.includes('[dir="rtl"]'), `${file}:${i + 1} use inline-start and inline-end`);
 });
+
+// The newer parts (module 7). What they decide is in parts.ts; ui-more.tsx only shows it.
+import { bytes, checkFiles, ltr, messages, nextTab, pageCount, pageNumbers, pageOf, scale, share } from "./parts.ts";
+
+test("Formula and ltr(): mathematics stays left to right inside Hebrew and Arabic", () => {
+  assert.equal(ltr("2x + 3 = 11"), "\u20662x + 3 = 11\u2069");
+  assert.match(readFileSync(join(here, "ui-more.tsx"), "utf8"), /<bdi dir="ltr" className="ks-formula">/);
+});
+
+test("Tabs: the arrows follow the eye in both directions, and go round", () => {
+  assert.equal(nextTab(0, "ArrowRight", 3, false), 1);
+  assert.equal(nextTab(0, "ArrowLeft", 3, false), 2);
+  assert.equal(nextTab(0, "ArrowLeft", 3, true), 1, "from right to left, the arrow to the left is the next tab");
+  assert.equal(nextTab(0, "ArrowRight", 3, true), 2);
+  assert.equal(nextTab(1, "Home", 3, true), 0);
+  assert.equal(nextTab(1, "End", 3, false), 2);
+  assert.equal(nextTab(1, "Enter", 3, false), undefined, "other keys do what they always do");
+});
+
+test("FileDrop: what does not fit is named, the rest goes on", () => {
+  const f = (name: string, size = 10, type = "") => ({ name, size, type });
+  const rules = { accept: [".pdf", ".docx", "image/*"], max: 2, maxBytes: 1000 };
+  const { ok, faults } = checkFiles([f("Chapter.PDF"), f("photo.jpg", 10, "image/jpeg"), f("run.exe"), f("big.pdf", 5000)], rules);
+  assert.deepEqual(ok.map((x) => x.name), ["Chapter.PDF", "photo.jpg"]);
+  assert.deepEqual(faults, [{ name: "run.exe", why: "kind" }, { name: "big.pdf", why: "size" }]);
+  const many = checkFiles([f("a.pdf"), f("b.pdf"), f("c.pdf")], rules);
+  assert.equal(many.ok.length, 2);
+  assert.deepEqual(many.faults, [{ name: "", why: "many" }]);
+  assert.equal(checkFiles([f("anything.xyz")], {}).ok.length, 1, "without rules every file may go");
+  assert.equal(bytes(1_536_000), "1.5 MB");
+  assert.equal(bytes(512, "en"), "512 byte");
+  assert.match(bytes(25_000_000, "ar"), /(25|٢٥) /, "in the digits that the language uses here");
+});
+
+test("Progress: always between nothing and all", () => {
+  assert.equal(share(3, 4), 0.75);
+  assert.equal(share(7, 4), 1);
+  assert.equal(share(-1), 0);
+  assert.equal(share(1, 0), 0);
+  assert.equal(share(Number.NaN), 0);
+});
+
+test("Pager: long lists in pages", () => {
+  assert.equal(pageCount(0, 10), 1);
+  assert.equal(pageCount(21, 10), 3);
+  assert.deepEqual(pageOf([1, 2, 3, 4, 5], 2, 2), [3, 4]);
+  assert.deepEqual(pageNumbers(1, 1), [1]);
+  assert.deepEqual(pageNumbers(1, 5), [1, 2, "…", 5]);
+  assert.deepEqual(pageNumbers(4, 5), [1, 2, 3, 4, 5]);
+  assert.deepEqual(pageNumbers(10, 20), [1, "…", 9, 10, 11, "…", 20]);
+  assert.deepEqual(pageNumbers(20, 20), [1, "…", 19, 20]);
+});
+
+test("BarChart: a round end of the scale a little above the largest value", () => {
+  assert.deepEqual(scale([3, 7, 41]), { end: 50, ticks: [0, 10, 20, 30, 40, 50] });
+  assert.deepEqual(scale([0.3]), { end: 0.3, ticks: [0, 0.1, 0.2, 0.3] });
+  assert.deepEqual(scale([]), { end: 1, ticks: [0, 1] });
+  assert.deepEqual(scale([100]), { end: 100, ticks: [0, 20, 40, 60, 80, 100] });
+  for (const values of [[1], [9], [12], [99], [1234], [0.07]]) {
+    const { end, ticks } = scale(values);
+    assert.ok(end >= Math.max(...values) && end < Math.max(...values) * 2.6 && ticks.length >= 3 && ticks.length <= 6, `${values}: ${end} ${ticks}`);
+  }
+});
+
+test("Messages after saving go by themselves, a mistake stays longer", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const told = messages(5000);
+  let changes = 0;
+  told.listen(() => changes++);
+  told.tell("Saved.");
+  told.tell("It did not work.", "bad");
+  assert.deepEqual(told.now().map((m) => m.kind), ["good", "bad"]);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(told.now().map((m) => m.text), ["It did not work."]);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(told.now(), []);
+  for (const n of [1, 2, 3, 4]) told.tell(`${n}`);
+  assert.deepEqual(told.now().map((m) => m.text), ["2", "3", "4"], "at most three at a time");
+  told.close(told.now()[0].id);
+  assert.equal(told.now().length, 2);
+  assert.ok(changes >= 8);
+});
+
+test("every part of the kit is used on a page, so that everybody sees how", () => {
+  const ui = readFileSync(join(here, "ui.tsx"), "utf8");
+  const parts = [...ui.matchAll(/export function (\w+)/g), ...ui.matchAll(/export \{([^}]+)\} from "\.\/ui-more"/g)]
+    .flatMap((m) => m[1].split(","))
+    .map((p) => p.trim())
+    .filter((p) => p && !p.startsWith("type ") && p !== "Messages" && p !== "tell");
+  const pages = folders.slice(1).flatMap((f) => (existsSync(join(f, "pages.tsx")) ? [readFileSync(join(f, "pages.tsx"), "utf8")] : [])).join("\n");
+  for (const part of parts) assert.match(pages, new RegExp(`<${part}[\\s>]`), `${part} is used on no page: show it on the page of the module languages`);
+  assert.match(pages, /tell\(/, "the message after saving");
+  assert.match(readFileSync(join(here, "App.tsx"), "utf8"), /<Messages \/>/, "the app has one place for the messages");
+});
+
+test("the letters for Hebrew and Arabic are in the project, with their licence", () => {
+  const css = readFileSync(join(here, "kit.css"), "utf8");
+  for (const font of ["rubik-hebrew-v1.woff2", "rubik-arabic-v1.woff2"]) {
+    assert.ok(existsSync(join(here, "fonts", font)), font);
+    assert.match(css, new RegExp(`url\\("\\./fonts/${font.replace(".", "\\.")}"\\)`));
+  }
+  assert.match(readFileSync(join(here, "fonts/OFL.txt"), "utf8"), /SIL Open Font License, Version 1\.1/);
+  assert.doesNotMatch(css, /https?:\/\//, "nothing from the internet: the show runs offline");
+  assert.match(css, /--uav-font: "Cal Sans UI", "UAV Hebrew", "UAV Arabic"/);
+});

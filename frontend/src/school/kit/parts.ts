@@ -1,0 +1,98 @@
+/** What the newer parts of the kit decide, without a browser: so that kit.test.ts can try it. The parts themselves are in ui.tsx. */
+
+/** Mathematics, a number with its unit, a code: left to right also inside Hebrew and Arabic. For plain strings (a title, an option); in a page use <Formula>. */
+export const ltr = (text: string) => `\u2066${text}\u2069`;
+
+/** Tabs: the arrow keys follow the eye. From right to left, the arrow to the left goes to the next tab. */
+export function nextTab(now: number, key: string, count: number, rtl: boolean): number | undefined {
+  const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[key];
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return step === undefined ? undefined : (now + step + count) % count;
+}
+
+/** Long lists. Pages count from 1. */
+export const pageCount = (total: number, size: number) => Math.max(1, Math.ceil(total / Math.max(1, size)));
+export const pageOf = <T>(rows: T[], page: number, size: number) => rows.slice((page - 1) * size, page * size);
+/** The numbers that a pager shows: always the first, the last and the neighbours of the page, "…" for the rest. */
+export function pageNumbers(page: number, pages: number): (number | "…")[] {
+  const shown = [...new Set([1, page - 1, page, page + 1, pages])].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
+  return shown.flatMap((p, i) => (i && p - shown[i - 1] === 2 ? [p - 1, p] : i && p - shown[i - 1] > 2 ? ["…" as const, p] : [p]));
+}
+
+/** Progress: always between 0 and 1. Without a value it is "busy", without a known end. */
+export const share = (value: number, max = 1) => (max > 0 && Number.isFinite(value) ? Math.min(1, Math.max(0, value / max)) : 0);
+
+export interface Picked {
+  name: string;
+  size: number;
+  type: string;
+}
+export interface FileRules {
+  /** ".pdf", ".docx" or "image/*". Nothing: every kind. */
+  accept?: string[];
+  /** How many at most. */
+  max?: number;
+  /** Bytes, for each file. */
+  maxBytes?: number;
+}
+export type FileFault = { name: string; why: "kind" | "size" } | { name: ""; why: "many" };
+/** Which of the chosen files may go, and why the others may not. The service checks them again. */
+export function checkFiles<F extends Picked>(files: F[], { accept = [], max = Infinity, maxBytes = Infinity }: FileRules): { ok: F[]; faults: FileFault[] } {
+  const fits = (f: Picked) =>
+    !accept.length ||
+    accept.some((a) => {
+      const rule = a.toLowerCase();
+      if (rule.startsWith(".")) return f.name.toLowerCase().endsWith(rule);
+      if (rule.endsWith("/*")) return f.type.toLowerCase().startsWith(rule.slice(0, -1));
+      return f.type.toLowerCase() === rule;
+    });
+  const ok: F[] = [], faults: FileFault[] = [];
+  for (const f of files) {
+    if (!fits(f)) faults.push({ name: f.name, why: "kind" });
+    else if (f.size > maxBytes) faults.push({ name: f.name, why: "size" });
+    else ok.push(f);
+  }
+  if (ok.length > max) faults.push({ name: "", why: "many" });
+  return { ok: ok.slice(0, max), faults };
+}
+/** 1536000 → "1.5 MB", in the numbers of the language. */
+export function bytes(n: number, language = "en"): string {
+  const [value, unit] = n >= 1e6 ? [n / 1e6, "megabyte"] : n >= 1e3 ? [n / 1e3, "kilobyte"] : [n, "byte"];
+  return new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 1 }).format(value);
+}
+
+/** Charts: the end of the scale is a round number a little above the largest value, with two to five steps to it. */
+export function scale(values: number[]): { end: number; ticks: number[] } {
+  const top = Math.max(0, ...values.filter(Number.isFinite));
+  if (top === 0) return { end: 1, ticks: [0, 1] };
+  const rough = top / 5, power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough)!;
+  const end = +(Math.ceil(top / step) * step).toPrecision(12);
+  return { end, ticks: Array.from({ length: Math.round(end / step) + 1 }, (_, i) => +(i * step).toPrecision(12)) };
+}
+
+/** The short messages after saving: one place for the whole page, each stays some seconds and then goes by itself. */
+export interface Message {
+  id: number;
+  text: string;
+  kind: "good" | "bad";
+}
+export function messages(stay = 5000) {
+  let shown: Message[] = [], last = 0;
+  const listeners = new Set<() => void>();
+  const change = (next: Message[]) => ((shown = next), listeners.forEach((l) => l()));
+  const close = (id: number) => change(shown.filter((m) => m.id !== id));
+  return {
+    /** A mistake stays twice as long: it is read more slowly. At most three at a time. */
+    tell(text: string, kind: Message["kind"] = "good") {
+      const id = ++last;
+      change([...shown, { id, text, kind }].slice(-3));
+      setTimeout(() => close(id), kind === "bad" ? stay * 2 : stay);
+      return id;
+    },
+    close,
+    now: () => shown,
+    listen: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
+  };
+}
