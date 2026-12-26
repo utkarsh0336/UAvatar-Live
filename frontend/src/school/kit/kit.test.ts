@@ -43,3 +43,158 @@ test("no page names left or right: it has to work in both directions", () => {
         for (const [i, line] of readFileSync(join(folder, file), "utf8").split("\n").entries())
           assert.ok(!/(margin|padding|border)-(left|right)|text-align:\s*(left|right)|(^|[;{\s])(left|right):/.test(line) || line.includes('[dir="rtl"]'), `${file}:${i + 1} use inline-start and inline-end`);
 });
+
+// The newer parts (module 7). What they decide is in parts.ts; ui-more.tsx only shows it.
+import { bytes, checkFiles, keepMath, ltr, messages, nextTab, pageCount, pageNumbers, pageOf, scale, share } from "./parts.ts";
+
+test("Formula and ltr(): mathematics stays left to right inside Hebrew and Arabic", () => {
+  assert.equal(ltr("2x + 3 = 11"), "\u20662x + 3 = 11\u2069");
+  assert.match(readFileSync(join(here, "ui-more.tsx"), "utf8"), /<bdi dir="ltr" className="ks-formula">/);
+});
+
+test("keepMath(): an equation inside a Hebrew or Arabic sentence stays whole, the sentence keeps its full stop and its brackets", () => {
+  const L = "\u2066", R = "\u2069";
+  const keep = (text: string) => keepMath(text).replace(/\u00a0/g, " ");
+  assert.equal(keepMath("פתרו x = 4"), `פתרו ${L}x\u00a0=\u00a04${R}`, "spaces that do not break: a formula never stands on two lines");
+  assert.equal(keep("حلّ المعادلة 2x + 3 = 11 من فضلك."), `حلّ المعادلة ${L}2x + 3 = 11${R} من فضلك.`);
+  assert.equal(keep("שטח העיגול הוא A = πr², ולכן A ≈ 28.3."), `שטח העיגול הוא ${L}A = πr²${R}, ולכן ${L}A ≈ 28.3${R}.`);
+  assert.equal(keep("(ראו x = 2)"), `(ראו ${L}x = 2${R})`);
+  assert.equal(keep("פתרו (a + b)² = 9"), `פתרו ${L}(a + b)² = 9${R}`);
+  assert.equal(keep("(x = 2 כאן)"), `(${L}x = 2${R} כאן)`);
+  assert.equal(keep("כש-r = 3 ס״מ"), `כש-${L}r = 3${R} ס״מ`, "the hyphen of a Hebrew prefix is no minus");
+  assert.equal(keep("הטמפרטורה -5° בלילה"), `הטמפרטורה ${L}-5°${R} בלילה`);
+  assert.equal(keep("الناتج 12 − 5 = 7، صحيح"), `الناتج ${L}12 − 5 = 7${R}، صحيح`, "numbers alone would be read from right to left");
+  assert.equal(keep("(ראו למטה)"), "(ראו למטה)", "a bracket alone belongs to the sentence");
+  assert.equal(keep("Solve 2x + 3 = 11."), "Solve 2x + 3 = 11.", "English stays as it is");
+});
+
+test("keepMath(): 100,000 signs, also the worst ones, in less than 50 ms; a longer text comes back as it is", () => {
+  const fill = (head: string, sign: string, tail = "") => head + sign.repeat(100_000 - head.length - tail.length) + tail;
+  const worst = [fill("א x", ")"), fill("א ", "(", "x"), fill("א x", "."), fill("א x", " ", "y"), fill("א x", "]"), fill("", "א 1 = 2, ")];
+  keepMath(worst[0]); // the first call also builds the patterns
+  for (const text of worst) {
+    const start = performance.now();
+    const out = keepMath(text);
+    const took = performance.now() - start;
+    assert.ok(took < 50, `${took.toFixed(1)} ms for ${JSON.stringify(text.slice(0, 6))}…`);
+    assert.equal(out.replace(/[\u2066\u2069]/g, "").replace(/\u00a0/g, " "), text, "nothing but the marks and the spaces that do not break");
+  }
+  const long = "א x" + ")".repeat(100_000);
+  assert.equal(keepMath(long), long);
+});
+
+test("Tabs: the arrows follow the eye in both directions, and go round", () => {
+  assert.equal(nextTab(0, "ArrowRight", 3, false), 1);
+  assert.equal(nextTab(0, "ArrowLeft", 3, false), 2);
+  assert.equal(nextTab(0, "ArrowLeft", 3, true), 1, "from right to left, the arrow to the left is the next tab");
+  assert.equal(nextTab(0, "ArrowRight", 3, true), 2);
+  assert.equal(nextTab(1, "Home", 3, true), 0);
+  assert.equal(nextTab(1, "End", 3, false), 2);
+  assert.equal(nextTab(1, "Enter", 3, false), undefined, "other keys do what they always do");
+});
+
+test("FileDrop: what does not fit is named, the rest goes on", () => {
+  const f = (name: string, size = 10, type = "") => ({ name, size, type });
+  const rules = { accept: [".pdf", ".docx", "image/*"], max: 2, maxBytes: 1000 };
+  const { ok, faults } = checkFiles([f("Chapter.PDF"), f("photo.jpg", 10, "image/jpeg"), f("run.exe"), f("big.pdf", 5000)], rules);
+  assert.deepEqual(ok.map((x) => x.name), ["Chapter.PDF", "photo.jpg"]);
+  assert.deepEqual(faults, [{ name: "run.exe", why: "kind" }, { name: "big.pdf", why: "size" }]);
+  const many = checkFiles([f("a.pdf"), f("b.pdf"), f("c.pdf")], rules);
+  assert.equal(many.ok.length, 0, "too many: nothing goes, so that nobody wonders which went");
+  assert.deepEqual(many.faults, [{ name: "", why: "many" }]);
+  const heavy = checkFiles([f("a.pdf", 600), f("b.pdf", 600)], { ...rules, maxTotal: 1000 });
+  assert.deepEqual([heavy.ok.length, heavy.faults], [0, [{ name: "", why: "total" }]], "too large together: nothing goes");
+  assert.equal(checkFiles([f("anything.xyz")], {}).ok.length, 1, "without rules every file may go");
+  assert.equal(bytes(1_572_864), "1.5\u00a0MB", "1 MB = 1024 × 1024 bytes, as in the service; a space that does not break");
+  assert.equal(bytes(30 * 1024 * 1024), "30\u00a0MB");
+  assert.equal(bytes(69, "en"), "69\u00a0bytes", "small files in bytes");
+  assert.equal(bytes(1, "en"), "1\u00a0byte");
+  assert.equal(bytes(69, "he"), "69\u00a0בתים");
+  assert.equal(bytes(2048, "he"), "2\u00a0kB");
+  assert.match(bytes(69, "ar"), /^(69|٦٩)\u00a0بايت$/);
+  assert.match(bytes(25 * 1024 * 1024, "ar"), /^(25|٢٥)\u00a0م\.ب$/, "in the digits and short letters of the language");
+  assert.match(bytes(2048, "ar"), /\u00a0ك\.ب$/);
+});
+
+test("Progress: always between nothing and all", () => {
+  assert.equal(share(3, 4), 0.75);
+  assert.equal(share(7, 4), 1);
+  assert.equal(share(-1), 0);
+  assert.equal(share(1, 0), 0);
+  assert.equal(share(Number.NaN), 0);
+});
+
+test("Pager: long lists in pages", () => {
+  assert.equal(pageCount(0, 10), 1);
+  assert.equal(pageCount(21, 10), 3);
+  assert.deepEqual(pageOf([1, 2, 3, 4, 5], 2, 2), [3, 4]);
+  assert.deepEqual(pageNumbers(1, 1), [1]);
+  assert.deepEqual(pageNumbers(1, 5), [1, 2, "…", 5]);
+  assert.deepEqual(pageNumbers(4, 5), [1, 2, 3, 4, 5]);
+  assert.deepEqual(pageNumbers(10, 20), [1, "…", 9, 10, 11, "…", 20]);
+  assert.deepEqual(pageNumbers(20, 20), [1, "…", 19, 20]);
+});
+
+test("BarChart: a round end of the scale a little above the largest value", () => {
+  assert.deepEqual(scale([3, 7, 41]), { end: 50, ticks: [0, 10, 20, 30, 40, 50] });
+  assert.deepEqual(scale([0.3]), { end: 0.3, ticks: [0, 0.1, 0.2, 0.3] });
+  assert.deepEqual(scale([]), { end: 1, ticks: [0, 1] });
+  assert.deepEqual(scale([100]), { end: 100, ticks: [0, 20, 40, 60, 80, 100] });
+  for (const values of [[1], [9], [12], [99], [1234], [0.07]]) {
+    const { end, ticks } = scale(values);
+    assert.ok(end >= Math.max(...values) && end < Math.max(...values) * 2.6 && ticks.length >= 3 && ticks.length <= 6, `${values}: ${end} ${ticks}`);
+  }
+});
+
+test("Messages after saving go by themselves, a mistake stays longer", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const told = messages(5000);
+  let changes = 0;
+  told.listen(() => changes++);
+  told.tell("Saved.");
+  told.tell("It did not work.", "bad");
+  assert.deepEqual(told.now().map((m) => m.kind), ["good", "bad"]);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(told.now().map((m) => m.text), ["It did not work."]);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(told.now(), []);
+  for (const n of [1, 2, 3, 4]) told.tell(`${n}`);
+  assert.deepEqual(told.now().map((m) => m.text), ["2", "3", "4"], "at most three at a time");
+  told.close(told.now()[0].id);
+  assert.equal(told.now().length, 2);
+  assert.ok(changes >= 8);
+});
+
+test("every part of the kit is used on a page, so that everybody sees how", () => {
+  const ui = readFileSync(join(here, "ui.tsx"), "utf8");
+  const parts = [...ui.matchAll(/export function (\w+)/g), ...ui.matchAll(/export \{([^}]+)\} from "\.\/ui-more"/g)]
+    .flatMap((m) => m[1].split(","))
+    .map((p) => p.trim())
+    .filter((p) => p && !p.startsWith("type ") && p !== "Messages" && p !== "tell");
+  const pages = folders.slice(1).flatMap((f) => (existsSync(join(f, "pages.tsx")) ? [readFileSync(join(f, "pages.tsx"), "utf8")] : [])).join("\n");
+  for (const part of parts) assert.match(pages, new RegExp(`<${part}[\\s>]`), `${part} is used on no page: show it on the page of the module languages`);
+  assert.match(pages, /tell\(/, "the message after saving");
+  assert.match(readFileSync(join(here, "App.tsx"), "utf8"), /<Messages \/>/, "the app has one place for the messages");
+});
+
+test("one page shows every part of the kit with every state: /languages/parts", () => {
+  const ui = readFileSync(join(here, "ui.tsx"), "utf8");
+  const parts = [...ui.matchAll(/export function (\w+)/g), ...ui.matchAll(/export \{([^}]+)\} from "\.\/ui-more"/g), ...ui.matchAll(/export \{ (\w+) \}/g)]
+    .flatMap((m) => m[1].split(","))
+    .map((p) => p.trim())
+    .filter((p) => p && !p.startsWith("type ") && p !== "Messages" && p !== "tell");
+  const gallery = readFileSync(join(here, "../modules/languages/parts.tsx"), "utf8");
+  for (const part of parts) assert.match(gallery, new RegExp(`<${part}[\\s>]`), `${part} is missing on /languages/parts`);
+  for (const call of ["tell(", "keepMath(", "disabled", "error="]) assert.ok(gallery.includes(call), call);
+});
+
+test("the letters for Hebrew and Arabic are in the project, with their licence", () => {
+  const css = readFileSync(join(here, "kit.css"), "utf8");
+  for (const font of ["rubik-hebrew-v1.woff2", "rubik-arabic-v1.woff2"]) {
+    assert.ok(existsSync(join(here, "fonts", font)), font);
+    assert.match(css, new RegExp(`url\\("\\./fonts/${font.replace(".", "\\.")}"\\)`));
+  }
+  assert.match(readFileSync(join(here, "fonts/OFL.txt"), "utf8"), /SIL Open Font License, Version 1\.1/);
+  assert.doesNotMatch(css, /https?:\/\//, "nothing from the internet: the show runs offline");
+  assert.match(css, /--uav-font: "Cal Sans UI", "UAV Hebrew", "UAV Arabic"/);
+});

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,7 @@ def run() -> int:
     from . import db, demo
     new = db.migrate()
     demo.build()
+    demo.modules()
     print(f"{name()}: the database is ready" + (f", new: {', '.join(Path(f).name for f in new)}" if new else ""), flush=True)
     env, node = os.environ | UTF8 | {"SCHOOL_PORT": str(port()), "SCHOOL_PAGE": str(page())}, shutil.which("node")
     # both read their input and end when it closes: nothing is left behind if this program is killed hard
@@ -59,9 +61,20 @@ def test(rest: list[str]) -> int:
     words = [f"school/modules/{w}/tests" if (REPO / "school/modules" / w).is_dir() else w for w in rest] or []
     if not any(w.startswith("school/") for w in words):
         words += ["school/tests", *(str(p.relative_to(REPO)) for p in sorted((REPO / "school/modules").glob("*/tests")))]
-    with tempfile.TemporaryDirectory(prefix="school-test-", ignore_cleanup_errors=True) as folder:
-        env = os.environ | UTF8 | {"UAVATAR_SCHOOL_DATA": folder}
-        return subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--disable-warnings", *words], cwd=REPO, env=env)
+    # Not tempfile.TemporaryDirectory: on Windows its folder (mode 0o700) is closed to all but this user, and the initdb of an
+    # administrator runs with fewer rights and then cannot look into it ("could not create directory ... File exists", GitHub's runner).
+    folder = Path(tempfile.gettempdir()) / f"school-test-{secrets.token_hex(6)}"
+    folder.mkdir()
+    try:
+        env = os.environ | UTF8 | {"UAVATAR_SCHOOL_DATA": str(folder)}
+        code = subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--disable-warnings", *words], cwd=REPO, env=env)
+        if code:  # the database's own log says why a server went away ("terminated by signal ..."), before the folder is gone
+            for log in sorted(folder.glob("**/database/log")):
+                print(f"--- {log.relative_to(folder)} (last 40 lines)")
+                print("\n".join(log.read_text("utf-8", errors="replace").splitlines()[-40:]))
+        return code
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def status() -> int:

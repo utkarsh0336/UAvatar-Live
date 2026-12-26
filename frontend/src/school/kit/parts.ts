@@ -1,0 +1,139 @@
+/** What the newer parts of the kit decide, without a browser: so that kit.test.ts can try it. The parts themselves are in ui.tsx. */
+
+/** Mathematics, a number with its unit, a code: left to right also inside Hebrew and Arabic. For plain strings (a title, an option); in a page use <Formula>. */
+export const ltr = (text: string) => `\u2066${text}\u2069`;
+
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const MATH_RUN = /(?:(?<=^|[\s(])[-−])?[0-9A-Za-z(√π∑∫][0-9A-Za-z\s+\-−±×÷·*/=<>≤≥≠≈^()[\].,:'²³√π∑∫%°]*/g;
+const MOST_READ = 100_000; // a caption is never longer; a longer text comes back as it is
+const END_OF_SENTENCE = /^[\s.,:]$/;
+
+/**
+ * Mathematics inside a sentence of Hebrew or Arabic (a caption, a sentence of the teacher, a title, a text from data):
+ * every piece of mathematics stays whole and left to right, the words around it follow their language.
+ * `keepMath(t("lesson.caption"))` or `keepMath(line.text)`: in a page, in a title or aria-label, in a caption track.
+ * A text without Hebrew or Arabic letters comes back as it is. A sentence that you write yourself in JSX: <Formula>.
+ */
+export function keepMath(text: string): string {
+  if (text.length > MOST_READ || !RIGHT_TO_LEFT.test(text)) return text;
+  return text.replace(MATH_RUN, (run) => {
+    // one pass over the run: how many brackets open and close; then the ends are cut, each sign looked at once
+    let opened = 0, closed = 0, start = 0, end = run.length;
+    for (const sign of run) (sign === "(" || sign === "[" ? opened++ : sign === ")" || sign === "]" ? closed++ : 0);
+    for (;;) {
+      const last = run[end - 1];
+      if (end > start && END_OF_SENTENCE.test(last)) end--; // the full stop at the end belongs to the sentence
+      else if (end > start && (last === ")" || last === "]") && closed > opened) (end--, closed--); // so does a bracket that it opened
+      else break;
+    }
+    while (start < end && run[start] === "(" && opened > closed) (start++, opened--);
+    const math = run.slice(start, end);
+    if (!/[0-9A-Za-z]/.test(math)) return run; // a bracket alone belongs to the sentence
+    return run.slice(0, start) + ltr(math.replace(/ /g, "\u00a0")) + run.slice(end); // and never over two lines
+  });
+}
+
+/** Tabs: the arrow keys follow the eye. From right to left, the arrow to the left goes to the next tab. */
+export function nextTab(now: number, key: string, count: number, rtl: boolean): number | undefined {
+  const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[key];
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return step === undefined ? undefined : (now + step + count) % count;
+}
+
+/** Long lists. Pages count from 1. */
+export const pageCount = (total: number, size: number) => Math.max(1, Math.ceil(total / Math.max(1, size)));
+export const pageOf = <T>(rows: T[], page: number, size: number) => rows.slice((page - 1) * size, page * size);
+/** The numbers that a pager shows: always the first, the last and the neighbours of the page, "…" for the rest. */
+export function pageNumbers(page: number, pages: number): (number | "…")[] {
+  const shown = [...new Set([1, page - 1, page, page + 1, pages])].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
+  return shown.flatMap((p, i) => (i && p - shown[i - 1] === 2 ? [p - 1, p] : i && p - shown[i - 1] > 2 ? ["…" as const, p] : [p]));
+}
+
+/** Progress: always between 0 and 1. Without a value it is "busy", without a known end. */
+export const share = (value: number, max = 1) => (max > 0 && Number.isFinite(value) ? Math.min(1, Math.max(0, value / max)) : 0);
+
+export interface Picked {
+  name: string;
+  size: number;
+  type: string;
+}
+export interface FileRules {
+  /** ".pdf", ".docx" or "image/*". Nothing: every kind. */
+  accept?: string[];
+  /** How many at most. */
+  max?: number;
+  /** Bytes, for each file. */
+  maxBytes?: number;
+  /** Bytes, all files together (what the call takes, see takes_files in school/limits.py). */
+  maxTotal?: number;
+}
+export type FileFault = { name: string; why: "kind" | "size" } | { name: ""; why: "many" | "total" };
+/** Which of the chosen files may go, and why the others may not. The service checks them again. */
+export function checkFiles<F extends Picked>(files: F[], { accept = [], max = Infinity, maxBytes = Infinity, maxTotal = Infinity }: FileRules): { ok: F[]; faults: FileFault[] } {
+  const fits = (f: Picked) =>
+    !accept.length ||
+    accept.some((a) => {
+      const rule = a.toLowerCase();
+      if (rule.startsWith(".")) return f.name.toLowerCase().endsWith(rule);
+      if (rule.endsWith("/*")) return f.type.toLowerCase().startsWith(rule.slice(0, -1));
+      return f.type.toLowerCase() === rule;
+    });
+  const ok: F[] = [], faults: FileFault[] = [];
+  for (const f of files) {
+    if (!fits(f)) faults.push({ name: f.name, why: "kind" });
+    else if (f.size > maxBytes) faults.push({ name: f.name, why: "size" });
+    else ok.push(f);
+  }
+  // too many, or too large together: nothing goes, so that nobody wonders which of them went
+  if (ok.length > max) return { ok: [], faults: [...faults, { name: "", why: "many" }] };
+  if (ok.reduce((all, f) => all + f.size, 0) > maxTotal) return { ok: [], faults: [...faults, { name: "", why: "total" }] };
+  return { ok, faults };
+}
+/**
+ * 1572864 → "1.5 MB", in the numbers of the language. 1 MB = 1024 × 1024 bytes, as in the service (school/limits.py), so the numbers on a page
+ * and in its answers are the same. Never smaller than kB, so that one table has one way of writing; Arabic in its short letters (ك.ب، م.ب).
+ */
+export function bytes(n: number, language = "en"): string {
+  const [value, unit] = n >= 1024 ** 2 ? [n / 1024 ** 2, 2] : n >= 1024 ? [n / 1024, 1] : [n, 0];
+  const words = UNITS[language as keyof typeof UNITS] ?? UNITS.en;
+  const name = unit === 0 && n === 1 && language === "en" ? "byte" : words[unit];
+  return `${new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(value)}\u00a0${name}`;
+}
+/** One spelling for each language, whatever the browser knows: bytes, kB, MB. */
+const UNITS = { en: ["bytes", "kB", "MB"], he: ["בתים", "kB", "MB"], ar: ["بايت", "ك.ب", "م.ب"] } as const;
+
+/** Charts: the end of the scale is a round number a little above the largest value, with two to five steps to it. */
+export function scale(values: number[]): { end: number; ticks: number[] } {
+  const top = Math.max(0, ...values.filter(Number.isFinite));
+  if (top === 0) return { end: 1, ticks: [0, 1] };
+  const rough = top / 5, power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough)!;
+  const end = +(Math.ceil(top / step) * step).toPrecision(12);
+  return { end, ticks: Array.from({ length: Math.round(end / step) + 1 }, (_, i) => +(i * step).toPrecision(12)) };
+}
+
+/** The short messages after saving: one place for the whole page, each stays some seconds and then goes by itself. */
+export interface Message {
+  id: number;
+  text: string;
+  kind: "good" | "bad";
+}
+export function messages(stay = 5000) {
+  let shown: Message[] = [], last = 0;
+  const listeners = new Set<() => void>();
+  const change = (next: Message[]) => ((shown = next), listeners.forEach((l) => l()));
+  const close = (id: number) => change(shown.filter((m) => m.id !== id));
+  return {
+    /** A mistake stays twice as long: it is read more slowly. At most three at a time. */
+    tell(text: string, kind: Message["kind"] = "good") {
+      const id = ++last;
+      change([...shown, { id, text, kind }].slice(-3));
+      setTimeout(() => close(id), kind === "bad" ? stay * 2 : stay);
+      return id;
+    },
+    close,
+    now: () => shown,
+    listen: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
+  };
+}

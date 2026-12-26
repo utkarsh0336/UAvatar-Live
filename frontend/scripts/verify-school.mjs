@@ -51,10 +51,13 @@ async function look(page, where, seen, width) {
     wide: document.documentElement.scrollWidth - width, // not window.innerWidth: a phone zooms out until a page that is too wide fits
     keys: [...new Set((document.body.innerText.match(/\b[a-z]+(\.[a-z_]+)+\b/g) ?? []).filter((k) => !/\.(example|com|org|html|json)$/.test(k)))],
     heads: document.querySelectorAll("h1").length,
+    // a text whose {word} was not filled in: in what is seen, and in the names that a screen reader says
+    holes: [...new Set([document.body.innerText, ...[...document.querySelectorAll("[aria-label], [title], [placeholder], [alt]")].flatMap((e) => ["aria-label", "title", "placeholder", "alt"].map((a) => e.getAttribute(a) ?? ""))].join("\n").match(/\{\w+\}/g) ?? [])],
   }), width);
   if (found.wide > 0) wrong(where, `${found.wide} px wider than the screen`);
   if (found.keys.length) wrong(where, `without a text: ${found.keys.join(", ")}`);
   if (!found.heads) wrong(where, "has no h1");
+  if (found.holes.length) wrong(where, `a text was not filled in: ${found.holes.join(", ")}`);
   await page.evaluate(AXE);
   const { violations } = await page.evaluate(() => window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
   for (const v of violations) wrong(where, `${v.id}: ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")})`);

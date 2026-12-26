@@ -43,4 +43,4 @@ jobs:
         run: |
           python -m school > school.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8900/health && curl -sf -o /dev/null http://127.0.0.1:5300/school.html && break; sleep 1; done
-          node frontend/scripts/verify-school.mjs || (cat school.log; exit 1)
+          node frontend/scripts/verify-school.mjs || (cat school.log; echo "--- database log"; tail -n 40 ~/.local/share/uavatar-school/M00/database/log; grep -m1 "model name" /proc/cpuinfo; grep -o -m1 -w avx512f /proc/cpuinfo || echo "no avx512f"; exit 1)
