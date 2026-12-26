@@ -57,7 +57,7 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
         if group in WITH_TIP:
             layers = without_scribbles(layers)
         layers = no_net(same_skin(no_green_light(calm(layers, even), first, last)), first, last)
-        layers = even_light(layers, first, last)
+        layers = even_turn(even_light(layers, first, last), first, last)
         in_two = job.settings.get("half_way") or "turn" in job.inputs
         if in_two:
             layers = no_step(layers, len(layers) // 2)
@@ -1013,6 +1013,16 @@ def even_light(layers: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.nd
     if not max(abs(t) for t in turns) < 0.1:  # also when one of them is not known
         return layers
     return np.stack(light.even(layers, [_place(h, side) for h in seen], *((p, _place(h, side)) for p, h in zip((first, last), ends))))
+
+
+def even_turn(layers: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.ndarray:
+    """Only between a pose that faces the class and one that faces the board: there the video model lets the light wander most."""
+    to_the_class = [h if (h := heads(p[None])[0]) and abs(_turn(p)) < 0.1 else None for p in (first, last)]
+    if (to_the_class[0] is None) == (to_the_class[1] is None):
+        return layers
+    away = to_the_class[1] is None
+    pose, head = (first, to_the_class[0]) if away else (last, to_the_class[1])
+    return np.stack(light.turn(layers, first, last, light.shape(pose, _place(head, len(pose))), away, _each))
 
 
 def face_light(layers: np.ndarray, seen: list[dict[str, float] | None]) -> Check:

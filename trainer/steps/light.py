@@ -6,11 +6,14 @@ beside the head wherever it is. Only large soft differences count: a fold, a wri
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import numpy as np
 
 from ..video import cv2
+from . import held
 
 WIDE, HIGH = 144, 200  # the small picture around the head in which the light is measured
 UNIT = 72  # so many of its pixels is the head from forehead to chin
@@ -171,3 +174,123 @@ def zones(layer: np.ndarray, head: Head, angle: float = 0) -> list[float]:
         here = skin[a - r:a + r, b - r:b + r]
         out.append(float(np.median(bright[a - r:a + r, b - r:b + r][here])) if here.mean() > 0.3 else math.nan)
     return out
+
+
+# --- he turns: from a pose that faces the class to one that faces the board, or back ---
+MARKS = ((10, 0, 25), (50, 35, 65), (90, 75, 100))  # percent of the pixels, from dark to light: here the light of the clothes is measured, and their colour in the pixels around it
+STEEP = (0.5, 2)  # so much flatter or steeper the light of the clothes may get between two marks
+LATER = 0.2  # of the clip: so much later than the hand his head turns
+TALL, SIZE = 0.3, 0.213  # of the side of the picture: from the hair to the chin, and from the forehead to the chin. All poses share one frame, so it is the same in all
+
+
+class Shape(NamedTuple):
+    """What helps to tell the parts of one person apart, in pixels: from the top of the hair to the chin, the size of the head; and a light, 0 to 100, between that of the hair and of the clothes."""
+    tall: float
+    size: float
+    between: float
+
+
+def _top(layer: np.ndarray) -> int:
+    rows = np.flatnonzero((layer[..., 3] > 200).sum(1) > layer.shape[1] / 50)
+    return int(rows[0]) if len(rows) else 0
+
+
+def shape(pose: np.ndarray, head: Head | None = None) -> Shape:
+    """`head`: where the face is seen."""
+    side = len(pose)
+    tall, size = (head[1] + head[2] / 2 - _top(pose), head[2]) if head else (TALL * side, SIZE * side)
+    y = np.arange(side)[:, None] - _top(pose)
+    rgb = pose[..., :3].astype(np.float32)
+    bright, him = _lab(rgb)[..., 0], (pose[..., 3] > 250) & (_skin(rgb) < 0.2)
+    hair, clothes = bright[him & (y < tall / 2)], bright[him & (y > tall + 0.6 * size)]
+    if min(len(hair), len(clothes)) < 200 or np.percentile(clothes, 10) < np.median(hair) + 12:
+        return Shape(tall, size, -99)  # dark clothes: only the place says what is hair
+    return Shape(tall, size, float(np.median(hair) + np.percentile(clothes, 10)) / 2)
+
+
+def parts(layer: np.ndarray, of: Shape) -> np.ndarray:
+    """4 x height x width, 0 to 1: the clothes, the skin of the head, the skin of the hands, the hair. The white stylus in the hand is none of them."""
+    rgb = layer[..., :3].astype(np.float32)
+    y = np.arange(len(layer), dtype=np.float32)[:, None] - _top(layer) - of.tall  # from the chin down
+    bright = _lab(cv2.GaussianBlur(rgb, (0, 0), 1))[..., 0]
+    skin = _skin(cv2.GaussianBlur(rgb, (0, 0), 0.8)) * np.clip((bright - 22) / 8, 0, 1)  # brown hair is as red as skin, but dark
+    low = np.clip(y / (0.15 * of.size) - 3, 0, 1)
+    at_the_neck, below = np.clip(y / (0.1 * of.size) + 2, 0, 1), np.clip(y / (0.2 * of.size) - 2.5, 0, 1)
+    hair = (1 - skin) * (1 - at_the_neck + at_the_neck * (1 - below) * np.clip((of.between - bright) / 10 + 0.5, 0, 1))
+    return np.stack([1 - skin - hair, skin * (1 - low), skin * low, hair]).clip(0, 1).astype(np.float32) * (1 - _stylus(layer, _top(layer) + of.tall))
+
+
+def _stylus(layer: np.ndarray, below: float) -> np.ndarray:
+    """1 on the white stylus in a hand, 0 elsewhere, softly."""
+    out = np.zeros(layer.shape[:2], np.float32)
+    found = [line for hand in held._skin(layer) if np.flatnonzero(hand.any(1))[0] > below and (line := held.line(layer, hand)) and line.long > 40]
+    if found:
+        line = max(found, key=lambda one: one.long)
+        ends = (line.tip - 3 * held._way(line.angle), line.end + 3 * held._way(line.angle))
+        cv2.line(out, *(tuple((16 * e).astype(int).tolist()) for e in ends), 1.0, max(3, round(line.wide + 3)), cv2.LINE_8, 4)
+        low = layer[..., :3].min(-1)
+        whiter = cv2.morphologyEx(low, cv2.MORPH_TOPHAT, held._ellipse(17)).astype(np.float32)  # than what lies around it
+        out = cv2.GaussianBlur(out, (0, 0), 0.8) * np.clip((whiter - 8) / 20, 0, 1)
+    return out
+
+
+def _seen(layer: np.ndarray, of: Shape) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The colours in LAB, the parts, the clothes at the marks (3 x light, a and b) and the middle light of each part. NaN: there is too little of it."""
+    lab, his = _lab(layer[..., :3]), parts(layer, of)
+    inner = cv2.erode((layer[..., 3] > 245).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    marks, middle = np.full((3, 3), np.nan), np.full(4, np.nan)
+    for k, part in enumerate(his):
+        found = lab[(part > 0.9) & inner]
+        if len(found) < 150:
+            continue
+        middle[k] = np.median(found[:, 0]) if k == 3 else found[:, 0].mean()  # a shine in the hair says nothing about the rest of it
+        if k == 0:
+            found = found[np.argsort(found[:, 0])]
+            at = np.linspace(0, 100, len(found))
+            marks = np.array([[np.percentile(found[:, 0], q), *found[(at >= a) & (at <= b)][:, 1:].mean(0)] for q, a, b in MARKS])
+    return lab, his, marks, middle
+
+
+def _curve(bright: np.ndarray, now: np.ndarray, want: np.ndarray) -> np.ndarray:
+    """The light of the clothes so that the three marks come where they should be. It rises everywhere, so no fold turns round."""
+    steps = np.clip(np.diff(want) / np.maximum(np.diff(now), 1), *STEEP) * np.diff(now)
+    want = np.array([max(want[1] - steps[0], 0), want[1], want[1] + steps[1]])
+    out = np.interp(bright, now, want)
+    out = np.where(bright < now[0], bright * want[0] / max(now[0], 1), out)
+    return np.where(bright > now[2], want[2] + (bright - now[2]) * min(1, steps[1] / max(now[2] - now[1], 1)), out)
+
+
+def turn(layers: np.ndarray, first: np.ndarray, last: np.ndarray, of: Shape, away: bool, each: Callable[..., Iterable] = map) -> list[np.ndarray]:
+    """While he turns, the video model lets his shirt shine up and fall back, and lets skin and hair get dark all at once. Here the light of the clothes goes evenly from the one pose to
+    the other: dark, middle and light places each go their own way, so what was burnt out gets its folds back, and the colour goes along. Skin and hair really get darker when he turns
+    away from the class (`away`), but evenly over the whole turn; they keep their colour."""
+    *seen, begin, end = each(lambda p: _seen(p, of), [*layers, first, last])
+    t = np.linspace(0, 1, len(layers))
+    late = np.clip((t - LATER) / (1 - LATER) if away else t / (1 - LATER), 0, 1)
+    soft = lambda t: t * t * (3 - 2 * t)
+    ways = np.stack([soft(t), soft(late), soft(t), soft(late)], axis=1)  # clothes, head, hands, hair
+
+    def between(a: np.ndarray, b: np.ndarray, way: np.ndarray) -> np.ndarray:
+        a, b = np.where(np.isnan(a), b, a), np.where(np.isnan(b), a, b)
+        return a + way * (b - a)
+
+    def one(layer: np.ndarray, way: np.ndarray, now: tuple[np.ndarray, ...]) -> np.ndarray:
+        lab, his, marks, middle = now
+        new, want = lab.copy(), between(begin[2], end[2], way[0])
+        if not np.isnan(marks + want).any():
+            tint = (want - marks)[:, 1:].clip(-TINT, TINT)
+            tint[0] = tint[1]  # how grey the darkest folds are is different in every pose; what is burnt out has lost its colour and gets it back
+            clothes = np.dstack([_curve(lab[..., 0], marks[:, 0], want[:, 0])] + [lab[..., 1 + k] + np.interp(lab[..., 0], marks[:, 0], tint[:, k]) for k in (0, 1)])
+            new += his[0][..., None] * (clothes - lab)
+        more = np.nan_to_num((between(begin[3], end[3], way) + 16) / (middle + 16), nan=1).clip(0.7, 1.3)  # less light: all three get less in the same way
+        for k in (1, 2, 3):
+            new += his[k][..., None] * (np.float32([16, 0, 0]) + lab) * (more[k] - 1)
+        new[..., 0] = new[..., 0].clip(0, 100)
+        rgb = 255 * cv2.cvtColor(new.astype(np.float32), cv2.COLOR_LAB2RGB)
+        return np.dstack([np.clip(rgb, 0, 255).round().astype(np.uint8), layer[..., 3]])
+    return list(each(one, layers, ways, seen))
+
+
+def clothes(layer: np.ndarray, of: Shape) -> float:
+    """How light his clothes are, 0 to 100."""
+    return float(_seen(layer, of)[3][0])
