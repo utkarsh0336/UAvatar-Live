@@ -3,7 +3,7 @@ import { call, Refused, standIn, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Dialog, Notice, PageHead, Pill, Select, Table, TextInput, Wrong } from "../../kit/ui";
-import { cardLink, CodeField, fields, isRefused, Password, Qr, SpareCodes } from "./parts";
+import { cardLink, CodeField, fields, isRefused, Login, Password, Printout, Qr, SpareCodes } from "./parts";
 
 /** Module 3, task 3.2: my own sign-in, and for the office who can sign in, with cards and invitations. */
 interface Mine {
@@ -44,7 +44,7 @@ function MySignIn({ me }: { me: Me }) {
       {data.stand_in && <Notice kind="warning" title={t("people.stand_in", { name: me.name })} />}
       {saved && <Notice kind="good" title={saved} />}
       <div className="pp-facts">
-        <Fact label={t("people.login")} value={<span dir="ltr">{data.login}</span>} />
+        <Fact label={t("people.login")} value={<Login text={data.login} />} />
         <Fact label={t("people.your_id")} value={<span dir="ltr">{data.uid}</span>} />
         <Fact label={t("people.password_since")} value={when(data.password_at)} />
         <Fact label={t("people.second_factor")} value={data.factor_on ? <Pill kind="good">{t("people.on")}</Pill> : data.factor_needed ? <Pill kind="warning">{t("people.needed")}</Pill> : <Pill>{t("people.not_needed")}</Pill>} />
@@ -126,7 +126,7 @@ function Accounts() {
   const shown = (data ?? []).filter((r) => (!kind || r.kind === kind) && (!find || `${r.name} ${r.uid} ${r.login}`.toLowerCase().includes(find.toLowerCase())));
   const state = (r: Row) =>
     r.password ? (r.factor_on ? <Pill kind="good">{t("people.state_two")}</Pill> : r.factor_needed ? <Pill kind="warning">{t("people.state_no_factor")}</Pill> : <Pill kind="good">{t("people.state_in")}</Pill>)
-    : r.start_until ? <Pill>{t("people.state_waiting")}</Pill> : <Pill kind="warning">{t("people.state_none")}</Pill>;
+    : r.start_until ? <Pill>{t(r.kind === "student" ? "people.state_waiting" : "people.state_invited")}</Pill> : <Pill kind="warning">{t("people.state_none")}</Pill>;
 
   return (
     <>
@@ -146,7 +146,7 @@ function Accounts() {
             columns={[
               { title: t("people.name"), cell: (r) => <span dir="auto">{r.name}</span> },
               { title: t("people.kind"), cell: (r) => t(`people.kind_${r.kind}`) },
-              { title: t("people.login"), cell: (r) => <span dir="ltr" className="pp-mono">{r.login}</span> },
+              { title: t("people.login"), cell: (r) => <Login text={r.kind === "student" ? r.uid : r.login} /> },
               { title: t("people.state"), cell: state },
               { title: t("people.last_sign_in"), cell: (r) => (r.signed_in_at ? date(r.signed_in_at) : t("people.never")) },
               { title: t("people.do"), cell: (r) => <Button small onClick={() => give(r)}>{r.kind === "student" ? t("people.give_card") : t("people.give_invitation")}</Button> },
@@ -163,28 +163,41 @@ function Accounts() {
 
 /** The card for a student, or the invitation for a parent or a member of staff. The code is shown this once: print it or read it out. */
 function StartCard({ made, close }: { made: Made; close: () => void }) {
-  const { t, date } = useTexts();
-  const link = cardLink(made.login, made.code);
+  const { t } = useTexts();
   return (
-    <div className="pp-print">
-      <div className="pp-startcard">
-        <div className="pp-startcard__text">
-          <p className="uav-eyebrow">UAvatar</p>
-          <b className="pp-startcard__name" dir="auto">{made.name}</b>
-          <span className="uav-muted uav-small">{made.kind === "student" ? t("people.your_id") : t("people.login")}</span>
-          <code dir="ltr">{made.kind === "student" ? made.uid : made.login}</code>
-          <span className="uav-muted uav-small">{t("people.start_code")}</span>
-          <code className="pp-startcard__code" dir="ltr">{made.code}</code>
-          <span className="uav-muted uav-small">{t("people.valid_until", { date: date(made.until) })}</span>
-        </div>
-        <Qr text={link} label={t("people.card_qr")} size={168} />
-      </div>
-      <p className="uav-small">{made.kind === "student" ? t("people.card_how") : t("people.invitation_how")}</p>
+    <div className="pp-step">
+      <CardFace made={made} />
       <Notice title={t("people.once")} />
-      <div className="ks-row pp-no-print">
-        <Button kind="primary" onClick={() => window.print()} data-first>{t("people.print")}</Button>
+      <div className="ks-row">
+        <Button kind="primary" icon="check" onClick={() => window.print()}>{t("people.print")}</Button>
         <Button onClick={close}>{t("kit.close")}</Button>
       </div>
+      <Printout>
+        <div className="pp-paper">
+          <CardFace made={made} />
+        </div>
+      </Printout>
+    </div>
+  );
+}
+
+/** Everything needed to get in, on the screen and on paper: name, ID or e-mail, start code, until when, the QR and how. */
+function CardFace({ made }: { made: Made }) {
+  const { t, date } = useTexts();
+  const student = made.kind === "student";
+  return (
+    <div className="pp-startcard">
+      <div className="pp-startcard__text">
+        <p className="uav-eyebrow">UAvatar</p>
+        <b className="pp-startcard__name" dir="auto">{made.name}</b>
+        <span className="uav-muted uav-small">{student ? t("people.your_id") : t("people.login")}</span>
+        <code dir="ltr">{student ? made.uid : made.login}</code>
+        <span className="uav-muted uav-small">{t("people.start_code")}</span>
+        <code className="pp-startcard__code" dir="ltr">{made.code}</code>
+        <span className="uav-muted uav-small">{t("people.valid_until", { date: date(made.until) })}</span>
+      </div>
+      <Qr text={cardLink(made.login, made.code)} label={t("people.card_qr")} size={168} />
+      <p className="pp-startcard__how uav-small">{student ? t("people.card_how") : t("people.invitation_how")}</p>
     </div>
   );
 }
@@ -232,7 +245,7 @@ function Schools() {
               rowKey={(r) => r.id}
               columns={[
                 { title: t("people.name"), cell: (r) => <span dir="auto">{r.name}</span> },
-                { title: t("people.login"), cell: (r) => <span dir="ltr" className="pp-mono">{r.login}</span> },
+                { title: t("people.login"), cell: (r) => <Login text={r.login} /> },
                 { title: t("people.state"), cell: (r) => (r.password ? <Pill kind="good">{t("people.state_in")}</Pill> : <Pill kind="warning">{t("people.state_none")}</Pill>) },
                 { title: t("people.do"), cell: (r) => <Button small onClick={() => give(r)}>{t("people.give_invitation")}</Button> },
               ]}

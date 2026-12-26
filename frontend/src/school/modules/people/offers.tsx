@@ -1,8 +1,8 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { call, Refused, standIn, useCall } from "../../kit/api";
 import { go, useAddress } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Button, Notice, TextInput, Wrong } from "../../kit/ui";
+import { Button, Card, Notice, TextInput, Wrong } from "../../kit/ui";
 import { CodeField, fields, isRefused, Password, Qr, SpareCodes, tidyCode, type Step } from "./parts";
 
 /**
@@ -12,6 +12,17 @@ import { CodeField, fields, isRefused, Password, Qr, SpareCodes, tidyCode, type 
  */
 type Tab = "staff" | "student" | "start";
 
+/** A practice person, as /people/ways names him on a PC: the header X-Stand-In, his name, the name of his school and his role. */
+interface Practising {
+  stand_in: string;
+  name: string;
+  school: string;
+  role: string;
+  position: string;
+}
+const AS: Record<string, string> = { office: "people.as_office", principal: "people.as_principal", trustee: "people.as_trustee", class_in_charge: "people.as_class_teacher" };
+const asRole = (p: Practising) => AS[p.position] ?? `people.as_${{ school_admin: "office", platform_admin: "platform", guardian: "parent" }[p.role] ?? p.role}`;
+
 export function SignIn({ done, practice }: { done: () => void; practice?: ReactNode }) {
   const { t } = useTexts();
   const address = useAddress();
@@ -20,7 +31,8 @@ export function SignIn({ done, practice }: { done: () => void; practice?: ReactN
   const [step, setStep] = useState<Step>();
   const [wrong, setWrong] = useState<Refused>();
   const [busy, setBusy] = useState(false);
-  const { data: ways } = useCall<{ practice: boolean; shortest: number }>("/people/ways");
+  const { data: ways } = useCall<{ practice: boolean; shortest: number; people: Practising[] }>("/people/ways");
+  const typed = useRef("");
 
   const finish = () => {
     standIn.set("");
@@ -28,6 +40,10 @@ export function SignIn({ done, practice }: { done: () => void; practice?: ReactN
     done();
   };
   const after = (s: Step) => (s.next === "done" && !s.spare.length ? finish() : setStep(s));
+  const as = (who: string) => (standIn.set(who), go("/"), done());
+  const switchTo = (k: Tab) => (setTab(k), setWrong(undefined));
+  // Back from the second step: its half-finished sign-in ends, and the page begins again.
+  const back = () => void call("POST", "/people/sign-out").catch(() => undefined).finally(() => (setStep(undefined), setWrong(undefined)));
   const send = (path: string, body: Record<string, string>) => async (e?: FormEvent) => {
     e?.preventDefault();
     setBusy(true);
@@ -44,6 +60,7 @@ export function SignIn({ done, practice }: { done: () => void; practice?: ReactN
   const submit = (path: string, shape: (f: Record<string, string>) => Record<string, string> | string) => (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const made = shape(fields(e.currentTarget));
+    typed.current = fields(e.currentTarget).login ?? typed.current;
     if (typeof made === "string") return setWrong(new Refused(0, { say: t(made), do: "", code: made }));
     void send(path, made)();
   };
@@ -66,7 +83,7 @@ export function SignIn({ done, practice }: { done: () => void; practice?: ReactN
           <Wrong error={wrong} />
           <div className="ks-row">
             <Button kind="primary" type="submit" disabled={busy}>{t("people.confirm")}</Button>
-            <Button onClick={() => (setStep(undefined), setWrong(undefined))}>{t("people.back")}</Button>
+            <Button onClick={back}>{t("people.back")}</Button>
           </div>
         </form>
       </section>
@@ -82,6 +99,7 @@ export function SignIn({ done, practice }: { done: () => void; practice?: ReactN
             <div className="pp-enrol">
               <Qr text={step.uri} label={t("people.enrol_qr")} />
               <div>
+                <a className="uav-btn uav-btn--secondary pp-onphone" href={step.uri}>{t("people.enrol_here")}</a>
                 <span className="uav-muted uav-small">{t("people.enrol_key")}</span>
                 <code className="pp-key" dir="ltr">{step.key}</code>
               </div>
@@ -92,7 +110,10 @@ export function SignIn({ done, practice }: { done: () => void; practice?: ReactN
             <form className="ks-form" onSubmit={submit("/people/enrol", (f) => ({ code: f.code }))}>
               <CodeField label={t("people.code")} />
               <Wrong error={wrong} />
-              <div className="ks-row"><Button kind="primary" type="submit" disabled={busy}>{t("people.confirm")}</Button></div>
+              <div className="ks-row">
+                <Button kind="primary" type="submit" disabled={busy}>{t("people.confirm")}</Button>
+                <Button onClick={back}>{t("people.enrol_cancel")}</Button>
+              </div>
             </form>
           </li>
         </ol>
@@ -106,7 +127,7 @@ export function SignIn({ done, practice }: { done: () => void; practice?: ReactN
       <div className="pp-tabs" role="radiogroup" aria-label={t("people.who")}>
         {(["staff", "student", "start"] as Tab[]).map((k) => (
           <label key={k} className={`pp-tab ${tab === k ? "is-on" : ""}`}>
-            <input type="radio" name="pp-tab" value={k} checked={tab === k} onChange={() => (setTab(k), setWrong(undefined))} />
+            <input type="radio" name="pp-tab" value={k} checked={tab === k} onChange={() => switchTo(k)} />
             {t(`people.tab_${k}`)}
           </label>
         ))}
@@ -121,6 +142,7 @@ export function SignIn({ done, practice }: { done: () => void; practice?: ReactN
             )}
             <Password label={t("people.password")} name="password" autoComplete="current-password" />
             <Wrong error={wrong} />
+            {wrong?.problem.code === "wrong_sign_in" && <Button small className="pp-way" onClick={() => switchTo("start")}>{t("people.way_card")}</Button>}
             <Button kind="primary" type="submit" disabled={busy} className="pp-wide">{t("people.sign_in")}</Button>
             <p className="uav-muted uav-small">{tab === "staff" ? t("people.staff_note") : t("people.student_note")}</p>
           </form>
@@ -135,17 +157,39 @@ export function SignIn({ done, practice }: { done: () => void; practice?: ReactN
             <Password label={t("people.new_password")} name="password" autoComplete="new-password" hint={t("people.password_rule", { n: shortest })} />
             <Password label={t("people.repeat")} name="repeat" autoComplete="new-password" />
             <Wrong error={wrong} />
+            {wrong?.problem.code === "wrong_start" && <Button small className="pp-way" onClick={() => switchTo(typed.current.includes("@") ? "staff" : "student")}>{t("people.way_password")}</Button>}
             <Button kind="primary" type="submit" disabled={busy} className="pp-wide">{t("people.start_go")}</Button>
           </form>
         )}
       </section>
-      {ways?.practice && practice && (
+      {ways?.practice && (ways.people.length || practice) && (
         <section className="pp-practice" aria-label={t("people.practice_title")}>
           <h2>{t("people.practice_title")}</h2>
           <Notice kind="warning" title={t("kit.practice")} />
-          {practice}
+          {ways.people.length ? <PracticeList people={ways.people} as={as} /> : practice}
         </section>
       )}
+    </>
+  );
+}
+
+/** The practice people of a PC, by school: the role in the page's language and the invented name. */
+function PracticeList({ people, as }: { people: Practising[]; as: (who: string) => void }) {
+  const { t } = useTexts();
+  const schools = [...new Set(people.map((p) => p.school))];
+  return (
+    <>
+      {schools.map((school) => (
+        <Card key={school} title={school || "UAvatar"}>
+          <div className="ks-row pp-as">
+            {people.filter((p) => p.school === school).map((p) => (
+              <Button key={p.stand_in} small onClick={() => as(p.stand_in)}>
+                {t(asRole(p))} <span className="pp-as__name" dir="auto">{p.name}</span>
+              </Button>
+            ))}
+          </div>
+        </Card>
+      ))}
     </>
   );
 }

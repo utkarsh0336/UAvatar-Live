@@ -247,16 +247,42 @@ class Start(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class Practising(BaseModel):
+    stand_in: str  # for the header X-Stand-In
+    name: str
+    school: str  # the school's name; "" for UAvatar itself
+    role: str
+    position: str
+
+
 class Ways(BaseModel):
     practice: bool
     shortest: int
     factor_for: list[str]
+    people: list[Practising]  # only on a PC
+
+
+PRACTICE = ("admin", "principal", "teacher", "teacher2", "student1", "student2", "parent", "trustee")
+
+
+def practising() -> list[Practising]:
+    """The practice people of demo.py for the buttons of the sign-in page, with the name of their school and their role. Never on a server."""
+    if not practice():
+        return []
+    from school.demo import SCHOOLS
+    emails = [f"{who}@{key}.example" for key in SCHOOLS for who in PRACTICE] + ["platform@uavatar.example"]
+    with db.platform() as c:
+        schools = {str(r["id"]): r["name"] for r in c.execute("select id, name from core.school").fetchall()}
+    with db.door() as c:
+        found = {a.email.lower(): a for a in _school(c, "lower(p.email) = any(%s)", emails) + _platform(c, "lower(p.email) = any(%s)", emails)}
+    return [Practising(stand_in=e.removesuffix(".example"), name=a.name, school=schools.get(a.school_id, ""), role=min(a.roles), position=min(a.positions, default=""))
+            for e in emails if (a := found.get(e))]
 
 
 @router.get("/ways", openapi_extra=OPEN)
 def ways() -> Ways:
     """For the page of the sign-in: is this a PC with practice people, and what does a password need."""
-    return Ways(practice=practice(), shortest=guard.SHORTEST, factor_for=sorted(FACTOR_ROLES))
+    return Ways(practice=practice(), shortest=guard.SHORTEST, factor_for=sorted(FACTOR_ROLES), people=practising())
 
 
 @router.post("/sign-in", openapi_extra=OPEN)
@@ -337,7 +363,7 @@ def enrol(typed: Code, request: Request, answer: Response) -> Step:
             session(c, a, "in", 2, address, answer)
     note(login, address, "factor", bool(step), a, *(["people.factor_on", "people.signed_in"] if step else ["people.sign_in_failed"]))
     if not step:
-        raise Refused(401, "This code is not right.", "Type the six digits that your phone app shows now for UAvatar.", code="wrong_code")
+        raise Refused(401, "This code is not right.", "Type the six digits that your phone app shows now for UAvatar.", code="wrong_first_code")
     return Step(next="done", spare=made)
 
 

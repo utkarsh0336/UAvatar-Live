@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Refused } from "../../kit/api";
 import { useTexts } from "../../kit/texts";
 import { Button, TextInput } from "../../kit/ui";
@@ -36,22 +37,46 @@ export function Password({ label, name, hint, autoComplete, error }: { label: st
   );
 }
 
-/** Ten spare codes, shown once: print them or write them down. */
+/**
+ * What the button "Print" prints: a copy directly under <body>, hidden on the screen. On paper only this copy shows (people.css),
+ * so neither a dialog that scrolls nor the menu of the page can cut it. One at a time is open.
+ */
+export function Printout({ children }: { children: ReactNode }) {
+  return createPortal(<div className="pp-printout">{children}</div>, document.body);
+}
+
+/** Ten spare codes, shown once: print them or write them down. The numbers are part of the line, so no edge of a page or a phone cuts them. */
 export function SpareCodes({ codes, done }: { codes: string[]; done: () => void }) {
-  const { t } = useTexts();
+  const { t, date } = useTexts();
+  const list = (
+    <ol className="pp-spare" dir="ltr">
+      {codes.map((c, i) => <li key={c}><span className="pp-spare__n" aria-hidden="true">{i + 1}.</span><code>{c}</code></li>)}
+    </ol>
+  );
   return (
-    <div className="pp-step pp-print">
+    <div className="pp-step">
       <h2>{t("people.spare_title")}</h2>
       <p className="uav-muted">{t("people.spare_text")}</p>
-      <ol className="pp-spare" dir="ltr">
-        {codes.map((c) => <li key={c}><code>{c}</code></li>)}
-      </ol>
-      <div className="ks-row pp-no-print">
+      {list}
+      <div className="ks-row">
         <Button icon="check" kind="primary" onClick={done} data-first>{t("people.spare_kept")}</Button>
         <Button onClick={() => window.print()}>{t("people.print")}</Button>
       </div>
+      <Printout>
+        <div className="pp-paper">
+          <p className="uav-eyebrow"><bdi>UAvatar</bdi> · <bdi>{date(new Date())}</bdi></p>
+          <h2>{t("people.spare_title")}</h2>
+          <p>{t("people.spare_text")}</p>
+          {list}
+        </div>
+      </Printout>
     </div>
   );
+}
+
+/** An e-mail breaks after its @ and before its dots, never inside a word. */
+export function Login({ text }: { text: string }) {
+  return <span dir="ltr" className="pp-mono">{text.split(/(?<=@)|(?=\.)/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</span>;
 }
 
 /** The six digits of the phone app, or a spare code. */

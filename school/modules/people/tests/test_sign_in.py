@@ -65,7 +65,7 @@ def test_staff_get_in_only_with_the_second_factor(client, as_):
     step = first_time(me, made["login"], made["code"]).json()
     assert step["next"] == "enrol" and step["uri"].startswith("otpauth://totp/UAvatar:") and "secret=" in step["uri"]
     assert me.get("/me").status_code == 401, "not in before the second factor"
-    assert me.post("/people/enrol", json={"code": "000000"}).json()["code"] == "wrong_code"
+    assert me.post("/people/enrol", json={"code": "000000"}).json()["code"] == "wrong_first_code", "no spare codes exist yet: not the words of wrong_code"
     done = me.post("/people/enrol", json={"code": code_now(step["key"])}).json()
     assert done["next"] == "done" and len(done["spare"]) == 10 and len(set(done["spare"])) == 10
     assert me.get("/me").json()["roles"] == ["teacher"]
@@ -275,8 +275,14 @@ def test_no_password_and_no_code_is_ever_written_down(client, as_):
     assert {"people.start_code_made", "people.start_used", "people.signed_in", "people.sign_in_failed"} <= whats
 
 
-def test_the_page_knows_the_way():
-    assert fresh().get("/people/ways").json() == {"practice": True, "shortest": 12, "factor_for": ["platform_admin", "school_admin", "teacher"]}
+def test_the_page_knows_the_way(monkeypatch):
+    ways = fresh().get("/people/ways").json()
+    assert ways | {"people": []} == {"practice": True, "shortest": 12, "factor_for": ["platform_admin", "school_admin", "teacher"], "people": []}
+    assert len(ways["people"]) == 17 and ways["people"][0] == {"stand_in": "admin@haifa", "name": "Ruth Halevi", "school": "Haifa Practice School", "role": "school_admin", "position": "office"}
+    assert ways["people"][-1] | {"name": ""} == {"stand_in": "platform@uavatar", "name": "", "school": "", "role": "platform_admin", "position": ""}
+    monkeypatch.setenv("SCHOOL_LIVE", "1")
+    monkeypatch.setenv("SCHOOL_KEY", base64.b64encode(b"k" * 32).decode())
+    assert fresh().get("/people/ways").json()["people"] == [], "never on a server"
 
 
 WRONG = "a wrong guess, again"
