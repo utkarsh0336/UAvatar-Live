@@ -105,6 +105,19 @@ class OneTry(Folder):
         self.assertEqual(len(made), 33)
         self.assertTrue(np.array_equal(made[:17], self.frames) and np.array_equal(made[16:], self.frames[::-1]))
 
+    def test_the_hands_come_together_before_he_points(self):
+        given = self.data / "in"
+        for name in ("c.png", "d.png"):
+            Image.new("RGBA", (96, 96)).save(given / name)
+        asked, ask = [], clips.HAND.ask
+        self.job.inputs |= {"middle": "c.png", "low": "d.png"}
+        self.job.settings |= {"there_and_back": True, "frames": 65}
+        with mock.patch.object(clips.HAND, "ask", side_effect=lambda tool, how: asked.append(how) or ask(tool, how)):
+            clips.make(self.job, given, self.data / "out")
+        self.assertEqual([(Path(a["first"]).name, Path(a["last"]).name, a["frames"]) for a in asked], [("a.png", "d.png", 17), ("d.png", "c.png", 17)])
+        made, way = self.finished[0][0], np.concatenate([self.frames, self.frames[1:]])
+        self.assertTrue(np.array_equal(made, np.concatenate([way, way[-2::-1]])) and len(made) == 65)
+
     def test_a_turn_is_made_in_two_halves_and_its_way_back_not_at_all(self):
         Image.new("RGBA", (96, 96)).save(self.data / "in" / "c.png")
         self.job.item, asked, ask = "to_board_1", [], clips.HAND.ask

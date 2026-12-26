@@ -134,6 +134,9 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
                 row[4]["half"] = pictures["head_45_right"].file
             if photo := pictures["board_pointing" if points else "board_looking_back"].file:
                 row[4]["looking"] = photo
+            if points and place != "practice":
+                row[4]["low"] = poses["ready"].file
+                row[3].append("poses/ready")
             row[5].update(there_and_back=True, person=a.look, point=m["height"] if points else 0)
         if place != "practice" and (m.get("half_way") or m.get("backwards")):  # from the front to the back the stylus went to pieces: it gets a picture of the person half turned
             there_ = m.get("backwards")

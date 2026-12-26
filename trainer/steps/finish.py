@@ -62,6 +62,8 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
         times = softly(len(frames), round(len(frames) / rate * RATE))
         if job.settings.get("half_way") or "turn" in job.inputs:
             times = without_a_stop(times, layers)
+        elif "low" in job.inputs:  # there and back: through that picture twice
+            times = without_a_stop(times, layers, 1 / 4, 3 / 4)
         times = only_real(times, too_far(layers))
         more = straight(between(layers, times, ask))
         more[0], more[-1] = first, last  # nothing was in between here
@@ -538,13 +540,16 @@ def softly(raw: int, many: int) -> np.ndarray:
     return times * (raw - 1) / times[-1]
 
 
-def without_a_stop(times: np.ndarray, layers: np.ndarray) -> np.ndarray:
-    """A turn is made in two halves, and the video model comes to rest in the picture between them. Around it the time goes as fast as he is slow there, so he turns on without a stop."""
-    seen, k = on_wall(layers).astype(np.int16), (len(layers) - 1) // 2
+def without_a_stop(times: np.ndarray, layers: np.ndarray, *joins: float) -> np.ndarray:
+    """A turn is made in two halves, and the video model comes to rest in the picture between them. Around it the time goes as fast as he is slow there, so he turns on without a stop.
+    `joins`: where these pictures lie, as shares of the clip; without them in its middle."""
+    seen = on_wall(layers).astype(np.int16)
     moved = np.array([np.abs(b - a).mean() for a, b in zip(seen, seen[1:])])
-    near = np.arange(max(1, k - 5), min(len(moved) - 1, k + 5))
     worth = np.ones(len(moved))
-    worth[near] = np.clip(moved[near] / max(float(np.median(moved[near])), 1e-3), 0.35, 1)
+    for join in joins or (1 / 2,):
+        k = round(join * len(moved))
+        near = np.arange(max(1, k - 5), min(len(moved) - 1, k + 5))
+        worth[near] = np.clip(moved[near] / max(float(np.median(moved[near])), 1e-3), 0.35, 1)
     way = np.concatenate([[0], np.cumsum(worth)])
     return np.interp(times / times[-1] * way[-1], way, np.arange(len(way)))
 

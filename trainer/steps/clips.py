@@ -53,6 +53,12 @@ def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
         files.append(given / job.inputs["middle"] if "middle" in job.inputs else
                      look_back.make(files[0], *(given / job.inputs[n] if n in job.inputs else None for n in ("looking", "half")), given / job.inputs["front"], str(s.get("person", "person")), s["seed"], to.parent,
                                     s.get("point", 0)))
+        if "low" in job.inputs:  # straight up from the hanging arm his hand flies out of the picture. So both hands come together in front of the belly first
+            files.insert(1, given / job.inputs["low"])
+            said = _through(files, (s["frames"] + 3) // 4, job, to)
+            way = np.load(to)
+            np.save(to, np.concatenate([way, way[-2::-1]]))
+            return said
     frames = (s["frames"] + 1) // 2 if there else s["frames"]
     HAND.small.put_down()  # the finishing of the clip before: this one needs nearly the whole card
     said = HAND.ask("clips", {"text": s["text"], "first": str(files[0]), "last": str(files[1]), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(to),
@@ -69,15 +75,21 @@ def _two_halves(job: Job, given: Path, to: Path) -> dict:
     s, files = job.settings, {name: given / file for name, file in job.inputs.items()}
     ready = files["last" if "backwards" in next(m for m in load("movements")["movements"] if m["id"] == job.item) else "first"]
     middle = files.get("middle") or look_back.make_half(ready, files["writing"], files["half"], files["front"], str(s.get("person", "person")), s["seed"], to.parent)
+    return _through([files["first"], middle, files["last"]], (s["frames"] + 1) // 2, job, to)
+
+
+def _through(files: list[Path], frames: int, job: Job, to: Path) -> dict:
+    """From picture to picture, so many pictures for each part."""
     HAND.small.put_down()
-    box, parts, said, frames = window([files["first"], middle, files["last"]], s["size"], job.item, s.get("wrong", "")), [], {}, (s["frames"] + 1) // 2
-    for n, (a, b) in enumerate(((files["first"], middle), (middle, files["last"]))):
+    s, parts, said = job.settings, [], {}
+    box = window(files, s["size"], job.item, s.get("wrong", ""))
+    for n, (a, b) in enumerate(zip(files, files[1:])):
         part = to.with_name(f"half-{n + 1}.npy")
         one = HAND.ask("clips", {"text": s["text"], "first": str(a), "last": str(b), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(part), "window": box})
         said = {"seconds": said.get("seconds", 0) + one["seconds"], "memory_gb": max(said.get("memory_gb", 0), one["memory_gb"])}
         parts.append(np.load(part))
         part.unlink()
-    np.save(to, np.concatenate([parts[0], parts[1][1:]]))
+    np.save(to, np.concatenate([parts[0], *(p[1:] for p in parts[1:])]))
     return said
 
 
