@@ -70,36 +70,19 @@ export interface Upload {
 }
 export const RUNNING: State[] = ["checking", "training"];
 
-/** A form with files, with its progress: the kit's call() sends only JSON. 0 to 1 goes to `progress` while it is sent. */
-export function send<T>(path: string, form: FormData, progress?: (part: number) => void): Promise<T> {
-  return new Promise((done, failed) => {
-    const x = new XMLHttpRequest();
-    x.open("POST", `/school-api${path}`);
-    if (standIn.get()) x.setRequestHeader("X-Stand-In", standIn.get());
-    x.upload.onprogress = (e) => e.lengthComputable && progress?.(e.loaded / e.total);
-    x.onerror = () => failed(new Refused(0, { say: "There is no connection.", do: "", code: "no_line" }));
-    x.onload = () => {
-      let json: unknown = null;
-      try {
-        json = JSON.parse(x.responseText);
-      } catch {
-        // not JSON: said below
-      }
-      if (x.status >= 200 && x.status < 300) done(json as T);
-      else failed(new Refused(x.status, (json as Refused["problem"]) ?? { say: `The service answers ${x.status}.`, do: "", code: "mistake" }));
-    };
-    x.send(form);
-  });
-}
-
 /** One avatar, loaded again every two seconds while module 1 works on it. `set` takes the answer of an action. */
 export function useAvatar(id: string) {
   const [data, setData] = useState<Detail>();
   const [error, setError] = useState<Refused>();
-  const turn = useRef(0);
+  const turn = useRef(0), known = useRef(false);
   const load = useCallback(() => {
     const mine = ++turn.current;
-    call<Detail>("GET", `/studio/avatars/${id}`).then(
+    // The first time it asks the own list: an avatar of somebody else is then simply not there, without a refused call in the console.
+    const first = known.current ? Promise.resolve() : call<Shelf>("GET", "/studio/avatars").then((s) => {
+      if (!s.avatars.some((a) => a.id === id)) throw new Refused(404, { say: "This avatar does not exist.", do: "", code: "no_avatar" });
+      known.current = true;
+    });
+    first.then(() => call<Detail>("GET", `/studio/avatars/${id}`)).then(
       (d) => mine === turn.current && (setData(d), setError(undefined)),
       (e: Refused) => mine === turn.current && setError(e),
     );

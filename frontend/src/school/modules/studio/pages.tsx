@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { call, Refused, useCall } from "../../kit/api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Me, Page, Role } from "../../kit/pages";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Select, Table, TextInput, Wrong } from "../../kit/ui";
-import { forget, RUNNING, send, useAvatar, useFile, type Detail, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
+import { Busy, Button, Card, Check, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, TextInput, Wrong } from "../../kit/ui";
+import { forget, RUNNING, useAvatar, useFile, type Detail, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
 import "./studio.css";
 
 /** The studio (module 19): every adult makes avatars from pictures and sees only his own. Module 1 makes them; these pages talk only to the school's service. */
@@ -107,6 +107,9 @@ function AvatarCard({ a }: { a: Mine }) {
   );
 }
 
+/** As the service takes them: 27 pictures, 25 MB each, 300 MB in one call (school/modules/studio/api.py). */
+const PICTURES_AT_ONCE = 27, PICTURE_BYTES = 25 * 1024 * 1024, PICTURES_BYTES = 300 * 1024 * 1024;
+
 /* ---------- A new avatar ---------- */
 function New() {
   const { t } = useTexts();
@@ -123,9 +126,11 @@ function New() {
     form.append("adult", String(was.get("adult") === "on"));
     form.append("rented", String(was.get("rented") === "on"));
     const consent = was.get("consent");
-    if (person === "real" && consent instanceof File && consent.size) form.append("consent", consent);
+    const signed = person === "real" && consent instanceof File && consent.size ? [consent] : [];
+    if (signed.length && signed[0].size > PICTURE_BYTES) return setWrong(new Refused(413, { say: "The signed form is too large.", do: "", code: "too_large" }));
     setBusy(true);
-    send<Detail>("/studio/avatars", form).then((a) => go(`/studio/avatar/${a.id}`), (e: Refused) => (setWrong(e), setBusy(false)));
+    upload<Detail>("/studio/avatars", signed, { fields: Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)])), name: "consent" })
+      .then((a) => go(`/studio/avatar/${a.id}`), (e: Refused) => (setWrong(e), setBusy(false)));
   };
   return (
     <>
@@ -209,7 +214,13 @@ function One({ params }: { params: Record<string, string> }) {
     setWrong(undefined);
     return call<Detail>(method, `/studio/avatars/${params.id}/${what}`, body).then(set, setWrong).finally(() => setBusy(false));
   };
-  if (!a) return error?.status === 404 ? <Empty title={t("problem.no_avatar")}><a href={link("/studio")}>{t("studio.title")}</a></Empty> : error ? <Wrong error={error} again={load} /> : <Busy />;
+  if (!a)
+    return error?.status === 404 ? (
+      <>
+        <a className="sd-back" href={link("/studio")}><Icon name="arrowLeft" size={16} />{t("studio.title")}</a>
+        <PageHead title={t("problem.no_avatar")} text={t("studio.not_yours")} />
+      </>
+    ) : error ? <Wrong error={error} again={load} /> : <Busy />;
   const now = stepOf(a);
   const Step = RUNNING.includes(a.state) ? Working : [Pictures, Working, Voices, Train, Look, Ready][now];
   return (
@@ -264,44 +275,38 @@ function Pictures({ a, busy, act, set }: StepProps) {
   const [sending, setSending] = useState<number>();
   const [came, setCame] = useState<Upload[]>([]);
   const [wrong, setWrong] = useState<Refused>();
-  const [over, setOver] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
+  const stop = useRef<AbortController>(undefined);
   const front = a.photos.some((p) => p.place === "head_front" && !p.problem);
   const reload = () => call<Detail>("GET", `/studio/avatars/${a.id}`).then(set);
-  const upload = (files: File[]) => {
-    if (!files.length) return;
-    const form = new FormData();
-    files.forEach((f) => form.append("files", f));
+  const take = (files: File[]) => {
+    stop.current = new AbortController();
     setSending(0);
     setWrong(undefined);
-    send<Upload[]>(`/studio/avatars/${a.id}/photos`, form, setSending)
+    upload<Upload[]>(`/studio/avatars/${a.id}/photos`, files, { progress: setSending, signal: stop.current.signal })
       .then((u) => (setCame(u), reload()), setWrong)
       .finally(() => setSending(undefined));
   };
   const samples = () => {
     setSending(1);
+    setWrong(undefined);
     call<Upload[]>("POST", `/studio/avatars/${a.id}/practice-photos`).then((u) => (setCame(u), reload()), setWrong).finally(() => setSending(undefined));
   };
-  const drop = (e: DragEvent) => (e.preventDefault(), setOver(false), upload([...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"))));
   const bad = came.filter((u) => !u.ok);
   return (
     <Card title={t("studio.pictures.title")}>
       <p className="sd-lead">{t("studio.pictures.about")}</p>
       {a.person === "real" ? <Notice kind="good" title={t("studio.consent.there")} /> : <p className="sd-small"><Icon name="info" size={16} /> {t("studio.pictures.ai")}</p>}
-      <div className={`sd-drop ${over ? "sd-drop--over" : ""}`} onDragOver={(e) => (e.preventDefault(), setOver(true))} onDragLeave={() => setOver(false)} onDrop={drop}>
-        <Icon name="upload" size={28} />
-        <b>{t("studio.pictures.drop")}</b>
-        <span>{t("studio.pictures.kinds")}</span>
+      <FileDrop label={t("studio.pictures.field")} hint={t("studio.pictures.kinds")} onFiles={take} disabled={sending !== undefined || busy}
+        accept={[".jpg", ".jpeg", ".png", ".webp", ".heic"]} max={PICTURES_AT_ONCE} maxBytes={PICTURE_BYTES} maxTotal={PICTURES_BYTES} />
+      {a.practice && (
         <div className="ks-row">
-          <Button kind="primary" icon="upload" disabled={sending !== undefined} onClick={() => input.current?.click()}>{t("studio.pictures.choose")}</Button>
-          {a.practice && <Button disabled={sending !== undefined} onClick={samples}>{t("studio.pictures.samples")}</Button>}
+          <Button icon="sparkle" disabled={sending !== undefined || busy} onClick={samples}>{t("studio.pictures.samples")}</Button>
         </div>
-        <input ref={input} type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic" className="ks-hidden" tabIndex={-1} aria-hidden="true" onChange={(e) => (upload([...(e.target.files ?? [])]), (e.target.value = ""))} />
-      </div>
+      )}
       {sending !== undefined && (
-        <div role="status" className="sd-sending">
-          <span>{t(sending < 1 ? "studio.pictures.sending" : "studio.pictures.checking")}</span>
-          <Bar percent={Math.round(sending * 100)} label={t("studio.pictures.sending")} />
+        <div className="sd-sending">
+          <Progress label={t(sending < 1 ? "studio.pictures.sending" : "studio.pictures.checking")} value={sending < 1 ? sending : undefined} />
+          {sending < 1 && <Button kind="ghost" small onClick={() => stop.current?.abort()}>{t("studio.stop")}</Button>}
         </div>
       )}
       <Wrong error={wrong} />

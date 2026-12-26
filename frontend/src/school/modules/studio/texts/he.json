@@ -75,9 +75,7 @@
   "studio.pictures.about": "כל תמונה נבדקת מיד: חדה, מספיק אור, אדם אחד, מאיזה צד. המקום, הזמן והמצלמה נמחקים מהקובץ.",
   "studio.consent.there": "טופס ההסכמה החתום נמצא.",
   "studio.pictures.ai": "תמונות של אדם בוגר שנוצר ב־AI. אף פעם לא תמונות של ילד.",
-  "studio.pictures.drop": "גררו לכאן תמונות",
-  "studio.pictures.kinds": "JPEG‏, PNG‏, WebP או HEIC, עד 27 בבת אחת",
-  "studio.pictures.choose": "לבחור תמונות",
+  "studio.pictures.kinds": "JPEG‏, PNG‏, WebP או HEIC: עד 27 בבת אחת, עד 25 MB לכל אחת",
   "studio.pictures.samples": "תמונות לתרגול",
   "studio.pictures.sending": "התמונות נשלחות …",
   "studio.pictures.checking": "התמונות נבדקות …",
@@ -244,5 +242,7 @@
   "problem.no_file": "הקובץ הזה לא קיים.",
   "problem.no_name": "נא להזין שם.",
   "studio.pictures.yours.two": "שתי התמונות שלך",
-  "studio.work.left.two": "נשארו בערך שתי דקות"
+  "studio.work.left.two": "נשארו בערך שתי דקות",
+  "studio.pictures.field": "תמונות של אדם בוגר אחד",
+  "studio.not_yours": "כל אווטאר גלוי רק לאדם שיצר אותו."
 }

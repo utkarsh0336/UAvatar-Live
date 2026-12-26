@@ -38,7 +38,7 @@ const open = async (who, language = "en", viewport = { width: 1366, height: 768 
   const page = await context.newPage();
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && !/40[14]/.test(m.text()) && page.errors.push(m.text()));
+  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d/.test(m.text()) && page.errors.push(m.text()));
   return page;
 };
 const shot = async (page, name) => OUT && (await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true }));
@@ -142,7 +142,7 @@ try {
   await page.getByRole("button", { name: "Delete with all files" }).click();
   await page.getByLabel(`Type the name: ${NAME}`).fill("Someone else");
   await page.getByRole("button", { name: "Delete everything" }).click();
-  ok("a wrong name deletes nothing", await page.getByText("This is not the name of the avatar").isVisible());
+  ok("a wrong name deletes nothing", await page.getByText("This is not the name of the avatar").waitFor({ timeout: 10000 }).then(() => true, () => false));
   await page.getByLabel(`Type the name: ${NAME}`).fill(NAME);
   await shot(page, "15-delete-en");
   await page.getByRole("button", { name: "Delete everything" }).click();

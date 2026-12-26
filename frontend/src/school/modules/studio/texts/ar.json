@@ -75,9 +75,7 @@
   "studio.pictures.about": "تُفحص كل صورة فورًا: واضحة، إضاءة كافية، شخص واحد، أي جانب. يُحذف المكان والوقت والكاميرا من الملف.",
   "studio.consent.there": "نموذج الموافقة الموقّع موجود.",
   "studio.pictures.ai": "صور لشخص بالغ صنعه الذكاء الاصطناعي. لا صور لطفل أبدًا.",
-  "studio.pictures.drop": "أفلت الصور هنا",
-  "studio.pictures.kinds": "JPEG أو PNG أو WebP أو HEIC، حتى 27 صورة دفعة واحدة",
-  "studio.pictures.choose": "اختيار صور",
+  "studio.pictures.kinds": "JPEG أو PNG أو WebP أو HEIC: حتى 27 صورة دفعة واحدة، 25 MB لكل صورة",
   "studio.pictures.samples": "صور للتدريب",
   "studio.pictures.sending": "يجري إرسال الصور …",
   "studio.pictures.checking": "يجري فحص الصور …",
@@ -253,5 +251,7 @@
   "studio.pictures.yours.many": "صورك ({n})",
   "studio.work.left.zero": "انتهى تقريبًا",
   "studio.work.left.few": "بقيت نحو {n} دقائق",
-  "studio.work.left.many": "بقيت نحو {n} دقيقة"
+  "studio.work.left.many": "بقيت نحو {n} دقيقة",
+  "studio.pictures.field": "صور لشخص بالغ واحد",
+  "studio.not_yours": "لا يرى كلَّ أفاتار إلا الشخص الذي صنعه."
 }

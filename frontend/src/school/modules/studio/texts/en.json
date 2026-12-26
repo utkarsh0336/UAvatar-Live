@@ -75,9 +75,7 @@
   "studio.pictures.about": "Every picture is checked at once: sharp, enough light, one person, which side. Place, time and camera are removed from the file.",
   "studio.consent.there": "The signed consent form is there.",
   "studio.pictures.ai": "Pictures of an adult made by AI. Never pictures of a child.",
-  "studio.pictures.drop": "Drop pictures here",
-  "studio.pictures.kinds": "JPEG, PNG, WebP or HEIC, up to 27 at once",
-  "studio.pictures.choose": "Choose pictures",
+  "studio.pictures.kinds": "JPEG, PNG, WebP or HEIC: up to 27 at once, 25 MB each",
   "studio.pictures.samples": "Use practice pictures",
   "studio.pictures.sending": "The pictures are being sent …",
   "studio.pictures.checking": "The pictures are being checked …",
@@ -241,5 +239,7 @@
   "studio.face.neutral": "Neutral, blinking",
   "studio.face.listening": "Listening",
   "studio.face.serious": "Serious and caring",
-  "studio.face.waiting": "Waiting with interest"
+  "studio.face.waiting": "Waiting with interest",
+  "studio.pictures.field": "Pictures of one adult",
+  "studio.not_yours": "Every avatar can be seen only by the person who made it."
 }
