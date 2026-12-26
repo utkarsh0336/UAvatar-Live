@@ -37,6 +37,13 @@ def port() -> int:
     return int(os.environ.get("SCHOOL_PORT") or 8900 + number())
 
 
+def serving() -> dict:
+    """How uvicorn serves the calls. Only behind a proxy of our own (SCHOOL_PROXY = its address) does the address of the caller come from the header X-Forwarded-For.
+    Otherwise never: anybody can write that header, and the slow-down of the sign-in counts the wrong tries of an address."""
+    proxy = os.environ.get("SCHOOL_PROXY", "").strip()
+    return {"host": "127.0.0.1", "proxy_headers": bool(proxy), "forwarded_allow_ips": proxy or None}
+
+
 def page() -> int:
     return int(os.environ.get("SCHOOL_PAGE") or 5300 + number())
 

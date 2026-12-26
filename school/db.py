@@ -47,7 +47,7 @@ def pool() -> ConnectionPool:
     with _lock:
         if _pool is None:
             migrate()
-            _pool = ConnectionPool(address(), min_size=1, max_size=10, open=True, kwargs={"row_factory": dict_row})
+            _pool = ConnectionPool(address(), min_size=1, max_size=10, open=True, kwargs={"row_factory": dict_row}, reset=_nobody)
             atexit.register(close)
         return _pool
 
@@ -63,8 +63,20 @@ def close() -> None:
 @contextmanager
 def _as(role: str, school: str = "", person: str = "") -> Iterator[psycopg.Connection]:
     with pool().connection() as c:
-        c.execute("select set_config('role', %s, true), set_config('app.school', %s, true), set_config('app.person', %s, true)", (role, school, person))
+        # Set outside the transaction: a commit or a rollback inside the `with` would otherwise give the connection back the rights of its owner, who sees all schools.
+        # _nobody takes them away again when the connection goes back to the pool (module 3, task 3.1).
+        c.autocommit = True
+        c.execute("select set_config('role', %s, false), set_config('app.school', %s, false), set_config('app.person', %s, false)", (role, school, person))
+        c.autocommit = False
         yield c
+
+
+def _nobody(c: psycopg.Connection) -> None:
+    """Every connection that comes back to the pool is nobody again: no role, no school, no person."""
+    c.autocommit = True
+    c.execute("reset role")
+    c.execute("select set_config('app.school', '', false), set_config('app.person', '', false)")
+    c.autocommit = False
 
 
 @contextmanager
