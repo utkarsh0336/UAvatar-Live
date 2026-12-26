@@ -39,8 +39,9 @@ def signs() -> frozenset[str]:
     return frozenset(found | set(re.findall(r'"(.)":', same)) | set(re.findall(r'"(.)":', raised)) | {" "})
 
 
-def run(body: dict, facts: list | None = None, links: dict | None = None) -> list[dict]:
-    """All checks, in the order of NAMES. `facts`: [[pdf page, quote], ...] of the plan; `links`: which step says which fact."""
+def run(body: dict, facts: list | None = None, links: dict | None = None, pages: dict[int, str] | None = None) -> list[dict]:
+    """All checks, in the order of NAMES. `facts`: [[page, quote], ...] of the plan; `links`: which step says which fact; `pages`: the text of the
+    chapter page by page (module 4); None: the practice book of book.py, by its PDF pages."""
     out: list[dict] = []
 
     def put(name: str, problems: list[str], unknown: str = "") -> None:
@@ -72,7 +73,7 @@ def run(body: dict, facts: list | None = None, links: dict | None = None) -> lis
     put("sums", _sums(lesson))
     put("check after each step", _asked(lesson))
     put("short sentences", [f"{s.id}: {len(s.say.split())} words, at most {MOST_WORDS}." for s in lesson.steps if len(s.say.split()) > MOST_WORDS])
-    out.append(_facts(lesson, facts or [], links or {}))
+    out.append(_facts(lesson, facts or [], links or {}, pages))
     return out
 
 
@@ -274,19 +275,25 @@ def _asked(lesson: Lesson) -> list[str]:
     return problems
 
 
-def _facts(lesson: Lesson, facts: list, links: dict) -> dict:
+def _facts(lesson: Lesson, facts: list, links: dict, pages: dict[int, str] | None = None) -> dict:
     """Each fact stands on its page of the book, word for word; each step that names a fact exists."""
     if not facts:
         return {"name": "facts", "ok": None, "say": "This lesson names no page of a book. Read every sentence yourself."}
     ids = {s.id for s in lesson.steps}
     problems = [f"{step}: there is no such step." for step in links if step not in ids]
     problems += [f"{step}: fact {n + 1} does not exist." for step, n in links.items() if not 0 <= n < len(facts)]
-    text = book.pages()
-    if not text:
-        return {"name": "facts", "ok": None if not problems else False, "say": "; ".join(problems) or "The book is not on this PC: python -m school.modules.lessons.book"}
+    if pages is None:
+        text = book.pages()
+        pages, shown = {n: t for n, t in enumerate(text, 1)}, book.printed
+        if not text:
+            return {"name": "facts", "ok": None if not problems else False, "say": "; ".join(problems) or "The book is not on this PC: python -m school.modules.lessons.book"}
+    elif not pages:
+        return {"name": "facts", "ok": None if not problems else False, "say": "; ".join(problems) or "The book is no longer in a set of this avatar: the facts were not read again."}
+    else:
+        shown = int
     for n, (page, quote) in enumerate(facts, 1):
-        if not 1 <= page <= len(text) or _plain(quote) not in _plain(text[page - 1]):
-            problems.append(f"Fact {n} does not stand on page {book.printed(page)}: “{quote[:60]}”.")
+        if page not in pages or _plain(quote) not in _plain(pages[page]):
+            problems.append(f"Fact {n} does not stand on page {shown(page)}: “{quote[:60]}”.")
     return {"name": "facts", "ok": not problems, "say": "; ".join(problems[:3])}
 
 

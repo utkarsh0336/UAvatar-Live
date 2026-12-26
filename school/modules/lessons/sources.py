@@ -3,9 +3,8 @@
     sets(c, avatar_id)                       knowledge.sets of module 4, else the practice set below
     chapter(c, book_id, first, last, avatar)  knowledge.chapter of module 4, else the pages of the practice book
 
-STAND-IN, labelled as practice: until module 4 has its offers on main, the avatar Eitan of each practice school has one practice set attached,
-"Class 8 Maths", with the free book of book.py. It has the same form as the offer of module 4 (docs/school/CONTRACTS.md). This part never
-attaches or removes a set: only UAvatar's knowledge admin does that (rights.may_manage_knowledge).
+Module 4 is on main: its offers decide. The STAND-IN below (the practice set with the free book of book.py, for Eitan only) is used only on a copy
+without module 4, as school.offers.ask does it. This part never attaches or removes a set: only UAvatar's knowledge admin does that.
 """
 from __future__ import annotations
 
@@ -41,6 +40,16 @@ def practice_chapter(book_id: str, first: int | None, last: int | None) -> list[
 
 def chapter(c: psycopg.Connection, book_id: str, first: int | None, last: int | None, avatar_id: str) -> list[dict]:
     return ask("knowledge.chapter", c, book_id, first, last, str(avatar_id), stand_in=practice_chapter(book_id, first, last))
+
+
+def text_of(passages: list[dict]) -> dict[int, str] | None:
+    """The chapter page by page, for the check of the facts; None for the practice book (book.py reads its own pages)."""
+    if passages and "pdf_page" in passages[0]:
+        return None
+    pages: dict[int, str] = {}
+    for p in passages:
+        pages[p["page"]] = f"{pages.get(p['page'], '')} {p['text']}"
+    return pages
 
 
 def sections(book_id: str) -> list[dict]:

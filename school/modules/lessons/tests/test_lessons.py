@@ -3,31 +3,27 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 import psycopg
 import pytest
 
 from school import db
 from school.people import by_email
+from school.modules.knowledge.tests import files as knowledge_files
 from school.modules.lessons import book, checks, maker, offers, sources, teacher
 from school.modules.lessons.practice import class8
 from trainer.contract import Lesson
 
-# A small chapter in the form of the book, for a PC without the book (GitHub): written for this test, not taken from the book.
+# A small chapter in the form of the book, written for this test, not taken from the book: module 4 reads its last two pages as a PDF.
 PAGES = ["Front page"] * 8 + [
     "1.1 Add Numbers\nLearning Objectives\nBy the end of this section, you will be able to:\nAdd whole numbers\nCheck a sum\nBe Prepared!\n"
     "A sum is the result of adding two numbers. We call the numbers that we add the addends.\nTRY IT : : 1.1 Add whole numbers: 7 + 8\n",
     "To check a sum, we add the addends again in the other order. The result is called the sum.\nTRY IT : : 1.2 Check a sum: 9 + 6 = 15\n",
 ]
-SECTIONS = [{"number": "1.1", "title": "Add Numbers", "first": 9, "last": 10}]
 STAFF = ["teacher@haifa", "teacher2@haifa", "admin@haifa", "principal@haifa"]
 NOBODY = ["student1@haifa", "parent@haifa", "trustee@haifa", "platform@uavatar"]
-
-
-@pytest.fixture
-def small_book(monkeypatch):
-    monkeypatch.setattr(book, "pages", lambda: PAGES)
-    monkeypatch.setattr(book, "sections", lambda: SECTIONS)
+ADMIN = {"X-Stand-In": "platform@uavatar"}
 
 
 @pytest.fixture(autouse=True)
@@ -43,10 +39,38 @@ def eitan(who: str = "teacher@haifa") -> str:
 
 
 @pytest.fixture
-def made(client, as_, small_book):
-    answer = client.post("/lessons", headers=as_("teacher@haifa"), json={"avatar_id": eitan(), "set_id": sources.PRACTICE_SET, "book_id": book.BOOK["id"], "first_page": 9, "last_page": 10})
+def attached(client):
+    """UAvatar's knowledge admin (module 4, through its own calls) approves a small book, puts it into a set and attaches the set to Eitan.
+    Afterwards all of it is taken away again."""
+    made = client.post("/knowledge/admin/books", headers=ADMIN, content=knowledge_files.pdf(PAGES[8:]),
+                       params={"title": "Numbers (written for the test)", "subject": "maths", "grade": 8, "language": "en", "name": "numbers.pdf"})
+    assert made.status_code == 201, made.text
+    id = made.json()["id"]
+    for _ in range(200):
+        if client.get(f"/knowledge/admin/books/{id}", headers=ADMIN).json()["state"] != "reading":
+            break
+        time.sleep(0.05)
+    assert client.post(f"/knowledge/admin/books/{id}/check", headers=ADMIN).status_code == 200
+    ok = client.post(f"/knowledge/admin/books/{id}/approve", headers=ADMIN, json={"licence": "Invented for the tests", "allowed_by": "UAvatar", "sure": True})
+    assert ok.status_code == 200, ok.text
+    s = client.post("/knowledge/admin/sets", headers=ADMIN, json={"name": "Maths class 8 (test)", "subject": "maths", "grade": 8, "language": "en", "version": 1}).json()
+    assert client.post(f"/knowledge/admin/sets/{s['id']}/books", headers=ADMIN, json={"book_id": id}).status_code == 200
+    assert client.post("/knowledge/admin/avatars/eitan/sets", headers=ADMIN, json={"set_id": s["id"]}).status_code == 200
+    yield {"set_id": s["id"], "book_id": id}
+    with db.pool().connection() as c:
+        c.execute("delete from knowledge.attached where set_id = %s", (s["id"],))
+        c.execute("delete from knowledge.set_book where set_id = %s", (s["id"],))
+        c.execute("delete from knowledge.kset where id = %s", (s["id"],))
+        c.execute("delete from knowledge.passage where book_id = %s", (id,))
+        c.execute("delete from knowledge.book where id = %s", (id,))
+
+
+@pytest.fixture
+def made(client, as_, attached):
+    new = {"avatar_id": eitan(), "set_id": attached["set_id"], "book_id": attached["book_id"], "first_page": 1, "last_page": 2, "title": "Add Numbers"}
+    answer = client.post("/lessons", headers=as_("teacher@haifa"), json=new)
     assert answer.status_code == 201, answer.text
-    yield answer.json()
+    yield answer.json() | {"set_id": attached["set_id"]}
     with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
         c.execute("delete from core.lesson where id = %s", (answer.json()["id"],))
 
@@ -113,7 +137,7 @@ def test_a_teacher_cannot_break_the_form():
 def test_staff_see_the_ten_waiting_and_nobody_else(client, as_):
     for who in STAFF:
         rows = client.get("/lessons", headers=as_(who)).json()
-        practice = [r for r in rows if r["set_name"] == "Class 8 Maths (practice set)"]
+        practice = [r for r in rows if r["practice"] and r["book"] == book.BOOK["title"]]
         assert len(practice) == 10 and all(r["reviewed"] == "waits" and r["state"] in ("checked", "draft") for r in practice), who
     for who in NOBODY:
         assert client.get("/lessons", headers=as_(who)).status_code == 403, who
@@ -125,9 +149,10 @@ def test_staff_see_the_ten_waiting_and_nobody_else(client, as_):
     assert client.get(f"/lessons/{other}", headers=as_("teacher@haifa")).status_code == 404, "another school"
 
 
-def test_sources_are_only_the_attached_sets(client, as_):
+def test_sources_are_only_the_attached_sets(client, as_, attached):
     found = client.get("/lessons/sources", headers=as_("teacher@haifa")).json()
-    assert [s["name"] for s in found] == ["Eitan"] and found[0]["sets"][0]["id"] == sources.PRACTICE_SET
+    assert [s["name"] for s in found] == ["Eitan"] and [s["id"] for s in found[0]["sets"]] == [attached["set_id"]]
+    assert found[0]["sets"][0]["books"][0]["id"] == attached["book_id"]
     assert client.get("/lessons/sources", headers=as_("student1@haifa")).status_code == 403
 
 
@@ -139,15 +164,15 @@ def test_a_lesson_from_a_chapter(client, as_, made):
     assert made["body"]["steps"][0]["event"] == "lesson.start"
 
 
-def test_only_from_an_attached_set(client, as_, small_book):
-    new = {"avatar_id": eitan(), "set_id": "a-set-of-my-own", "book_id": book.BOOK["id"], "first_page": 9, "last_page": 10}
+def test_only_from_an_attached_set(client, as_, attached):
+    new = {"avatar_id": eitan(), "set_id": "a-set-of-my-own", "book_id": attached["book_id"], "first_page": 1, "last_page": 2}
     refused = client.post("/lessons", headers=as_("teacher@haifa"), json=new)
     assert refused.status_code == 403 and refused.json()["code"] == "not_attached"
-    theirs = new | {"set_id": sources.PRACTICE_SET, "avatar_id": eitan("teacher@bergen")}
+    theirs = new | {"set_id": attached["set_id"], "avatar_id": eitan("teacher@bergen")}
     assert client.post("/lessons", headers=as_("teacher@haifa"), json=theirs).status_code == 404, "the avatar of another school"
     assert client.post("/lessons", headers=as_("student1@haifa"), json=new).status_code == 403
     assert client.post("/lessons", headers=as_("admin@haifa"), json=new).status_code == 403, "a teacher makes lessons"
-    wide = new | {"set_id": sources.PRACTICE_SET, "last_page": 90}
+    wide = new | {"set_id": attached["set_id"], "last_page": 90}
     assert client.post("/lessons", headers=as_("teacher@haifa"), json=wide).json()["code"] == "too_many_pages"
 
 
@@ -158,11 +183,11 @@ def test_change_approve_and_the_door(client, as_, made):
     assert changed.status_code == 200, changed.text
     assert changed.json()["version"] == 2 and changed.json()["body"]["steps"][1]["say"].startswith("Today we add whole")
     with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
-        assert offers.for_door(c, f"lesson:{id}", "0.5", "en", [sources.PRACTICE_SET]) is None, "not approved: not taught"
+        assert offers.for_door(c, f"lesson:{id}", "0.5", "en", [made["set_id"]]) is None, "not approved: not taught"
     approved = client.post(f"/lessons/{id}/approve", headers=as_("teacher@haifa"))
     assert approved.status_code == 200 and approved.json()["state"] == "approved" and approved.json()["approved_by"] == "Dana Levi"
     with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
-        assert offers.for_door(c, f"lesson:{id}", "0.5", "en", [sources.PRACTICE_SET])["title"] == "Adding whole numbers"
+        assert offers.for_door(c, f"lesson:{id}", "0.5", "en", [made["set_id"]])["title"] == "Adding whole numbers"
         assert offers.for_door(c, f"lesson:{id}", "0.5", "en", ["another-set"]) is None
     for who in ("student1@haifa", "admin@haifa", "teacher@bergen"):
         assert client.post(f"/lessons/{id}/approve", headers=as_(who)).status_code in (403, 404), who

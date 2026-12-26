@@ -119,12 +119,16 @@ def ensure_practice(c: psycopg.Connection, me: Person) -> None:
     if not practice() or not me.school_id:
         return
     c.execute("select pg_advisory_xact_lock(hashtextextended('lessons.practice' || %s, 0))", (me.school_id,))
-    if c.execute("select 1 from lessons.made where set_id = %s limit 1", (sources.PRACTICE_SET,)).fetchone():
+    if c.execute("select 1 from lessons.made where practice and plan->>'id' like %s limit 1", ("class8-%",)).fetchone():
         return
     avatar = c.execute("select id from core.avatar where trainer_id = 'eitan' order by name limit 1").fetchone()
     subject = c.execute("select id from core.subject where code = 'maths'").fetchone()
     if not avatar or not subject:
         return
+    # The set that UAvatar's knowledge admin attached to Eitan for Class 8 maths (module 4), so that the door finds the ten once a teacher approves
+    # them. The book itself lies in this module's practice folder until the knowledge admin adds it to that set (docs/school/status/M21.md).
+    kept = next((s for s in sources.sets(c, str(avatar["id"])) if s.get("subject") == "maths" and int(s.get("grade") or 0) == 8), None)
+    set_id, set_name = (kept["id"], kept["name"]) if kept else (sources.PRACTICE_SET, "Class 8 Maths (practice set)")
     for plan in class8.plans():
         body, links = maker.build(plan)
         found = checks.run(body, plan["facts"], links)
@@ -134,8 +138,8 @@ def ensure_practice(c: psycopg.Connection, me: Person) -> None:
         section = next((s for s in book.sections() if s["number"] == plan["section"]), None)
         first, last = (section["first"], section["last"]) if section else (first, last)
         c.execute("""insert into lessons.made (school_id, lesson_id, avatar_id, set_id, set_name, book_id, book, first_page, last_page, source, topic, plan, links, checks, maker, practice)
-                     values (%s, %s, %s, %s, 'Class 8 Maths (practice set)', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, true)""",
-                  (me.school_id, lesson, avatar["id"], sources.PRACTICE_SET, book.BOOK["id"], book.BOOK["title"], first, last, plan["source"], plan["topic"],
+                     values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, true)""",
+                  (me.school_id, lesson, avatar["id"], set_id, set_name, book.BOOK["id"], book.BOOK["title"], first, last, plan["source"], plan["topic"],
                    Jsonb(plan), Jsonb(links), Jsonb(found), "written by an AI from the book, checked by a program; waits for a maths teacher"))
         c.execute("insert into lessons.version (school_id, lesson_id, n, body, why) values (%s, %s, 1, %s, 'practice lesson')", (me.school_id, lesson, Jsonb(body)))
 
@@ -211,7 +215,7 @@ def make(new: New, me: Person = need("teacher")) -> dict:
             body, links = maker.build(plan)
         except ValueError as e:
             raise Refused(422, f"No lesson could be made from these pages: {e}", code="not_made") from None
-        found_checks = checks.run(body, plan.get("facts"), links)
+        found_checks = checks.run(body, plan.get("facts"), links, sources.text_of(passages))
         id = c.execute("insert into core.lesson (school_id, subject_id, grade, language, title, body, state) values (%s, %s, %s, %s, %s, %s, %s) returning id",
                        (me.school_id, subject["id"], int(found.get("grade") or 8), found.get("language", "en"), title, Jsonb(body),
                         "checked" if checks.passed(found_checks) else "draft")).fetchone()["id"]
@@ -240,7 +244,10 @@ def change(id: UUID, changed: Changed, me: Person = need("teacher")) -> dict:
             body, links = maker.build(plan)
         except (ValueError, KeyError, TypeError, IndexError) as e:
             raise Refused(422, f"The lesson cannot be read: {e}", code="wrong_lesson") from None
-        found = checks.run(body, plan.get("facts"), links)
+        pages = None
+        if r["book_id"] != book.BOOK["id"]:
+            pages = sources.text_of(sources.chapter(c, r["book_id"], r["first_page"], r["last_page"], str(r["avatar_id"]))) or {}
+        found = checks.run(body, plan.get("facts"), links, pages)
         c.execute("update core.lesson set title = %s, body = %s, state = %s, approved_by = null, approved_at = null where id = %s",
                   (changed.title, Jsonb(body), "checked" if checks.passed(found) else "draft", str(id)))
         n = r["version"] + 1
