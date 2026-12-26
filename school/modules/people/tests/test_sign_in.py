@@ -1,0 +1,277 @@
+"""Task 3.2: sign-in for student, teacher, school admin and UAvatar's admin; staff only with two factors. Every person here has a test of his own, so the tests do not
+depend on each other. Each test signs in with a client of its own, so no cookie wanders from one to the next.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import time
+import uuid
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from starlette.requests import Request
+
+from school import db, rights
+from school.app import application
+from school.modules.people import api, guard
+from school.modules.people.__main__ import platform
+from school.people import by_email, signed_in
+
+GOOD = "blue tiger jumps over the fence"
+
+
+def fresh(**kw) -> TestClient:
+    return TestClient(application(), raise_server_exceptions=False, **kw)
+
+
+def card(client, as_, who: str, office: str = "") -> dict:
+    """The office of the person's school makes a start code for him, as the page does."""
+    person = by_email(f"{who}.example")
+    office = office or f"admin@{who.split('@')[1]}"
+    made = client.post(f"/people/accounts/{person.id}/start", headers=as_(office))
+    assert made.status_code == 200, made.text
+    return made.json() | {"id": person.id}
+
+
+def code_now(key: str, later: int = 0) -> str:
+    secret = base64.b32decode(key.replace(" ", "") + "=" * (-len(key.replace(" ", "")) % 8))
+    return guard.code_at(secret, int(time.time() // guard.STEP) + later)
+
+
+def first_time(c: TestClient, login: str, code: str, password: str = GOOD):
+    return c.post("/people/start", json={"login": login, "code": code, "password": password})
+
+
+def test_a_student_signs_in_with_the_card_and_the_id(client, as_):
+    made = card(client, as_, "student5@haifa")
+    assert made["login"] == "student5@haifa.example" and len(made["code"]) == 14
+    me = fresh()
+    assert me.get("/me").status_code == 401
+    step = first_time(me, made["uid"], made["code"])
+    assert step.status_code == 200 and step.json()["next"] == "done", step.text
+    assert me.get("/me").json()["roles"] == ["student"]
+    assert me.post("/people/sign-out").status_code == 204 and me.get("/me").status_code == 401
+    typed = made["uid"].lower().replace("-", " ")  # as a child types it
+    assert me.post("/people/sign-in", json={"login": typed, "password": GOOD}).json()["next"] == "done"
+    assert me.get("/me").json()["uid"] == made["uid"]
+    assert first_time(fresh(), made["uid"], made["code"]).status_code == 401, "a start code works once"
+
+
+def test_staff_get_in_only_with_the_second_factor(client, as_):
+    made = card(client, as_, "teacher2@bergen")
+    me = fresh()
+    step = first_time(me, made["login"], made["code"]).json()
+    assert step["next"] == "enrol" and step["uri"].startswith("otpauth://totp/UAvatar:") and "secret=" in step["uri"]
+    assert me.get("/me").status_code == 401, "not in before the second factor"
+    assert me.post("/people/enrol", json={"code": "000000"}).json()["code"] == "wrong_code"
+    done = me.post("/people/enrol", json={"code": code_now(step["key"])}).json()
+    assert done["next"] == "done" and len(done["spare"]) == 10 and len(set(done["spare"])) == 10
+    assert me.get("/me").json()["roles"] == ["teacher"]
+    with db.door() as c:
+        assert c.execute("select factors from people.session where person_id = %s and step = 'in'", (made["id"],)).fetchone()["factors"] == 2
+
+    again = fresh()
+    assert again.post("/people/sign-in", json={"login": made["login"], "password": GOOD}).json()["next"] == "factor"
+    assert again.get("/me").status_code == 401
+    assert again.post("/people/factor", json={"code": code_now(step["key"])}).status_code == 401, "the code that was used for enrol counts once"
+    assert again.post("/people/factor", json={"code": code_now(step["key"], 1)}).json()["next"] == "done"
+    assert again.get("/me").status_code == 200
+
+    spare = fresh()
+    spare.post("/people/sign-in", json={"login": made["login"], "password": GOOD})
+    assert spare.post("/people/factor", json={"code": done["spare"][0].lower()}).json()["next"] == "done"
+    used = fresh()
+    used.post("/people/sign-in", json={"login": made["login"], "password": GOOD})
+    assert used.post("/people/factor", json={"code": done["spare"][0]}).status_code == 401, "a spare code works once"
+    assert again.get("/people/mine").json() | {"password_at": None, "signed_in_at": None} == {
+        "login": made["login"], "uid": made["uid"], "factor_needed": False, "factor_on": True, "spare_left": 9, "password_at": None, "signed_in_at": None, "stand_in": False}
+
+
+def test_a_step_that_waits_for_the_factor_is_no_sign_in(client, as_):
+    made = card(client, as_, "principal@bergen")
+    me = fresh()
+    first_time(me, made["login"], made["code"])
+    for call in ("/people/mine", "/people/accounts", "/me"):
+        assert me.get(call).status_code == 401
+    assert fresh().post("/people/enrol", json={"code": "123456"}).json()["code"] == "sign_in_again"
+
+
+def test_uavatars_admin_has_two_factors_and_the_knowledge_right(monkeypatch):
+    line = platform("boss@uavatar.example", "Boss Practice")
+    code = line.split("start code ")[1].split()[0]
+    me = fresh()
+    step = first_time(me, "boss@uavatar.example", code).json()
+    assert step["next"] == "enrol"
+    me.post("/people/enrol", json={"code": code_now(step["key"])})
+    assert me.get("/me").json()["roles"] == ["platform_admin"]
+    asking = Request({"type": "http", "headers": [(b"cookie", f"{api.cookie()}={me.cookies.get(api.cookie())}".encode())]})
+    person = signed_in(asking)
+    assert person.factors == 2
+    monkeypatch.setenv("SCHOOL_LIVE", "1")
+    assert rights.may_manage_knowledge(person), "on a server only with the second factor"
+    assert not rights.may_manage_knowledge(person.__class__(**{**person.__dict__, "factors": 1}))
+
+
+def test_on_a_server_no_stand_in_works_but_the_sign_in_does(client, as_, monkeypatch):
+    made = card(client, as_, "student6@haifa")
+    monkeypatch.setenv("SCHOOL_LIVE", "1")
+    monkeypatch.setattr(guard, "LIVE_COST", 2**12)
+    me = fresh(base_url="https://testserver")
+    assert me.get("/me", headers=as_("admin@haifa")).status_code == 401
+    assert me.get("/people/ways").json()["practice"] is False
+    answer = first_time(me, made["login"], made["code"])
+    assert answer.json()["next"] == "done"
+    set_cookie = answer.headers["set-cookie"].lower()
+    assert set_cookie.startswith("__host-uav-school=") and all(w in set_cookie for w in ("secure", "httponly", "samesite=strict", "path=/"))
+    assert me.get("/me").json()["roles"] == ["student"]
+    with db.door() as c:
+        kept = c.execute("select password from people.secret where person_id = %s", (made["id"],)).fetchone()["password"]
+    assert kept.startswith("scrypt$4096$8$1$")
+
+
+def test_a_server_without_its_key_does_not_start(monkeypatch):
+    monkeypatch.setenv("SCHOOL_LIVE", "1")
+    monkeypatch.delenv("SCHOOL_KEY", raising=False)
+    guard._key.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="SCHOOL_KEY"):
+            guard.keyed("x")
+    finally:
+        guard._key.cache_clear()
+
+
+def test_a_wrong_name_and_a_wrong_password_get_the_same_answer(client, as_):
+    made = card(client, as_, "parent@bergen")
+    first_time(fresh(), made["login"], made["code"])
+    wrong = [fresh().post("/people/sign-in", json={"login": login, "password": "not the right one at all"}) for login in (made["login"], "nobody@bergen.example")]
+    assert wrong[0].status_code == wrong[1].status_code == 401 and wrong[0].json() == wrong[1].json()
+    assert wrong[0].json()["code"] == "wrong_sign_in"
+    for strange in ("x' or '1'='1", "admin@haifa.example' --", "%", "S-%"):
+        assert fresh().post("/people/sign-in", json={"login": strange, "password": "x"}).status_code == 401
+
+
+def test_guessing_is_slowed_down(client, as_):
+    made = card(client, as_, "student7@haifa")
+    first_time(fresh(), made["login"], made["code"])
+    me = fresh()
+    for _ in range(5):
+        assert me.post("/people/sign-in", json={"login": made["login"], "password": "a wrong guess, again"}).status_code == 401
+    slow = me.post("/people/sign-in", json={"login": made["login"], "password": GOOD})
+    assert slow.status_code == 429 and slow.json()["code"] == "slow_down", "also the right password waits"
+    assert fresh().post("/people/sign-in", json={"login": made["login"].upper(), "password": GOOD}).status_code == 429, "the same name in capitals"
+    with db.pool().connection() as c:  # 15 minutes later
+        c.execute("update people.attempt set at = at - interval '1 hour' where login = %s", (guard.keyed("login", made["login"]),))
+    assert fresh().post("/people/sign-in", json={"login": made["login"], "password": GOOD}).json()["next"] == "done"
+
+
+def test_a_password_has_to_be_safe(client, as_):
+    made = card(client, as_, "student8@haifa")
+    for password, problem in (("short pass", "password_short"), ("iloveyou12345", "password_common"), ("1234567890abcd", "password_common"),
+                              ("aaaaaaaaaaaaaaaa", "password_common"), ("Rania Saad 2026!!", "password_personal"), ("zyxwvutsrqponm", "password_simple")):
+        answer = first_time(fresh(), made["login"], made["code"], password)
+        assert (answer.status_code, answer.json()["code"]) == (422, problem), password
+    assert first_time(fresh(), made["login"], made["code"], "Correct Horse Battery Staple").json()["next"] == "done", "the code stays until a good password comes"
+
+
+def test_only_the_own_office_gives_cards(client, as_):
+    student = by_email("student9@haifa.example")
+    for who in ("teacher@haifa", "student1@haifa", "parent@haifa", "trustee@haifa", "platform@uavatar"):
+        assert client.post(f"/people/accounts/{student.id}/start", headers=as_(who)).status_code == 403, who
+        assert client.get("/people/accounts", headers=as_(who)).status_code == 403, who
+    other = [client.post(f"/people/accounts/{x}/start", headers=as_("admin@bergen")) for x in (student.id, uuid.uuid4())]
+    assert other[0].status_code == other[1].status_code == 404 and other[0].json() == other[1].json(), "another school's person is like one that does not exist"
+    seen = {r["uid"] for r in client.get("/people/accounts", headers=as_("admin@bergen")).json()}
+    assert student.uid not in seen and len(seen) == 18
+
+
+def test_the_school_never_reads_a_hash_or_a_key(client, as_):
+    card(client, as_, "student9@haifa")
+    admin = by_email("admin@haifa.example")
+    for attack in ("select password from people.secret", "select factor from people.secret", "select start_code from people.secret", "select spare from people.secret",
+                   "select * from people.secret", "update people.secret set password = 'x'", "update people.secret set factor_on = false",
+                   "select * from people.session", "select * from people.attempt", "select * from people.platform_secret", "delete from people.session"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), db.school(admin) as c:
+            c.execute(attack)
+    with db.school(admin) as c:
+        assert c.execute("select count(*) as n from people.secret where factor_on is not null").fetchone()["n"] >= 1
+
+
+def test_a_session_ends(client, as_):
+    made = card(client, as_, "student10@haifa")
+    me = fresh()
+    first_time(me, made["login"], made["code"])
+    stolen = me.cookies.get(api.cookie())
+    other = fresh()
+    other.post("/people/sign-in", json={"login": made["login"], "password": GOOD})
+    assert other.get("/me").status_code == 200
+    assert me.post("/people/password", json={"old": GOOD, "new": "a new and longer sentence"}).status_code == 204
+    assert me.get("/me").status_code == 200, "this device stays in"
+    assert other.get("/me").status_code == 401, "every other device is out"
+    me.post("/people/sign-out")
+    replay = fresh()
+    replay.cookies.set(api.cookie(), stolen)
+    assert replay.get("/me").status_code == 401, "an old cookie opens nothing"
+    assert fresh().post("/people/sign-in", json={"login": made["login"], "password": GOOD}).status_code == 401, "the old password is gone"
+
+    back = fresh()
+    back.post("/people/sign-in", json={"login": made["login"], "password": "a new and longer sentence"})
+    with db.door() as c:
+        c.execute("update people.session set seen = now() - interval '3 hours' where person_id = %s", (made["id"],))
+    assert back.get("/me").status_code == 401, "two hours without a call"
+
+
+def test_who_left_cannot_sign_in(client, as_):
+    made = card(client, as_, "student11@haifa")
+    me = fresh()
+    first_time(me, made["login"], made["code"])
+    admin = by_email("admin@haifa.example")
+    try:
+        with db.school(admin) as c:
+            c.execute("update core.person set left_on = current_date where id = %s", (made["id"],))
+        assert me.get("/me").status_code == 401
+        assert fresh().post("/people/sign-in", json={"login": made["login"], "password": GOOD}).status_code == 401
+    finally:
+        with db.school(admin) as c:
+            c.execute("update core.person set left_on = null where id = %s", (made["id"],))
+
+
+def test_the_same_email_in_two_schools(client, as_):
+    """Bergen's office gives somebody the e-mail of Haifa's principal. Each password still opens only its own school."""
+    bergen_admin = by_email("admin@bergen.example")
+    with db.school(bergen_admin) as c:
+        copy = str(c.execute("""insert into core.person (school_id, kind, given_name, shown_name, email) values (%s, 'guardian', 'Copy', 'Copy', 'principal@haifa.example') returning id""",
+                             (bergen_admin.school_id,)).fetchone()["id"])
+        c.execute("insert into core.role (person_id, school_id, role) values (%s, %s, 'guardian')", (copy, bergen_admin.school_id))
+    try:
+        theirs = client.post(f"/people/accounts/{copy}/start", headers=as_("admin@bergen")).json()
+        assert first_time(fresh(), "principal@haifa.example", theirs["code"], "the copy has its own sentence").json()["next"] == "done"
+        ours = card(client, as_, "principal@haifa")
+        me = fresh()
+        assert first_time(me, "principal@haifa.example", ours["code"]).json()["next"] == "enrol", "the code of the copy is not the code of the principal"
+        copy_in = fresh()
+        copy_in.post("/people/sign-in", json={"login": "principal@haifa.example", "password": "the copy has its own sentence"})
+        assert copy_in.get("/me").json()["roles"] == ["guardian"]
+        assert fresh().post("/people/sign-in", json={"login": "principal@haifa.example", "password": GOOD}).json()["next"] == "enrol"
+    finally:
+        with db.school(bergen_admin) as c:
+            c.execute("delete from core.person where id = %s", (copy,))
+
+
+def test_no_password_and_no_code_is_ever_written_down(client, as_):
+    made = card(client, as_, "student12@haifa")
+    me = fresh()
+    first_time(me, made["login"], made["code"], "the secret words of student twelve")
+    me.post("/people/sign-in", json={"login": made["login"], "password": "a wrong guess of student twelve"})
+    with db.pool().connection() as c:
+        written = json.dumps([*c.execute("select to_jsonb(a) as r from core.audit a").fetchall(), *c.execute("select to_jsonb(a) as r from people.attempt a").fetchall(),
+                              *c.execute("select to_jsonb(s) as r from people.secret s").fetchall()], default=str)
+        whats = {r["what"] for r in c.execute("select what from core.audit where target = %s", (made["uid"],)).fetchall()}
+    for secret in ("the secret words", "a wrong guess", made["code"], made["code"].replace("-", "")):
+        assert secret not in written
+    assert {"people.start_code_made", "people.start_used", "people.signed_in", "people.sign_in_failed"} <= whats
+
+
+def test_the_page_knows_the_way():
+    assert fresh().get("/people/ways").json() == {"practice": True, "shortest": 12, "factor_for": ["platform_admin", "school_admin", "teacher"]}
