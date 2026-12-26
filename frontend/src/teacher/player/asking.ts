@@ -42,8 +42,32 @@ export class Asking {
   private open = new Set<string>();
   private microphone: Microphone | null = null;
   private limit = 0;
+  /** Where the lesson goes on after a turn of the call: where it stopped, at the beginning of its sentence, or with the next one. */
+  how: "here" | "again" | "next" = "here";
 
-  constructor(private line: () => Live | null, private stop: () => At, private goOn: () => void) {}
+  constructor(private line: () => Live | null, private stop: () => At, private goOn: (how: "here" | "again" | "next") => void) {}
+
+  /**
+   * The talk as on a call (calling.ts): a student began to speak. Silent at once, here in the page: the lesson stands still and what he says fades out.
+   * The service hears it too and decides when the student has finished. False: it was so already.
+   */
+  interrupt(): boolean {
+    this.hush();
+    if (this.active) return false;
+    this.stop();
+    Object.assign(this, { active: true, begun: false, answers: false, heard: "", caption: "", view: null, note: "", clear: false, now: "listening", say: "", react: null, mood: null, voice: null, how: "here" });
+    this.problem = "";
+    return true;
+  }
+
+  /** What he says now and what was still to come of it is dropped: the student speaks. */
+  hush() {
+    this.playing?.stop();
+    this.playing = null;
+    this.next = this.next.filter((n) => n.what === "end");
+    this.caption = "";
+    this.voice = null;
+  }
 
   private ask(): { id: string; at: At } {
     this.times = { stopped: performance.now(), asked: 0, first: 0, answer: 0 };
@@ -195,7 +219,9 @@ export class Asking {
     this.microphone = null;
     if (!this.active) return;
     Object.assign(this, { active: false, mic: "", view: null, note: "", clear: false, caption: "", now: "", say: "", react: null, mood: null, voice: null });
-    if (goOn) this.goOn();
+    const how = this.how;
+    this.how = "here";
+    if (goOn) this.goOn(how);
   }
 
   /** The line went down: the service has forgotten the question. */
