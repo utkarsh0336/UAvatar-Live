@@ -135,6 +135,33 @@ class OneTry(Folder):
         self.assertEqual(self.asked, {})
         self.assertTrue(np.array_equal(self.finished[1][0], made[::-1]) and np.array_equal(clips.read_raw(self.data / "out" / clips.RAW), made[::-1]))
 
+    def test_a_sleeve_near_the_left_edge_gets_room_and_he_goes_back_to_his_place(self):
+        given = self.data / "in"
+
+        def him(name, left, right):
+            p = Image.new("RGBA", (640, 640))
+            p.paste((200, 150, 130, 255), (left, 100, right, 640))
+            p.save(given / name)
+            return given / name
+
+        near, far, wide = him("near.png", 20, 400), him("far.png", 90, 400), him("wide.png", 20, 630)
+        self.assertEqual([clips.room(near, near), clips.room(far, far), clips.room(near, wide)], [clips.MOVE, 0, 0])
+        with Image.open(clips.moved(near, clips.MOVE, given / "moved.png")) as p:
+            self.assertEqual(p.getchannel("A").getbbox(), (44, 100, 424, 640))
+
+        def way(out):  # in the middle his elbow goes `out` pixels further to the left than at both ends
+            frames = np.full((17, 640, 640, 3), (0, 177, 64), np.uint8)
+            for i, frame in enumerate(frames):
+                frame[100:, 44 - round(out * np.sin(np.pi * i / 16)):424] = (200, 150, 130)
+            return frames
+
+        left = lambda frames: [int((f[300, :, 1] < 165).argmax()) for f in frames]
+        places = left(clips.back_to_his_place(way(35), 24))
+        self.assertEqual((places[0], places[-1]), (20, 20))
+        self.assertGreaterEqual(min(places), 3)  # without the room it would lie at -15
+        self.assertEqual(max(left(clips.back_to_his_place(way(4), 24))), 20)  # no need, no sway
+        self.assertIs(clips.back_to_his_place(self.frames, 0), self.frames)
+
     def test_a_raw_clip_is_finished_again_without_the_video_model(self):
         clips.keep_raw(self.data / "in" / clips.RAW, self.frames, 16)
         self.assertEqual(clips.make(self.job, self.data / "in", self.data / "out"), ({"clip": "clip.mp4"}, []))

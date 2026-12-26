@@ -17,11 +17,13 @@ from PIL import Image
 from ..contract import Check, Job
 from ..lists import load
 from ..tools import HAND
+from ..video import cv2
 from . import look_back
 from .finish import finish
 
 RAW = "raw.mkv"
-ROOM, BESIDE = 0.05, {"talk": 0.22, "ask": 1, "point": 1, "swipe": 1}  # so much stays free around him, and to the right of him for his arm (else 0.13), as shares of the side
+MOVE = 0.0375  # so far to the right he stands for the video model when his sleeve is close to the left edge (24 of 640 pixels)
+ROOM, BESIDE = 0.05, {"talk": 0.22, "ask": 0.22, "point": 1, "swipe": 1}  # so much stays free around him, and to the right of him for his arm (else 0.13), as shares of the side
 
 TOGETHER = "The {person} brings both hands together in front of the belly, close to the body. The right hand holds the white stylus. The feet stay. "
 
@@ -84,15 +86,54 @@ def _through(files: list[Path], frames: int, job: Job, to: Path, begin: str = ""
     """From picture to picture, so many pictures for each part. `begin`: another sentence for the first part."""
     HAND.small.put_down()
     s, parts, said = job.settings, [], {}
-    box = window(files, s["size"], job.item, s.get("wrong", ""))
-    for n, (a, b) in enumerate(zip(files, files[1:])):
+    pairs = [(a, b, room(a, b)) for a, b in zip(files, files[1:])]
+    pairs = [(moved(a, by, to.with_name(f"moved-{n}-a.png")), moved(b, by, to.with_name(f"moved-{n}-b.png")), by) if by else (a, b, 0) for n, (a, b, by) in enumerate(pairs)]
+    box = window([*files, *(file for a, b, _ in pairs for file in (a, b))], s["size"], job.item, s.get("wrong", ""))
+    for n, (a, b, by) in enumerate(pairs):
         part = to.with_name(f"half-{n + 1}.npy")
         one = HAND.ask("clips", {"text": begin if begin and n == 0 else s["text"], "first": str(a), "last": str(b), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(part), "window": box})
         said = {"seconds": said.get("seconds", 0) + one["seconds"], "memory_gb": max(said.get("memory_gb", 0), one["memory_gb"])}
-        parts.append(np.load(part))
+        parts.append(back_to_his_place(np.load(part), by * s["size"]))
         part.unlink()
     np.save(to, np.concatenate([parts[0], *(p[1:] for p in parts[1:])]))
     return said
+
+
+def room(a: Path, b: Path) -> float:
+    """How far to the right both pictures go before the video model gets them, as a share of the side: on the way the elbow goes out further than in the pictures, and at the left
+    edge it would be cut off. 0 when there is room enough on the left, or none on the right."""
+    boxes = []
+    for file in (a, b):
+        with Image.open(file) as p:
+            box = p.convert("RGBA").getchannel("A").point(lambda x: 255 * (x > 60)).getbbox()
+            boxes.append((box[0] / p.width, 1 - box[2] / p.width) if box else (1, 0))
+    left, right = min(x[0] for x in boxes), min(x[1] for x in boxes)
+    return MOVE if left < 2 * MOVE and right > MOVE + 0.005 else 0
+
+
+def moved(file: Path, by: float, to: Path) -> Path:
+    with Image.open(file) as p:
+        p = p.convert("RGBA")
+        new = Image.new("RGBA", p.size)
+        new.paste(p, (round(by * p.width), 0))
+        new.save(to)
+    return to
+
+
+def back_to_his_place(frames: np.ndarray, by: float) -> np.ndarray:
+    """The pictures of a way on which he stood `by` pixels too far to the right. The first and the last one go back by all of it. In between he stays only as far to the right as
+    his elbow needs: a small, soft sway."""
+    if not by:
+        return frames
+    colours, soft = frames.astype(np.int16), lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
+    him = ((colours[..., 1] - np.maximum(colours[..., 0], colours[..., 2])) < 40).sum(1) >= 3  # number x width: columns in which something else than the green wall is
+    left = np.where(him.any(1), him.argmax(1), frames.shape[2])
+    at = np.linspace(0, 1, len(frames))
+    sway = soft(at / 0.31) - soft((at - 0.56) / 0.44)
+    needs = (by + 4 - left)[1:-1] / (by * np.maximum(sway[1:-1], 0.05))  # 4 pixels stay free
+    share = float(np.clip(needs.max(initial=0), 0, 1))
+    out = [cv2.warpAffine(p, np.float32([[1, 0, -by * (1 - share * w)], [0, 1, 0]]), p.shape[1::-1], flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE) for p, w in zip(frames, sway)]
+    return np.stack(out)
 
 
 def window(files: list[Path], size: int, item: str, wrong: str = "") -> list[int]:
