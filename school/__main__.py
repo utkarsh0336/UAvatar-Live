@@ -68,7 +68,12 @@ def test(rest: list[str]) -> int:
     folder.mkdir()
     try:
         env = os.environ | UTF8 | {"UAVATAR_SCHOOL_DATA": str(folder)}
-        return subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--disable-warnings", *words], cwd=REPO, env=env)
+        code = subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--disable-warnings", *words], cwd=REPO, env=env)
+        if code:  # the database's own log says why a server went away ("terminated by signal ..."), before the folder is gone
+            for log in sorted(folder.glob("**/database/log")):
+                print(f"--- {log.relative_to(folder)} (last 40 lines)")
+                print("\n".join(log.read_text("utf-8", errors="replace").splitlines()[-40:]))
+        return code
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
