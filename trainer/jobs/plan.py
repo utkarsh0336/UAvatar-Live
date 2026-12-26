@@ -135,6 +135,16 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
             if photo := pictures["board_pointing" if points else "board_looking_back"].file:
                 row[4]["looking"] = photo
             row[5].update(there_and_back=True, person=a.look, point=m["height"] if points else 0)
+        if place != "practice" and (m.get("half_way") or m.get("backwards")):  # from the front to the back the stylus went to pieces: it gets a picture of the person half turned
+            there_ = m.get("backwards")
+            if there_ and not clips[m["id"]].tries and not clips[m["id"]].again:  # the same turn, made already: only the order of its pictures is another
+                file = clips[there_].file
+                row[3].append(f"movements/{there_}")
+                row[4]["turn"] = f"{file.rpartition('/')[0]}/raw.mkv" if file else ""
+            else:
+                row[4].update(half=pictures["body_45_right"].file, writing=poses["write2"].file)
+                row[3].append("poses/write2")
+                row[5].update(half_way=True, person=a.look)
         yield row
     yield "voice", "voice.train", other["voice_addon"], ["others/voice_text"], {"voice": voice, "sound": other["voice_text"].file}, {}
     yield "voice", "voice.prove", other["voice_test"], ["others/voice_addon"], {"voice": voice, "addon": other["voice_addon"].file}, {}

@@ -373,6 +373,17 @@ class AHandThatFlies(unittest.TestCase):
         np.testing.assert_array_equal(f.only_real(usual, []), usual)  # every other clip stays as it was
         self.assertEqual(len(f.only_real(f.softly(17, 27), [(0, 3), (12, 16)])), 27)
 
+    def test_he_does_not_stop_between_the_two_halves_of_a_turn(self):
+        pace = [16, 16, 16, 16, 12, 8, 4, 2, 2, 4, 8, 12, 16, 16, 16, 16]  # so far he goes from picture to picture: slow in the middle
+        layers = self.clip([200 + int(x) for x in np.cumsum([0, *pace]) // 2 * 2])
+        usual = f.softly(17, 27)
+        times = f.without_a_stop(usual, layers)
+        self.assertEqual((len(times), times[0], times[-1]), (27, 0, 16))
+        self.assertTrue((np.diff(times) > 0).all())
+        there = lambda t: float(np.interp(t, np.arange(17), np.cumsum([0, *pace])))
+        slowest = [min(there(b) - there(a) for a, b in zip(t[8:18], t[9:19])) for t in (usual, times)]
+        self.assertGreater(slowest[1], 1.5 * slowest[0])
+
     def test_the_picture_of_the_middle_does_not_flash(self):
         way = np.stack([np.full((8, 8, 3), 100 + 2 * i, np.uint8) for i in range(5)])
         frames = np.concatenate([way, way[:1] + 60, way[::-1]])

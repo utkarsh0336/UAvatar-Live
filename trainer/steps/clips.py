@@ -28,6 +28,10 @@ def make(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]
     if (given / RAW).is_file():  # it was made before, and is only finished again
         shutil.copyfile(given / RAW, out / RAW)
         return finish(read_raw(out / RAW), job, given, out)
+    if "turn" in job.inputs:  # another movement that was made already, played backwards
+        frames = read_raw(given / job.inputs["turn"])[::-1].copy()
+        keep_raw(out / RAW, frames, float(job.settings["frames_per_second"]))
+        return finish(frames, job, given, out)
     raw = out / "raw.npy"
     film(job, given, raw)
     frames = np.load(raw)
@@ -41,6 +45,8 @@ def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
 
     Setting "there_and_back": a clip that begins and ends in the same pose and shows something in the middle that the model has never seen, his face or a hand that points. It
     would invent another one. So it gets a picture of the middle (look_back.py), makes only the way there, and the way back is the same pictures backwards."""
+    if job.settings.get("half_way"):
+        return _two_halves(job, given, to)
     s, there = job.settings, bool(job.settings.get("there_and_back"))
     files = [given / job.inputs[name] for name in (("first",) if there else ("first", "last"))]
     if there:
@@ -54,6 +60,24 @@ def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
     if there:
         way = np.load(to)
         np.save(to, np.concatenate([way, way[-2::-1]]))
+    return said
+
+
+def _two_halves(job: Job, given: Path, to: Path) -> dict:
+    """A turn between the front and the back: the video model makes it in two halves, and both know a picture of the person half turned (look_back.py). The hand and the stylus are
+    whole in it, so they stay whole on the way."""
+    s, files = job.settings, {name: given / file for name, file in job.inputs.items()}
+    ready = files["last" if "backwards" in next(m for m in load("movements")["movements"] if m["id"] == job.item) else "first"]
+    middle = files.get("middle") or look_back.make_half(ready, files["writing"], files["half"], files["front"], str(s.get("person", "person")), s["seed"], to.parent)
+    HAND.small.put_down()
+    box, parts, said, frames = window([files["first"], middle, files["last"]], s["size"], job.item, s.get("wrong", "")), [], {}, (s["frames"] + 1) // 2
+    for n, (a, b) in enumerate(((files["first"], middle), (middle, files["last"]))):
+        part = to.with_name(f"half-{n + 1}.npy")
+        one = HAND.ask("clips", {"text": s["text"], "first": str(a), "last": str(b), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(part), "window": box})
+        said = {"seconds": said.get("seconds", 0) + one["seconds"], "memory_gb": max(said.get("memory_gb", 0), one["memory_gb"])}
+        parts.append(np.load(part))
+        part.unlink()
+    np.save(to, np.concatenate([parts[0], parts[1][1:]]))
     return said
 
 

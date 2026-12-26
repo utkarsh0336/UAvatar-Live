@@ -237,3 +237,81 @@ def with_stylus(figure: np.ndarray) -> np.ndarray:
     behind = (cv2.dilate((names == fist).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) | (figure[..., 3] < 128)  # the fingers are in front of it
     mask, light = (np.where(behind, 0, shape(wide))[..., None] for wide in (4.5, 2.5))
     return np.dstack([figure[..., :3] * (1 - mask) + (200 + 42 * light) * mask, figure[..., 3:]]).round().astype(np.uint8)
+
+
+# --- turning to the board ---
+HALF = ("The {person} stands half turned to a board at the right side of the picture. The upper body, the neck and the head are turned to the right and the eyes look to the right. The right"
+        " forearm was glued on roughly: make it one real arm in its sleeve, from the shoulder over a bent elbow to the hand, with natural folds at the elbow and a buttoned cuff. The hand is in"
+        " front of the chest and holds the one white stylus like a pen, exactly where it is now, with the tip up. The other arm hangs down relaxed. Keep the face, the hair, the beard, the"
+        " clothes, the size and the place in the picture exactly as they are. The lips are closed. The background stays one single completely flat green colour without any shadow. Photo of a"
+        " real camera, sharp, natural skin with fine pores, natural hair. There is only one stylus and only one hand with five fingers can be seen.")
+def make_half(ready: Path, writing: Path, half: Path, front: Path, person: str, seed: int, folder: Path) -> Path:
+    """The picture between the front and the back: of four the one that looks most like the person, with a whole stylus where it was asked for and a free left edge."""
+    pictures = []
+    for file in (ready, writing):
+        with Image.open(file) as p:
+            pictures.append(np.array(p.convert("RGBA")))
+    start, wanted = half_turned(*pictures, f.clean(_cut_out(half, folder)))
+    begin, known, good = folder / "middle-start.png", photos.face_print(photos.open_photo(half)), []
+    f.on_green(f.wider(start)).save(begin)
+    before = Image.open(begin).convert("RGB")
+    for n in range(TRIES):
+        raw = folder / f"middle-{n + 1}.png"
+        HAND.ask("pictures", {"text": HALF.format(person=person), "pictures": [str(begin)], "seed": 100 * seed + n + 1, "width": f.WIDE, "height": f.WIDE, "to": str(raw)})
+        with Image.open(raw) as p:
+            figure, around = _framed(p.convert("RGB"), before)
+        if around <= limit("pose", "background").max and (score := good_half(start, figure, wanted, known)) is not None:
+            good.append((score, n, figure))
+    if not good:
+        raise ValueError("No picture of the middle of this turn is good enough")
+    Image.fromarray(max(good, key=lambda g: g[0])[2]).save(to := folder / "middle.png")
+    return to
+
+
+def _framed(picture: Image.Image, before: Image.Image) -> tuple[np.ndarray, float]:
+    figure, around = f.pieces(f.cut(picture))
+    edge = (f.WIDE - f.SIDE) // 2
+    return f.coloured_like(f.soft(f.clean(figure), picture), before)[:f.SIDE, edge:edge + f.SIDE], around
+
+
+def good_half(start: np.ndarray, figure: np.ndarray, wanted: f.Point, known: np.ndarray | None) -> float | None:
+    """How much the face is the one of the photo, or None: another arm, no whole stylus in its place, or the left edge is not free."""
+    mine = photos.face_print(f.on_green(figure))
+    ends = stylus(figure)
+    if ends is None or known is None or mine is None or min(math.dist(end, wanted) for end in ends) > 2 * limit("pose", "tip of the stylus").max:
+        return None
+    if (figure[:, :round(FREE * f.SIDE * 0.6), 3] > 127).any() or not as_begun(start, figure):
+        return None
+    score = seeing.same(known, mine)
+    return score if score >= limit("pose", "same face").min else None
+
+
+FREE = 0.04  # of the side: so much stays free at the left edge, or the elbow would leave the picture on the way
+
+
+def half_turned(ready: np.ndarray, writing: np.ndarray, photo: np.ndarray) -> tuple[np.ndarray, f.Point]:
+    """The person of the photo, half turned to the board, in the frame of the poses, with the forearm, the hand and the stylus of the writing pose, turned until the hand is in front of
+    the chest. And where the tip of the stylus lies. The picture model makes one real arm of it."""
+    if (head := f.face(photo)) is None or (to := f.face(ready)) is None or (body := seeing.body(f.on_green(photo))) is None:
+        raise f.Unclear("the photo from half the side is not clear")
+    seen, there = f.outline(photo), f.outline(ready)
+    scale = (to.y + to.size / 2 - there.top) / (head.y + head.size / 2 - seen.top)  # from the hair to the chin: from the side the face itself looks shorter
+    move = np.array((to.x - scale * seen.middle, there.top - scale * seen.top))
+    figure = f.down(f.move(photo, scale, *move))
+    move[0] += (more := max(0.0, FREE * f.SIDE - np.flatnonzero((figure[..., 3] > 127).sum(axis=0) > 5)[0]))
+    figure = f.lit_like(f.move(figure, 1, more, 0), f.tone(ready, skin=True), f.tone(ready, skin=False))
+    shoulder, below, wrist = (scale * body.points[i, :2] + move for i in (12, 14, 16))
+    a, elbow = f.arm(writing), shoulder + (below - shoulder) * 0.82  # the upper arm comes forward a little and looks shorter
+    y, x = np.mgrid[:f.SIDE, :f.SIDE]
+    old = (f._far_from(x, y, below, wrist) < 0.1 * f.SIDE) & (y > elbow[1] + 0.05 * f.SIDE) & (x < below[0] + 0.05 * f.SIDE + 0.4 * (y - below[1]))  # the forearm that hung there
+    keep = cv2.GaussianBlur(cv2.erode((~old).astype(np.float32), None), (0, 0), 1)
+    figure[..., 3] = (figure[..., 3] * keep).round()
+    fore = f._far_from(x, y, a.shoulder, a.elbow) > f._far_from(x, y, a.elbow, a.hand)
+    part = np.where(((x > a.edge) & fore)[..., None], writing, 0)
+    now = math.degrees(math.atan2(a.hand[1] - a.elbow[1], a.hand[0] - a.elbow[0]))
+    turn = cv2.getRotationMatrix2D(a.elbow, now + 32, 1)  # the forearm rises by 32 degrees
+    turn[:, 2] += elbow - a.elbow
+    arm = np.clip(cv2.warpAffine(f._weighted(part), turn, (f.SIDE, f.SIDE), flags=cv2.INTER_CUBIC), 0, 255)
+    mixed = arm + f._weighted(figure) * (1 - arm[..., 3:] / 255)
+    whole = np.dstack([mixed[..., :3] * 255 / np.maximum(mixed[..., 3:], 1), mixed[..., 3:]])
+    return np.clip(whole, 0, 255).round().astype(np.uint8), tuple(turn @ (*a.tip, 1))

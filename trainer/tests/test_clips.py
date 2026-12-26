@@ -105,6 +105,22 @@ class OneTry(Folder):
         self.assertEqual(len(made), 33)
         self.assertTrue(np.array_equal(made[:17], self.frames) and np.array_equal(made[16:], self.frames[::-1]))
 
+    def test_a_turn_is_made_in_two_halves_and_its_way_back_not_at_all(self):
+        Image.new("RGBA", (96, 96)).save(self.data / "in" / "c.png")
+        self.job.item, asked, ask = "to_board_1", [], clips.HAND.ask
+        self.job.inputs["middle"] = "c.png"
+        self.job.settings |= {"half_way": True, "frames": 33}
+        with mock.patch.object(clips.HAND, "ask", side_effect=lambda tool, how: asked.append(how) or ask(tool, how)):
+            clips.make(self.job, self.data / "in", self.data / "out")
+        self.assertEqual([(Path(a["first"]).name, Path(a["last"]).name, a["frames"]) for a in asked], [("a.png", "c.png", 17), ("c.png", "b.png", 17)])
+        made = self.finished[0][0]
+        self.assertTrue(np.array_equal(made, np.concatenate([self.frames, self.frames[1:]])))
+        (self.data / "out" / clips.RAW).rename(self.data / "in" / "turn.mkv")
+        self.job.item, self.job.inputs, self.asked = "to_class_1", {"first": "b.png", "last": "a.png", "turn": "turn.mkv"}, {}
+        clips.make(self.job, self.data / "in", self.data / "out")
+        self.assertEqual(self.asked, {})
+        self.assertTrue(np.array_equal(self.finished[1][0], made[::-1]) and np.array_equal(clips.read_raw(self.data / "out" / clips.RAW), made[::-1]))
+
     def test_a_raw_clip_is_finished_again_without_the_video_model(self):
         clips.keep_raw(self.data / "in" / clips.RAW, self.frames, 16)
         self.assertEqual(clips.make(self.job, self.data / "in", self.data / "out"), ({"clip": "clip.mp4"}, []))
@@ -177,6 +193,20 @@ class TheOrder(unittest.TestCase):
             job = jobs[id]
             self.assertEqual((job.inputs["first"], job.settings["frames"] % 8, "half" in job.inputs, "looking" in job.inputs), (job.inputs["last"], 1, True, True))  # 81 = 41 there and 40 back
         self.assertNotIn("half", jobs["wait_1"].inputs)
+
+    def test_one_good_turn_gives_the_way_to_the_board_and_back(self):
+        a = avatar()
+        finish_all(a, "checking")
+        jobs = {job.item: job for job in plan(a, "training", "desktop")}
+        there, back = jobs["to_board_2"], jobs["to_class_2"]
+        self.assertTrue(there.settings["half_way"] and "body_45_right" in there.inputs["half"] and "poses/write2" in there.needs)
+        self.assertEqual(("movements/to_board_2" in back.needs, "turn" in back.inputs, "half_way" in back.settings), (True, True, False))
+        next(m for m in a.movements if m.id == "to_board_2").file = "clips/to_board_2/try-03/clip.mp4"
+        again = next(m for m in a.movements if m.id == "to_class_3")
+        again.tries = 1  # refused: now it is made for itself
+        jobs = {job.item: job for job in plan(a, "training", "desktop")}
+        self.assertEqual(jobs["to_class_2"].inputs["turn"], "clips/to_board_2/try-03/raw.mkv")
+        self.assertEqual(("turn" in jobs["to_class_3"].inputs, jobs["to_class_3"].settings["half_way"]), (False, True))
 
     def test_the_arm_reaches_the_tip_and_the_body_hardly_moves(self):
         """Nobody can turn only the head so far. The arm of the photo opens a little, and the body comes nearer for the rest."""
