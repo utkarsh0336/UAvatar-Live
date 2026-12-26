@@ -128,7 +128,6 @@
   "home.teacher.example": "الأفاتار النموذجي للوحدة 1",
   "home.teacher.yours": "المعلّم الرقمي لمدرستك",
   "home.teacher.meet": "تعرّف عليه",
-  "home.teacher.meet_label": "تعرّف على {name}، المعلّم الرقمي",
   "home.teacher.away": "صور المعلّم غير موجودة على هذا الحاسوب.",
   "home.teacher.away_do": "شغّل خدمة الوحدة 1، أو انسخ مجلده إلى هذا الحاسوب. حتى ذلك الحين لا تظهر هنا صورة، ولا رسم أبدًا.",
   "home.teacher.source.service": "من خدمة الوحدة 1",
@@ -247,5 +246,9 @@
   "home.person.platform": "مدير UAvatar",
   "problem.no_teacher": "لا يوجد لهذه المدرسة معلّم رقمي بعد.",
   "problem.no_file": "هذا الملف الخاص بالمعلّم غير موجود.",
-  "problem.no_show": "العرض يعمل فقط على حاسوب للتدريب."
+  "problem.no_show": "العرض يعمل فقط على حاسوب للتدريب.",
+  "home.clip.play": "تشغيل: {name}",
+  "home.clip.pause": "إيقاف: {name}",
+  "home.modules.for_others": "صفحاتها مفتوحة أمام {person}",
+  "home.show_all": "عرض الكل ({n})"
 }

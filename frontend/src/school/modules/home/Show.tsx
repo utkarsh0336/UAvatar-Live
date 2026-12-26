@@ -4,7 +4,8 @@ import { go, link, useAddress } from "../../kit/router";
 import { setLanguage, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Button, Pill, Wrong } from "../../kit/ui";
-import { pageFor, STATES, useMedia, useTeacher, type State } from "./common";
+import { CutClip } from "./Clip";
+import { pageFor, STATES, useTeacher, type State } from "./common";
 
 interface ShowLink {
   module: number;
@@ -115,16 +116,12 @@ function EitanPreview() {
   const { t } = useTexts();
   const { data } = useTeacher();
   const clip = data?.clips.find((c) => c.id === "talk_open") ?? data?.clips[0];
-  const url = useMedia(data?.source !== "none" ? clip?.file : undefined);
-  const still = useMedia(data?.source !== "none" ? clip?.preview || undefined : undefined);
-  if (!data || data.source === "none") return null;
+  if (!data || data.source === "none" || !clip) return null;
   return (
-    <figure className="ho-preview">
-      {url ? <video src={url} poster={still || undefined} muted loop playsInline autoPlay controls aria-label={t("home.show.preview", { name: data.name })} /> : <span className="ho-board__wait" aria-hidden="true" />}
-      <figcaption>
-        <Pill kind="warning">{t("home.show.preview_label")}</Pill> {t("home.show.preview", { name: data.name })}
-      </figcaption>
-    </figure>
+    <div className="ho-preview">
+      <CutClip clip={clip} name={t("home.show.preview", { name: data.name })} auto big />
+      <p><Pill kind="warning">{t("home.show.preview_label")}</Pill></p>
+    </div>
   );
 }
 

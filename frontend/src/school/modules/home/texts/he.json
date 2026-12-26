@@ -128,7 +128,6 @@
   "home.teacher.example": "האווטאר לדוגמה של מודול 1",
   "home.teacher.yours": "המורה הדיגיטלי של בית הספר שלך",
   "home.teacher.meet": "להכיר אותו",
-  "home.teacher.meet_label": "להכיר את {name}, המורה הדיגיטלי",
   "home.teacher.away": "התמונות של המורה לא נמצאות במחשב הזה.",
   "home.teacher.away_do": "יש להפעיל את השירות של מודול 1, או להעתיק את התיקייה שלו למחשב הזה. עד אז לא מוצגת כאן תמונה, ולעולם לא ציור.",
   "home.teacher.source.service": "מהשירות של מודול 1",
@@ -247,5 +246,9 @@
   "home.person.platform": "מנהל UAvatar",
   "problem.no_teacher": "לבית הספר הזה עדיין אין מורה דיגיטלי.",
   "problem.no_file": "הקובץ הזה של המורה לא נמצא.",
-  "problem.no_show": "ההדגמה פועלת רק במחשב לתרגול."
+  "problem.no_show": "ההדגמה פועלת רק במחשב לתרגול.",
+  "home.clip.play": "להפעיל: {name}",
+  "home.clip.pause": "לעצור: {name}",
+  "home.modules.for_others": "הדפים שלו פתוחים עבור {person}",
+  "home.show_all": "להציג את כל {n}"
 }

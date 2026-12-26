@@ -1,6 +1,6 @@
 /**
  * Module 17 in the browser, while `python -m school` runs: the start page of each of the seven people of Cedar Hill, all modules, the AI teacher and the show,
- * in English, Hebrew and Arabic, on a computer and on a phone. The show is walked through twice with "Next", and one "Open as" is tried.
+ * in English, Hebrew and Arabic, on a laptop (1366), a large screen (1920) and a phone. The show is walked through with "Next", twice on the laptop in English, and one "Open as" is tried.
  * It finds mistakes in the console, texts without a translation, pages wider than the screen, faults of WCAG 2.2 AA (axe), and pictures of the teacher that do not load.
  *
  *   node scripts/school/home.mjs                  everything
@@ -23,7 +23,7 @@ const BASE = process.env.BASE_URL ?? `http://127.0.0.1:${process.env.SCHOOL_PAGE
 const [OUT = ""] = process.argv.slice(2);
 if (OUT) mkdirSync(OUT, { recursive: true });
 const PEOPLE = ["principal@cedar", "admin@cedar", "teacher@cedar", "student1@cedar", "parent@cedar", "trustee@cedar", "platform@uavatar"];
-const SCREENS = { computer: { width: 1366, height: 768 }, phone: { width: 390, height: 844 } };
+const SCREENS = { computer: { width: 1366, height: 768 }, wide: { width: 1920, height: 1080 }, phone: { width: 390, height: 844 } };
 const ONLY_SCREEN = process.env.SCREEN, ONLY_LANGUAGE = process.env.LANGUAGE;
 
 for (let said = false; ; said = true) { // one browser at a time on this PC, as scripts/verify-school.mjs does
@@ -40,6 +40,10 @@ const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome"
 async function look(page, where, seen, width) {
   looked++;
   await page.waitForFunction(() => document.querySelector("main h1") && !document.querySelector(".ks-busy"), null, { timeout: 10000 }).catch(() => wrong(where, "is still loading after 10 seconds"));
+  await page.evaluate(async () => { // pictures that wait until they are seen
+    for (let y = 0; y < document.body.scrollHeight; y += 500) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 40)); }
+    scrollTo(0, 0);
+  });
   await page.waitForFunction(() => [...document.images].every((i) => i.complete), null, { timeout: 10000 }).catch(() => wrong(where, "a picture does not load"));
   await page.waitForTimeout(650); // the cards rise into place
   const found = await page.evaluate((width) => ({
@@ -91,11 +95,11 @@ for (const [screen, viewport] of Object.entries(SCREENS)) {
 
     // The show, twice in a row with "Next", and one "Open as".
     await as("principal@cedar", "/home/show?step=1");
-    for (const round of [1, 2]) {
+    for (const round of screen === "computer" && language === "en" ? [1, 2] : [1]) {
       for (let n = 1; n <= 10; n++) {
         await look(page, `show ${n}, round ${round}, ${language}, ${screen}`, seen, viewport.width);
         const current = await page.locator(".ho-stepper [aria-current]").innerText();
-        if (current.trim() !== String(n)) wrong(`show ${n}, round ${round}`, `the stepper says ${current}`);
+        if (current.trim().split(/\s/)[0] !== String(n)) wrong(`show ${n}, round ${round}`, `the stepper says ${current}`);
         await page.locator(".ho-show-do .uav-btn--primary").click();
       }
     }

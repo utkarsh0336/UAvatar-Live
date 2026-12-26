@@ -1,9 +1,9 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useCall } from "../../kit/api";
 import type { Me } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Card, Icon, Notice, Pill, Table, Wrong, type Column } from "../../kit/ui";
+import { Busy, Button, Card, Icon, Notice, Pill, Table, Wrong, type Column } from "../../kit/ui";
 import { pageFor, usePercent, useSoft } from "./common";
 import { TeacherCard } from "./Teacher";
 
@@ -65,7 +65,9 @@ export function Start({ me }: { me: Me }) {
           <p className="ho-eyebrow">
             {date(`${data.today}T12:00:00`, { weekday: "long", day: "numeric", month: "long" })} · <span dir="auto">{data.school}</span>
           </p>
-          <h1 id="ho-hello" className="ho-display">{t(greeting, { name: data.name })}</h1>
+          <h1 id="ho-hello" className="ho-display">
+            <Named text={t(greeting, { name: "\u0001" })} name={data.name} />
+          </h1>
           <p className="ho-lead">{t(`home.lead.${data.who}`)}</p>
           <div className="ho-hero__do">
             {first && (
@@ -90,6 +92,7 @@ export function Start({ me }: { me: Me }) {
             <dd>
               <Value n={n} />
             </dd>
+            {PERCENT.has(n.key) && n.of !== null && <dd className="ho-facts__of">{t(n.key === "attendance" ? "home.of.places" : "home.of.answers", { of: n.of })}</dd>}
           </div>
         ))}
       </dl>
@@ -123,16 +126,25 @@ export function Start({ me }: { me: Me }) {
   );
 }
 
+const FIRST = 6;
+
+/** The greeting with the name in the violet of the website's headings. */
+function Named({ text, name }: { text: string; name: string }) {
+  const [before, after = ""] = text.split("\u0001");
+  return (
+    <>
+      {before}
+      <span className="ho-accent">{name}</span>
+      {after}
+    </>
+  );
+}
+
 function Value({ n }: { n: Figure }) {
   const { t } = useTexts();
   const percent = usePercent();
   if (PERCENT.has(n.key)) {
-    return (
-      <>
-        {n.of ? percent(n.n) : "–"}
-        {n.of !== null && <small>{t(n.key === "attendance" ? "home.of.places" : "home.of.answers", { of: n.of })}</small>}
-      </>
-    );
+    return <>{n.of ? percent(n.n) : "–"}</>;
   }
   if (n.of !== null) return <>{t("home.n_of", { n: n.n, of: n.of })}</>;
   return <>{t("home.number", { n: n.n })}</>;
@@ -215,6 +227,7 @@ function StepLink({ step, me }: { step: Step; me: Me }) {
 
 function Rows({ kind, rows }: { kind: string; rows: Row[] }) {
   const { t, date } = useTexts();
+  const [all, setAll] = useState(false);
   const percent = usePercent();
   const soft = useSoft();
   const num = (key: string, title: string): Column<Row> => ({ title: t(title), number: true, cell: (r) => t("home.number", { n: Number(r[key] ?? 0) }) });
@@ -236,5 +249,15 @@ function Rows({ kind, rows }: { kind: string; rows: Row[] }) {
     schools: [{ title: t("home.col.school"), cell: (r) => <span className="ho-room"><span dir="auto">{String(r.name)}</span> {r.built_here ? <Pill kind="warning">{t("home.practice_school")}</Pill> : null}</span> },
       text("country", "home.col.country"), num("students", "home.col.students"), num("teachers", "home.col.teachers"), num("classes", "home.col.classes"), num("sessions", "home.col.sessions"), when("last")],
   };
-  return <Table title={t(`home.table.${kind}`)} rows={rows} rowKey={(r) => String(r.id ?? r.topic ?? r.name ?? r.grade)} columns={columns[kind] ?? []} />;
+  const shown = all || rows.length <= FIRST + 2 ? rows : rows.slice(0, FIRST);
+  return (
+    <>
+      <Table title={t(`home.table.${kind}`)} rows={shown} rowKey={(r) => String(r.id ?? r.topic ?? r.name ?? r.grade)} columns={columns[kind] ?? []} />
+      {shown.length < rows.length && (
+        <div className="ho-more">
+          <Button small onClick={() => setAll(true)}>{t("home.show_all", { n: rows.length })}</Button>
+        </div>
+      )}
+    </>
+  );
 }

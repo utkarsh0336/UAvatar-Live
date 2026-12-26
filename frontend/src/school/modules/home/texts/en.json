@@ -128,7 +128,6 @@
   "home.teacher.example": "The example avatar of module 1",
   "home.teacher.yours": "The AI teacher of your school",
   "home.teacher.meet": "Meet him",
-  "home.teacher.meet_label": "Meet {name}, the AI teacher",
   "home.teacher.away": "The teacher's pictures are not on this computer.",
   "home.teacher.away_do": "Start the service of module 1, or copy his folder to this computer. Until then no picture is shown here, and never a drawing.",
   "home.teacher.source.service": "From the service of module 1",
@@ -247,5 +246,9 @@
   "home.person.platform": "UAvatar's admin",
   "problem.no_teacher": "This school has no AI teacher yet.",
   "problem.no_file": "This file of the teacher is not there.",
-  "problem.no_show": "The show runs only on a practice computer."
+  "problem.no_show": "The show runs only on a practice computer.",
+  "home.clip.play": "Play: {name}",
+  "home.clip.pause": "Stop: {name}",
+  "home.modules.for_others": "Its pages are for {person}",
+  "home.show_all": "Show all {n}"
 }

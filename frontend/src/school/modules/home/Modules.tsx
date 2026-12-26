@@ -1,9 +1,9 @@
 import type { CSSProperties } from "react";
-import { useCall } from "../../kit/api";
+import { standIn, useCall } from "../../kit/api";
 import type { Me } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Pill, Wrong } from "../../kit/ui";
+import { Busy, Button, Pill, Wrong } from "../../kit/ui";
 import { pageFor, STATES, type State } from "./common";
 
 export interface Part {
@@ -94,10 +94,29 @@ function ModuleView({ card, me }: { card: ModuleCard; me: Me }) {
             {t("home.modules.lesson")} <span className="ks-flip" aria-hidden="true">→</span>
           </a>
         )}
-        {!opens.length && !lesson && <span className="ho-quiet">{t(card.state === "building" ? "home.modules.not_yet" : "home.modules.no_page")}</span>}
+        {!opens.length && !lesson && <ForOthers card={card} me={me} />}
       </div>
     </article>
   );
+}
+
+const EVERYBODY: Me["roles"] = ["teacher", "student", "school_admin", "guardian", "platform_admin"];
+const STAND_IN: Record<string, [string, string]> = { teacher: ["teacher", "teacher"], student: ["student1", "student"], school_admin: ["admin", "admin"], guardian: ["parent", "parent"], platform_admin: ["platform", "platform"] };
+
+/** A module whose pages are for other people: in a practice school one click opens it as one of them; otherwise the card says for whom it is. */
+function ForOthers({ card, me }: { card: ModuleCard; me: Me }) {
+  const { t } = useTexts();
+  const page = card.state === "building" ? null : card.paths.map((p) => pageFor(p, { ...me, roles: EVERYBODY })).find((p) => !!p);
+  const role = page?.roles.find((r) => STAND_IN[r]);
+  if (!page || !role) return <span className="ho-quiet">{t(card.state === "building" ? "home.modules.not_yet" : "home.modules.no_page")}</span>;
+  const [name, key] = STAND_IN[role], person = t(`home.person.${key}`), school = standIn.get().split("@")[1];
+  if (!school) return <span className="ho-quiet">{t("home.modules.for_others", { person })}</span>;
+  const open = () => {
+    standIn.set(`${name}@${role === "platform_admin" ? "uavatar" : school}`);
+    window.location.hash = page.path;
+    window.location.reload();
+  };
+  return <Button small onClick={open}>{t("home.show.open_as", { person })}</Button>;
 }
 
 function PartLink({ part, me }: { part: Part; me: Me }) {

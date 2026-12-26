@@ -51,10 +51,11 @@
 
 /* ---------- The fact strip of the website ---------- */
 .ho-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; overflow: hidden; background: var(--uav-border); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); }
-.ho-facts > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: var(--uav-s-1); padding: var(--uav-s-5); background: var(--uav-surface); animation: ho-rise 0.5s var(--uav-ease) both; animation-delay: calc(var(--i, 0) * 50ms); }
+.ho-facts > div { display: flex; flex-direction: column; justify-content: flex-start; gap: var(--uav-s-1); padding: var(--uav-s-5); background: var(--uav-surface); animation: ho-rise 0.5s var(--uav-ease) both; animation-delay: calc(var(--i, 0) * 50ms); }
 .ho-facts dt { color: var(--uav-muted); font-size: var(--uav-fs-sm); line-height: 1.3; }
 .ho-facts dd { display: grid; font-size: 1.875rem; font-weight: var(--uav-fw-bold); line-height: 1.1; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-.ho-facts dd small { color: var(--uav-muted); font-size: var(--uav-fs-xs); font-weight: var(--uav-fw-regular); letter-spacing: 0; }
+.ho-facts dd:first-of-type { order: -1; }
+.ho-facts dd.ho-facts__of { color: var(--uav-muted); font-size: var(--uav-fs-xs); font-weight: var(--uav-fw-regular); line-height: 1.3; letter-spacing: 0; }
 
 /* ---------- Today and the next steps ---------- */
 .ho-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--uav-s-5); align-items: start; }
@@ -64,7 +65,7 @@
 .ho-day { display: grid; gap: var(--uav-s-2); }
 .ho-day__lesson { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; gap: var(--uav-s-3); align-items: center; padding: var(--uav-s-3) var(--uav-s-4); border-radius: var(--uav-r-md); background: var(--uav-bg); }
 .ho-day__lesson div { display: grid; min-inline-size: 0; }
-.ho-day__lesson div span { color: var(--uav-muted); font-size: var(--uav-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ho-day__lesson div span { color: var(--uav-muted); font-size: var(--uav-fs-sm); overflow-wrap: anywhere; }
 .ho-day__at { font-weight: var(--uav-fw-semibold); font-variant-numeric: tabular-nums; }
 .ho-day__lesson--now { background: var(--uav-violet-50); box-shadow: inset 3px 0 0 var(--uav-violet-600); }
 [dir="rtl"] .ho-day__lesson--now { box-shadow: inset -3px 0 0 var(--uav-violet-600); }
@@ -93,8 +94,8 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
   transition: border-color var(--uav-dur) var(--uav-ease), box-shadow var(--uav-dur) var(--uav-ease); }
 .ho-mod:hover { border-color: var(--uav-violet-300); box-shadow: var(--uav-shadow-card); }
 .ho-mod header { display: flex; justify-content: space-between; align-items: center; gap: var(--uav-s-3); }
-.ho-mod__no { color: var(--uav-violet-300); font-size: 2rem; font-weight: var(--uav-fw-bold); line-height: 1; font-variant-numeric: tabular-nums; }
-.ho-mod--works .ho-mod__no { color: var(--uav-violet-600); }
+.ho-mod__no { color: var(--uav-violet-500); font-size: 2rem; font-weight: var(--uav-fw-bold); line-height: 1; font-variant-numeric: tabular-nums; }
+.ho-mod--works .ho-mod__no { color: var(--uav-violet-700); }
 .ho-mod h2 { font-size: var(--uav-fs-lg); line-height: 1.3; }
 .ho-mod p { color: var(--uav-muted); font-size: var(--uav-fs-sm); line-height: 1.6; }
 .ho-mod__parts { display: grid; gap: var(--uav-s-2); padding-block-start: var(--uav-s-3); border-block-start: 1px solid var(--uav-border); }
@@ -122,9 +123,17 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 .ho-show-link__text { display: grid; gap: 2px; }
 .ho-show-link__text span { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
 .ho-show-do { display: flex; justify-content: space-between; gap: var(--uav-s-3); }
-.ho-preview { display: grid; gap: var(--uav-s-3); }
-.ho-preview video { inline-size: 100%; max-block-size: 60vh; border-radius: var(--uav-r-lg); background: var(--uav-ink); object-fit: contain; }
-.ho-preview figcaption { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.ho-preview { display: grid; gap: var(--uav-s-2); }
+.ho-preview p { margin: 0; }
+.ho-cut { display: grid; gap: var(--uav-s-2); margin: 0; }
+.ho-cut__stage { position: relative; overflow: hidden; aspect-ratio: 1 / 1; border-radius: var(--uav-r-md); background: radial-gradient(circle at 50% 28%, var(--uav-violet-100), var(--uav-violet-50) 72%); }
+.ho-cut__stage img, .ho-cut__stage canvas { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: contain; object-position: 50% 100%; }
+.ho-cut__do { position: absolute; inset-block-end: var(--uav-s-2); inset-inline-start: var(--uav-s-2); display: grid; place-items: center; inline-size: 44px; block-size: 44px; padding: 0; border: 0; border-radius: 999px; background: var(--uav-surface); color: var(--uav-violet-700); box-shadow: var(--uav-shadow-card); cursor: pointer; transition: transform var(--uav-dur) var(--uav-ease); }
+.ho-cut__do:hover { transform: scale(1.06); }
+.ho-cut__do:focus-visible { outline: 3px solid var(--uav-violet-600); outline-offset: 2px; }
+.ho-cut figcaption { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.ho-cut--big .ho-cut__stage { aspect-ratio: 16 / 9; max-block-size: 62vh; inline-size: 100%; border-radius: var(--uav-r-lg); background: radial-gradient(ellipse at 50% 18%, var(--uav-violet-700), var(--uav-violet-950) 78%); }
+.ho-cut--big figcaption { font-size: var(--uav-fs-sm); }
 .ho-languages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-4) var(--uav-s-5); border-radius: var(--uav-r-lg); background: var(--uav-violet-50); }
 
 /* ---------- The teacher's page ---------- */
@@ -161,3 +170,5 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
   .ho-show-do .uav-btn { flex: 1; }
 }
 .ho-two:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.ho-more { margin-block-start: var(--uav-s-3); }
+.ho-accent { color: var(--uav-violet-700); }

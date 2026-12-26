@@ -1,6 +1,7 @@
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Card, Notice, Pill, Wrong } from "../../kit/ui";
+import { CutClip } from "./Clip";
 import { useMedia, useSoft, useTeacher, type MediaFile, type TeacherInfo } from "./common";
 
 const PICTURES = ["head_front", "head_speaking", "board_explaining", "board_writing", "board_pointing", "body_front"];
@@ -20,7 +21,7 @@ export function TeacherCard({ who }: { who: string }) {
     );
   }
   return (
-    <a className="ho-portrait" href={link("/home/teacher")} aria-label={t("home.teacher.meet_label", { name: data?.name ?? "" })}>
+    <a className="ho-portrait" href={link("/home/teacher")}>
       {face ? <img src={face} alt="" /> : <span className="ho-portrait__wait" aria-hidden="true" />}
       <span className="ho-portrait__chip"><span className="ho-dot" aria-hidden="true" />{t("home.teacher.ai")}</span>
       <span className="ho-portrait__text">
@@ -108,14 +109,7 @@ function Voice({ voice, says }: { voice: MediaFile; says: string }) {
 
 function Clip({ clip }: { clip: MediaFile }) {
   const soft = useSoft();
-  const url = useMedia(clip.file), still = useMedia(clip.preview || undefined);
-  const name = soft(`home.clip.${clip.id}`, clip.name);
-  return (
-    <figure className="ho-clip">
-      {url ? <video src={url} poster={still || undefined} muted loop playsInline controls preload="metadata" aria-label={name} /> : <span className="ho-board__wait" aria-hidden="true" />}
-      <figcaption>{name}</figcaption>
-    </figure>
-  );
+  return <CutClip clip={clip} name={soft(`home.clip.${clip.id}`, clip.name)} />;
 }
 
 function Picture({ picture, name }: { picture: MediaFile; name: string }) {
