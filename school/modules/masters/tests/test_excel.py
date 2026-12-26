@@ -52,6 +52,9 @@ def test_a_whole_school_with_20_classes_comes_in_one_go():
         assert c.execute("select count(*) as n from core.guardian_of").fetchone()["n"] == 481
         again = excel.run(c, office, excel.write(excel.everything(c), "en"), save=False)
         assert again["faults"] == [] and all(s["new"] == s["changed"] == 0 for s in again["sheets"]), "what was exported comes in again unchanged"
+        twice = excel.run(c, office, data, save=False)
+        assert twice["faults"] == [] and twice["warnings"] == [], twice["faults"][:3] + twice["warnings"][:3]
+        assert all(s["new"] == 0 for s in twice["sheets"]), "the same file a second time makes nobody twice"
         raise ZeroDivisionError  # puts everything back
 
 
@@ -70,7 +73,7 @@ def test_every_fault_is_named_by_sheet_row_and_column_and_nothing_is_saved(clien
     data = book({
         "Years": [["Name", "Starts on", "Ends on"], ["2031-2032", "2032-06-30", "2031-09-01"]],
         "Staff": [["Given name", "E-mail", "Rights"], ["Gil", "not a mail", "teacher"], ["Hana", "hana@haifa.example", "boss"]],
-        "Students": [["Given name", "Family name", "Class"], ["Ofir", "Invented", "8A"], ["Rina", "Invented", "9Z"], ["Noam", "Peretz", "8A"]],
+        "Students": [["Given name", "Family name", "Class"], ["Ofir", "Invented", "8A"], ["Rina", "Invented", "9Z"], ["Noam", "Peretz", "8B"]],
         "Parents": [["Given name", "Children"], ["Dvora", "Nobody Here, 8A"]],
         "Timetable": [["Class", "Day", "Starts at", "Minutes", "Subject"], ["8A", "Monday", "25:00", 45, "maths"], ["8A", "Funday", "11:00", 45, "maths"],
                       ["8A", "Monday", "09:15", 45, "maths"]],

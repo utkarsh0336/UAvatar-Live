@@ -99,7 +99,7 @@ if (!there) {
   await open("/masters/classes");
   await page.waitForSelector("main tbody tr");
   check((await page.locator("main tbody tr").filter({ hasText: "2027-2028" }).count()) === 20, "20 classes of 2027-2028 stand in the list");
-} else check(await page.getByText("Please look: perhaps the same person twice").isVisible(), "a second time, the preview names the possible doubles");
+} else check(!(await page.getByRole("heading", { name: "Please look: perhaps the same person twice" }).count()), "a second time, the same file makes nobody twice");
 
 // 5. A teacher sees no list
 await as("teacher@haifa");

@@ -289,9 +289,35 @@ def _curriculum(c, me, r, warn):
     return s.save_topic(c, topic, match=True)[1]
 
 
+def _same_student(c: psycopg.Connection, f: dict) -> str | None:
+    """A student without ID and e-mail: the one active student of the same name in the same class. So a file brought a second time
+    changes the students it names instead of making them twice."""
+    if not f.get("class_id"):
+        return None
+    rows = c.execute("""select p.id from core.person p join core.class_student k on k.person_id = p.id
+                        where k.class_id = %s and p.kind = 'student' and p.left_on is null
+                          and lower(trim(p.given_name)) = lower(trim(%s)) and lower(trim(p.family_name)) = lower(trim(%s))""",
+                     (f["class_id"], f["given_name"], f["family_name"])).fetchall()
+    return str(rows[0]["id"]) if len(rows) == 1 else None
+
+
+def _same_parent(c: psycopg.Connection, f: dict) -> str | None:
+    """A parent without ID and e-mail: the one active parent of the same name who is already the parent of one of the children of the row."""
+    if not f.get("children"):
+        return None
+    rows = c.execute("""select distinct p.id from core.person p join core.guardian_of g on g.guardian_id = p.id
+                        where g.student_id = any(%s::uuid[]) and p.kind = 'guardian' and p.left_on is null
+                          and lower(trim(p.given_name)) = lower(trim(%s)) and lower(trim(p.family_name)) = lower(trim(%s))""",
+                     (f["children"], f["given_name"], f["family_name"])).fetchall()
+    return str(rows[0]["id"]) if len(rows) == 1 else None
+
+
 def _people(c, me, r, warn, kind: str, model, save) -> s.State:
     id = _person_id(c, kind, r)
-    person = model(**_fields(c, kind, r))
+    fields = _fields(c, kind, r)
+    if id is None and not fields["email"]:
+        id = _same_student(c, fields) if kind == "student" else _same_parent(c, fields) if kind == "guardian" else None
+    person = model(**fields)
     if id is None and (twins := s.alike(c, kind, person.given_name, person.family_name)):
         warn.append({"code": "maybe_twice", "column": "given_name", "say": f"{person.given_name} {person.family_name} is there already ({twins[0]['uid']}).",
                      "values": {"name": f"{person.given_name} {person.family_name}".strip(), "uid": twins[0]["uid"]}})

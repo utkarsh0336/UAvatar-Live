@@ -74,3 +74,9 @@ def school() -> dict[str, list[dict]]:
         "devices": [{"name": f"Room {group}", "kind": "classroom"} for group in CLASSES] + [{"name": f"Classroom box {n}", "kind": "box"} for n in (1, 2)],
         "avatars": [{"name": "Eitan", "trainer_id": "eitan", "languages": ["en"], "active": True}],
     }
+
+
+def build() -> bool:
+    """At the start of the app (school/demo.py): nothing goes in by itself. The practice school is the Excel file of the page
+    /masters/excel ("Practice file"); the school admin previews it and saves it, as with a real file."""
+    return False
