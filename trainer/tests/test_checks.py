@@ -202,6 +202,33 @@ class Clips(unittest.TestCase):
                 found = self.judge(pose, mistake, other=other)
                 self.assertEqual(next(c.name for c in found if c.ok is False), drawn_clips.MISTAKES[mistake])
 
+    def test_a_face_turned_to_the_board_is_compared_with_photos_from_there(self):
+        """The numbers are those of 26 December 2026: at 36 degrees a good turn has 0.47 against the photo from the front and 0.75 against his half turned photo."""
+        photo = lambda score: np.float32([score, (1 - score * score) ** 0.5, 0])  # noqa: E731  a face that has this score against (1, 0, 0)
+        front, beside, picture = np.float32([1, 0, 0]), np.float32([0, 1, 0]), Image.new("RGB", (8, 8))
+        for degrees, of_front, of_beside, wanted in ((36, 0.47, 0.75, ("same face half turned", True)), (36, 0.39, 0.55, ("same face half turned", False)),
+                                                     (20, 0.58, 0.40, ("same face", True)), (20, 0.47, 0.75, ("same face", False)), (-36, 0.47, 0.75, ("same face", False))):
+            with self.subTest(degrees=degrees, beside=of_beside), mock.patch.object(clips.seeing, "faces", return_value=[mock.Mock(height=200)]), \
+                    mock.patch.object(clips.seeing, "turn", return_value=(degrees, 1.0)), \
+                    mock.patch.object(clips.seeing, "face_print", return_value=np.float32([of_front, of_beside, (1 - min(1, of_front ** 2 + of_beside ** 2)) ** 0.5])):
+                found = clips._same([clips._face(picture, front, [beside])], front)
+                self.assertEqual([(c.name, c.ok) for c in found if c.ok is not None], [wanted])
+                alone, = clips._same([clips._face(picture, front)], front)  # without such photos everything is compared with the front, as before
+                self.assertEqual((alone.name, alone.ok), ("same face", of_front >= 0.5))
+        self.assertAlmostEqual(clips.seeing.same(front, photo(0.6)), 0.6, 5)
+
+    @unittest.skipUnless(MODELS_HERE and KIT.is_dir() and NOA.is_dir(), "the kit or the small models are missing on this device")
+    def test_another_person_turned_to_the_board_is_refused(self):
+        mine = [photos.face_print(photos.open_photo(KIT / f"photos/{name}.png")) for name in ("head_45_right", "body_45_right")]
+        scores = {}
+        for file in sorted(NOA.glob("*.jpg")):
+            picture = photos.open_photo(file)
+            if (found := clips._face(picture, mine[0], mine)) and found[0] == clips.TURNED:
+                scores[file.stem] = found[1]
+        self.assertGreaterEqual(len(scores), 2)
+        self.assertLess(max(scores.values()), 0.55, scores)
+        self.assertGreater(clips.seeing.same(*mine), 0.6)  # his two photos from there, against each other
+
     def test_a_clip_that_cannot_be_read(self):
         (self.folder / "broken.mp4").write_bytes(b"no clip")
         self.assertEqual(problem(clips.check(self.folder / "broken.mp4")), "The clip cannot be read")

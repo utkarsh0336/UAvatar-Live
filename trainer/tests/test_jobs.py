@@ -99,6 +99,14 @@ class ThePlan(unittest.TestCase):
         self.assertEqual((job.id, job.attempt, job.settings["wrong"], job.settings["seed"]), ("noor-1.movements.write2_1.2", 2, "the hand shakes", 2))
         self.assertEqual(job.inputs, {"first": "poses/write2/try-01/file.png", "last": "poses/write2/try-01/file.png", "front": "photos/p1.jpg"})  # my own front photo
 
+    def test_only_a_clip_in_which_he_turns_gets_the_photos_from_the_side(self):
+        a = avatar()
+        finish_all(a, "checking"), finish_all(a, "training")
+        jobs = {job.item: job for job in plan(a, "training", "desktop") if job.kind == "clip.make"}
+        with_them = {item for item, job in jobs.items() if "turned_head" in job.inputs and "turned_body" in job.inputs}
+        self.assertLessEqual({"to_board_1", "to_class_1", "back_1", "back_2", "go_to_board"}, with_them)
+        self.assertFalse(with_them & {"wait_1", "talk_open", "listen_3", "ask_1", "write2_1", "up_2", "down_2", "step_aside", "point_2"})
+
     def test_a_stand_in_counts_only_in_practice_mode(self):
         a = avatar()
         finish_all(a, "checking"), finish_all(a, "training")

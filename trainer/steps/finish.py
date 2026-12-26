@@ -72,8 +72,8 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
     write_clip(out / "clip.mp4", (both(p) for p in more), (side, 2 * side), RATE, quality=16)
     (out / TRACK).write_text(json.dumps(track), "utf-8")
     preview(more).save(out / "clip.webp", quality=85)
-    front = photos.face_print(photos.open_photo(given / job.inputs["front"])) if job.inputs.get("front") else None
-    found = checks(out / "clip.mp4", first, last, front, beside, dirt, tip, group)
+    front, *turned = (photos.face_print(photos.open_photo(given / job.inputs[name])) if job.inputs.get(name) else None for name in ("front", "turned_head", "turned_body"))
+    found = checks(out / "clip.mp4", first, last, front, beside, dirt, tip, group, [t for t in turned if t is not None])
     if group == "stylus":
         found.append(shoulder(more))
     found.append(face_light(more, track["head"]))
@@ -970,9 +970,10 @@ def shoulder(layers: np.ndarray) -> Check:
     return result("clip", "shoulder", ok, back, "" if ok else "The shoulder goes up and down again while the arm moves only one way")
 
 
-def checks(film: Path, first: np.ndarray, last: np.ndarray, front: np.ndarray | None, beside: float, dirt: float, tip: list, group: str) -> list[Check]:
+def checks(film: Path, first: np.ndarray, last: np.ndarray, front: np.ndarray | None, beside: float, dirt: float, tip: list, group: str,
+           turned: list[np.ndarray] | None = None) -> list[Check]:
     """The finished clip is always clean and always begins and ends in its poses. So for these two counts what the video model made."""
-    found = clips.check(film, *on_wall(np.stack([first, last])), front)
+    found = clips.check(film, *on_wall(np.stack([first, last])), front, turned=turned or [])
     made = {}
     if (clean := 1 - dirt) < limit("clip", "background").min:
         made["background"] = result("clip", "background", False, clean, "The video model painted something beside the teacher")

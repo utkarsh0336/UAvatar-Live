@@ -102,7 +102,7 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
     """Steps 3 to 7. The twelve movements of the first test come first: they carry a short lesson."""
     moves, faces, texts = load("movements"), load("expressions"), load("poses")
     pictures, poses, other = ({r.id: r for r in some} for some in (a.pictures, a.poses, a.others))
-    clips, words = {m.id: m for m in a.movements}, moves["words"][a.look]
+    clips, words, facing = {m.id: m for m in a.movements}, moves["words"][a.look], {p["id"]: p["look"] for p in texts["poses"]}
     voice = next((v.file for v in a.voices if v.id == a.voice), "")  # the one that I chose: all the others follow its sound
 
     def clip(step: str, r: Result, start: str, end: str, frames: int, text: str) -> Row:
@@ -148,6 +148,8 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
                 row[4].update(half=pictures["body_45_right"].file, writing=poses["write2"].file)
                 row[3].append("poses/write2")
                 row[5].update(half_way=True, person=a.look)
+        if place != "practice" and (m["group"] == "back" or facing[m["from"]] != facing[m["to"]]):  # his face is seen half from the side: it is compared with photos from there
+            row[4].update(turned_head=pictures["head_45_right"].file, turned_body=pictures["body_45_right"].file)
         yield row
     yield "voice", "voice.train", other["voice_addon"], ["others/voice_text"], {"voice": voice, "sound": other["voice_text"].file}, {}
     yield "voice", "voice.prove", other["voice_test"], ["others/voice_addon"], {"voice": voice, "addon": other["voice_addon"].file}, {}

@@ -112,7 +112,7 @@ def _clip(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]
     else:
         begin, end = _stage(first), _stage(last)
         write_clip(film, _pictures(begin, end, frames, rate, bad), (SIDE, 2 * SIDE), rate)
-        drawn = DRAWN[key] = film.read_bytes(), clips.check(film, begin[..., :3], end[..., :3], _front(front) if front else None, people=max(1, frames - 1))
+        drawn = DRAWN[key] = film.read_bytes(), clips.check(film, begin[..., :3], end[..., :3], _front(front) if front else None, people=max(1, frames - 1), faces=max(1, frames - 1))
         # every check that needs no GPU. Faces and hands only in the first and the last picture: a drawn clip fades one pose into the other,
         # and halfway two faces lie over each other, which the face check rightly takes for another person. A real clip has no such picture.
     small = Image.open(io.BytesIO(last)).convert("RGBA").resize((240, 240), Image.LANCZOS)

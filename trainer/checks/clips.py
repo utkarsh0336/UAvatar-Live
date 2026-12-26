@@ -4,6 +4,7 @@ It works on any MP4 of this form. The tip of the stylus needs SAM 2 and comes wi
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -14,14 +15,17 @@ from ..video import cv2, read_clip
 from . import limit, photos, result, seeing
 
 GREEN = (0, 0xB1, 0x40)
-EVERY, PEOPLE = 4, 8  # the background and the edge in every fourth picture, faces and hands (the networks) in every eighth
+SAME, TURNED = "same face", "same face half turned"
+EVERY, PEOPLE = 4, 8  # the background, the edge and the face in every fourth picture, hands in every eighth
+HALF_FROM = 30  # degrees to the right, to the board: from here on his photo from the front is the wrong one to compare with, his half turned photos are nearer
 SMALLEST_FACE = 60  # pixels: a smaller face is not compared, SFace needs more
 EDGE = 0.005  # the teacher may newly touch at most this share of the upper, left and right edge: a few pixels of a soft border
 
 
-def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None = None, front: np.ndarray | None = None, people: int = PEOPLE) -> list[Check]:
+def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None = None, front: np.ndarray | None = None, people: int = PEOPLE,
+          faces: int = EVERY, turned: Sequence[np.ndarray] = ()) -> list[Check]:
     """`first` and `last`: the two pose pictures in RGB, as the clip has to begin and end. `front`: the face of the front photo.
-    `people`: faces and hands in every so many pictures."""
+    `turned`: the face of the photos on which he is turned halfway to the board. `people`, `faces`: hands and faces in every so many pictures."""
     start = end = before = last_border = None
     steps, clean, edges, hands, scores, number = [], [], [], [], [], 0
     for number, both in enumerate(read_clip(file), 1):
@@ -40,11 +44,12 @@ def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None =
             picture = Image.fromarray(np.ascontiguousarray(colour))
             seen = seeing.hands(picture)
             hands.append(None if seen is None else len(seen))
-            scores.append(_face(picture, front))
+        if (number - 1) % faces == 0:
+            scores.append(_face(Image.fromarray(np.ascontiguousarray(colour)), front, turned))
     if not number:
         return [result("clip", "background", False, None, "The clip cannot be read")]
     # A jump comes last: most other mistakes make one too, and the first check that fails gives the reason
-    return [_ends(start, end, first, last), _same(scores, front), _hands(hands), _background(clean), _inside(edges, last_border), _jump(steps)]
+    return [_ends(start, end, first, last), *_same(scores, front), _hands(hands), _background(clean), _inside(edges, last_border), _jump(steps)]
 
 
 def _ends(start: np.ndarray, end: np.ndarray, first: np.ndarray | None, last: np.ndarray | None) -> Check:
@@ -62,8 +67,8 @@ def apart(picture: np.ndarray, pose: np.ndarray) -> float:
     return float(np.abs(picture.astype(np.int16) - pose[..., :3].astype(np.int16)).mean())
 
 
-def _face(picture: Image.Image, front: np.ndarray | None) -> float | None:
-    """The face score of one picture, None if it shows no face from the front or half from the side, or a face that is too small."""
+def _face(picture: Image.Image, front: np.ndarray | None, turned: Sequence[np.ndarray] = ()) -> tuple[str, float] | None:
+    """Which check this picture belongs to and its face score. None if it shows no face from the front or half from the side, or a face that is too small."""
     if front is None:
         return None
     found = seeing.faces(picture)
@@ -73,15 +78,24 @@ def _face(picture: Image.Image, front: np.ndarray | None) -> float | None:
     if not turn or turn[1] < 0.5 or abs(turn[0]) >= photos.HALF_UP_TO:
         return None
     mine = seeing.face_print(picture, found[0])
-    return None if mine is None else seeing.same(front, mine)
+    if mine is None:
+        return None
+    if turned and turn[0] >= HALF_FROM:
+        return TURNED, max(seeing.same(photo, mine) for photo in turned)
+    return SAME, seeing.same(front, mine)
 
 
-def _same(scores: list[float | None], front: np.ndarray | None) -> Check:
-    seen = [s for s in scores if s is not None]
-    if not seen:
-        return result("clip", "same face", None, None, "Not checked: no photo from the front" if front is None else "")  # the face is not turned to the camera
-    worst, least = min(seen), limit("clip", "same face").min
-    return result("clip", "same face", worst >= least, worst, "" if worst >= least else f"the face changes into another person: face score {worst:.2f}")
+def _same(scores: list[tuple[str, float] | None], front: np.ndarray | None) -> list[Check]:
+    """One line for the pictures from the front, and one more if he turns halfway to the board and there are photos of that."""
+    checks = []
+    for name in (SAME, TURNED):
+        seen = [score for which, score in filter(None, scores) if which == name]
+        if seen:
+            worst, least = min(seen), limit("clip", name).min
+            checks.append(result("clip", name, worst >= least, worst, "" if worst >= least else f"the face changes into another person: face score {worst:.2f}"))
+        elif name == SAME:  # the face is not turned to the camera
+            checks.append(result("clip", name, None, None, "Not checked: no photo from the front" if front is None else ""))
+    return checks
 
 
 def _hands(found: list[int | None]) -> Check:
