@@ -65,7 +65,7 @@ def _image(*pythons: str, ollama: bool = False) -> modal.Image:
 
 
 FILL = _image(ollama=True)
-CLIPS = _image("clips", "finish")
+CLIPS = _image("clips", "finish", "pictures")  # the turns and the looks back get a picture of their middle (steps/look_back.py)
 LIVE = _image("face", "voxcpm", "voice", ollama=True)
 VOLUMES = {"/big/models": models, "/work": work}
 LIMITS = dict(max_containers=1, scaledown_window=2, retries=0)

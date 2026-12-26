@@ -25,7 +25,7 @@ from ..lists import load
 from ..settings import data
 from . import cloud
 
-FILL = ["clips-full", "cutout", "between", "tip", "live-face", "live-face-ear", "voice", "small", "speech", "answers"]
+FILL = ["clips-full", "pictures", "cutout", "between", "tip", "live-face", "live-face-ear", "voice", "small", "speech", "answers"]
 SHORT = "up_2"  # the shortest of the twelve: 17 pictures
 
 
@@ -144,7 +144,7 @@ def fill(ids: list[str] | None = None, shown: Callable[[str], None] = print) -> 
 def practise(shown: Callable[[str], None] = print) -> list[dict]:
     """The way of every step without a GPU, with the stand-ins: a clip from a tiny random model, the drawn face, the live bridge. Nothing of it is a result."""
     a, folder = avatar()
-    clip_jobs(a, folder, [SHORT, "to_board_1", "to_class_1"], "practice-clips")
+    clip_jobs(a, folder, [SHORT, "down_2"], "practice-clips")  # the turns need the picture model, too large for a processor
     upload_jobs("practice-clips", shown)
     upload_avatar(folder, shown)
     done = [cloud.cpu_step("practice: three clips with the stand-in", "jobs", {"run": "practice-clips"}, shown),
