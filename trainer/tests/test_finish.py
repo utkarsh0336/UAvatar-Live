@@ -407,6 +407,43 @@ class TheLight(unittest.TestCase):
         self.assertLess(np.ptp(made[183, 320, :3].astype(int)), 8)
 
 
+class ASleeveAtTheEdge(unittest.TestCase):
+    """While he turns, his elbow touches the left edge for a short time."""
+
+    def clip(self, lefts: list[int]) -> np.ndarray:
+        """An elbow as a round, `lefts`: where it would begin in each picture, less than 0 is outside."""
+        layers = np.zeros((len(lefts), 640, 640, 4), np.uint8)
+        for layer, left in zip(layers, lefts):
+            layer[200:, 150:400] = (150, 175, 210, 255)
+            cv2.circle(layer, (left + 60, 450), 60, (150, 175, 210, 255), -1)
+            layer[400:500, left + 60:200] = (150, 175, 210, 255)
+        return layers
+
+    def touches(self, layers: np.ndarray) -> int:
+        return int((layers[:, :, :2, 3] > 128).any(2).sum())
+
+    def test_he_gets_free_room_and_a_round_elbow_and_the_ends_stay(self):
+        lefts = [30, 25, 20, 14, 9, 5, 2, 0, -2, -3, -2, 1, 4, 8, 13, 18, 24, 30, 33, 35]
+        layers = self.clip(lefts)
+        self.assertGreater(self.touches(layers), 0)
+        free = f.inside(layers)
+        self.assertEqual(self.touches(free), 0)
+        for i in (0, -1):
+            np.testing.assert_array_equal(free[i], layers[i])
+        edge = [(row > 128).argmax() for row in free[9, 430:471, :, 3]]
+        self.assertGreater(edge[0], edge[20])  # round, not cut straight
+        self.assertGreater(edge[-1], edge[20])
+        lines = np.array([(p[450, :, 3] > 128).argmax() for p in free]) - np.maximum(lefts, 0)
+        self.assertLess(np.abs(np.diff(lines)).max(), 4)  # evenly there and back
+
+    def test_everything_else_stays_as_it_is(self):
+        for name, lefts in {"never at the edge": [20] * 20, "too much is missing": [20] * 8 + [-14] * 4 + [20] * 8, "nearly always there": [20] * 3 + [-2] * 14 + [20] * 3,
+                            "already in the pose": [-2] * 5 + [20] * 15}.items():
+            with self.subTest(name):
+                layers = self.clip(lefts)
+                self.assertIs(f.inside(layers), layers)
+
+
 class AHandThatFlies(unittest.TestCase):
     """What moves too far between two raw pictures is shown as the video model made it, never as two hands in one."""
 

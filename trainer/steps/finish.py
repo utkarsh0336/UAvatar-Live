@@ -58,7 +58,7 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
         layers = no_net(same_skin(no_green_light(calm(layers, even), first, last)), first, last)
         layers = even_light(layers, first, last)
         beside = max(clips.apart(on_wall(a[None])[0], on_wall(b[None])[0]) for a, b in ((layers[0], first), (layers[-1], last)))
-        layers = joined(layers, first, last)
+        layers = inside(joined(layers, first, last))
         times = softly(len(frames), round(len(frames) / rate * RATE))
         if job.settings.get("half_way") or "turn" in job.inputs:
             times = without_a_stop(times, layers)
@@ -527,6 +527,58 @@ def joined(layers: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.ndarra
 
 
 # --- c) time ---
+CUT = 6  # pixels of 640: when more of a sleeve than this lies outside the picture, it is not made up
+FREE = 4  # pixels of 640 that stay free beside the sleeve
+
+
+def inside(layers: np.ndarray) -> np.ndarray:
+    """While he turns, an elbow may touch the left edge for a short time, and the edge cuts it straight. Then he goes a few pixels to the right and back again, evenly over
+    the whole clip, and the little piece that was cut off is made round. The first and the last picture stay. Is more missing, the check says so as before."""
+    n, side = len(layers), layers.shape[2]
+    scale = side / 640
+    solid = layers[..., 3] >= 128
+    touches = np.flatnonzero(solid[..., :2].any((1, 2)))
+    if not len(touches) or touches[0] < 3 or touches[-1] > n - 4 or np.ptp(touches) > n / 3:
+        return layers
+    curves = {i: _outside(layers[i, ..., 3]) for i in touches}
+    if any(c is None or c.min() < -CUT * scale for c in curves.values()):
+        return layers
+    most = FREE * scale - min(0.0, min(c.min() for c in curves.values()))
+    if solid[..., side - 2 * int(np.ceil(most)):].any((1, 2))[touches[0]:touches[-1] + 1].any():
+        return layers
+    way = np.interp(np.arange(n), [0, touches[0], touches[-1], n - 1], [0, 1, 1, 0])
+    way = most * (1 - np.cos(np.pi * way)) / 2
+
+    def one(i: int) -> np.ndarray:
+        if way[i] < 1e-3:
+            return layers[i]
+        wide = int(np.ceil(CUT * scale)) + 2
+        p = cv2.copyMakeBorder(layers[i], 0, 0, wide, 0, cv2.BORDER_REPLICATE)
+        p[:, :wide, 3] = 0
+        if i in curves:
+            p[:, :wide, 3] = 255 * np.clip(np.arange(-wide, 0)[None] - curves[i][:, None] + 0.5, 0, 1)
+            p[:, wide:wide + 2, 3] = np.maximum(p[:, wide:wide + 2, 3], 255 * np.clip(np.arange(2)[None] - curves[i][:, None] + 0.5, 0, 1))
+        moved = cv2.warpAffine(weighted(p).astype(np.float32), np.float32([[1, 0, way[i] - wide], [0, 1, 0]]), (side, layers.shape[1]), flags=cv2.INTER_CUBIC)
+        return straight(np.clip(moved, 0, 255).round().astype(np.uint8)[None])[0]
+    return np.stack(_each(one, range(n)))
+
+
+def _outside(mask: np.ndarray) -> np.ndarray | None:
+    """For each row where his outline would be if the picture went on to the left: a round line through the outline above and below the cut. None if the cut is no elbow."""
+    scale = len(mask) / 640
+    rows = np.flatnonzero(mask[:, :2].max(1) >= 128)
+    high, low, more = int(rows[0]), int(rows[-1]), round(18 * scale)
+    if low - high > 60 * scale or len(rows) < 0.8 * (low - high + 1) or high < more or low + more >= len(mask):
+        return None
+    beside = np.r_[high - more:high, low + 1:low + 1 + more]
+    if not (mask[beside] >= 128).any(1).all():
+        return None
+    line = np.polyfit(beside - high, (mask[beside] >= 128).argmax(1), 2)
+    out = np.full(len(mask), np.inf)
+    out[high:low + 1] = np.polyval(line, np.arange(low - high + 1))
+    return out if line[0] > 0 and np.isfinite(out[high:low + 1]).all() else None
+
+
 SOFT = 6  # pictures, a quarter of a second
 CALM = 3.0  # pixels from picture to picture: so far the dense flow moves him alone, from twice as much on it is RIFE alone
 
