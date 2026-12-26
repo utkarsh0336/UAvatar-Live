@@ -4,6 +4,7 @@
  */
 import type { components } from "../../studio/contract";
 import type { Cue } from "../board/board.ts";
+import type { CallFromPage, CallNews } from "./calling.ts";
 
 type Schemas = components["schemas"];
 export type At = Schemas["At"];
@@ -27,6 +28,8 @@ export class Live {
   asking: { take: (m: FromServer, sound: ArrayBuffer | null) => void; lost: () => void } | null = null;
   /** The pictures of the live face go there. */
   face: { take: (m: Schemas["FacePicture"], jpeg: ArrayBuffer) => void } | null = null;
+  /** What the service says about the talk as on a call (calling.ts). Not a message of the contract: trainer/live/call.py. */
+  calling: { take: (m: CallNews) => void } | null = null;
   private before: FromServer | null = null; // its sound or picture is the next binary message
   private socket: WebSocket | null = null;
   private tries = 0;
@@ -56,7 +59,8 @@ export class Live {
         this.before = null;
         return;
       }
-      const m = JSON.parse(e.data) as FromServer;
+      const m = JSON.parse(e.data) as FromServer | CallNews;
+      if (m.type === "call") return void this.calling?.take(m);
       if ((m.type === "sound" && m.question && !m.silent) || m.type === "face") this.before = m;
       else this.take(m);
     };
@@ -86,7 +90,7 @@ export class Live {
     }
   }
 
-  send(m: FromBrowser) {
+  send(m: FromBrowser | CallFromPage) {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(m));
   }
 

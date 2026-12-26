@@ -8,6 +8,8 @@ import type { Avatar, Lesson } from "../studio/api";
 import { counted, lay, pageAt, penAt, strokeAt, type Cue } from "./board/board.ts";
 import { layNote, type Note } from "./board/note.ts";
 import { Asking } from "./player/asking.ts";
+import { Calling } from "./player/calling.ts";
+import { talkTexts } from "./talk-texts.ts";
 import { Clip, classroom, drawBoard, Still, type Seen } from "./player/layers.ts";
 import { Live, type At } from "./player/live.ts";
 import { CloseUp, closeAt, moodAt, type Speaks } from "./player/closeup.ts";
@@ -86,8 +88,11 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   const line = useRef<Live | null>(null);
   const [version, setVersion] = useState(0);
   // A question: the buttons of this drawing of the page stop the clock and let it go on.
-  const buttons = useRef({ stop: (): At => ({ step: "", part: 0, stroke: 0 }), goOn: () => {} });
-  const [asking] = useState(() => new Asking(() => line.current, () => buttons.current.stop(), () => buttons.current.goOn()));
+  const buttons = useRef({ stop: (): At => ({ step: "", part: 0, stroke: 0 }), goOn: (_how: "here" | "again" | "next" = "here") => {} });
+  const [asking] = useState(() => new Asking(() => line.current, () => buttons.current.stop(), (how) => buttons.current.goOn(how)));
+  // The talk as on a call: the microphone stays open, the service hears when a student begins and has finished; he is silent here at once.
+  const [calling] = useState(() => new Calling(() => line.current, asking, () => !!asking.voice || clock.current.playing, () => clock.current.playing || !!asking.voice, () => setVersion((v) => v + 1)));
+  const talk = useMemo(() => talkTexts(), []);
   // The live face, on the body or in the close-up.
   const [face] = useState(() => new LiveFace());
   const [onBody] = useState(() => new OnBody());
@@ -100,13 +105,15 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     const live = (line.current = new Live(where, lesson.id, () => setVersion((v) => v + 1)));
     live.asking = asking;
     live.face = face;
+    live.calling = calling;
     const ready = setInterval(() => live.send({ type: "ready", until: clock.current.t }), 500);
     return () => {
       clearInterval(ready);
+      calling.stop();
       asking.finish(false);
       live.close();
     };
-  }, [avatar.id, lesson.id, asking, face]);
+  }, [avatar.id, lesson.id, asking, face, calling]);
   const cues = useMemo(() => line.current?.cues ?? [], [version]); // eslint-disable-line react-hooks/exhaustive-deps
   const clipsOf = useRef(new Map<string, Clip>());
   const moodNow = useRef(""); // the clip of the mood that plays in the close-up
@@ -351,8 +358,12 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       go(clock.current.t, false);
       return strokeAt(board, clock.current.t) ?? { step: sceneAt(geometry, board, moments, clock.current.t).step, part: 0, stroke: 0 };
     },
-    goOn: () => {
-      const { t } = clock.current;
+    goOn: (how = "here") => {
+      // After a turn of the call: where it stopped, at the beginning of the sentence that was cut, or with the next sentence (he lets the thought go).
+      let { t } = clock.current;
+      const says = geometry.cues.filter((c) => c.what === "say").sort((a, b) => a.at - b.at), now = says.filter((c) => c.at <= t + 0.01).pop();
+      if (how === "again" && now && t < now.at + now.seconds) t = now.at;
+      if (how === "next") t = says.find((c) => c.at > t + 0.01)?.at ?? t;
       if (t > 0 && t < geometry.length) go(t, true);
     },
   };
@@ -474,6 +485,19 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
           </label>
         ))}
       </fieldset>
+      <section className="tc-call" aria-label={talk.t("group")} dir={talk.dir} lang={talk.lang}>
+        <button type="button" className="tc-talk" aria-pressed={calling.open} onClick={() => void (calling.open ? calling.stop() : calling.start())}>
+          <span className={`tc-light${calling.open ? " on" : ""}${calling.now === "listening" ? " hears" : ""}`} aria-hidden="true"
+            style={{ transform: `scale(${1 + (calling.open ? calling.level : 0) * 0.6})` }} />
+          {calling.open ? talk.t("end") : talk.t("talk")}
+        </button>
+        <p className="tc-call-about">{talk.t("about")}</p>
+        <p className="tc-status" role="status" aria-live="polite">
+          {calling.problem || (calling.open && calling.now ? talk.t(calling.now === "open" ? "open" : calling.now) : calling.now === "ended" ? talk.t("ended") : "")}
+          {calling.open && calling.practice && <span className="tc-label">{talk.t("practice")} {calling.practice}</span>}
+        </p>
+        {calling.open && calling.heard && <p className="tc-heard">{talk.t("heard")} “{calling.heard}”</p>}
+      </section>
       <section className="tc-ask" aria-label="Ask a question">
         <form onSubmit={(e) => {
           e.preventDefault();

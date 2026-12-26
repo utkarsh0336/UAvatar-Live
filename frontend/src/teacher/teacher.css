@@ -188,3 +188,81 @@
   width: 18px;
   height: 18px;
 }
+/* The talk as on a video call (player/calling.ts): a light that shows that he listens (PDF 5.3). */
+.tc-call {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid #dfe1e7;
+  border-radius: 12px;
+  background: #fff;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  align-items: center;
+}
+.tc-call .tc-status,
+.tc-call .tc-heard {
+  grid-column: 1 / -1;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+.tc-call .tc-status:empty {
+  display: none;
+}
+.tc-talk {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid #5b3df5;
+  background: #fff;
+  color: #3a24c9;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tc-talk[aria-pressed="true"] {
+  background: #5b3df5;
+  color: #fff;
+}
+.tc-talk:focus-visible {
+  outline: 3px solid #b9adff;
+  outline-offset: 2px;
+}
+.tc-light {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #c9ccd4;
+  transition: transform 80ms linear, background 160ms;
+}
+.tc-light.on {
+  background: #33c27a;
+}
+.tc-light.hears {
+  background: #ffd24a;
+  box-shadow: 0 0 0 4px rgba(255, 210, 74, 0.35);
+}
+.tc-call-about {
+  margin: 0;
+  color: #555b66;
+  font-size: 0.95rem;
+}
+@media (max-width: 560px) {
+  .tc-call {
+    grid-template-columns: 1fr;
+  }
+  .tc-talk {
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-light {
+    transition: none;
+  }
+}

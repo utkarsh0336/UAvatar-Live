@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from typing import Literal, Protocol
@@ -50,6 +51,8 @@ class Asked(Form):
     wrong: list[str] = []
     """Sentences of the last try with a sum that is not right."""
     language: str = "en"
+    avatar: str = ""
+    """Which avatar asks: its name in module 1. The answer comes only from the sets that the knowledge admin attached to it (KNOWLEDGE.md)."""
 
 
 class Reply(Form):
@@ -63,7 +66,7 @@ class Reply(Form):
 class Knowledge(Protocol):
     name: str
 
-    def lesson(self, topic: str, level: str, language: str) -> Lesson: ...
+    def lesson(self, topic: str, level: str, language: str, avatar: str = "") -> Lesson: ...
 
     def ask(self, asked: Asked) -> Reply: ...
 
@@ -77,6 +80,13 @@ def _post(address: str, body: dict | None, seconds: float) -> dict:
     try:
         with urllib.request.urlopen(request, timeout=seconds) as r:
             return json.loads(r.read(1 << 20))
+    except urllib.error.HTTPError as e:  # the door says no, with a sentence: for example that this avatar has no lessons yet
+        try:
+            said = json.loads(e.read(1 << 16))
+            said = said.get("say") or said.get("detail") or said.get("problem", {}).get("say", "") if isinstance(said, dict) else ""
+        except (OSError, ValueError, AttributeError):
+            said = ""
+        raise NoAnswer(f"{e.code}: {said or e.reason}") from None
     except (OSError, ValueError) as e:
         raise NoAnswer(str(e)) from None
 
@@ -109,7 +119,7 @@ class Local:
     def __init__(self, model: str = "qwen3.5:4b", address: str = OLLAMA) -> None:
         self.model, self.address = model, address
 
-    def lesson(self, topic: str, level: str, language: str) -> Lesson:
+    def lesson(self, topic: str, level: str, language: str, avatar: str = "") -> Lesson:
         """There is only this one. The knowledge base will write lessons in the same form."""
         return Lesson(**load("sample_lesson"))
 
@@ -176,9 +186,9 @@ class Http:
     def __init__(self, address: str) -> None:
         self.address = address.rstrip("/")
 
-    def lesson(self, topic: str, level: str, language: str) -> Lesson:
+    def lesson(self, topic: str, level: str, language: str, avatar: str = "") -> Lesson:
         try:
-            return Lesson.model_validate(_post(f"{self.address}/lesson", {"topic": topic, "level": level, "language": language}, 60))
+            return Lesson.model_validate(_post(f"{self.address}/lesson", {"topic": topic, "level": level, "language": language, "avatar": avatar}, 60))
         except ValidationError as e:
             raise NoAnswer(f"The lesson does not have the right form: {e.errors()[0]['msg']}.") from None
 
@@ -193,6 +203,21 @@ def knowledge() -> Knowledge:
     """The one that trainer.toml names: an address below [knowledge], else the local one."""
     address = os.environ.get("TRAINER_KNOWLEDGE", settings().knowledge)
     return Http(address) if address else Local()
+
+
+NO_LESSONS = re.compile(r"no lessons?( yet)?|no (sets?|books?|material)|nothing (is )?attached", re.I)
+
+
+def has_lessons(source: Knowledge, avatar: str, language: str = "en") -> bool | None:
+    """Has the knowledge admin attached a set to this avatar? The door says so with its lesson: none, or the sentence that he has no lessons yet.
+    None: the door cannot be reached, so it is not known."""
+    try:
+        source.lesson("", "", language, avatar)
+        return True
+    except NoAnswer as e:
+        return False if NO_LESSONS.search(str(e)) else None
+    except (ValidationError, TypeError, ValueError):
+        return None
 
 
 def _short(reply: Reply) -> bool:
@@ -210,7 +235,9 @@ def answer(source: Knowledge, asked: Asked, lesson_sums: list[str], tell: Callab
             return Reply(kind="about the lesson", sure=False)
         reply.sentences = [s for s in (re.sub(r"[*_`#]", "", s).strip() for s in reply.sentences) if s]
         if reply.kind != "about the lesson" or not reply.sure:
-            return Reply(kind=reply.kind, sure=False)
+            # Only the door's own honest sentence of "not sure", for example that he has no lessons yet; nothing that it says to another subject
+            honest = reply.sentences[:1] if reply.kind == "about the lesson" and NO_LESSONS.search(" ".join(reply.sentences[:1])) else []
+            return Reply(kind=reply.kind, sure=False, sentences=honest)
         wrong = sums.wrong([*reply.sentences, *[reply.side_note] * bool(reply.side_note)], lesson_sums)
         if not wrong and _short(reply):
             return reply

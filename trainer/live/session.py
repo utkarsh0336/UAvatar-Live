@@ -8,6 +8,7 @@ says hello again with the last stroke, and the lesson goes on there: the same le
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from collections.abc import Awaitable, Callable
 
@@ -149,6 +150,16 @@ async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str
                 if questions:
                     questions.hears(text)
                 continue
+            if '"call"' in text[:40] and questions is not None and session.started:  # the talk as on a video call (call.py): not a message of the contract
+                try:
+                    talk_message = json.loads(text)
+                except ValueError:
+                    talk_message = {}
+                if isinstance(talk_message, dict) and talk_message.get("type") == "call":
+                    if faces and talk_message.get("what") == "stopped":
+                        faces.hears(Pause(type="pause", at=session.stroke or At(step=session.lesson.steps[0].id, part=0, stroke=0)))
+                    await questions.talks(talk_message)
+                    continue
             try:
                 message = READ.validate_json(text)
             except ValidationError as wrong:
@@ -184,6 +195,8 @@ async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str
     finally:
         if questions:
             await questions.stop()
+            if getattr(questions, "call", None):
+                await questions.call.close()
         if faces:
             await faces.stop()
         sender.cancel()

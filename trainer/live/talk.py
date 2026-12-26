@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from ..contract.models import Answer, At, Clear, FromServer, LiveProblem, Problem, Question, React, SideNote, Sound, Status, View
 from . import knowledge as contents
 from . import rules
+from .call import Call, Hands
 from .sentences import ALWAYS, ANOTHER_WAY, CLEAR, GO_ON, NOT_HEARD, READY, TO_THE_TEACHER, tone_of
 from .session import Session
 from .speech import MOST_SOUND, Speech, Spoken
@@ -48,6 +49,11 @@ class Talk:
         self.wants: asyncio.Future[bool] | None = None
         self.now = ""
         self.lasts = 0.0  # seconds of sound that were sent since the last question to the student
+        self.call: Call | None = None  # the talk as on a video call, while the page has it open (call.py)
+        self.rest = b""  # of the microphone, less than one piece
+        # Which avatar asks the door for contents: the service gives its id to `pass_on` (service/avatars.py), and that is its name in module 1.
+        self.avatar = str(getattr(pass_on, "args", ("",))[0] or "")
+        self._lessons: bool | None = None
 
     def busy(self) -> bool:
         return self.task is not None and not self.task.done()
@@ -68,8 +74,58 @@ class Talk:
             await self.take(Waiting(m.id, m.at, text=m.text))
 
     def hears(self, piece: bytes) -> None:
+        if self.call:  # the microphone is open all the time: every 20 ms to the call
+            data, size = self.rest + piece, turns_frame()
+            whole = len(data) // size * size
+            for i in range(0, whole, size):
+                self.call.piece(data[i:i + size])
+            self.rest = data[whole:]
+            return
         if self.speaks and len(self.speaks[1]) < MOST_SOUND:
             self.speaks[1].extend(piece)
+
+    # --- the talk as on a video call ---
+    async def talks(self, m: dict) -> None:
+        """A message of the page for the call: open, close, stopped (the page stopped the lesson for the student), typed."""
+        what = m.get("what")
+        if what == "open":
+            if self.call:
+                await self.call.close()
+            self.call = Call(self._hands(), self.send, teacher=self.session.lesson.teacher, mood=self.session.lesson.mood, in_lesson=bool(m.get("lesson", True)),
+                             pose=lambda: self.session.pose_at(self.session.stroke) if self.session.stroke else "ready",
+                             pass_on=lambda question, why: self.pass_on(question, self.session.stroke.step if self.session.stroke else "", why))
+            await self.call.open(greet=bool(m.get("greet", False)))
+        elif self.call is None:
+            return
+        elif what == "close":
+            await self.call.close()
+            self.call = None
+        elif what == "stopped":
+            await self.call.stopped(bool(m.get("playing")))
+        elif what == "typed" and str(m.get("text", "")).strip():
+            await self.call.typed(str(m["text"])[:contents.MOST_QUESTION])
+
+    def _hands(self) -> Hands:
+        lesson = self.session.lesson
+
+        def think(question: str, said: list[str]) -> contents.Reply:
+            at = self.session.stroke or At(step=lesson.steps[0].id, part=0, stroke=0)
+            place, sums = self._place(at)
+            place = place.model_copy(update={"said": [*place.said, *said]})
+            asked = contents.Asked(question=question, place=place, language=lesson.language, avatar=self.avatar)
+            return contents.answer(self.source, asked, sums)
+
+        def lessons() -> bool | None:
+            if self._lessons is None:
+                self._lessons = contents.has_lessons(self.source, self.avatar, lesson.language)
+            return self._lessons
+
+        def hear(sound: bytes) -> tuple[str | None, float]:
+            return self.speech.hear_sure(sound, f"A lesson: {lesson.title}.")
+
+        practice = [p for p in (self.speech.practice(), "the knowledge of this PC" if self.source.name == "local" else "") if p]
+        return Hands(hear=hear, think=think, speak=lambda text, tone: self.speech.speak(text, tone_of(text, mood=lesson.mood) if tone == "calm" else tone),
+                     lessons=lessons, practice=" and ".join(practice))
 
     async def take(self, w: Waiting) -> None:
         if len(self.queue) >= MOST_WAITING:
@@ -85,7 +141,7 @@ class Talk:
             self.wants.set_result(m.clear)
 
     async def stop(self) -> None:
-        """The student wants to go on now, or has gone."""
+        """The student wants to go on now, or has gone. An open call stays open."""
         self.queue.clear()
         self.speaks = None
         if self.task and not self.task.done():
@@ -199,3 +255,8 @@ class Talk:
         words = [{"word": w, "at": a, "seconds": s} for w, a, s in spoken.words]
         await self.send(Sound(type="sound", id=f"{question}-{self.said}", at=0, seconds=spoken.seconds, words=words, question=question, text=text, silent=not spoken.sound), spoken.sound)
         return spoken
+
+
+def turns_frame() -> int:
+    from .turns import FRAME
+    return FRAME * 2

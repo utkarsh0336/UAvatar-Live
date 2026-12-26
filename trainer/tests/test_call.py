@@ -1,0 +1,323 @@
+"""His talk as on a video call (trainer/live/call.py, turns.py): when a turn begins and ends, the small signs, interruptions, the way back, and the knowledge
+door with the avatar. No GPU, no sound card, no internet: the student is a hum, and the ear knows what was said."""
+from __future__ import annotations
+
+import asyncio
+import functools
+import random
+import unittest
+
+import numpy as np
+
+from ..contract import Lesson
+from ..contract.models import Sound
+from ..lists import load
+from ..live import knowledge, knowledge_server, session, talk, turns
+from ..live.call import Call, CallNews, Hands
+from ..live.speech import Spoken
+from ..live.turns import FRAME, RATE
+
+SILENCE = np.zeros(FRAME, "<i2").tobytes()
+
+
+def hum(seconds: float, loud: float = 0.3) -> list[bytes]:
+    t = np.arange(int(seconds * RATE)) / RATE
+    s = (loud * np.sin(2 * np.pi * 180 * t) * 32767).astype("<i2").tobytes()
+    return [s[i:i + FRAME * 2] for i in range(0, len(s) - FRAME * 2 + 1, FRAME * 2)]
+
+
+def quiet(seconds: float) -> list[bytes]:
+    noise = np.random.default_rng(1).normal(0, 0.002, int(seconds * RATE))
+    s = (noise * 32767).astype("<i2").tobytes()
+    return [s[i:i + FRAME * 2] for i in range(0, len(s) - FRAME * 2 + 1, FRAME * 2)]
+
+
+class Rules(unittest.TestCase):
+    def test_a_pause_for_thinking_is_no_end(self):
+        for text in ("Why do we", "um", "I want to know about the", "and", "What is the", "So because", "Can you"):
+            self.assertEqual(turns.needed(text), turns.LONG, text)
+        for text in ("What does three x mean?", "Why do we have to do it on both sides?", "Bye.", "Okay."):
+            self.assertEqual(turns.needed(text), turns.QUICK, text)
+        self.assertGreater(turns.needed("What is x?", habit=0.5), turns.needed("What is x?"), "a student who thinks aloud gets more time")
+
+    def test_kinds(self):
+        for text, kind in (("Hello!", "hello"), ("hi there", "hello"), ("My name is Dana.", "name"), ("I'm Omar", "name"), ("okay", "yes"), ("mhm", "yes"),
+                           ("Stop, I got it.", "stop"), ("Can you say that again?", "again"), ("Slower please", "slower"), ("Thanks!", "thanks"),
+                           ("Bye.", "bye"), ("I have to go now", "bye"), ("What does three x mean?", "question"), ("I'm confused about the five", "question"),
+                           ("No.", "no"), ("", "nothing")):
+            self.assertEqual(turns.kind(text), kind, text)
+        self.assertEqual(turns.name_in("hello, my name is dana"), "Dana")
+        self.assertEqual(turns.name_in("I am confused"), "")
+
+    def test_a_sign_never_twice_in_a_row(self):
+        signs = turns.Signs(random.Random(3))
+        given = [signs.next()[0] for _ in range(300)]
+        self.assertFalse([a for a, b in zip(given, given[1:]) if a == b])
+        self.assertGreaterEqual(len(set(given)), 5)
+        self.assertFalse({"nod", "okay"} & {signs.next(answer_of_student=True)[0] for _ in range(100)}, "no nod before an answer of a student is checked")
+
+    def test_short_sentences_with_breath(self):
+        made = turns.lines(["If we take five from only one side, the scale tips over, and nobody wants that in a lesson about balance.", "So x is five."], random.Random(1))
+        self.assertGreater(len(made), 2, "a long sentence is cut")
+        self.assertEqual(made[0].pause, 0)
+        self.assertTrue(all(0.14 <= m.pause <= 0.24 for m in made[1:-1]), [m.pause for m in made])
+        self.assertGreaterEqual(made[-1].pause, 0.5, "a pause before a result")
+
+    def test_the_listener(self):
+        ear = turns.Listener()
+        said = [ear.piece(p) for p in quiet(1.0)]
+        self.assertFalse(any(said), "the room is no student")
+        self.assertFalse(any(ear.piece(p) for p in hum(0.06)), "a click is no student")
+        said = [ear.piece(p) for p in quiet(0.3) + hum(0.6)]
+        self.assertEqual(said.count("begins"), 1)
+        self.assertLessEqual(said.index("begins") - len(quiet(0.3)), turns.BEGIN, "within 0.1 s of voice")
+        said = [ear.piece(p) for p in quiet(0.5) + hum(0.3)]
+        self.assertEqual([s for s in said if s], ["pause", "goes_on"])
+        self.assertGreater(len(ear.end()), RATE * 2 * 1.0)
+
+
+class Mind:
+    """The knowledge: prepared answers, and what it was asked."""
+
+    def __init__(self, seconds: float = 0.05) -> None:
+        self.asked, self.seconds = [], seconds
+
+    def __call__(self, question: str, said: list[str]) -> knowledge.Reply:
+        import time
+        time.sleep(self.seconds)
+        self.asked.append((question, said))
+        if "three x" in question:
+            return knowledge.Reply(kind="about the lesson", sure=True, sentences=["Three x means three times x.", "It is x, plus x, plus x."])
+        if "football" in question:
+            return knowledge.Reply(kind="another subject", sure=False)
+        if "both sides" in question:
+            return knowledge.Reply(kind="about the lesson", sure=True, sentences=["Think of the scale again.", "If we take five from only one side, the scale tips over.",
+                                                                                 "If we take five from both sides, it stays level."])
+        return knowledge.Reply(kind="about the lesson", sure=False)
+
+
+class Talking(unittest.TestCase):
+    """A call in fast time: his sentences last 0.08 s a word, and the ear knows what the student said."""
+
+    def setUp(self):
+        self.said_by_student: list[tuple[int, str]] = []  # from which piece on, which words
+        self.sent: list = []
+
+    def run_call(self, script, lessons=True, think=None, greet=False, seconds=0.08):
+        async def go():
+            pieces = [0]
+
+            def hear(sound: bytes):
+                began = max((i for i, _ in self.said_by_student if i <= pieces[0]), default=None)
+                words = " ".join(t for i, t in self.said_by_student if began is not None and i >= began - 60 and i <= pieces[0])
+                return (words, 1.0) if words else ("", 0.0)
+
+            def speak(text: str, tone: str) -> Spoken:
+                n = len(text.split())
+                return Spoken(b"", round(seconds * n + 0.05, 3), tuple((w, i * seconds, seconds) for i, w in enumerate(text.split())))
+
+            async def send(m, sound: bytes):
+                self.sent.append(m)
+
+            mind = think or Mind()
+            call = Call(Hands(hear=hear, think=mind, speak=speak, lessons=lambda: lessons, practice="test"), send, seed=2)
+            await call.open(greet=greet)
+            for what in script:
+                if isinstance(what, tuple) and what[0] == "until_quiet":
+                    for _ in range(400):
+                        if call.state == "quiet" and not call.listener.speaking:
+                            break
+                        await self.feed(call, quiet(0.02), pieces)
+                    continue
+                if isinstance(what, tuple) and what[0] == "into":  # wait until he speaks, then the next words come into it
+                    for _ in range(400):
+                        if call._speaks() and call.spoke:
+                            break
+                        await self.feed(call, quiet(0.02), pieces)
+                    await self.feed(call, quiet(what[1]), pieces)
+                    continue
+                if isinstance(what, str):
+                    self.said_by_student.append((pieces[0], what))
+                    await self.feed(call, hum(0.25 * len(what.split())), pieces)
+                else:
+                    await self.feed(call, quiet(what), pieces)
+            await call.close()
+            return call
+        return asyncio.run(go())
+
+    async def feed(self, call, pieces_of_sound, pieces):
+        for p in pieces_of_sound:
+            call.piece(p)
+            pieces[0] += 1
+            await asyncio.sleep(0.02)
+
+    def says(self, call) -> list[str]:
+        return [d["text"] for _, what, d in call.record.events if what == "says"]
+
+    def test_a_question_gets_a_sign_and_the_answer_soon(self):
+        call = self.run_call([0.3, "What does three x mean?", ("until_quiet",)])
+        said = self.says(call)
+        self.assertIn("Three x means three times x.", said)
+        self.assertEqual(len(call.first["answer"]), 1)
+        self.assertLess(call.first["answer"][0], turns.QUICK + 1.0, "the first word of the answer, after the end of the turn")
+        self.assertTrue(any(w == "sign" for _, w, _ in call.record.events), "a small sign that he heard")
+        self.assertTrue(any(isinstance(m, Sound) and m.question and m.text for m in self.sent))
+
+    def test_he_waits_through_a_pause_for_thinking(self):
+        call = self.run_call([0.3, "Why do we", 1.4, "have to do it on both sides?", ("until_quiet",)])
+        events = [w for _, w, _ in call.record.events]
+        self.assertEqual(events.count("student ends"), 1, call.record.events)
+        self.assertEqual(events.count("student goes on"), 1)
+        first_says = next(t for t, w, d in call.record.events if w == "says")
+        ends = next(t for t, w, _ in call.record.events if w == "student ends")
+        self.assertGreaterEqual(first_says, ends, "he never speaks into the sentence")
+        self.assertIn("Think of the scale again.", self.says(call))
+
+    def test_interrupted_he_is_silent_and_takes_up_his_thought(self):
+        call = self.run_call([0.3, "Why do we have to do it on both sides?", ("into", 0.5), "Okay.", ("until_quiet",)], seconds=0.3)
+        events = [(t, w, d) for t, w, d in call.record.events]
+        hush = [e for e in events if e[1] == "hush"]
+        self.assertEqual(len(hush), 1, events)
+        begins = [t for t, w, _ in events if w == "student begins"][1]
+        self.assertLess(hush[0][0] - begins, 0.1, "silent at once")
+        self.assertTrue(hush[0][2]["cut"])
+        said = self.says(call)
+        cut = hush[0][2]["cut"]
+        self.assertGreaterEqual(said.count(cut), 2, "the sentence that was cut comes again")
+        self.assertEqual(said[-1], "If we take five from both sides, it stays level.", "and the rest of the thought")
+
+    def test_stop_lets_the_thought_go(self):
+        call = self.run_call([0.3, "Why do we have to do it on both sides?", ("into", 0.3), "Stop, I got it.", ("until_quiet",)])
+        said = self.says(call)
+        self.assertNotIn("If we take five from both sides, it stays level.", said)
+        self.assertIn(said[-1], turns.SAY["stop"])
+
+    def test_honest_and_back(self):
+        call = self.run_call([0.3, "Who will win the football game tonight?", ("until_quiet",), "What is the capital of France?", ("until_quiet",)])
+        said = " ".join(self.says(call))
+        self.assertTrue(any(s in said for s in turns.SAY["another subject"]), said)
+        self.assertTrue(any(s in said for s in turns.SAY["not_known"]), said)
+        self.assertNotIn("Paris", said)
+
+    def test_he_remembers_the_name_and_the_question(self):
+        call = self.run_call([0.3, "My name is Dana.", ("until_quiet",), "What does three x mean?", ("until_quiet",), "What does three x mean?", ("until_quiet",),
+                              "Bye.", ("until_quiet",)])
+        said = self.says(call)
+        self.assertTrue(any("Dana" in s for s in said[:3]))
+        self.assertTrue(any(s in said for s in turns.SAY["said_before"]), "the same question again")
+        self.assertIn("Dana", said[-1], "the goodbye with the name")
+        self.assertTrue(call.ended)
+
+    def test_without_lessons(self):
+        call = self.run_call([("until_quiet",), 0.2, "What does three x mean?", ("until_quiet",)], lessons=False, greet=True,
+                             think=lambda q, s: knowledge.Reply(kind="about the lesson", sure=False, sentences=["I have no lessons yet."]))
+        said = self.says(call)
+        self.assertIn(turns.SAY["no_lessons"][0], said[:2])
+        self.assertNotIn("Three x means three times x.", said)
+
+    def test_a_silent_student_gets_a_friendly_word(self):
+        import trainer.live.call as c
+        old, c.NUDGE = c.NUDGE, 0.6
+        try:
+            call = self.run_call([("until_quiet",), 3.0], greet=True)
+        finally:
+            c.NUDGE = old
+        said = self.says(call)
+        self.assertTrue(any(s in said for s in turns.SAY["nudge"]), said)
+        nudges = [d["n"] for _, w, d in call.record.events if w == "nudge"]
+        self.assertEqual(nudges, [1, 2])
+
+
+class TheDoor(unittest.TestCase):
+    """The knowledge comes through the door of KNOWLEDGE.md with `avatar`: only from the sets attached to him."""
+
+    def test_only_from_the_attached_sets(self):
+        place = knowledge.Place(lesson="equation-1", title="Find the value of x", step="s09")
+        with knowledge_server.running() as door:
+            source = knowledge.Http(door)
+            self.assertTrue(knowledge.has_lessons(source, "eitan"))
+            self.assertFalse(knowledge.has_lessons(source, "noa"))
+            right = knowledge.answer(source, knowledge.Asked(question="What does three x mean?", place=place, avatar="eitan"), [])
+            self.assertTrue(right.sure)
+            none = knowledge.answer(source, knowledge.Asked(question="What does three x mean?", place=place, avatar="noa"), [])
+            self.assertFalse(none.sure)
+            self.assertEqual(none.sentences, [knowledge_server.NO_LESSONS])
+        with knowledge_server.running() as door:
+            self.assertIsNone(knowledge.has_lessons(knowledge.Http(door + "/gone"), "eitan"), "not known when the door is not there")
+
+    def test_the_avatar_goes_along(self):
+        """The service gives the id of the avatar to the list for the teacher; the talk sends it through the door."""
+        lesson = Lesson(**load("sample_lesson"))
+        s = session.Session(lesson, "")
+
+        async def send(m, sound=b""):
+            pass
+
+        with knowledge_server.running() as door:
+            source = knowledge.Http(door)
+            asked = []
+            real = source.ask
+            source.ask = lambda a: (asked.append(a), real(a))[1]
+            t = talk.Talk(s, source, _NoSpeech(), send, functools.partial(lambda avatar, lesson, q, step, why: None, "noa", lesson.id))
+            self.assertEqual(t.avatar, "noa")
+            reply = t._hands().think("What does three x mean?", ["Student: hello"])
+            self.assertFalse(reply.sure)
+            self.assertEqual(asked[0].avatar, "noa")
+            self.assertIn("Student: hello", asked[0].place.said)
+            self.assertFalse(t._hands().lessons())
+
+
+class _NoSpeech:
+    own = None
+
+    def practice(self) -> str:
+        return "none"
+
+    def hear_sure(self, sound, hint=""):
+        return None, 0.0
+
+    def speak(self, text, tone="calm", own=True):
+        return Spoken(b"", 1.0, ())
+
+
+class TheSocket(unittest.TestCase):
+    """The page opens the call on the live socket of the lesson; its microphone goes to the call."""
+
+    def test_open_and_pieces(self):
+        lesson = Lesson(**load("sample_lesson"))
+        s = session.Session(lesson, "")
+        got: list = []
+        incoming: asyncio.Queue = asyncio.Queue()
+
+        async def go():
+            for m in ('{"type": "hello", "lesson": "%s"}' % lesson.id, '{"type": "call", "what": "open", "lesson": true}', *[p for p in quiet(0.2) + hum(0.4)]):
+                await incoming.put(m)
+
+            async def receive():
+                m = await incoming.get()
+                if m is None:
+                    raise ConnectionError
+                return m
+
+            async def send(part):
+                got.append(part)
+
+            with knowledge_server.running() as door:
+                source = knowledge.Http(door)
+                runner = asyncio.ensure_future(session.run(receive, send, s, lambda out: talk.Talk(s, source, _NoSpeech(), out,
+                                                                                                    functools.partial(lambda *a: None, "eitan", lesson.id))))
+                for _ in range(100):
+                    await asyncio.sleep(0.02)
+                    if any('"listening"' in p for p in got if isinstance(p, str)):
+                        break
+                await incoming.put('{"type": "bye"}')
+                await asyncio.wait_for(runner, 5)
+
+        asyncio.run(go())
+        texts = [p for p in got if isinstance(p, str)]
+        self.assertTrue(any('"type":"call"' in p and '"open"' in p for p in texts), texts[:5])
+        self.assertTrue(any('"type":"call"' in p and '"listening"' in p for p in texts), "the microphone reached the call")
+
+
+if __name__ == "__main__":
+    unittest.main()
