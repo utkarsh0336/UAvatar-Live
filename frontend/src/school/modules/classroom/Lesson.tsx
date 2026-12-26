@@ -3,7 +3,7 @@ import { call, type Refused } from "../../kit/api";
 import { Offered } from "../../kit/offers";
 import { useTexts } from "../../kit/texts";
 import { Icon } from "../../kit/ui";
-import { clockNow, fileOf, stepAt, useChannel, voice as newVoice, type Answer, type Clock, type Message, type Script, type Session, type State } from "./live";
+import { clockNow, fileOf, isHushed, sing, stepAt, unhush, useChannel, voice as newVoice, type Answer, type Clock, type Message, type Script, type Session, type State } from "./live";
 import { boardAt, Clip, drawBoard, lookFor, room, STAGE, Still, type Figure } from "./stage";
 
 /** Everything a screen knows about the running lesson, from the service and from its channel. One channel per page. */
@@ -44,6 +44,7 @@ export function useLesson(id: string, screen: "board" | "console" | "student", o
   const line = useChannel(id, screen, (m) => {
     const d = m.data;
     if (m.kind === "state") {
+      unhush(); // the service has answered: from now on the page follows the state it sent
       setLive((l) => ({ ...l, state: d.state as State, muted: !!d.muted, clock: d.clock as Clock, since: performance.now() }));
       if (d.state !== "running") setAnswer(null);
       setSession((s) => s && { ...s, state: d.state as State, muted: !!d.muted, approval: !!d.approval });
@@ -126,7 +127,7 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
           now?.reset();
           changed = performance.now();
         }
-        const moving = l.state === "running" || m.kind === "listen";
+        const moving = (l.state === "running" || m.kind === "listen") && !isHushed();
         if (moving) now?.play();
         else now?.pause();
         ctx.drawImage(back, 0, 0);
@@ -137,7 +138,7 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
         // The voice of the lesson follows the clock.
         const step = m.kind === "lesson" ? m.step : null, audio = voice.current;
         if (!m.answering) {
-          if (step?.audio && !quiet) {
+          if (step?.audio && !quiet && !isHushed()) {
             const into = m.at.t - step.start;
             if (playing.current !== step.audio) {
               playing.current = step.audio;
@@ -148,10 +149,10 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
                 if (voice.current !== a || !url) return;
                 a.src = url;
                 a.currentTime = Math.max(0, momentOf(lessonRef.current, performance.now())!.at.t - step.start);
-                void a.play().catch(() => undefined);
+                void sing(a).catch(() => undefined);
               });
             } else if (audio && audio.src && !audio.paused && Math.abs(audio.currentTime - into) > 0.35 && into < (audio.duration || 99)) audio.currentTime = into;
-            else if (audio && audio.src && audio.paused && into < (audio.duration || 0) - 0.2) void audio.play().catch(() => undefined);
+            else if (audio && audio.src && audio.paused && !isHushed() && into < (audio.duration || 0) - 0.2) void sing(audio).catch(() => undefined);
           } else if (audio && playing.current && !playing.current.startsWith("answer:")) {
             audio.pause();
             playing.current = "";
@@ -162,7 +163,8 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
           const next = m.answering ? "" : said || (m.kind === "lesson" && m.step ? m.step.say : "");
           return m.answering ? c : next;
         });
-        setShown((s) => (s.kind === m.kind ? s : { kind: m.kind, part: 0 }));
+        const kind = isHushed() ? "hushed" : m.kind;
+        setShown((s) => (s.kind === kind ? s : { kind, part: 0 }));
       }
       frame = requestAnimationFrame(tick);
     };
@@ -186,7 +188,7 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
     voice.current?.pause();
     void (async () => {
       for (const [i, part] of a.a.parts.entries()) {
-        if (gone) return;
+        if (gone || isHushed()) return;
         setCaption(part.text);
         setShown({ kind: "answer", part: i });
         const url = part.audio && !quiet ? await fileOf(sessionId, part.audio) : "";
@@ -196,9 +198,10 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
           playing.current = `answer:${i}`;
           await new Promise<void>((done) => {
             s.onended = () => done();
+            s.onpause = () => done();
             s.onerror = () => done();
             setTimeout(done, 20000);
-            void s.play().catch(() => done());
+            void sing(s).catch(() => done());
           });
         } else await new Promise((r) => setTimeout(r, Math.max(1600, (part.text.split(" ").length / 2.4) * 1000)));
       }
@@ -215,7 +218,7 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
 
   if (!script || !session) return <div className="cl-stage cl-stage--empty" aria-busy="true"><p>{t("kit.loading")}</p></div>;
   const name = script.teacher.name || session.avatar_name;
-  const status = lesson.state === "taken_over" ? t("classroom.status.taken_over") : lesson.state === "paused" ? t("classroom.status.paused") : lesson.state === "ended" ? t("classroom.status.ended")
+  const status = shown.kind === "hushed" && lesson.state === "running" ? t("classroom.status.paused") : lesson.state === "taken_over" ? t("classroom.status.taken_over") : lesson.state === "paused" ? t("classroom.status.paused") : lesson.state === "ended" ? t("classroom.status.ended")
     : lesson.state === "planned" ? t("classroom.status.planned") : lesson.listening ? t("classroom.status.listening") : shown.kind === "answer" ? t("classroom.status.answering") : t("classroom.status.teaching");
   return (
     <figure className={`cl-stage ${small ? "cl-stage--small" : ""}`} lang={script.language} dir={script.direction}>

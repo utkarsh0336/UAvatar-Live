@@ -66,7 +66,7 @@
   "classroom.asked.approval": "המורה בודק/ת קודם את התשובה שלו.",
   "classroom.asked.not_running": "השיעור עצור. השאלה שלכם אצל המורה.",
   "classroom.asked.taken_over": "המורה מוביל/ה עכשיו, והשאלה שלכם אצלו/ה.",
-  "classroom.asked.not_heard": "הוא לא הצליח להבין את ההקלטה. היא אצל המורה. אפשר גם להקליד.",
+  "classroom.asked.not_heard": "הוא עדיין לא מבין שאלות בקול. הקלידו את השאלה או בחרו תמונה.",
   "classroom.asked.slower": "המורה יודע/ת שאתם רוצים לאט יותר.",
   "classroom.asked.help": "המורה יודע/ת שאתם צריכים עזרה.",
   "classroom.asked.done": "המורה ענה/תה.",
@@ -191,5 +191,6 @@
   "classroom.note.busy": "נשאלה בזמן שהוא ענה על שאלה אחרת.",
   "classroom.quiz": "שאלה בשבילכם",
   "classroom.quiz_later": "השאלה של השיעור תופיע כאן.",
-  "problem.too_many": "שאלתם הרבה שאלות בזמן קצר. חכו מעט, או הרימו יד."
+  "problem.too_many": "שאלתם הרבה שאלות בזמן קצר. חכו מעט, או הרימו יד.",
+  "classroom.speaking": "מדברים אל ה-AI בטלפון: {names}"
 }

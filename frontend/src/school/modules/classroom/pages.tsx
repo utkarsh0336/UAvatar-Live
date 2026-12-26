@@ -385,12 +385,15 @@ function Console({ params }: { params: Record<string, string> }) {
   const [wrong, setWrong] = useState<Refused>();
   const [ending, setEnding] = useState(false);
   const [saying, setSaying] = useState("");
+  const [speaking, setSpeaking] = useState<Record<string, string>>({});
   const [, setTick] = useState(0);
   const loadPeople = useCallback(() => void call<Member[]>("GET", `/classroom/sessions/${params.id}/people`).then(setPeople, () => undefined), [params.id]);
   const loadQuestions = useCallback(() => void call<Asked[]>("GET", `/classroom/sessions/${params.id}/questions`).then(setQuestions, () => undefined), [params.id]);
   const lesson = useLesson(params.id, "console", (m) => {
     if (m.kind === "joined" || m.kind === "hand" || m.kind === "hands") loadPeople();
     if (m.kind === "question") (loadQuestions(), loadPeople());
+    // A student holds "Ask": only a sign for the teacher. It never stops the lesson.
+    if (m.kind === "speaking") setSpeaking((all) => ({ ...Object.fromEntries(Object.entries(all).filter(([p]) => p !== m.data.person)), ...(m.data.on ? { [String(m.data.person)]: String(m.data.name) } : {}) }));
   });
   useEffect(() => (loadPeople(), loadQuestions()), [loadPeople, loadQuestions]);
   useEffect(() => {
@@ -501,6 +504,12 @@ function Console({ params }: { params: Record<string, string> }) {
         <div className="cl-console__side">
           <Card title={t("classroom.who_title", { n: people.filter((p) => p.here).length, of: people.length })}>
             <p className="cl-muted">{t("classroom.who_about")}</p>
+            {Object.keys(speaking).length > 0 && (
+              <div className="cl-hands" role="status">
+                <Icon name="mic" size={20} />
+                <span>{t("classroom.speaking", { names: Object.values(speaking).join(", ") })}</span>
+              </div>
+            )}
             {hands.length > 0 && (
               <div className="cl-hands" role="status">
                 <Icon name="hand" size={20} />

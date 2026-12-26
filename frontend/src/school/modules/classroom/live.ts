@@ -86,10 +86,23 @@ export function voice(url = "") {
   a.addEventListener("ended", () => voices.delete(a));
   return a;
 }
+/**
+ * Stop at the big screen or the console: this page is silent in this very moment, before the service has heard of it, and stays silent until the service
+ * answers with the new state of the lesson (also when it cannot be reached).
+ */
+let hushed = false;
+export const isHushed = () => hushed;
 export function silence() {
+  hushed = true;
   voices.forEach((a) => a.pause());
-  voices.clear();
   document.querySelectorAll("audio").forEach((a) => a.pause());
+}
+export const unhush = () => void (hushed = false);
+/** One voice at a time: before one starts, every other one stops. Nothing starts while the page is silenced. */
+export function sing(a: HTMLAudioElement) {
+  if (hushed) return Promise.resolve();
+  voices.forEach((v) => v !== a && v.pause());
+  return a.play();
 }
 export interface Message {
   n: number;

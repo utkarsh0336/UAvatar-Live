@@ -352,10 +352,10 @@ def test_while_taken_over_questions_go_to_the_teacher(client, as_, lesson):
 def test_a_spoken_question_is_never_kept_as_sound(client, as_, lesson):
     running(client, as_, lesson)
     joined(client, as_, lesson)
-    with screen(client, as_, lesson) as board:
-        until(board, "hello")
+    with screen(client, as_, lesson, kind="console") as desk:
+        until(desk, "hello")
         assert client.post(f"/classroom/sessions/{lesson['id']}/listening", headers=as_("student1@haifa"), json={"on": True}).status_code == 200
-        assert until(board, "listening")["data"]["on"] is True, "every screen shows that he listens"
+        assert until(desk, "speaking")["data"]["on"] is True, "the teacher sees that a student speaks to the AI"
     answer = client.post(f"/classroom/sessions/{lesson['id']}/ask-voice", headers=as_("student1@haifa") | {"Content-Type": "application/octet-stream"}, content=b"\x00\x01" * 16000)
     assert answer.status_code == 201 and answer.json()["state"] == "waiting" and answer.json()["note"] == "not_heard", "the practice teacher has no ear"
     with db.pool().connection() as c:
@@ -525,3 +525,37 @@ def test_students_of_a_young_class_do_not_watch_either(client, as_, lesson, monk
                    client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student1@haifa"), json={"way": "text", "text": "Hi?"})):
         assert answer.status_code == 403 and answer.json()["code"] == "not_for_class", answer.text
     assert client.post("/classroom/ticket", headers=as_("teacher@haifa"), json={"session_id": lesson["id"], "screen": "board"}).status_code == 200
+
+
+def test_again_counts_like_a_question(client, as_, lesson):
+    """Review 2: "say that again" skipped the one-a-minute rule and the teacher's yes."""
+    running(client, as_, lesson)
+    joined(client, as_, lesson, "student2@haifa")
+    again = lambda: client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student2@haifa"), json={"way": "picture", "picture": "again"}).json()
+    assert again()["state"] == "answered"
+    assert [again()["note"] for _ in range(3)] == ["later"] * 3, "one a minute: the lesson goes on"
+    assert do(client, as_, lesson, "approval_on").json()["approval"]
+    joined(client, as_, lesson, "student3@haifa")
+    q = client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student3@haifa"), json={"way": "picture", "picture": "again"}).json()
+    assert q["state"] == "waiting" and q["note"] == "approval"
+
+
+def test_a_student_who_holds_ask_never_stops_the_lesson(client, as_, lesson):
+    """Review 2: a student's "listening" silenced the board. Now it is a sign for the teacher only, counted like a question."""
+    running(client, as_, lesson)
+    joined(client, as_, lesson, "student3@haifa")
+    hold = lambda: client.post(f"/classroom/sessions/{lesson['id']}/listening", headers=as_("student3@haifa"), json={"on": True})
+    with screen(client, as_, lesson, after=-1) as board:
+        until(board, "hello")
+        assert hold().status_code == 200
+        with db.pool().connection() as c:
+            sent = c.execute("select kind, to_whom from classroom.message where session_id = %s and kind in ('listening', 'speaking')", (lesson["id"],)).fetchall()
+        assert [(m["kind"], m["to_whom"]) for m in sent] == [("speaking", "teacher")], "nothing reaches the board"
+    assert all(hold().status_code == 200 for _ in range(5))
+    refused = hold()
+    assert refused.status_code == 429 and refused.json()["code"] == "too_many"
+    with screen(client, as_, lesson, kind="console", after=-1) as desk:  # the teacher at the big screen: the room listens, every screen shows it
+        until(desk, "hello")
+        assert client.post(f"/classroom/sessions/{lesson['id']}/listening", headers=as_("teacher@haifa"), json={"on": True}).status_code == 200
+        assert until(desk, "listening")["data"]["on"] is True
+    api._speaking.clear()

@@ -66,7 +66,7 @@
   "classroom.asked.approval": "Your teacher looks at his answer first.",
   "classroom.asked.not_running": "The lesson is stopped. Your teacher has your question.",
   "classroom.asked.taken_over": "Your teacher leads now and has your question.",
-  "classroom.asked.not_heard": "He could not understand the recording. Your teacher has it. You can also type it.",
+  "classroom.asked.not_heard": "He cannot understand spoken questions yet. Please type your question or choose a picture.",
   "classroom.asked.slower": "Your teacher knows that you want it slower.",
   "classroom.asked.help": "Your teacher knows that you need help.",
   "classroom.asked.done": "Your teacher has answered.",
@@ -187,5 +187,6 @@
   "classroom.note.busy": "Asked while he answered another question.",
   "classroom.quiz": "A question for you",
   "classroom.quiz_later": "The question of the lesson appears here.",
-  "problem.too_many": "You have asked many questions in a short time. Wait a little, or raise your hand."
+  "problem.too_many": "You have asked many questions in a short time. Wait a little, or raise your hand.",
+  "classroom.speaking": "Speaking to the AI on a phone: {names}"
 }

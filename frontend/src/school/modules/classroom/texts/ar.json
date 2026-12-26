@@ -68,7 +68,7 @@
   "classroom.asked.approval": "معلّمك يراجع إجابته أولًا.",
   "classroom.asked.not_running": "الدرس متوقف. سؤالك عند معلّمك.",
   "classroom.asked.taken_over": "معلّمك يقود الآن وسؤالك عنده.",
-  "classroom.asked.not_heard": "لم يستطع فهم التسجيل. إنه عند معلّمك. يمكنك كتابته أيضًا.",
+  "classroom.asked.not_heard": "لا يفهم الأسئلة المنطوقة بعد. اكتب سؤالك أو اختر صورة.",
   "classroom.asked.slower": "معلّمك يعرف أنك تريد الشرح أبطأ.",
   "classroom.asked.help": "معلّمك يعرف أنك تحتاج إلى مساعدة.",
   "classroom.asked.done": "أجاب معلّمك.",
@@ -203,5 +203,6 @@
   "classroom.note.busy": "طُرح بينما كان يجيب عن سؤال آخر.",
   "classroom.quiz": "سؤال لك",
   "classroom.quiz_later": "سؤال الدرس يظهر هنا.",
-  "problem.too_many": "طرحت أسئلة كثيرة في وقت قصير. انتظر قليلًا، أو ارفع يدك."
+  "problem.too_many": "طرحت أسئلة كثيرة في وقت قصير. انتظر قليلًا، أو ارفع يدك.",
+  "classroom.speaking": "يتحدثون إلى الذكاء الاصطناعي عبر الهاتف: {names}"
 }

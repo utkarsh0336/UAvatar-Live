@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import secrets
 import threading
+import time
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -680,7 +681,7 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
 
     # The avatar thinks: no transaction, no lock. A teacher who stops meanwhile is never held up.
     answer: dict = {}
-    if picture == "again" and step:
+    if picture == "again" and step and not later:  # "again" counts like every question: one a minute, and the teacher's yes
         answer = {"parts": [{"text": AGAIN.get(language, AGAIN["en"]), "audio": ""}, {"text": step["say"], "audio": step["audio"]}], "sure": True}
     elif picture not in ("slower", "help") and not later and row["state"] == "running":
         avatar = teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan")
@@ -704,7 +705,7 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
             state = "waiting"
         elif now["state"] != "running":
             note, state = ("taken_over" if now["state"] == "taken_over" else "not_running"), "waiting"
-        elif person and now["approval"] and picture != "again":
+        elif person and now["approval"]:
             note, state = "approval", "waiting"
         elif clock(now).wait > 0:
             note, state = "busy", "waiting"
@@ -745,14 +746,28 @@ async def ask_by_voice(id: UUID, request: Request, me: Person = need("teacher", 
 
 @router.post("/sessions/{id}/listening")
 def listening(id: UUID, on: Listening, me: Person = need("teacher", "student")) -> Session:
-    """Somebody holds "Ask": every screen shows at once that he listens (PDF 5.3)."""
+    """Somebody holds "Ask" (PDF 5.3: a sign that the system listens). The teacher at the big screen: every screen shows it, and he listens.
+    A student: his own phone shows it and the teacher sees it in the console. It never stops the lesson or his voice: a student does not steer the class.
+    It counts like a question: more than TOO_MANY in five minutes are refused."""
     with db.school(me) as c:
         row = find(c, me, id)
-        asker(c, me, row)
-        live.send(c, row["id"], "listening", {"on": on.on})
+        person, name = asker(c, me, row)
+        if person is None:
+            live.send(c, row["id"], "listening", {"on": on.on})
+        else:
+            if on.on:
+                now, times = time.monotonic(), _speaking.setdefault((str(row["id"]), person), [])
+                times[:] = [x for x in times if now - x < 300]
+                if len(times) >= TOO_MANY:
+                    raise Refused(429, "You have asked many questions in a short time. Your teacher has them.", "Wait a little, or raise your hand.", code="too_many")
+                times.append(now)
+            live.send(c, row["id"], "speaking", {"person": person, "name": name or me.name, "on": on.on}, to="teacher")
         out = view(c, me, row)
     live.ring(str(id))
     return out
+
+
+_speaking: dict[tuple[str, str], list[float]] = {}  # when a student held "Ask", per lesson: kept in memory only, for the limit
 
 
 @router.post("/sessions/{id}/questions/{qid}")
