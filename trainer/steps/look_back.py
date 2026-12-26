@@ -240,7 +240,7 @@ def with_stylus(figure: np.ndarray) -> np.ndarray:
 
 
 # --- turning to the board ---
-HALF = ("The {person} stands half turned to a board at the right side of the picture. The upper body, the neck and the head are turned to the right and the eyes look to the right. The right"
+HALF = ("The {person} stands alone, half turned to the right side of the picture. Nothing else is in the picture, everything around is plain green. The upper body, the neck and the head are turned to the right and the eyes look to the right. The right"
         " forearm was glued on roughly: make it one real arm in its sleeve, from the shoulder over a bent elbow to the hand, with natural folds at the elbow and a buttoned cuff. The hand is in"
         " front of the chest and holds the one white stylus like a pen, exactly where it is now, with the tip up. The other arm hangs down relaxed. Keep the face, the hair, the beard, the"
         " clothes, the size and the place in the picture exactly as they are. The lips are closed. The background stays one single completely flat green colour without any shadow. Photo of a"
@@ -259,8 +259,9 @@ def make_half(ready: Path, writing: Path, half: Path, front: Path, person: str, 
         raw = folder / f"middle-{n + 1}.png"
         HAND.ask("pictures", {"text": HALF.format(person=person), "pictures": [str(begin)], "seed": 100 * seed + n + 1, "width": f.WIDE, "height": f.WIDE, "to": str(raw)})
         with Image.open(raw) as p:
-            figure, around = _framed(p.convert("RGB"), before)
-        if around <= limit("pose", "background").max and (score := good_half(start, figure, wanted, known)) is not None:
+            figure = _framed(p.convert("RGB"), before)[0]  # what the model painted beside the person, a board, is gone here
+        figure = f.down(f.move(figure, 1, 0, f.outline(start).top - f.outline(figure).top), 0.05)
+        if (score := good_half(start, figure, wanted, known)) is not None:
             good.append((score, n, figure))
     if not good:
         raise ValueError("No picture of the middle of this turn is good enough")
@@ -277,8 +278,10 @@ def _framed(picture: Image.Image, before: Image.Image) -> tuple[np.ndarray, floa
 def good_half(start: np.ndarray, figure: np.ndarray, wanted: f.Point, known: np.ndarray | None) -> float | None:
     """How much the face is the one of the photo, or None: another arm, no whole stylus in its place, or the left edge is not free."""
     mine = photos.face_print(f.on_green(figure))
-    ends = stylus(figure)
-    if ends is None or known is None or mine is None or min(math.dist(end, wanted) for end in ends) > 2 * limit("pose", "tip of the stylus").max:
+    chest, (x, y), far = figure.copy(), (round(v) for v in wanted), round(0.25 * f.SIDE)
+    chest[:max(0, y - far // 2)] = chest[:, :max(0, x - far // 2)] = chest[:, x + far:] = 0  # the edge of the collar is no stylus
+    ends = stylus(chest)
+    if ends is None or known is None or mine is None or math.dist(min(ends, key=lambda end: end[1]), wanted) > 0.12 * f.SIDE:
         return None
     if (figure[:, :round(FREE * f.SIDE * 0.6), 3] > 127).any() or not as_begun(start, figure):
         return None
