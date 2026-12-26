@@ -32,7 +32,7 @@ from ..lists import load
 from ..names import TRACK
 from ..tools import HAND
 from ..video import cv2, read_clip, write_clip
-from . import light
+from . import held, light
 
 RATE = 25
 FADE = 6  # so many pictures the player needs to go over from one place of a clip to a later one (frontend/src/teacher/player/scene.ts)
@@ -52,15 +52,22 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
             frames, person = no_flash(frames, person)
         even = colours(frames, first, last, person)
         layers, dirt = cut_out(even, person)
-        group = next((m["group"] for m in load("movements")["movements"] if m["id"] == job.item), "")
+        movement = next((m for m in load("movements")["movements"] if m["id"] == job.item), {})
+        group = movement.get("group", "")
         if group in WITH_TIP:
             layers = without_scribbles(layers)
         layers = no_net(same_skin(no_green_light(calm(layers, even), first, last)), first, last)
         layers = even_light(layers, first, last)
+        in_two = job.settings.get("half_way") or "turn" in job.inputs
+        if in_two:
+            layers = no_step(layers, len(layers) // 2)
         beside = max(clips.apart(on_wall(a[None])[0], on_wall(b[None])[0]) for a, b in ((layers[0], first), (layers[-1], last)))
-        layers = inside(joined(layers, first, last))
+        layers, held_check, drawn = joined(layers, first, last), None, []
+        if in_two:
+            layers, held_check, drawn = with_stylus(layers, bool(movement.get("backwards")))
+        layers = inside(layers)
         times = softly(len(frames), round(len(frames) / rate * RATE))
-        if job.settings.get("half_way") or "turn" in job.inputs:
+        if in_two:
             times = without_a_stop(times, layers)
         elif "low" in job.inputs:  # there and back: through that picture twice
             times = without_a_stop(times, layers, 1 / 4, 3 / 4)
@@ -68,7 +75,7 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
         more = straight(between(layers, times, ask))
         more[0], more[-1] = first, last  # nothing was in between here
         tip = follow(layers, times, group, ask) if group in WITH_TIP else [None] * len(more)
-    track = {"rate": RATE, "tip": tip, "head": heads(more), "skip": skips(more)}
+    track = {"rate": RATE, "tip": tip, "head": heads(more), "skip": skips(more)} | ({"stylus_drawn": drawn} if drawn else {})  # in these pictures of the video model it is not the model's own
     write_clip(out / "clip.mp4", (both(p) for p in more), (side, 2 * side), RATE, quality=16)
     (out / TRACK).write_text(json.dumps(track), "utf-8")
     preview(more).save(out / "clip.webp", quality=85)
@@ -76,6 +83,8 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
     found = checks(out / "clip.mp4", first, last, front, beside, dirt, tip, group, [t for t in turned if t is not None])
     if group == "stylus":
         found.append(shoulder(more))
+    if held_check:
+        found.append(held_check)
     found.append(face_light(more, track["head"]))
     return {"clip": "clip.mp4", "preview": "clip.webp", "track": TRACK}, found
 
@@ -577,6 +586,42 @@ def _outside(mask: np.ndarray) -> np.ndarray | None:
     out = np.full(len(mask), np.inf)
     out[high:low + 1] = np.polyval(line, np.arange(low - high + 1))
     return out if line[0] > 0 and np.isfinite(out[high:low + 1]).all() else None
+
+
+def no_step(layers: np.ndarray, middle: int, far: int = 6) -> np.ndarray:
+    """A clip in two halves: the video model gives each its own light, and at the picture in the middle it jumps. That step, as a soft map, is shared out over the pictures
+    around it. In a clip that is played backwards the step lies behind the middle."""
+    side = layers.shape[2]
+    soft = lambda p: cv2.GaussianBlur(p.astype(np.float32), (0, 0), side / 40)
+    solid = layers[..., 3] > 250
+
+    def step(i: int) -> np.ndarray:
+        """From picture i - 1 to i, as a logarithm for each colour."""
+        both = solid[i] & solid[i - 1]
+        there = soft(both)
+        light = [soft((layers[k][..., :3] + np.float32(4)) * both[..., None]) for k in (i - 1, i)]
+        return np.log((light[1] + 1) / (light[0] + 1)) * np.clip(there * 4, 0, 1)[..., None]
+    steps = {i: step(i) for i in (middle, middle + 1)}
+    at = max(steps, key=lambda i: float(np.abs(steps[i][solid[i]]).mean()))
+
+    def one(i: int) -> np.ndarray:
+        part = 0.5 * max(0.0, 1 - (at - 1 - i) / far) if i < at else -0.5 * max(0.0, 1 - (i - at) / far)
+        if not part or i in (0, len(layers) - 1):
+            return layers[i]
+        p = layers[i].copy()
+        p[..., :3] = np.clip(p[..., :3] * np.exp(part * steps[at]), 0, 255).round()
+        return p
+    return np.stack(_each(one, range(len(layers))))
+
+
+def with_stylus(layers: np.ndarray, backwards: bool) -> tuple[np.ndarray, Check, list[int]]:
+    """The stylus in every picture of a turn, see held.py. The check says whether the clip needs a new try, the list in which pictures it had to be drawn."""
+    way = -1 if backwards else 1
+    try:
+        whole, drawn = held.put_back(layers[::way], len(layers) // 2)
+    except held.Lost as problem:
+        return layers, result("clip", "stylus", False, None, f"The stylus gets lost while the hand rises: {problem}"), []
+    return whole[::way].copy(), result("clip", "stylus", True, 1.0), sorted(len(layers) - 1 - i if backwards else i for i in drawn)
 
 
 SOFT = 6  # pictures, a quarter of a second
