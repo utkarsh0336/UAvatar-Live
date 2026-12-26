@@ -9,7 +9,8 @@ import re
 import sympy
 
 SIGNS = {"×": "*", "·": "*", "÷": "/", "−": "-", "–": "-"}
-SUM = re.compile(r"(?<![\w.])((?:\d{1,6}(?:\.\d{1,4})?|[a-z](?![a-z])|[-+*/() ])+?)=((?:\d{1,6}(?:\.\d{1,4})?|[a-z](?![a-z])|[-+*/() ])+)(?!\w)")
+SIDE, MOST_DIGITS, MOST_SENTENCE = 40, 6, 2000  # signs read on each side of "=", digits of one number, signs of one sentence
+SUM_SIGNS = set("0123456789.+-*/() abcdefghijklmnopqrstuvwxyz")
 ASK = re.compile(r"^\s*(?:what\s+is|what's|how\s+much\s+is|work\s+out|calculate|solve(?:\s+for\s+[a-z])?|כמה\s+זה|פתרו?|كم\s+يساوي|احسب|حل)\s*:?\s*(.+?)\s*[?؟.]?\s*$", re.I)
 SAID = {"en": "{left} equals {right}.", "he": "{left} שווה {right}.", "ar": "{left} يساوي {right}."}
 
@@ -31,9 +32,37 @@ def _expr(text: str) -> sympy.Expr | None:
         return None
 
 
+def _sides(sentence: str):
+    """Each "=" with the signs right before and after it, read by hand: no pattern that can run long, at most SIDE signs on each side."""
+    for at, sign in enumerate(sentence):
+        if sign != "=":
+            continue
+        left = at
+        while left > 0 and at - left < SIDE and sentence[left - 1] in SUM_SIGNS:
+            left -= 1
+        right = at + 1
+        while right < len(sentence) and right - at <= SIDE and sentence[right] in SUM_SIGNS:
+            right += 1
+        before, after = sentence[left:at], sentence[at + 1:right]
+        before = re.split(r"[a-z]{2,}", before)[-1]  # only what follows the last word
+        after = re.split(r"[a-z]{2,}", after)[0]  # only what comes before the next word
+        # two numbers with only a space between them belong to two sums: "1 + 1 = 3 1 + 1 = 2"
+        if (cut := re.search(r"\d\s+(?=[\d(])", after)) is not None:
+            after = after[: cut.start() + 1]
+        if (cuts := list(re.finditer(r"[\d)]\s+(?=\d)", before))):
+            before = before[cuts[-1].end():]
+        yield before.strip(), after.strip(" ").rstrip(".").strip()
+
+
 def wrong(sentence: str) -> bool:
-    """True if the sentence holds a sum of numbers only that is not right, such as "3 + 4 = 8"."""
-    for left, right in SUM.findall(_plain(sentence.lower())):
+    """True if the sentence holds a sum of numbers only that is not right, such as "3 + 4 = 8". Never slow: a long sentence is read only in
+    its first MOST_SENTENCE signs, a number of more than MOST_DIGITS digits is no sum for a lesson."""
+    for n, (left, right) in enumerate(_sides(_plain(sentence[:MOST_SENTENCE].lower()))):
+        if n >= 20:
+            break  # a sentence with more sums than that is no sentence to be spoken
+        both = left + right
+        if not re.search(r"\d", left) or not re.search(r"\d", right) or re.search(r"[a-z]", both) or any(len(d) > MOST_DIGITS for d in re.findall(r"\d+", both)):
+            continue  # only numbers are worked out here; a letter is an unknown
         a, b = _expr(left), _expr(right)
         if a is None or b is None or a.free_symbols or b.free_symbols or not re.search(r"[-+*/]", left + right):
             continue
@@ -44,6 +73,8 @@ def wrong(sentence: str) -> bool:
 
 def work_out(question: str, language: str = "en") -> tuple[str, str] | None:
     """A sum that the student asks: "What is 12 + 7?" or "Solve 3x + 5 = 20". The sentence to say and the line for the board, or None."""
+    if len(question) > 200:
+        return None  # a sum to work out is short; a long text is never read by the pattern
     m = ASK.match(question.lower())
     if not m:
         return None

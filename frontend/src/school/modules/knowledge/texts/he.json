@@ -217,5 +217,6 @@
   "knowledge.upload.size_kb": "{kb} KB",
   "knowledge.approve.tick": "סמנו קודם את התיבה: רק אז אווטאר רשאי להשתמש בזה.",
   "knowledge.try.page_n": "עמוד {page}",
-  "knowledge.try.comma": ", "
+  "knowledge.try.comma": ", ",
+  "knowledge.approve.fill": "מלאו את הרישיון ואת מי שמתיר את השימוש, לפחות שני תווים בכל אחד."
 }

@@ -207,5 +207,6 @@
   "knowledge.upload.size_kb": "{kb} KB",
   "knowledge.approve.tick": "Tick the box first: only then may an avatar use it.",
   "knowledge.try.page_n": "page {page}",
-  "knowledge.try.comma": ", "
+  "knowledge.try.comma": ", ",
+  "knowledge.approve.fill": "Fill in the licence and who allows the use, at least two signs each."
 }

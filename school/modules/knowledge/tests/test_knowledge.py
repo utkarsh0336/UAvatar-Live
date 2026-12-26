@@ -405,3 +405,25 @@ def test_practice_data_comes_by_itself_once(client, monkeypatch):
     assert said["sure"] and said["sources"] == ["Solving equations (practice chapter by UAvatar), page 1"]
     said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "What is the Subtraction Property of Equality?"}).json()
     assert said["sure"] and "states that" in said["sentences"][0] and said["sources"][0].endswith("page 2"), said
+
+
+def test_the_sum_check_never_blocks():
+    """A long run of digits (pi) or a very long sentence: every check stays far below 50 ms."""
+    for text in ("The number pi starts with 3." + "1" * 1000 + " = 3 and goes on.", "1" * 10000, "a = b " * 1700, ("9" * 30 + "=") * 300, "(" * 5000 + "1=2",
+                 "2 + 2 = 4 " * 1000, ("1" * 1000 + " ") * 10):
+        started = time.perf_counter()
+        sums.wrong(text)
+        sums.work_out("What is " + text + "?")
+        assert time.perf_counter() - started < 0.05, text[:40]
+    assert sums.wrong("1 + 1 = 3 1 + 1 = 2") and not sums.wrong("1 + 1 = 2 and 2 + 2 = 4.") and sums.wrong("Then 2.5 * 2 = 6.")
+
+
+def test_a_broken_practice_of_one_module_never_stops_the_app(monkeypatch, capsys):
+    from school import demo
+
+    def broken():
+        raise RuntimeError("practice file missing")
+
+    monkeypatch.setattr(practice, "build", broken)
+    assert "knowledge" not in demo.modules()
+    assert "The practice data of module knowledge could not be loaded: RuntimeError" in capsys.readouterr().out

@@ -431,21 +431,22 @@ function Pages({ book, done }: { book: Book; done: () => void }) {
 
 function Approve({ book, done }: { book: Book; done: () => void }) {
   const { t } = useTexts();
-  const [tick, setTick] = useState(false);
+  const [tick, setTick] = useState<"" | "fill" | "tick">("");
   const [wrong, setWrong] = useState<Refused>();
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    if (f.get("sure") !== "on") return setTick(true);
+    if (String(f.get("licence") ?? "").trim().length < 2 || String(f.get("allowed_by") ?? "").trim().length < 2) return setTick("fill");
+    if (f.get("sure") !== "on") return setTick("tick");
     call("POST", `/knowledge/admin/books/${book.id}/approve`, { licence: f.get("licence"), allowed_by: f.get("allowed_by"), sure: true }).then(done, setWrong);
   };
   return (
-    <form className="ks-form" onSubmit={submit}>
+    <form className="ks-form" onSubmit={submit} noValidate>
       <p className="kn-muted">{book.replaces ? t("knowledge.approve.version") : t("knowledge.approve.about")}</p>
       <TextInput label={t("knowledge.approve.licence")} name="licence" maxLength={200} hint={t("knowledge.approve.licence_hint")} />
       <TextInput label={t("knowledge.approve.allowed_by")} name="allowed_by" maxLength={200} hint={t("knowledge.approve.allowed_by_hint")} />
-      <Check name="sure" label={t("knowledge.approve.sure")} onChange={() => setTick(false)} />
-      {tick && <Notice kind="bad" title={t("knowledge.approve.tick")} />}
+      <Check name="sure" label={t("knowledge.approve.sure")} onChange={() => setTick("")} />
+      {tick && <Notice kind="bad" title={t(`knowledge.approve.${tick}`)} />}
       <Wrong error={wrong} />
       <div className="ks-row">
         <Button kind="primary" type="submit" icon="check">{t("knowledge.book.approve")}</Button>

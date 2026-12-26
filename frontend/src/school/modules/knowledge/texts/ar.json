@@ -227,5 +227,6 @@
   "knowledge.upload.size_kb": "{kb} كيلوبايت",
   "knowledge.approve.tick": "ضع العلامة أولًا: عندها فقط يجوز للأفاتار استخدامه.",
   "knowledge.try.page_n": "صفحة {page}",
-  "knowledge.try.comma": "، "
+  "knowledge.try.comma": "، ",
+  "knowledge.approve.fill": "اكتب الترخيص ومن يسمح بالاستخدام، حرفين على الأقل في كل منهما."
 }
