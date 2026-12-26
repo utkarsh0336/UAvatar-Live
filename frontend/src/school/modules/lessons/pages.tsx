@@ -307,7 +307,7 @@ function Steps({ lesson, mine, onSaved }: { lesson: Detail; mine: boolean; onSav
           </li>
         ))}
       </ol>
-      {mine && (
+      {mine && changed && (
         <div className="ls-save">
           <Wrong error={wrong} />
           <p className="ls-muted">{t("lessons.edit.again")}</p>

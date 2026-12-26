@@ -84,7 +84,7 @@
   "lessons.edit.target": "על מה הוא מצביע",
   "lessons.edit.wait": "שניות לחשיבה של הכיתה",
   "lessons.edit.new_page": "הוא עובר לעמוד חדש של הלוח.",
-  "lessons.edit.remove": "הסרת שלב {n}",
+  "lessons.edit.remove": "הסרה של שלב {n}",
   "lessons.edit.remove_short": "הסרה",
   "lessons.edit.again": "אחרי שינוי התוכנה בודקת את השיעור שוב, וצריך לאשר אותו שוב.",
   "lessons.edit.undo": "ביטול השינויים",
