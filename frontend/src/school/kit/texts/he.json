@@ -46,5 +46,6 @@
   "problem.no_right": "אין לכם הרשאה לפעולה הזאת.",
   "problem.no_line": "אין חיבור. בדקו את האינטרנט ונסו שוב.",
   "problem.mistake": "משהו השתבש אצלנו. נסו שוב.",
-  "problem.no_call": "זה לא קיים."
+  "problem.no_call": "זה לא קיים.",
+  "problem.not_ready": "החלק הזה של בית הספר עדיין לא מוכן."
 }
