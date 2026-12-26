@@ -7,6 +7,8 @@ python-multipart==0.0.37
 # PostgreSQL 16 with pgvector as a package, for PCs and tests (Apache-2.0). A server has a PostgreSQL of its own: SCHOOL_DATABASE.
 pixeltable-pgserver==0.7.2
 psycopg[binary,pool]==3.3.11
+# Module 4, knowledge: reads the text of PDF files, page by page (BSD-3-Clause, pure Python). Word and PowerPoint are read with the standard library.
+pypdf==7.4.2
 # Tests.
 pytest==9.2.0
 httpx==0.29.0

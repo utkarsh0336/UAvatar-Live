@@ -10,3 +10,4 @@ One line for each package that we chose ourselves. What they bring along stands 
 | pytest, httpx | see requirements.txt | MIT, BSD-3 | tests |
 | react, vite, typescript | see package.json | MIT, MIT, Apache-2.0 | the pages, as in the website |
 | axe-core, playwright-core | see package.json | MPL-2.0, Apache-2.0 | only for checks, never in the product |
+| pypdf | 7.4.2 | BSD-3-Clause, pure Python, no other package; released 19 December 2026 | module 4: the text of PDF files, page by page |

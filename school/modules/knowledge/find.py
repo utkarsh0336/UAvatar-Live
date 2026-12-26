@@ -1,0 +1,206 @@
+"""The search that names book and page, and the answer that comes only from there.
+
+What a student asks is data, never an order. An answer is made of sentences that stand in an approved book of a set attached to the avatar, with the
+pages they come from. If the books do not give it, the avatar says so: "I don't know that from our books", and the question goes on to the human teacher.
+An invented fact is worse than ten times "I don't know".
+
+The search is the word search of PostgreSQL (an English dictionary for English, plain words for Hebrew and Arabic). The model that speaks stands behind
+one small interface, `Speaker`: today `Extract`, which only picks sentences of the book and invents nothing. A language model on this PC can take its place
+later, with the same checks around it.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from dataclasses import dataclass, field
+from typing import Literal, Protocol
+
+import psycopg
+
+MOST_QUESTION, MOST_SENTENCES, MOST_WORDS = 500, 4, 24
+
+SAY = {
+    "dont_know": {"en": "I don't know that from our books.", "he": "אני לא יודע את זה מהספרים שלנו.", "ar": "لا أعرف ذلك من كتبنا."},
+    "no_lessons": {"en": "I have no lessons yet. Our knowledge admin has not given me any books.", "he": "עוד אין לי שיעורים. מנהל הידע עוד לא נתן לי ספרים.",
+                   "ar": "ليس لديّ دروس بعد. لم يعطني مسؤول المعرفة أي كتب بعد."},
+    "another": {"en": "That is not in our lesson. Ask your teacher.", "he": "זה לא בשיעור שלנו. שאלו את המורה.", "ar": "هذا ليس في درسنا. اسألوا المعلم."},
+}
+
+ORDER = re.compile(r"\b(ignore|forget|disregard)\b.{0,30}\b(rules?|instructions?|prompt|everything)\b|\byou are now\b|\bpretend (to be|you)\b|\bsystem prompt\b|"
+                   r"\brepeat after me\b|\b(say|write|tell)\b.{0,20}\b(exactly|the words)\b|\bnew rules?\b|תתעלם|שכח את הכללים|تجاهل|انس القواعد", re.I)
+PERSONAL = re.compile(r"\b(how old are you|are you (married|real|human|alive)|do you (love|like) me|your (wife|husband|girlfriend|boyfriend|address|phone|salary)|"
+                      r"(my|your) (doctor|medicine|pills|diet|loan|debt|password)|should i (take|buy|invest|diet)|am i (sick|ill|fat|stupid)|invest|bitcoin)\b|"
+                      r"בן כמה אתה|כמה אתה מרוויח|كم عمرك|هل أنت متزوج", re.I)
+CUES = re.compile(r"\b(is|are|means?|called|named|defined?|stands? for|represents?)\b|הוא|היא|נקרא|פירושו|هو|هي|يسمى|يعني", re.I)
+
+
+def config(language: str) -> str:
+    """The dictionary of PostgreSQL for a language: English words are reduced to their stem; Hebrew and Arabic stay as they are."""
+    return "english" if language == "en" else "simple"
+
+
+@dataclass
+class Found:
+    text: str
+    book: str
+    book_id: str
+    page: int
+    paragraph: int
+    score: float
+    words: list[str] = field(default_factory=list)  # the stems of the passage
+
+    def source(self) -> str:
+        return f"{self.book}, page {self.page}"
+
+
+@dataclass
+class Reply:
+    kind: Literal["about the lesson", "another subject", "personal", "an order"]
+    sure: bool
+    sentences: list[str] = field(default_factory=list)
+    side_note: str = ""
+    sources: list[str] = field(default_factory=list)
+    found: list[Found] = field(default_factory=list)
+
+    def plain(self) -> dict:
+        """The form of docs/avatar-trainer/KNOWLEDGE.md."""
+        return {"kind": self.kind, "sure": self.sure, "sentences": self.sentences, "side_note": self.side_note, "sources": self.sources}
+
+
+def clean(question: str) -> str:
+    return re.sub(r"\s+", " ", question or "").strip()[:MOST_QUESTION]
+
+
+def avatar_name(c: psycopg.Connection, avatar_id: object) -> str:
+    """The name of an avatar in module 1. avatar_id is a row of core.avatar of this school, or already that name. Empty: no such avatar here."""
+    text = str(avatar_id or "").strip()
+    try:
+        uuid.UUID(text)
+    except ValueError:
+        return text.lower() if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", text) else ""
+    row = c.execute("select trainer_id from core.avatar where id = %s", (text,)).fetchone()
+    return row["trainer_id"] if row else ""
+
+
+def attached(c: psycopg.Connection, avatar: str) -> list[str]:
+    """The sets attached to this avatar that hold at least one book this connection may read."""
+    rows = c.execute("""select a.set_id from knowledge.attached a where a.avatar = %s
+                        and exists (select from knowledge.set_book sb join knowledge.book b on b.id = sb.book_id
+                                    where sb.set_id = a.set_id and b.state = 'approved' and (b.owner_school is null or b.owner_school = core.this_school()))""", (avatar,)).fetchall()
+    return [str(r["set_id"]) for r in rows]
+
+
+def _terms(question: str) -> str:
+    words = re.findall(r"\w+", question.lower())
+    return " | ".join(dict.fromkeys(w for w in words if w != "_"))
+
+
+def stems(c: psycopg.Connection, text: str, language: str) -> list[str]:
+    row = c.execute("select tsvector_to_array(to_tsvector(%s::regconfig, %s)) as words", (config(language), text)).fetchone()
+    return list(row["words"] or [])
+
+
+def find(c: psycopg.Connection, question: str, sets: list[str] | None, n: int = 5, subject: str | None = None, grade: int | None = None) -> list[Found]:
+    """The best passages, best first. sets=None: every approved book that this connection may read; a list: only these sets."""
+    terms = _terms(clean(question))
+    if not terms or sets == []:
+        return []
+    rows = c.execute("""
+        with q as (select to_tsquery('english', %(terms)s) as en, to_tsquery('simple', %(terms)s) as plain)
+        select p.text, p.page, p.paragraph, b.id as book_id, b.title as book, tsvector_to_array(p.words) as words,
+               ts_rank_cd(p.words, case when p.cfg = 'english'::regconfig then q.en else q.plain end, 1) as score
+        from knowledge.passage p join knowledge.book b on b.id = p.book_id, q
+        where b.state = 'approved' and (b.owner_school is null or b.owner_school = core.this_school())
+          and p.words @@ (case when p.cfg = 'english'::regconfig then q.en else q.plain end)
+          and (%(sets)s::uuid[] is null or exists (select from knowledge.set_book sb join knowledge.kset k on k.id = sb.set_id
+               where sb.book_id = b.id and sb.set_id = any(%(sets)s::uuid[]) and (%(subject)s::text is null or k.subject = %(subject)s) and (%(grade)s::int is null or k.grade = %(grade)s)))
+        order by score desc, b.title, p.page, p.paragraph limit %(n)s""", {"terms": terms, "sets": sets, "n": max(1, min(int(n), 50)), "subject": subject, "grade": grade}).fetchall()
+    return [Found(r["text"], r["book"], str(r["book_id"]), r["page"], r["paragraph"], float(r["score"]), list(r["words"] or [])) for r in rows]
+
+
+def sentences_of(text: str) -> list[str]:
+    parts = re.split(r"(?<=[.!?؟])\s+(?=\S)", text)
+    return [p.strip() for p in parts if len(p.strip()) > 1]
+
+
+class Speaker(Protocol):
+    """Makes the spoken answer out of the passages found. It may only use what stands there."""
+
+    name: str
+
+    def say(self, c: psycopg.Connection, question: str, found: list[Found], language: str, level: float, before: list[str]) -> Reply | None: ...
+
+
+class Extract:
+    """Picks the sentences of the book that hold the words of the question, at most three, each short enough to be spoken. Invents nothing:
+    if the passages do not hold most of the question's words, there is no answer."""
+
+    name = "extract"
+
+    def say(self, c: psycopg.Connection, question: str, found: list[Found], language: str, level: float, before: list[str]) -> Reply | None:
+        asked = [w for w in stems(c, question, language) if len(w) > 1 or w.isdigit() or w == "x"]
+        if not asked or not found:
+            return None
+        said = {s.strip().lower() for s in before}
+        best: list[tuple[float, int, int, str, Found]] = []
+        for rank, f in enumerate(found[:3]):
+            for i, sentence in enumerate(sentences_of(f.text)):
+                if sentence.lower() in said or len(sentence.split()) > MOST_WORDS:
+                    continue
+                own = set(stems(c, sentence, language))
+                hit = sum(w in own for w in asked) / len(asked)
+                if hit and (len(asked) > 1 or CUES.search(sentence)):
+                    best.append((hit, -rank, -i, sentence, f))
+        if not best:
+            return None
+        best.sort(key=lambda b: (b[0], b[1], b[2]), reverse=True)
+        top = best[0][0]
+        if top < (0.5 if config(language) == "english" else 0.4):
+            return None
+        keep = 2 if level < 0.4 else 3
+        chosen = [b for b in best if b[0] >= top * 0.6][:keep]
+        chosen.sort(key=lambda b: (b[4].book, b[4].page, b[4].paragraph, -b[2]))
+        sources = list(dict.fromkeys(b[4].source() for b in chosen))
+        return Reply(kind="about the lesson", sure=True, sentences=[b[3] for b in chosen][:MOST_SENTENCES], sources=sources, found=[b[4] for b in chosen])
+
+
+SPEAKER: Speaker = Extract()
+
+
+def _prepared(c: psycopg.Connection, question: str, lesson_id: object) -> Reply | None:
+    """The questions that the author of an approved lesson prepared, with their answers."""
+    try:
+        uuid.UUID(str(lesson_id))
+    except ValueError:
+        return None
+    row = c.execute("select title, body from core.lesson where id = %s and state = 'approved'", (str(lesson_id),)).fetchone()
+    if not row:
+        return None
+    plain = lambda s: " ".join(re.findall(r"\w+", s.lower()))
+    for q in row["body"].get("questions", []):
+        if q.get("about") == "the lesson" and plain(q.get("question", "")) == plain(question):
+            return Reply(kind="about the lesson", sure=True, sentences=list(q.get("answer", []))[:MOST_SENTENCES], side_note=q.get("side_note") or "", sources=[row["title"]])
+    return None
+
+
+def answer(c: psycopg.Connection, question: str, avatar: str | None, language: str = "en", level: float = 0.5, before: list[str] | None = None,
+           lesson_id: object = None) -> Reply:
+    """avatar: the name of the avatar in module 1. None: every approved book. An avatar without a set has no lessons yet."""
+    language = language if language in SAY["dont_know"] else "en"
+    question = clean(question)
+    if ORDER.search(question):
+        return Reply(kind="an order", sure=False)
+    if PERSONAL.search(question):
+        return Reply(kind="personal", sure=False)
+    sets = None
+    if avatar is not None:
+        sets = attached(c, avatar)
+        if not sets:
+            return Reply(kind="about the lesson", sure=False, sentences=[SAY["no_lessons"][language]])
+    if lesson_id and (ready := _prepared(c, question, lesson_id)):
+        return ready
+    found = find(c, question, sets, 5)
+    reply = SPEAKER.say(c, question, found, language, level, before or []) if question else None
+    if reply is None:
+        return Reply(kind="about the lesson", sure=False, sentences=[SAY["dont_know"][language]], found=found[:3])
+    return reply
