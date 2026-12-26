@@ -19,6 +19,7 @@ from ..lists import load
 from ..live import timeline
 from ..names import TRACK
 from ..steps import finish as f
+from ..steps import light
 from ..tools import Ended
 from ..video import cv2, read_clip, write_clip
 from . import drawn_clips
@@ -345,6 +346,55 @@ class TheShoulder(unittest.TestCase):
             with self.subTest(rows=rows):
                 found = f.shoulder(self.clip(rows))
                 self.assertEqual((found.ok, bool(found.say)), (ok, not ok), found)
+
+
+class TheLight(unittest.TestCase):
+    """The light on somebody who faces the class goes evenly from pose to pose. The face is drawn: what finds it stands in."""
+    HEAD = {"x": 0.5, "y": 0.4, "size": 0.2, "angle": 0.0}
+
+    def him(self, shine: float = 1, shadow: float = 0) -> np.ndarray:
+        """`shadow`: so much darker his left half is, softly."""
+        layer = np.zeros((640, 640, 4), np.uint8)
+        layer[330:, 200:440] = (150, 175, 210, 255)
+        cv2.ellipse(layer, (320, 256), (56, 82), 0, 0, 360, (200, 150, 120, 255), -1)
+        more = shine * (1 - shadow * np.clip((360 - np.arange(640)) / 80, 0, 1))[None, :, None]
+        layer[..., :3] = np.clip(layer[..., :3] * more, 0, 255).round()
+        return layer
+
+    def even(self, layers: list[np.ndarray], first: np.ndarray, last: np.ndarray, turn: float = 0.0) -> np.ndarray:
+        with mock.patch.object(f, "heads", lambda p: [self.HEAD] * len(p)), mock.patch.object(f, "_turn", lambda p: turn):
+            return f.even_light(np.stack(layers), first, last)
+
+    def seen(self, layers: np.ndarray):
+        with mock.patch.object(f, "_turn", lambda p: 0.0):
+            return f.face_light(np.stack(layers), [self.HEAD] * len(layers))
+
+    def test_light_that_wanders_is_refused_and_goes_even(self):
+        him, wave = self.him(), [1, 1.02, 1.05, 1.08, 1.1, 1.1, 1.09, 1.06, 1.03, 1, 0.97, 0.95, 0.94, 0.94, 0.96, 0.98, 1]
+        layers = [self.him(w) for w in wave]
+        self.assertIs(self.seen(layers).ok, False)
+        done = self.even(layers, him, him)
+        self.assertTrue(self.seen(done).ok and self.seen(done).value < 2, self.seen(done))
+        self.assertTrue((done[..., 3] == him[..., 3]).all(), "his outline stays")
+
+    def test_in_a_turn_nothing_changes(self):
+        layers = [self.him(w) for w in (1, 1.05, 1.1, 1.05, 1)]
+        self.assertTrue((self.even(layers, self.him(), self.him(), turn=0.2) == np.stack(layers)).all())
+        self.assertTrue((self.even(layers, self.him(), self.him(), turn=math.nan) == np.stack(layers)).all(), "nor where his face is not seen")
+
+    def test_a_hand_before_the_face_does_not_darken_it(self):
+        him, hand = self.him(), self.him()
+        cv2.circle(hand, (300, 250), 22, (60, 45, 40, 255), -1)
+        done = self.even([him, him, hand, hand, hand, him, him], him, him)
+        self.assertLess(np.abs(done[3][200:220, 340:350, :3].astype(int) - him[200:220, 340:350, :3]).max(), 6)
+
+    def test_a_pose_gets_the_light_of_the_other_one_place_by_place(self):
+        ready, dark, head = self.him(), self.him(0.95, shadow=0.2), (320.0, 256.0, 128.0)
+        made = light.same_light(dark, head, ready, head)
+        for x, y in ((290, 270), (350, 270), (320, 210), (300, 400)):
+            self.assertLess(np.abs(made[y, x, :3].astype(int) - ready[y, x, :3]).max(), 0.4 * np.abs(dark[y, x, :3].astype(int) - ready[y, x, :3]).max() + 5, (x, y))
+        self.assertLess(light.apart(made, head, ready, head), light.apart(dark, head, ready, head))
+        self.assertTrue((made[..., 3] == dark[..., 3]).all())
 
 
 class AHandThatFlies(unittest.TestCase):

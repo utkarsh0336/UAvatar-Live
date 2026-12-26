@@ -30,6 +30,7 @@ from ..jobs.plan import BEGINS
 from ..lists import load
 from ..tools import HAND
 from . import figure as f
+from . import light
 from .figure import SIDE, WIDE, Head, Outline, Unclear
 from .pictures import seeds
 
@@ -88,6 +89,7 @@ class Pose:
         front = photos.open_photo(self.given.pop("front")) if "front" in self.given else None
         self.front = front and photos.face_print(front)
         like = ready if ready is not None else front and np.array(front.convert("RGBA"))  # the first pose gets the light of the front photo, all others that of the first pose
+        self.ready = ready if self.id == "aside" else None  # both face the class in the same frame: the light has to be the same place by place
         self.skin = None if like is None or (self.board and ready is None) else f.tone(like, skin=True)
         self.person = str(job.settings.get("person", "person"))
         self.starts: dict[str, Path] = {}
@@ -183,6 +185,8 @@ class Pose:
             if self.line:  # the picture model paints the shoulder a little higher again
                 figure = f.lowered(figure, self.line)
             figure = f.lit_like(figure, self.skin, self.clothes, hand=f.tip_near(figure[..., 3] > 127, self.hoped) if self.board else None)
+            if self.ready is not None:
+                figure = light.same_light(figure, _place(figure), self.ready, _place(self.ready))
             Image.fromarray(figure).save(file)
             return Try(file, self.check(figure, around, outside, beard), self.larger)
         except Unclear as e:
@@ -215,12 +219,14 @@ class Pose:
         if self.board:
             checks.append(_most("tip of the stylus", abs(tip[1] - HEIGHT[self.id]), "The tip of the stylus is {:.0f} pixels too high or too low") if tip
                           else result("pose", "tip of the stylus", False, None, "The tip of the stylus is not where it should be"))
-        light = [] if self.id == "ready" or self.clothes is None else [np.abs(f.tone(figure, skin=False) - self.clothes).max()]
+        apart = [] if self.id == "ready" or self.clothes is None else [np.abs(f.tone(figure, skin=False) - self.clothes).max()]
         if self.id != "ready" and self.skin is not None:
             own = f.bare(figure, self.skin, tip or self.hoped) if self.board else f.tone(figure, skin=True)
-            light.append(255 if own is None else np.abs(own - (f.as_light_as(self.skin, own) if self.board else self.skin)).max())
-        if light:
-            checks.append(_most("light", float(max(light)), "The light is different from the other poses"))
+            apart.append(255 if own is None else np.abs(own - (f.as_light_as(self.skin, own) if self.board else self.skin)).max())
+        if self.ready is not None:
+            apart = [light.apart(figure, _place(figure), self.ready, _place(self.ready))]
+        if apart:
+            checks.append(_most("light", float(max(apart)), "The light is different from the other poses"))
         checks.append(_most("background", around, "Something lies around beside the person"))
         if self.id == "ready":
             checks.append(_most("two arms", float(solid[-1].sum() / max(1, solid.sum(axis=1).max())), "Something hangs beside the body: perhaps two more arms"))
@@ -252,6 +258,11 @@ def _face(figure: np.ndarray) -> Head:
     if head := f.face(figure):
         return head
     raise Unclear("no face looks into the camera")
+
+
+def _place(figure: np.ndarray) -> light.Head:
+    head = _face(figure)
+    return head.x, head.y, head.size
 
 
 def _figure(file: Path) -> np.ndarray:

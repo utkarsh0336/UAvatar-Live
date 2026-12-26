@@ -32,6 +32,7 @@ from ..lists import load
 from ..names import TRACK
 from ..tools import HAND
 from ..video import cv2, read_clip, write_clip
+from . import light
 
 RATE = 25
 FADE = 6  # so many pictures the player needs to go over from one place of a clip to a later one (frontend/src/teacher/player/scene.ts)
@@ -55,6 +56,7 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
         if group in WITH_TIP:
             layers = without_scribbles(layers)
         layers = no_net(same_skin(no_green_light(calm(layers, even), first, last)), first, last)
+        layers = even_light(layers, first, last)
         beside = max(clips.apart(on_wall(a[None])[0], on_wall(b[None])[0]) for a, b in ((layers[0], first), (layers[-1], last)))
         layers = joined(layers, first, last)
         times = softly(len(frames), round(len(frames) / rate * RATE))
@@ -72,6 +74,7 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
     found = checks(out / "clip.mp4", first, last, front, beside, dirt, tip, group)
     if group == "stylus":
         found.append(shoulder(more))
+    found.append(face_light(more, track["head"]))
     return {"clip": "clip.mp4", "preview": "clip.webp", "track": TRACK}, found
 
 
@@ -887,6 +890,44 @@ def heads(layers: np.ndarray) -> list[dict[str, float] | None]:
         values = sum(w * np.array(v) for w, v in some) / sum(w for w, _ in some)
         out.append(dict(zip(("x", "y", "size", "angle"), (round(float(v), 5) for v in values))))
     return out
+
+
+def _turn(layer: np.ndarray) -> float:
+    """Where the nose is between the eyes: 0 when he looks straight into the camera."""
+    face = next(iter(seeing.faces(Image.fromarray(on_wall(layer[None])[0])) or []), None)
+    return float((face.row[8] - (face.row[4] + face.row[6]) / 2) / face.height) if face else math.nan
+
+
+def _place(head: dict[str, float], side: int) -> light.Head:
+    return head["x"] * side, head["y"] * side, head["size"] * side
+
+
+def even_light(layers: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.ndarray:
+    """Only where he faces the class all the time: in a turn the light on the face really changes."""
+    side, ends = layers.shape[1], [heads(p[None])[0] for p in (first, last)]
+    if None in ends or None in (seen := heads(layers)):
+        return layers
+    turns = _each(_turn, [first, last, *layers])
+    if not max(abs(t) for t in turns) < 0.1:  # also when one of them is not known
+        return layers
+    return np.stack(light.even(layers, [_place(h, side) for h in seen], *((p, _place(h, side)) for p, h in zip((first, last), ends))))
+
+
+def face_light(layers: np.ndarray, seen: list[dict[str, float] | None]) -> Check:
+    """How much the light on the face changes while he looks straight at the class, 0 to 100. What one picture alone shows does not count."""
+    turns = _each(_turn, layers)
+    straight_ = [i for i, h in enumerate(seen) if h and seen[0] and abs(h["angle"] - seen[0]["angle"]) < 8 and abs(turns[i] - turns[0]) < 0.035]
+    if len(straight_) < max(3, len(layers) / 3):
+        return result("clip", "light of the face", None, None, "")  # he turns away, or his face is not seen
+    found = np.array(_each(lambda i: light.zones(layers[i], _place(seen[i], layers.shape[1]), seen[i]["angle"]), straight_))
+    found = found[:, ~np.isnan(found).any(axis=0)]
+    if not found.size:
+        return result("clip", "light of the face", None, None, "")
+    found = found.mean(axis=1)
+    found = [float(np.median(found[max(0, i - 2):i + 3])) for i in range(len(found))]
+    much = max(found) - min(found)
+    ok = much <= limit("clip", "light of the face").max
+    return result("clip", "light of the face", ok, much, "" if ok else "The light on the face changes during the clip")
 
 
 # --- f) the files ---
