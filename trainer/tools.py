@@ -1,5 +1,5 @@
-"""The programs that do the real work on the graphics card of this PC, each in a Python of its own. Only one of them is loaded at a time: it keeps its model for
-the next job of the same kind, and ends as soon as another kind needs the memory.
+"""The programs that do the real work on the graphics card of this PC, each in a Python of its own. Only one large one is loaded at a time: it keeps its model for
+the next job of the same kind, and ends as soon as another kind needs the memory. A small one may stand beside it while there is room for both.
 
 They speak in lines of JSON, one question and one answer. They end by themselves when the pipe closes, so nothing stays on the card, whatever happens here.
 """
@@ -19,13 +19,18 @@ from .settings import REPO, data
 
 @dataclass(frozen=True)
 class Tool:
-    model: str  # in trainer/store.py
+    models: tuple[str, ...]  # in trainer/store.py; the program gets their folders, and the first one brings the Python
     program: str
     free_gb: float  # so much graphics memory has to be free before it starts
-    kinds: tuple[str, ...]  # the jobs that it does
+    kinds: tuple[str, ...] = ()  # the jobs that it does
+    small: bool = False  # it only helps with the jobs of a large one, and stays beside it when the card has room for both
 
 
-TOOLS = {"pictures": Tool("pictures", "trainer/steps/pictures_program.py", 6.0, ("picture.make", "pose.make"))}
+TOOLS = {
+    "pictures": Tool(("pictures",), "trainer/steps/pictures_program.py", 6.0, ("picture.make", "pose.make")),
+    "clips": Tool(("clips-draft",), "trainer/steps/clips_program.py", 6.5, ("clip.make",)),  # the most that was measured: 6.26
+    "finish": Tool(("cutout", "between", "tip"), "trainer/steps/finish_program.py", 4.0, small=True),
+}
 
 
 class Ended(Exception):
@@ -33,9 +38,10 @@ class Ended(Exception):
 
 
 class Hand:
-    """What this process holds in its hand: at most one tool."""
+    """What this process holds in its hand: at most one large tool, and a small one."""
 
-    def __init__(self) -> None:
+    def __init__(self, small: bool = False) -> None:
+        self.small = None if small else Hand(small=True)
         self.name, self.gpu, self.most_gb = "", "", 0.0
         self.process: subprocess.Popen | None = None
         self.lock = threading.Lock()
@@ -45,6 +51,8 @@ class Hand:
         return bool(self.process) and self.process.poll() is None
 
     def ask(self, name: str, question: dict) -> dict:
+        if self.small and TOOLS[name].small:
+            return self._ask_small(name, question)
         with self.lock:
             if self.name != name or not self.loaded:
                 self.put_down()
@@ -57,12 +65,20 @@ class Hand:
             raise Ended(problem)
         return answer
 
+    def _ask_small(self, name: str, question: dict) -> dict:
+        if not self.small.loaded and self.loaded and (memory := free_gb()) and memory[0] < TOOLS[name].free_gb:
+            self.put_down()  # there is no room for both: the large one is loaded again when it is needed
+        answer = self.small.ask(name, question)
+        self.gpu, self.most_gb = self.gpu or self.small.gpu, max(self.most_gb, answer.get("memory_gb", 0))
+        return answer
+
     def _take(self, name: str) -> None:
         tool = TOOLS[name]
-        if not store.there(tool.model):
-            raise Ended(f"The model is not on this PC yet. This loads it: “python -m trainer.store get {tool.model}”")
-        self.name, self.process = name, subprocess.Popen([store.python(name), "-X", "utf8", REPO / tool.program, store.folder(tool.model)], cwd=REPO,
-                                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+        for model in tool.models:
+            if not store.there(model):
+                raise Ended(f"The model is not on this PC yet. This loads it: “python -m trainer.store get {model}”")
+        self.name, self.process = name, subprocess.Popen([store.python(store.MODELS[tool.models[0]].python), "-X", "utf8", REPO / tool.program, *map(store.folder, tool.models)],
+                                                         cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
         self.gpu = self._say("").get("gpu", "")
 
     def _say(self, line: str) -> dict:
@@ -76,10 +92,12 @@ class Hand:
         except (OSError, ValueError):
             pass
         self.put_down()  # it is ending, perhaps not quite yet: the next question gets a new one
-        raise Ended("The program that makes the pictures ended. The window in which the service runs shows why")
+        raise Ended("The program that works on the graphics card ended. The window in which the service runs shows why")
 
     def put_down(self) -> None:
-        """Ends the tool, also in the middle of its work. The memory of the card is free after that."""
+        """Ends the tools, also in the middle of their work. The memory of the card is free after that."""
+        if self.small:
+            self.small.put_down()
         process, self.process = self.process, None
         if process:
             process.kill()

@@ -114,3 +114,30 @@ def two_more_hands(photo: Image.Image, box: tuple[int, int, int, int], to: tuple
 def write(file: Path, frames: Callable[[], Iterator[np.ndarray]]) -> Path:
     write_clip(file, frames(), (SIDE, 2 * SIDE), RATE)
     return file
+
+
+def raw(first: np.ndarray, last: np.ndarray | None = None, frames: int = 33, side: int = 640, arm: tuple[float, float] | None = None, shift: bool = True):
+    """Like the raw pictures of a video model, 16 a second: he sways, the light and the colours are a little wrong and change, everything is a little soft and noisy.
+    `arm`: the place of the hand, as shares of the side: it writes small letters, and what is close to it goes along. `last`: the second pose, he turns into it.
+    Gives the pictures and how far the hand has moved in each, as shares of the side."""
+    chance, out, ways = np.random.default_rng(7), [], []
+    ends = [cv2.resize(p, (side, side), interpolation=cv2.INTER_AREA) for p in (first, first if last is None else last)]
+    y, x = np.mgrid[:side, :side].astype(np.float32)
+    for i in range(frames):
+        t = i / (frames - 1)
+        calm, mix = math.sin(math.pi * t) ** 2, min(1.0, max(0.0, (t - 0.3) / 0.4))
+        dx, dy = 0.012 * calm * math.sin(1.7 * i / RATE), -0.004 * calm
+        hx, hy = (0.02 * calm * math.sin(3.1 * i / RATE * 2), 0.015 * calm * math.sin(5.3 * i / RATE * 2)) if arm else (0.0, 0.0)
+        near = np.exp(-((x / side - arm[0]) ** 2 + (y / side - arm[1]) ** 2) / (2 * 0.12 ** 2)) if arm else np.zeros_like(x)
+        free = np.clip((side - y) / (0.4 * side), 0, 1)  # the hips stand still
+        from_x, from_y = x - side * (dx * free + hx * near), y - side * (dy * free + hy * near)
+        now = [cv2.remap(np.dstack([p[..., :3] * (p[..., 3:] / 255.0), p[..., 3]]).astype(np.float32), from_x.astype(np.float32), from_y.astype(np.float32), cv2.INTER_LINEAR,
+                         borderMode=cv2.BORDER_REPLICATE) for p in ends]
+        mixed = now[0] * (1 - mix) + now[1] * mix
+        rgb = mixed[..., :3] + np.float32(GREEN) * (1 - mixed[..., 3:] / 255)
+        if shift:
+            wrong = np.float32([1.06, 0.97, 1.05]) * (1 - 0.05 * calm) * (1 - t) + np.float32([0.95, 1.0, 1.04]) * (1 - 0.05 * calm) * t
+            rgb = cv2.GaussianBlur(rgb * wrong + np.float32([4, -2, 3]), (0, 0), 0.6) + chance.normal(0, 1.2, rgb.shape)
+        out.append(np.clip(rgb, 0, 255).round().astype(np.uint8))
+        ways.append((dx + hx, dy + hy))
+    return np.stack(out), ways

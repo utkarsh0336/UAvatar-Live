@@ -5,20 +5,26 @@ Nothing here reads a file of the avatar or knows what runs: the same avatar alwa
 from __future__ import annotations
 
 from collections.abc import Iterator
+from functools import cache
 
-from ..contract import Avatar, Job, Phase, PlaceId, Result
+from ..contract import Avatar, Job, Lesson, Phase, PlaceId, Result
 from ..lists import load
+from ..live import rules, timeline
+from ..live.chooser import AtRandom
 from ..names import OTHERS, PICTURES
 
 # Seconds of one try on an RTX 5090, with loading, checking and saving, and gigabytes on the card. From the time table of the plan: prompts 9 to 14 measure them.
 SECONDS = {"picture.make": 40, "voice.make": 60, "look.train": 3600, "pose.make": 60, "voice.read": 600, "clip.make": 115, "voice.train": 1500, "voice.prove": 300,
            "face.film": 120, "lesson.make": 300}
 MEMORY_GB = {"look.train": 12, "voice.train": 16, "face.film": 24}  # all others 8
-ON_DESKTOP = {"picture.make": 130, "pose.make": 130}  # the same on an RTX 3050, measured in prompt 9, with four tries. What is not in here it cannot do yet
+# The same on an RTX 3050. Pictures and poses: measured in prompt 9, with four tries. Clips: prompt 10, one try with making, masks and finishing, 310 seconds for 17 pictures
+# and 740 for 81, about the average over all 96. What is not in here it cannot do yet.
+ON_DESKTOP = {"picture.make": 130, "pose.make": 130, "clip.make": 620}
 GUESS = {"clip.make": 4}  # so many tries until one is good; all others one
 MOST_TRIES = {"clip.make": load("checks")["tries"]["clip"]}  # then it is given up; all others 4
 # Where a pose begins at a real place (steps/poses.py): the photos that show nearly this pose, with a straight head. The other poses begin with "write2".
 BEGINS = {"ready": ("board_explaining",), "write2": ("board_writing",), "face": ("board_closeup", "head_neutral"), "aside": ("body_front",)}
+LOW_ARM = ("turned", "write3", "write4")  # they also see a photo in which the arm hangs down
 # Practice mode: the cut-out of the kit that stands for a pose which the kit does not have.
 STAND_IN = {"turned": "cutouts/write.png", "write1": "cutouts/write.png", "write3": "cutouts/write.png", "write4": "cutouts/write.png", "aside": "cutouts/point.png"}
 
@@ -65,6 +71,15 @@ def home(job: Job) -> tuple[str, str]:
     return name, f"{name}/{job.item}"
 
 
+@cache
+def movements_in_order() -> list[dict]:
+    """First the twelve that carry a short lesson, then what the sample lesson cannot do without, then what may fill it, then all others."""
+    moves, lesson = load("movements"), Lesson(**load("sample_lesson"))
+    first = [*moves["first_test"], *(c.id for c in timeline.plan(lesson)), *(c.id for c in rules.full(lesson, AtRandom()))]
+    place = {id: n for n, id in reversed(list(enumerate(first)))}
+    return sorted(moves["movements"], key=lambda m: place.get(m["id"], len(first)))
+
+
 type Row = tuple[str, str, Result, list[str], dict[str, str], dict]  # step, kind, what it makes, needs, inputs (files of the avatar), settings
 
 
@@ -104,12 +119,21 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
             files = {n: pictures[n].file for n in begins} if begins else {"base": poses["write2"].file}
             files["front"] = pictures["head_front"].file
             if p["id"] != "ready":
+                if p["id"] in LOW_ARM:
+                    files["low_arm"] = pictures["body_135_right"].file
                 needs, files["light"] = ["poses/ready"] + ([] if begins else ["poses/write2"]), poses["ready"].file
         yield "look", "pose.make", poses[p["id"]], needs, files, {"text": p["text"].format(person=a.look), "background": texts["background"], "person": a.look}
     yield "voice", "voice.read", other["voice_text"], [], {"voice": next((v.file for v in a.voices if v.id == a.voice), "")}, {}
-    first = moves["first_test"]
-    for m in sorted(moves["movements"], key=lambda m: first.index(m["id"]) if m["id"] in first else len(first)):
-        yield clip("movements", clips[m["id"]], m["from"], m["to"], m["frames"], f"{m['text'].format(**words)} {moves['add_to_every_text']}")
+    for m in movements_in_order():
+        row = clip("movements", clips[m["id"]], m["from"], m["to"], m["frames"], f"{m['text'].format(**words)} {moves['add_to_every_text']}")
+        if m.get("there_and_back"):  # the video model would have to invent the middle, a face or a hand that points: steps/look_back.py makes a picture of it from a photo
+            points = m["group"] == "point"
+            if not points:
+                row[4]["half"] = pictures["head_45_right"].file
+            if photo := pictures["board_pointing" if points else "board_looking_back"].file:
+                row[4]["looking"] = photo
+            row[5].update(there_and_back=True, person=a.look, point=m["height"] if points else 0)
+        yield row
     yield "voice", "voice.train", other["voice_addon"], ["others/voice_text"], {"sound": other["voice_text"].file}, {}
     yield "voice", "voice.prove", other["voice_test"], ["others/voice_addon"], {"addon": other["voice_addon"].file}, {}
     for e, r in zip(faces["expressions"], a.expressions):

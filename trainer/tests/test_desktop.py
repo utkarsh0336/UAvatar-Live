@@ -23,7 +23,7 @@ from ..files import write
 from ..gpu import desktop
 from ..gpu.base import Order
 from ..gpu.desktop import Desktop, is_night
-from ..jobs.plan import plan
+from ..jobs.plan import plan, until_good
 from ..lists import load
 from ..live import knowledge
 from ..names import NOT_YET
@@ -137,7 +137,8 @@ class TheTool(Folder):
     def setUp(self) -> None:
         super().setUp()
         (self.data / "program.py").write_text(PROGRAM, "utf-8")
-        some = {name: Tool("pictures", str(self.data / "program.py"), 5, (name,)) for name in ("one", "two")}
+        some = {name: Tool(("pictures",), str(self.data / "program.py"), 5, (name,)) for name in ("one", "two")}
+        some["helper"] = Tool(("pictures",), str(self.data / "program.py"), 3, small=True)
         for change in (mock.patch.object(tools, "TOOLS", some), mock.patch.object(store, "there", return_value=True), mock.patch.object(store, "python", return_value=sys.executable)):
             change.start()
             self.addCleanup(change.stop)
@@ -154,6 +155,17 @@ class TheTool(Folder):
         self.assertIsNotNone(first.poll())  # its memory is free again
         self.hand.put_down()
         self.assertFalse(self.hand.loaded)
+
+    def test_a_small_one_stands_beside_it_only_when_there_is_room(self):
+        ask = self.hand.ask
+        for free, stays in ((4.0, True), (2.0, False)):
+            with self.subTest(free), mock.patch.object(tools, "free_gb", return_value=(free, 8.0)):
+                ask("one", {})
+                self.assertEqual((ask("helper", {})["n"], ask("helper", {})["n"], self.hand.loaded), (0, 1, stays))
+                self.assertEqual(ask("one", {})["n"], 1 if stays else 0)
+                self.assertEqual(self.hand.small.loaded, stays)  # a large one that is loaded gets the whole card
+                self.hand.put_down()
+                self.assertFalse(self.hand.small.loaded)
 
     def test_a_problem_is_one_sentence_and_the_next_question_works(self):
         with self.assertRaisesRegex(Ended, "a bad picture"):
@@ -283,7 +295,7 @@ class TheDesktop(Folder):
         self.assertEqual((machine.state, place.look()[0].state), ("free", "free"))
 
     def test_what_it_can_do(self):
-        self.assertEqual([Desktop.can(kind) for kind in ("picture.make", "pose.make", "clip.make", "voice.make")], [True, True, False, False])
+        self.assertEqual([Desktop.can(kind) for kind in ("picture.make", "pose.make", "clip.make", "look.train")], [True, True, True, False])
 
 
 # --- the plan at a real place ---
@@ -303,7 +315,7 @@ class ThePlanAtARealPlace(unittest.TestCase):
         self.assertEqual({id: job.needs for id, job in jobs.items()}, {
             "ready": [], "write2": ["poses/ready"], "face": ["poses/ready"], "aside": ["poses/ready"], **dict.fromkeys(("turned", "write1", "write3", "write4"), ["poses/ready", "poses/write2"])})
         self.assertEqual({id: list(job.inputs) for id, job in jobs.items() if id in ("ready", "aside", "write4")}, {
-            "ready": ["board_explaining", "front"], "aside": ["body_front", "front", "light"], "write4": ["base", "front", "light"]})
+            "ready": ["board_explaining", "front"], "aside": ["body_front", "front", "light"], "write4": ["base", "front", "low_arm", "light"]})
         self.assertTrue(all(job.settings["person"] == "woman" for job in jobs.values()))
         self.assertEqual({job.minutes for job in plan(a, "training", "desktop") if not Desktop.can(job.kind)}, {0})
 
@@ -356,6 +368,21 @@ class TheGeometry(unittest.TestCase):
             red = (bent[..., 0].astype(int) - bent[..., 2] > 40) & (bent[..., 3] > 127)
             with self.subTest(pose=id):
                 self.assertLess(red[480:, :int(a.shoulder[0]) - 30].sum(), 200)  # it stood out over the back like a flap: about 1000
+
+    def test_the_shoulder_of_a_low_arm_falls_evenly_from_the_collar(self):
+        figure = person()
+        a = f.arm(figure)
+        for id in ("turned", "write3", "write4"):
+            bent, tip = f.bend(figure, a, poses.HEIGHT[id], poses.FOLD.get(id, 0.6))
+            low = f.low_shoulder(bent, a, poses.HEIGHT[id], poses.FOLD.get(id, 0.6))
+            with self.subTest(pose=id):
+                self.assertLess((low[..., 3] > 127).sum(), (bent[..., 3] > 127).sum())
+                np.testing.assert_array_equal(low[:, :400], bent[:, :400])  # the head and the back stay
+                hand = np.s_[int(tip[1]) - 10:int(tip[1]) + 90, int(tip[0]) - 5:int(tip[0]) + 90]
+                np.testing.assert_array_equal(low[hand][..., 3], bent[hand][..., 3])
+                seen = bent[hand][..., 3] > 0
+                np.testing.assert_allclose(low[hand][seen].astype(int), bent[hand][seen], atol=10)  # the soft end of the wiping
+                self.assertLess(f.pieces(low)[1], 0.001)  # nothing is torn off
 
     def test_an_arm_that_is_too_short_or_not_there(self):
         for height in (-300, 1200):
@@ -736,18 +763,22 @@ class AtTheDesktop(Quick):
         with mock.patch.object(Desktop, "why_not", return_value=""):
             place = next(p for p in ask("places", params={"avatar": id}) if p["id"] == "desktop")
             self.assertEqual((place["ready"], place["training"][0]["inr"], place["needs_limit"]), (True, 0, False))
-            self.assertTrue(8 * 100 < place["training"][0]["seconds"] < 8 * 300, place["training"])  # eight poses, not the hours of all the rest
+            jobs = plan(ask.avatar(id), "training", "desktop")
+            self.assertAlmostEqual(place["training"][0]["seconds"], sum(until_good(job.kind, "desktop") for job in jobs if Desktop.can(job.kind)), delta=60)  # not the hours of all the rest
             ask("train", id, json={"place": "desktop", "gpus": 1})
             told = lambda: [e.say for e in ask.store.events(id, 0) if e.kind == "info"]
             ask.until(id, lambda a: any("works only from" in say for say in told()))
         a = ask.avatar(id)
-        self.assertEqual(({p.state for p in a.poses}, {m.state for m in a.movements}, {m.problem for m in a.movements}), ({"waiting"}, {"failed"}, {NOT_YET}))
-        self.assertEqual([say for say in told() if "cannot be made there yet" in say], ["102 parts cannot be made there yet. The others are made now."])
+        never = {job.item for job in jobs if not Desktop.can(job.kind)}
+        self.assertEqual({r.id for r in (*a.poses, *a.movements, *a.expressions, *a.others) if (r.state, r.problem) == ("failed", NOT_YET)}, never)
+        self.assertEqual(({p.state for p in a.poses}, {m.state for m in a.movements}, "look" in never), ({"waiting"}, {"waiting"}, True))
+        self.assertEqual([say for say in told() if "cannot be made there yet" in say], [f"{len(never)} parts cannot be made there yet. The others are made now."])
         self.assertEqual({s.state for s in a.steps if s.id in ("movements", "voice", "face", "teach")}, {"waiting"})  # that is no problem
         self.assertEqual(ask("stop", id)["state"], "stopped")
-        with ask.store.edit(id) as (a, _):  # as if the eight poses were made
-            for p in a.poses:
-                p.state, p.practice, p.file = "done", False, "photos/none.png"
+        with ask.store.edit(id) as (a, _):  # as if everything were made that it can make
+            for r in (*a.poses, *a.movements, *a.expressions, *a.others):
+                if r.id not in never:
+                    r.state, r.practice, r.file = "done", False, "photos/none.png"
         with mock.patch.object(Desktop, "why_not", return_value=""), self.refused(409, "cannot make what is still open"):
             ask("go_on", id, json={"place": "desktop"})
 

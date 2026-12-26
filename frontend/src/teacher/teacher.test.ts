@@ -6,7 +6,7 @@ import { counted, inkAt, lay, pageAt, penAt, type Lesson } from "./board/board.t
 import { arrow, axes, besideText, line, numberLine, rectangle, round, triangle } from "./board/drawings.ts";
 import { SIGNS } from "./board/signs.ts";
 import { canWrite, write } from "./board/strokes.ts";
-import { LEFT, prepare, reach, sceneAt, stepBack, UP_DOWN, type Geometry } from "./player/scene.ts";
+import { ARM, fit, LEFT, prepare, reach, sceneAt, shows, standIn, stepBack, UP_DOWN, type Film, type Geometry, type Scene } from "./player/scene.ts";
 
 const lesson: Lesson = JSON.parse(readFileSync(new URL("../../../trainer/data/sample_lesson.json", import.meta.url), "utf-8"));
 const geometry: Geometry = JSON.parse(readFileSync(new URL("./sample-timeline.json", import.meta.url), "utf-8"));
@@ -70,6 +70,83 @@ test("the tip of the stylus lies on the stroke, at ten moments", () => {
     assert.ok(pen?.down && scene.tip, `${t}: he writes`);
     assert.ok(far(scene.tip!, pen!.at) <= 6, `${t.toFixed(2)} s, ${scene.pose}: the tip is ${far(scene.tip!, pen!.at).toFixed(1)} px from the stroke`);
   }
+});
+
+/** In a real writing clip his own hand moves a little around the place of the pose; a pointing arm goes out and back. */
+const moving = (id: string, s: number): [number, number] | null | undefined => {
+  if (id.startsWith("point_")) return s > 0.8 && s < 2.4 ? [940, 300] : null;
+  const tip = id.startsWith("write") ? geometry.poses[geometry.ways[id][0]].tip : null;
+  return tip ? [tip[0] + 14 * Math.sin(9 * s), tip[1] + 10 * Math.sin(13 * s + 1)] : undefined;
+};
+
+/** A clip as trainer/steps/finish.py makes it: 81 pictures of the video model are 127 at 25 a second. Pieces are left out in its middle. */
+const film: Film = { rate: 25, pictures: 127, skip: Array.from({ length: 127 }, (_, out) => Math.max(0, Math.round((126 - out) / 2) - 1)) };
+const shortened: Geometry = { ...geometry, tips: moving, film: (id) => (/^(wait|talk|ask|write|back)/.test(id) ? film : null) };
+
+test("a clip begins and ends in its poses, whatever time the lesson has for it", () => {
+  const cue = geometry.cues.find((c) => c.what === "movement")!;
+  for (const seconds of [0.3, 0.52, 1.1, 1.54, 2, 2.76, 3.2, 3.98, 4.42, 5.0625]) {
+    const g = { ...geometry, film: () => film, cues: [{ ...cue, at: 0, seconds, speed: 1 }] }, plan = prepare(g, board), { speed, later } = fit(seconds, 1, film);
+    let last = 0, leaps = 0;
+    for (let t = 0; t < seconds; t += 0.005) {
+      const m = sceneAt(g, board, plan, t).movement!, step = m.into - last, at = `${seconds} s, ${t.toFixed(2)}`;
+      assert.ok(Math.abs(m.pieces.reduce((sum, p) => sum + p.share, 0) - 1) < 1e-9, `${at}: he is seen once, not more and not less`);
+      if (!t) assert.deepEqual(m.pieces, [{ from: 0, into: 0, share: 1 }], `${at}: he begins in his pose`);
+      if (step > 0.02) leaps++;
+      assert.ok(step >= 0 && (step <= 0.02 || Math.abs(step - later) < 0.02), `${at}: he goes on by ${step}`);
+      last = m.into;
+    }
+    assert.ok(last > 126 / 25 - 0.03 && last < 127 / 25, `${seconds} s: he ends at ${last}, not in his pose`);
+    assert.ok(speed >= 1 && speed <= 1.31 && leaps === (later ? 1 : 0), `${seconds} s: speed ${speed}, ${leaps} leaps`);
+  }
+  assert.deepEqual(fit(2, 1, null), { ...fit(2, 1, null), speed: 1, later: 0 }, "without a real clip nothing changes");
+});
+
+test("a clip that is shorter than its movement plays slower, and he does not stand still long", () => {
+  const short = { rate: 25, pictures: 95 }, end = 94 / 25; // a clip of 3.8 s; the plan gives a movement up to 81 / 16 s
+  for (const seconds of [3.8, 4, 4.4, 4.9, 81 / 16]) {
+    const { speed, later } = fit(seconds, 1, short), still = seconds - end / speed;
+    assert.ok(later === 0 && speed <= 1.001 && speed >= 1 / 1.31, `${seconds} s: speed ${speed}`);
+    assert.ok(still > -0.03 && still < 0.2, `${seconds} s: he stands still for ${still} s`);
+  }
+  for (const frames of [17, 33, 49, 81]) assert.equal(fit(frames / 16, 1, { rate: 25, pictures: Math.round((frames / 16) * 25) }).speed, 1, `${frames}: a clip of the usual length is not touched`);
+});
+
+test("a clip that I refused, or that is made again, is not shown", () => {
+  const clip = { file: "clips/up_2/try-01/clip.mp4", practice: false, state: "done", word: "" };
+  assert.ok(shows(clip) && shows({ ...clip, word: "good" }));
+  for (const other of [{ word: "again" }, { state: "waiting" }, { state: "failed" }, { file: "" }, { practice: true }]) assert.ok(!shows({ ...clip, ...other }), JSON.stringify(other));
+});
+
+test("only waiting and writing stand in for a clip that is missing", () => {
+  const real = ["wait_1", "talk_open", "ask_1", "write2_1", "back_2", "point_2", "praise_1", "to_board_1", "up_2"], by = (id: string) => standIn(id, real, geometry.ways);
+  assert.deepEqual(["talk_left", "listen_1", "praise_2", "write2_2", "write2_3"].map(by), ["wait_1", "wait_1", "wait_1", "write2_1", "write2_1"]);
+  assert.deepEqual(["write3_1", "back_1", "point_1", "underline_low", "to_class_1", "up_1"].map(by), Array(6).fill(null), "another pose, or it means something");
+  for (const id of Object.keys(geometry.ways)) assert.ok([null, "wait_1", "write2_1"].includes(by(id)), `${by(id)} for ${id}`);
+});
+
+for (const [name, g] of [["still pictures", geometry], ["real clips", { ...geometry, tips: moving }], ["shortened clips", shortened]] as const)
+  test(`${name}: his hand makes the strokes, the tip never leaves the pen, and his body follows the line calmly`, () => {
+    const plan = prepare(g, board);
+    let last: Scene | null = null;
+    for (let t = 0; t < g.length; t += 0.04) {
+      const scene = sceneAt(g, board, plan, t), step = last ? far(scene.offset, last.offset) : 0, at = `${t.toFixed(2)} s`;
+      if (scene.pen) {
+        assert.ok(scene.tip && far(scene.tip, scene.pen.at) < 0.01, `${at}: the tip is not on the pen`);
+        assert.ok(Math.hypot(...scene.arm) <= ARM + 0.01, `${at}: the hand is ${Math.hypot(...scene.arm).toFixed(0)} px away from the arm`);
+        if (last?.pen) assert.ok(step < 14, `${at}: his body jumps ${step.toFixed(0)} px while he writes`);
+      }
+      assert.ok(step < 30, `${at}: his body jumps ${step.toFixed(0)} px`);
+      last = scene;
+    }
+  });
+
+test("with a real clip he points at the target himself; a still picture cannot, and he faces the class", () => {
+  const cue = geometry.cues.find((c) => c.what === "movement" && c.id.startsWith("point_"))!, t = cue.at + cue.seconds / 2;
+  const g = { ...geometry, tips: moving }, real = sceneAt(g, board, prepare(g, board), t), still = sceneAt(geometry, board, moments, t);
+  const glow = board.pages[pageAt(board, t)].glows.find((x) => x.end > t)!, target = [(glow.box.left + glow.box.right) / 2, (glow.box.top + glow.box.bottom) / 2 + 45];
+  assert.ok(real.tip && far(real.tip, target) <= 6 && real.shown.to === "aside", `he points ${real.tip && far(real.tip, target).toFixed(0)} px beside it`);
+  assert.deepEqual([still.shown.to, still.offset], ["ready", [0, 0]]);
 });
 
 test("his face never leaves the picture", () => {

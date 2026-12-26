@@ -28,6 +28,8 @@ from .settings import REPO, big, same_text
 
 PAGE = "https://huggingface.co/"
 SPARE = 20 * 2**30  # so much of the disk stays free
+LARGE, PIECES = 500 * 2**20, 8  # a file that is larger comes over so many connections at once: some lines give each only a small part
+LOST = 8 * 2**20  # when the power goes, so much at the end of a file may not have reached the disk
 LIST = "checksums.json"  # beside the model: size and checksum of each file
 STOPPED = (OSError, urllib.error.URLError, TimeoutError)
 
@@ -41,11 +43,24 @@ class Model:
     licence: str  # as its page has to name it
     python: str = ""  # its environment: envs/<python>, from trainer/requirements-<python>.txt
     python_gb: float = 0  # to load
+    also: tuple[Model, ...] = ()  # what it needs from other pages, into the same folder
 
 
 MODELS = {  # by the id in trainer/data/models.json
     "pictures": Model("FLUX.2-klein-4B", "black-forest-labs/FLUX.2-klein-4B", "e7b7dc27f91deacad38e78976d1f2b499d76a294",
                       ("transformer/*", "text_encoder/*", "tokenizer/*", "vae/*", "scheduler/*", "model_index.json"), "apache-2.0", "pictures", 3.0),
+    # trainer/steps/clips_program.py says why these: the video model in 4 bit, the add-ons for four steps, the reader of the text in 6 bit, the picture packer and the settings
+    "clips-draft": Model("Wan2.2-I2V-A14B", "QuantStack/Wan2.2-I2V-A14B-GGUF", "6c6717459277b9cd1f72579d78a0fd62a79e57dc", ("*-Q4_K_M.gguf",), "apache-2.0", "clips", 3.0, (
+        Model("", "lightx2v/Wan2.2-Distill-Loras", "57adea585d1d21085e2dfc91ce3c7b646cdd9345", ("wan2.2_i2v_A14b_*_noise_lora_rank64_lightx2v_4step_1022.safetensors",), "apache-2.0"),
+        Model("", "Wan-AI/Wan2.2-I2V-A14B-Diffusers", "596658fd9ca6b7b71d5057529bbf319ecbc61d74", ("vae/*", "tokenizer/*", "transformer/config.json", "text_encoder/config.json"), "apache-2.0"),
+        Model("", "city96/umt5-xxl-encoder-gguf", "b535255bee98c2b0a59ea7c0ae2dcd0c6657b3b7", ("umt5-xxl-encoder-Q6_K.gguf",), "apache-2.0"))),
+    # The three small ones that finish a clip share one Python and one program (steps/finish_program.py)
+    "cutout": Model("BiRefNet", "ZhengPeng7/BiRefNet", "ee8863f3d5a45cee9a24359528309b5b8b8ced06",
+                    ("BiRefNet_config.py", "birefnet.py", "config.json", "model.safetensors"), "mit", "finish", 3.0),
+    # The weights 4.25 of Practical-RIFE, the version that its makers recommend. They have them only on Google Drive; this copy has the same numbers, compared on 26 December 2026
+    "between": Model("RIFE-4.25", "mlx-community/RIFE-4.25", "6b650eaa5664aab280119511fe944861491aa15e", ("config.json", "model.safetensors"), "mit", "finish", 3.0),
+    "tip": Model("SAM-2.1-small", "facebook/sam2.1-hiera-small", "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+                 ("config.json", "model.safetensors", "preprocessor_config.json", "processor_config.json", "video_preprocessor_config.json"), "apache-2.0", "finish", 3.0),
 }
 
 
@@ -102,22 +117,44 @@ def _fetch(m: Model, name: str, want: dict, to: Path) -> str:
         return "is there"
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
-    for last in (False, False, False, False, True):  # a line that breaks off is normal with files of this size
-        have = part.stat().st_size if part.is_file() else 0
+    begun = part.stat().st_size if part.is_file() else 0
+    many = PIECES if want["size"] - begun > LARGE else 1
+    step = -(-(want["size"] - begun) // many) if want["size"] > begun else 0
+    pieces = [(path.with_name(f"{path.name}.part-{begun}-{n}"), begun + n * step, min(want["size"], begun + (n + 1) * step)) for n in range(many)] if step else []
+    if step:
+        with ThreadPoolExecutor(many) as several:
+            for end in [several.submit(_piece, f"{PAGE}{m.repo}/resolve/{m.version}/{name}", *p) for p in pieces]:
+                end.result()
+        with open(part, "ab") as whole:
+            for file, _, _ in pieces:
+                with open(file, "rb") as f:
+                    shutil.copyfileobj(f, whole, 1 << 22)
+        for file, _, _ in pieces:
+            file.unlink()
+    if right(part, want):
+        os.replace(part, path)
+        return "loaded"
+    part.unlink(missing_ok=True)  # complete and wrong
+    raise Refused(f"{name} did not arrive as its page describes it. Try again later.")
+
+
+def _piece(address: str, file: Path, begin: int, end: int) -> None:
+    """One part of a file. It goes on where it stopped: a line that breaks off is normal with files of this size."""
+    if file.is_file():
+        os.truncate(file, max(0, file.stat().st_size - LOST))
+    for last in (False, False, False, False, True):
+        have = file.stat().st_size if file.is_file() else 0
+        if have == end - begin:
+            return
         try:
-            if have < want["size"]:
-                ask = urllib.request.Request(f"{PAGE}{m.repo}/resolve/{m.version}/{name}", headers={"Range": f"bytes={have}-"} if have else {})
-                with urllib.request.urlopen(ask, timeout=60) as r, open(part, "ab" if r.status == 206 else "wb") as f:
-                    shutil.copyfileobj(r, f, 1 << 20)
-            if right(part, want):
-                os.replace(part, path)
-                return "loaded"
-            if part.stat().st_size >= want["size"]:
-                part.unlink()  # complete and wrong
+            ask = urllib.request.Request(address, headers={"Range": f"bytes={begin + have}-{end - 1}"})
+            with urllib.request.urlopen(ask, timeout=60) as r, open(file, "ab" if r.status == 206 else "wb") as f:
+                shutil.copyfileobj(r, f, 1 << 20)
         except STOPPED:
             if last:
                 raise
-    raise Refused(f"{name} did not arrive as its page describes it. Try again later.")
+    if file.stat().st_size != end - begin:
+        raise Refused(f"{file.name} did not arrive completely. The same command goes on from here.")
 
 
 # --- a Python of its own ---
@@ -141,21 +178,26 @@ def environment(name: str, say: str) -> None:
 # --- the three commands ---
 def get(id: str) -> None:
     m, card = MODELS[id], about(id)
-    now = licence_now(m)
-    print(f"{card['name']}: {card['use']}\n  licence   {now}, read just now on {PAGE}{m.repo}")
-    if now != m.licence:
-        raise Refused(f"The page names another licence than before ({m.licence}). Nothing was loaded: look at it first.")
-    want, to = files(m), folder(id)
+    print(f"{card['name']}: {card['use']}")
+    want, comes_from, to = {}, {}, folder(id)
+    for part in (*m.also, m):  # what is small first
+        now = licence_now(part)
+        print(f"  licence   {now}, read just now on {PAGE}{part.repo}")
+        if now != part.licence:
+            raise Refused(f"The page names another licence than before ({part.licence}). Nothing was loaded: look at it first.")
+        some = files(part)
+        want |= some
+        comes_from |= dict.fromkeys(some, part)
     size, missing = sum(w["size"] for w in want.values()), sum(w["size"] for n, w in want.items() if not (to / n).is_file())
     print(f"  size      {size / 1e9:.1f} GB, still to load {missing / 1e9:.1f} GB" + (f", and about {m.python_gb:.0f} GB of free Python packages" if m.python and not _packages_there(m.python) else ""))
     to.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(to).free < missing + SPARE:
         raise Refused(f"The disk is too full: {(missing + SPARE) / 1e9:.0f} GB have to be free.")
     print(f"  folder    {to}", flush=True)
-    with ThreadPoolExecutor(4) as several:
-        for name, how in zip(want, several.map(lambda n: _fetch(m, n, want[n], to), want)):
+    with ThreadPoolExecutor(1 if m.also else 4) as several:
+        for name, how in zip(want, several.map(lambda n: _fetch(comes_from[n], n, want[n], to), want)):
             print(f"  {name:55} {how}", flush=True)
-    write(to / LIST, {"model": m.repo, "version": m.version, "licence": now, "files": want})
+    write(to / LIST, {"model": m.repo, "version": m.version, "licence": m.licence, "files": want} | ({"also": [{"model": a.repo, "version": a.version} for a in m.also]} if m.also else {}))
     if m.python:
         environment(m.python, "The free Python packages for it are loaded ...")
     print("Ready.")

@@ -1,0 +1,12 @@
+# The Python for the small program that finishes the clips (envs/finish): `python -m trainer.store get cutout` installs it. Only for a device with an NVIDIA card.
+# All free for commercial use: torch, torchvision (BSD), transformers, timm, kornia (Apache 2.0), einops (MIT).
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+transformers==5.27.1
+timm==1.0.32
+kornia==0.9.2
+einops==0.8.2
+safetensors==0.8.0
+pillow==13.0.0
+numpy==2.5.5

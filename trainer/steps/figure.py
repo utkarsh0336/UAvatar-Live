@@ -538,12 +538,20 @@ def bend(figure: np.ndarray, a: Arm, height: float, fold: float = 0.6) -> tuple[
     """The same picture with the arm turned until the tip of the stylus lies at this height. The sleeve bends like cloth: what is near a joint turns only half as far.
     It still looks a little wrong there; the picture model makes one real arm of it."""
     turn_upper, turn_fore, tip = reach(a, height, fold)
+    bent = turned(figure, a, turn_upper, turn_fore)
+    return _round_armpit(bent, a) if turn_upper < 0 else bent, tip
+
+
+def turned(figure: np.ndarray, a: Arm, turn_upper: float, turn_fore: float) -> np.ndarray:
+    """The upper arm and the forearm turned by so many degrees, clockwise."""
     (sx, sy), begins, (y, x) = a.shoulder, a.edge - 0.07 * SIDE, np.mgrid[:SIDE, :SIDE]
     along = np.subtract(a.elbow, a.shoulder) / math.dist(a.elbow, a.shoulder)
 
     def to(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Where each point of the arm goes."""
         lower = (_far_from(x, y, a.shoulder, a.elbow) - _far_from(x, y, a.elbow, a.hand)) / (0.1 * SIDE) + 0.5  # from 1 on: the lower arm, the hand and the stylus. They never bend
+        if turn_upper == 0:  # only the elbow opens: the shirt beside it stays where it is
+            lower = np.minimum(lower, (x - a.edge) / (0.1 * SIDE))
         if turn_upper > 0:  # a raised arm pulls the sleeve wide at the armpit. When it hangs down it is narrow there again, else it would lie on the back like a flap
             out, below = (x - sx) * along[0] + (y - sy) * along[1], np.maximum(0, (y - sy) * along[0] - (x - sx) * along[1])
             less = 0.5 * _soft(turn_upper / 50) * (1 - _soft(out / (0.24 * SIDE))) * below
@@ -573,7 +581,7 @@ def bend(figure: np.ndarray, a: Arm, height: float, fold: float = 0.6) -> tuple[
     mask = over + (1 - over) * body[..., 3:] / 255
     colour = (piece[..., :3] + (1 - over) * _weighted(body)[..., :3]) / np.maximum(mask, 1e-3)
     bent = np.dstack([np.clip(colour, 0, 255), 255 * mask]).round().astype(np.uint8)
-    return _round_armpit(bent, a) if turn_upper < 0 else _whole(bent, a), tip
+    return bent if turn_upper < 0 else _whole(bent, a)
 
 
 def _whole(figure: np.ndarray, a: Arm, most: int = 800) -> np.ndarray:
@@ -650,3 +658,45 @@ def _far_from(x: np.ndarray, y: np.ndarray, a: Point, b: Point) -> np.ndarray:
     dx, dy = b[0] - a[0], b[1] - a[1]
     along = np.clip(((x - a[0]) * dx + (y - a[1]) * dy) / max(dx * dx + dy * dy, 1), 0, 1)
     return np.hypot(x - a[0] - along * dx, y - a[1] - along * dy)
+
+
+def low_shoulder(figure: np.ndarray, a: Arm, height: float, fold: float = 0.6) -> np.ndarray:
+    """The shoulder of an arm that hangs down. In the photo of the writing the arm is raised: its sleeve is round and wide at the top, with a seam around it. Turned down, that stays
+    there as a lump. Here the outer line falls evenly from the collar into the sleeve, and inside it the seam and the folds are wiped away, so that the picture model has to
+    paint this shoulder new. `a`: the arm before it was turned, `height` and `fold` as in bend()."""
+    high, width = figure.shape[:2]
+    solid = figure[..., 3] > 127
+    top = np.where(solid.any(0), solid.argmax(0), 0)
+    lump = np.arange(int(a.edge - 0.07 * SIDE), int(a.edge + 0.04 * SIDE))
+    peak = int(lump[np.argmin(top[lump])])
+    columns = np.arange(int(peak - 0.16 * SIDE), peak)
+    cx = int(columns[np.argmax(top[columns])])  # the lowest point between the head and the shoulder: the end of the collar
+    cy = int(top[cx])
+    elbow = _turned(a.elbow, a.shoulder, reach(a, height, fold)[0])
+    if elbow[0] - a.shoulder[0] < 0.6 * (elbow[1] - a.shoulder[1]):  # it hangs: down to the outer side of the upper arm
+        jy = cy + int(0.24 * SIDE)
+        run = next(((left, right) for left, right in _runs(solid[jy]) if left <= cx <= right), None)
+        if run is None:
+            raise Unclear("the shoulder is not clear")
+        jx, before = float(run[1]), (float(run[1]), jy - 0.7 * (jy - cy))
+    else:  # the arm goes on to the right: down to its upper side
+        jx = float(cx + 0.22 * SIDE)
+        jy = int(top[int(jx)])
+        slope = (float(top[int(jx) + 20]) - jy) / 20
+        before = jx - 0.4 * (jx - cx), jy - 0.4 * (jx - cx) * slope
+    t = np.linspace(0, 1, 60)[:, None]
+    line = (1 - t) ** 3 * (cx, cy) + 3 * (1 - t) ** 2 * t * (cx + 0.5 * (jx - cx), cy + 0.27 * (jx - cx)) + 3 * (1 - t) * t ** 2 * np.array(before) + t ** 3 * (jx, jy)
+    outside = np.zeros((high, width), np.uint8)  # all between the line and the upper right corner
+    cv2.fillPoly(outside, [np.vstack([[(cx, cy - 0.12 * SIDE)], line, [(jx + 0.02 * SIDE, jy - 0.08 * SIDE)], [(jx + 0.02 * SIDE, cy - 0.12 * SIDE)]]).round().astype(np.int32)], 1)
+    inner = cv2.distanceTransform((outside == 0).astype(np.uint8), cv2.DIST_L2, 5)
+    near = np.zeros((high, width), np.uint8)
+    cv2.polylines(near, [line[:36].round().astype(np.int32)], False, 1, int(0.22 * SIDE))
+    near = (near > 0) & (outside == 0) & solid
+    near[:, :cx - int(0.02 * SIDE)] = False
+    near[:, int(jx + 0.03 * SIDE):] = False  # never the lower arm and the hand
+    wiped = cv2.GaussianBlur(near.astype(np.float32), (0, 0), 0.012 * SIDE)[..., None]
+    weight = cv2.GaussianBlur((solid & (outside == 0)).astype(np.float32), (0, 0), 0.06 * SIDE)[..., None]
+    even = cv2.GaussianBlur(figure[..., :3] * (solid & (outside == 0))[..., None].astype(np.float32), (0, 0), 0.06 * SIDE) / np.maximum(weight, 1e-3)
+    colour = wiped * even + (1 - wiped) * figure[..., :3]
+    mask = np.where(outside > 0, 0, np.minimum(figure[..., 3], np.clip(inner * 128, 0, 255)))
+    return np.dstack([np.clip(colour, 0, 255), mask]).round().astype(np.uint8)

@@ -45,19 +45,27 @@ themselves. Without it the pages are the preview. A build (`npm run build`) is f
 
 ## The graphics card of this PC
 
-The place "This PC" makes real pictures and poses on an NVIDIA card with 8 GB, and costs only electricity. It needs one command, once:
+The place "This PC" makes real pictures, poses and movements on an NVIDIA card with 8 GB, and costs only electricity. It needs one command, once:
 
 ```text
-python -m trainer.store get pictures
+python -m trainer.store get pictures clips-draft cutout between tip
 ```
 
-That is FLUX.2 [klein] 4B by Black Forest Labs, Apache 2.0: 16 GB for the model and 3 GB for its own Python. Free on the disk have to be 20 GB more than that.
+| What | Which model | To load |
+|---|---|---|
+| missing sides, poses | FLUX.2 [klein] 4B, Apache 2.0 | 16 GB |
+| movements | Wan2.2 I2V A14B in 4 bit, with the four-step add-on of LightX2V, Apache 2.0 | 26 GB |
+| finishing a clip | BiRefNet (MIT), RIFE 4.25 (MIT), SAM 2.1 small (Apache 2.0) | 0.7 GB |
+
+Each group has a Python of its own, about 3 GB. Free on the disk have to be 20 GB more than that.
 
 - The page "Time and cost" offers the place as soon as the model is there and enough graphics memory is free. When another program takes the memory, the page says so and the run waits.
 - Only at night: in `trainer.toml` of the private folder `[desktop]` and below it `night = "22:00-07:00"`. What is begun is finished, the next one waits for the evening.
 - One job at a time, also with two avatars. The model stays loaded until a run ends.
 - A lesson can be open beside it. The model that answers questions leaves the card then and works on the processor, so an answer takes longer until the run ends.
 - Four tries for each picture and each pose. The best one that passes all checks stays, and then comes my own look: "Look at every picture in large" on the pages.
+- A clip of five seconds takes about ten minutes. The first try that passes every check stays, eight at most. All 96 clips take a few nights: `night` in `trainer.toml` is made for that.
+- `python -m trainer.checks.joins <avatar>` measures every pair of clips that can follow each other: nobody must see where one ends.
 
 ## Folders and files
 
@@ -71,12 +79,12 @@ That is FLUX.2 [klein] 4B by Black Forest Labs, Apache 2.0: 16 GB for the model 
 | `service` | the web server with every call of the contract. `store.py` keeps the folders of the avatars, `states.py` has the one table of all states and allowed changes, `transfer.py` sends and takes in a whole avatar as one zip, `runs.py` plans the jobs, enters the results and watches the limit, `watch.py` starts the worker and starts it again when it dies |
 | `jobs` | `plan.py`: what an avatar needs minus what is there; `ledger.py`: the money; `worker.py`: the process that does the jobs |
 | `gpu` | the places where jobs run. `base.py` says what every place can do; `practice.py`: machines that do not exist; `desktop.py`: the graphics card of this PC |
-| `steps` | the work itself, one function for each kind of job. `practice.py` makes the stand-ins, `pictures.py` the missing sides of a person, `poses.py` the eight poses with the geometry in `figure.py`; `pictures_program.py` holds the picture model and runs in a Python of its own |
+| `steps` | the work itself, one function for each kind of job. `practice.py` makes the stand-ins, `pictures.py` the missing sides of a person, `poses.py` the eight poses with the geometry in `figure.py`, `clips.py` the movements between two poses, `finish.py` what makes a clip of them: colours, cut-out, 25 pictures a second, the tip of the stylus, the head. The files `*_program.py` hold the large models and run in Pythons of their own |
 | `store.py`, `tools.py` | the large models of this device; the programs that hold them, one at a time |
 | `run_job.py` | does one job in one folder, the same way on every place |
 | `live` | the live lesson. `rules.py` and `chooser.py` choose the movements, `session.py` sends the plan, `talk.py` leads through a question, `knowledge.py` is the one door for contents ([KNOWLEDGE.md](../docs/avatar-trainer/KNOWLEDGE.md)), `sums.py` checks every sum, `speech.py` speaks and hears |
 | `video.py` | writes and reads clips |
-| `checks` | what is checked in a photo and in a clip |
+| `checks` | what is checked in a photo and in a clip; `joins.py` compares the end of each clip with the beginning of the next |
 | `files.py` | writes a file under another name first and then renames it: a file that is there is complete |
 | `voice_models.py` | loads the voice and the ear |
 | `prepare.py`, `setup.ps1`, `setup.sh` | make a new device ready |

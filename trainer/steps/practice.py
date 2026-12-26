@@ -143,13 +143,17 @@ def _pictures(first: np.ndarray, last: np.ndarray, frames: int, rate: int, bad: 
 
 
 def _lesson(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
+    lesson(out)
+    return {"lesson": LESSON}, []
+
+
+def lesson(out: Path) -> None:
     """The sample lesson of the kit, with the voice of the kit."""
-    lesson = Lesson(**load("sample_lesson"))
-    (out / LESSON).write_text(lesson.model_dump_json(indent=1), "utf-8")
-    for sound in lesson.sounds():
+    sample = Lesson(**load("sample_lesson"))
+    (out / LESSON).write_text(sample.model_dump_json(indent=1), "utf-8")
+    for sound in sample.sounds():
         (out / sound).parent.mkdir(exist_ok=True)
         shutil.copyfile(data() / "practice" / sound, out / sound)
-    return {"lesson": LESSON}, []
 
 
 def _note(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:

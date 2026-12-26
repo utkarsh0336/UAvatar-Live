@@ -20,7 +20,7 @@ from ..tools import HAND, SIGN, TOOLS, ours_works, taken
 from .base import ROOM, Machine, Order, Place, of_costs
 
 LOOK_AGAIN = 10  # seconds between two looks at the memory
-NEED = min(t.free_gb for t in TOOLS.values())
+NEED = min(t.free_gb for t in TOOLS.values() if t.kinds)
 
 
 def is_night(hours: str, now: datetime) -> bool:
@@ -40,7 +40,7 @@ class Desktop(Place):
 
     @classmethod
     def why_not(cls) -> str:
-        if missing := [t.model for t in TOOLS.values() if not store.there(t.model)]:
+        if missing := [m for t in TOOLS.values() for m in t.models if not store.there(m)]:
             return f"The models are not on this PC yet. This loads them: “python -m trainer.store get {missing[0]}”."
         return "" if ours_works() else taken(NEED)
 

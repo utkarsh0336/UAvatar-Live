@@ -15,11 +15,11 @@ import cv2  # noqa: E402
 COLOURS = ("bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv")  # written into the file, so that no player has to guess
 
 
-def write_clip(file: Path, pictures: Iterable[np.ndarray], size: tuple[int, int], rate: float) -> None:
-    """`pictures`: RGB, all of the same size (width, height). `rate`: pictures a second."""
+def write_clip(file: Path, pictures: Iterable[np.ndarray], size: tuple[int, int], rate: float, quality: int = 20) -> None:
+    """`pictures`: RGB, all of the same size (width, height). `rate`: pictures a second. `quality`: a smaller number is better, and a larger file."""
     program = subprocess.Popen(
         [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "{}x{}".format(*size), "-r", str(rate), "-i", "-",
-         "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-threads", "2",
+         "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(quality), "-pix_fmt", "yuv420p", "-threads", "2",
          "-colorspace", *COLOURS, "-movflags", "+faststart", str(file)],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:

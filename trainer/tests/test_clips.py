@@ -1,0 +1,299 @@
+"""Prompt 10, points 1, 2 and 5, without a graphics card and without a model: the names in the files of the video model, one try, the order of the night work."""
+from __future__ import annotations
+
+import http.server
+import json
+import math
+import os
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+from PIL import Image
+
+from .. import store
+from ..contract import Job
+from ..jobs.plan import movements_in_order, plan
+from ..lists import load
+from ..steps import clips, clips_names, figure, look_back
+from ..tools import Ended
+from .helper import Folder, KIT
+from .test_desktop import Page
+from .test_jobs import avatar, finish_all
+
+TORCH = store.python("clips")  # before a test puts another folder in its place
+
+
+class TheNames(unittest.TestCase):
+    """The model is written with the names of its makers, the add-on too, and diffusers has others."""
+
+    def test_every_kind_of_weight_finds_its_place(self):
+        for old, new in {
+            "blocks.7.self_attn.q.weight": "blocks.7.attn1.to_q.weight", "blocks.7.self_attn.o.bias": "blocks.7.attn1.to_out.0.bias",
+            "blocks.7.self_attn.norm_k.weight": "blocks.7.attn1.norm_k.weight", "blocks.39.cross_attn.v.weight": "blocks.39.attn2.to_v.weight",
+            "blocks.0.norm3.bias": "blocks.0.norm2.bias", "blocks.0.ffn.0.weight": "blocks.0.ffn.net.0.proj.weight", "blocks.0.ffn.2.bias": "blocks.0.ffn.net.2.bias",
+            "blocks.12.modulation": "blocks.12.scale_shift_table", "head.modulation": "scale_shift_table", "head.head.weight": "proj_out.weight",
+            "patch_embedding.weight": "patch_embedding.weight", "text_embedding.0.weight": "condition_embedder.text_embedder.linear_1.weight",
+            "time_embedding.2.bias": "condition_embedder.time_embedder.linear_2.bias", "time_projection.1.weight": "condition_embedder.time_proj.weight",
+        }.items():
+            self.assertEqual(clips_names.renamed(old, clips_names.VIDEO), new)
+        for old, new in {
+            "enc.blk.3.attn_q.weight": "block.3.layer.0.SelfAttention.q.weight", "enc.blk.3.attn_rel_b.weight": "block.3.layer.0.SelfAttention.relative_attention_bias.weight",
+            "enc.blk.3.attn_norm.weight": "block.3.layer.0.layer_norm.weight", "enc.blk.3.ffn_gate.weight": "block.3.layer.1.DenseReluDense.wi_0.weight",
+            "enc.blk.3.ffn_up.weight": "block.3.layer.1.DenseReluDense.wi_1.weight", "enc.blk.3.ffn_down.weight": "block.3.layer.1.DenseReluDense.wo.weight",
+            "enc.blk.3.ffn_norm.weight": "block.3.layer.1.layer_norm.weight", "enc.output_norm.weight": "final_layer_norm.weight",
+        }.items():
+            self.assertEqual(clips_names.renamed(old, clips_names.TEXT), new)
+
+    def test_the_add_on_for_four_steps(self):
+        a = clips_names.addon_names
+        self.assertEqual(a("blocks.1.ffn.0.weight"), ("blocks.1.ffn.0.lora_up.weight", "blocks.1.ffn.0.lora_down.weight", "blocks.1.ffn.0.diff"))
+        self.assertEqual((a("blocks.1.ffn.0.bias"), a("blocks.1.modulation"), a("head.modulation")), (("", "", "blocks.1.ffn.0.diff_b"), ("", "", "blocks.1.diff_m"), ("", "", "head.diff_m")))
+        much = clips_names.noise()
+        self.assertEqual([round(n, 4) for n in much], [1.0, 0.9796, 0.9412, 0.8421, 0.0])  # as its makers do it for two pictures: shift 16, steps 1000, 750, 500 and 250
+        self.assertEqual([round(n, 4) for n in clips_names.noise(5)], [1.0, 0.9375, 0.8333, 0.625, 0.0])
+        self.assertEqual((clips_names.ROUGH, len(clips_names.STEPS)), (2, 4))  # two steps for each half of the model
+
+
+class OneTry(Folder):
+    def setUp(self) -> None:
+        super().setUp()
+        self.frames = np.random.default_rng(1).integers(0, 256, (17, 64, 64, 3), np.uint8)
+        self.asked, self.finished = {}, []
+        for name in ("in", "out"):
+            (self.data / name).mkdir()
+        for name in ("a.png", "b.png"):
+            Image.new("RGBA", (96, 96)).save(self.data / "in" / name)
+        self.job = Job(id="noor-1.movements.up_2.3", avatar="noor-1", place="desktop", kind="clip.make", step="movements", item="up_2", name="Up 2", attempt=3, memory_gb=8, minutes=1,
+                       inputs={"first": "a.png", "last": "b.png"}, settings={"text": "The woman writes.", "frames": 17, "frames_per_second": 16, "size": 64, "seed": 3})
+
+        def ask(tool: str, question: dict) -> dict:
+            self.asked = {"tool": tool} | question
+            np.save(question["to"], self.frames)
+            return {"seconds": 1, "memory_gb": 5}
+
+        def finish(frames, job, given, out):
+            self.finished.append((frames, job.item))
+            (out / "clip.mp4").write_bytes(b"a clip")
+            return {"clip": "clip.mp4"}, []
+
+        for change in (mock.patch.object(clips, "HAND", mock.Mock(ask=ask)), mock.patch.object(clips, "finish", finish)):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def test_the_number_of_the_try_is_the_seed_and_the_raw_pictures_stay_without_loss(self):
+        given, out = self.data / "in", self.data / "out"
+        self.assertEqual(clips.make(self.job, given, out), ({"clip": "clip.mp4"}, []))
+        self.assertEqual({k: self.asked[k] for k in ("tool", "text", "frames", "size", "seed", "first", "last")}, {
+            "tool": "clips", "text": "The woman writes.", "frames": 17, "size": 64, "seed": 3, "first": str(given / "a.png"), "last": str(given / "b.png")})
+        self.assertEqual(self.asked["window"], [0, 0, 64, 64])  # these pictures are empty
+        self.assertEqual({p.name for p in out.iterdir()}, {"clip.mp4", clips.RAW})
+        for frames in (self.finished[0][0], clips.read_raw(out / clips.RAW)):
+            self.assertTrue(np.array_equal(frames, self.frames))  # also after the way through the file
+
+    def test_there_and_back_is_the_way_there_and_the_same_backwards(self):
+        Image.new("RGBA", (96, 96)).save(self.data / "in" / "c.png")
+        self.job.inputs["middle"] = "c.png"
+        self.job.settings |= {"there_and_back": True, "frames": 33}
+        clips.make(self.job, self.data / "in", self.data / "out")
+        self.assertEqual((self.asked["frames"], self.asked["last"]), (17, str(self.data / "in" / "c.png")))  # half of the work, and it ends in the middle
+        made = self.finished[0][0]
+        self.assertEqual(len(made), 33)
+        self.assertTrue(np.array_equal(made[:17], self.frames) and np.array_equal(made[16:], self.frames[::-1]))
+
+    def test_a_raw_clip_is_finished_again_without_the_video_model(self):
+        clips.keep_raw(self.data / "in" / clips.RAW, self.frames, 16)
+        self.assertEqual(clips.make(self.job, self.data / "in", self.data / "out"), ({"clip": "clip.mp4"}, []))
+        self.assertEqual(self.asked, {})
+        self.assertTrue(np.array_equal(self.finished[0][0], self.frames))
+        self.assertTrue(np.array_equal(clips.read_raw(self.data / "out" / clips.RAW), self.frames))  # it stays, also for the next time
+
+    def test_the_empty_wall_beside_him_is_not_made(self):
+        def pose(name: str, *box: int) -> Path:
+            picture = Image.new("RGBA", (960, 960))
+            picture.paste((90, 120, 200, 255), box)
+            picture.save(self.data / name)
+            return self.data / name
+        ready, write = pose("ready.png", 34, 144, 635, 960), pose("write.png", 110, 147, 922, 960)
+        self.assertEqual(clips.window([ready, ready], 640, "listen_3"), [0, 48, 512, 640])
+        self.assertEqual(clips.window([ready, ready], 640, "talk_open"), [0, 48, 576, 640])  # his hands go to the side
+        self.assertEqual(clips.window([ready, ready], 640, "point_2"), [0, 48, 640, 640])
+        self.assertEqual(clips.window([ready, write], 640, "to_board_1"), [0, 48, 640, 640])  # both poses fit into it
+        self.assertEqual(clips.window([write, write], 640, "write2_1"), [32, 64, 640, 640])
+        self.assertEqual(clips.window([ready, ready], 640, "listen_3", "the teacher leaves the frame: he touches its edge"), [0, 0, 640, 640])
+
+    @unittest.skipUnless(TORCH.is_file(), "The Python of the video model is not on this PC")
+    def test_the_wall_around_a_window_is_even(self):
+        """The outermost pixels of a window have another green. The wall around it does not take that, and nothing goes where the window lies at the edge of the picture."""
+        program = """if True:
+            import torch
+            from clips_program import OFF, whole
+            made = torch.full((3, 2, 24, 40), 0.5)
+            made[..., 0], made[..., -1, :], made[..., -1] = -1, -1, 0.9  # wrong on the left and below; on the right the window ends where the picture ends
+            made[..., 0, 10] = 0.7
+            done = whole(made, 64, (24, 0, 64, 24))
+            assert done.shape == (3, 2, 64, 64), done.shape
+            assert (done[..., :63] == 0.5).sum() == done[..., :63].numel() - 6, "the wall is not even"  # 6: the one other pixel, which is kept
+            assert (done[..., 0, 34] == 0.7).all() and (done[..., 63] == 0.9).all(), "something is gone at the edge of the picture"
+            assert (whole(made, 64, (24, 40, 64, 64))[..., 63, :24] == -1).all(), "below there is nothing to cut"
+        """
+        done = subprocess.run([TORCH, "-c", program], cwd=Path(clips.__file__).parent, env=os.environ | {"CUDA_VISIBLE_DEVICES": "-1"}, capture_output=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stderr[-600:])
+
+    def test_a_program_that_breaks_off_says_why(self):
+        with mock.patch.object(clips.HAND, "ask", side_effect=Ended("The graphics memory is not enough")), self.assertRaisesRegex(Ended, "memory is not enough"):
+            clips.make(self.job, self.data / "in", self.data / "out")
+        self.assertEqual(self.finished, [])
+
+
+class TheOrder(unittest.TestCase):
+    def test_the_twelve_then_the_lesson_then_the_rest_then_the_face(self):
+        a = avatar()
+        finish_all(a, "checking")
+        jobs = [job for job in plan(a, "training", "desktop") if job.kind == "clip.make"]
+        ids, first = [job.item for job in jobs], load("movements")["first_test"]
+        self.assertEqual((ids[:12], len(set(ids))), (first, 96))
+        self.assertEqual({job.step for job in jobs[80:]}, {"face"})  # the 16 expressions come last
+        needed = ["up_1", "down_1", "point_1", "go_to_board", "up_3", "down_3", "up_4", "down_4", "underline_low", "swipe_left"]
+        self.assertEqual(ids[12:22], needed)  # without these the sample lesson does not work, in the order in which it needs them
+        self.assertEqual(sorted(m["id"] for m in movements_in_order()), sorted(m["id"] for m in load("movements")["movements"]))
+
+    def test_looking_back_gets_a_picture_of_the_middle(self):
+        """Both ends show him from behind: without his face the video model invented another man."""
+        a = avatar()
+        finish_all(a, "checking")
+        jobs = {job.item: job for job in plan(a, "training", "desktop") if job.kind == "clip.make"}
+        with_middle = {id for id, job in jobs.items() if job.settings.get("there_and_back")}
+        back, points = ({m["id"] for m in load("movements")["movements"] if m["id"].startswith(name)} for name in ("back_", "point_"))
+        self.assertEqual((with_middle, len(back), len(points)), (back | points, 4, 4))
+        for id in points:  # the finger, from the photo in which the person points
+            self.assertEqual((jobs[id].settings["point"], jobs[id].settings["frames"] % 8, "half" in jobs[id].inputs), (int(id[-1]), 1, False))
+            self.assertIn("board_pointing", jobs[id].inputs["looking"])
+        for id in back:
+            job = jobs[id]
+            self.assertEqual((job.inputs["first"], job.settings["frames"] % 8, "half" in job.inputs, "looking" in job.inputs), (job.inputs["last"], 1, True, True))  # 81 = 41 there and 40 back
+        self.assertNotIn("half", jobs["wait_1"].inputs)
+
+    def test_the_arm_reaches_the_tip_and_the_body_hardly_moves(self):
+        """Nobody can turn only the head so far. The arm of the photo opens a little, and the body comes nearer for the rest."""
+        a = figure.Arm(shoulder=(400, 563), elbow=(572, 546), hand=(684, 374), tip=(631, 318), edge=439, pit=644)  # as in the photo of Eitan
+        for want in ((777, 339), (797, 469), (742, 617)):  # the tips of write2, write3 and write4
+            upper, fore, (right, down) = look_back.reach(a, want)
+            elbow = figure._turned(a.elbow, a.shoulder, upper)
+            tip = figure._turned((a.tip[0] - a.elbow[0] + elbow[0], a.tip[1] - a.elbow[1] + elbow[1]), elbow, fore)
+            self.assertLess(math.dist((tip[0] + right, tip[1] + down), want), 0.01)
+            self.assertLessEqual(abs(right), look_back.NEARER)
+        self.assertEqual(look_back.reach(a, a.tip), (0, 0, (0, 0)))
+        with self.assertRaises(figure.Unclear):
+            look_back.reach(a, (1400, 318))  # too far: then the picture model turns the pose itself
+
+    def test_where_the_photo_cuts_the_sleeve_off_it_gets_a_round_shoulder(self):
+        layer = np.zeros((960, 960, 4), np.uint8)
+        layer[500:, 30:450] = 255  # a corner at the shoulder and a straight line down
+        done = look_back._round_sleeve(layer)[..., 3] > 127
+        first = [int(np.flatnonzero(done[y])[0]) for y in range(502, 960)]
+        self.assertGreater(first[0], 30 + look_back.SHOULDER * 0.6)
+        self.assertEqual((first, first[-1] <= 31), (sorted(first, reverse=True), True))  # wider and wider down to the elbow, without a step
+        self.assertTrue(done[502:, 200:450].all())  # the other side stays as it is
+        layer[500:, 30:60] = 0
+        layer[800:, 40:60] = 255  # whole: nowhere a long straight line
+        self.assertTrue((look_back._round_sleeve(layer) == layer).all())
+
+    def test_when_only_the_elbow_opens_the_shirt_stays(self):
+        layer = np.zeros((960, 960, 4), np.uint8)
+        layer[500:, 100:421], layer[560:760, 400:560], layer[620:760, 540:900] = 255, 255, 255
+        layer[..., :3] = np.mgrid[:960, :960][0][..., None] % 251
+        a = figure.Arm(shoulder=(351, 538), elbow=(527, 684), hand=(752, 693), tip=(899, 640), edge=421, pit=760)
+        self.assertLess(np.abs(figure.turned(layer, a, 0, -20)[..., :3].astype(int) - layer[..., :3])[520:, 110:415].max(), 2)
+
+    def test_a_bare_arm_or_an_arm_in_another_place_is_refused(self):
+        start = np.zeros((960, 960, 4), np.uint8)
+        start[400:, 100:500], start[500:600, 500:900], start[150:400, 200:400] = (110, 140, 200, 255), (110, 140, 200, 255), (200, 150, 120, 255)
+        bare, moved = start.copy(), start.copy()
+        bare[500:600, 650:900] = (200, 150, 120, 255)
+        moved[500:600, 500:900], moved[700:900, 500:900] = 0, (110, 140, 200, 255)
+        with mock.patch.object(figure, "tone", return_value=np.float32((200, 150, 120))):
+            self.assertEqual([look_back.as_begun(start, p) for p in (start, bare, moved)], [True, False, False])
+
+    def test_the_finger_and_not_the_bent_ones_below_it(self):
+        layer = np.zeros((960, 960, 4), np.uint8)
+        layer[300:, 100:400], layer[470:560, 380:914] = 255, 255  # the body, the arm with the bent fingers
+        layer[440:475, 880:905] = 255  # the finger that points
+        self.assertEqual(look_back.finger(layer)[0], (904, 440))
+        self.assertIsNone(look_back.finger(np.zeros((960, 960, 4), np.uint8)))
+
+    def test_without_such_a_photo_the_pose_itself_turns(self):
+        asked, stop = [], RuntimeError("enough")
+        with mock.patch.object(look_back, "stylus", return_value=((777, 339), (924, 394))), mock.patch.object(look_back.HAND, "ask", side_effect=lambda what, how: asked.append(how) or (_ for _ in ()).throw(stop)), \
+                tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(RuntimeError, "enough"):
+            pose, front = Path(folder) / "pose.png", KIT / "photos/head_front.png"
+            Image.new("RGBA", (960, 960), (90, 120, 170, 255)).save(pose)
+            look_back.make(pose, None, front, front, "man", 1, Path(folder))
+        self.assertEqual((asked[0]["text"], len(asked[0]["pictures"])), (look_back.TURN.format(person="man"), 2))
+
+    def test_every_clip_fits_to_the_model(self):
+        a = avatar()
+        for job in plan(a, "training", "desktop"):
+            if job.kind == "clip.make":
+                self.assertEqual((job.settings["frames"] % 4, job.settings["size"] % 16, job.settings["seed"]), (1, 0, 1), job.item)
+
+
+class SeveralPages(Folder):
+    """The video model, its add-on, the reader of the text and the picture packer come from four pages and lie in one folder."""
+
+    def setUp(self) -> None:
+        super().setUp()
+
+        class Two(Page):
+            licence, files, broken, other = "apache-2.0", {"large.bin": bytes(range(256)) * 40, "readme.md": b"no"}, set(), "apache-2.0"
+
+            def do_GET(self):
+                if self.path.startswith("/api/models/an/add-on"):
+                    return self.say(json.dumps({"cardData": {"license": self.other}, "siblings": [{"rfilename": "small.bin", "size": 5, "blobId": store.hashlib.sha1(b"blob 5\0small").hexdigest()}]}).encode())
+                return self.say(b"small") if self.path.startswith("/an/add-on/resolve/v2/") else super().do_GET()
+
+        self.page = Two
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Two)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close), self.addCleanup(server.shutdown)
+        model = store.Model("Video", "some/model", "v1", ("large.bin",), "apache-2.0", also=(store.Model("", "an/add-on", "v2", ("small.bin",), "apache-2.0"),))
+        for change in (mock.patch.object(store, "PAGE", f"http://127.0.0.1:{server.server_port}/"), mock.patch.dict(store.MODELS, {"clips-draft": model}, clear=True)):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def test_other_ends_of_lines_are_the_same_packages(self):
+        text, mark = (store.REPO / "trainer/requirements-clips.txt").read_text("utf-8"), store.big("envs/clips") / "packages.txt"
+        mark.parent.mkdir(parents=True)
+        with mock.patch.object(store, "python", return_value=store.REPO / "trainer/requirements-clips.txt"):  # any file that is there
+            for end, more, same in (("\n", "", True), ("\r\n", "", True), ("\n", "another==1.0\n", False)):
+                mark.write_bytes((text + more).replace("\n", end).encode())
+                self.assertEqual(store._packages_there("clips"), same)
+
+    def test_they_lie_in_one_folder_with_one_list(self):
+        self.assertEqual((store.main(["get", "clips-draft"]), store.main(["check"]), store.there("clips-draft")), (0, 0, True))
+        folder = self.data / "models/Video"
+        self.assertEqual({p.name for p in folder.iterdir()}, {"large.bin", "small.bin", "checksums.json"})
+        self.assertEqual(json.loads((folder / "checksums.json").read_text("utf-8"))["also"], [{"model": "an/add-on", "version": "v2"}])
+
+    def test_another_licence_on_one_page_loads_nothing(self):
+        self.page.other = "non-commercial"
+        with self.assertRaisesRegex(store.Refused, "another licence"):
+            store.main(["get", "clips-draft"])
+        self.assertFalse((self.data / "models").exists())
+
+    def test_after_a_power_cut_the_end_of_a_piece_comes_again(self):
+        to = self.data / "models/Video"
+        to.mkdir(parents=True)
+        whole = self.page.files["large.bin"]
+        (to / "large.bin.part-0-0").write_bytes(whole[:4000] + bytes(2000))  # its length was there already, but not its end
+        with mock.patch.object(store, "LOST", 3000):
+            store.main(["get", "clips-draft"])
+        self.assertEqual((to / "large.bin").read_bytes(), whole)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,7 +11,7 @@ from __future__ import annotations
 import heapq
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -203,20 +203,26 @@ def _pointing(step: LessonStep, pose: str) -> Way:
     return next(w for w in movements() if w.id == wanted)
 
 
-def teacher(poses: dict[str, str], cutouts: list[dict], example: bool, top: Callable[[str], int | None], size: Callable[[str], tuple[int, int] | None] = lambda f: None) -> dict:
+def teacher(poses: dict[str, str], cutouts: list[dict], example: bool, top: Callable[[str], int | None], size: Callable[[str], tuple[int, int] | None] = lambda f: None,
+            tip: Callable[[str], tuple[float, float] | None] = lambda f: None, real: Collection[str] = ()) -> dict:
     """What the player needs of each pose, in pixels of the stage: its picture and where that lies, the point that has to lie on the stroke, where his head begins.
     `poses`: the file of each pose, in the frame of a clip. `cutouts`: the cut-outs of the kit with their tips (avatar.json); a stand-in of practice mode
-    shows its whole cut-out, which reaches lower than the frame of a clip, so that he can be moved up to the first line. `top`: the first row of the teacher."""
+    shows its whole cut-out, which reaches lower than the frame of a clip, so that he can be moved up to the first line. `top`: the first row of the teacher.
+    `real`: the poses that are not from practice mode: there the picture itself counts, its clips begin and end exactly in it. `tip`: where such a picture has the
+    tip of the stylus, in shares of its side."""
     from ..jobs.plan import STAND_IN  # the stand-ins of practice mode
     tips, stage, frame = {c["file"]: c.get("tip") for c in cutouts}, load("poses")["stage"], load("poses")["clip_frame"]["covers"]
     out = {}
     for p in load("poses")["poses"]:
-        made = p["ready_made"] or (STAND_IN.get(p["id"]) if example else None)
+        made = None if p["id"] in real else p["ready_made"] or (STAND_IN.get(p["id"]) if example else None)
         whole = made if made in tips and size(made) else None
         file = whole or poses.get(p["id"], "")
         box = [0, 0, *size(whole)] if whole else [frame["left"], frame["top"], frame["right"] - frame["left"], frame["bottom"] - frame["top"]]
         row, high = (top(file), (size(file) or (0, box[3]))[1]) if file else (None, 0)
-        out[p["id"]] = {"file": file, "frame": box, "tip": tips.get(made) if made and example else None, "tip_y": p.get("tip_y"),
+        at = tips.get(made) if made and example else None
+        if p["id"] in real and p["look"] == "board" and (found := tip(file)):
+            at = [round(box[0] + found[0] * box[2], 1), round(box[1] + found[1] * box[3], 1)]
+        out[p["id"]] = {"file": file, "frame": box, "tip": at, "tip_y": p.get("tip_y"),
                         "top": None if row is None else round(box[1] + row * box[3] / (high or box[3])), "below": box[1] + box[3] - stage["size"][1]}
     return {"stage": stage, "poses": out, "ways": {m.id: [m.start, m.end] for m in movements()}}
 

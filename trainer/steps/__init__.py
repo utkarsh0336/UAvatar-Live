@@ -6,20 +6,21 @@ from pathlib import Path
 
 from PIL import Image
 
-from ..checks import clips, photos
+from ..checks import photos
+from ..checks.clips import GREEN
 from ..contract import Check, Closer, Job
-from . import pictures, poses, practice
+from . import clips, pictures, poses, practice
 
 type Work = Callable[[Job, Path, Path], tuple[dict[str, str], list[Check]]]
 
-REAL: dict[str, Work] = {"picture.make": pictures.make, "pose.make": poses.make}
+REAL: dict[str, Work] = {"picture.make": pictures.make, "pose.make": poses.make, "clip.make": clips.make}
 
 
 def closer(file: Path) -> list[Closer]:
     """The eyes and the hands in a finished picture or pose, for the page on which I look at it."""
     with Image.open(file) as p:
         picture = p.convert("RGBA")
-    wall = Image.new("RGBA", picture.size, (*clips.GREEN, 255))
+    wall = Image.new("RGBA", picture.size, (*GREEN, 255))
     wall.alpha_composite(picture)
     return photos.closer(wall.convert("RGB"))
 

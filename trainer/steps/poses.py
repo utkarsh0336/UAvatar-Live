@@ -8,6 +8,8 @@ which the person stands in the right place already, and changes only what is wro
     writing at height 2                                 the same, but its wall turns green first: the arm must be cut out
     turned to the board, and the other three heights    the finished "writing at height 2"
 
+Where the arm hangs low, its round raised shoulder is wiped away first, and a photo with hanging arms shows how the new one looks.
+
 When somebody writes, the arm is cut out and turned until the tip of the stylus has the right height (figure.py), and the model makes one real arm of it: words alone
 do not move a hand up or down by some centimetres.
 
@@ -56,6 +58,9 @@ ONE_HAND = " There is only one stylus and only one hand with five fingers: the l
 GLUED = ("The picture was cut out and glued together roughly. Make it one real photo: a natural right arm in its sleeve exactly where the glued arm is, smooth at the"
          " shoulder and at the elbow, and the hand holds the white stylus like a pen, exactly where it is now.")
 
+SHOULDER = (" The upper arm hangs low, so the right shoulder is low and relaxed as in the second picture: it slopes evenly down from the collar into a narrow smooth sleeve, and both"
+            " shoulders have the same height. The shirt lies flat there: no puffed sleeve, no round lump at the shoulder. Only the shoulder is taken from the second picture.")
+
 
 @dataclass
 class Try:
@@ -79,6 +84,7 @@ class Pose:
         ready = _figure(self.given.pop("light")) if "light" in self.given else None
         self.clothes = None if ready is None or self.id == "face" else f.tone(ready, skin=False)
         self.base = _figure(self.given.pop("base")) if "base" in self.given else None
+        self.low = self.given.pop("low_arm", None)
         front = photos.open_photo(self.given.pop("front")) if "front" in self.given else None
         self.front = front and photos.face_print(front)
         like = ready if ready is not None else front and np.array(front.convert("RGBA"))  # the first pose gets the light of the front photo, all others that of the first pose
@@ -100,6 +106,8 @@ class Pose:
                 self.hoped = arm.tip
                 if abs(arm.tip[1] - HEIGHT[self.id]) > 6:
                     figure, self.hoped = f.bend(figure, arm, HEIGHT[self.id], FOLD.get(self.id, 0.6))
+                    if self.low:
+                        figure = f.low_shoulder(figure, arm, HEIGHT[self.id], FOLD.get(self.id, 0.6))
                 figure = f.wider(figure)
             else:  # with its wall: that one goes together with everything else
                 figure = f.down(self.place(np.array(photos.open_photo(self.given[name]).convert("RGBA")), WIDE))
@@ -117,8 +125,16 @@ class Pose:
             figure = f.pieces(f.cut(p, flat=False))[0]
         return f.coloured_like(figure, photo)
 
-    def _ask(self, text: str, picture: Path, seed: int, size: Sequence[int], to: Path) -> None:
-        HAND.ask("pictures", {"text": text.format(person=self.person), "pictures": [str(picture)], "seed": seed, "width": size[0], "height": size[1], "to": str(to)})
+    def _ask(self, text: str, picture: Path, seed: int, size: Sequence[int], to: Path, *more: Path) -> None:
+        HAND.ask("pictures", {"text": text.format(person=self.person), "pictures": [str(p) for p in (picture, *more)], "seed": seed, "width": size[0], "height": size[1], "to": str(to)})
+
+    def _upper_body(self) -> Path:
+        """Of the photo from behind with hanging arms: more of the body would only shrink the shoulder."""
+        to = self.out / "low-arm.png"
+        if not to.exists():
+            p = photos.open_photo(self.low).convert("RGB")
+            p.crop((0, 0, p.width, min(p.height, round(1.1 * p.width)))).save(to)
+        return to
 
     # --- the frame ---
     def place(self, figure: np.ndarray, side: int = SIDE) -> np.ndarray:
@@ -148,7 +164,10 @@ class Pose:
         try:
             text = GLUED if self.board else CHANGE[self.id]
             text += (STAYS if self.board else GREEN) + KEEP + (ONE_HAND if self.board else TWO_HANDS if self.id == "ready" else "")
-            self._ask(text, start := self.begin(number, seed), seed, (WIDE, WIDE), raw)
+            start, more = self.begin(number, seed), []
+            if self.low:
+                text, more = text + SHOULDER, [self._upper_body()]
+            self._ask(text, start, seed, (WIDE, WIDE), raw, *more)
             with Image.open(raw) as p, Image.open(start) as before:
                 figure, around = f.pieces(f.cut(p))
                 outside, figure = f.cut_off(figure), f.coloured_like(f.soft(f.clean(figure), p), before)

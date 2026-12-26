@@ -30,8 +30,9 @@ from ..jobs import ledger
 from ..jobs.plan import plan
 from ..live import knowledge, session, talk, timeline
 from ..live.speech import Speech
-from ..names import LESSON, NOT_YET, PICTURES, TIMELINE
+from ..names import LESSON, NOT_YET, PICTURES, TIMELINE, TRACK
 from ..settings import settings
+from ..steps.finish import stylus
 from . import states, transfer
 from .kit import KEPT
 from .overview import complete, of_part
@@ -240,7 +241,7 @@ class Service:
         file = self.store.file(id, path)
         if file.name == TIMELINE and (file.parent / LESSON).is_file() and not path.lower().startswith("consent/"):
             return self._timeline(id, file.parent / LESSON)
-        if file.suffix not in TYPES or file.suffix == ".json" and file.name != LESSON or path.lower().startswith("consent/") or not file.is_file():
+        if file.suffix not in TYPES or file.suffix == ".json" and file.name not in (LESSON, TRACK) or path.lower().startswith("consent/") or not file.is_file():
             raise Refused(404, NO_FILE)
         size = file.stat().st_size
         start, end = _part(range, size)
@@ -253,7 +254,7 @@ class Service:
         cutouts = json.loads(kit.read_text("utf-8")).get("cutouts", []) if kit.is_file() else []
         cues = timeline.plan(Lesson.model_validate_json(lesson.read_bytes()))
         made = timeline.teacher({r.id: r.file for r in a.poses if r.file}, cutouts, a.example, lambda f: _top(self.store.file(id, f)),
-                                lambda f: _size(self.store.file(id, f)))
+                                lambda f: _size(self.store.file(id, f)), lambda f: _tip(self.store.file(id, f)), {r.id for r in a.poses if r.file and not r.practice})
         body = json.dumps({"cues": [c.model_dump(mode="json") for c in cues], "length": timeline.length(cues)} | made, ensure_ascii=False).encode()
         return StreamingResponse(iter([body]), 200, {"Cache-Control": "no-store", "Content-Length": str(len(body))}, "application/json")
 
@@ -592,6 +593,17 @@ def _top(file: Path) -> int | None:
     except (OSError, ValueError):
         return None
     return None if box is None else box[1]
+
+
+@functools.cache
+def _tip(file: Path) -> tuple[float, float] | None:
+    """The tip of the stylus in the picture of a pose at the board, in shares of its side."""
+    try:
+        with Image.open(file) as p:
+            ends = stylus(np.asarray(p.convert("RGBA")))
+            return None if ends is None else (ends[0][0] / p.width, ends[0][1] / p.height)
+    except (OSError, ValueError):
+        return None
 
 
 @functools.cache

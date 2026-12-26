@@ -2,7 +2,8 @@
 
     python -m trainer            starts the service and the website, and opens the pages
     python -m trainer index      builds the index again from the folders of the avatars
-    python -m trainer try        a practice run in the pages, with a copy of the sample files; everything is deleted at the end
+    python -m trainer try        a practice run in the pages, with a copy of the sample files; everything is deleted at the end.
+                                 `try <data folder>` shows the real clips of that folder instead, in a copy too
     python -m trainer test       runs all tests, about three minutes; `test -k export` only those with this word in their name
     python -m trainer practice   shows one practice run in this window, about a minute
     python -m trainer voice      loads the voice and the ear for questions in the live lesson, 1.3 GB, once: for the desktop
@@ -63,16 +64,18 @@ def pages(exe: Path, env: dict[str, str], port: int, page: int, show: bool) -> i
     return 0 if closed.is_set() else max(abs(p.returncode) for p in both)
 
 
-def attempt(exe: Path) -> int:
-    """A place to try everything out, with a copy of the sample files: my own avatars are not touched."""
+def attempt(exe: Path, real: str = "") -> int:
+    """A place to try everything out, with a copy of the sample files: my own avatars are not touched. `real`: a data folder in which Eitan has real clips."""
     with tempfile.TemporaryDirectory(prefix="trainer-try-", ignore_cleanup_errors=True) as folder:
+        env = {"UAVATAR_TRAINER_BIG": str(big("")), "UAVATAR_TRAINER_DATA": folder}
+        if real:
+            subprocess.run([exe, "-m", "trainer.tests.real", Path(real).resolve(), folder], cwd=REPO, env=os.environ | UTF8 | env, check=True)
         for part in ("avatars/eitan", "classroom", "practice"):
-            if (data() / part).is_dir():
+            if not real and (data() / part).is_dir():
                 shutil.copytree(data() / part, Path(folder) / part, ignore=as_it_came if part == "avatars/eitan" else None)
         first = Path(folder) / "avatars/eitan/kit.json"
-        if first.is_file():
+        if first.is_file() and not real:
             first.replace(first.with_name("avatar.json"))
-        env = {"UAVATAR_TRAINER_BIG": str(big("")), "UAVATAR_TRAINER_DATA": folder}
         return pages(exe, env, int(os.environ.get("TRAINER_PORT", 8798)), int(os.environ.get("TRAINER_PAGE", 5183)), False)
 
 
@@ -129,7 +132,7 @@ def main() -> None:
     except KeyboardInterrupt:
         sys.exit(1)
     if word:
-        sys.exit(attempt(exe))
+        sys.exit(attempt(exe, *sys.argv[2:3]))
     try:
         mine = settings()
     except Wrong as e:

@@ -1,0 +1,92 @@
+"""Step 4: a movement or an expression, made by Wan2.2 from its first and its last pose picture and one sentence (clips_program.py), then finished (finish.py).
+
+One job is one try, and the number of the try is the seed. The service begins the next one until a clip passes every check; the first check that failed says why this
+one did not. What the video model gave is kept beside the finished clip without any loss: so it can be finished again without making it again.
+"""
+from __future__ import annotations
+
+import math
+import shutil
+import subprocess
+from pathlib import Path
+
+import imageio_ffmpeg
+import numpy as np
+from PIL import Image
+
+from ..contract import Check, Job
+from ..lists import load
+from ..tools import HAND
+from . import look_back
+from .finish import finish
+
+RAW = "raw.mkv"
+ROOM, BESIDE = 0.05, {"talk": 0.22, "ask": 0.22, "point": 1, "swipe": 1}  # so much stays free around him, and to the right of him for his arm (else 0.13), as shares of the side
+
+
+def make(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
+    if (given / RAW).is_file():  # it was made before, and is only finished again
+        shutil.copyfile(given / RAW, out / RAW)
+        return finish(read_raw(out / RAW), job, given, out)
+    raw = out / "raw.npy"
+    film(job, given, raw)
+    frames = np.load(raw)
+    raw.unlink()
+    keep_raw(out / RAW, frames, float(job.settings["frames_per_second"]))
+    return finish(frames, job, given, out)
+
+
+def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
+    """The video model makes the clip, 16 pictures a second in front of the green wall. `steps`: a file in which it keeps every finished step.
+
+    Setting "there_and_back": a clip that begins and ends in the same pose and shows something in the middle that the model has never seen, his face or a hand that points. It
+    would invent another one. So it gets a picture of the middle (look_back.py), makes only the way there, and the way back is the same pictures backwards."""
+    s, there = job.settings, bool(job.settings.get("there_and_back"))
+    files = [given / job.inputs[name] for name in (("first",) if there else ("first", "last"))]
+    if there:
+        files.append(given / job.inputs["middle"] if "middle" in job.inputs else
+                     look_back.make(files[0], *(given / job.inputs[n] if n in job.inputs else None for n in ("looking", "half")), given / job.inputs["front"], str(s.get("person", "person")), s["seed"], to.parent,
+                                    s.get("point", 0)))
+    frames = (s["frames"] + 1) // 2 if there else s["frames"]
+    HAND.small.put_down()  # the finishing of the clip before: this one needs nearly the whole card
+    said = HAND.ask("clips", {"text": s["text"], "first": str(files[0]), "last": str(files[1]), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(to),
+                              "window": window(files, s["size"], job.item, s.get("wrong", ""))} | ({"steps": str(steps)} if steps else {}))
+    if there:
+        way = np.load(to)
+        np.save(to, np.concatenate([way, way[-2::-1]]))
+    return said
+
+
+def window(files: list[Path], size: int, item: str, wrong: str = "") -> list[int]:
+    """Where in the picture this clip happens: left, top, right, bottom, in steps of 16. The rest is green wall. Without it a clip takes a good part less time, and nothing
+    else changes. When his arm had no room the last time, he gets the whole picture."""
+    boxes = []
+    for file in files:
+        with Image.open(file) as p:
+            box, side = p.convert("RGBA").getchannel("A").point(lambda a: 255 * (a > 60)).getbbox(), p.width
+        boxes.append([edge / side for edge in box] if box else [0, 0, 1, 1])
+    if "frame" in wrong:
+        return [0, 0, size, size]
+    group = next((m["group"] for m in load("movements")["movements"] if m["id"] == item), "")
+    left, top, right = min(b[0] for b in boxes) - ROOM, min(b[1] for b in boxes) - ROOM, max(b[2] for b in boxes) + BESIDE.get(group, 0.13)
+    low, high = (lambda x: 16 * math.floor(size * max(0, x) / 16)), (lambda x: 16 * math.ceil(size * min(1, x) / 16))
+    return [low(left), low(top), high(right), size]
+
+
+def keep_raw(file: Path, frames: np.ndarray, rate: float) -> None:
+    """Every colour stays exactly as it is (FFV1): about a tenth of the plain numbers."""
+    size = f"{frames.shape[2]}x{frames.shape[1]}"
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", size, "-r", str(rate), "-i", "-", "-c:v", "ffv1", "-pix_fmt", "gbrp", str(file)],
+                   input=frames.tobytes(), check=True, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def read_raw(file: Path) -> np.ndarray:
+    """The pictures as the video model made them: number x height x width x 3, RGB."""
+    from ..video import cv2
+
+    film = cv2.VideoCapture(str(file))
+    size = int(film.get(cv2.CAP_PROP_FRAME_HEIGHT)), int(film.get(cv2.CAP_PROP_FRAME_WIDTH)), 3
+    film.release()
+    said = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", str(file), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], check=True, capture_output=True,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    return np.frombuffer(said, np.uint8).reshape(-1, *size)

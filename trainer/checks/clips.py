@@ -50,12 +50,13 @@ def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None =
 def _ends(start: np.ndarray, end: np.ndarray, first: np.ndarray | None, last: np.ndarray | None) -> Check:
     if first is None or last is None:
         return result("clip", "first and last picture", None, None, "Not checked: the pose pictures are not there")
-    apart = max(_apart(start, first), _apart(end, last))
-    ok = apart <= limit("clip", "first and last picture").max
-    return result("clip", "first and last picture", ok, apart, "" if ok else f"the clip does not begin or end in its pose: {apart:.1f} apart")
+    most = max(apart(start, first), apart(end, last))
+    ok = most <= limit("clip", "first and last picture").max
+    return result("clip", "first and last picture", ok, most, "" if ok else f"the clip does not begin or end in its pose: {most:.1f} apart")
 
 
-def _apart(picture: np.ndarray, pose: np.ndarray) -> float:
+def apart(picture: np.ndarray, pose: np.ndarray) -> float:
+    """The mean difference of two pictures, 0 to 255."""
     if pose.shape[:2] != picture.shape[:2]:
         pose = cv2.resize(pose, picture.shape[1::-1], interpolation=cv2.INTER_AREA)
     return float(np.abs(picture.astype(np.int16) - pose[..., :3].astype(np.int16)).mean())

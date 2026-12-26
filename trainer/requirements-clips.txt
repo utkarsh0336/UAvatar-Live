@@ -1,0 +1,11 @@
+# The Python for the clips (envs/clips): `python -m trainer.store get clips-draft` installs it. Only for a device with an NVIDIA card.
+# All free for commercial use: torch (BSD), diffusers, transformers, accelerate, safetensors (Apache 2.0), gguf (MIT), numpy (BSD).
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+diffusers==0.43.0
+transformers==5.27.1
+accelerate==1.16.0
+safetensors==0.8.0
+gguf==0.19.0
+numpy==2.5.5
+pillow==13.0.0

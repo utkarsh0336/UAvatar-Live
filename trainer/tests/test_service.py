@@ -394,9 +394,10 @@ class PhotosAndFiles(WithService):
         id = self.ask.new()
         folder = self.data / "avatars" / id / "lesson/try-01"
         folder.mkdir(parents=True)
-        for name in ("lesson.json", "job.json", "practice.json"):
+        for name in ("lesson.json", "clip.json", "job.json", "practice.json"):
             (folder / name).write_text('{"id": "x"}')
-        self.assertEqual(self.ask("file", id, "lesson/try-01/lesson.json"), {"id": "x"})
+        for name in ("lesson.json", "clip.json"):  # the player reads them
+            self.assertEqual(self.ask("file", id, f"lesson/try-01/{name}"), {"id": "x"})
         for name in ("job.json", "practice.json"):
             with self.refused(404, "There is no such file."):
                 self.ask("file", id, f"lesson/try-01/{name}")

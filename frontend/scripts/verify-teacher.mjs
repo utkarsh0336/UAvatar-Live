@@ -2,10 +2,13 @@
  * The page "#teacher" of the Avatar Trainer (prompt 6), in a real browser: Eitan is trained in practice mode, then he teaches the sample lesson.
  *
  *   node scripts/verify-teacher.mjs [folder for pictures]
+ *   REAL=<data folder> node scripts/verify-teacher.mjs [folder for pictures]      with the real poses and clips of Eitan there, from a copy; nothing is trained
+ *   SHORT=1 leaves out what runs in real time: the twenty stops, the live session with its ten cuts, and "stop". They do not depend on the clips
  *
  * It starts `python -m trainer try` (a copy of the sample files, deleted at the end). Checked: the length of the lesson, the label of practice mode,
  * every part appears with its word, the tip on the stroke at ten moments, the face inside the picture, every finished line readable,
- * twenty random stops and go-ons in real time, six pictures of the lesson and one at the width of a phone.
+ * twenty random stops and go-ons in real time, six pictures of the lesson and one at the width of a phone, the drawn clips, and one clip that counts as a real one.
+ * With REAL instead of the last two: each real clip plays where the lesson needs it, and at no join of two movements the picture jumps.
  */
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -13,7 +16,7 @@ import { chromium } from "playwright-core";
 
 const { TRAINER_PORT = "8796", TRAINER_PAGE = "5181" } = process.env;
 const BASE = `http://127.0.0.1:${TRAINER_PAGE}/`;
-const OUT = process.argv[2];
+const OUT = process.argv[2], { REAL, SHORT } = process.env;
 if (OUT) mkdirSync(OUT, { recursive: true });
 let failed = 0;
 const began = Date.now(), seconds = () => ((Date.now() - began) / 1000).toFixed(0).padStart(3);
@@ -23,7 +26,7 @@ const check = (name, ok, detail = "") => {
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const site = spawn("python", ["-m", "trainer", "try"], {
+const site = spawn("python", ["-m", "trainer", "try", ...(REAL ? [REAL] : [])], {
   cwd: new URL("../..", import.meta.url), stdio: ["pipe", "ignore", "inherit"], env: { TRAINER_PRACTICE_PACE: "0.1", ...process.env, TRAINER_PORT, TRAINER_PAGE, TRAINER_UNTIL_CLOSED: "1" },
 });
 const api = async (path, body) => {
@@ -42,6 +45,79 @@ const until = async (state, most = 600) => {
   throw new Error(`Eitan did not come to “${state}”.`);
 };
 
+/** Every movement of the lesson with the real clips: what plays, the tip in the drawn picture, and the change at each join, measured as in trainer/checks/joins.py. */
+async function withRealClips(page, real) {
+  const seen = await page.evaluate(async () => {
+    const PICTURE = 1 / 25, STILL = 0.7; // of 255: so much the video file alone changes a still pose, as in joins.py
+    // The way to the board and back is taken out: he stands at his place, so only his pose and his clip can change. `leap`: put in on purpose, in pixels of the stage.
+    const change = async (t, leap = 0) => {
+      const [a, b] = [await __lesson.small(t, [0, 0]), await __lesson.small(t + PICTURE, [leap, 0])];
+      return a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / (3 * 160 * 160); // for the frame of a clip, not for the whole stage
+    };
+    const median = (x) => [...x].sort((a, b) => a - b)[Math.floor(x.length / 2)] ?? 0;
+    const moves = __lesson.cues.filter((c) => c.what === "movement" && c.seconds > 0).sort((a, b) => a.at - b.at), out = [];
+    for (const m of moves) {
+      const { clip, plays, left } = await __lesson.loaded(m.at + m.seconds / 2);
+      const drawn = await __lesson.opaque(m.at + m.seconds / 2), inside = [], over = [], far = [];
+      for (let i = 0; i < 6; i++) if (m.seconds > 3 * PICTURE) inside.push(await change(m.at + ((i + 0.5) / 6) * (m.seconds - PICTURE)));
+      for (let t = m.at; t < m.at + m.seconds - PICTURE; t += PICTURE) {
+        const s = __lesson.scene(t);
+        if (s.movement?.pieces.length > 1) over.push(await change(t));
+        if (clip && s.pen) far.push(Math.hypot(s.tip[0] - s.pen.at[0], s.tip[1] - s.pen.at[1]));
+      }
+      out.push({ id: m.id, at: m.at, end: m.at + m.seconds, clip, plays, left, share: drawn.share, drawnTip: drawn.tip, usual: Math.max(STILL, median(inside)), over: Math.max(0, ...over), far: Math.max(0, ...far) });
+    }
+    // Only where the lesson chooses the view there are close-ups; else he is seen before the board all the time, and every join counts.
+    const auto = document.querySelector("[aria-label=View] [aria-pressed=true]")?.textContent === "As the lesson says", free = auto && !document.querySelector("input[name=tc-speaks][value=body]")?.checked, joins = [];
+    let cuts = 0;
+    for (const [i, b] of out.entries()) {
+      const a = out[i - 1];
+      if (!a || b.at - a.end > 0.05) continue;
+      if (free && [-0.03, 0.03].some((d) => __lesson.scene(b.at + d).view !== "board") && ++cuts) continue; // a cut to the close-up is a cut
+      // Beside a fast turn the usual change is so large that a leap would hide in it. He begins and stops softly, so at a join never more than 4 of 255 counts as usual.
+      const usual = Math.min(4, Math.max(a.usual, b.usual)), here = await change(b.at - PICTURE / 2), leap = await change(b.at - PICTURE / 2, 12);
+      // The way itself: the step at the join, and the largest one before and after it in the same walk.
+      const step = (n) => Math.hypot(...[0, 1].map((i) => __lesson.scene(b.at + (n + 0.5) * PICTURE).offset[i] - __lesson.scene(b.at + (n - 0.5) * PICTURE).offset[i]));
+      let walk = 0;
+      for (const way of [-1, 1]) for (let n = way; Math.abs(n) < 50 && step(n) > 0.05; n += way) walk = Math.max(walk, step(n));
+      joins.push({ from: a.id, to: b.id, at: b.at, clip: a.clip || b.clip, here, times: here / usual, leap: leap / usual, step: step(0), walk });
+    }
+    return { out, joins, cuts };
+  });
+  const { out, joins } = seen, clips = out.filter((m) => m.clip), needed = out.filter((m) => real.includes(m.id)), worst = [...joins].sort((a, b) => b.times - a.times);
+  // One picture from the middle of each movement that has its own clip, always in the board view: in the close-up his clip is not seen.
+  const before = await page.locator("[aria-label=View] [aria-pressed=true]").textContent();
+  if (OUT) await page.getByRole("button", { name: "Board", exact: true }).click();
+  if (OUT) for (const m of out.filter((m, i) => m.clip && m.plays === m.id && out.findIndex((o) => o.id === m.id) === i)) {
+    const t = (m.at + m.end) / 2;
+    await page.evaluate((t) => __lesson.go(t, false), t);
+    await page.waitForFunction((t) => Math.abs(window.__teacher.t - t) < 0.01, t);
+    await page.evaluate(async (t) => { await __lesson.loaded(t); await __lesson.opaque(t); }, t);
+    await wait(150);
+    await page.locator(".tc-frame").screenshot({ path: `${OUT}/clip_${m.id}.png` });
+  }
+  if (OUT) await page.getByRole("button", { name: before, exact: true }).click();
+  const say = (j) => `${j.from} → ${j.to} at ${j.at.toFixed(1)} s ${j.times.toFixed(2)}`;
+  const own = clips.filter((m) => m.plays === m.id), long = (x) => x.reduce((sum, m) => sum + m.end - m.at, 0).toFixed(1);
+  check("each real clip plays where the lesson needs it, cut out by its mask", clips.length > 0 && needed.every((m) => m.clip) && clips.every((m) => m.share > 0.05 && m.share < 0.6),
+    `${own.length} movements with their own clip (${long(own)} s), ${clips.length - own.length} with one that stands in (${long(clips.filter((m) => m.plays !== m.id))} s), of ${out.length} (${long(out)} s); ${clips.filter((m) => m.left).length} made shorter`);
+  check("the tip in the real clips lies on the stroke (6 px at most)", clips.every((m) => m.far <= 6), `${Math.max(0, ...clips.map((m) => m.far)).toFixed(1)} px at most`);
+  const pens = out.filter((m) => m.drawnTip !== null);
+  check("in the drawn picture the white stylus is at the pen (8 px at most)", pens.every((m) => m.drawnTip <= 8), pens.map((m) => `${m.id} ${m.drawnTip.toFixed(1)}`).join(", ") || "no moment with a pen");
+  for (const [name, some] of [["with a real clip", worst.filter((j) => j.clip)], ["between two still pictures", worst.filter((j) => !j.clip)]])
+    if (some.length) check(`at no join ${name} the pose jumps (1.0 times the usual change at most)`, some[0].times <= 1, `${some.length} joins, the largest: ${some.slice(0, 5).map(say).join(", ")}`);
+  const steps = joins.filter((j) => j.step > 0.5), leaps = [...joins].sort((a, b) => a.leap - b.leap), lost = leaps.filter((j) => j.leap <= 1);
+  check("the way to the board and back has no leap at a join", steps.every((j) => j.step <= j.walk + 0.5),
+    `he walks at ${steps.length} joins: ${steps.map((j) => `${j.at.toFixed(1)} s ${j.step.toFixed(1)} px, largest step beside it ${j.walk.toFixed(1)}`).join("; ") || "none"}`);
+  check("the counter-test: a leap of 12 pixels put in at the join is found, also while he walks", steps.every((j) => j.leap > 1) && lost.length === 0,
+    `found at ${joins.length - lost.length} of ${joins.length} joins, the weakest ${leaps.slice(0, 3).map((j) => `${j.from} → ${j.to} ${j.leap.toFixed(1)}`).join(", ")}`);
+  console.log(`     ${joins.length} joins measured, ${seen.cuts} left out because the lesson shows the close-up there`);
+  const ofWait = joins.filter((j) => [j.from, j.to].some((id) => out.some((m) => m.id === id && m.plays === "wait_1"))).map((j) => j.times);
+  if (ofWait.length) console.log(`     the ${ofWait.length} joins of wait_1: ${ofWait.map((x) => x.toFixed(2)).join(", ")}`);
+  const over = clips.map((m) => ({ id: m.id, times: m.over / m.usual })).filter((m) => m.times).sort((a, b) => b.times - a.times);
+  check("where a clip is made shorter nothing jumps (4.0 times the usual change at most)", over.every((m) => m.times <= 4), over.slice(0, 4).map((m) => `${m.id} ${m.times.toFixed(1)}`).join(", ") || "none was made shorter");
+}
+
 let browser;
 try {
   for (let i = 0; !(await api("/avatars").catch(() => null)); i++) {
@@ -49,14 +125,19 @@ try {
     await wait(250);
   }
   // Eitan in practice mode: the pictures and voices, the first yes, the training. Nothing is rented or charged.
-  await api("/avatars/eitan/check", { place: "practice", limit_inr: 5000 });
-  const checked = await until("first_yes");
-  await api("/avatars/eitan/approve", { which: "first", voice: checked.voices[0].id });
-  await api("/avatars/eitan/train", { place: "practice", gpus: 6, limit_inr: 50000 });
-  await until("second_yes");
-  check("Eitan is trained in practice mode", true);
+  if (!REAL) {
+    await api("/avatars/eitan/check", { place: "practice", limit_inr: 5000 });
+    const checked = await until("first_yes");
+    await api("/avatars/eitan/approve", { which: "first", voice: checked.voices[0].id });
+    await api("/avatars/eitan/train", { place: "practice", gpus: 6, limit_inr: 50000 });
+    await until("second_yes");
+    check("Eitan is trained in practice mode", true);
+  }
+  const eitan = await api("/avatars/eitan"), real = eitan.movements.filter((m) => m.file && !m.practice).map((m) => m.id);
+  if (REAL) check("Eitan has his real poses and clips", eitan.poses.every((p) => p.file && !p.practice) && real.length > 0, `${real.length} clips: ${real.join(", ")}`);
 
-  browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] });
+  browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio",
+    "--disable-gpu", "--enable-unsafe-swiftshader"] }); // the graphics card belongs to the models
   const errors = [];
   const open = async (viewport, learn = true) => {
     const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
@@ -81,7 +162,9 @@ try {
   const page = await open({ width: 1440, height: 1000 });
   const L = await page.evaluate(() => ({ length: __lesson.length, cues: __lesson.cues, groups: __lesson.groups, lines: __lesson.lines, all: __lesson.all }));
   check("the lesson runs about two minutes", L.length > 90 && L.length < 130, `${L.length.toFixed(1)} s`);
-  check("practice mode says so", await page.getByText("Practice: still pictures and a stand-in voice").isVisible());
+  const practice = REAL ? "Practice: a stand-in voice" : "Practice: still pictures and a stand-in voice";
+  if (!REAL || eitan.others.find((r) => r.id === "lesson").practice) check("practice mode says so", await page.getByText(practice, { exact: true }).isVisible());
+  if (REAL && real.length < eitan.movements.length) check("the page says how many movements are ready", await page.getByText(`${real.length} of ${eitan.movements.length} movements are ready`).isVisible());
   check("an AI teacher is not shown as a real person", await page.getByText("an AI teacher, not a real person").isVisible());
 
   // Each part appears with its word: its strokes begin while its words are spoken (or within 0.6 s after, coming from another line).
@@ -132,7 +215,7 @@ try {
   check("he is always in the picture", gone.length === 0, gone.slice(0, 5).join(", "));
 
   // A finished line can be read: after it, before the next line or page, there is a moment in which he covers none of it.
-  const unread = await page.evaluate(() => {
+  const unread = await page.evaluate(async () => {
     const bad = [];
     const writing = __lesson.groups;
     for (const [n, page] of __lesson.lines.entries()) for (const line of page) {
@@ -140,7 +223,7 @@ try {
       const next = writing.find((g) => g.start > end + 0.01 && g.step !== line.step)?.start ?? __lesson.length;
       const pageTurn = __lesson.cues.find((c) => c.what === "page" && c.at > end)?.at ?? Infinity;
       let seen = false;
-      for (let t = end; t < Math.min(next, pageTurn); t += 0.25) if (__lesson.covered(t).find((x) => x.step === line.step)?.hidden === 0) { seen = true; break; }
+      for (let t = end; t < Math.min(next, pageTurn); t += 0.25) if ((await __lesson.covered(t)).find((x) => x.step === line.step)?.hidden === 0) { seen = true; break; }
       if (!seen) bad.push(`page ${n + 1} line ${line.line} “${line.text}”`);
     }
     return bad;
@@ -151,6 +234,7 @@ try {
   const at = async (t, name) => {
     await page.evaluate((t) => __lesson.go(t, false), t);
     await page.waitForFunction((t) => Math.abs(window.__teacher.t - t) < 0.01, t);
+    if (REAL) await page.evaluate(async (t) => { await __lesson.loaded(t); await __lesson.opaque(t); }, t); // his clip has found its picture
     await wait(150);
     if (OUT) await page.locator(".tc-frame").screenshot({ path: `${OUT}/teacher_${name}.png` });
   };
@@ -163,6 +247,7 @@ try {
   await at(when("s20", "say", 0.5), "6_new_page_faces_the_class");
   check("six pictures of the lesson", true, OUT ? `in ${OUT}` : "no folder given");
 
+  if (!SHORT) {
   // Twenty random stops and go-ons while it plays in real time: no stroke lost or doubled.
   await page.evaluate(() => __lesson.go(0, true));
   let random = 11;
@@ -181,13 +266,13 @@ try {
   await wait(200);
   const end = await page.evaluate(() => ({ strokes: __lesson.counted(__lesson.length), all: __lesson.all }));
   check("twenty random stops and go-ons: no stroke lost or doubled", wrong.length === 0 && end.strokes === end.all, wrong.join("; ") || `${end.all} strokes`);
-  check("one step back goes to the beginning of the step", await (async () => {
-    await page.evaluate(() => __lesson.go(40, false));
-    await page.getByRole("button", { name: "One step back" }).click();
-    await wait(200);
-    const t = await page.evaluate(() => window.__teacher.t);
-    return t < 40 && L.cues.some((c) => Math.abs(c.at - t) < 0.06);
-  })());
+  }
+  await page.evaluate(() => __lesson.go(40, false));
+  await page.waitForFunction(() => Math.abs(window.__teacher.t - 40) < 0.01);
+  await page.getByRole("button", { name: "One step back" }).click();
+  await page.waitForFunction(() => Math.abs(window.__teacher.t - 40) > 0.01, null, { timeout: 5000 }).catch(() => undefined); // a wait, not a measure: the PC may be busy
+  const landed = await page.evaluate(() => window.__teacher.t);
+  check("one step back goes to the beginning of the step", landed < 40 && L.cues.some((c) => Math.abs(c.at - landed) < 0.06), `from 40 s to ${landed.toFixed(2)} s`);
   check("the earlier page comes back", await (async () => {
     await page.evaluate(() => __lesson.go(__lesson.length - 2, false));
     await page.getByRole("button", { name: "Page 1" }).click();
@@ -204,6 +289,7 @@ try {
 
   for (const p of [page, phone]) await p.context().close(); // each page holds its sounds and pictures
 
+  if (!SHORT) {
   // The live session: the whole lesson in real time from the beginning, with the plan as the server sends it, and the connection cut ten times.
   const live = await open({ width: 1440, height: 1000 }, false);
   const delay = Number(process.env.TRAINER_LIVE_DELAY ?? 0);
@@ -249,6 +335,9 @@ try {
   check(`"stop" works within 0.25 seconds, with ${delay * 1000} ms of delay on the line`, stop.sounding > 0 && stop.playing === 0 && stop.seconds <= 0.25,
     `${(stop.seconds * 1000).toFixed(0)} ms until the clock stood still (3 pictures); sounds playing before ${stop.sounding}, after ${stop.playing}`);
   await live.context().close();
+  }
+  if (REAL) await withRealClips(await open({ width: 1440, height: 1000 }), real);
+  else {
   // Clips mode: the drawn clips of practice mode play during the movements, cut out by their masks.
   const clips = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   clips.on("pageerror", (e) => errors.push(e.message));
@@ -264,6 +353,60 @@ try {
   await clips.evaluate((t) => __lesson.go(t, false), onBoard);
   await wait(800);
   if (OUT) await clips.locator(".tc-frame").screenshot({ path: `${OUT}/teacher_8_clip.png` });
+  // A real clip plays also without "/clips", and its own hand brings the tip to the stroke. A drawn clip takes its part here: the answers of the service are changed on their way.
+  const mine = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+  mine.on("pageerror", (e) => errors.push(e.message));
+  mine.on("response", (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  const writes = L.cues.find((c) => c.what === "movement" && c.id.startsWith("write") && L.groups.some((g) => g.start >= c.at && g.end <= c.at + c.seconds));
+  await mine.route("**/avatars/eitan", async (route) => {
+    const response = await route.fetch(), avatar = await response.json();
+    avatar.movements.find((m) => m.id === writes.id).practice = false;
+    await route.fulfill({ response, json: avatar });
+  });
+  const track = { rate: 25, tip: Array.from({ length: 127 }, (_, i) => [0.78 + 0.03 * Math.sin(i / 3), 0.33 + 0.02 * Math.cos(i / 2)]), head: Array(127).fill(null) };
+  await mine.route("**/clip.json", (route) => route.fulfill({ json: track }));
+  await mine.route("**/clip.mp4", (route) => wait(1500).then(() => route.continue()));
+  await mine.goto(`${BASE}#teacher/eitan`);
+  await mine.waitForFunction(() => window.__lesson, null, { timeout: 30000 });
+  await mine.evaluate(() => __lesson.ready());
+  await mine.evaluate(() => __lesson.learn());
+  const there = await mine.evaluate(async (t) => {
+    const canvas = document.querySelector(".tc-frame canvas"), small = Object.assign(document.createElement("canvas"), { width: 192, height: 108 });
+    const c = small.getContext("2d", { willReadFrequently: true }), out = [];
+    c.drawImage(__lesson.room, 0, 0, 192, 108);
+    const empty = c.getImageData(0, 88, 192, 18).data;
+    __lesson.go(t, false);
+    for (const end = performance.now() + 4000; performance.now() < end; ) {
+      await new Promise((r) => requestAnimationFrame(r));
+      if (Math.abs(window.__teacher.t - t) > 0.01) continue;
+      c.drawImage(canvas, 0, 0, 192, 108);
+      const now = c.getImageData(0, 88, 192, 18).data; // below the lines there is only the room, light or dark, and he; his faint reflection in the glass does not count
+      out.push(now.filter((v, i) => i % 4 === 0 && Math.max(...[0, 1, 2].map((k) => Math.abs(now[i + k] - empty[i + k]))) > 40).length);
+    }
+    return out;
+  }, writes.at + writes.seconds / 2);
+  check("he is in every picture, also while his clip is still coming", there.length > 2 && Math.min(...there) > 200, `${there.length} pictures, ${Math.min(...there)} of 3456 points at least`);
+  const seen = await mine.evaluate(async ({ at, seconds }) => {
+    const drawn = await __lesson.opaque(at + seconds / 2), far = [];
+    for (let t = at; t < at + seconds; t += 0.05) {
+      const s = __lesson.scene(t);
+      if (s.pen) far.push(Math.hypot(s.tip[0] - s.pen.at[0], s.tip[1] - s.pen.at[1]));
+    }
+    const other = __lesson.cues.find((c) => c.what === "movement" && c.id !== __lesson.scene(at + seconds / 2).movement.id);
+    return { drawn, far, still: (await __lesson.opaque(other.at + other.seconds / 2)).clip };
+  }, writes);
+  check("a movement with a real clip plays it, the others stay still pictures", seen.drawn.clip && seen.drawn.share > 0.05 && seen.drawn.share < 0.6 && !seen.still, `${writes.id} ${(seen.drawn.share * 100).toFixed(0)} %`);
+  check("the tip in the real clip lies on the stroke (6 px at most)", seen.far.length > 10 && Math.max(...seen.far) <= 6, `${seen.far.length} moments, ${Math.max(...seen.far).toFixed(1)} px at most`);
+  await mine.evaluate((t) => __lesson.go(t, true), writes.at);
+  await wait(1500);
+  const plays = await mine.evaluate(async (t) => {
+    const from = window.__teacher.movement?.into;
+    await new Promise((r) => setTimeout(r, 500));
+    return { from, to: window.__teacher.movement?.into, id: window.__teacher.movement?.id };
+  });
+  check("the real clip runs while the lesson plays", plays.id === writes.id && plays.to > plays.from, `${plays.from?.toFixed(1)} s to ${plays.to?.toFixed(1)} s`);
+  if (OUT) await mine.locator(".tc-frame").screenshot({ path: `${OUT}/teacher_9_real_clip.png` });
+  }
   check("no errors in the page", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {
   check("the test itself went to the end", false, e.message);

@@ -1,15 +1,16 @@
 /**
  * The page "#teacher" (only with VITE_TRAINER=1): an avatar of the module teaches its sample lesson at the smart board.
- * "#teacher/<avatar>" chooses the avatar, "#teacher/<avatar>/clips" plays the movements as clips instead of still pictures.
+ * "#teacher/<avatar>" chooses the avatar. A movement with a real clip plays it. Where one is missing he waits or writes in another real clip, else still pictures stand in, and
+ * the page says how many there are. "#teacher/<avatar>/clips" plays also the drawn clips of practice mode.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Avatar, Lesson } from "../studio/api";
 import { counted, lay, pageAt, penAt, strokeAt, type Cue } from "./board/board.ts";
 import { layNote, type Note } from "./board/note.ts";
 import { Asking } from "./player/asking.ts";
-import { Clip, classroom, drawBoard, Still, type Seen, type Teacher as Picture } from "./player/layers.ts";
+import { Clip, classroom, drawBoard, Still, type Seen } from "./player/layers.ts";
 import { Live, type At } from "./player/live.ts";
-import { prepare, sceneAt, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
+import { fit, prepare, sceneAt, standIn, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
 import "./teacher.css";
 
 const BASE = "/trainer";
@@ -26,7 +27,8 @@ interface Loaded {
   /** The stage and the poses (timeline.json); the cues come from the live session. */
   geometry: Geometry;
   folder: string;
-  practice: boolean;
+  /** What of it is only practice, for the label. */
+  practice: string;
 }
 
 /** The first avatar with a finished sample lesson, or the one that the address names. */
@@ -39,7 +41,8 @@ async function load(wanted: string): Promise<Loaded | string> {
     if (!avatar || !lesson) continue;
     const folder = lesson.file.replace(/[^/]+$/, "");
     const [text, geometry] = await Promise.all([get<Lesson>(`/avatars/${id}/files/${lesson.file}`), get<Geometry>(`/avatars/${id}/files/${folder}timeline.json`)]);
-    return { avatar, lesson: text, geometry, folder, practice: !!lesson.practice || avatar.poses.some((p) => p.practice) };
+    const practice = [avatar.poses.some((p) => p.practice) && "still pictures", lesson.practice && "a stand-in voice"].filter(Boolean).join(" and ");
+    return { avatar, lesson: text, geometry, folder, practice };
   }
   return wanted ? `The avatar “${wanted}” has no finished sample lesson yet.` : "No avatar has a finished sample lesson yet. Train one first, in practice mode if you like.";
 }
@@ -64,6 +67,8 @@ export function TeacherPage() {
   return <Player {...loaded} clips={address[1] === "clips"} />;
 }
 
+/** So many clips are ready at once. */
+const CLIPS = 16;
 /** The frame of a clip on the stage (poses.json, clip_frame.covers). */
 const CLIP_FRAME: [number, number, number, number] = [0, -40, 960, 960];
 
@@ -90,59 +95,116 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     };
   }, [avatar.id, lesson.id, asking]);
   const cues = useMemo(() => line.current?.cues ?? [], [version]); // eslint-disable-line react-hooks/exhaustive-deps
-  const geometry = useMemo(() => ({ ...base, cues }), [base, cues]);
+  const clipsOf = useRef(new Map<string, Clip>());
+  const [known, setKnown] = useState(0); // clips that are loaded: from then on it is known where his hand is in them
+  // The real clip that a movement plays: its own, or one that stands in for it.
+  const real = useMemo(() => avatar.movements.filter((m) => m.file && !m.practice).map((m) => m.id), [avatar.movements]);
+  const plays = useMemo(() => new Map(avatar.movements.map((m) => [m.id, real.includes(m.id) ? m.id : standIn(m.id, real, base.ways)])), [avatar.movements, real, base.ways]);
+  const geometry = useMemo<Geometry>(() => {
+    const [left, top, side] = CLIP_FRAME, clipOf = (id: string) => clipsOf.current.get(plays.get(id) ?? "");
+    const tips = (id: string, seconds: number): [number, number] | null | undefined => {
+      const clip = clipOf(id), tip = clip?.showing() ? clip.tipAt(seconds) : null;
+      return !plays.get(id) ? undefined : tip ? [left + tip[0] * side, top + tip[1] * side] : null;
+    };
+    const film = (id: string) => {
+      const track = clipOf(id)?.track;
+      return track && { rate: track.rate, pictures: track.tip.length, skip: track.skip };
+    };
+    return { ...base, cues, tips, film };
+  }, [base, cues, known, plays]); // eslint-disable-line react-hooks/exhaustive-deps
   const board = useMemo(() => lay(lesson, cues, base.stage), [lesson, cues, base.stage]);
   const [shown, setShown] = useState({ t: 0, playing: false, say: "", view: "board" as View, page: 0, pages: 1, ask: asked(asking) });
   const [view, setView] = useState<"auto" | View>("auto");
   const [lookAt, setLookAt] = useState<number | null>(null); // an older page that I look at
   const moments = useMemo(() => prepare(geometry, board), [geometry, board]);
-  const room = useMemo(() => classroom(geometry.stage), [geometry]);
-  const poses = useMemo(() => Object.fromEntries(Object.entries(geometry.poses).filter(([, p]) => p.file).map(([id, p]) => [id, new Still(file(avatar.id, p.file))])), [geometry, avatar.id]);
-  const clipsOf = useRef(new Map<string, Picture>());
+  const room = useMemo(() => classroom(base.stage), [base]);
+  const poses = useMemo(() => Object.fromEntries(Object.entries(base.poses).filter(([, p]) => p.file).map(([id, p]) => [id, new Still(file(avatar.id, p.file))])), [base, avatar.id]);
   // The sounds lie beside the lesson, one for each step. Only the next ones load: thirty sounds that load at once hold every connection, and then no clip can jump.
   const sounds = useMemo(() => new Map(lesson.steps.filter((s) => s.audio).map((s) => [s.id, Object.assign(new Audio(), { preload: "none", src: file(avatar.id, folder + s.audio) })])), [lesson, avatar.id, folder]);
   const voice = useRef<HTMLAudioElement | null>(null);
 
-  /** The clip of a movement: made ready a little before it is needed. */
-  const clipFor = (id: string) => {
-    const made = avatar.movements.find((m) => m.id === id && m.file);
-    if (!clips || !made) return null;
-    let c = clipsOf.current.get(id);
-    if (!c) clipsOf.current.set(id, (c = new Clip(file(avatar.id, made.file))));
+  /** The clip of a movement, if it has one: made ready a little before it is needed. `begin`: it waits at a later place, where he goes on after a piece was left out. */
+  const clipFor = (movement: string, begin = 0) => {
+    const played = plays.get(movement) ?? movement, made = avatar.movements.find((m) => m.id === played && m.file), id = begin ? `${played} from ${begin}` : played;
+    if (!made || (made.practice && !clips)) return null;
+    const all = clipsOf.current;
+    let c = all.get(id);
+    if (!c) {
+      const path = file(avatar.id, made.file);
+      c = new Clip(path, made.practice ? "" : path.replace(/[^/]+$/, "clip.json"), begin);
+      if (!made.practice) void c.ready.then(() => setKnown((n) => n + 1));
+    }
+    // The clip that was needed last stands at the end. The first ones go: a browser plays only so many videos on one page.
+    all.delete(id);
+    all.set(id, c);
+    for (const [old, x] of all) {
+      if (all.size <= CLIPS) break;
+      x.dispose();
+      all.delete(old);
+    }
     return c;
   };
 
   /** What is seen of him at this moment: the clip of the movement, or still pictures, of which one turns into the next in the middle of a movement. */
   const seenAt = (scene: Scene, playing: boolean): Seen[] => {
     const m = scene.movement, clip = m && clipFor(m.id), frame = (pose: string) => geometry.poses[pose]?.frame ?? [0, -40, 960, 960];
+    // His hand makes the strokes, around the tip that this picture has. `main`: the tip for which the scene has worked out the way of the hand.
+    const arm = (tip: [number, number] | null | undefined, main = tip) =>
+      tip && main && Math.hypot(...scene.arm) > 0.2
+        ? { at: [tip[0] + scene.offset[0], tip[1] + scene.offset[1]] as [number, number], by: [scene.arm[0] + main[0] - tip[0], scene.arm[1] + main[1] - tip[1]] as [number, number] }
+        : undefined;
     if (asking.active) {
       // In the answer he faces the class. While a student speaks he stays as he stood; with clips he makes the movement that the rules chose.
       if (asking.view && poses.ready) return [{ who: poses.ready, seconds: 0, share: 1, frame: frame("ready") }];
       const r = asking.react, c = r && clipFor(r.id), since = r ? (performance.now() - r.since) / 1000 : 0;
-      if (c?.showing?.() && since < 81 / 16) {
-        c.play?.(since, 1);
+      if (c?.showing() && since < 81 / 16) {
+        c.play(since, 1);
         return [{ who: c, seconds: since, share: 1, frame: CLIP_FRAME }];
       }
     }
-    if (m && clip && clip.showing?.()) {
-      const seconds = m.part * m.seconds * (geometry.cues.find((x) => x.id === m.id && x.what === "movement")?.speed ?? 1);
-      if (playing) clip.play?.(seconds, 1);
-      else clip.pause?.();
-      return [{ who: clip, seconds, share: 1, frame: CLIP_FRAME }];
+    if (m && clip?.showing()) {
+      const parts = m.pieces.map((p) => ({ ...p, who: p.from ? clipFor(m.id, p.from)! : clip })), tip = (into: number) => geometry.tips!(m.id, into) ?? geometry.poses[m.to]?.tip;
+      // While the later part is not loaded yet, the clip itself goes there.
+      const seen = (parts.every((p) => p.who.showing()) ? parts : [{ who: clip, into: m.into, share: 1 }]).map(({ who, into, share }): Seen => {
+        if (playing) who.play(into, m.speed);
+        else who.pause();
+        return { who, seconds: into, share, frame: CLIP_FRAME, arm: arm(tip(into), tip(m.into)) };
+      });
+      if (seen.length === 1) return seen;
+      clip.over.parts = seen;
+      return [{ who: clip.over, seconds: m.into, share: 1, frame: CLIP_FRAME }];
     }
     const { from, to, k } = scene.shown, seen: Seen[] = [];
     const first = k >= 1 || from === to ? to : from;
-    if (poses[first]) seen.push({ who: poses[first], seconds: 0, share: 1, frame: frame(first) });
-    if (poses[to] && k > 0 && k < 1 && to !== from) seen.push({ who: poses[to], seconds: 0, share: k, frame: frame(to) });
+    if (poses[first]) seen.push({ who: poses[first], seconds: 0, share: 1, frame: frame(first), arm: arm(geometry.poses[first].tip) });
+    if (poses[to] && k > 0 && k < 1 && to !== from) seen.push({ who: poses[to], seconds: 0, share: k, frame: frame(to), arm: arm(geometry.poses[to].tip) });
     return seen;
   };
 
-  /** For the test: how much of each line of the page he covers at this second (0 to 1), from his opaque pixels. */
-  const covered = (t: number) => {
-    const scene = sceneAt(geometry, board, moments, t), [W, H] = geometry.stage.size;
+  /** For the test: only he, as he is drawn at this second. The lesson stands still there, and each clip has found its picture. */
+  const alone = async (t: number, place?: [number, number]) => {
+    go(t, false);
+    const scene = sceneAt(geometry, board, moments, t), seen = seenAt(scene, false), [W, H] = geometry.stage.size, [x, y] = place ?? scene.offset;
     const only = Object.assign(document.createElement("canvas"), { width: W, height: H }), ctx = only.getContext("2d", { willReadFrequently: true })!;
-    for (const { who, seconds, frame } of seenAt(scene, false)) who.draw(ctx, seconds, frame[0] + scene.offset[0], frame[1] + scene.offset[1], frame[2], frame[3]);
-    const page = board.pages[pageAt(board, t)];
+    const draw = () => {
+      ctx.clearRect(0, 0, W, H);
+      for (const [i, { who, seconds, share, frame, arm }] of seen.entries()) {
+        ctx.globalAlpha = i ? share : 1;
+        who.draw(ctx, seconds, frame[0] + x, frame[1] + y, frame[2], frame[3], place ? undefined : arm);
+      }
+    };
+    draw(); // a paused clip begins to look for its picture
+    for (let i = 0; i < 250 && !seen.every(({ who, seconds }) => who.settled?.(seconds) ?? true); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      draw();
+    }
+    draw();
+    return { scene, seen, ctx };
+  };
+
+  /** For the test: how much of each line of the page he covers at this second (0 to 1), from his opaque pixels. */
+  const covered = async (t: number) => {
+    const { ctx } = await alone(t), W = geometry.stage.size[0], page = board.pages[pageAt(board, t)];
     return page.lines.map((l) => {
       const ink = l.boxes.filter((b) => b.right - b.left > 1 && b.right <= W);
       let hidden = 0;
@@ -187,7 +249,13 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       if (c.playing) line.current?.drawn(strokeAt(board, t));
       if (c.playing && t >= geometry.length) c.playing = false;
       // Load the next movement and the next sentences early.
-      for (const m of geometry.cues) if (m.what === "movement" && m.at > t && m.at < t + 3) clipFor(m.id);
+      for (const m of geometry.cues) if (m.what === "movement" && m.at + m.seconds > t && m.at < t + 3) {
+        const { leave, later } = fit(m.seconds, m.speed ?? 1, geometry.film?.(m.id));
+        clipFor(m.id);
+        if (later) clipFor(m.id, leave + later);
+      }
+      const m = scene.movement, keep = [...(m?.pieces ?? []).map((p) => clipFor(m!.id, p.from)), asking.react && clipFor(asking.react.id)];
+      for (const clip of clipsOf.current.values()) if (!keep.includes(clip)) clip.rest();
       for (const cue of geometry.cues) {
         const s = cue.what === "say" && cue.at + cue.seconds > t && cue.at < t + 5 ? sounds.get(cue.step) : null;
         if (s && s.preload !== "auto") s.preload = "auto";
@@ -217,7 +285,8 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   }, [geometry, board, moments, room, poses, sounds, lesson, view, lookAt, asking]);
 
   useEffect(() => () => {
-    clipsOf.current.forEach((c) => c.dispose?.());
+    clipsOf.current.forEach((c) => c.dispose());
+    clipsOf.current.clear();
     for (const s of sounds.values()) s.pause();
   }, [sounds]);
 
@@ -259,30 +328,41 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       }
     },
     drawn: (t: number) => seenAt(sceneAt(geometry, board, moments, t), false).filter((x) => x.share > 0).length,
-    /** How much of the stage he covers at this second, and how much of that is fully opaque: a clip cut out by its mask covers a part, never all. */
+    /** The clips of this second are loaded, and the page knows what is in them. */
+    loaded: async (t: number) => {
+      const m = geometry.cues.find((c) => c.what === "movement" && c.at <= t && t < c.at + c.seconds), clip = m && clipFor(m.id);
+      await clip?.ready;
+      for (let i = 0; i < 50 && clip && !clip.showing(); i++) await new Promise((r) => setTimeout(r, 40));
+      const { leave, later } = fit(m?.seconds ?? 0, m?.speed ?? 1, m && geometry.film?.(m.id)), on = later ? clipFor(m!.id, leave + later) : null;
+      await on?.ready;
+      for (let i = 0; i < 50 && on && !on.showing(); i++) await new Promise((r) => setTimeout(r, 40));
+      return { clip: !!clip?.showing(), plays: (m && plays.get(m.id)) ?? null, left: later };
+    },
+    /** How much of the stage he covers at this second: a clip cut out by its mask covers a part, never all. `tip`: how far the white of the stylus is from the pen, in the picture. */
     opaque: async (t: number) => {
-      const scene = sceneAt(geometry, board, moments, t), m = scene.movement && clipFor(scene.movement.id);
-      if (m) await m.ready;
-      for (let i = 0; i < 20 && m && !m.showing?.(); i++) await new Promise((r) => setTimeout(r, 100));
-      seenAt(scene, false); // a paused clip seeks to its picture
-      await new Promise((r) => setTimeout(r, 400));
-      const seen = seenAt(scene, false);
-      const [W, H] = geometry.stage.size, only = Object.assign(document.createElement("canvas"), { width: W, height: H }), ctx = only.getContext("2d", { willReadFrequently: true })!;
-      for (let i = 0; i < 2; i++) {
-        // The first drawing of a paused clip starts its seek; the second shows the picture it found.
-        ctx.clearRect(0, 0, W, H);
-        for (const { who, seconds, frame } of seen) who.draw(ctx, seconds, frame[0], frame[1], frame[2], frame[3]);
-        for (let k = 0; !i && k < 50 && !seen.every((x) => !(x.who instanceof Clip) || x.who.settled(x.seconds)); k++) {
-          await new Promise((r) => setTimeout(r, 100));
-          for (const { who, seconds } of seen) who.draw(ctx, seconds, 0, 0, 1, 1);
-        }
-      }
-      const d = ctx.getImageData(0, 0, W, H).data;
-      let n = 0;
+      const m = sceneAt(geometry, board, moments, t).movement;
+      for (const p of m?.pieces ?? []) await clipFor(m!.id, p.from)?.ready; // on a slow PC its clip still loads, and the still picture stands in
+      const { scene, seen, ctx } = await alone(t), [W, H] = geometry.stage.size, d = ctx.getImageData(0, 0, W, H).data, pen = penAt(board, t)?.at ?? null;
+      let n = 0, tip: number | null = null;
       for (let i = 3; i < d.length; i += 4) if (d[i] > 128) n++;
-      const clip = seen.find((x) => x.who instanceof Clip);
-      return { clip: !!clip, share: n / (W * H), state: clip ? { ...(clip.who as Clip).state(), want: clip.seconds, frame: clip.frame } : null };
-    }, counted: (t: number) => counted(board, t),
+      if (pen) for (let y = Math.max(0, Math.floor(pen[1]) - 60); y < Math.min(H, pen[1] + 60); y++) for (let x = Math.max(0, Math.floor(pen[0]) - 60); x < Math.min(W, pen[0] + 60); x++) {
+        const i = 4 * (y * W + x), low = Math.min(d[i], d[i + 1], d[i + 2]), high = Math.max(d[i], d[i + 1], d[i + 2]);
+        if (d[i + 3] > 128 && low > 165 && high - low < 45) tip = Math.min(tip ?? Infinity, Math.hypot(x + 0.5 - pen[0], y + 0.5 - pen[1]));
+      }
+      const clip = seen.find((x) => !(x.who instanceof Still));
+      return { clip: !!clip, share: n / (W * H), tip, state: clip?.who instanceof Clip ? { ...clip.who.state(), want: clip.seconds, offset: scene.offset } : null };
+    },
+    /** He in front of a light wall, a sixth as large: so the checks of the clips compare two pictures (trainer/checks/joins.py). With `place` he stands there and does not walk. */
+    small: async (t: number, place?: [number, number]) => {
+      const { ctx } = await alone(t, place), [w, h] = geometry.stage.size.map((x) => x / 6), few = Object.assign(document.createElement("canvas"), { width: w, height: h }).getContext("2d", { willReadFrequently: true })!;
+      Object.assign(few, { fillStyle: "rgb(225, 225, 225)", imageSmoothingQuality: "high" });
+      few.fillRect(0, 0, w, h);
+      few.drawImage(ctx.canvas, 0, 0, w, h);
+      return [...few.getImageData(0, 0, w, h).data].filter((_, i) => i % 4 < 3);
+    },
+    /** The empty room, without him and without ink. */
+    room,
+    counted: (t: number) => counted(board, t),
     all: board.pages.reduce((n, p) => n + p.strokes.length, 0), scene: (t: number) => ({ ...sceneAt(geometry, board, moments, t), pen: penAt(board, t) }),
     groups: board.groups.map((g) => ({ step: g.step, start: g.start, end: g.end })), lines: board.pages.map((p) => p.lines.map((l) => ({ line: l.line, step: l.step, text: l.text }))),
     ready: () => Promise.all(Object.values(poses).map((p) => p.ready)),
@@ -294,7 +374,10 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         <h1>{lesson.title}</h1>
         <p className="tc-who">
           {avatar.name}, {avatar.person === "ai" ? "an AI teacher, not a real person" : "an avatar"}
-          {practice && <span className="tc-label">Practice: still pictures and a stand-in voice</span>}
+          {practice && <span className="tc-label">Practice: {practice}</span>}
+          {real.length > 0 && real.length < avatar.movements.length && (
+            <span className="tc-label">{real.length} of {avatar.movements.length} movements are ready. Where one is missing, he waits, writes or stands still.</span>
+          )}
         </p>
       </header>
       <div className="tc-frame" ref={frame}>
