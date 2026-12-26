@@ -14,6 +14,8 @@ import imageio_ffmpeg
 import numpy as np
 from PIL import Image
 
+from ..checks import result
+from ..checks.clips import EDGE
 from ..contract import Check, Job
 from ..lists import load
 from ..tools import HAND
@@ -23,7 +25,7 @@ from .finish import finish
 
 RAW = "raw.mkv"
 SMALLER, ASIDE = 0.96, 0.031  # so the video model gets him when his sleeve is close to the left edge: a little smaller, and 20 of 640 pixels further right
-ROOM, BESIDE = 0.05, {"talk": 0.22, "ask": 0.22, "point": 1, "swipe": 1}  # so much stays free around him, and to the right of him for his arm (else 0.13), as shares of the side
+ROOM, BESIDE = 0.05, {"talk": 0.22, "ask": 1, "point": 1, "swipe": 1}  # so much stays free around him, and to the right of him for his arm (else 0.13), as shares of the side
 
 TOGETHER = "The {person} brings both hands together in front of the belly, close to the body. The right hand holds the white stylus. The feet stay. "
 
@@ -31,17 +33,32 @@ TOGETHER = "The {person} brings both hands together in front of the belly, close
 def make(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
     if (given / RAW).is_file():  # it was made before, and is only finished again
         shutil.copyfile(given / RAW, out / RAW)
-        return finish(read_raw(out / RAW), job, given, out)
-    if "turn" in job.inputs:  # another movement that was made already, played backwards
-        frames = read_raw(given / job.inputs["turn"])[::-1].copy()
+        frames = read_raw(out / RAW)
+    else:
+        if "turn" in job.inputs:  # another movement that was made already, played backwards
+            frames = read_raw(given / job.inputs["turn"])[::-1].copy()
+        else:
+            raw = out / "raw.npy"
+            film(job, given, raw)
+            frames = np.load(raw)
+            raw.unlink()
         keep_raw(out / RAW, frames, float(job.settings["frames_per_second"]))
-        return finish(frames, job, given, out)
-    raw = out / "raw.npy"
-    film(job, given, raw)
-    frames = np.load(raw)
-    raw.unlink()
-    keep_raw(out / RAW, frames, float(job.settings["frames_per_second"]))
-    return finish(frames, job, given, out)
+    files, found = finish(frames, job, given, out)
+    if (much := cut_off(frames)) > EDGE:
+        found = [result("clip", c.name, False, much, "the teacher leaves the frame: a part of him is cut off") if c.name == "inside the frame" else c for c in found]
+    return files, found
+
+
+def cut_off(frames: np.ndarray) -> float:
+    """How much of him ends at the window of the video model, measured like the check "inside the frame". Outside the window each column only repeats the one beside it
+    (clips_program.py). Fingers go on there as stripes, and in most pictures the cut-out leaves them away: then they end in a straight cut, and nothing touches the edge."""
+    most = 0
+    for way in (frames, frames[:, :, ::-1], frames.transpose(0, 2, 1, 3)):  # from the left, from the right and from above
+        ends = int((way[:, :, 1:] != way[:, :, :-1]).any((0, 1, 3)).argmax())
+        if ends:  # else the window goes to the edge of the picture
+            colours = way[:, :, ends].astype(np.int16)
+            most = max(most, int((colours[..., 1] - np.maximum(colours[..., 0], colours[..., 2]) < 40).sum(1).max()))
+    return most / (3 * frames.shape[2])
 
 
 def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:

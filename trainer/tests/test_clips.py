@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 
 from .. import store
+from ..checks import result
 from ..contract import Job
 from ..jobs.plan import movements_in_order, plan
 from ..lists import load
@@ -180,28 +181,26 @@ class OneTry(Folder):
         ready, write = pose("ready.png", 34, 144, 635, 960), pose("write.png", 110, 147, 922, 960)
         self.assertEqual(clips.window([ready, ready], 640, "listen_3"), [0, 48, 512, 640])
         self.assertEqual(clips.window([ready, ready], 640, "talk_open"), [0, 48, 576, 640])  # his hands go to the side
-        self.assertEqual(clips.window([ready, ready], 640, "point_2"), [0, 48, 640, 640])
+        for item in ("point_2", "ask_1"):  # and here one hand goes far out
+            self.assertEqual(clips.window([ready, ready], 640, item), [0, 48, 640, 640])
         self.assertEqual(clips.window([ready, write], 640, "to_board_1"), [0, 48, 640, 640])  # both poses fit into it
         self.assertEqual(clips.window([write, write], 640, "write2_1"), [32, 64, 640, 640])
         self.assertEqual(clips.window([ready, ready], 640, "listen_3", "the teacher leaves the frame: he touches its edge"), [0, 0, 640, 640])
 
-    @unittest.skipUnless(TORCH.is_file(), "The Python of the video model is not on this PC")
-    def test_the_wall_around_a_window_is_even(self):
-        """The outermost pixels of a window have another green. The wall around it does not take that, and nothing goes where the window lies at the edge of the picture."""
-        program = """if True:
-            import torch
-            from clips_program import OFF, whole
-            made = torch.full((3, 2, 24, 40), 0.5)
-            made[..., 0], made[..., -1, :], made[..., -1] = -1, -1, 0.9  # wrong on the left and below; on the right the window ends where the picture ends
-            made[..., 0, 10] = 0.7
-            done = whole(made, 64, (24, 0, 64, 24))
-            assert done.shape == (3, 2, 64, 64), done.shape
-            assert (done[..., :63] == 0.5).sum() == done[..., :63].numel() - 6, "the wall is not even"  # 6: the one other pixel, which is kept
-            assert (done[..., 0, 34] == 0.7).all() and (done[..., 63] == 0.9).all(), "something is gone at the edge of the picture"
-            assert (whole(made, 64, (24, 40, 64, 64))[..., 63, :24] == -1).all(), "below there is nothing to cut"
-        """
-        done = subprocess.run([TORCH, "-c", program], cwd=Path(clips.__file__).parent, env=os.environ | {"CUDA_VISIBLE_DEVICES": "-1"}, capture_output=True, encoding="utf-8")
-        self.assertEqual(done.returncode, 0, done.stderr[-600:])
+    def test_fingers_that_end_at_the_window_of_the_video_model_are_a_fault(self):
+        def made(fingers: int) -> np.ndarray:  # painted is only as far as column 47, and from row 8 on
+            frames = np.random.default_rng(2).integers(0, 9, (17, 64, 64, 3), np.uint8) + np.uint8((0, 170, 60))
+            frames[6:9, 30:38, 30:fingers] = 200, 150, 130
+            frames[:, :, 48:], frames[:, :8] = frames[:, :, 47:48], frames[:, 8:9]
+            return frames
+
+        self.assertEqual((clips.cut_off(made(47)), clips.cut_off(made(48)), clips.cut_off(self.frames)), (0, 8 / (3 * 64), 0))
+        good = lambda *_: ({"clip": "clip.mp4"}, [result("clip", "hands", True, 2), result("clip", "inside the frame", True, 0)])
+        for fingers, all_well in ((47, True), (48, False)):
+            self.frames = made(fingers)
+            with mock.patch.object(clips, "finish", good):
+                hands, inside = clips.make(self.job, self.data / "in", self.data / "out")[1]
+            self.assertEqual((hands.ok, inside.ok, "frame" in inside.say), (True, all_well, not all_well))  # with this word the next try gets the whole picture
 
     def test_a_program_that_breaks_off_says_why(self):
         with mock.patch.object(clips.HAND, "ask", side_effect=Ended("The graphics memory is not enough")), self.assertRaisesRegex(Ended, "memory is not enough"):
