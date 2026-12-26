@@ -179,5 +179,19 @@
   "problem.join_first": "انضمّ إلى الدرس أولًا.",
   "problem.empty_question": "اكتب سؤالًا أو اختر صورة أولًا.",
   "problem.no_question": "هذا السؤال لم يعد موجودًا.",
-  "problem.no_file": "هذه الصورة أو هذا الصوت مفقود."
+  "problem.no_file": "هذه الصورة أو هذا الصوت مفقود.",
+  "classroom.class_option.zero": "{name} · لا طلاب",
+  "classroom.class_option.many": "{name} · {n} طالبًا",
+  "classroom.questions_title.zero": "الأسئلة · لا شيء لك",
+  "classroom.questions_title.two": "الأسئلة · سؤالان لك",
+  "classroom.questions_title.few": "الأسئلة · {n} لك",
+  "classroom.questions_title.many": "الأسئلة · {n} لك",
+  "classroom.hands.zero": "لا توجد أيدٍ مرفوعة: {names}",
+  "classroom.hands.two": "يدان مرفوعتان: {names}",
+  "classroom.hands.few": "{n} أيدٍ مرفوعة: {names}",
+  "classroom.hands.many": "{n} يدًا مرفوعة: {names}",
+  "classroom.took_part.zero": "لم يشارك بعد",
+  "classroom.took_part.two": "شارك مرتين",
+  "classroom.took_part.few": "شارك {n} مرات",
+  "classroom.took_part.many": "شارك {n} مرة"
 }

@@ -177,5 +177,9 @@
   "problem.join_first": "הצטרפו קודם לשיעור.",
   "problem.empty_question": "כתבו שאלה או בחרו תמונה קודם.",
   "problem.no_question": "השאלה הזאת כבר לא קיימת.",
-  "problem.no_file": "התמונה או הקול האלה חסרים."
+  "problem.no_file": "התמונה או הקול האלה חסרים.",
+  "classroom.class_option.two": "{name} · שני תלמידים",
+  "classroom.questions_title.two": "שאלות · {n} בשבילכם",
+  "classroom.hands.two": "שתי ידיים מורמות: {names}",
+  "classroom.took_part.two": "השתתף/ה פעמיים"
 }
