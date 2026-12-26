@@ -1,0 +1,31 @@
+/* The page of module 7. Values from theme.css only; inline-start and inline-end only. */
+.lg-choose { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--uav-s-3); margin: 0; padding: 0; border: 0; }
+.lg-language { position: relative; display: grid; gap: var(--uav-s-2); justify-items: start; padding: var(--uav-s-4) var(--uav-s-5); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg);
+  background: var(--uav-surface); cursor: pointer; transition: border-color var(--uav-dur) var(--uav-ease), box-shadow var(--uav-dur) var(--uav-ease); }
+.lg-language:hover { border-color: var(--uav-violet-300); box-shadow: var(--uav-shadow-card); }
+.lg-language[data-on] { border-color: var(--uav-violet-700); background: var(--uav-violet-50); box-shadow: inset 0 0 0 1px var(--uav-violet-700); }
+.lg-language input { position: absolute; inset-block-start: var(--uav-s-4); inset-inline-end: var(--uav-s-4); width: 20px; height: 20px; accent-color: var(--uav-violet-700); }
+.lg-language:has(input:focus-visible) { box-shadow: var(--uav-focus-ring); }
+.lg-language__name { font-size: var(--uav-fs-xl); font-weight: var(--uav-fw-bold); line-height: 1.3; }
+.lg-language__way { display: inline-flex; align-items: center; gap: var(--uav-s-1); color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.lg-sample { font-size: var(--uav-fs-lg); line-height: 1.7; }
+.lg-sample .ks-formula { padding: 2px 2px; /* small, so that the full stop after it stays close and outside the colour */ border-radius: var(--uav-r-sm); background: var(--uav-violet-50); color: var(--uav-violet-900); font-weight: var(--uav-fw-semibold); }
+.lg-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: start; gap: var(--uav-s-4); }
+.lg-filters .ks-check { margin-block-start: 1.9rem; }
+.lg-word { display: grid; gap: var(--uav-s-4); }
+.lg-word dl { display: grid; gap: var(--uav-s-3); margin: 0; }
+.lg-word dl div { display: grid; gap: var(--uav-s-1); }
+.lg-word dt { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.lg-word dd { margin: 0; font-size: var(--uav-fs-2xl); font-weight: var(--uav-fw-bold); }
+.lg-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--uav-s-4); }
+@media (max-width: 820px) {
+  .lg-filters { grid-template-columns: 1fr; }
+  .lg-filters .ks-check { margin-block-start: 0; }
+}
+/* The arrow shows the direction of the language itself, whatever the direction of the page. */
+.lg-way { display: inline-grid; }
+.lg-way--back { transform: scaleX(-1); }
+.lg-en { display: grid; justify-items: start; gap: 2px; } /* the English word stays beside its label, also from right to left */
+.lg-en small { font-size: var(--uav-fs-xs); }
+.lg-icon { display: inline-grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: var(--uav-r-md); background: var(--uav-violet-50); color: var(--uav-violet-700); }
+.lg-sending { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--uav-s-3); }
