@@ -25,8 +25,9 @@ EDGE = 0.005  # the teacher may newly touch at most this share of the upper, lef
 def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None = None, front: np.ndarray | None = None, people: int = PEOPLE,
           faces: int = EVERY, turned: Sequence[np.ndarray] = ()) -> list[Check]:
     """`first` and `last`: the two pose pictures in RGB, as the clip has to begin and end. `front`: the face of the front photo.
-    `turned`: the face of the photos on which he is turned halfway to the board. `people`, `faces`: hands and faces in every so many pictures."""
+    `turned`: the faces of the photos on which he is turned halfway to the board. `people`, `faces`: hands and faces in every so many pictures."""
     start = end = before = last_border = None
+    beside = between(turned)
     steps, clean, edges, hands, scores, number = [], [], [], [], [], 0
     for number, both in enumerate(read_clip(file), 1):
         half = both.shape[0] // 2
@@ -45,7 +46,7 @@ def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None =
             seen = seeing.hands(picture)
             hands.append(None if seen is None else len(seen))
         if (number - 1) % faces == 0:
-            scores.append(_face(Image.fromarray(np.ascontiguousarray(colour)), front, turned))
+            scores.append(_face(Image.fromarray(np.ascontiguousarray(colour)), front, beside))
     if not number:
         return [result("clip", "background", False, None, "The clip cannot be read")]
     # A jump comes last: most other mistakes make one too, and the first check that fails gives the reason
@@ -67,7 +68,12 @@ def apart(picture: np.ndarray, pose: np.ndarray) -> float:
     return float(np.abs(picture.astype(np.int16) - pose[..., :3].astype(np.int16)).mean())
 
 
-def _face(picture: Image.Image, front: np.ndarray | None, turned: Sequence[np.ndarray] = ()) -> tuple[str, float] | None:
+def between(faces: Sequence[np.ndarray]) -> np.ndarray | None:
+    """The middle of several photos of one person. With the best of two photos another person came to 0.59, with the middle of both to 0.54."""
+    return np.mean([f / np.linalg.norm(f) for f in faces], axis=0) if len(faces) else None
+
+
+def _face(picture: Image.Image, front: np.ndarray | None, turned: np.ndarray | None = None) -> tuple[str, float] | None:
     """Which check this picture belongs to and its face score. None if it shows no face from the front or half from the side, or a face that is too small."""
     if front is None:
         return None
@@ -80,8 +86,8 @@ def _face(picture: Image.Image, front: np.ndarray | None, turned: Sequence[np.nd
     mine = seeing.face_print(picture, found[0])
     if mine is None:
         return None
-    if turned and turn[0] >= HALF_FROM:
-        return TURNED, max(seeing.same(photo, mine) for photo in turned)
+    if turned is not None and turn[0] >= HALF_FROM:
+        return TURNED, seeing.same(turned, mine)
     return SAME, seeing.same(front, mine)
 
 

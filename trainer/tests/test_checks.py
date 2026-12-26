@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
-from PIL import Image, ImageCms, ImageDraw
+from PIL import Image, ImageCms, ImageDraw, ImageOps
 
 from .. import small_models
 from ..checks import clips, photos, problem, seeing, voice
@@ -211,7 +211,7 @@ class Clips(unittest.TestCase):
             with self.subTest(degrees=degrees, beside=of_beside), mock.patch.object(clips.seeing, "faces", return_value=[mock.Mock(height=200)]), \
                     mock.patch.object(clips.seeing, "turn", return_value=(degrees, 1.0)), \
                     mock.patch.object(clips.seeing, "face_print", return_value=np.float32([of_front, of_beside, (1 - min(1, of_front ** 2 + of_beside ** 2)) ** 0.5])):
-                found = clips._same([clips._face(picture, front, [beside])], front)
+                found = clips._same([clips._face(picture, front, beside)], front)
                 self.assertEqual([(c.name, c.ok) for c in found if c.ok is not None], [wanted])
                 alone, = clips._same([clips._face(picture, front)], front)  # without such photos everything is compared with the front, as before
                 self.assertEqual((alone.name, alone.ok), ("same face", of_front >= 0.5))
@@ -220,14 +220,15 @@ class Clips(unittest.TestCase):
     @unittest.skipUnless(MODELS_HERE and KIT.is_dir() and NOA.is_dir(), "the kit or the small models are missing on this device")
     def test_another_person_turned_to_the_board_is_refused(self):
         mine = [photos.face_print(photos.open_photo(KIT / f"photos/{name}.png")) for name in ("head_45_right", "body_45_right")]
-        scores = {}
-        for file in sorted(NOA.glob("*.jpg")):
+        middle, scores = clips.between(mine), {}
+        for file in sorted(NOA.glob("*45*.jpg")):  # her photos to the left are mirrored, so there are more of them
             picture = photos.open_photo(file)
-            if (found := clips._face(picture, mine[0], mine)) and found[0] == clips.TURNED:
-                scores[file.stem] = found[1]
-        self.assertGreaterEqual(len(scores), 2)
+            for name, seen in ((file.stem, picture), (f"{file.stem} mirrored", ImageOps.mirror(picture))):
+                if (found := clips._face(seen, mine[0], middle)) and found[0] == clips.TURNED:
+                    scores[name] = found[1]
+        self.assertGreaterEqual(len(scores), 3)
         self.assertLess(max(scores.values()), 0.55, scores)
-        self.assertGreater(clips.seeing.same(*mine), 0.6)  # his two photos from there, against each other
+        self.assertGreater(min(clips.seeing.same(middle, m) for m in mine), 0.9)
 
     def test_a_clip_that_cannot_be_read(self):
         (self.folder / "broken.mp4").write_bytes(b"no clip")
