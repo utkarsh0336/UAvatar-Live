@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { call, Refused, useCall } from "../../kit/api";
 import type { Page } from "../../kit/pages";
+import { Offered } from "../../kit/offers";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Select, TextInput, Wrong } from "../../kit/ui";
 import { Practice, Stage, useLesson } from "./Lesson";
-import { PICTURES, Recorder, sendVoice, stepAt, clockNow, type Asked, type Member, type Message, type Session, type State } from "./live";
+import { PICTURES, Recorder, sendVoice, silence, stepAt, clockNow, type Asked, type Member, type Message, type Session, type State } from "./live";
 import "./classroom.css";
 
 interface Today {
@@ -157,7 +158,7 @@ function Screen({ params }: { params: Record<string, string> }) {
   // The teacher at the big screen: the space bar stops him at once, here first.
   const stop = useCallback(() => {
     if (!s) return;
-    document.querySelectorAll("audio").forEach((a) => a.pause());
+    silence();
     void call("POST", `/classroom/sessions/${s.id}/do`, { what: lesson.state === "running" ? "stop" : "go_on" }).catch(() => undefined);
   }, [s, lesson.state]);
   useEffect(() => {
@@ -291,16 +292,19 @@ function StudentClass({ params }: { params: Record<string, string> }) {
   const { t } = useTexts();
   const [hand, setHand] = useState(false);
   const [mine, setMine] = useState<Asked[]>([]);
-  const [answer, setAnswer] = useState<{ asked: string; text: string; sure: boolean } | null>(null);
+  const [answer, setAnswer] = useState<{ asked: string; text: string; sure: boolean; practice: string } | null>(null);
+  const [quiz, setQuiz] = useState<unknown>(null);
   const [sound, setSound] = useState(false);
   const [wrong, setWrong] = useState<Refused>();
   const load = useCallback(() => void call<Asked[]>("GET", `/classroom/sessions/${params.id}/my-questions`).then(setMine, () => undefined), [params.id]);
   const lesson = useLesson(params.id, "student", (m: Message) => {
     if (m.kind === "hand") setHand(!!m.data.up);
     if (m.kind === "asked") load();
-    if (m.kind === "answer") {
-      const a = m.data as unknown as { question: string; asked: string; parts: { text: string }[]; sure: boolean };
-      setAnswer({ asked: a.asked, text: a.parts.map((p) => p.text).join(" "), sure: a.sure });
+    // A question of the lesson for everybody: module 5 sends it with classroom.send(..., "quiz", {"question": ...}).
+    if (m.kind === "quiz") setQuiz(m.data.question ?? null);
+    if (m.kind === "answer" && (m.age ?? 0) < Number(m.data.seconds ?? 0)) {
+      const a = m.data as unknown as { question: string; asked: string; parts: { text: string }[]; sure: boolean; practice: string };
+      setAnswer({ asked: a.asked, text: a.parts.map((p) => p.text).join(" "), sure: a.sure, practice: a.practice ?? "" });
     }
   });
   useEffect(load, [load]);
@@ -339,6 +343,12 @@ function StudentClass({ params }: { params: Record<string, string> }) {
             <Card title={t("classroom.answer_title")}>
               <p className="cl-muted" dir="auto">{answer.asked}</p>
               <p className="cl-answer" dir="auto">{answer.text}</p>
+              {answer.practice && <p className="cl-practice">{t("classroom.practice.title")} {t(`classroom.practice.${answer.practice}`)}</p>}
+            </Card>
+          )}
+          {quiz !== null && (
+            <Card title={t("classroom.quiz")}>
+              <Offered name="learning.Question" question={quiz} onAnswer={() => setQuiz(null)} otherwise={<p>{t("classroom.quiz_later")}</p>} />
             </Card>
           )}
           {mine.length > 0 && (
@@ -390,7 +400,7 @@ function Console({ params }: { params: Record<string, string> }) {
   const s = lesson.session;
   const act = useCallback((what: string, more: Record<string, string> = {}) => {
     if (!s) return;
-    if (what === "stop" || what === "take_over" || what === "end") document.querySelectorAll("audio").forEach((a) => a.pause());
+    if (what === "stop" || what === "take_over" || what === "end") silence();
     void call<Session>("POST", `/classroom/sessions/${s.id}/do`, { what, ...more }).then(() => setWrong(undefined), setWrong);
   }, [s]);
   // The keys of the console: space stops him or lets him go on, M mutes, T takes over.
@@ -474,6 +484,7 @@ function Console({ params }: { params: Record<string, string> }) {
                     <p dir="auto">{q.text || (q.picture ? t(`classroom.picture.${q.picture}`) : t("classroom.not_understood_voice"))}</p>
                     {q.note && q.state === "waiting" && <p className="cl-muted">{t(`classroom.note.${q.note}`)}</p>}
                     {q.state === "waiting" && q.proposal.length > 0 && <blockquote className="cl-proposal" dir="auto">{q.proposal.join(" ")}</blockquote>}
+                    {q.proposal.length > 0 && q.practice && <p className="cl-practice">{t("classroom.practice.title")} {t(`classroom.practice.${q.practice}`)}</p>}
                     {(q.state === "waiting" || q.state === "not_sure") && (
                       <div className="ks-row">
                         {q.state === "waiting" && q.proposal.length > 0 && <Button kind="primary" small icon="check" onClick={() => void decide(q, "yes")} disabled={state !== "running"}>{t("classroom.q.yes", { name: s.avatar_name })}</Button>}

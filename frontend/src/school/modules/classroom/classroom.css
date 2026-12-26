@@ -96,3 +96,5 @@
   .cl-screen { padding: var(--uav-s-2); }
   .cl-join img { width: 88px; height: 88px; }
 }
+/* A small label on the stage: what is only practice in the answer that plays now. */
+.cl-tag { position: absolute; inset-inline-start: 2%; bottom: 16%; margin: 0; padding: 4px 12px; border-radius: var(--uav-r-pill); background: rgba(146, 64, 14, 0.88); color: #fff; font-size: clamp(0.7rem, 1vw, 0.95rem); font-weight: var(--uav-fw-semibold); }

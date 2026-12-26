@@ -193,5 +193,15 @@
   "classroom.took_part.zero": "لم يشارك بعد",
   "classroom.took_part.two": "شارك مرتين",
   "classroom.took_part.few": "شارك {n} مرات",
-  "classroom.took_part.many": "شارك {n} مرة"
+  "classroom.took_part.many": "شارك {n} مرة",
+  "classroom.practice.prepared": "إجابة محضّرة في درس المثال",
+  "classroom.practice.no_knowledge": "معرفة الوحدة 4 ليست هنا بعد",
+  "classroom.practice.module1_late": "الوحدة 1 لم تُجب في الوقت",
+  "classroom.asked.later": "سؤالك عند معلّمك. يمكنك أن تسأله مرة أخرى بعد دقيقة.",
+  "classroom.asked.busy": "إنه يجيب عن سؤال آخر الآن. سؤالك عند معلّمك.",
+  "classroom.note.later": "سُئل مرة أخرى خلال دقيقة: الدرس يستمر، والسؤال عندك.",
+  "classroom.note.busy": "طُرح بينما كان يجيب عن سؤال آخر.",
+  "classroom.quiz": "سؤال لك",
+  "classroom.quiz_later": "سؤال الدرس يظهر هنا.",
+  "problem.too_many": "طرحت أسئلة كثيرة في وقت قصير. انتظر قليلًا، أو ارفع يدك."
 }

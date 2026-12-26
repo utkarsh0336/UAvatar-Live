@@ -85,9 +85,17 @@ def later(session_id: str) -> None:
 
 def since(person: Person, session_id: str, after: int, screen: str) -> list[dict]:
     with db.school(person) as c:
-        rows = c.execute("""select n, kind, data from classroom.message where session_id = %s and n > %s and (to_whom = any(%s) or to_whom = %s) order by n limit 500""",
+        rows = c.execute("""select n, kind, data, extract(epoch from clock_timestamp() - at)::float as age from classroom.message
+                            where session_id = %s and n > %s and (to_whom = any(%s) or to_whom = %s) order by n limit 500""",
                          (session_id, after, list(FOR[screen]), person.id)).fetchall()
-    return [{"n": r["n"], "kind": r["kind"], "data": r["data"]} for r in rows]
+    # age: seconds since it was sent. A screen that comes back after a broken line gets what it missed, but does not play an old answer again.
+    return [{"n": r["n"], "kind": r["kind"], "data": r["data"], "age": round(r["age"], 2)} for r in rows]
+
+
+def newest(person: Person, session_id: str) -> int:
+    """The number of the last message: a screen that opens begins after it, so nothing old plays again."""
+    with db.school(person) as c:
+        return c.execute("select coalesce(max(n), 0) as n from classroom.message where session_id = %s", (session_id,)).fetchone()["n"]
 
 
 async def serve(socket: WebSocket, session_id: str, plain: str, after: int) -> None:
@@ -109,9 +117,10 @@ async def serve(socket: WebSocket, session_id: str, plain: str, after: int) -> N
             bell.set()
 
     ear = asyncio.create_task(listen())
-    last = max(0, after)
     try:
-        await socket.send_json({"n": 0, "kind": "hello", "data": {"screen": found.screen}})
+        # after < 0: a screen that opens now. It loads the state of the lesson itself and gets only what comes from now on.
+        last = after if after >= 0 else await asyncio.to_thread(newest, found.person, session_id)
+        await socket.send_json({"n": 0, "kind": "hello", "data": {"screen": found.screen, "from": last}})
         while not gone.is_set():
             for message in await asyncio.to_thread(since, found.person, session_id, last, found.screen):
                 await socket.send_json(message)

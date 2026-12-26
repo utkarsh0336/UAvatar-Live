@@ -177,5 +177,15 @@
   "problem.join_first": "Join the lesson first.",
   "problem.empty_question": "Write a question or choose a picture first.",
   "problem.no_question": "This question does not exist any more.",
-  "problem.no_file": "This picture or sound is missing."
+  "problem.no_file": "This picture or sound is missing.",
+  "classroom.practice.prepared": "answer prepared in the sample lesson",
+  "classroom.practice.no_knowledge": "the knowledge of module 4 is not there yet",
+  "classroom.practice.module1_late": "module 1 did not answer in time",
+  "classroom.asked.later": "Your teacher has your question. You can ask him again in a minute.",
+  "classroom.asked.busy": "He is answering another question. Your teacher has yours.",
+  "classroom.note.later": "Asked again within a minute: the lesson goes on, the question is yours.",
+  "classroom.note.busy": "Asked while he answered another question.",
+  "classroom.quiz": "A question for you",
+  "classroom.quiz_later": "The question of the lesson appears here.",
+  "problem.too_many": "You have asked many questions in a short time. Wait a little, or raise your hand."
 }

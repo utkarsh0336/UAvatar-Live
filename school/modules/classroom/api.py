@@ -126,6 +126,7 @@ class QuestionOut(BaseModel):
     state: str
     proposal: list[str]
     note: str
+    practice: str = ""
     at: datetime
 
 
@@ -234,6 +235,9 @@ def find(c, me: Person, session_id: object, lead: bool = False) -> dict:
     sits = me.is_a("student") and bool(c.execute("select 1 from core.class_student where class_id = %s and person_id = %s", (row["class_id"], me.id)).fetchone())
     if not (teaches or sits) or (lead and not (teaches and me.is_a("teacher"))):
         raise Refused(404, "There is no such lesson.", code="no_session")
+    if sits and not teaches and not rights.students_may_use(c, row["class_id"]):
+        # Too young for the AI: such a student does not join, ask, watch or get a ticket. Only the teacher works with the avatar there.
+        raise Refused(403, "In your class only the teacher works with the AI teacher.", code="not_for_class")
     return row
 
 
@@ -322,7 +326,8 @@ def plan(new: New, me: Person = need("teacher")) -> Session:
         if mode != "online":
             c.execute("update core.session set mode = %s where id = %s", (mode, session))
         kind = teacher.chosen(avatar["trainer_id"]).kind
-        c.execute("insert into classroom.run (school_id, session_id, code, teacher) values (%s, %s, %s, %s)", (me.school_id, session, new_code(c), kind))
+        # approval on: an answer to a student's question reaches the class only after the teacher's yes (PDF 2.2). The teacher may switch it off.
+        c.execute("insert into classroom.run (school_id, session_id, code, teacher, approval) values (%s, %s, %s, %s, true)", (me.school_id, session, new_code(c), kind))
         events.audit(c, me, "session.planned", str(session))
         return view(c, me, find(c, me, session, lead=True))
 
@@ -513,7 +518,9 @@ def join(wanted: Join, me: Person = need("student")) -> Session:
             raise Refused(404, "There is no lesson with this code now.", "Look at the code on the big screen again.", code="no_code")
         try:
             row = find(c, me, found["id"])
-        except Refused:
+        except Refused as no:
+            if no.problem.code == "not_for_class":
+                raise
             raise Refused(404, "There is no lesson with this code now.", "Look at the code on the big screen again.", code="no_code") from None
         if not rights.students_may_use(c, row["class_id"]):
             raise Refused(403, "In your class only the teacher works with the AI teacher.", code="not_for_class")
@@ -591,7 +598,8 @@ def questions_of(c, session_id: object, person: str | None = None) -> list[Quest
                         left join core.person p on p.id = q.person_id where q.session_id = %s and (%s::uuid is null or q.person_id = %s::uuid) order by q.at desc limit 100""",
                      (session_id, person, person)).fetchall()
     return [QuestionOut(id=r["id"], who=r["who"], way=r["way"], text=r["text"], picture=r["picture"], state=r["state"],
-                        proposal=[p["text"] for p in r["answer"].get("parts", [])], note=r["answer"].get("note", ""), at=r["at"]) for r in rows]
+                        proposal=[p["text"] for p in r["answer"].get("parts", [])], note=r["answer"].get("note", ""),
+                        practice=r["answer"].get("practice", ""), at=r["at"]) for r in rows]
 
 
 @router.get("/sessions/{id}/questions")
@@ -640,43 +648,69 @@ def deliver(c, row: dict, qid: str, answer: dict, shown: str) -> None:
     live.send(c, row["id"], "clock", clock(c.execute(f"{READ} where s.id = %s", (row["id"],)).fetchone()).model_dump())
 
 
+# Turn-taking (PDF 5.3): one student cannot hold the lesson up. The avatar answers one question of a student in FAIR seconds; more go to the teacher.
+# More than TOO_MANY in five minutes are refused. While one answer plays, the next one waits for the teacher's yes.
+FAIR, TOO_MANY = 60, 6
+
+
 def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, sound: bytes = b"") -> QuestionOut:
     """A question: kept as text, never as sound. He answers only while the lesson runs; otherwise, or when the teacher wants to see his answers first, it waits
-    for the teacher. "Slower" and "help" go to the human teacher, never to the AI."""
+    for the teacher. "Slower" and "help" go to the human teacher, never to the AI.
+    Three steps, so that no lock on the lesson is held while the avatar thinks: a stop of the teacher never waits for him."""
     with db.school(me) as c:
         row = find(c, me, session_id)
         person, name = asker(c, me, row)
         if row["state"] == "ended":
             raise Refused(409, "This lesson has ended.", code="not_now")
+        later = False
+        if person:
+            seen = c.execute("""select count(*) filter (where at > clock_timestamp() - interval '5 minutes') as recent,
+                                       count(*) filter (where at > clock_timestamp() - make_interval(secs => %s) and state in ('answered', 'not_sure')) as answered
+                                from classroom.question where session_id = %s and person_id = %s""", (FAIR, row["id"], person)).fetchone()
+            if seen["recent"] >= TOO_MANY:
+                raise Refused(429, "You have asked many questions in a short time. Your teacher has them.", "Wait a little, or raise your hand.", code="too_many")
+            later = seen["answered"] > 0
         made, language = the_script(row), (row["body"] or {}).get("language", "en")
         t = clock(row).t
         step = next((s for s in reversed(made["steps"]) if s["start"] <= t), None)
         qid = str(c.execute("insert into classroom.question (school_id, session_id, person_id, way, text, picture, step) values (%s, %s, %s, %s, %s, %s, %s) returning id",
                             (me.school_id, row["id"], person, way, text, picture, step["id"] if step else "")).fetchone()["id"])
         live.send(c, row["id"], "listening", {"on": False})
-        answer: dict = {}
-        if picture == "again" and step:
-            answer = {"parts": [{"text": AGAIN.get(language, AGAIN["en"]), "audio": ""}, {"text": step["say"], "audio": step["audio"]}], "sure": True}
-        elif picture not in ("slower", "help") and row["state"] == "running":
-            avatar = teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan")
-            asked = Asked(id=qid, session=str(row["id"]), text=text or PICTURES.get(picture, ""), way=way, language=language, name=name, step=step["id"] if step else "",
-                          lesson_id=str(row["lesson_id"] or ""), avatar_id=str(row["avatar_id"] or ""), picture=picture, sound=sound)
-            reply = avatar.ask(c, asked, made)
-            if reply is not None:
-                if reply.heard and not text:
-                    text = reply.heard[:500]
-                    c.execute("update classroom.question set text = %s where id = %s", (text, qid))
-                answer = {"parts": spoken(reply, language, name, made["not_sure"]), "sure": reply.sure, "side_note": reply.side_note, "sources": reply.sources,
-                          "practice": reply.practice}
+    live.ring(str(session_id))
+
+    # The avatar thinks: no transaction, no lock. A teacher who stops meanwhile is never held up.
+    answer: dict = {}
+    if picture == "again" and step:
+        answer = {"parts": [{"text": AGAIN.get(language, AGAIN["en"]), "audio": ""}, {"text": step["say"], "audio": step["audio"]}], "sure": True}
+    elif picture not in ("slower", "help") and not later and row["state"] == "running":
+        avatar = teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan")
+        asked = Asked(id=qid, session=str(row["id"]), text=text or PICTURES.get(picture, ""), way=way, language=language, name=name, step=step["id"] if step else "",
+                      lesson_id=str(row["lesson_id"] or ""), avatar_id=str(row["avatar_id"] or ""), picture=picture, sound=sound)
+        with db.school(me) as reading:  # it only reads: no row of the lesson is locked
+            reply = avatar.ask(reading, asked, made)
+        if reply is not None:
+            if reply.heard and not text:
+                text = reply.heard[:500]
+            answer = {"parts": spoken(reply, language, name, made["not_sure"]), "sure": reply.sure, "side_note": reply.side_note, "sources": reply.sources,
+                      "practice": reply.practice}
+
+    with db.school(me) as c:
+        now = find(c, me, session_id)  # as it is now, after he thought
+        if text:
+            c.execute("update classroom.question set text = %s where id = %s", (text, qid))
         if not answer:
-            note = {"slower": "slower", "help": "help"}.get(picture) or ("not_heard" if way == "voice" and row["state"] == "running" else
-                                                                        "taken_over" if row["state"] == "taken_over" else "not_running")
+            note = {"slower": "slower", "help": "help"}.get(picture) or ("later" if later else "not_heard" if way == "voice" and now["state"] == "running" else
+                                                                        "taken_over" if now["state"] == "taken_over" else "not_running")
             state = "waiting"
-        elif row["approval"] or row["state"] != "running":
-            note, state = "approval" if row["approval"] else "not_running", "waiting"
+        elif now["state"] != "running":
+            note, state = ("taken_over" if now["state"] == "taken_over" else "not_running"), "waiting"
+        elif person and now["approval"] and picture != "again":
+            note, state = "approval", "waiting"
+        elif clock(now).wait > 0:
+            note, state = "busy", "waiting"
         else:
             note, state = "", "answered" if answer["sure"] else "not_sure"
-            deliver(c, row, qid, answer, text or PICTURES.get(picture, ""))
+            deliver(c, now, qid, answer, text or PICTURES.get(picture, ""))
             events.record(c, me, "question.asked", session=str(row["id"]), person=person,
                           data={"way": way, "text": text or PICTURES.get(picture, ""), "answered": "yes" if answer["sure"] else "passed_on"})
         c.execute("update classroom.question set state = %s, answer = %s where id = %s", (state, Jsonb(answer | {"note": note}), qid))

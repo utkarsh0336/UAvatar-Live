@@ -181,5 +181,15 @@
   "classroom.class_option.two": "{name} · שני תלמידים",
   "classroom.questions_title.two": "שאלות · {n} בשבילכם",
   "classroom.hands.two": "שתי ידיים מורמות: {names}",
-  "classroom.took_part.two": "השתתף/ה פעמיים"
+  "classroom.took_part.two": "השתתף/ה פעמיים",
+  "classroom.practice.prepared": "תשובה שהוכנה בשיעור הדוגמה",
+  "classroom.practice.no_knowledge": "הידע של מודול 4 עדיין לא כאן",
+  "classroom.practice.module1_late": "מודול 1 לא ענה בזמן",
+  "classroom.asked.later": "השאלה שלכם אצל המורה. אפשר לשאול אותו שוב בעוד דקה.",
+  "classroom.asked.busy": "הוא עונה עכשיו על שאלה אחרת. השאלה שלכם אצל המורה.",
+  "classroom.note.later": "נשאלה שוב בתוך דקה: השיעור ממשיך, השאלה אצלכם.",
+  "classroom.note.busy": "נשאלה בזמן שהוא ענה על שאלה אחרת.",
+  "classroom.quiz": "שאלה בשבילכם",
+  "classroom.quiz_later": "השאלה של השיעור תופיע כאן.",
+  "problem.too_many": "שאלתם הרבה שאלות בזמן קצר. חכו מעט, או הרימו יד."
 }

@@ -3,7 +3,7 @@ import { call, type Refused } from "../../kit/api";
 import { Offered } from "../../kit/offers";
 import { useTexts } from "../../kit/texts";
 import { Icon } from "../../kit/ui";
-import { clockNow, fileOf, stepAt, useChannel, type Answer, type Clock, type Message, type Script, type Session, type State } from "./live";
+import { clockNow, fileOf, stepAt, useChannel, voice as newVoice, type Answer, type Clock, type Message, type Script, type Session, type State } from "./live";
 import { boardAt, Clip, drawBoard, lookFor, room, STAGE, Still, type Figure } from "./stage";
 
 /** Everything a screen knows about the running lesson, from the service and from its channel. One channel per page. */
@@ -49,8 +49,10 @@ export function useLesson(id: string, screen: "board" | "console" | "student", o
       setSession((s) => s && { ...s, state: d.state as State, muted: !!d.muted, approval: !!d.approval });
     } else if (m.kind === "clock") setLive((l) => ({ ...l, clock: d as unknown as Clock, since: performance.now() }));
     else if (m.kind === "muted") setLive((l) => ({ ...l, muted: !!d.on }));
-    else if (m.kind === "answer") setAnswer({ a: d as unknown as Answer, since: performance.now() });
-    else if (m.kind === "say") setSaid({ text: String(d.text), since: performance.now() });
+    // An answer or a sentence that is over by now is not played again (a screen that comes back after a broken line).
+    else if (m.kind === "answer" && (m.age ?? 0) < Number(d.seconds ?? 0)) setAnswer({ a: d as unknown as Answer, since: performance.now() - (m.age ?? 0) * 1000 });
+    else if (m.kind === "say" && (m.age ?? 0) < 8) setSaid({ text: String(d.text), since: performance.now() - (m.age ?? 0) * 1000 });
+    else if (m.kind === "hello") load();
     else if (m.kind === "listening") setListening(!!d.on);
     else if (m.kind === "script") void call<Script>("GET", `/classroom/sessions/${id}/script`).then(setScript, () => undefined);
     else if (m.kind === "approval") setSession((s) => s && { ...s, approval: !!d.on });
@@ -140,7 +142,7 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
             if (playing.current !== step.audio) {
               playing.current = step.audio;
               audio?.pause();
-              const a = new Audio();
+              const a = newVoice();
               voice.current = a;
               void fileOf(sessionId, step.audio).then((url) => {
                 if (voice.current !== a || !url) return;
@@ -189,7 +191,7 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
         setShown({ kind: "answer", part: i });
         const url = part.audio && !quiet ? await fileOf(sessionId, part.audio) : "";
         if (url) {
-          const s = new Audio(url);
+          const s = newVoice(url);
           voice.current = s;
           playing.current = `answer:${i}`;
           await new Promise<void>((done) => {
@@ -226,6 +228,7 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
       </span>
       {lesson.state === "taken_over" && <p className="cl-banner" lang={language}>{t("classroom.banner.taken_over")}</p>}
       {lesson.line === "lost" && <p className="cl-banner cl-banner--line" lang={language}>{t("classroom.banner.line")}</p>}
+      {lesson.answer?.a.practice && shown.kind === "answer" && <p className="cl-tag" lang={language}>{t("classroom.practice.title")} {t(`classroom.practice.${lesson.answer.a.practice}`)}</p>}
       <figcaption className="cl-caption" aria-live="polite">
         {caption && <Offered name="access.Captions" text={caption} lang={script.language} otherwise={<p>{caption}</p>} />}
       </figcaption>
@@ -234,8 +237,9 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
 }
 
 /** The labels under the stage: what of him is only practice, said plainly (RULES: practice is labelled as practice). */
-export function Practice({ script }: { script?: Script }) {
+export function Practice({ script, answer = "" }: { script?: Script; answer?: string }) {
   const { t } = useTexts();
-  if (!script?.teacher.practice.length) return null;
-  return <p className="cl-practice">{t("classroom.practice.title")} {script.teacher.practice.map((p) => t(`classroom.practice.${p}`)).join(" · ")}</p>;
+  const all = [...(script?.teacher.practice ?? []), ...(answer ? [answer] : [])];
+  if (!all.length) return null;
+  return <p className="cl-practice">{t("classroom.practice.title")} {all.map((p) => t(`classroom.practice.${p}`)).join(" · ")}</p>;
 }

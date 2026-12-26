@@ -77,10 +77,26 @@ export interface Answer {
   practice: string;
   seconds: number;
 }
+
+/** Every voice of his that plays on this page. Stop, take over and the space bar silence them in that very moment. */
+export const voices = new Set<HTMLAudioElement>();
+export function voice(url = "") {
+  const a = new Audio(url);
+  voices.add(a);
+  a.addEventListener("ended", () => voices.delete(a));
+  return a;
+}
+export function silence() {
+  voices.forEach((a) => a.pause());
+  voices.clear();
+  document.querySelectorAll("audio").forEach((a) => a.pause());
+}
 export interface Message {
   n: number;
   kind: string;
   data: Record<string, unknown>;
+  /** Seconds since it was sent: only in what a screen gets again after a broken line. */
+  age?: number;
 }
 export interface Member {
   person_id: string;
@@ -102,6 +118,7 @@ export interface Asked {
   state: "waiting" | "answered" | "not_sure" | "done" | "skipped";
   proposal: string[];
   note: string;
+  practice: string;
   at: string;
 }
 
@@ -113,7 +130,8 @@ export const PICTURES = ["again", "example", "not_understood", "slower", "help"]
  */
 export function useChannel(session: string, screen: "board" | "console" | "student", on: (m: Message) => void) {
   const [line, setLine] = useState<"opening" | "open" | "lost">("opening");
-  const last = useRef(0);
+  // -1: a screen that opens now gets only what comes from now on; it loads the state of the lesson itself. After a broken line: the rest, from the last number.
+  const last = useRef(-1);
   const handler = useRef(on);
   handler.current = on;
   useEffect(() => {
@@ -127,6 +145,7 @@ export function useChannel(session: string, screen: "board" | "console" | "stude
         socket.onopen = () => ((wait = 500), setLine("open"));
         socket.onmessage = (e) => {
           const m = JSON.parse(e.data as string) as Message;
+          if (m.kind === "hello") last.current = Math.max(last.current, Number(m.data.from ?? 0));
           if (m.n && m.n <= last.current) return;
           if (m.n) last.current = m.n;
           handler.current(m);

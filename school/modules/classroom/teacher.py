@@ -254,8 +254,8 @@ class Practice:
             return Reply(sentences, bool(known.get("sure")) and bool(sentences), side_note=known.get("side_note", ""), sources=sources)
         if q := prepared(lesson, question.text):
             return Reply(q["answer"], True, ready=q["ready"], audio=q["audio"], seconds=q["seconds"], side_note=q["side_note"],
-                         practice="answer prepared in the sample lesson")
-        return Reply([], False, practice="the knowledge of module 4 is not there yet")
+                         practice="prepared")  # a code: the pages say it in every language
+        return Reply([], False, practice="no_knowledge")
 
 
 # --- the service of module 1 ---------------------------------------------------------------------------------------------------------------------------------
@@ -407,7 +407,7 @@ class Module1:
             return Practice().ask(c, question, lesson)
         answer = line.wait_answer(question.id, 8.0)
         if answer is None:
-            return Reply([], False, heard=question.text, practice="module 1 did not answer in time")
+            return Reply([], False, heard=question.text, practice="module1_late")
         sounds = line.answers.pop(f"{question.id}:sounds", [])
         return Reply(answer.get("sentences", []), bool(answer.get("sure")), heard=answer.get("heard", ""), sources=answer.get("sources", []),
                      seconds=sum(float(s.get("seconds", 0)) for s in sounds))

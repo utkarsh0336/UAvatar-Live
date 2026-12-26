@@ -44,8 +44,11 @@ def do(client, as_, session, what, who="teacher@haifa", **more):
     return client.post(f"/classroom/sessions/{session['id']}/do", headers=as_(who), json={"what": what, **more})
 
 
-def running(client, as_, lesson):
+def running(client, as_, lesson, approval=False):
+    """Started. approval=False: the teacher has switched her yes off, so that an answer goes to the class at once (it is on by default)."""
     assert do(client, as_, lesson, "start").json()["state"] == "running"
+    if not approval:
+        assert do(client, as_, lesson, "approval_off").json()["approval"] is False
     return lesson
 
 
@@ -274,7 +277,7 @@ def test_a_question_by_text_is_answered_with_the_name(client, as_, lesson):
         until(board, "hello")
         q = ask(client, as_, lesson, way="text", text="What does three x mean?")
         said = until(board, "answer")["data"]
-    assert q["state"] == "answered" and said["sure"] and said["practice"] == "answer prepared in the sample lesson"
+    assert q["state"] == "answered" and said["sure"] and said["practice"] == "prepared"
     assert said["parts"][0]["text"] == "Good question, Noam." and said["parts"][1]["text"] == "Three x means three times x."
     lesson_now = client.get(f"/classroom/sessions/{lesson['id']}", headers=as_("teacher@haifa")).json()
     assert lesson_now["clock"]["wait"] > 0, "the lesson stands still while he answers, and goes on by itself"
@@ -434,3 +437,91 @@ def test_a_hanging_module_1_does_not_hold_the_class(monkeypatch):
     began = time.monotonic()
     assert teacher.chosen("eitan").kind == "practice"
     assert time.monotonic() - began < 1.5
+
+
+def test_stop_and_take_over_within_a_second_while_module_1_thinks_about_a_question(client, as_, lesson, monkeypatch):
+    """Review 1: a question waited on a hanging module 1 inside the transaction that had locked the lesson, and Stop took 7.7 s. Now nothing is locked."""
+    thinking = threading.Event()
+
+    class Hangs(teacher.Practice):
+        def ask(self, c, asked, made):
+            thinking.set()
+            time.sleep(4)
+            return None
+
+    monkeypatch.setattr(teacher, "by_kind", lambda kind, trainer_id: Hangs())
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    asking = threading.Thread(target=lambda: client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student1@haifa"), json={"way": "text", "text": "Why?"}))
+    asking.start()
+    assert thinking.wait(3)
+    took = {}
+    for what in ("stop", "take_over"):
+        began = time.monotonic()
+        assert do(client, as_, lesson, what).status_code == 200
+        took[what] = time.monotonic() - began
+    asking.join(10)
+    assert max(took.values()) < 1.0, took
+    q = client.get(f"/classroom/sessions/{lesson['id']}/questions", headers=as_("teacher@haifa")).json()[0]
+    assert q["state"] == "waiting" and q["note"] == "taken_over", "the lesson changed while he thought: the teacher has the question"
+
+
+def test_one_student_cannot_hold_the_lesson_up(client, as_, lesson):
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    ask = lambda text: client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student1@haifa"), json={"way": "text", "text": text})
+    first = ask("What is x?")
+    assert first.status_code == 201 and first.json()["state"] in ("answered", "not_sure")
+    with db.pool().connection() as c:
+        held = c.execute("select since from classroom.run where session_id = %s", (lesson["id"],)).fetchone()["since"]
+    states = [ask(f"Question {n}?").json() for n in range(2, 7)]
+    assert all(s["state"] == "waiting" and s["note"] == "later" for s in states), states
+    with db.pool().connection() as c:
+        assert c.execute("select since from classroom.run where session_id = %s", (lesson["id"],)).fetchone()["since"] == held, "only the first answer held the lesson"
+    too_many = ask("And one more?")
+    assert too_many.status_code == 429 and too_many.json()["code"] == "too_many"
+
+
+def test_an_answer_does_not_hold_up_another_one_that_plays(client, as_, lesson):
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    joined(client, as_, lesson, "student2@haifa")
+    client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student1@haifa"), json={"way": "text", "text": "What is x?"})
+    second = client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student2@haifa"), json={"way": "text", "text": "What is y?"}).json()
+    assert second["state"] == "waiting" and second["note"] == "busy", "one turn at a time: the teacher decides about the next"
+
+
+def test_a_screen_that_opens_does_not_play_old_messages_again(client, as_, lesson):
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student1@haifa"), json={"way": "text", "text": "What is x?"})
+    with screen(client, as_, lesson, after=-1) as board:
+        hello = until(board, "hello")
+        assert hello["data"]["from"] > 0
+        assert do(client, as_, lesson, "stop").status_code == 200
+        first = until(board, "state")
+        assert first["n"] > hello["data"]["from"] and first["data"]["state"] == "paused", "the first message after hello is new"
+    with screen(client, as_, lesson, after=0) as board:  # a broken line comes back with what it missed, each with its age
+        until(board, "hello")
+        assert until(board, "answer")["age"] >= 0
+
+
+def test_answers_wait_for_the_teachers_yes_by_default(client, as_, lesson):
+    assert lesson["approval"] is True
+    running(client, as_, lesson, approval=True)
+    joined(client, as_, lesson)
+    q = client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student1@haifa"), json={"way": "text", "text": "Is x five?"}).json()
+    assert q["state"] == "waiting" and q["note"] == "approval"
+    with db.pool().connection() as c:
+        sent = c.execute("select count(*) as n from classroom.message where session_id = %s and kind = 'answer'", (lesson["id"],)).fetchone()["n"]
+    assert sent == 0, "nothing of a student's question reaches the class before the teacher's yes"
+
+
+def test_students_of_a_young_class_do_not_watch_either(client, as_, lesson, monkeypatch):
+    monkeypatch.setitem(rights.STUDENTS_FROM_GRADE, "IL", 9)
+    for answer in (client.post("/classroom/ticket", headers=as_("student1@haifa"), json={"session_id": lesson["id"], "screen": "student"}),
+                   client.get(f"/classroom/sessions/{lesson['id']}/script", headers=as_("student1@haifa")),
+                   client.get(f"/classroom/sessions/{lesson['id']}", headers=as_("student1@haifa")),
+                   client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student1@haifa"), json={"way": "text", "text": "Hi?"})):
+        assert answer.status_code == 403 and answer.json()["code"] == "not_for_class", answer.text
+    assert client.post("/classroom/ticket", headers=as_("teacher@haifa"), json={"session_id": lesson["id"], "screen": "board"}).status_code == 200
