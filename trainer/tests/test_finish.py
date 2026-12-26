@@ -396,6 +396,16 @@ class TheLight(unittest.TestCase):
         self.assertLess(light.apart(made, head, ready, head), light.apart(dark, head, ready, head))
         self.assertTrue((made[..., 3] == dark[..., 3]).all())
 
+    def test_the_colour_of_the_skin_goes_over_too_and_light_hair_stays_grey(self):
+        ready, orange, head = self.him(), self.him(0.85), (320.0, 256.0, 128.0)
+        orange[180:330, 260:380, 2] = orange[180:330, 260:380, 2] * 0.8
+        for p in (ready, orange):
+            p[178:190, 290:350] = (150, 150, 150, 255)  # a grey strand
+        made = light.same_light(orange, head, ready, head)
+        for y in (230, 270):
+            self.assertLess(np.abs(made[y, 320, :3].astype(int) - ready[y, 320, :3]).max(), 8)
+        self.assertLess(np.ptp(made[183, 320, :3].astype(int)), 8)
+
 
 class AHandThatFlies(unittest.TestCase):
     """What moves too far between two raw pictures is shown as the video model made it, never as two hands in one."""

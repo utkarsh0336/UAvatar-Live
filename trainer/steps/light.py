@@ -15,18 +15,20 @@ from ..video import cv2
 WIDE, HIGH = 144, 200  # the small picture around the head in which the light is measured
 UNIT = 72  # so many of its pixels is the head from forehead to chin
 MIDDLE = (WIDE / 2, 62)  # there is the middle of the face
-MOST = 0.45  # the logarithm of the light changes at most so much
+MOST, TINT = 0.45, 12  # the logarithm of the light, and a and b, change at most so much
 EYE = np.float32([0.2126, 0.7152, 0.0722])
+PASSES = 3
+TINTED = 5
 type Head = tuple[float, float, float]  # the middle of the face and its size, in pixels
 
 
 @dataclass
 class Light:
-    """For the skin (0) and the clothes (1): the logarithm of the light at each place, how sure it is, and the middle colour."""
+    """For the skin (0) and the clothes (1): the logarithm of the light and the colour (a and b of LAB) at each place, how sure that is, and the middle colour in RGB."""
 
-    places: np.ndarray  # 2 x HIGH x WIDE
-    sure: np.ndarray
-    colour: np.ndarray  # 2 x 3, also as logarithms
+    places: np.ndarray  # 2 x HIGH x WIDE x 3
+    sure: np.ndarray  # 2 x HIGH x WIDE
+    colour: np.ndarray  # 2 x 3
 
 
 def _way(head: Head) -> np.ndarray:
@@ -38,6 +40,10 @@ def _way(head: Head) -> np.ndarray:
 def _skin(rgb: np.ndarray) -> np.ndarray:
     """0 to 1: skin is clearly redder than blue, also in the shadow."""
     return np.clip(((rgb[..., 0] - rgb[..., 2]) / (rgb.sum(-1) + 20) - 0.05) / 0.06, 0, 1)
+
+
+def _lab(rgb: np.ndarray) -> np.ndarray:
+    return cv2.cvtColor(rgb.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
 
 
 def _near_face() -> np.ndarray:
@@ -54,33 +60,37 @@ def small(layer: np.ndarray, head: Head) -> np.ndarray:
     return cv2.warpAffine(soft, _way(head), (WIDE, HIGH), flags=cv2.INTER_LINEAR)
 
 
-def light(layer: np.ndarray, head: Head, like: np.ndarray | None = None) -> Light:
+def light(layer: np.ndarray, head: Head, like: np.ndarray | None = None, tinted: float = 7) -> Light:
     """`like`: the small picture that is expected there. What shows something else, a hand before the face, does not count."""
     p = small(layer, head).astype(np.float32)
     rgb, there = p[..., :3], cv2.erode((p[..., 3] > 245).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(np.float32)
     if like is not None:
         there *= np.abs(rgb - like[..., :3]).max(-1) < 70
     linear = (np.maximum(rgb, 6) / 255) ** 2.2
-    bright, face = np.log(linear @ EYE), _near_face()
+    bright, face = np.log(linear @ EYE)[..., None], _near_face()
+    tint = _lab(rgb)[..., 1:]
     skin = _skin(rgb)
     weights = [there * (skin > 0.6) * (face > 0) * (rgb.sum(-1) > 170), there * (skin < 0.2) * (np.mgrid[:HIGH, :WIDE][0] > MIDDLE[1] + 0.6 * UNIT) * (rgb.sum(-1) > 90)]
     places, sure, colour = [], [], []
     for w, far in zip(weights, (7, 14)):
         w = w.astype(np.float32)
-        whole = float(w.sum())
-        middle = float((bright * w).sum() / max(whole, 1))
-        much = cv2.GaussianBlur(w, (0, 0), far)
-        places.append((cv2.GaussianBlur((bright - middle) * w, (0, 0), far)) / (much + 0.03) + middle)
-        sure.append(np.full_like(much, whole > 250))
-        colour.append(np.log(np.maximum((linear * w[..., None]).sum((0, 1)) / max(whole, 1), 1e-4)))
+        whole = max(float(w.sum()), 1)
+
+        def softly(what: np.ndarray, far: float) -> np.ndarray:
+            middle = (what * w[..., None]).sum((0, 1)) / whole
+            total = cv2.GaussianBlur((what - middle) * w[..., None], (0, 0), far).reshape(what.shape)
+            return total / (cv2.GaussianBlur(w, (0, 0), far)[..., None] + 0.01) + middle
+        places.append(np.dstack([softly(bright, far), softly(tint, tinted if far == 7 else far)]))
+        sure.append(np.full(w.shape, float(whole > 250), np.float32))
+        colour.append(255 * ((linear * w[..., None]).sum((0, 1)) / whole) ** (1 / 2.2))
     return Light(np.stack(places), np.stack(sure), np.stack(colour))
 
 
 def change(now: Light, want: Light) -> np.ndarray:
-    """2 x HIGH x WIDE x 3: what is to be added to the logarithm. The light goes place by place, the colour only as a whole: so the skin gets no spots."""
-    sure = np.minimum(now.sure, want.sure)
-    tint = (want.colour - want.colour @ EYE[:, None]) - (now.colour - now.colour @ EYE[:, None])
-    return ((want.places - now.places)[..., None] + tint[:, None, None]).clip(-MOST, MOST) * sure[..., None]
+    """2 x HIGH x WIDE x 3, place by place: what is to be added to the logarithm of the light, and then to a and b. More light alone makes the colour stronger too: skin would get orange."""
+    more = (want.places[..., :1] - now.places[..., :1]).clip(-MOST, MOST)
+    tint = (want.places[..., 1:] - now.places[..., 1:] * np.exp(more / 3)).clip(-TINT, TINT)
+    return np.concatenate([more, tint], axis=-1) * np.minimum(now.sure, want.sure)[..., None]
 
 
 def lit(layer: np.ndarray, head: Head, more: np.ndarray) -> np.ndarray:
@@ -94,18 +104,28 @@ def lit(layer: np.ndarray, head: Head, more: np.ndarray) -> np.ndarray:
     y = np.mgrid[:size[1], :size[0]][0].astype(np.float32)[..., None]
     above = np.clip((head[1] + 0.52 * head[2] - y) / (0.08 * head[2]), 0, 1)
     part = face * np.maximum(skin, above)
-    linear = (rgb / 255) ** 2.2 * np.exp(full[0] * part + full[1] * (1 - part))
-    return np.dstack([(255 * np.clip(linear, 0, 1) ** (1 / 2.2)).round().astype(np.uint8), layer[..., 3]])
+    much = full[0] * part + full[1] * (1 - part)
+    colour = _lab(255 * np.clip((rgb / 255) ** 2.2 * np.exp(much[..., :1]), 0, 1) ** (1 / 2.2))
+    hair = part - face * skin  # it gets the light, but no colour: a shine in it would turn blue
+    colour[..., 1:] += much[..., 1:] * np.clip(colour[..., :1] / 45 - 0.3, 0, 1) * (1 - hair)
+    rgb = 255 * cv2.cvtColor(colour, cv2.COLOR_LAB2RGB)
+    return np.dstack([np.clip(rgb, 0, 255).round().astype(np.uint8), layer[..., 3]])
 
 
 def same_light(layer: np.ndarray, head: Head, like: np.ndarray, its: Head) -> np.ndarray:
-    """A pose with the light that another pose has."""
-    return lit(layer, head, change(light(layer, head), light(like, its)))
+    """A pose with the light that another pose has. The light goes over once and softly: more of it burns white places into the neck. The colour of the skin comes closer in some steps."""
+    layer = lit(layer, head, change(light(layer, head), light(like, its)))
+    want = light(like, its, tinted=TINTED)
+    for _ in range(PASSES - 1):
+        more = change(light(layer, head, tinted=TINTED), want)
+        more[..., 0] = 0
+        layer = lit(layer, head, more)
+    return layer
 
 
 def apart(a: np.ndarray, its: Head, b: np.ndarray, bs: Head) -> float:
     """The largest difference of the middle colour of the skin and of the clothes, 0 to 255."""
-    colours = [255 * np.exp(light(p, h).colour / 2.2) for p, h in ((a, its), (b, bs))]
+    colours = [light(p, h).colour for p, h in ((a, its), (b, bs))]
     return float(np.abs(colours[0] - colours[1]).max())
 
 
@@ -129,7 +149,7 @@ def zones(layer: np.ndarray, head: Head, angle: float = 0) -> list[float]:
     """How light the skin is at four places of the face, 0 to 100. `angle`: so far the head leans, clockwise, in degrees."""
     p = small(layer, head)
     skin = (_skin(p[..., :3].astype(np.float32)) > 0.6) & (p[..., 3] > 245)
-    bright = cv2.cvtColor(p[..., :3].astype(np.float32) / 255, cv2.COLOR_RGB2LAB)[..., 0]
+    bright = _lab(p[..., :3])[..., 0]
     out, turn = [], math.radians(angle)
     for x, y in ZONES:
         x, y = x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn)
