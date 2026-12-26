@@ -1,0 +1,92 @@
+"""The places made by hand (amd, acecloud) with a stand-in machine in a folder: the same job, the same result; the limit, the idle end, a machine that dies."""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from trainer.gpu import byhand
+from trainer.gpu.base import Order
+
+WORKER = """import json, sys, pathlib
+folder = pathlib.Path(sys.argv[-1])
+(folder / "out").mkdir(exist_ok=True)
+(folder / "out" / "made.txt").write_text((folder / "in" / "front.txt").read_text() + " made")
+(folder / "result.json").write_text(json.dumps({"job": "j1", "place": "practice", "seconds": 0.1, "files": {"made": "made.txt"}}))
+"""
+
+
+class StandInMachine(unittest.TestCase):
+    def setUp(self) -> None:
+        self.room = tempfile.TemporaryDirectory()
+        root = Path(self.room.name)
+        self.machine, self.job = root / "machine", root / "job"
+        (self.machine / "uavatar").mkdir(parents=True)
+        (self.job / "in").mkdir(parents=True)
+        (self.job / "in/front.txt").write_text("a picture")
+        (self.job / "job.json").write_text("{}")
+        worker = root / "worker.py"
+        worker.write_text(WORKER)
+        self.dead = False
+        self.place = byhand.AceCloud(Order("eitan/1", "acecloud", ["j1"], 1, 3600, 300, 60, 1), shell=byhand.Local(self.machine, lambda: self.dead))
+        self.place.python = f'"{Path(sys.executable).as_posix()}"'
+        self.place.runner = f'"{Path(sys.executable).as_posix()}" "{worker.as_posix()}"'
+
+    def tearDown(self) -> None:
+        self.room.cleanup()
+
+    def wait(self, state: str) -> None:
+        for _ in range(100):
+            if self.place.look()[0].state == state:
+                return
+            time.sleep(0.1)
+        self.fail(f"never {state}: {self.place.look()[0].state}")
+
+    def test_the_same_job_and_the_same_result(self) -> None:
+        self.place.start()
+        m = self.place.look()[0]
+        self.assertEqual(m.state, "free")
+        self.place.give(m, self.job)
+        self.wait("finished")
+        result = self.place.fetch(m, self.job)
+        self.assertEqual(result.files, {"made": "made.txt"})
+        self.assertEqual((self.job / "out/made.txt").read_text(), "a picture made")
+        self.assertEqual(m.state, "free")
+
+    def test_the_limit_ends_it(self) -> None:
+        self.place.order.most = 0
+        self.place.start()
+        self.assertEqual(self.place.look()[0].state, "ended")
+
+    def test_idle_minutes_end_it(self) -> None:
+        self.place.start()
+        with mock.patch.object(byhand, "IDLE_MINUTES", 0):
+            time.sleep(0.05)
+            self.assertEqual(self.place.look()[0].state, "ended")
+
+    def test_a_machine_that_dies_is_lost_and_counted_as_gone(self) -> None:
+        self.place.start()
+        self.dead = True
+        with mock.patch.object(byhand, "HERE_SECONDS", 0):
+            self.assertEqual(self.place.look()[0].state, "lost")
+        self.assertTrue(self.place.gone())
+
+    def test_without_an_address_it_says_what_to_do(self) -> None:
+        with mock.patch.object(byhand, "addresses", return_value=Path(self.room.name) / "none.json"):
+            self.assertIn("address", byhand.AceCloud.why_not())
+
+
+class Addresses(unittest.TestCase):
+    def test_kept_in_the_private_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(byhand, "addresses", return_value=Path(room) / "a.json"):
+            byhand.set_address("acecloud", "203.0.113.5")
+            self.assertEqual(byhand.address("acecloud").host, "203.0.113.5")
+            self.assertEqual(json.loads((Path(room) / "a.json").read_text())["acecloud"]["user"], "root")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,158 @@
+"""python -m trainer gpu <word>: the rented card of Modal, for prompt 14. No key ever appears on the screen or in a log.
+
+    key modal            types in the Modal token (hidden) and keeps it in the key store of the system
+    key modal --move     moves it from ~/.modal.toml into the key store, and out of the file only after a call with the stored key has worked
+    key proxy            makes the proxy token of the live bridge and keeps it in the key store
+    modal <words>        Modal's own command, with the key from the key store: modal app list, modal billing summary, ...
+    proof                Modal's own lists: nothing of ours runs (and nothing else either)
+    stop-all             stops every app and container of ours, then the proof
+    plan                 seconds and dollars of every step, from today's prices
+    spent                the ledger of this month beside the bill of Modal
+    fill [ids]           the models into the Volume, without a GPU
+    practise             the way of every step without a GPU, with the stand-ins
+    step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall. d: --clips wait_1,ask_1 [--changes file.json]; c and e: --record <command ...>
+    judge c good|bad     what the judges said: e begins only after "c good"
+    talk [port]          the page "Talk with Eitan" for our admin on http://127.0.0.1:8797: price, what is left, one button (step e)
+    fetch <run>          everything of a run onto this PC, with a check that every file opens
+    clean wan|all        deletes the whole Wan model from the Volume (after step d), or both Volumes (at the end)
+    setup                makes envs/modal
+"""
+from __future__ import annotations
+
+import getpass
+import json
+import sys
+from pathlib import Path
+
+from . import cloud, keys, prompt14
+
+
+def _say(said) -> None:
+    print(keys.hide(json.dumps(said, indent=1, ensure_ascii=False) if not isinstance(said, str) else said), flush=True)
+
+
+def key(words: list[str]) -> str:
+    if words[:1] == ["proxy"]:
+        said = cloud.run_app("proxy-token", {}, 120, secret=True)  # its answer holds the secret: it is not shown
+        if not said.get("key"):
+            raise cloud.Refused(said.get("problem", "Modal made no proxy token."))
+        keys.put("modal-proxy-key", said["key"])
+        keys.put("modal-proxy-secret", said["secret"])
+        return "The proxy token of the live bridge is in the key store."
+    if words[:1] != ["modal"]:
+        raise cloud.Refused("key modal | key modal --move | key proxy")
+    if "--move" in words:
+        return move_from_file()
+    keys.put("modal-token-id", getpass.getpass("Token ID (ak-...): "))
+    keys.put("modal-token-secret", getpass.getpass("Token secret (as-...): "))
+    cloud.apps()
+    return "The Modal token is in the key store, and Modal answers with it."
+
+
+def move_from_file(file: Path | None = None) -> str:
+    """The token of ~/.modal.toml into the key store. Out of the file only after `modal app list` and `modal billing summary` have worked with the stored key."""
+    import tomllib
+
+    file = file or Path.home() / ".modal.toml"
+    if not file.is_file():
+        raise cloud.Refused(f"There is no {file}.")
+    profiles = tomllib.loads(file.read_text("utf-8"))
+    with_token = {name: p for name, p in profiles.items() if isinstance(p, dict) and p.get("token_id")}
+    if not with_token:
+        cloud.apps()
+        return f"{file} holds no token any more; the one in the key store works."
+    name = next((n for n, p in with_token.items() if p.get("active")), next(iter(with_token)))
+    keys.put("modal-token-id", with_token[name]["token_id"])
+    keys.put("modal-token-secret", with_token[name]["token_secret"])
+    cloud.apps()
+    cloud.bill()
+    kept = [line for line in file.read_text("utf-8").splitlines(keepends=True) if not line.strip().startswith(("token_id", "token_secret"))]
+    file.write_text("".join(kept), "utf-8")
+    if "token_" in file.read_text("utf-8"):
+        raise cloud.Refused(f"The token is in the key store, but {file} still holds a part of it: delete it there by hand.")
+    return f"The Modal token of the profile '{name}' is in the key store and no longer in {file}. Modal answered with the stored key (app list, billing summary)."
+
+
+def plan() -> dict:
+    """From today's prices: what each step may cost, and what it is expected to cost."""
+    r = cloud.rates()
+    hourly, small = cloud.per_hour(r, gpu=True), cloud.per_hour(r, gpu=False)
+    expected = {  # seconds on the card, with starting and loading; from the measured times of prompts 10 to 12 and the size of the work, not measured on this card yet
+        "a": {"what": "the clip up_2 (17 pictures, 20 steps) and the live face for half a minute with three answers and a short film", "seconds": 600 + 420},
+        "b": {"what": "the twelve clips, 581 pictures made by the model, to_class_1 is to_board_1 backwards", "seconds": 4200},
+        "c": {"what": "ten minutes of the live face, ten answers, the same face, the 20 second film; then 12 minutes of the live bridge for the recording", "seconds": 1100 + 960},
+        "d": {"what": "new tries of about four clips", "seconds": 1500},
+        "e": {"what": "Talk with Eitan: at most 20 minutes and 4 for starting", "seconds": 1440},
+        "f": {"what": "waits: the look add-on has no trainer yet", "seconds": 0},
+    }
+    for s, e in expected.items():
+        e |= {"wall": cloud.STEPS[s], "dollars": round(e["seconds"] / 3600 * hourly, 2), "longest_s": cloud.seconds_for(cloud.STEPS[s], hourly)}
+    return {"dollars_an_hour_on_the_card": round(hourly, 3), "dollars_an_hour_without_a_card": round(small, 3), "steps": expected,
+            "storage_a_day": {"whole_models_140_gib": round(cloud.storage_dollars(140, r, 1), 2), "without_wan_22_gib": round(cloud.storage_dollars(22, r, 1), 2)},
+            "month_wall": cloud.MONTH, "practice_wall": cloud.PRACTICE}
+
+
+def main(words: list[str]) -> int:
+    word, rest = (words[0], words[1:]) if words else ("", [])
+    try:
+        if word == "key":
+            _say(key(rest))
+        elif word == "modal":
+            _say(cloud.cli(*rest, seconds=600))
+        elif word == "proof":
+            said = cloud.proof()
+            _say(said)
+            return 0 if said["nothing_runs"] else 3
+        elif word == "stop-all":
+            _say({"stopped": cloud.stop_all(), "proof": cloud.proof()})
+        elif word == "plan":
+            _say(plan())
+        elif word == "spent":
+            book = cloud.ledger()
+            _say({"bill_this_month": cloud.bill(), "counted": round(cloud.counted(book), 3), "steps": [{k: s[k] for k in ("step", "word", "run", "dollars", "seconds", "nothing_runs")} for s in book["steps"]],
+                  "practice": [{k: p[k] for k in ("what", "dollars", "seconds", "nothing_runs")} for p in book["practice"]]})
+        elif word == "fill":
+            _say(prompt14.fill(rest or None))
+        elif word == "practise":
+            _say(prompt14.practise())
+        elif word == "step" and rest:
+            clips = next((rest[i + 1].split(",") for i, w in enumerate(rest) if w == "--clips"), None)
+            changes = next((json.loads(Path(rest[i + 1]).read_text("utf-8")) for i, w in enumerate(rest) if w == "--changes"), None)
+            command = rest[rest.index("--record") + 1:] if "--record" in rest else None
+            _say(prompt14.step(rest[0], clips=clips, changes=changes, command=command))
+        elif word == "judge" and len(rest) == 2:
+            _say(cloud.judge(*rest))
+        elif word == "fetch" and rest:
+            _say(prompt14.fetch(rest[0]))
+        elif word == "clean" and rest:
+            _say(clean(rest[0]))
+        elif word == "talk":
+            from . import talk
+            talk.serve(int(rest[0]) if rest else 8797)
+        elif word == "setup":
+            _say(cloud.setup())
+        else:
+            print(__doc__)
+            return 2
+    except (cloud.Refused, keys.NoKeyStore) as e:
+        print(keys.hide(str(e)), file=sys.stderr)
+        return 1
+    return 0
+
+
+def clean(what: str) -> dict:
+    """Stored gigabytes cost every day: the Wan model after step d, everything at the end of December."""
+    if what == "wan":
+        from ..store import MODELS
+
+        cloud.cli("volume", "rm", "-r", "uavatar-models", f"/{MODELS['clips-full'].folder}", seconds=600)
+        return {"deleted": f"uavatar-models/{MODELS['clips-full'].folder}"}
+    if what == "all":
+        for name in ("uavatar-models", "uavatar-work"):
+            cloud.cli("volume", "delete", name, "--yes", seconds=600)
+        return {"deleted": ["uavatar-models", "uavatar-work"]}
+    raise cloud.Refused("clean wan | clean all")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

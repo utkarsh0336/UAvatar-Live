@@ -79,6 +79,8 @@ Only one device works at a time. Never both. (Several sessions on that one devic
 
 ## What the owner has decided
 
+- **The twelve clips again** (27 December 2026): some of the twelve clips of prompt 10 look robotic, so none is final. All twelve are made again on a rented GPU (Modal) with the whole Wan 2.2 model: not 4 bit, 20 steps with guidance instead of four. The old ones stay; the owner chooses in the end. No clip is made on the laptop.
+
 - **GitHub:** the repository is public, and that is fine for the owner (25 December 2026). So nothing private may ever go in. Only `main`. No other branches there, never a forced push. Both devices pull before the work and push after it.
 - **Sixteen modules** (26 December 2026): one Claude Code session for each, side by side on the PC that has the turn: from the night of 26 December on the laptop, from 28 December on the desktop. The aim is 20 January 2027. This log, "Now" and "Next step" are only for module 1, the Avatar Trainer. The others keep their status in `docs/school/status`. Only Claude Code, no other AI.
 - **Avatar Trainer:** when a prompt is completely done, the next one starts without asking (25 December 2026). The desktop stopped after prompt 4; from prompt 5 on the owner goes on from the laptop. Prompts 14 to 17 still need the owner's yes, with a place and a limit.
