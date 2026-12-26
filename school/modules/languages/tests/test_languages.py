@@ -66,6 +66,7 @@ def test_wrong_language_and_wrong_person(client, as_, clean):
         else:
             assert answer.json()["code"] == "wrong_input"
     assert client.put("/languages/mine", headers=as_("platform@uavatar"), json={"language": "he"}).status_code == 403, "the platform belongs to no school: it keeps the language in the browser"
+    assert client.get("/languages/mine", headers=as_("platform@uavatar")).json() == {"language": "en", "chosen": False}, "but it may ask: a page never meets a no"
     assert client.get("/languages/mine").status_code == 401
 
 

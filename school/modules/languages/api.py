@@ -20,6 +20,7 @@ from fastapi import APIRouter, File, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from school import db, events
+from school.limits import takes_files
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import REPO
@@ -110,7 +111,10 @@ def texts(me: Person = need(*EVERYONE)) -> list[Texts]:
 
 
 @router.get("/mine")
-def mine(me: Person = need(*IN_A_SCHOOL)) -> Mine:
+def mine(me: Person = need(*EVERYONE)) -> Mine:
+    """Everybody may ask, so that a page never meets a "no" here. The people of UAvatar belong to no school: their language stays in the browser."""
+    if not me.school_id:
+        return Mine(language=me.language if me.language in ("en", "he", "ar") else "en", chosen=False)
     with db.school(me) as c:
         chosen = c.execute("select 1 from languages.choice where person_id = %s", (me.id,)).fetchone()
         return Mine(language=of(c, me.id), chosen=bool(chosen))
@@ -143,7 +147,7 @@ def words(q: str = Query("", max_length=80), page: int = Query(1, ge=1, le=1000)
     return Words(total=len(rows), page=page, size=size, rows=rows[(page - 1) * size: page * size])
 
 
-MAX_FILES, MAX_BYTES = 10, 25_000_000
+MAX_FILES, MAX_BYTES, ALL_MB = 10, 25_000_000, 30  # each file, and all files of one call together (the door of the service refuses more at once)
 TAKEN = {"pdf", "word", "powerpoint", "png", "jpeg", "webp"}  # teaching material: what module 4 takes too
 NAMES = {"pdf": (".pdf",), "word": (".docx",), "powerpoint": (".pptx",), "excel": (".xlsx",), "png": (".png",), "jpeg": (".jpg", ".jpeg"), "webp": (".webp",)}
 
@@ -170,8 +174,10 @@ def kind_of(head: bytes, whole: bytes | None = None) -> str:
 
 
 @router.post("/files")
+@takes_files(megabytes=ALL_MB)
 async def files(files: list[UploadFile] = File(...), me: Person = need(*EVERYONE)) -> list[Checked]:
-    """Checks what was chosen and keeps nothing: the example for the part "choosing files" of the kit. A module that keeps files checks them like this too."""
+    """Checks what was chosen and keeps nothing: the example for the part "choosing files" of the kit. A module that keeps files checks them like this too:
+    `@takes_files(megabytes=…)` declares what the call takes, so the door refuses more before reading it and asks for the sign-in first."""
     if len(files) > MAX_FILES:
         raise Refused(422, f"At most {MAX_FILES} files at once.", code="too_many_files")
     out = []

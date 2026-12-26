@@ -5,7 +5,8 @@ export const ltr = (text: string) => `\u2066${text}\u2069`;
 
 const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 const MATH_RUN = /(?:(?<=^|[\s(])[-−])?[0-9A-Za-z(√π∑∫][0-9A-Za-z\s+\-−±×÷·*/=<>≤≥≠≈^()[\].,:'²³√π∑∫%°]*/g;
-const times = (text: string, sign: string) => text.split(sign).length - 1;
+const MOST_READ = 100_000; // a caption is never longer; a longer text comes back as it is
+const END_OF_SENTENCE = /^[\s.,:]$/;
 
 /**
  * Mathematics inside a sentence of Hebrew or Arabic (a caption, a sentence of the teacher, a title, a text from data):
@@ -14,18 +15,21 @@ const times = (text: string, sign: string) => text.split(sign).length - 1;
  * A text without Hebrew or Arabic letters comes back as it is. A sentence that you write yourself in JSX: <Formula>.
  */
 export function keepMath(text: string): string {
-  if (!RIGHT_TO_LEFT.test(text)) return text;
+  if (text.length > MOST_READ || !RIGHT_TO_LEFT.test(text)) return text;
   return text.replace(MATH_RUN, (run) => {
-    let math = run;
-    for (let before = ""; before !== math; ) {
-      before = math;
-      math = math.replace(/[\s.,:]+$/, ""); // the full stop at the end belongs to the sentence
-      if (/[)\]]$/.test(math) && times(math, "(") + times(math, "[") < times(math, ")") + times(math, "]")) math = math.slice(0, -1);
+    // one pass over the run: how many brackets open and close; then the ends are cut, each sign looked at once
+    let opened = 0, closed = 0, start = 0, end = run.length;
+    for (const sign of run) (sign === "(" || sign === "[" ? opened++ : sign === ")" || sign === "]" ? closed++ : 0);
+    for (;;) {
+      const last = run[end - 1];
+      if (end > start && END_OF_SENTENCE.test(last)) end--; // the full stop at the end belongs to the sentence
+      else if (end > start && (last === ")" || last === "]") && closed > opened) (end--, closed--); // so does a bracket that it opened
+      else break;
     }
-    let start = 0;
-    while (math[start] === "(" && times(math, "(") > times(math, ")")) math = math.slice(1), start++;
+    while (start < end && run[start] === "(" && opened > closed) (start++, opened--);
+    const math = run.slice(start, end);
     if (!/[0-9A-Za-z]/.test(math)) return run; // a bracket alone belongs to the sentence
-    return run.slice(0, start) + ltr(math) + run.slice(start + math.length);
+    return run.slice(0, start) + ltr(math) + run.slice(end);
   });
 }
 
@@ -61,10 +65,12 @@ export interface FileRules {
   max?: number;
   /** Bytes, for each file. */
   maxBytes?: number;
+  /** Bytes, all files together (what the call takes, see takes_files in school/limits.py). */
+  maxTotal?: number;
 }
-export type FileFault = { name: string; why: "kind" | "size" } | { name: ""; why: "many" };
+export type FileFault = { name: string; why: "kind" | "size" } | { name: ""; why: "many" | "total" };
 /** Which of the chosen files may go, and why the others may not. The service checks them again. */
-export function checkFiles<F extends Picked>(files: F[], { accept = [], max = Infinity, maxBytes = Infinity }: FileRules): { ok: F[]; faults: FileFault[] } {
+export function checkFiles<F extends Picked>(files: F[], { accept = [], max = Infinity, maxBytes = Infinity, maxTotal = Infinity }: FileRules): { ok: F[]; faults: FileFault[] } {
   const fits = (f: Picked) =>
     !accept.length ||
     accept.some((a) => {
@@ -79,8 +85,10 @@ export function checkFiles<F extends Picked>(files: F[], { accept = [], max = In
     else if (f.size > maxBytes) faults.push({ name: f.name, why: "size" });
     else ok.push(f);
   }
-  if (ok.length > max) faults.push({ name: "", why: "many" });
-  return { ok: ok.slice(0, max), faults };
+  // too many, or too large together: nothing goes, so that nobody wonders which of them went
+  if (ok.length > max) return { ok: [], faults: [...faults, { name: "", why: "many" }] };
+  if (ok.reduce((all, f) => all + f.size, 0) > maxTotal) return { ok: [], faults: [...faults, { name: "", why: "total" }] };
+  return { ok, faults };
 }
 /** 1536000 → "1.5 MB", in the numbers of the language. */
 export function bytes(n: number, language = "en"): string {

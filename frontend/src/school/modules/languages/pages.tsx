@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { link } from "../../kit/router";
@@ -232,17 +232,20 @@ function Files() {
   const [sent, setSent] = useState<number>();
   const [done, setDone] = useState<Checked[]>();
   const [wrong, setWrong] = useState<Refused>();
+  const stop = useRef<AbortController>(undefined);
   const send = async (files: File[]) => {
     setWrong(undefined);
     setDone(undefined);
     setSent(0);
+    stop.current = new AbortController();
     try {
-      const answer = await upload<Checked[]>("/languages/files", files, { progress: setSent });
+      const answer = await upload<Checked[]>("/languages/files", files, { progress: setSent, signal: stop.current.signal });
       setDone(answer);
       const good = answer.filter((f) => f.ok).length;
       tell(good === answer.length ? t("languages.files.checked", { n: answer.length }) : t("languages.files.unfit", { n: answer.length - good }), good === answer.length ? "good" : "bad");
     } catch (e) {
-      setWrong(e as Refused);
+      if ((e as Refused).problem?.code === "stopped") tell(t("languages.files.stopped"));
+      else setWrong(e as Refused);
     } finally {
       setSent(undefined);
     }
@@ -252,8 +255,13 @@ function Files() {
     <>
       <Card title={t("languages.files.title")}>
         <p className="uav-muted">{t("languages.files.about")}</p>
-        <FileDrop label={t("languages.files.label")} hint={t("languages.files.hint")} accept={[".pdf", ".docx", ".pptx", "image/png", "image/jpeg", "image/webp"]} max={10} maxBytes={25_000_000} onFiles={send} disabled={sent !== undefined} />
-        {sent !== undefined && <Progress label={t("languages.files.sending")} value={sent} />}
+        <FileDrop label={t("languages.files.label")} hint={t("languages.files.hint")} accept={[".pdf", ".docx", ".pptx", "image/png", "image/jpeg", "image/webp"]} max={10} maxBytes={25_000_000} maxTotal={30 * 1024 * 1024} onFiles={send} disabled={sent !== undefined} />
+        {sent !== undefined && (
+          <div className="lg-sending">
+            <Progress label={t("languages.files.sending")} value={sent} />
+            <Button onClick={() => stop.current?.abort()}>{t("languages.files.stop")}</Button>
+          </div>
+        )}
         <Wrong error={wrong} />
       </Card>
       {done && (

@@ -66,6 +66,21 @@ test("keepMath(): an equation inside a Hebrew or Arabic sentence stays whole, th
   assert.equal(keepMath("Solve 2x + 3 = 11."), "Solve 2x + 3 = 11.", "English stays as it is");
 });
 
+test("keepMath(): 100,000 signs, also the worst ones, in less than 50 ms; a longer text comes back as it is", () => {
+  const fill = (head: string, sign: string, tail = "") => head + sign.repeat(100_000 - head.length - tail.length) + tail;
+  const worst = [fill("א x", ")"), fill("א ", "(", "x"), fill("א x", "."), fill("א x", " ", "y"), fill("א x", "]"), fill("", "א 1 = 2, ")];
+  keepMath(worst[0]); // the first call also builds the patterns
+  for (const text of worst) {
+    const start = performance.now();
+    const out = keepMath(text);
+    const took = performance.now() - start;
+    assert.ok(took < 50, `${took.toFixed(1)} ms for ${JSON.stringify(text.slice(0, 6))}…`);
+    assert.equal(out.replace(/[\u2066\u2069]/g, ""), text, "nothing but the marks is added");
+  }
+  const long = "א x" + ")".repeat(100_000);
+  assert.equal(keepMath(long), long);
+});
+
 test("Tabs: the arrows follow the eye in both directions, and go round", () => {
   assert.equal(nextTab(0, "ArrowRight", 3, false), 1);
   assert.equal(nextTab(0, "ArrowLeft", 3, false), 2);
@@ -83,8 +98,10 @@ test("FileDrop: what does not fit is named, the rest goes on", () => {
   assert.deepEqual(ok.map((x) => x.name), ["Chapter.PDF", "photo.jpg"]);
   assert.deepEqual(faults, [{ name: "run.exe", why: "kind" }, { name: "big.pdf", why: "size" }]);
   const many = checkFiles([f("a.pdf"), f("b.pdf"), f("c.pdf")], rules);
-  assert.equal(many.ok.length, 2);
+  assert.equal(many.ok.length, 0, "too many: nothing goes, so that nobody wonders which went");
   assert.deepEqual(many.faults, [{ name: "", why: "many" }]);
+  const heavy = checkFiles([f("a.pdf", 600), f("b.pdf", 600)], { ...rules, maxTotal: 1000 });
+  assert.deepEqual([heavy.ok.length, heavy.faults], [0, [{ name: "", why: "total" }]], "too large together: nothing goes");
   assert.equal(checkFiles([f("anything.xyz")], {}).ok.length, 1, "without rules every file may go");
   assert.equal(bytes(1_536_000), "1.5 MB");
   assert.equal(bytes(512, "en"), "512 byte");
@@ -150,6 +167,17 @@ test("every part of the kit is used on a page, so that everybody sees how", () =
   for (const part of parts) assert.match(pages, new RegExp(`<${part}[\\s>]`), `${part} is used on no page: show it on the page of the module languages`);
   assert.match(pages, /tell\(/, "the message after saving");
   assert.match(readFileSync(join(here, "App.tsx"), "utf8"), /<Messages \/>/, "the app has one place for the messages");
+});
+
+test("one page shows every part of the kit with every state: /languages/parts", () => {
+  const ui = readFileSync(join(here, "ui.tsx"), "utf8");
+  const parts = [...ui.matchAll(/export function (\w+)/g), ...ui.matchAll(/export \{([^}]+)\} from "\.\/ui-more"/g), ...ui.matchAll(/export \{ (\w+) \}/g)]
+    .flatMap((m) => m[1].split(","))
+    .map((p) => p.trim())
+    .filter((p) => p && !p.startsWith("type ") && p !== "Messages" && p !== "tell");
+  const gallery = readFileSync(join(here, "../modules/languages/parts.tsx"), "utf8");
+  for (const part of parts) assert.match(gallery, new RegExp(`<${part}[\\s>]`), `${part} is missing on /languages/parts`);
+  for (const call of ["tell(", "keepMath(", "disabled", "error="]) assert.ok(gallery.includes(call), call);
 });
 
 test("the letters for Hebrew and Arabic are in the project, with their licence", () => {

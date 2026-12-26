@@ -27,3 +27,5 @@
 .lg-way--back { transform: scaleX(-1); }
 .lg-en { display: grid; gap: 2px; }
 .lg-en small { font-size: var(--uav-fs-xs); }
+.lg-icon { display: inline-grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: var(--uav-r-md); background: var(--uav-violet-50); color: var(--uav-violet-700); }
+.lg-sending { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--uav-s-3); }

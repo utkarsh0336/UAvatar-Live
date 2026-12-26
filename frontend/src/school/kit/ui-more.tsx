@@ -73,7 +73,7 @@ export function FileDrop({ label, hint, onFiles, disabled, ...rules }: { label: 
     if (ok.length) onFiles(ok);
   };
   const drop = (e: DragEvent) => (e.preventDefault(), setOver(false), take(e.dataTransfer.files));
-  const say = (f: FileFault) => (f.why === "many" ? t("kit.files.many", { n: rules.max ?? 1 }) : f.why === "size" ? t("kit.files.size", { name: f.name, size: bytes(rules.maxBytes ?? 0, language) }) : t("kit.files.kind", { name: f.name }));
+  const say = (f: FileFault) => (f.why === "many" ? t("kit.files.many", { n: rules.max ?? 1 }) : f.why === "total" ? t("kit.files.total", { size: bytes(rules.maxTotal ?? 0, language) }) : f.why === "size" ? t("kit.files.size", { name: f.name, size: bytes(rules.maxBytes ?? 0, language) }) : t("kit.files.kind", { name: f.name }));
   return (
     <div className="uav-field">
       <span className="uav-field__label" id={`${id}-label`}>{label}</span>
@@ -191,8 +191,9 @@ export function BarChart({ title, rows, label, value }: { title: string; rows: B
     <figure className="ks-chart">
       <figcaption className="ks-chart__head">
         <b>{title}</b>
+        {/* one name; pressed: the table is shown */}
         <button type="button" className="ks-chart__switch" aria-pressed={table} onClick={() => setTable(!table)}>
-          {t(table ? "kit.chart.chart" : "kit.chart.table")}
+          {t("kit.chart.table")}
         </button>
       </figcaption>
       {table ? (

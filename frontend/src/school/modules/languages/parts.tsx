@@ -1,17 +1,20 @@
 import { useState } from "react";
 import { Refused } from "../../kit/api";
 import { useTexts } from "../../kit/texts";
-import { BarChart, Busy, Button, Card, Check, Empty, FileDrop, Formula, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
+import { BarChart, Busy, Button, Card, Check, Dialog, Empty, FileDrop, Formula, Icon, keepMath, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
 
 /**
  * Only in practice mode: every part of the kit in every state, in the language of the page. For the builders of the modules and for the reviewers.
  * Nothing here is sent anywhere; the same parts at work are on /languages.
  */
+const ICONS = ["check", "alert", "info", "plus", "upload", "chat", "user", "arrowRight", "close", "again"] as const;
+
 export function Parts() {
   const { t } = useTexts();
   const [page, setPage] = useState(3);
   const [picked, setPicked] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
   const sample = new Refused(409, { say: "Practice: this is how a refusal of the service looks.", do: "", code: "practice_refusal" });
   return (
     <>
@@ -95,12 +98,30 @@ export function Parts() {
         <BarChart title={t("languages.parts.chart")} rows={[{ label: "8A", value: 41 }, { label: "8B", value: 27 }, { label: "9A", value: 3 }, { label: "9B", value: 0 }]} />
       </Card>
 
+      <Card title={t("languages.parts.dialog")}>
+        <div className="ks-row">
+          <Button onClick={() => setOpen(true)}>{t("languages.parts.open")}</Button>
+          {ICONS.map((name) => (
+            <span key={name} className="lg-icon" title={name}>
+              <Icon name={name} />
+            </span>
+          ))}
+        </div>
+        <Dialog open={open} title={t("languages.parts.dialog")} onClose={() => setOpen(false)}>
+          <p>{t("languages.parts.inside")}</p>
+          <div className="ks-row">
+            <Button kind="primary" data-first onClick={() => setOpen(false)}>{t("languages.parts.close")}</Button>
+          </div>
+        </Dialog>
+      </Card>
+
       <Card title={t("languages.sample.title")}>
         <p className="lg-sample">
           {t("languages.sample.solve")} <Formula>2x + 3 = 11</Formula>
         </p>
         <p className="lg-sample" lang="he" dir="rtl">פתרו את המשוואה <Formula>(3 + 4) × 2 = 14</Formula> ובדקו.</p>
         <p className="lg-sample" lang="ar" dir="rtl">حلّ المعادلة <Formula>(3 + 4) × 2 = 14</Formula> ثم تحقّق.</p>
+        <p className="lg-sample">{keepMath(t("languages.sample.caption"))}</p>
       </Card>
     </>
   );

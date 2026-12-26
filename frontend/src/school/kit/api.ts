@@ -42,7 +42,7 @@ export async function call<T = unknown>(method: "GET" | "POST" | "PUT" | "PATCH"
  * Sends files with a form, and says how far it is: `await upload<Checked[]>("/languages/files", files, { progress: setShare })`.
  * `progress` gets a share from 0 to 1. The files go as `files` (or `name`), the other fields beside them. Throws Refused.
  */
-export function upload<T = unknown>(path: string, files: File[], { fields = {}, name = "files", progress }: { fields?: Record<string, string>; name?: string; progress?: (share: number) => void } = {}): Promise<T> {
+export function upload<T = unknown>(path: string, files: File[], { fields = {}, name = "files", progress, signal }: { fields?: Record<string, string>; name?: string; progress?: (share: number) => void; signal?: AbortSignal } = {}): Promise<T> {
   const form = new FormData();
   for (const [key, value] of Object.entries(fields)) form.append(key, value);
   for (const file of files) form.append(name, file, file.name);
@@ -53,6 +53,10 @@ export function upload<T = unknown>(path: string, files: File[], { fields = {}, 
     if (standIn.get()) send.setRequestHeader("X-Stand-In", standIn.get());
     send.upload.onprogress = (e) => e.lengthComputable && progress?.(e.loaded / e.total);
     send.onerror = () => failed(new Refused(0, { say: "There is no connection.", do: "", code: "no_line" }));
+    // stopped with an AbortController: the files that were on the way are not taken
+    send.onabort = () => failed(new Refused(0, { say: "Sending was stopped.", do: "", code: "stopped" }));
+    if (signal?.aborted) return failed(new Refused(0, { say: "Sending was stopped.", do: "", code: "stopped" }));
+    signal?.addEventListener("abort", () => send.abort(), { once: true });
     send.onload = () => {
       let answer: unknown;
       try {

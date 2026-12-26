@@ -110,6 +110,32 @@ const ask = (page, path, method = "GET", body) =>
   check(answer.includes("photo-named.pdf") && answer.includes("JPEG") && answer.includes("does not match"), "the service finds the photo behind the name .pdf");
   check((await page.locator(".ks-message").innerText()).includes("1 file does not fit"), "a message says that one file does not fit");
   await picture(page, "3-files-en");
+
+  // eleven files: nothing is sent, and the page says so
+  const asked = [];
+  page.on("request", (r) => r.url().includes("/languages/files") && asked.push(r.url()));
+  const eleven = await page.evaluateHandle(() => {
+    const d = new DataTransfer();
+    for (let i = 1; i <= 11; i++) d.items.add(new File(["%PDF-1.7\n"], `part ${i}.pdf`, { type: "application/pdf" }));
+    return d;
+  });
+  await drop.dispatchEvent("drop", { dataTransfer: eleven });
+  await page.waitForTimeout(500);
+  check(asked.length === 0 && (await page.locator(".ks-drop__faults").innerText()).includes("Nothing was sent"), "eleven files: nothing is sent, and the page says so");
+
+  // a slow line: the sending can be stopped
+  const line = await context.newCDPSession(page);
+  await line.send("Network.enable");
+  await line.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 64 * 1024 });
+  const slow = await page.evaluateHandle(() => {
+    const d = new DataTransfer();
+    d.items.add(new File(["%PDF-1.7\n", new Uint8Array(5 * 1024 * 1024)], "large.pdf", { type: "application/pdf" }));
+    return d;
+  });
+  await drop.dispatchEvent("drop", { dataTransfer: slow });
+  await page.getByRole("button", { name: "Stop sending" }).click();
+  await page.getByText("Sending was stopped").first().waitFor();
+  check((await page.locator("[role=tabpanel]:not([hidden]) [role=progressbar]").count()) === 0 && (await page.locator(".ks-drop--off").count()) === 0, "the sending is stopped and the field may be used again");
   await context.close();
 }
 
