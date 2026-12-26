@@ -129,19 +129,21 @@ def _top(held: np.ndarray, before: float | None) -> np.ndarray:
 
 
 def _threads(rgb: np.ndarray) -> np.ndarray:
-    """Narrow light upright lines, longer than a button is high: what the video model leaves of the stylus."""
+    """Narrow light upright lines, longer than a button is high: what the video model leaves of the stylus. A seam of the shirt goes on, a thread ends."""
     light = cv2.morphologyEx(rgb.min(2), cv2.MORPH_TOPHAT, np.ones((1, 9), np.uint8))
-    return cv2.morphologyEx(cv2.morphologyEx(light, cv2.MORPH_DILATE, np.ones((1, 3), np.uint8)), cv2.MORPH_OPEN, np.ones((12, 1), np.uint8))
+    lines = cv2.morphologyEx(cv2.morphologyEx(light, cv2.MORPH_DILATE, np.ones((1, 3), np.uint8)), cv2.MORPH_OPEN, np.ones((12, 1), np.uint8))
+    seam = cv2.morphologyEx(lines, cv2.MORPH_OPEN, np.ones((30, 1), np.uint8))
+    return np.where(seam > 0.5 * lines, 0, lines).astype(np.uint8)
 
 
 def _at_threads(layer: np.ndarray, place: np.ndarray) -> np.ndarray:
-    """Do such threads stand right above this place, they show better than the hand where the stylus was."""
+    """Do such threads stand right above this place, they show better than the hand where the stylus was. But it stays at the top of the hand."""
     x, y = place.round().astype(int)
-    row = np.median(_threads(layer[..., :3])[y - 19:y - 3, x - 7:x + 8], axis=0) - 4.0
+    row = np.median(_threads(layer[..., :3])[y - 19:y - 3, x - 10:x + 11], axis=0) - 4.0
     if row.max() < 10:
         return place
     much = np.clip(row, 0, None)
-    return np.array([x + float((much * np.arange(-7, 8)).sum() / much.sum()), place[1]])
+    return np.array([place[0] + np.clip(float((much * np.arange(-10, 11)).sum() / much.sum()), -5, 5), place[1]])
 
 
 def places(layers: np.ndarray, middle: int) -> tuple[dict[int, Place], Line, Line]:
@@ -220,9 +222,7 @@ def _without_rests(rgb: np.ndarray, p: Place) -> np.ndarray:
     skin = cv2.GaussianBlur(calm, (0, 0), 1)
     bristles = near & narrow & ((now - calm).max(2) > 14) & (now.mean(2) > calm.mean(2) - 6) & (skin[..., 0] - skin[..., 2] < 35)
     bristles |= near & (narrow | (y > p.out[1])) & (now.min(2) - calm.min(2) > 14)
-    threads = _threads(rgb)
-    seam = cv2.dilate(cv2.morphologyEx(threads, cv2.MORPH_OPEN, np.ones((30, 1), np.uint8)), np.ones((1, 5), np.uint8)) > 4  # a seam of the shirt goes on, a thread ends
-    bristles |= (np.abs(x - p.out[0]) < 16) & (y < p.out[1]) & (y > p.out[1] - 24) & (threads > 9) & ~seam
+    bristles |= (np.abs(x - p.out[0]) < 16) & (y < p.out[1]) & (y > p.out[1] - 24) & (_threads(rgb) > 9)
     if p.old is not None:
         way = _way(p.old.angle)
         along, beside = (x - p.old.tip[0]) * way[0] + (y - p.old.tip[1]) * way[1], (x - p.old.tip[0]) * way[1] - (y - p.old.tip[1]) * way[0]
