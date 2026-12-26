@@ -1,0 +1,255 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { call, type Refused } from "../../kit/api";
+import { Offered } from "../../kit/offers";
+import { useTexts } from "../../kit/texts";
+import { Icon } from "../../kit/ui";
+import { clockNow, fileOf, isHushed, sing, stepAt, unhush, useChannel, voice as newVoice, type Answer, type Clock, type Message, type Script, type Session, type State } from "./live";
+import { boardAt, Clip, drawBoard, drawTitle, lookFor, room, STAGE, Still, type Figure } from "./stage";
+
+/** Everything a screen knows about the running lesson, from the service and from its channel. One channel per page. */
+export interface Lesson {
+  session?: Session;
+  script?: Script;
+  error?: Refused;
+  state: State;
+  clock: Clock;
+  since: number;
+  muted: boolean;
+  answer: { a: Answer; since: number } | null;
+  said: { text: string; since: number } | null;
+  listening: boolean;
+  line: "opening" | "open" | "lost";
+  again: () => void;
+}
+
+export function useLesson(id: string, screen: "board" | "console" | "student", on?: (m: Message) => void): Lesson {
+  const [session, setSession] = useState<Session>();
+  const [script, setScript] = useState<Script>();
+  const [error, setError] = useState<Refused>();
+  const [live, setLive] = useState({ state: "planned" as State, clock: { t: 0, playing: false, wait: 0 } as Clock, since: performance.now(), muted: false });
+  const [answer, setAnswer] = useState<Lesson["answer"]>(null);
+  const [said, setSaid] = useState<Lesson["said"]>(null);
+  const [listening, setListening] = useState(false);
+  const [turn, setTurn] = useState(0);
+  const load = useCallback(() => {
+    call<Session>("GET", `/classroom/sessions/${id}`).then((s) => {
+      setSession(s);
+      setLive({ state: s.state, clock: s.clock, since: performance.now(), muted: s.muted });
+    }, setError);
+  }, [id]);
+  useEffect(load, [load, turn]);
+  useEffect(() => void call<Script>("GET", `/classroom/sessions/${id}/script`).then(setScript, setError), [id, turn]);
+  const mine = useRef(on);
+  mine.current = on;
+  const line = useChannel(id, screen, (m) => {
+    const d = m.data;
+    if (m.kind === "state") {
+      unhush(); // the service has answered: from now on the page follows the state it sent
+      setLive((l) => ({ ...l, state: d.state as State, muted: !!d.muted, clock: d.clock as Clock, since: performance.now() }));
+      if (d.state !== "running") setAnswer(null);
+      setSession((s) => s && { ...s, state: d.state as State, muted: !!d.muted, approval: !!d.approval });
+    } else if (m.kind === "clock") setLive((l) => ({ ...l, clock: d as unknown as Clock, since: performance.now() }));
+    else if (m.kind === "muted") setLive((l) => ({ ...l, muted: !!d.on }));
+    // An answer or a sentence that is over by now is not played again (a screen that comes back after a broken line).
+    else if (m.kind === "answer" && (m.age ?? 0) < Number(d.seconds ?? 0)) setAnswer({ a: d as unknown as Answer, since: performance.now() - (m.age ?? 0) * 1000 });
+    else if (m.kind === "say" && (m.age ?? 0) < 8) setSaid({ text: String(d.text), since: performance.now() - (m.age ?? 0) * 1000 });
+    else if (m.kind === "hello") load();
+    else if (m.kind === "listening") setListening(!!d.on);
+    else if (m.kind === "script") void call<Script>("GET", `/classroom/sessions/${id}/script`).then(setScript, () => undefined);
+    else if (m.kind === "approval") setSession((s) => s && { ...s, approval: !!d.on });
+    mine.current?.(m);
+  });
+  // A listening sign never stays on by itself: after twenty seconds it goes out.
+  useEffect(() => {
+    if (!listening) return;
+    const t = setTimeout(() => setListening(false), 20000);
+    return () => clearTimeout(t);
+  }, [listening]);
+  return { session, script, error, ...live, answer, said, listening, line, again: useCallback(() => setTurn((n) => n + 1), []) };
+}
+
+/** What the screen shows at this moment, worked out from the lesson and the clock. */
+function momentOf(lesson: Lesson, now: number) {
+  const { script, state } = lesson;
+  if (!script) return null;
+  const at = clockNow(lesson.clock, lesson.since, script.length), i = stepAt(script.steps, at.t), step = i >= 0 ? script.steps[i] : null;
+  const answering = lesson.answer && state === "running" && (now - lesson.answer.since) / 1000 < lesson.answer.a.seconds ? lesson.answer : null;
+  const kind = state === "taken_over" ? "aside" : lesson.listening ? "listen" : answering ? "answer" : state === "running" && at.playing && !at.waiting && step ? "lesson" : "wait";
+  return { at, step, answering, kind } as const;
+}
+
+/**
+ * The big screen: the board with what he writes, Eitan himself, and the captions. `sound`: this device plays his voice (the big screen does; a phone in the
+ * same room does not, unless the student turns it on).
+ */
+export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean; small?: boolean }) {
+  const { t, language } = useTexts();
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [caption, setCaption] = useState("");
+  const [shown, setShown] = useState<{ kind: string; part: number }>({ kind: "wait", part: 0 });
+  const { script, session } = lesson;
+  const sessionId = session?.id ?? "";
+  const back = useMemo(() => room(), []);
+  const figures = useRef(new Map<string, Figure>());
+  const figure = useCallback((clip: string, pose: string): Figure | null => {
+    if (!script || !sessionId) return null;
+    const key = clip && script.teacher.clips[clip] ? `clip:${clip}` : script.teacher.poses[pose] ? `pose:${pose}` : script.teacher.poses.ready ? "pose:ready" : "";
+    if (!key) return null;
+    if (!figures.current.has(key)) {
+      const [kind, name] = key.split(":"), path = kind === "clip" ? script.teacher.clips[name] : script.teacher.poses[name];
+      figures.current.set(key, kind === "clip" ? new Clip(fileOf(sessionId, path)) : new Still(fileOf(sessionId, path)));
+    }
+    return figures.current.get(key)!;
+  }, [script, sessionId]);
+  useEffect(() => () => figures.current.forEach((f) => f.dispose()), []);
+
+  // The voice: the sound of the step at its place, or the sentences of an answer one after the other.
+  const voice = useRef<HTMLAudioElement | null>(null);
+  const playing = useRef("");
+  const quiet = !sound || lesson.muted;
+  const lessonRef = useRef(lesson);
+  lessonRef.current = lesson;
+
+  // Every picture: the board, then him; a soft change between two of his pictures, so a new movement never jumps.
+  useEffect(() => {
+    if (!script || !canvas.current) return;
+    const ctx = canvas.current.getContext("2d")!;
+    let frame = 0, last: Figure | null = null, now: Figure | null = null, changed = 0;
+    const tick = () => {
+      const l = lessonRef.current, m = momentOf(l, performance.now());
+      if (m) {
+        const look = lookFor(script, m.step, m.kind === "lesson" ? "lesson" : m.kind);
+        const f = figure(look.clip, look.pose);
+        if (f !== now) {
+          last?.pause();
+          last = now;
+          now = f;
+          now?.reset();
+          changed = performance.now();
+        }
+        const moving = (l.state === "running" || m.kind === "listen") && !isHushed();
+        if (moving) now?.play();
+        else now?.pause();
+        ctx.drawImage(back, 0, 0);
+        drawBoard(ctx, boardAt(script, m.at.t), script.direction === "rtl");
+        if (l.state === "planned") drawTitle(ctx, script.title, script.direction === "rtl");
+        const k = Math.min(1, (performance.now() - changed) / 280);
+        if (last && k < 1) last.draw(ctx, 1 - k);
+        now?.draw(ctx, l.state === "taken_over" ? 0.55 : k < 1 && last ? k : 1);
+        // The voice of the lesson follows the clock.
+        const step = m.kind === "lesson" ? m.step : null, audio = voice.current;
+        if (!m.answering) {
+          if (step?.audio && !quiet && !isHushed()) {
+            const into = m.at.t - step.start;
+            if (playing.current !== step.audio) {
+              playing.current = step.audio;
+              audio?.pause();
+              const a = newVoice();
+              voice.current = a;
+              void fileOf(sessionId, step.audio).then((url) => {
+                if (voice.current !== a || !url) return;
+                a.src = url;
+                a.currentTime = Math.max(0, momentOf(lessonRef.current, performance.now())!.at.t - step.start);
+                void sing(a).catch(() => undefined);
+              });
+            } else if (audio && audio.src && !audio.paused && Math.abs(audio.currentTime - into) > 0.35 && into < (audio.duration || 99)) audio.currentTime = into;
+            else if (audio && audio.src && audio.paused && !isHushed() && into < (audio.duration || 0) - 0.2) void sing(audio).catch(() => undefined);
+          } else if (audio && playing.current && !playing.current.startsWith("answer:")) {
+            audio.pause();
+            playing.current = "";
+          }
+        }
+        setCaption((c) => {
+          const said = l.said && (performance.now() - l.said.since) / 1000 < Math.max(4, l.said.text.split(" ").length / 2.2) ? l.said.text : "";
+          const next = m.answering ? "" : said || (m.kind === "lesson" && m.step ? m.step.say : "");
+          return m.answering ? c : next;
+        });
+        const kind = isHushed() ? "hushed" : l.state === "running" && !m.answering && m.at.t >= script.length - 0.05 ? "end" : m.kind;
+        setShown((s) => (s.kind === kind ? s : { kind, part: 0 }));
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [script, back, figure, quiet, sessionId]);
+
+  // Stop, take over, mute: the voice is silent in this very moment, before anything else.
+  useEffect(() => {
+    if (lesson.state !== "running" || quiet) {
+      voice.current?.pause();
+      playing.current = "";
+    }
+  }, [lesson.state, quiet]);
+
+  // An answer: its sentences one after the other, with his sound where module 1 has made one.
+  useEffect(() => {
+    const a = lesson.answer;
+    if (!a || lesson.state !== "running") return;
+    let gone = false;
+    voice.current?.pause();
+    void (async () => {
+      for (const [i, part] of a.a.parts.entries()) {
+        if (gone || isHushed()) return;
+        setCaption(part.text);
+        setShown({ kind: "answer", part: i });
+        const url = part.audio && !quiet ? await fileOf(sessionId, part.audio) : "";
+        if (url) {
+          const s = newVoice(url);
+          voice.current = s;
+          playing.current = `answer:${i}`;
+          await new Promise<void>((done) => {
+            s.onended = () => done();
+            s.onpause = () => done();
+            s.onerror = () => done();
+            setTimeout(done, 20000);
+            void sing(s).catch(() => done());
+          });
+        } else await new Promise((r) => setTimeout(r, Math.max(1600, (part.text.split(" ").length / 2.4) * 1000)));
+      }
+      if (!gone) {
+        playing.current = "";
+        setCaption("");
+      }
+    })();
+    return () => {
+      gone = true;
+      voice.current?.pause();
+    };
+  }, [lesson.answer, lesson.state, quiet, sessionId]);
+
+  if (!script || !session) return <div className="cl-stage cl-stage--empty" aria-busy="true"><p>{t("kit.loading")}</p></div>;
+  const name = script.teacher.name || session.avatar_name, dir = language === "en" ? "ltr" : "rtl";
+  const status = shown.kind === "hushed" && lesson.state === "running" ? t("classroom.status.paused") : lesson.state === "taken_over" ? t("classroom.status.taken_over") : lesson.state === "paused" ? t("classroom.status.paused") : lesson.state === "ended" ? t("classroom.status.ended")
+    : lesson.state === "planned" ? t("classroom.status.planned") : shown.kind === "end" ? t("classroom.status.at_end") : lesson.listening ? t("classroom.status.listening") : shown.kind === "answer" ? t("classroom.status.answering") : t("classroom.status.teaching");
+  return (
+    <figure className={`cl-stage ${small ? "cl-stage--small" : ""}`} lang={script.language} dir={script.direction}>
+      <canvas ref={canvas} width={STAGE.width} height={STAGE.height} role="img" aria-label={t("classroom.stage", { name })} />
+      <span className="cl-chip cl-chip--start" dir={dir} lang={language}><Icon name="sparkle" size={16} />{t("classroom.ai_teacher", { name })}</span>
+      <span className={`cl-chip cl-chip--end cl-chip--${lesson.listening ? "listen" : lesson.state}`} role="status" lang={language} dir={dir}>
+        <Icon name={lesson.listening ? "mic" : lesson.state === "running" ? "voice" : lesson.state === "taken_over" ? "user" : "pause"} size={16} />
+        {status}
+        {lesson.muted && <> · {t("classroom.status.muted")}</>}
+      </span>
+      {lesson.state === "taken_over" && <p className="cl-banner" lang={language} dir={dir}>{t("classroom.banner.taken_over")}</p>}
+      {lesson.line === "lost" && <p className="cl-banner cl-banner--line" lang={language} dir={dir}>{t("classroom.banner.line")}</p>}
+      {lesson.answer?.a.practice && shown.kind === "answer" && <p className="cl-tag" lang={language} dir={dir}>{t("classroom.practice.title")} {t(`classroom.practice.${lesson.answer.a.practice}`)}</p>}
+      <figcaption className="cl-caption" aria-live="polite" dir="auto">
+        {caption && <Offered name="access.Captions" text={caption} lang={script.language} otherwise={<p dir="auto"><Said text={caption} /></p>} />}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The labels under the stage: what of him is only practice, said plainly (RULES: practice is labelled as practice). */
+export function Practice({ script, answer = "" }: { script?: Script; answer?: string }) {
+  const { t } = useTexts();
+  const all = [...(script?.teacher.practice ?? []), ...(answer ? [answer] : [])];
+  if (!all.length) return null;
+  return <p className="cl-practice">{t("classroom.practice.title")} {all.map((p) => t(`classroom.practice.${p}`)).join(" · ")}</p>;
+}
+
+/** Maths stays one piece from left to right, also inside a sentence in Hebrew or Arabic: "נבדוק: 3x + 5 = 20". */
+const MATHS = /([0-9A-Za-z()]+(?:[.,][0-9]+)?(?:\s*[-+−×÷*/=<>^]\s*[0-9A-Za-z()]+(?:[.,][0-9]+)?)+)/;
+export function Said({ text }: { text: string }) {
+  return <>{text.split(MATHS).map((part, i) => (i % 2 ? <bdi key={i} dir="ltr">{part}</bdi> : part))}</>;
+}
