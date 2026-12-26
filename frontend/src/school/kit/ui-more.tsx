@@ -138,7 +138,7 @@ export function Pager({ page, pages, onPage, label }: { page: number; pages: num
       </ul>
       <span className="ks-pager__where">{t("kit.pager.where", { page: number(page), pages: number(pages) })}</span>
       <button type="button" className="ks-pager__step" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label={t("kit.pager.next")}>
-        <span className="ks-flip"><Icon name="arrowRight" size={18} /></span>
+        <span className="ks-turn"><Icon name="arrowLeft" size={18} /></span>
       </button>
     </nav>
   );

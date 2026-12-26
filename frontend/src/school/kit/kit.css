@@ -92,6 +92,7 @@
 .ks-tab:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 .ks-tabs__panel { display: grid; gap: var(--uav-s-5); min-width: 0; }
 .ks-tabs__panel[hidden] { display: none; }
+@media (max-width: 820px) { .ks-tabs__row { flex-wrap: wrap; overflow-x: visible; } .ks-tab { padding-inline: var(--uav-s-3); } }
 
 /* Choosing files */
 .ks-drop { display: grid; justify-items: center; gap: var(--uav-s-2); padding: var(--uav-s-8) var(--uav-s-4); border: 2px dashed var(--uav-violet-300); border-radius: var(--uav-r-lg);
@@ -99,7 +100,9 @@
 .ks-drop p { margin: 0; }
 .ks-drop svg { color: var(--uav-violet-700); }
 .ks-drop--over { background: var(--uav-violet-100); border-color: var(--uav-violet-700); }
-.ks-drop--off { opacity: 0.6; }
+.ks-drop--off { border-color: var(--uav-border-strong); background: var(--uav-bg); color: var(--uav-muted); }
+.ks-drop--off svg, .ks-drop--off .ks-drop__choose { color: var(--uav-muted); }
+.ks-drop__choose:disabled { text-decoration: none; cursor: default; }
 .ks-drop__choose { padding: 0; border: 0; background: none; color: var(--uav-violet-700); font: inherit; font-weight: var(--uav-fw-semibold); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .ks-drop__choose:focus-visible { outline: none; border-radius: var(--uav-r-sm); box-shadow: var(--uav-focus-ring); }
 .ks-drop__faults { margin: 0; padding-inline-start: var(--uav-s-5); display: grid; gap: var(--uav-s-1); }
@@ -126,6 +129,9 @@
 .ks-pager__gap { display: grid; place-items: center; min-width: 28px; color: var(--uav-muted); }
 .ks-pager__where { display: none; color: var(--uav-muted); }
 .ks-flip { display: inline-grid; }
+/* An arrow that points to the end of the line: to the right, and from right to left to the left. */
+.ks-turn { display: inline-grid; transform: scaleX(-1); }
+[dir="rtl"] .ks-turn { transform: none; }
 
 /* The message after saving */
 .ks-messages { position: fixed; z-index: 20; inset-block-end: var(--uav-s-6); inset-inline: var(--uav-s-4); display: grid; justify-items: center; gap: var(--uav-s-2); pointer-events: none; }

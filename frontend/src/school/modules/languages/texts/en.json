@@ -91,6 +91,10 @@
   "languages.parts.progress": "Progress",
   "languages.parts.files": "Choosing files",
   "languages.parts.chart": "Answers per class",
+  "languages.parts.loading": "Show loading for 4 seconds",
+  "languages.texts.kit": "Common parts",
+  "languages.files.unfit.one": "{n} file does not fit: see the list.",
+  "languages.files.unfit.other": "{n} files do not fit: see the list.",
   "problem.too_many_files": "At most 10 files at once.",
   "problem.practice_refusal": "Practice: this is how a refusal of the service looks."
 }

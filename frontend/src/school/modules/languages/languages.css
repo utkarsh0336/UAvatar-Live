@@ -22,3 +22,6 @@
   .lg-filters { grid-template-columns: 1fr; }
   .lg-filters .ks-check { margin-block-start: 0; }
 }
+/* The arrow shows the direction of the language itself, whatever the direction of the page. */
+.lg-way { display: inline-grid; }
+.lg-way--back { transform: scaleX(-1); }

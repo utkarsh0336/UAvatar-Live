@@ -11,6 +11,7 @@ export function Parts() {
   const { t } = useTexts();
   const [page, setPage] = useState(3);
   const [picked, setPicked] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
   const sample = new Refused(409, { say: "Practice: this is how a refusal of the service looks.", do: "", code: "practice_refusal" });
   return (
     <>
@@ -56,7 +57,7 @@ export function Parts() {
         <Notice kind="info" title={t("languages.parts.info")} />
         <Notice kind="warning" title={t("languages.honest.title")} />
         <Wrong error={sample} again={() => tell(t("kit.again"))} />
-        <Busy />
+        {loading ? <Busy /> : <Button small onClick={() => (setLoading(true), setTimeout(() => setLoading(false), 4000))}>{t("languages.parts.loading")}</Button>}
         <Empty />
       </Card>
 
@@ -90,7 +91,7 @@ export function Parts() {
         <FileDrop label={t("languages.parts.disabled")} onFiles={() => undefined} disabled />
       </Card>
 
-      <Card title={t("languages.parts.chart")}>
+      <Card>
         <BarChart title={t("languages.parts.chart")} rows={[{ label: "8A", value: 41 }, { label: "8B", value: 27 }, { label: "9A", value: 3 }, { label: "9B", value: 0 }]} />
       </Card>
 

@@ -99,6 +99,14 @@
   "languages.parts.progress": "التقدّم",
   "languages.parts.files": "اختيار الملفات",
   "languages.parts.chart": "الإجابات حسب الصف",
+  "languages.parts.loading": "عرض التحميل لمدة 4 ثوانٍ",
+  "languages.texts.kit": "المكوّنات المشتركة",
+  "languages.files.unfit.zero": "كل الملفات مناسبة.",
+  "languages.files.unfit.one": "ملف واحد غير مناسب: انظر القائمة.",
+  "languages.files.unfit.two": "ملفان غير مناسبين: انظر القائمة.",
+  "languages.files.unfit.few": "{n} ملفات غير مناسبة: انظر القائمة.",
+  "languages.files.unfit.many": "{n} ملفًا غير مناسب: انظر القائمة.",
+  "languages.files.unfit.other": "{n} ملف غير مناسب: انظر القائمة.",
   "problem.too_many_files": "10 ملفات كحد أقصى في المرة الواحدة.",
   "problem.practice_refusal": "تدريب: هكذا يبدو رفض الخدمة."
 }

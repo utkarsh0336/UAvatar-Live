@@ -95,6 +95,12 @@
   "languages.parts.progress": "התקדמות",
   "languages.parts.files": "בחירת קבצים",
   "languages.parts.chart": "תשובות לפי כיתה",
+  "languages.parts.loading": "הצגת טעינה ל־4 שניות",
+  "languages.texts.kit": "רכיבים משותפים",
+  "languages.files.unfit.one": "קובץ אחד לא מתאים: ראו ברשימה.",
+  "languages.files.unfit.two": "שני קבצים לא מתאימים: ראו ברשימה.",
+  "languages.files.unfit.many": "{n} קבצים לא מתאימים: ראו ברשימה.",
+  "languages.files.unfit.other": "{n} קבצים לא מתאימים: ראו ברשימה.",
   "problem.too_many_files": "עד 10 קבצים בבת אחת.",
   "problem.practice_refusal": "תרגול: כך נראה סירוב של השירות."
 }

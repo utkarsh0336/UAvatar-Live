@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { setLanguage, useTexts } from "../../kit/texts";
 import type { Language } from "../../kit/texts-core";
-import { BarChart, Busy, Button, Card, Check, Dialog, Empty, FileDrop, Formula, Icon, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
+import { BarChart, Busy, bytes, Button, Card, Check, Dialog, Empty, FileDrop, Formula, Icon, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
 import { Parts } from "./parts";
 import "./languages.css";
 
@@ -65,6 +65,13 @@ function Mine({ me }: { me: Me }) {
   const [picked, setPicked] = useState<Language>();
   const [wrong, setWrong] = useState<Refused>();
   const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string>();
+  // The message after saving comes in the new language: after the page has turned to it.
+  useEffect(() => {
+    if (!said) return;
+    tell(t(said));
+    setSaid(undefined);
+  }, [said, t]);
   const now = picked ?? mine?.language ?? language;
   const save = async () => {
     setBusy(true);
@@ -72,7 +79,7 @@ function Mine({ me }: { me: Me }) {
     try {
       if (inSchool) await call("PUT", "/languages/mine", { language: now });
       setLanguage(now);
-      tell(t(inSchool ? "languages.mine.saved" : "languages.mine.kept"));
+      setSaid(inSchool ? "languages.mine.saved" : "languages.mine.kept");
     } catch (e) {
       setWrong(e as Refused);
     } finally {
@@ -91,7 +98,7 @@ function Mine({ me }: { me: Me }) {
               <input type="radio" name="language" value={k.code} checked={k.code === now} onChange={() => setPicked(k.code)} />
               <span className="lg-language__name" lang={k.code} dir={k.dir}>{k.name}</span>
               <span className="lg-language__way">
-                <span className={k.dir === "rtl" ? "" : "ks-flip"}><Icon name={k.dir === "rtl" ? "arrowLeft" : "arrowRight"} size={16} /></span>
+                <span className={`lg-way${k.dir === "rtl" ? " lg-way--back" : ""}`}><Icon name="arrowRight" size={16} /></span>
                 {t(k.dir === "rtl" ? "languages.rtl" : "languages.ltr")}
               </span>
               <Pill kind={k.state === "works" ? "good" : "warning"}>{t(`languages.state.${k.state}`)}</Pill>
@@ -133,6 +140,7 @@ function Texts() {
   const { t } = useTexts();
   const { data, error, again } = useCall<{ module: string; en: number; he: number; ar: number }[]>("/languages/texts");
   if (!data) return error ? <Wrong error={error} again={again} /> : <Busy />;
+  const name = (module: string) => (module === "kit" ? t("languages.texts.kit") : t(`${module}.title`) === `${module}.title` ? module : t(`${module}.title`));
   const sum = (code: "en" | "he" | "ar") => data.reduce((all, m) => all + m[code], 0);
   return (
     <>
@@ -142,7 +150,7 @@ function Texts() {
         <Progress label={t("languages.texts.in", { language: "العربية" })} value={sum("ar")} max={sum("en")} hint={t("languages.texts.n", { n: sum("ar") })} />
       </Card>
       <Card>
-        <BarChart title={t("languages.texts.chart")} label={t("languages.texts.module")} value={t("languages.texts.count")} rows={[...data].sort((a, b) => b.en - a.en).map((m) => ({ label: m.module, value: m.en }))} />
+        <BarChart title={t("languages.texts.chart")} label={t("languages.texts.module")} value={t("languages.texts.count")} rows={[...data].sort((a, b) => b.en - a.en).map((m) => ({ label: name(m.module), value: m.en }))} />
       </Card>
     </>
   );
@@ -224,14 +232,14 @@ function Files() {
       const answer = await upload<Checked[]>("/languages/files", files, { progress: setSent });
       setDone(answer);
       const good = answer.filter((f) => f.ok).length;
-      tell(t("languages.files.checked", { n: answer.length }), good === answer.length ? "good" : "bad");
+      tell(good === answer.length ? t("languages.files.checked", { n: answer.length }) : t("languages.files.unfit", { n: answer.length - good }), good === answer.length ? "good" : "bad");
     } catch (e) {
       setWrong(e as Refused);
     } finally {
       setSent(undefined);
     }
   };
-  const size = (n: number) => new Intl.NumberFormat(language, { style: "unit", unit: n >= 1e6 ? "megabyte" : "kilobyte", unitDisplay: "short", maximumFractionDigits: 1 }).format(n >= 1e6 ? n / 1e6 : n / 1e3);
+  const size = (n: number) => bytes(n, language);
   return (
     <>
       <Card title={t("languages.files.title")}>
