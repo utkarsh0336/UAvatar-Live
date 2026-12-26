@@ -47,7 +47,7 @@ class TheLostStylus(unittest.TestCase):
             place, angle = at(i)
             self.assertLess(np.linalg.norm(p.out - place), 4.5, i)
             self.assertLess(abs(p.angle - angle), 5, i)
-        self.assertEqual([found[i].front for i in (2, 9, 11, 15)], [False, False, True, True])
+        self.assertEqual([found[i].front for i in (2, 9, 10, 11, 12, 15)], [0, 0, 0.3, 0.65, 1, 1])  # the hand uncovers it bit by bit
         whole, drawn = held.put_back(layers, 16)
         self.assertEqual(drawn, sorted(found))
         for i in (5, 9):

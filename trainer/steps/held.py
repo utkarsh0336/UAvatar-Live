@@ -32,7 +32,7 @@ class Place:
     out: np.ndarray  # where it leaves the hand
     angle: float
     above: float  # so much of it stands out of the hand
-    front: bool  # the rest lies in front of the hand, not behind it
+    front: float  # so much of the rest is seen in front of the hand, from the fingers downwards: 0 to 1
     old: Line | None = None  # what the model shows of it there
 
 
@@ -187,12 +187,16 @@ def places(layers: np.ndarray, middle: int) -> tuple[dict[int, Place], Line, Lin
             place = (place + seen) / 2
         else:
             place = _at_threads(layers[i], place)
-        out[i], before = Place(place, angle, length, i >= grown, lines[i] if i >= grown else None), float(place[0])
+        out[i], before = Place(place, angle, length, float(i >= grown), lines[i] if i >= grown else None), float(place[0])
     for i in range(grown - 1, begin, -1):  # where a part of the line is seen already, the hand has opened
         found, place = lines[i], out[i]
         if found is None or found.long < 25 or abs(found.angle - place.angle) > 15 or np.linalg.norm(found.tip - place.out) > 20:
             break
-        place.front, place.old = True, found
+        place.front, place.old = 1.0, found
+    opens = min((i for i, p in out.items() if p.front), default=middle)
+    for i, part in zip((opens - 1, opens), UNCOVERED):  # the hand turns and uncovers it bit by bit
+        if i in out:
+            out[i].front = part
     area = [int(h.sum()) for h in hands]
     ways = np.array([p.out for p in out.values()])
     if ways.min() < 40 or ways.max() > len(layers[0]) - 40:
@@ -202,6 +206,7 @@ def places(layers: np.ndarray, middle: int) -> tuple[dict[int, Place], Line, Lin
     return out, first, last
 
 
+UNCOVERED = 0.3, 0.65  # what is seen of the rest in the two pictures in which the hand opens
 COVERED = 11  # so much of it lies under the finger tips, when the rest is in front of the hand
 SHUTTER = 0.28  # of the way from picture to picture: so far a moving hand is blurred
 
@@ -269,7 +274,11 @@ def _draw(layer: np.ndarray, p: Place, long: float, half: float, lit: np.ndarray
     skin = cv2.GaussianBlur(rgb, (0, 0), 1)
     seen = np.clip((p.above + 4 - along) / 2, 0, 1) * (1 - np.clip((skin[..., 0] - skin[..., 2] - 8) / 30, 0, 1))
     if p.front:
-        seen = np.maximum(seen, np.clip((along - p.above - COVERED) / 2 + 0.5, 0, 1))
+        under = p.above + COVERED
+        body = np.clip((along - under) / 2 + 0.5, 0, 1)
+        if p.front < 1:
+            body *= np.clip((under + p.front * (long - under) - along) / 16 + 0.5, 0, 1)  # there the hand still lies over it, without a hard edge
+        seen = np.maximum(seen, body)
     dark = np.clip((beside / half / 2 + 0.15) / 0.65, 0, 1)[..., None] ** 1.3
     much = (there * seen).astype(np.float32)[..., None]
     colour = _blurred((lit * (1 - dark) + shade * dark).astype(np.float32) * much, moves)
