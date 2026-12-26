@@ -160,3 +160,4 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
   .ho-stepper ol { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .ho-show-do .uav-btn { flex: 1; }
 }
+.ho-two:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }

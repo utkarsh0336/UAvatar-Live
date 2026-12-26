@@ -98,7 +98,7 @@ export function Start({ me }: { me: Me }) {
       {data.who === "student" && !data.may_use && <Notice kind="warning" title={t("home.not_yet")} />}
 
       <div className="ho-two">
-        {data.who !== "platform" && (
+        {data.who !== "platform" && data.who !== "trustee" && (
           <Panel icon={ICON.lessons} title={t("home.today")}>
             <Today page={data} />
           </Panel>

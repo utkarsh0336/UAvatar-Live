@@ -180,6 +180,13 @@ def _lessons_of(page: Start, c, school: dict, where: str, values: dict) -> None:
         page.next = _next(c, school, where, values)
 
 
+def _period(page: Start, c, school: dict) -> None:
+    """The office and the principal: the lessons of the whole school that run now or come next today, one period, not the whole day."""
+    _lessons_of(page, c, school, "true", {})
+    left = [x for x in page.lessons if x.now != "done"]
+    page.lessons = [x for x in left if x.at == left[0].at] if left else []
+
+
 def _to_mark(c, me: Person) -> int:
     """Answers that wait for this teacher's mark: of his classes, in the subjects he teaches there."""
     return c.execute("""select count(*) as n from core.event e join core.class_student x on x.person_id = e.person_id
@@ -276,6 +283,7 @@ def _office(c, me: Person, page: Start, school: dict) -> None:
     today = c.execute("select count(*) as n from core.slot where weekday = %s", (school["weekday"],)).fetchone()["n"]
     page.numbers = [Number(key="students", n=n["students"]), Number(key="teachers", n=n["teachers"]), Number(key="classes", n=n["classes"]),
                     Number(key="parents", n=n["parents"]), Number(key="devices_seen", n=n["devices_seen"], of=n["devices"]), Number(key="today_lessons", n=today)]
+    _period(page, c, school)
     away = n["devices"] - n["devices_seen"]
     page.steps = [s for s in (Step(key="devices", path="/machines", module=15, n=away) if away else None,
                               Step(key="without_class", path="/masters", module=18, n=n["without_class"]) if n["without_class"] else None,
@@ -298,6 +306,7 @@ def _principal(c, me: Person, page: Start, school: dict) -> None:
     page.numbers = [Number(key="students", n=n["students"]), Number(key="teachers", n=n["teachers"]), Number(key="classes", n=n["classes"]),
                     Number(key="lessons_3w", n=total["sessions"]), Number(key="attendance", n=_percent(total["came"], total["expected"]) or 0, of=total["expected"]),
                     Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0, of=total["marked"])]
+    _period(page, c, school)
     subjects = c.execute(f"""with s as (select id, subject_id from core.session where state = 'ended' and started_at > now() - interval '{WEEKS}')
         select j.name, (select count(*) from s where s.subject_id = j.id) as sessions,
                count(*) filter (where jsonb_typeof(e.data->'right') = 'boolean') as marked, count(*) filter (where e.data->'right' = 'true'::jsonb) as right_n
