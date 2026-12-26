@@ -39,3 +39,16 @@ def forget_person(c: psycopg.Connection, person_id: str) -> int:
         c.execute("delete from studio.avatar where id = %s", (row["id"],))
         c.execute("delete from core.avatar where id = %s", (row["avatar_id"],))
     return len(rows)
+
+
+def all_avatars(c: psycopg.Connection) -> list[dict]:
+    """For the page "Knowledge admin" only, with db.platform(): every avatar made in the studio, of every school, with its maker and school."""
+    from school import db
+
+    found: list[dict] = []
+    for school in c.execute("select id, name from core.school order by name").fetchall():
+        with db.school_by_id(school["id"]) as s:
+            found += [r | {"school": school["name"]} for r in s.execute(
+                """select a.trainer_id, a.name, p.shown_name as maker, a.state, a.created_at as made_at
+                   from studio.avatar a join core.person p on p.id = a.maker_id order by a.created_at""").fetchall()]
+    return found

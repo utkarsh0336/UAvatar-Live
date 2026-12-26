@@ -8,6 +8,7 @@ import pytest
 
 from school import db
 from school.modules.studio import offers, trainer
+from school.problems import Refused
 
 PDF = ("form.pdf", io.BytesIO(b"%PDF-1.4 signed"), "application/pdf")
 
@@ -147,6 +148,19 @@ def test_what_the_studio_offers(client, as_, make, haifa):
         assert offers.maker(c, a["avatar_id"]) == haifa.id
         assert offers.export_person(c, haifa.id)["avatars"][-1]["name"] == "Ms Rivka"
         assert offers.export_person(c, by_email_id(c, "teacher2@haifa.example")) == {}
+    with db.platform() as p:
+        every = [x for x in offers.all_avatars(p) if x["name"] == "Ms Rivka"]
+        assert every and every[-1]["maker"] == "Dana Levi" and every[-1]["school"] and {"trainer_id", "state", "made_at"} <= set(every[-1])
+    for page in ("overview", "avatars"):
+        assert client.get(f"/knowledge/admin/{page}", headers=as_("platform@uavatar")).status_code == 200
+
+
+def test_a_missing_offer_on_a_server_is_a_clean_answer(monkeypatch):
+    from school.offers import ask
+    monkeypatch.setenv("SCHOOL_LIVE", "1")
+    with pytest.raises(Refused) as no:
+        ask("nobody.nothing", stand_in=[])
+    assert no.value.status == 503 and no.value.problem.code == "not_ready"
 
 
 def by_email_id(c, email: str) -> str:

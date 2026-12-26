@@ -18,12 +18,16 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from school import db, events, rights
+from school.limits import takes_files
 from school.offers import ask
 from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import practice
 
 from . import trainer
+
+CONSENT_MB = 25  # the signed form: module 1 takes 25 MB at most
+PHOTOS_MB = 300  # pictures in one call, all together (module 1: 25 MB for one photo); the pages say it before sending
 
 router = APIRouter()
 
@@ -276,6 +280,7 @@ def avatars(me: Person = maker()) -> Shelf:
 
 
 @router.post("/avatars", status_code=201)
+@takes_files(megabytes=CONSENT_MB)
 def create(name: Annotated[str, Form(min_length=1, max_length=20)], language: Annotated[Literal["en", "he", "ar"], Form()], person: Annotated[Literal["ai", "real"], Form()],
            adult: Annotated[bool, Form(description="The person in the pictures is an adult. Never pictures of a child.")],
            look: Annotated[Literal["man", "woman"], Form()] = "man", voice_words: Annotated[str, Form(max_length=80)] = "",
@@ -355,6 +360,7 @@ def delete(id: UUID, gone: Gone, me: Person = maker()) -> None:
 
 
 @router.post("/avatars/{id}/photos")
+@takes_files(megabytes=PHOTOS_MB)
 def photos(id: UUID, files: Annotated[list[UploadFile], File()], me: Person = maker()) -> list[Upload]:
     """One or more photos. Module 1 checks each one: sharp, one person, enough light, which side. It removes place, time and camera from the file."""
     if not 1 <= len(files) <= MOST_PHOTOS:
