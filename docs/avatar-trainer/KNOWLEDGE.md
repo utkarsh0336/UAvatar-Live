@@ -21,8 +21,10 @@ The address begins with `https://`, or with `http://127.0.0.1` on this PC. A key
 `POST <address>/lesson`
 
 ```json
-{"topic": "simple equations", "level": "beginner", "language": "en"}
+{"topic": "simple equations", "level": "beginner", "language": "en", "avatar": "eitan"}
 ```
+
+`avatar` says which avatar asks: its name in module 1 (`core.avatar.trainer_id` in the school). The knowledge base gives only lessons of the sets that its admin has attached to that avatar. An avatar without a set gets the answer that it has no lessons yet, and teaches nothing.
 
 The answer is a lesson in the form of `Lesson` in [openapi.json](../../trainer/contract/openapi.json). [sample_lesson.json](../../trainer/data/sample_lesson.json) is a complete example. A lesson in another form is refused with one sentence.
 
@@ -43,7 +45,8 @@ The answer is a lesson in the form of `Lesson` in [openapi.json](../../trainer/c
   },
   "before": [],
   "wrong": [],
-  "language": "en"
+  "language": "en",
+  "avatar": "eitan"
 }
 ```
 
@@ -53,6 +56,7 @@ The answer is a lesson in the form of `Lesson` in [openapi.json](../../trainer/c
 | `place` | where the lesson stands: its step, everything that was said until then, the lines on the board, and what will still be said (`later`), so that an answer fits to the rest |
 | `before` | the sentences that were not clear. If there are some: another way, with a new example |
 | `wrong` | the sentences of the last try with a sum that is not right. If there are some: correct them |
+| `avatar` | which avatar asks, as in the lesson. The answer comes only from the sets attached to it; without a set `sure` is false and he says that he has no lessons yet |
 
 The answer:
 

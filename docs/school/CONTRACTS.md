@@ -42,8 +42,8 @@ The first four columns are fixed: build exactly this. The caller names the stand
 |---|---|---|---|
 | `people.agreed(c, person_id, function)` | M03, 3.5 | True when the school and, where needed, a parent said yes to `voice`, `camera`, `history`, `photo` or `outside` | `True` in practice |
 | `masters.allowed(c, avatar_id, text, language)` | M03, 3.8 | `{"ok": bool, "say": str}` | `{"ok": True, "say": ""}` |
-| `knowledge.search(c, text, subject_id, grade, language, n=5)` | M04, 4.2 | list of `{"text", "book", "page", "lesson_id"}`, best first, only approved | `[]` |
-| `knowledge.answer(c, question, lesson_id=None, language="en", level=0.5, before=[])` | M04, 4.3 | `{"kind", "sure", "sentences", "side_note", "sources"}`, as in docs/avatar-trainer/KNOWLEDGE.md | `{"kind": "about the lesson", "sure": False, "sentences": [], "side_note": "", "sources": []}` |
+| `knowledge.search(c, text, subject_id, grade, language, n=5, avatar_id=None)` | M04, 4.2 | list of `{"text", "book", "page", "lesson_id"}`, best first, only approved. With `avatar_id`: only from the sets attached to that avatar, none without a set | `[]` |
+| `knowledge.answer(c, question, lesson_id=None, language="en", level=0.5, before=[], avatar_id=None)` | M04, 4.3 | `{"kind", "sure", "sentences", "side_note", "sources"}`, as in docs/avatar-trainer/KNOWLEDGE.md. With `avatar_id`: only from the sets attached to that avatar; without a set `sure` is False and the sentence says that he has no lessons yet | `{"kind": "about the lesson", "sure": False, "sentences": [], "side_note": "", "sources": []}` |
 | `learning.topics(c, subject_id, grade=None)` | M05, first hour | list of `{"code", "name", "grade"}` | the three topics of `demo.py` |
 | `reports.levels(c, student_id)` | M06, 6.1 | `{topic code: {"level": 0 to 1, "answers": n}}`; fewer than 5 answers: the topic is missing | `{}` |
 | `reports.pdf(html, landscape=False)` | M06, 6.4 | bytes of a PDF, A4 | `None`: the browser prints |
@@ -70,3 +70,25 @@ Module 1 lives in `trainer/` with rules, calls and a service of its own (port 87
 ## 4. Two walls and a door
 
 1. Between schools: the database (`school_app` sees only its school). 2. Inside a school: `rights`. 3. The door: `people.WAYS`, a list of functions that find out who asks. Module 3 (sign-in), module 9 (classroom box) and module 11 (keys for programs) each append one. On a server (`SCHOOL_LIVE=1`) no stand-in works, neither for people nor for missing modules.
+
+## 5. Avatars and their knowledge (the owner's decision, 27 December 2026)
+
+- **Making an avatar:** every adult who can sign in (`rights.may_make_avatar`): pictures, a name, a language and a voice, the checks, the training, looking at it, deleting it. He sees only his own avatars. Pictures of a real person need the signed consent form, as module 1 asks; never pictures of children. A training on a rented GPU costs money: it waits in a queue for the owner's yes. In practice mode the whole way runs at once.
+- **What an avatar knows and teaches** is decided only by UAvatar's own admin (role `platform_admin`) on the page "Knowledge admin": upload books and papers, approve them, bind them into sets (subject, class level, language, version), attach sets to an avatar, take them away, try the avatar with a question and see book and page of the answer.
+- **Nobody else gets in:** no entry in the menu, the page says "no right", and the service refuses every single call, also from the maker of the avatar, the teacher and the school office. The wall is in the service and in the database, not only in the page. The admin signs in with a second factor; each change stands in the log (`events.audit`).
+- **The one place that decides:** `rights.may_manage_knowledge(me, school_id=None)` and, for the calls, `me: Person = rights.knowledge_admin()`. The switch `rights.KNOWLEDGE_BY_SCHOOL_OFFICE` gives the right later to the office of each school, for its own school only (PDF 2.3), without building anything again.
+- **An avatar answers only from the sets attached to it** (`avatar_id` in `knowledge.search` and `knowledge.answer`, `avatar` in the two doors of KNOWLEDGE.md). Without a set it says that it has no lessons yet, and teaches nothing.
+- **A teacher** chooses among the lessons of the attached sets (PDF 2.2) and may hand in material of his own as a proposal, which the admin accepts or refuses (PDF 4.2).
+
+## 6. Parts with numbers of their own (27 December 2026)
+
+| Number | Part | Folders | Prompt |
+|---|---|---|---|
+| 17 | Home, start pages and the show | `school/modules/home`, `frontend/src/school/modules/home` | [M17](modules/M17.md) |
+| 18 | Masters (UMaster): tasks 3.3, 3.4 and 3.7 of module 3 | `school/modules/masters`, `frontend/src/school/modules/masters` | [M18](modules/M18.md) |
+| 19 | Studio: every adult makes avatars | `school/modules/studio`, `frontend/src/school/modules/studio` | [M19](modules/M19.md) |
+| 20 | Live talk of the teacher (module 1) | `trainer/live`, `frontend/src/teacher` | [M20](modules/M20.md) |
+| 21 | Lessons: from a chapter to a lesson (task 4.4 of module 4) | `school/modules/lessons`, `frontend/src/school/modules/lessons` | [M21](modules/M21.md) |
+
+Their ports come from the number as for all others (service 8900 + number, pages 5300 + number). A copy of an agent writes its number into the file `.module` of its folder. No folder may be called `avatars`: git ignores that name.
+

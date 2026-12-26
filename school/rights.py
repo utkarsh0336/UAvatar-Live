@@ -6,9 +6,11 @@ A trustee has no child and no class here, so he sees totals only. What somebody 
 from __future__ import annotations
 
 import psycopg
+from fastapi import Depends
 
-from .people import Person
+from .people import Person, signed_in
 from .problems import Refused
+from .settings import practice
 
 # From which grade on students may use the avatar themselves. Below that only the teacher works with it, in front of the class.
 # Israel: no AI tools for grades 1 to 3, only the ministry's own one for 4 to 6 (guidance of 2026). A country that is not here: ask the owner, until then as in Israel.
@@ -51,3 +53,37 @@ def sees_student(c: psycopg.Connection, me: Person, student_id: object) -> None:
 def students_may_use(c: psycopg.Connection, class_id: object) -> bool:
     row = c.execute("select k.grade, s.country from core.class k join core.school s on s.id = k.school_id where k.id = %s", (str(class_id),)).fetchone()
     return bool(row) and row["grade"] >= STUDENTS_FROM_GRADE.get(row["country"], 7)
+
+
+# What an avatar knows and teaches is decided only by UAvatar's own admin (role platform_admin): the owner's decision of 27 December 2026.
+# The one switch for later (PDF 2.3): True gives the same right to the office of each school, for its own school only. Nothing else has to be built then.
+KNOWLEDGE_BY_SCHOOL_OFFICE = False
+
+
+def may_manage_knowledge(me: Person, school_id: object = None) -> bool:
+    """Upload books and papers, approve them, bind them into sets, attach a set to an avatar, take it away, try an avatar with a question.
+    Nobody else: not the maker of the avatar, not a teacher, not the school office. The admin signs in with a second factor; only practice lets a stand-in in.
+    school_id: the school that the book, the set or the avatar belongs to, if it belongs to one."""
+    second = me.factors >= 2 or practice()
+    if me.is_a("platform_admin"):
+        return second
+    if KNOWLEDGE_BY_SCHOOL_OFFICE and me.is_a("school_admin") and "office" in me.positions:
+        return second and (school_id is None or str(school_id) == me.school_id)
+    return False
+
+
+def knowledge_admin():
+    """For every call of the page "Knowledge admin": `me: Person = rights.knowledge_admin()`. Everybody else is refused, call by call."""
+
+    def allowed(me: Person = Depends(signed_in)) -> Person:
+        if not may_manage_knowledge(me):
+            raise Refused(403, "You do not have the right for this.", "Only the knowledge admin of UAvatar decides what an avatar knows.", code="no_right")
+        return me
+
+    return Depends(allowed)
+
+
+def may_make_avatar(me: Person) -> bool:
+    """Every adult who can sign in may make avatars and sees only his own. A student may not. Pictures of a real person need the signed consent form, never pictures of children."""
+    return me.is_a("teacher", "school_admin", "guardian", "platform_admin") and not me.is_a("student")
+
