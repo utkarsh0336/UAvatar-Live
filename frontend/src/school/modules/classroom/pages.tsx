@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { call, Refused, useCall } from "../../kit/api";
-import type { Me, Page } from "../../kit/pages";
+import type { Page } from "../../kit/pages";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Select, TextInput, Wrong } from "../../kit/ui";
@@ -20,11 +20,6 @@ const KIND: Record<State, "good" | "warning" | "bad" | "info"> = { planned: "inf
 function StatePill({ state }: { state: State }) {
   const { t } = useTexts();
   return <Pill kind={KIND[state]}>{t(`classroom.state.${state}`)}</Pill>;
-}
-
-/** The page "Classroom": a teacher plans and opens a lesson; a student joins the lesson of the own class. */
-function Home({ me }: { me: Me }) {
-  return me.roles.includes("teacher") ? <TeacherHome /> : <StudentHome />;
 }
 
 function TeacherHome() {
@@ -139,7 +134,7 @@ function JoinByQr({ params }: { params: Record<string, string> }) {
   return (
     <>
       <PageHead title={t("classroom.joining")} />
-      {wrong ? <><Wrong error={wrong} /><a href={link("/classroom")}>{t("classroom.to_classroom")}</a></> : <Busy />}
+      {wrong ? <><Wrong error={wrong} /><a href={link("/classroom/lessons")}>{t("classroom.to_classroom")}</a></> : <Busy />}
     </>
   );
 }
@@ -258,7 +253,7 @@ function AskBox({ session, done, room }: { session: string; done?: (q: Asked) =>
   return (
     <div className="cl-ask">
       <form className="cl-ask__text" onSubmit={(e) => (e.preventDefault(), text.trim() && void ask({ way: "text", text }))}>
-        <TextInput label={room ? t("classroom.type_room") : t("classroom.type")} value={text} onChange={(e) => setText(e.target.value)} maxLength={500} autoComplete="off" optional data-first />
+        <TextInput label={room ? t("classroom.type_room") : t("classroom.type")} value={text} onChange={(e) => setText(e.target.value)} maxLength={500} autoComplete="off" data-first />
         <Button kind="primary" type="submit" icon="chat" disabled={!text.trim()}>{t("classroom.send")}</Button>
       </form>
       <fieldset className="cl-pictures">
@@ -342,7 +337,7 @@ function StudentClass({ params }: { params: Record<string, string> }) {
           </Card>
           {answer && (
             <Card title={t("classroom.answer_title")}>
-              <p className="cl-muted">{answer.asked}</p>
+              <p className="cl-muted" dir="auto">{answer.asked}</p>
               <p className="cl-answer" dir="auto">{answer.text}</p>
             </Card>
           )}
@@ -461,7 +456,7 @@ function Console({ params }: { params: Record<string, string> }) {
           </Card>
           <Card title={t("classroom.say_title", { name: s.avatar_name })}>
             <form className="cl-say" onSubmit={(e) => (e.preventDefault(), saying.trim() && void call("POST", `/classroom/sessions/${s.id}/say`, { text: saying }).then(() => setSaying(""), setWrong))}>
-              <TextInput label={t("classroom.say_label")} hint={t("classroom.say_hint")} value={saying} onChange={(e) => setSaying(e.target.value)} maxLength={300} optional />
+              <TextInput label={t("classroom.say_label")} hint={t("classroom.say_hint")} value={saying} onChange={(e) => setSaying(e.target.value)} maxLength={300} />
               <Button type="submit" icon="chat" disabled={!saying.trim() || state === "ended"}>{t("classroom.say_go")}</Button>
             </form>
           </Card>
@@ -535,7 +530,8 @@ function Console({ params }: { params: Record<string, string> }) {
 }
 
 export const pages: Page[] = [
-  { path: "/classroom", title: "classroom.title", roles: ["teacher", "student"], menu: { order: 20, icon: "play" }, view: Home },
+  { path: "/classroom", title: "classroom.title", roles: ["teacher"], menu: { order: 20, icon: "play" }, view: TeacherHome },
+  { path: "/classroom/lessons", title: "classroom.title", roles: ["student"], menu: { order: 20, icon: "play" }, view: StudentHome },
   { path: "/classroom/console/:id", title: "classroom.console", roles: ["teacher"], view: Console },
   { path: "/classroom/screen/:id", title: "classroom.screen", roles: ["teacher"], bare: true, view: Screen },
   { path: "/classroom/join/:code", title: "classroom.joining", roles: ["student"], view: JoinByQr },

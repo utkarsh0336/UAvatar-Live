@@ -254,7 +254,7 @@ def test_join_by_login_from_the_own_page(client, as_, lesson):
 
 def test_the_qr_leads_to_the_join_page(client, as_, lesson):
     answer = client.get(f"/classroom/sessions/{lesson['id']}/qr", headers=as_("teacher@haifa"), params={"address": "http://127.0.0.1:5302/school.html"})
-    assert answer.status_code == 200 and answer.headers["content-type"].startswith("image/svg") and b"<svg" in answer.content
+    assert answer.status_code == 200 and answer.headers["content-type"].startswith("image/svg") and b"<svg" in answer.content and b"xmlns" in answer.content
     assert client.get(f"/classroom/sessions/{lesson['id']}/qr", headers=as_("teacher@haifa"), params={"address": "javascript:alert(1)"}).status_code == 422
     assert client.get(f"/classroom/sessions/{lesson['id']}/qr", headers=as_("student1@haifa"), params={"address": "http://x"}).status_code == 403
 

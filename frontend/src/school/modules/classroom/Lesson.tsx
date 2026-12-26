@@ -109,8 +109,8 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
 
   // Every picture: the board, then him; a soft change between two of his pictures, so a new movement never jumps.
   useEffect(() => {
-    if (!script) return;
-    const ctx = canvas.current!.getContext("2d")!;
+    if (!script || !canvas.current) return;
+    const ctx = canvas.current.getContext("2d")!;
     let frame = 0, last: Figure | null = null, now: Figure | null = null, changed = 0;
     const tick = () => {
       const l = lessonRef.current, m = momentOf(l, performance.now());

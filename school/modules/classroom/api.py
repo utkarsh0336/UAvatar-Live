@@ -463,11 +463,15 @@ def teacher_file(id: UUID, path: str, request: Request, me: Person = need("teach
 @router.get("/sessions/{id}/qr")
 def qr(id: UUID, address: str = Query(max_length=300, pattern=r"^https?://[\w.:\[\]-]+(/[\w./-]*)?$"), me: Person = need("teacher")) -> Response:
     """The QR to join: the address of the pages with the code of the session. Scanned with a phone, it opens the page to join."""
+    import io
+
     import segno
     with db.school(me) as c:
         row = find(c, me, id, lead=True)
     made = segno.make(f"{address}#/classroom/join/{row['code']}", error="m")
-    return Response(made.svg_inline(scale=8, border=2, dark="#1d1530", light="#ffffff", omitsize=True), media_type="image/svg+xml")
+    out = io.BytesIO()  # as a file of its own, with its namespace: an <img> shows only such an SVG
+    made.save(out, kind="svg", scale=8, border=2, dark="#1d1530", light="#ffffff", omitsize=True, xmldecl=False)
+    return Response(out.getvalue(), media_type="image/svg+xml")
 
 
 # --- who is there -----------------------------------------------------------------------------------------------------------------------------------------------

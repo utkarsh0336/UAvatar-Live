@@ -29,7 +29,7 @@
 
 /* The big screen: the whole window, dark around the stage. */
 .cl-screen { min-height: 100dvh; display: grid; align-content: center; gap: var(--uav-s-3); padding: var(--uav-s-4); background: var(--uav-stage); }
-.cl-screen .cl-stage { max-height: calc(100dvh - 9rem); width: auto; max-width: 100%; margin-inline: auto; box-shadow: var(--uav-shadow-pop); }
+.cl-screen .cl-stage { max-height: calc(100dvh - 11rem); width: auto; max-width: 100%; margin-inline: auto; box-shadow: var(--uav-shadow-pop); }
 .cl-screen__bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--uav-s-4); color: #fff; max-width: 1600px; width: 100%; margin-inline: auto; }
 .cl-screen__do { display: flex; flex-wrap: wrap; gap: var(--uav-s-3); align-items: center; }
 .cl-screen__do .uav-btn--ghost { color: #fff; }
