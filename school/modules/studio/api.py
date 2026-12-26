@@ -221,7 +221,7 @@ def _sync(c: psycopg.Connection, row: dict, a: dict | None) -> None:
 
 def _mine(row: dict, a: dict | None, waiting: bool) -> Mine:
     return Mine(id=row["id"], name=row["name"], language=row["language"], speed=float(row["speed"]), person=row["person"], state=row["state"] if a else row["state"], percent=row["percent"],
-                face=(a or {}).get("face", ""), practice=(a or {}).get("practice", True), created_at=row["created_at"], waiting=waiting)
+                face=(a or {}).get("face", ""), practice=practice() or (a or {}).get("practice", True), created_at=row["created_at"], waiting=waiting)
 
 
 def _detail(c: psycopg.Connection, row: dict, a: dict, t: trainer.Trainer) -> Detail:

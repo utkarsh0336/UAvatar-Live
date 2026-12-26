@@ -211,7 +211,7 @@ function One({ params }: { params: Record<string, string> }) {
   };
   if (!a) return error?.status === 404 ? <Empty title={t("problem.no_avatar")}><a href={link("/studio")}>{t("studio.title")}</a></Empty> : error ? <Wrong error={error} again={load} /> : <Busy />;
   const now = stepOf(a);
-  const Step = [Pictures, Working, Voices, Train, Look, Ready][now];
+  const Step = RUNNING.includes(a.state) ? Working : [Pictures, Working, Voices, Train, Look, Ready][now];
   return (
     <>
       <a className="sd-back" href={link("/studio")}><Icon name="arrowLeft" size={16} />{t("studio.title")}</a>
