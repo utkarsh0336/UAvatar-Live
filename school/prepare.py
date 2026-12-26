@@ -6,6 +6,7 @@ without disturbing the others.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -59,14 +60,23 @@ def packages() -> str:
     return "loaded"
 
 
+def missing(folder: Path) -> list[str]:
+    """The packages of package.json that are not in node_modules: a folder that had them before may lack the newest ones."""
+    wanted = json.loads((folder / "package.json").read_text("utf-8"))
+    return [n for n in {**wanted.get("dependencies", {}), **wanted.get("devDependencies", {})} if not (folder / "node_modules" / n / "package.json").is_file()]
+
+
 def website() -> str:
-    if (REPO / "frontend/node_modules/vite").is_dir():
+    folder = REPO / "frontend"
+    if not missing(folder):
         return "are there"
     npm = shutil.which("npm")
     if not npm:
         return "are missing: the pages need Node.js 22 or newer, https://nodejs.org"
     print("The free packages of the website are loaded ...", flush=True)
-    subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=REPO / "frontend", check=True, stdout=subprocess.DEVNULL)
+    # A new folder gets exactly the list; a folder that has them already only gets what is missing (npm ci would first delete all, also under running pages).
+    first = not (folder / "node_modules/vite").is_dir()
+    subprocess.run([npm, "ci" if first else "install", "--no-audit", "--no-fund"], cwd=folder, check=True, stdout=subprocess.DEVNULL)
     return "loaded"
 
 
