@@ -5,7 +5,7 @@
   "knowledge.ai": "אווטאר AI",
   "knowledge.do": "פעולה",
   "knowledge.grade": "כיתה {n}",
-  "knowledge.books_pages": "{books} ספרים, {pages} עמודים",
+  "knowledge.books_pages": "ספרים: {books}, עמודים: {pages}",
   "knowledge.set.line": "{subject} · כיתה {grade} · {language}",
   "knowledge.stat.avatars": "אווטארים",
   "knowledge.stat.with_sets": "אווטארים עם שיעורים",

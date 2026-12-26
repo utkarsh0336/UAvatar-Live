@@ -718,7 +718,8 @@ function Material({ me }: { me: Me }) {
               <Icon name="upload" size={28} />
               <b>{file ? file.name : t("knowledge.upload.drop")}</b>
               <span className="kn-muted">{t("knowledge.upload.kinds")}</span>
-              <input type="file" className="kn-file" accept=".pdf,.docx,.pptx,.txt,.png,.jpg,.jpeg,.webp,.gif" onChange={(e) => (setFile(e.target.files?.[0]), setSent(false))} />
+              <span className="kn-choose">{t("knowledge.upload.choose")}</span>
+              <input type="file" className="ks-hidden" accept=".pdf,.docx,.pptx,.txt,.png,.jpg,.jpeg,.webp,.gif" onChange={(e) => (setFile(e.target.files?.[0]), setSent(false))} />
             </label>
             <TextInput label={t("knowledge.book.title")} name="title" maxLength={200} />
             <div className="kn-three">
