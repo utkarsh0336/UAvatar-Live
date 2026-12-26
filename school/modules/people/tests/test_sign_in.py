@@ -111,6 +111,8 @@ def test_uavatars_admin_has_two_factors_and_the_knowledge_right(monkeypatch):
     assert person.factors == 2
     monkeypatch.setenv("SCHOOL_LIVE", "1")
     assert rights.may_manage_knowledge(person), "on a server only with the second factor"
+    with db.platform() as c:
+        assert {r["what"] for r in c.execute("select what from core.platform_audit where person_id = %s", (person.id,)).fetchall()} >= {"people.start_used", "people.signed_in"}
     assert not rights.may_manage_knowledge(person.__class__(**{**person.__dict__, "factors": 1}))
 
 

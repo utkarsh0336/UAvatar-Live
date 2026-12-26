@@ -144,14 +144,14 @@ def wait(c: psycopg.Connection, login: str, address: str) -> int:
 
 
 def note(login: str, address: str, step: str, ok: bool, who: Account | None = None, *log: str) -> None:
-    """In a transaction of its own, so that it stays also when the call says no. For a school's people, `log` goes into its audit log too (PDF 9.5):
+    """In a transaction of its own, so that it stays also when the call says no. `log` goes into the audit log of the school, or of the platform (PDF 9.5):
     people.signed_in, people.sign_in_failed, people.start_used. Never a password or a code."""
     with db.door() as c:
         c.execute("insert into people.attempt (address, login, person_id, school_id, step, ok) values (%s, %s, %s, %s, %s, %s)",
                   (address, login, who.id if who else None, (who.school_id or None) if who else None, step, ok))
-    if who and who.school_id and log:
+    if who and log:
         me = who.person(1)
-        with db.school(me) as c:
+        with db.school(me) if who.school_id else db.platform() as c:  # UAvatar's own people: core.platform_audit
             for what in log:
                 events.audit(c, me, what, who.uid, step=step, address=address)
 
