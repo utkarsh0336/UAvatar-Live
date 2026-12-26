@@ -9,6 +9,7 @@ Read this once completely. It saves you from building something that is there, a
 | Rows of the own school | `with db.school(me) as c:` one transaction, rows are dictionaries, values always as parameters | `school/db.py` |
 | Work without a person (at night) | `db.school_by_id(id)`; for UAvatar itself `db.platform()` | `school/db.py` |
 | Who may call | `me: Person = need("teacher", "school_admin")` | `school/people.py` |
+| How much a call may send | Every call at most 1 MB (JSON, a short recording). A call that takes files declares it: `@takes_files(megabytes=30)` under `@router.post(…)`; then the person must be signed in before a byte is read, and the door adds 1 MB for the form around the files; more is refused with 413 `body_too_large` at once (Content-Length) or while it streams, and `upload()` of the pages tells it. Pages: `<FileDrop maxTotal={…}>` says it before sending | `school/limits.py`; tests in `school/tests/test_limits.py` |
 | Which class, which student | `rights.classes`, `students`, `sees_class`, `sees_student`, `students_may_use` | `school/rights.py` |
 | Saying no | `raise Refused(404, "There is no such quiz.", code="no_quiz")`; the page shows the text `problem.no_quiz` of its language | `school/problems.py` |
 | What happened | `events.record(c, me, "answer.given", session=…, person=…, data={…})`; kinds in `events.json` | `school/events.py` |
@@ -20,6 +21,8 @@ Read this once completely. It saves you from building something that is there, a
 | Calls from a page | `useCall<T>("/learning/quizzes")`, `call("POST", …)` | `frontend/src/school/kit/api.ts` |
 | Texts, dates, numbers | `const { t, date } = useTexts()`; with a number `t("quiz.left", { n })` | `frontend/src/school/kit/texts.ts` |
 | Buttons, fields, tables, dialogs, states | the parts of the kit | `frontend/src/school/kit/ui.tsx` |
+| Tabs, choosing files, progress, long lists, the message after saving, charts, mathematics left to right | `<Tabs>`, `<FileDrop>` with `upload(path, files, { progress })`, `<Progress>`, `<Pager>` with `pageCount`/`pageOf`, `tell(t("kit.saved"))`, `<BarChart>`, `<Formula>`/`ltr()`; all of them at work on the page "Languages", every state on `/languages/parts` | `frontend/src/school/kit/ui.tsx`, `api.ts`; rules of language in `docs/school/GLOSSARY.md` |
+| Mathematics inside Hebrew and Arabic (an equation must never be torn apart) | Written in the page: `<Formula>2x + 3 = 11</Formula>`. A whole sentence from texts or data (a caption, a sentence of the teacher, a title, an `aria-label`, a caption track): `keepMath(t("lesson.caption"))` or `keepMath(line.text)`; every piece of mathematics in it stays whole and left to right, full stop and brackets stay with the sentence, English comes back as it is. One piece as a plain string: `ltr("x = 4")`. All three from `../../kit/ui`; at work on "Languages", tab "My language" | `frontend/src/school/kit/parts.ts`, `ui-more.tsx`; tests in `kit.test.ts` |
 
 **A new module part is found by itself:** `school/modules/<name>/api.py` with a `router` (its calls begin with `/<name>`), `migrations/*.sql`, `events.json`, `offers.py`, `tests/`; `frontend/src/school/modules/<name>/pages.tsx` with `pages`, `texts/en.json`, `he.json`, `ar.json`, `offers.tsx`.
 
@@ -57,6 +60,7 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `licences.allows(c, school_id, what)` | M12, 12.1 | True for `session`, `student`, `camera`, `assistant`, `api` | `True` in practice |
 | `machines.face(c, session_id)` | M15, 15.2 | `{"state": "starting", "ready", "waiting" or "none", "address": str, "wait": seconds}` | `{"state": "none", "address": "", "wait": 0}`: the practice teacher |
 | `safety.keep_days(kind)` | M14, 14.1 | days until deletion | `365` |
+| `languages.of(c, person_id)` | M07, 7.1 | `"en"`, `"he"` or `"ar"`: the language in which this person reads the pages and the avatar speaks with him (his choice on the page "Languages", else his own, else that of the school) | `"en"` |
 | `<module>.export_person(c, person_id)` | every module with data of a person | a dictionary with everything it holds about him | `{}` |
 | `classroom.send(c, session_id, kind, data, to="all")` | M02, 2.1 | sends to the screens of a session: `all`, `teacher`, `students` or one person's id | `None` |
 | `<Offered name="access.Captions" text lang />` | M08, 8.1 | captions as the student has set them | the text in a `<p>` |
