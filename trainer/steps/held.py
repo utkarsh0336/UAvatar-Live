@@ -240,8 +240,9 @@ def _colours(layer: np.ndarray, found: Line, begin: float, end: float) -> tuple[
     way = _way(found.angle)
     at = found.tip + np.linspace(begin, end, 30)[:, None] * way
     across = np.array([way[1], -way[0]])
-    sides = [np.median([layer[int(round(y)), int(round(x)), :3] for x, y in at + s * across], axis=0) for s in (-1.5, 2)]
-    return tuple(sorted(sides, key=lambda c: -c.sum()))
+    sides = [np.median([layer[int(round(y)), int(round(x)), :3] for x, y in at + s * across], axis=0) for s in np.arange(-2.5, 3, 0.5)]
+    lit = int(np.argmax([c.sum() for c in sides[:7]]))
+    return sides[lit], sides[min(lit + 6, len(sides) - 1)]  # the light comes from the left: the shaded side is 3 pixels further
 
 
 def _blurred(picture: np.ndarray, way: np.ndarray) -> np.ndarray:
