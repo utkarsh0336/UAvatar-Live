@@ -21,7 +21,7 @@ from ..jobs.plan import movements_in_order, plan
 from ..lists import load
 from ..steps import clips, clips_names, figure, look_back
 from ..tools import Ended
-from .helper import Folder, KIT
+from .helper import Folder, drawn
 from .test_desktop import Page
 from .test_jobs import avatar, finish_all
 
@@ -230,7 +230,8 @@ class TheOrder(unittest.TestCase):
         asked, stop = [], RuntimeError("enough")
         with mock.patch.object(look_back, "stylus", return_value=((777, 339), (924, 394))), mock.patch.object(look_back.HAND, "ask", side_effect=lambda what, how: asked.append(how) or (_ for _ in ()).throw(stop)), \
                 tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(RuntimeError, "enough"):
-            pose, front = Path(folder) / "pose.png", KIT / "photos/head_front.png"
+            pose, front = Path(folder) / "pose.png", Path(folder) / "front.jpg"
+            front.write_bytes(drawn())  # on GitHub there is no photo of the kit
             Image.new("RGBA", (960, 960), (90, 120, 170, 255)).save(pose)
             look_back.make(pose, None, front, front, "man", 1, Path(folder))
         self.assertEqual((asked[0]["text"], len(asked[0]["pictures"])), (look_back.TURN.format(person="man"), 2))
