@@ -15,6 +15,7 @@ from ..contract import Cue, Lesson
 from ..lists import load
 from . import timeline
 from .chooser import AtRandom, Chooser, Moment
+from .chooser import chooser as of_this_device
 
 GAP = 0.05  # a shorter time between two movements is no gap: the next picture follows
 MOST = 81 / 16  # one clip that starts and ends in the same pose: 81 pictures at 16 a second
@@ -93,7 +94,7 @@ def full(lesson: Lesson, chooser: Chooser | None = None) -> list[Cue]:
     """The whole plan of a lesson: the timeline, every second of the body, the expressions and the views."""
     cues = timeline.plan(lesson)
     end = timeline.length(cues)
-    body = Body(chooser or AtRandom(_seed(lesson)), lesson.mood)
+    body = Body(chooser or of_this_device(_seed(lesson)), lesson.mood)
     steps = {s.id: s for s in lesson.steps}
     said = sorted((c for c in cues if c.what == "say"), key=lambda c: c.at)
     waits = [c for c in cues if c.what == "wait"]
@@ -228,12 +229,14 @@ def react(event: str, pose: str, mood: str, checked: bool = False, waited: float
     body = body or Body(AtRandom(0), mood)
     off = off_in(mood)
     if event == "student.speaks":
-        options = [m for m in neutral(pose, "listen")] or neutral("ready", "listen")
+        h = pose.removeprefix("write")
+        options = neutral(pose, "listen") or ([f"back_{h}"] if h != pose else neutral(pose, "wait"))  # at the board he looks back over the shoulder
         return [("movement", body.chooser.choose(options, Moment(mood=mood)), "student.speaks, from the present pose"), ("expression", "listening", "student.speaks")]
     if event == "answer.preparing":
         if waited < THINK_AFTER:
             return []
-        return [("movement", body.chooser.choose(["think_1", "think_2"], Moment(mood=mood)), "answer.preparing, after one second"), ("expression", "thinking", "answer.preparing")]
+        thinks = [("movement", body.chooser.choose(["think_1", "think_2"], Moment(mood=mood)), "answer.preparing, after one second")] if pose == "ready" else []
+        return [*thinks, ("expression", "thinking", "answer.preparing")]
     if event == "class.silent":
         return [("movement", body.chooser.choose([f"ask_{i}" for i in (1, 2, 3)], Moment(mood=mood)), "class.silent"), ("expression", "go_on", "class.silent")]
     if event in ("answer.right", "answer.wrong", "answer.yes", "answer.no"):

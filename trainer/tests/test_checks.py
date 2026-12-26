@@ -229,6 +229,17 @@ class Voice(unittest.TestCase):
         self.assertEqual(voice.missing("The angle is ninety degrees", "the angle is degrees"), ["ninety"])
         self.assertEqual(voice.understood("", "anything"), 1.0)
 
+    def test_numbers_as_the_hearing_writes_them(self):
+        for said, heard in (("Three x plus five minus five equals twenty minus five.", "3x plus 5 minus 5 equals 20 minus 5"), ("X equals fifteen divided by three.", "X = 15 ÷ 3."),
+                            ("Two hundred and five", "200 and 5"), ("Six thousand forty-one kilometres", "6,041 kilometres"), ("Two point five percent", "2.5%")):
+            self.assertEqual(voice.missing(said, heard), [], said)
+        self.assertEqual(voice.missing("Three x equals twenty.", "3x equals 12"), ["twenty"])
+
+    def test_a_name_may_be_written_in_another_way(self):
+        self.assertEqual(voice.missing("Hello, class. I'm Eitan.", "Hello class, I'm Aton.", ["Eitan"]), [])
+        self.assertEqual(voice.missing("Hello, class. I'm Eitan.", "Hello class, I'm Aton."), ["eitan"])
+        self.assertEqual(voice.missing("Hello, class. I'm Eitan.", "Hello class, I'm", ["Eitan"]), ["eitan"], "but it has to be spoken")
+
     def test_the_check(self):
         said = {"a.wav": "Look at the board.", "b.wav": "Now we add the two angles together."}
         right = voice.check([(Path(f), s) for f, s in said.items()], lambda f: said[f.name])
