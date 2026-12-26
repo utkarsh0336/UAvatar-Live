@@ -1031,9 +1031,10 @@ def even_turn(layers: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.nda
 
 
 def face_light(layers: np.ndarray, seen: list[dict[str, float] | None]) -> Check:
-    """How much the light on the face changes while he looks straight at the class, 0 to 100. What one picture alone shows does not count."""
+    """How much the light on the face changes while he looks straight at the class, 0 to 100. What one picture alone shows does not count, and no picture in which he turns his head a
+    little more than in the first one: there the cheek gets other light, that is no fault."""
     turns = _each(_turn, layers)
-    straight_ = [i for i, h in enumerate(seen) if h and seen[0] and abs(h["angle"] - seen[0]["angle"]) < 8 and abs(turns[i] - turns[0]) < 0.035]
+    straight_ = [i for i, h in enumerate(seen) if h and seen[0] and abs(h["angle"] - seen[0]["angle"]) < 8 and abs(turns[i] - turns[0]) < 0.025]
     if len(straight_) < max(3, len(layers) / 3):
         return result("clip", "light of the face", None, None, "")  # he turns away, or his face is not seen
     found = np.array(_each(lambda i: light.zones(layers[i], _place(seen[i], layers.shape[1]), seen[i]["angle"]), straight_))

@@ -377,6 +377,13 @@ class TheLight(unittest.TestCase):
         self.assertTrue(self.seen(done).ok and self.seen(done).value < 2, self.seen(done))
         self.assertTrue((done[..., 3] == him[..., 3]).all(), "his outline stays")
 
+    def test_a_head_that_turns_a_little_is_not_compared(self):
+        """Then the cheek gets other light, that is no fault."""
+        layers = np.stack([self.him(shadow=0.3 if 4 <= i < 8 else 0) for i in range(12)])
+        for turn, ok in ((0.0, False), (0.03, True)):
+            with mock.patch.object(f, "_turn", lambda p: 0.0 if np.array_equal(p, layers[0]) else turn):
+                self.assertIs(f.face_light(layers, [self.HEAD] * 12).ok, ok)
+
     def test_in_a_turn_nothing_changes(self):
         layers = [self.him(w) for w in (1, 1.05, 1.1, 1.05, 1)]
         self.assertTrue((self.even(layers, self.him(), self.him(), turn=0.2) == np.stack(layers)).all())
