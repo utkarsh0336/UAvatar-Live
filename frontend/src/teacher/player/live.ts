@@ -29,7 +29,7 @@ export class Live {
   /** The pictures of the live face go there. */
   face: { take: (m: Schemas["FacePicture"], jpeg: ArrayBuffer) => void } | null = null;
   /** What the service says about the talk as on a call (calling.ts). Not a message of the contract: trainer/live/call.py. */
-  calling: { take: (m: CallNews) => void } | null = null;
+  calling: { take: (m: CallNews) => void; lost: () => void } | null = null;
   private before: FromServer | null = null; // its sound or picture is the next binary message
   private socket: WebSocket | null = null;
   private tries = 0;
@@ -70,6 +70,7 @@ export class Live {
       this.open = false;
       if (was) {
         this.lost++;
+        this.calling?.lost(); // first: a talk that breaks keeps the lesson where it is
         this.asking?.lost();
       }
       this.changed();

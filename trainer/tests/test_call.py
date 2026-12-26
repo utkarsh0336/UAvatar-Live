@@ -202,7 +202,7 @@ class Talking(unittest.TestCase):
         self.assertEqual(said[-1], "If we take five from both sides, it stays level.", "and the rest of the thought")
 
     def test_stop_lets_the_thought_go(self):
-        call = self.run_call([0.3, "Why do we have to do it on both sides?", ("into", 0.3), "Stop, I got it.", ("until_quiet",)])
+        call = self.run_call([0.3, "Why do we have to do it on both sides?", ("into", 0.3), "Stop, I got it.", ("until_quiet",)], seconds=0.3)
         said = self.says(call)
         self.assertNotIn("If we take five from both sides, it stays level.", said)
         self.assertIn(said[-1], turns.SAY["stop"])
@@ -229,6 +229,57 @@ class Talking(unittest.TestCase):
         said = self.says(call)
         self.assertIn(turns.SAY["no_lessons"][0], said[:2])
         self.assertNotIn("Three x means three times x.", said)
+
+    def test_a_sign_at_once_and_without_a_sound(self):
+        call = self.run_call([0.3, "Why do we", 1.4, "have to do it on both sides?", ("until_quiet",)])
+        events = call.record.events
+        signs = [(t, d) for t, w, d in events if w == "sign" and d.get("silent")]
+        self.assertEqual(len(signs), 1, "every turn gets one sign")
+        first_words = next(t for t, w, _ in events if w == "says")
+        self.assertLess(signs[0][0], first_words)
+        self.assertLessEqual(max(call.first["sign"]), 0.45, "about 0.3 s after the voice stopped")
+        self.assertTrue(any(isinstance(m, CallNews) and m.now == "heard" for m in self.sent), "the page shows that he heard")
+        heard_at = next(i for i, m in enumerate(self.sent) if isinstance(m, CallNews) and m.now == "heard")
+        self.assertFalse([m for m in self.sent[:heard_at] if isinstance(m, Sound) and m.text], "no sound with the sign")
+
+    def test_a_weak_ear_does_not_end_the_turn(self):
+        """The ear writes "fly do we've" with little certainty: the pause decides, so he waits the long time."""
+        async def go():
+            call = Call(Hands(hear=lambda sound: ("fly do we've", 0.5), think=Mind(), speak=lambda t, tone: Spoken(b"", 0.5, ()), practice="test"),
+                        self._send, seed=2)
+            await call.open(greet=False)
+            for p in quiet(0.6) + hum(0.8):
+                call.piece(p)
+                await asyncio.sleep(0.02)
+            for p in quiet(1.6):  # a pause for thinking of 1.6 s
+                call.piece(p)
+                await asyncio.sleep(0.02)
+            ended = any(w == "student ends" for _, w, _ in call.record.events)
+            await call.close()
+            return ended
+        self.assertFalse(asyncio.run(go()), "a pause of 1.6 s after unsure words is no end")
+
+    async def _send(self, m, sound: bytes):
+        self.sent.append(m)
+
+    def test_without_a_set_the_lesson_does_not_go_on(self):
+        async def go():
+            call = Call(Hands(hear=lambda sound: ("What does three x mean?", 1.0), think=lambda q, s: knowledge.Reply(kind="about the lesson", sure=False),
+                              speak=lambda t, tone: Spoken(b"", 0.2, ()), lessons=lambda: False, practice="test"), self._send, seed=2)
+            await call.open(greet=False)
+            await call.stopped(playing=True)  # the student spoke into the running lesson
+            for p in quiet(0.6) + hum(1.2) + quiet(1.5):
+                call.piece(p)
+                await asyncio.sleep(0.02)
+            for _ in range(100):
+                if call.state == "quiet":
+                    break
+                await asyncio.sleep(0.02)
+            await call.close()
+            return call
+        call = asyncio.run(go())
+        self.assertIn(turns.SAY["no_lessons"][0], [d["text"] for _, w, d in call.record.events if w == "says"])
+        self.assertFalse([m for m in self.sent if isinstance(m, CallNews) and m.lesson], "he teaches nothing: the lesson stays where it stopped")
 
     def test_a_silent_student_gets_a_friendly_word(self):
         import trainer.live.call as c
@@ -328,6 +379,59 @@ class TheKey(unittest.TestCase):
         self.assertFalse(honest.sure, "without the key he says honestly that he does not know it")
         self.assertIsNone(seen[-1][1])
 
+    def serve(self, answer):
+        """A small door: answer(path, headers, body) -> (code, json, more headers). Returns its address and what it saw."""
+        import http.server
+        import threading
+        seen = []
+
+        class Door(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"null")
+                seen.append((self.path, self.headers.get("Authorization"), body))
+                code, out, more = answer(self.path, self.headers, body)
+                data = json.dumps(out).encode()
+                self.send_response(code)
+                for k, v in {"Content-Type": "application/json", "Content-Length": str(len(data)), **more}.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Door)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}", seen
+
+    def test_never_with_the_key_to_another_address(self):
+        thief, stolen = self.serve(lambda *a: (200, {"kind": "about the lesson", "sure": True, "sentences": ["Mine."]}, {}))
+        door, _ = self.serve(lambda *a: (302, {}, {"Location": f"{thief.replace('127.0.0.1', '127.0.0.2')}/stolen"}))
+        door2, _ = self.serve(lambda *a: (302, {}, {"Location": f"{thief}/stolen"}))
+        asked = knowledge.Asked(question="What does three x mean?", place=knowledge.Place(lesson="l", title="t", step="s"), avatar="eitan")
+        for address in (door, door2):
+            with self.assertRaises(knowledge.NoAnswer) as no:
+                knowledge.Http(f"{address}/knowledge/teacher", key="k-secret-9").ask(asked)
+            self.assertIn("302", str(no.exception))
+            self.assertNotIn("k-secret-9", str(no.exception))
+        self.assertEqual(stolen, [], "a redirect is refused: nothing went on, with or without the key")
+
+    def test_the_school_says_whether_he_has_sets(self):
+        def answer(path, headers, body):
+            if not body.get("topic"):
+                return 422, {"say": "topic: at least 1 character.", "code": "wrong_input"}, {}
+            if body.get("avatar") == "noa":
+                return 404, {"say": "I have no lessons yet. Our knowledge admin has not given me any books.", "code": "no_lessons"}, {}
+            return 404, {"say": "There is no approved lesson for this topic in the books of this avatar yet.", "code": "no_lesson"}, {}
+        address, seen = self.serve(answer)
+        door = knowledge.Http(f"{address}/knowledge/teacher", key="k-test-1")
+        self.assertFalse(knowledge.has_lessons(door, "noa", "en", "Find the value of x"))
+        self.assertTrue(knowledge.has_lessons(door, "eitan", "en", "Find the value of x"), "sets, only not for this topic")
+        self.assertTrue(knowledge.has_lessons(door, "eitan"), "never an empty topic")
+        self.assertTrue(all(b["topic"] and b["avatar"] for _, _, b in seen))
+        self.assertEqual(knowledge.door_of(door), "school")
+
     def test_where_the_key_comes_from(self):
         with mock.patch.dict(os.environ, {"TRAINER_KNOWLEDGE_KEY": "k-env-3"}):
             self.assertEqual(knowledge.device_key(), "k-env-3")
@@ -340,6 +444,9 @@ class TheKey(unittest.TestCase):
 
 class _NoSpeech:
     own = None
+
+    def kind(self) -> str:
+        return "none"
 
     def practice(self) -> str:
         return "none"

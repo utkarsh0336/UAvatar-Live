@@ -117,7 +117,7 @@ class Talk:
 
         def lessons() -> bool | None:
             if self._lessons is None:
-                self._lessons = contents.has_lessons(self.source, self.avatar, lesson.language)
+                self._lessons = contents.has_lessons(self.source, self.avatar, lesson.language, lesson.title)
             return self._lessons
 
         def hear(sound: bytes) -> tuple[str | None, float]:
@@ -125,7 +125,7 @@ class Talk:
 
         practice = [p for p in (self.speech.practice(), "the knowledge of this PC" if self.source.name == "local" else "") if p]
         return Hands(hear=hear, think=think, speak=lambda text, tone: self.speech.speak(text, tone_of(text, mood=lesson.mood) if tone == "calm" else tone),
-                     lessons=lessons, practice=" and ".join(practice))
+                     lessons=lessons, practice=" and ".join(practice), voice=self.speech.kind(), door=contents.door_of(self.source))
 
     async def take(self, w: Waiting) -> None:
         if len(self.queue) >= MOST_WAITING:

@@ -33,7 +33,7 @@ interface Loaded {
   geometry: Geometry;
   folder: string;
   /** What of it is only practice, for the label. */
-  practice: string;
+  practice: { still: boolean; voice: boolean };
 }
 
 /** The first avatar with a finished sample lesson, or the one that the address names. */
@@ -46,7 +46,7 @@ async function load(wanted: string): Promise<Loaded | string> {
     if (!avatar || !lesson) continue;
     const folder = lesson.file.replace(/[^/]+$/, "");
     const [text, geometry] = await Promise.all([get<Lesson>(`/avatars/${id}/files/${lesson.file}`), get<Geometry>(`/avatars/${id}/files/${folder}timeline.json`)]);
-    const practice = [avatar.poses.some((p) => p.practice) && "still pictures", lesson.practice && "a stand-in voice"].filter(Boolean).join(" and ");
+    const practice = { still: avatar.poses.some((p) => p.practice), voice: !!lesson.practice };
     return { avatar, lesson: text, geometry, folder, practice };
   }
   return wanted ? `The avatar “${wanted}” has no finished sample lesson yet.` : "No avatar has a finished sample lesson yet. Train one first, in practice mode if you like.";
@@ -67,7 +67,7 @@ export function TeacherPage() {
   useEffect(() => {
     void load(address[0] ?? "").then(setLoaded);
   }, [address]);
-  if (!loaded) return <main className="tc-page"><p className="tc-note">The lesson is loading.</p></main>;
+  if (!loaded) return <main className="tc-page" dir={talkTexts().dir} lang={talkTexts().lang}><p className="tc-note">{talkTexts().t("loading")}</p></main>;
   if (typeof loaded === "string") return <main className="tc-page"><p className="tc-note">{loaded}</p></main>;
   return <Player {...loaded} clips={address[1] === "clips"} />;
 }
@@ -427,53 +427,57 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   };
 
   return (
-    <main className="tc-page">
+    <main className="tc-page" dir={talk.dir} lang={talk.lang}>
       <header className="tc-head">
         <h1>{lesson.title}</h1>
         <p className="tc-who">
-          {avatar.name}, {avatar.person === "ai" ? "an AI teacher, not a real person" : "an avatar"}
-          {practice && <span className="tc-label">Practice: {practice}</span>}
-          {shown.face && <span className="tc-label">{shown.face}: only the mouth moves, with the loudness of the voice</span>}
+          <bdi>{avatar.name}</bdi>, {avatar.person === "ai" ? talk.t("ai") : talk.t("avatar")}
+          {(practice.still || practice.voice) && (
+            <span className="tc-label">
+              {talk.t("practice")} {[practice.still && talk.t("practiceStill"), practice.voice && talk.t("practiceVoice")].filter(Boolean).join(talk.lang === "en" ? " and " : ` ${talk.t("and")}`)}
+            </span>
+          )}
+          {shown.face && <span className="tc-label">{shown.face === "Practice face" ? talk.t("faceOnly") : <><bdi>{shown.face}</bdi>: only the mouth moves, with the loudness of the voice</>}</span>}
           {real.length > 0 && real.length < avatar.movements.length && (
-            <span className="tc-label">{real.length} of {avatar.movements.length} movements are ready. Where one is missing, he waits, writes or stands still.</span>
+            <span className="tc-label">{talk.t("movements", { n: real.length, all: avatar.movements.length })}</span>
           )}
         </p>
       </header>
       <div className="tc-frame" ref={frame}>
-        <canvas ref={canvas} width={geometry.stage.size[0]} height={geometry.stage.size[1]} aria-label={`${avatar.name} teaches at the smart board`} role="img" />
+        <canvas ref={canvas} width={geometry.stage.size[0]} height={geometry.stage.size[1]} aria-label={talk.t("teaches", { name: avatar.name })} role="img" />
         <p className="tc-caption" aria-live="polite">{shown.ask.active ? shown.ask.caption : shown.say}</p>
       </div>
-      <div className="tc-controls" role="group" aria-label="The lesson">
+      <div className="tc-controls" role="group" aria-label={talk.t("lessonGroup")}>
         <button type="button" onClick={() => {
           asking.finish(false); // the student does not want to hear the rest of the answer
           toggle();
-        }}>{shown.playing ? "Pause" : shown.t > 0 && shown.t < geometry.length ? "Go on" : "Play"}</button>
+        }}>{shown.playing ? talk.t("pause") : shown.t > 0 && shown.t < geometry.length ? talk.t("goOn") : talk.t("play")}</button>
         <button type="button" onClick={() => {
           asking.finish(false);
           line.current?.send({ type: "back" });
           go(stepBack(geometry, clock.current.t));
-        }}>One step back</button>
+        }}>{talk.t("back")}</button>
         <span className="tc-time">{minutes(shown.t)} / {minutes(geometry.length)}</span>
-        <span className="tc-views" role="group" aria-label="View">
+        <span className="tc-views" role="group" aria-label={talk.t("view")}>
           {(["auto", "close", "board"] as const).map((v) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
-              {{ auto: "As the lesson says", close: "Close-up", board: "Board" }[v]}
+              {talk.t(v)}
             </button>
           ))}
         </span>
         {shown.pages > 1 && (
-          <span className="tc-views" role="group" aria-label="Pages of the board">
+          <span className="tc-views" role="group" aria-label={talk.t("pages")}>
             {Array.from({ length: shown.pages }, (_, i) => (
               <button key={i} type="button" aria-pressed={shown.page === i} onClick={() => setLookAt(i === pageAt(board, clock.current.t) ? null : i)}>
-                Page {i + 1}
+                {talk.t("page", { n: i + 1 })}
               </button>
             ))}
           </span>
         )}
-        <button type="button" onClick={() => void frame.current?.requestFullscreen?.()}>Full screen</button>
+        <button type="button" onClick={() => void frame.current?.requestFullscreen?.()}>{talk.t("full")}</button>
       </div>
       <fieldset className="tc-speaks">
-        <legend>While he speaks</legend>
+        <legend>{talk.t("whileSpeaks")}</legend>
         {(["body", "close"] as const).map((v) => (
           <label key={v}>
             <input type="radio" name="tc-speaks" value={v} checked={speaks === v} onChange={() => {
@@ -481,24 +485,37 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
               setSpeaks(v);
               setView("auto");
             }} />
-            {{ body: "Face on the body", close: "Close-up; the board view only to write and point" }[v]}
+            {talk.t(v === "body" ? "body" : "closeBoard")}
           </label>
         ))}
       </fieldset>
-      <section className="tc-call" aria-label={talk.t("group")} dir={talk.dir} lang={talk.lang}>
-        <button type="button" className="tc-talk" aria-pressed={calling.open} onClick={() => void (calling.open ? calling.stop() : calling.start())}>
-          <span className={`tc-light${calling.open ? " on" : ""}${calling.now === "listening" ? " hears" : ""}`} aria-hidden="true"
-            style={{ transform: `scale(${1 + (calling.open ? calling.level : 0) * 0.6})` }} />
-          {calling.open ? talk.t("end") : talk.t("talk")}
+      <section className={`tc-call${calling.open || calling.starting ? " in-call" : ""}`} aria-label={talk.t("group")}>
+        <button type="button" className="tc-talk" aria-pressed={calling.open} aria-busy={calling.starting} disabled={calling.starting}
+          onClick={() => void (calling.open ? calling.stop() : calling.start())}>
+          <span className={`tc-mic${calling.open ? " on" : ""}${calling.now === "listening" ? " hears" : ""}`} aria-hidden="true"
+            style={{ boxShadow: calling.open ? `0 0 0 ${2 + Math.round(calling.level * 8)}px rgba(51, 194, 122, 0.35)` : undefined }}>
+            <svg viewBox="0 0 24 24" width="18" height="18" focusable="false"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.9V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.6a6 6 0 0 0 5-5.9Z" /></svg>
+          </span>
+          {calling.open ? talk.t("end") : calling.starting ? talk.t("opening") : calling.problem === "line" ? talk.t("again") : talk.t("talk")}
         </button>
-        <p className="tc-call-about">{talk.t("about")}</p>
-        <p className="tc-status" role="status" aria-live="polite">
-          {calling.problem || (calling.open && calling.now ? talk.t(calling.now === "open" ? "open" : calling.now) : calling.now === "ended" ? talk.t("ended") : "")}
-          {calling.open && calling.practice && <span className="tc-label">{talk.t("practice")} {calling.practice}</span>}
-        </p>
-        {calling.open && calling.heard && <p className="tc-heard">{talk.t("heard")} “{calling.heard}”</p>}
+        <div className="tc-call-text">
+          <p className="tc-status" role="status" aria-live="polite">
+            {calling.problem ? talk.t(calling.problem)
+              : calling.starting ? talk.t("opening")
+              : calling.open && calling.now ? talk.t(calling.now === "open" ? "open" : calling.now === "heard" ? "heardYou" : calling.now)
+              : calling.now === "ended" ? talk.t("ended") : ""}
+          </p>
+          {!calling.open && !calling.problem && <p className="tc-call-about">{talk.t("about")}</p>}
+          {calling.open && (calling.voice || calling.door) && (
+            <p className="tc-label tc-source">
+              {[calling.voice && calling.voice !== "own" ? talk.t("practice") : "",
+                [calling.voice && talk.t(`voice_${calling.voice}`), calling.door && talk.t(`door_${calling.door}`)].filter(Boolean).join("; ")].filter(Boolean).join(" ")}
+            </p>
+          )}
+          {calling.open && calling.heard && <p className="tc-heard">{talk.t("heard")} “<bdi>{calling.heard}</bdi>”</p>}
+        </div>
       </section>
-      <section className="tc-ask" aria-label="Ask a question">
+      <section className="tc-ask" aria-label={talk.t("askGroup")}>
         <form onSubmit={(e) => {
           e.preventDefault();
           if (!question.trim()) return;
@@ -521,20 +538,25 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
             onClick={(e) => {
               if (!e.detail) void (asking.mic ? asking.release() : asking.press()); // a click without a pointer: a screen reader, once to begin and once to end
             }}>
-            {{ "": "Hold to ask", opens: "The microphone opens…", open: "Speak now, then let go" }[shown.ask.mic]}
+            {talk.t(({ "": "hold", opens: "holdOpens", open: "holdOpen" } as const)[shown.ask.mic])}
           </button>
-          <label htmlFor="tc-question">or type it</label>
+          <label htmlFor="tc-question">{talk.t("orType")}</label>
           <input id="tc-question" value={question} maxLength={500} autoComplete="off" onChange={(e) => setQuestion(e.target.value)} />
-          <button type="submit">Ask</button>
+          <button type="submit">{talk.t("ask")}</button>
         </form>
-        <p className="tc-status" role="status">
-          {shown.ask.problem || (shown.ask.active ? [{ thinking: "He thinks about your question.", listening: "He listens.", answering: "He answers." }[shown.ask.now], shown.ask.say].filter(Boolean).join(" ") : "")}
-        </p>
-        {shown.ask.active && shown.ask.heard && <p className="tc-heard">Your question: “{shown.ask.heard}”{shown.ask.note && <> Side note: <b>{shown.ask.note}</b></>}</p>}
+        {!calling.open && ( // in a talk the card of the talk says what he does: one status
+          <p className="tc-status" role="status">
+            {shown.ask.problem ? (talk.known(shown.ask.problem) ?? <bdi>{shown.ask.problem}</bdi>)
+              : shown.ask.active ? <>{talk.t(({ thinking: "askThinking", listening: "askListening", answering: "askAnswering" } as const)[shown.ask.now as "thinking"] ?? "askListening")} {shown.ask.say && <bdi>{shown.ask.say}</bdi>}</> : ""}
+          </p>
+        )}
+        {!calling.open && shown.ask.active && shown.ask.heard && (
+          <p className="tc-heard">{talk.t("yourQuestion")} “<bdi>{shown.ask.heard}</bdi>”{shown.ask.note && <> {talk.t("sideNote")} <b><bdi>{shown.ask.note}</bdi></b></>}</p>
+        )}
         {shown.ask.clear && (
-          <div className="tc-clear" role="group" aria-label="Is it clear now?">
-            <button type="button" onClick={() => asking.answerClear(true)}>Yes, it is clear</button>
-            <button type="button" onClick={() => asking.answerClear(false)}>Not yet</button>
+          <div className="tc-clear" role="group" aria-label={talk.t("clearQ")}>
+            <button type="button" onClick={() => asking.answerClear(true)}>{talk.t("clearYes")}</button>
+            <button type="button" onClick={() => asking.answerClear(false)}>{talk.t("clearNo")}</button>
           </div>
         )}
       </section>

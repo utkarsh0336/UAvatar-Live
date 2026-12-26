@@ -16,20 +16,29 @@ const WHILE_HE_SPEAKS = 1.6;
 const NO_STUDENT = 900;
 
 export type CallFromPage = { type: "call"; what: "open" | "close" | "stopped" | "typed"; lesson?: boolean; greet?: boolean; playing?: boolean; text?: string };
-export type CallNews = { type: "call"; now: "open" | "listening" | "thinking" | "speaking" | "waiting" | "ended"; hush?: boolean; heard?: string; lesson?: "" | "here" | "again" | "next"; practice?: string };
+export type CallNews = {
+  type: "call"; now: "open" | "listening" | "heard" | "thinking" | "speaking" | "waiting" | "ended"; hush?: boolean; heard?: string; lesson?: "" | "here" | "again" | "next";
+  practice?: string; voice?: "own" | "kokoro" | "windows" | "none" | ""; door?: "school" | "stand-in" | "local" | "";
+};
+/** What went wrong, for a plain message in the language of the page: the line to the service, or the microphone. */
+export type CallProblem = "" | "line" | "microphone";
 
 export class Calling {
   open = false;
   /** What the service says that it does: for the sign that he listens (PDF 5.3). */
   now: CallNews["now"] | "" = "";
   heard = "";
-  practice = "";
-  problem = "";
+  /** What stands in on this device, for the label: his voice and ear, and where the answers come from. */
+  voice: CallNews["voice"] = "";
+  door: CallNews["door"] = "";
+  problem: CallProblem = "";
+  /** Between the click and the open microphone: the page shows at once that something happens. */
+  starting = false;
   /** How loud the microphone is now, 0 to 1, for the light. */
   level = 0;
   private microphone: Microphone | null = null;
   private floor = FLOOR;
-  private voice = 0;
+  private voiced = 0;
   private waiting = 0;
 
   constructor(private line: () => Live | null, private asking: Asking, private speaks: () => boolean, private playing: () => boolean, private changed: () => void) {}
@@ -37,30 +46,53 @@ export class Calling {
   async start() {
     if (this.open || this.microphone) return;
     const live = this.line();
-    if (!live?.open) return void (this.problem = "The line to the service is down. Try again in a moment.");
-    const m = (this.microphone = new Microphone());
-    this.problem = "";
-    try {
-      if (!(await m.open((piece) => this.piece(piece)))) return;
-    } catch {
-      this.microphone = null;
-      this.problem = "The microphone is not free or not allowed. Use the button “Hold to ask”, or type.";
+    Object.assign(this, { now: "", heard: "", problem: "" });
+    if (!live?.open) {
+      this.problem = "line";
       return this.changed();
     }
+    const m = (this.microphone = new Microphone());
+    this.starting = true;
+    this.changed();
+    try {
+      if (!(await m.open((piece) => this.piece(piece)))) return void Object.assign(this, { starting: false, microphone: null });
+    } catch {
+      Object.assign(this, { microphone: null, starting: false, problem: "microphone" });
+      return this.changed();
+    }
+    this.starting = false;
     if (this.microphone !== m) return;
+    if (!this.line()?.open) {
+      this.microphone = null;
+      void m.close();
+      this.problem = "line";
+      return this.changed();
+    }
     this.open = true;
     this.now = "open";
     live.send({ type: "call", what: "open", lesson: true, greet: false });
     this.changed();
   }
 
-  stop() {
+  /** `now`: what stays shown after the end, "ended" after a goodbye. */
+  stop(now: "" | "ended" = "") {
     if (!this.microphone && !this.open) return;
     void this.microphone?.close();
     this.microphone = null;
     clearTimeout(this.waiting);
-    if (this.open) this.line()?.send({ type: "call", what: "close" });
-    Object.assign(this, { open: false, now: "", heard: "", level: 0 });
+    if (this.open && this.line()?.open) this.line()?.send({ type: "call", what: "close" });
+    Object.assign(this, { open: false, starting: false, now, heard: "", level: 0 });
+    this.changed();
+  }
+
+  /** The line to the service broke: no sign that he listens any more, a plain message instead, and the button to try again. The lesson stays where it is. */
+  lost() {
+    if (!this.microphone && !this.open) return;
+    clearTimeout(this.waiting);
+    if (this.asking.active) this.asking.finish(false);
+    void this.microphone?.close();
+    this.microphone = null;
+    Object.assign(this, { open: false, starting: false, now: "", heard: "", level: 0, problem: "line" });
     this.changed();
   }
 
@@ -73,9 +105,9 @@ export class Calling {
     const level = Math.sqrt(sum / Math.max(1, s.length)), he = this.speaks();
     const voice = level > Math.max(ABOVE * this.floor, LEAST) * (he ? WHILE_HE_SPEAKS : 1);
     if (!voice) this.floor = 0.97 * this.floor + 0.03 * Math.min(level, 4 * this.floor);
-    this.voice = voice ? this.voice + 1 : 0;
+    this.voiced = voice ? this.voiced + 1 : 0;
     this.level = Math.min(1, level * 12);
-    if (this.voice === BEGIN && (he || this.playing())) this.begins();
+    if (this.voiced === BEGIN && (he || this.playing())) this.begins();
   }
 
   /** A voice began while he spoke or the lesson ran: silent now. If the service does not hear a student, it goes on. */
@@ -91,8 +123,9 @@ export class Calling {
 
   /** A message of the service about the call. */
   take(m: CallNews) {
+    if (!this.open) return;
     this.now = m.now;
-    if (m.practice !== undefined && m.now === "open") this.practice = m.practice;
+    if (m.now === "open") Object.assign(this, { voice: m.voice ?? "", door: m.door ?? "" });
     if (m.heard) this.heard = m.heard;
     if (m.now === "listening") {
       clearTimeout(this.waiting);
@@ -101,7 +134,7 @@ export class Calling {
       if (m.hush) this.asking.hush();
     }
     if (m.lesson) this.asking.how = m.lesson;
-    if (m.now === "ended") this.stop();
+    if (m.now === "ended") this.stop("ended");
     this.changed();
   }
 }

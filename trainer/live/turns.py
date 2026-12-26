@@ -237,8 +237,9 @@ class Signs:
     def __init__(self, rng: random.Random) -> None:
         self.rng, self.given = rng, []
 
-    def next(self, answer_of_student: bool = False, serious: bool = False) -> tuple[str, str, str, str]:
-        options = [s for s in SIGNS if not (answer_of_student and s[0] in NO_NOD) and not (serious and s[0] == "okay")]
+    def next(self, answer_of_student: bool = False, serious: bool = False, silent: bool = False) -> tuple[str, str, str, str]:
+        """`silent`: only a sign of the face or the head, for a pause in which the student may go on."""
+        options = [s for s in SIGNS if not (answer_of_student and s[0] in NO_NOD) and not (serious and s[0] == "okay") and not (silent and s[1])]
         if self.given:
             options = [s for s in options if s[0] != self.given[-1]]
         if len(self.given) >= 2 and bool(_sound(self.given[-1])) == bool(_sound(self.given[-2])):

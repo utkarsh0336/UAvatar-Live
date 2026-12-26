@@ -104,6 +104,16 @@ def device_key() -> str:
         advapi.CredFree(found)
 
 
+class _Refuse(urllib.request.HTTPRedirectHandler):
+    """A door never sends us on: a redirect is an error, so that the key never goes to another address (urllib would copy it there)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, PLR0913
+        return None
+
+
+_NO_REDIRECT = urllib.request.build_opener(_Refuse)
+
+
 def safe_for_a_key(address: str) -> bool:
     """A key goes only over https, or to this PC (KNOWLEDGE.md)."""
     return address.startswith("https://") or re.match(r"http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", address) is not None
@@ -115,15 +125,16 @@ def _post(address: str, body: dict | None, seconds: float, key: str = "") -> dic
         headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(address, json.dumps(body).encode() if body is not None else None, headers)
     try:
-        with urllib.request.urlopen(request, timeout=seconds) as r:
+        with _NO_REDIRECT.open(request, timeout=seconds) as r:
             return json.loads(r.read(1 << 20))
     except urllib.error.HTTPError as e:  # the door says no, with a sentence: for example that this avatar has no lessons yet
         try:
             said = json.loads(e.read(1 << 16))
+            code = f" [{said['code']}]" if isinstance(said, dict) and said.get("code") else ""  # the school names its refusals: no_lessons, no_lesson
             said = said.get("say") or said.get("detail") or said.get("problem", {}).get("say", "") if isinstance(said, dict) else ""
         except (OSError, ValueError, AttributeError):
-            said = ""
-        said = str(said or e.reason)
+            said, code = "", ""
+        said = str(said or e.reason) + code
         raise NoAnswer(f"{e.code}: {said.replace(key, '...') if key else said}") from None
     except (OSError, ValueError) as e:
         raise NoAnswer(str(e).replace(key, "...") if key else str(e)) from None
@@ -250,14 +261,25 @@ def knowledge() -> Knowledge:
 NO_LESSONS = re.compile(r"no lessons?( yet)?|no (sets?|books?|material)|nothing (is )?attached", re.I)
 
 
-def has_lessons(source: Knowledge, avatar: str, language: str = "en") -> bool | None:
-    """Has the knowledge admin attached a set to this avatar? The door says so with its lesson: none, or the sentence that he has no lessons yet.
+def door_of(source: Knowledge) -> str:
+    """Where his answers come from, for the label of the page: "school" (the knowledge base of the school, KNOWLEDGE.md), "stand-in" (a stand-in door that
+    knows only the sample lesson, knowledge_server.py) or "local" (the language model of this PC with the sample lesson)."""
+    if isinstance(source, Http):
+        return "school" if "/knowledge/teacher" in source.address else "stand-in"
+    return "local"
+
+
+def has_lessons(source: Knowledge, avatar: str, language: str = "en", topic: str = "") -> bool | None:
+    """Has the knowledge admin attached a set to this avatar? The door says so when it is asked for a lesson (KNOWLEDGE.md; the school checks the sets
+    first): 404 "no_lessons", or the sentence that he has no lessons yet. "no_lesson" (sets, but none for this topic) means that he has sets.
     None: the door cannot be reached, so it is not known."""
     try:
-        source.lesson("", "", language, avatar)
+        source.lesson(topic or "the lesson", "beginner", language, avatar)
         return True
     except NoAnswer as e:
-        return False if NO_LESSONS.search(str(e)) else None
+        if "[no_lesson]" in str(e):
+            return True
+        return False if "[no_lessons]" in str(e) or NO_LESSONS.search(str(e)) else None
     except (ValidationError, TypeError, ValueError):
         return None
 

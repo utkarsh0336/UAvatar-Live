@@ -85,6 +85,12 @@ class Speech:
         """A voice and an ear: Kokoro and faster-whisper, or for practice those of Windows (windows.py)."""
         return self.kokoro() or windows.on()
 
+    def kind(self) -> str:
+        """For the label of the page, in its language: "own" (his own voice), "kokoro" or "windows" (stand-ins), "none"."""
+        if self.kokoro():
+            return "own" if self.own else "kokoro"
+        return "windows" if windows.on() else "none"
+
     def practice(self) -> str:
         """What stands in for his own voice and the real ear, for the label of the page: "" when nothing does."""
         if self.kokoro():
