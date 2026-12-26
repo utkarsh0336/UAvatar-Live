@@ -80,6 +80,7 @@ def server(port: int = 0, model: bool = False) -> ThreadingHTTPServer:
                 code, out = 400, {"say": str(e)[:300]}
             data = json.dumps(out).encode()
             self.send_response(code)
+            self.send_header("X-Knowledge-Door", "stand-in")  # it says what it is: the page labels it so, wherever it is served
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()

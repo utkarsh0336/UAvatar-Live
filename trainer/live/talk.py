@@ -91,7 +91,10 @@ class Talk:
         if what == "open":
             if self.call:
                 await self.call.close()
-            self.call = Call(self._hands(), self.send, teacher=self.session.lesson.teacher, mood=self.session.lesson.mood, in_lesson=bool(m.get("lesson", True)),
+            hands = self._hands()
+            await asyncio.to_thread(hands.lessons)  # the door says in its first answer what it is
+            hands.door = contents.door_of(self.source)
+            self.call = Call(hands, self.send, teacher=self.session.lesson.teacher, mood=self.session.lesson.mood, in_lesson=bool(m.get("lesson", True)),
                              pose=lambda: self.session.pose_at(self.session.stroke) if self.session.stroke else "ready",
                              pass_on=lambda question, why: self.pass_on(question, self.session.stroke.step if self.session.stroke else "", why))
             await self.call.open(greet=bool(m.get("greet", False)))

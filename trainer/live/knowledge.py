@@ -119,17 +119,33 @@ def safe_for_a_key(address: str) -> bool:
     return address.startswith("https://") or re.match(r"http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", address) is not None
 
 
-def _post(address: str, body: dict | None, seconds: float, key: str = "") -> dict:
+def _says_what_it_is(headers, out: object) -> str:  # noqa: ANN001
+    """What the door says it is, in its own answer, never from its address: a stand-in names itself ("X-Knowledge-Door: stand-in", knowledge_server.py);
+    the school answers in its own forms (a refusal with "say", "do" and "code"; an answer with "to_teacher"). Else "": it does not say."""
+    named = (headers.get("X-Knowledge-Door") or "").strip().lower() if headers else ""
+    if named:
+        return named if named in ("stand-in", "school") else ""
+    if isinstance(out, dict) and ({"say", "do", "code"} <= out.keys() or "to_teacher" in out):
+        return "school"
+    return ""
+
+
+def _post(address: str, body: dict | None, seconds: float, key: str = "", told: dict | None = None) -> dict:
+    """`told`: gets "door", what the door says it is."""
+    told = {} if told is None else told
     headers = {"Content-Type": "application/json"}
     if key and safe_for_a_key(address):
         headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(address, json.dumps(body).encode() if body is not None else None, headers)
     try:
         with _NO_REDIRECT.open(request, timeout=seconds) as r:
-            return json.loads(r.read(1 << 20))
+            out = json.loads(r.read(1 << 20))
+            told["door"] = _says_what_it_is(r.headers, out)
+            return out
     except urllib.error.HTTPError as e:  # the door says no, with a sentence: for example that this avatar has no lessons yet
         try:
             said = json.loads(e.read(1 << 16))
+            told["door"] = _says_what_it_is(e.headers, said) if e.code // 100 != 3 else ""  # a redirect says nothing
             code = f" [{said['code']}]" if isinstance(said, dict) and said.get("code") else ""  # the school names its refusals: no_lessons, no_lesson
             said = said.get("say") or said.get("detail") or said.get("problem", {}).get("say", "") if isinstance(said, dict) else ""
         except (OSError, ValueError, AttributeError):
@@ -235,19 +251,20 @@ class Http:
     def __init__(self, address: str, key: str | None = None) -> None:
         self.address = address.rstrip("/")
         self._key = device_key() if key is None else key  # the device key of the school: "Authorization: Bearer <key>"; not shown anywhere
+        self.told: dict = {}  # "door": what the door said it is in its last answer
 
     def __repr__(self) -> str:
         return f"Http({self.address!r})"
 
     def lesson(self, topic: str, level: str, language: str, avatar: str = "") -> Lesson:
         try:
-            return Lesson.model_validate(_post(f"{self.address}/lesson", {"topic": topic, "level": level, "language": language, "avatar": avatar}, 60, self._key))
+            return Lesson.model_validate(_post(f"{self.address}/lesson", {"topic": topic, "level": level, "language": language, "avatar": avatar}, 60, self._key, self.told))
         except ValidationError as e:
             raise NoAnswer(f"The lesson does not have the right form: {e.errors()[0]['msg']}.") from None
 
     def ask(self, asked: Asked) -> Reply:
         try:
-            return Reply.model_validate(_post(f"{self.address}/ask", asked.model_dump(), 30, self._key))
+            return Reply.model_validate(_post(f"{self.address}/ask", asked.model_dump(), 30, self._key, self.told))
         except ValidationError as e:
             raise NoAnswer(f"The answer does not have the right form: {e.errors()[0]['msg']}.") from None
 
@@ -263,9 +280,10 @@ NO_LESSONS = re.compile(r"no lessons?( yet)?|no (sets?|books?|material)|nothing 
 
 def door_of(source: Knowledge) -> str:
     """Where his answers come from, for the label of the page: "school" (the knowledge base of the school, KNOWLEDGE.md), "stand-in" (a stand-in door that
-    knows only the sample lesson, knowledge_server.py) or "local" (the language model of this PC with the sample lesson)."""
+    knows only the sample lesson, knowledge_server.py), "unknown" (a door that has not said what it is) or "local" (the language model of this PC).
+    A door is what it says in its answers, never what its address looks like."""
     if isinstance(source, Http):
-        return "school" if "/knowledge/teacher" in source.address else "stand-in"
+        return source.told.get("door") or "unknown"
     return "local"
 
 

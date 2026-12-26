@@ -454,15 +454,30 @@ class TheKey(unittest.TestCase):
             if not body.get("topic"):
                 return 422, {"say": "topic: at least 1 character.", "code": "wrong_input"}, {}
             if body.get("avatar") == "noa":
-                return 404, {"say": "I have no lessons yet. Our knowledge admin has not given me any books.", "code": "no_lessons"}, {}
-            return 404, {"say": "There is no approved lesson for this topic in the books of this avatar yet.", "code": "no_lesson"}, {}
+                return 404, {"say": "I have no lessons yet. Our knowledge admin has not given me any books.", "do": "", "code": "no_lessons"}, {}
+            return 404, {"say": "There is no approved lesson for this topic in the books of this avatar yet.", "do": "", "code": "no_lesson"}, {}
         address, seen = self.serve(answer)
         door = knowledge.Http(f"{address}/knowledge/teacher", key="k-test-1")
         self.assertFalse(knowledge.has_lessons(door, "noa", "en", "Find the value of x"))
         self.assertTrue(knowledge.has_lessons(door, "eitan", "en", "Find the value of x"), "sets, only not for this topic")
         self.assertTrue(knowledge.has_lessons(door, "eitan"), "never an empty topic")
         self.assertTrue(all(b["topic"] and b["avatar"] for _, _, b in seen))
-        self.assertEqual(knowledge.door_of(door), "school")
+        self.assertEqual(knowledge.door_of(door), "school", "the school's own form of answer")
+
+    def test_a_door_is_what_it_says(self):
+        """A stand-in at an address that looks like the school's is still called a stand-in; a door that says nothing is not called the school's."""
+        with knowledge_server.running() as address:
+            door = knowledge.Http(f"{address}/knowledge/teacher", key="")
+            self.assertEqual(knowledge.door_of(door), "unknown", "before it has answered")
+            knowledge.has_lessons(door, "eitan", "en", "Find the value of x")
+            self.assertEqual(knowledge.door_of(door), "stand-in")
+            door = knowledge.Http(address, key="")
+            self.assertTrue(knowledge.has_lessons(door, "eitan", "en", "Find the value of x"))
+            self.assertEqual(knowledge.door_of(door), "stand-in")
+        quiet_door, _ = self.serve(lambda *a: (404, {"detail": "Not Found"}, {}))
+        door = knowledge.Http(f"{quiet_door}/knowledge/teacher", key="")
+        knowledge.has_lessons(door, "eitan", "en", "Find the value of x")
+        self.assertEqual(knowledge.door_of(door), "unknown")
 
     def test_where_the_key_comes_from(self):
         with mock.patch.dict(os.environ, {"TRAINER_KNOWLEDGE_KEY": "k-env-3"}):

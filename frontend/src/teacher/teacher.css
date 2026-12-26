@@ -32,6 +32,11 @@
   background: #d9d8d3;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
 }
+/* In a call the frame leaves room for the bar below it: face, captions and the call in view together (1366x768 too). */
+.tc-talking .tc-frame:not(:fullscreen) {
+  max-width: calc((100dvh - 170px) * var(--tc-ratio, 1.7778));
+  margin-inline: auto;
+}
 .tc-frame canvas {
   display: block;
   width: 100%;
@@ -214,8 +219,11 @@
   justify-self: start;
   margin: 0;
 }
-.tc-call .tc-status,
 .tc-call .tc-heard {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.tc-call .tc-status {
   grid-column: 1 / -1;
   margin: 0;
   display: flex;

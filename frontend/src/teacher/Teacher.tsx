@@ -10,6 +10,7 @@ import { layNote, type Note } from "./board/note.ts";
 import { Asking } from "./player/asking.ts";
 import { Calling } from "./player/calling.ts";
 import { talkTexts } from "./talk-texts.ts";
+import { keepMath } from "../school/kit/parts.ts";
 import { Clip, classroom, drawBoard, Still, type Seen } from "./player/layers.ts";
 import { Live, type At } from "./player/live.ts";
 import { CloseUp, closeAt, moodAt, type Speaks } from "./player/closeup.ts";
@@ -100,6 +101,15 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   const [speaks, setSpeaks] = useState<Speaks>(() => (localStorage.getItem(SPEAKS) === "close" ? "close" : "body"));
   const noted = useRef<{ text: string; since: number; note: Note | null }>({ text: "", since: 0, note: null });
   const [question, setQuestion] = useState("");
+  // A call as on a video call: his face, his captions, the status and the buttons in view together. The frame is made to fit above the bar (teacher.css);
+  // when its foot is still under the bar, the page moves so that the frame stands at the top of the window.
+  useEffect(() => {
+    if (!calling.open || !frame.current) return;
+    const box = frame.current.getBoundingClientRect(), bar = document.querySelector(".tc-call")?.getBoundingClientRect();
+    if (bar && box.bottom > bar.top - 4 && box.top > 8) {
+      window.scrollBy({ top: box.top - 8, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+  }, [calling.open]);
   useEffect(() => {
     const where = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${BASE}/avatars/${avatar.id}/live`;
     const live = (line.current = new Live(where, lesson.id, () => setVersion((v) => v + 1)));
@@ -375,6 +385,8 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     live: () => { const l = line.current!; return { open: l.open, until: l.until, lost: l.lost, back: l.back, stroke: l.stroke, problem: l.problem, waiting: clock.current.waiting }; },
     cut: () => line.current?.cut(),
     asking, face, mood: () => clipsOf.current.get(moodNow.current)?.state() ?? null,
+    /** For the test: a sentence typed into the call, as if the student had said it. */
+    sayInCall: (text: string) => line.current?.send({ type: "call", what: "typed", text }),
     /** For the test: the whole plan from the session, as the browser would get it while the lesson runs. */
     learn: async () => {
       const l = line.current!;
@@ -427,11 +439,11 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   };
 
   return (
-    <main className="tc-page" dir={talk.dir} lang={talk.lang}>
+    <main className={`tc-page${calling.open || calling.starting ? " tc-talking" : ""}`} dir={talk.dir} lang={talk.lang}>
       <header className="tc-head">
         <h1>{lesson.title}</h1>
         <p className="tc-who">
-          <bdi>{avatar.name}</bdi>, {avatar.person === "ai" ? talk.t("ai") : talk.t("avatar")}
+          <span><bdi>{avatar.name}</bdi>{talk.lang === "ar" ? "، " : ", "}{avatar.person === "ai" ? talk.t("ai") : talk.t("avatar")}</span>
           {(practice.still || practice.voice) && (
             <span className="tc-label">
               {talk.t("practice")} {[practice.still && talk.t("practiceStill"), practice.voice && talk.t("practiceVoice")].filter(Boolean).join(talk.lang === "en" ? " and " : ` ${talk.t("and")}`)}
@@ -443,9 +455,10 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
           )}
         </p>
       </header>
-      <div className="tc-frame" ref={frame}>
+      <div className="tc-frame" ref={frame} style={{ ["--tc-ratio" as string]: geometry.stage.size[0] / geometry.stage.size[1] }}>
         <canvas ref={canvas} width={geometry.stage.size[0]} height={geometry.stage.size[1]} aria-label={talk.t("teaches", { name: avatar.name })} role="img" />
-        <p className="tc-caption" aria-live="polite">{shown.ask.active ? shown.ask.caption : shown.say}</p>
+        {/* each caption in the direction of its own language (his English stays left to right on a Hebrew page), maths whole and left to right */}
+        <p className="tc-caption" dir="auto" aria-live="polite">{keepMath((shown.ask.active ? shown.ask.caption : shown.say) ?? "")}</p>
       </div>
       <div className="tc-controls" role="group" aria-label={talk.t("lessonGroup")}>
         <button type="button" onClick={() => {
@@ -544,13 +557,13 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
           <input id="tc-question" value={question} maxLength={500} autoComplete="off" onChange={(e) => setQuestion(e.target.value)} />
           <button type="submit">{talk.t("ask")}</button>
         </form>
-        {!calling.open && ( // in a talk the card of the talk says what he does: one status
+        {!calling.open && !calling.ending && ( // in a talk the card of the talk says what he does: one status; after it nothing says that he answers
           <p className="tc-status" role="status">
             {shown.ask.problem ? (talk.known(shown.ask.problem) ?? <bdi>{shown.ask.problem}</bdi>)
               : shown.ask.active ? <>{talk.t(({ thinking: "askThinking", listening: "askListening", answering: "askAnswering" } as const)[shown.ask.now as "thinking"] ?? "askListening")} {shown.ask.say && <bdi>{shown.ask.say}</bdi>}</> : ""}
           </p>
         )}
-        {!calling.open && shown.ask.active && shown.ask.heard && (
+        {!calling.open && !calling.ending && shown.ask.active && shown.ask.heard && (
           <p className="tc-heard">{talk.t("yourQuestion")} “<bdi>{shown.ask.heard}</bdi>”{shown.ask.note && <> {talk.t("sideNote")} <b><bdi>{shown.ask.note}</bdi></b></>}</p>
         )}
         {shown.ask.clear && (

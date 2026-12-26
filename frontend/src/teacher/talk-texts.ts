@@ -16,6 +16,7 @@ const TEXTS = {
     voice_none: "no voice and no ear on this device",
     door_school: "answers from the knowledge base of the school", door_local: "answers from the language model of this PC, only about the sample lesson",
     "door_stand-in": "answers from a stand-in that knows only the sample lesson, not from the school's books",
+    door_unknown: "answers from a knowledge source that has not said what it is",
     // the page
     ai: "an AI teacher, not a real person", avatar: "an avatar", loading: "The lesson is loading.", practiceStill: "still pictures", practiceVoice: "a stand-in voice",
     and: "and", faceOnly: "Practice face: only the mouth moves, with the loudness of the voice",
@@ -42,6 +43,7 @@ const TEXTS = {
     voice_none: "אין במכשיר הזה קול ואין אוזן",
     door_school: "התשובות ממאגר הידע של בית הספר", door_local: "התשובות ממודל השפה של המחשב הזה, רק על שיעור הדוגמה",
     "door_stand-in": "התשובות ממקור חלופי שמכיר רק את שיעור הדוגמה, לא מהספרים של בית הספר",
+    door_unknown: "התשובות ממקור ידע שלא אמר מהו",
     ai: "מורה בינה מלאכותית, לא אדם אמיתי", avatar: "אווטאר", loading: "השיעור נטען.", practiceStill: "תמונות סטילס", practiceVoice: "קול חלופי",
     and: "ו", faceOnly: "פנים לתרגול: רק הפה זז, לפי עוצמת הקול",
     movements: "{n} מתוך {all} תנועות מוכנות. כשתנועה חסרה, הוא מחכה, כותב או עומד במקום.", teaches: "{name} מלמד ליד הלוח החכם",
@@ -66,6 +68,7 @@ const TEXTS = {
     voice_none: "لا صوت ولا أذن على هذا الجهاز",
     door_school: "الإجابات من قاعدة معرفة المدرسة", door_local: "الإجابات من نموذج اللغة على هذا الحاسوب، عن درس المثال فقط",
     "door_stand-in": "الإجابات من مصدر بديل لا يعرف إلا درس المثال، لا من كتب المدرسة",
+    door_unknown: "الإجابات من مصدر معرفة لم يقل ما هو",
     ai: "معلّم ذكاء اصطناعي، ليس شخصًا حقيقيًا", avatar: "أفاتار", loading: "الدرس قيد التحميل.", practiceStill: "صور ثابتة", practiceVoice: "صوت بديل",
     and: "و", faceOnly: "وجه للتدريب: يتحرّك الفم فقط، مع علوّ الصوت",
     movements: "{n} من {all} حركة جاهزة. حين تنقص حركة، ينتظر أو يكتب أو يقف ساكنًا.", teaches: "{name} يعلّم عند السبورة الذكية",

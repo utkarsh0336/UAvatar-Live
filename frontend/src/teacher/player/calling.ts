@@ -36,6 +36,9 @@ export class Calling {
   problem: CallProblem = "";
   /** Between the click and the open microphone: the page shows at once that something happens. */
   starting = false;
+  /** The service said goodbye: his last words may still sound, but no status says that he answers. */
+  ending = false;
+  private endingTimer = 0;
   /** How loud the microphone is now, 0 to 1, for the light. */
   level = 0;
   private microphone: Microphone | null = null;
@@ -50,7 +53,8 @@ export class Calling {
   async start() {
     if (this.open || this.microphone) return;
     const live = this.line();
-    Object.assign(this, { now: "", heard: "", problem: "" });
+    Object.assign(this, { now: "", heard: "", problem: "", ending: false });
+    clearTimeout(this.endingTimer);
     if (!live?.open) {
       this.problem = "line";
       return this.changed();
@@ -91,6 +95,15 @@ export class Calling {
     clearTimeout(this.waiting);
     clearInterval(this.pinging);
     if (this.open && this.line()?.open) this.line()?.send({ type: "call", what: "close" });
+    if (this.asking.active && now === "ended") { // his goodbye may still sound: let it end, then nothing of the talk is left
+      this.ending = true;
+      clearTimeout(this.endingTimer);
+      this.endingTimer = window.setTimeout(() => {
+        this.ending = false;
+        if (!this.open && this.asking.active) this.asking.finish(false);
+        this.changed();
+      }, 4000);
+    } else if (this.asking.active) this.asking.finish(false); // "End the talk": silent at once
     Object.assign(this, { open: false, starting: false, now, heard: "", level: 0 });
     this.changed();
   }
