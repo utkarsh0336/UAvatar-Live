@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -59,9 +60,15 @@ def test(rest: list[str]) -> int:
     words = [f"school/modules/{w}/tests" if (REPO / "school/modules" / w).is_dir() else w for w in rest] or []
     if not any(w.startswith("school/") for w in words):
         words += ["school/tests", *(str(p.relative_to(REPO)) for p in sorted((REPO / "school/modules").glob("*/tests")))]
-    with tempfile.TemporaryDirectory(prefix="school-test-", ignore_cleanup_errors=True) as folder:
-        env = os.environ | UTF8 | {"UAVATAR_SCHOOL_DATA": folder}
+    # Not tempfile.TemporaryDirectory: on Windows its folder (mode 0o700) is closed to all but this user, and the initdb of an
+    # administrator runs with fewer rights and then cannot look into it ("could not create directory ... File exists", GitHub's runner).
+    folder = Path(tempfile.gettempdir()) / f"school-test-{secrets.token_hex(6)}"
+    folder.mkdir()
+    try:
+        env = os.environ | UTF8 | {"UAVATAR_SCHOOL_DATA": str(folder)}
         return subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--disable-warnings", *words], cwd=REPO, env=env)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def status() -> int:
