@@ -39,7 +39,7 @@ function Overview() {
       <section className="ks-card ms-school" aria-labelledby="ms-school">
         <div>
           <h2 id="ms-school">{t("masters.school")}</h2>
-          <p className="ms-school__name" dir="auto">{data.school.name}</p>
+          <p className="ms-school__name"><bdi>{data.school.name}</bdi></p>
           <dl className="ms-facts">
             <div><dt>{t("masters.school.id")}</dt><dd className="ms-id">{data.school.uid}</dd></div>
             <div><dt>{t("masters.school.language")}</dt><dd>{t(`masters.language.${data.school.language}`)}</dd></div>

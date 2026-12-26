@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import type { IconName } from "../../../components/Icon";
 import { call, Refused, useCall } from "../../kit/api";
 import { link } from "../../kit/router";
@@ -298,9 +298,7 @@ export function ListPage({ list }: { list: ListKey }) {
       {!data && !error && <Busy />}
       {data && (
         <Card title={rows.length === data.length ? t("masters.count", { n: data.length }) : t("masters.shown", { shown: String(rows.length), all: String(data.length) })}>
-          <div className="ms-search">
-            <TextInput label={t("masters.search")} type="search" optional value={query} onChange={(e) => (setQuery(e.target.value), setShown(PAGE))} />
-          </div>
+          <Search label={t("masters.search")} value={query} change={(v) => (setQuery(v), setShown(PAGE))} />
           <Table title={t(`masters.list.${list}`)} rows={rows.slice(0, shown)} rowKey={(r) => r.id} columns={columns} />
           {rows.length > shown && <Button onClick={() => setShown(shown + PAGE)}>{t("masters.more")}</Button>}
         </Card>
@@ -349,5 +347,16 @@ function Leave({ row, done, cancel }: { row: Row; done: () => void; cancel: () =
         <Button onClick={cancel}>{t("kit.cancel")}</Button>
       </div>
     </form>
+  );
+}
+
+/** A search field: it narrows the list while one types. */
+function Search({ label, value, change }: { label: string; value: string; change: (value: string) => void }) {
+  const id = useId();
+  return (
+    <div className="uav-field ms-search">
+      <label className="uav-field__label" htmlFor={id}>{label}</label>
+      <input id={id} className="uav-input" type="search" dir="auto" value={value} onChange={(e) => change(e.target.value)} />
+    </div>
   );
 }
