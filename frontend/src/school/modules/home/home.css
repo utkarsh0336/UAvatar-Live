@@ -143,10 +143,10 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 .ho-voice .ho-quiet { color: var(--uav-on-violet-muted); }
 .ho-quote { font-size: var(--uav-fs-lg); }
 .ho-voice audio { inline-size: min(100%, 320px); }
-.ho-media { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--uav-s-4); }
+.ho-media { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--uav-s-4); }
+@media (max-width: 560px) { .ho-media { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--uav-s-3); } }
 .ho-clip { display: grid; gap: var(--uav-s-2); }
 .ho-clip video, .ho-clip img, .ho-clip .ho-board__wait { inline-size: 100%; aspect-ratio: 1 / 1; border-radius: var(--uav-r-md); background: var(--uav-violet-50); object-fit: cover; }
-.ho-media:not(.ho-media--pictures) video { aspect-ratio: 1 / 2; object-fit: cover; object-position: 50% 20%; max-block-size: 420px; }
 .ho-clip figcaption { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
 
 @keyframes ho-rise { from { opacity: 0; transform: translateY(8px); } }
