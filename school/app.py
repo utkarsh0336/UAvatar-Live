@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from .limits import BodyLimit, NotSignedIn, TooLarge, too_large
 from .people import Person, need
 from .problems import Refused
 from .settings import MODULES, page, port, practice
@@ -28,6 +29,7 @@ def application() -> FastAPI:
     app.add_exception_handler(RequestValidationError, _wrong)
     app.add_exception_handler(HTTPException, _failed)
     app.add_exception_handler(Exception, _failed)
+    app.add_middleware(BodyLimit)
     app.middleware("http")(_door)
 
     @app.get("/health")
@@ -52,6 +54,10 @@ def _wrong(_: Request, e: RequestValidationError) -> JSONResponse:
 
 
 def _failed(_: Request, e: Exception) -> JSONResponse:
+    if isinstance(e, TooLarge):
+        return _answer(too_large(e.most))
+    if isinstance(e, NotSignedIn):
+        return _answer(Refused(401, "Please sign in.", code="sign_in"))
     if isinstance(e, HTTPException):
         return _answer(Refused(e.status_code, "There is no such call." if e.status_code in (404, 405) else "This cannot be read.", code="no_call"))
     logging.getLogger("school").exception("a mistake in the code", exc_info=e)

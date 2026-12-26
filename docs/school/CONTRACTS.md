@@ -9,16 +9,20 @@ Read this once completely. It saves you from building something that is there, a
 | Rows of the own school | `with db.school(me) as c:` one transaction, rows are dictionaries, values always as parameters | `school/db.py` |
 | Work without a person (at night) | `db.school_by_id(id)`; for UAvatar itself `db.platform()` | `school/db.py` |
 | Who may call | `me: Person = need("teacher", "school_admin")` | `school/people.py` |
+| How much a call may send | Every call at most 1 MB (JSON, a short recording). A call that takes files declares it: `@takes_files(megabytes=30)` under `@router.post(…)`; then the person must be signed in before a byte is read, and the door adds 1 MB for the form around the files; more is refused with 413 `body_too_large` at once (Content-Length) or while it streams, and `upload()` of the pages tells it. Pages: `<FileDrop maxTotal={…}>` says it before sending | `school/limits.py`; tests in `school/tests/test_limits.py` |
 | Which class, which student | `rights.classes`, `students`, `sees_class`, `sees_student`, `students_may_use` | `school/rights.py` |
 | Saying no | `raise Refused(404, "There is no such quiz.", code="no_quiz")`; the page shows the text `problem.no_quiz` of its language | `school/problems.py` |
 | What happened | `events.record(c, me, "answer.given", session=…, person=…, data={…})`; kinds in `events.json` | `school/events.py` |
 | The log of rights and data | `events.audit(c, me, "report.exported", target)` in the same transaction | `school/events.py` |
+| The log of UAvatar's own people | the same `events.audit`: a person without a school is written into `core.platform_audit`, with the same chain of hashes | `school/events.py` |
 | U Avatar IDs | made by the database; `ids.tidy(typed)` reads what a person typed | `school/ids.py` |
 | Something of another module | `ask("licences.allows", c, me.school_id, "session", stand_in=True)` | `school/offers.py` |
 | A part of a page of another module | `<Offered name="access.Captions" … otherwise={…} />` | `frontend/src/school/kit/offers.tsx` |
 | Calls from a page | `useCall<T>("/learning/quizzes")`, `call("POST", …)` | `frontend/src/school/kit/api.ts` |
 | Texts, dates, numbers | `const { t, date } = useTexts()`; with a number `t("quiz.left", { n })` | `frontend/src/school/kit/texts.ts` |
 | Buttons, fields, tables, dialogs, states | the parts of the kit | `frontend/src/school/kit/ui.tsx` |
+| Tabs, choosing files, progress, long lists, the message after saving, charts, mathematics left to right | `<Tabs>`, `<FileDrop>` with `upload(path, files, { progress })`, `<Progress>`, `<Pager>` with `pageCount`/`pageOf`, `tell(t("kit.saved"))`, `<BarChart>`, `<Formula>`/`ltr()`; all of them at work on the page "Languages", every state on `/languages/parts` | `frontend/src/school/kit/ui.tsx`, `api.ts`; rules of language in `docs/school/GLOSSARY.md` |
+| Mathematics inside Hebrew and Arabic (an equation must never be torn apart) | Written in the page: `<Formula>2x + 3 = 11</Formula>`. A whole sentence from texts or data (a caption, a sentence of the teacher, a title, an `aria-label`, a caption track): `keepMath(t("lesson.caption"))` or `keepMath(line.text)`; every piece of mathematics in it stays whole and left to right, full stop and brackets stay with the sentence, English comes back as it is. One piece as a plain string: `ltr("x = 4")`. All three from `../../kit/ui`; at work on "Languages", tab "My language" | `frontend/src/school/kit/parts.ts`, `ui-more.tsx`; tests in `kit.test.ts` |
 
 **A new module part is found by itself:** `school/modules/<name>/api.py` with a `router` (its calls begin with `/<name>`), `migrations/*.sql`, `events.json`, `offers.py`, `tests/`; `frontend/src/school/modules/<name>/pages.tsx` with `pages`, `texts/en.json`, `he.json`, `ar.json`, `offers.tsx`.
 
@@ -43,7 +47,11 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `people.agreed(c, person_id, function)` | M03, 3.5 | True when the school and, where needed, a parent said yes to `voice`, `camera`, `history`, `photo` or `outside` | `True` in practice |
 | `masters.allowed(c, avatar_id, text, language)` | M03, 3.8 | `{"ok": bool, "say": str}` | `{"ok": True, "say": ""}` |
 | `knowledge.search(c, text, subject_id, grade, language, n=5, avatar_id=None)` | M04, 4.2 | list of `{"text", "book", "page", "lesson_id"}`, best first, only approved. With `avatar_id`: only from the sets attached to that avatar, none without a set | `[]` |
-| `knowledge.answer(c, question, lesson_id=None, language="en", level=0.5, before=[], avatar_id=None)` | M04, 4.3 | `{"kind", "sure", "sentences", "side_note", "sources"}`, as in docs/avatar-trainer/KNOWLEDGE.md. With `avatar_id`: only from the sets attached to that avatar; without a set `sure` is False and the sentence says that he has no lessons yet | `{"kind": "about the lesson", "sure": False, "sentences": [], "side_note": "", "sources": []}` |
+| `knowledge.answer(c, question, lesson_id=None, language="en", level=0.5, before=[], avatar_id=None)` | M04, 4.3 | `{"kind", "sure", "sentences", "side_note", "sources", "to_teacher"}`, as in docs/avatar-trainer/KNOWLEDGE.md; `to_teacher` true: the classroom (M02) hands the question to the human teacher. A sum ("Solve 3x + 5 = 20") is worked out with SymPy, source "SymPy". With `avatar_id`: only from the sets attached to that avatar; without a set `sure` is False and the sentence says that he has no lessons yet | `{"kind": "about the lesson", "sure": False, "sentences": [], "side_note": "", "sources": []}` |
+| `knowledge.sets(c, avatar_id)` | M04, 4.1 | list of `{"id", "name", "subject", "grade", "language", "version", "books": [{"id", "title", "pages"}]}`: the sets attached to that avatar (`core.avatar.id` or its `trainer_id`), only approved books | `[]` |
+| `knowledge.chapter(c, book_id, first_page=None, last_page=None, avatar_id=None)` | M04, 4.1 | list of `{"text", "book", "page", "paragraph"}` in the order of the book; only an approved book, and with `avatar_id` only one of its attached sets | `[]` |
+| `lessons.for_door(c, topic, level, language, set_ids)` | M21, 4.4 | an approved lesson in the form `Lesson` of `trainer/contract/openapi.json` that was made from one of these sets, as a dictionary, or `None`; `topic` may be `lesson:<id>` | `None`: the door says that there is no lesson for this topic yet |
+| `studio.all_avatars(c)` | M19, 19.1 | for the page "Knowledge admin" only, with `db.platform()`: list of `{"trainer_id", "name", "maker", "school", "state", "made_at"}` of all avatars made in the studio | `[]`: the page shows the avatars of `core.avatar` |
 | `learning.topics(c, subject_id, grade=None)` | M05, first hour | list of `{"code", "name", "grade"}` | the three topics of `demo.py` |
 | `reports.levels(c, student_id)` | M06, 6.1 | `{topic code: {"level": 0 to 1, "answers": n}}`; fewer than 5 answers: the topic is missing | `{}` |
 | `reports.pdf(html, landscape=False)` | M06, 6.4 | bytes of a PDF, A4 | `None`: the browser prints |
@@ -52,6 +60,7 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `licences.allows(c, school_id, what)` | M12, 12.1 | True for `session`, `student`, `camera`, `assistant`, `api` | `True` in practice |
 | `machines.face(c, session_id)` | M15, 15.2 | `{"state": "starting", "ready", "waiting" or "none", "address": str, "wait": seconds}` | `{"state": "none", "address": "", "wait": 0}`: the practice teacher |
 | `safety.keep_days(kind)` | M14, 14.1 | days until deletion | `365` |
+| `languages.of(c, person_id)` | M07, 7.1 | `"en"`, `"he"` or `"ar"`: the language in which this person reads the pages and the avatar speaks with him (his choice on the page "Languages", else his own, else that of the school) | `"en"` |
 | `<module>.export_person(c, person_id)` | every module with data of a person | a dictionary with everything it holds about him | `{}` |
 | `classroom.send(c, session_id, kind, data, to="all")` | M02, 2.1 | sends to the screens of a session: `all`, `teacher`, `students` or one person's id | `None` |
 | `<Offered name="access.Captions" text lang />` | M08, 8.1 | captions as the student has set them | the text in a `<p>` |
