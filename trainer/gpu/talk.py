@@ -45,9 +45,9 @@ const put=()=>{document.documentElement.lang=l;document.documentElement.dir=l===
  const d=v=>v==null?"…":"$"+Number(v).toFixed(2);price.textContent=d(s.hourly);spent.textContent=d(s.spent);left.textContent=d(s.left);
  state.textContent=s.state?T[l][s.state]||s.state:"";start.disabled=s.state==="starting"||s.state==="ready"||!s.allowed;stop.disabled=!(s.state==="starting"||s.state==="ready");
  go.hidden=!(s.state==="ready"&&s.page);if(s.page)go.href=s.page;if(!s.allowed&&s.state==="off")state.textContent=T[l].no+": "+(s.why||"");};
-const ask=async(m="GET",p="/state")=>{s=await(await fetch(p,{method:m})).json();put();};
+const K="__TOKEN__",ask=async(m="GET",p="/state")=>{s=await(await fetch(p+"?t="+K,{method:m})).json();put();};
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{l=localStorage.talkLang=b.dataset.l;put();});
-start.onclick=()=>ask("POST","/start");stop.onclick=()=>ask("POST","/stop");addEventListener("pagehide",()=>navigator.sendBeacon("/stop"));
+start.onclick=()=>ask("POST","/start");stop.onclick=()=>ask("POST","/stop");addEventListener("pagehide",()=>navigator.sendBeacon("/stop?t="+K));
 ask();setInterval(()=>ask("POST","/here"),10000);</script></body></html>"""
 
 
@@ -61,10 +61,12 @@ class Talk:
     def numbers(self) -> dict:
         try:
             book, r = cloud.ledger(), cloud.rates()
-            so_far = cloud.spent(book)
-            allowed = cloud.wall("e", so_far, book)
+            parts = cloud.bill_parts()
+            stored = cloud.stored_dollars(book, r, parts)
+            so_far = cloud.spent(book, parts["all"], parts["volumes"])
+            allowed = cloud.wall("e", so_far, book, stored)
             why = "" if allowed else ("the judges have not said yet that step c was good" if book.get("judged", {}).get("c") != "good" else "the wall of the month is reached")
-            return {"hourly": cloud.per_hour(r, gpu=True), "spent": so_far, "left": max(0.0, cloud.MONTH - so_far), "allowed": allowed > 0.1, "why": why}
+            return {"hourly": cloud.per_hour(r, gpu=True), "spent": so_far + stored, "left": max(0.0, cloud.MONTH - so_far - stored), "allowed": allowed > 0.1, "why": why}
         except Exception as e:  # noqa: BLE001 - shown on the page, without any key
             return {"allowed": False, "why": str(e)}
 
@@ -124,8 +126,28 @@ class Talk:
         self.vite, self.page = None, ""
 
 
+def allowed(headers, path: str, port: int, token: str) -> bool:
+    """Only this page may start the card: the address that was asked for is this PC with this port (no other name: DNS rebinding), a page that sends
+    its origin is this one, and the request carries the token that only this page got."""
+    import hmac
+    from urllib.parse import parse_qs, urlsplit
+
+    here = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    if headers.get("Host", "") not in here:
+        return False
+    origin = headers.get("Origin")
+    if origin is not None and origin not in {f"http://{h}" for h in here}:
+        return False
+    given = parse_qs(urlsplit(path).query).get("t", [""])[0]
+    return hmac.compare_digest(given.encode(), token.encode())
+
+
 def serve(port: int = 8797) -> None:
+    import secrets
+    from urllib.parse import urlsplit
+
     talk = Talk()
+    token = secrets.token_urlsafe(24)  # new at every start of this page, never written anywhere
 
     class Answer(BaseHTTPRequestHandler):
         def _send(self, body: bytes, kind: str) -> None:
@@ -136,17 +158,29 @@ def serve(port: int = 8797) -> None:
             self.end_headers()
             self.wfile.write(body)
 
+        def _refuse(self) -> None:
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def do_GET(self) -> None:
-            if self.path == "/state":
+            if self.headers.get("Host", "") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+                return self._refuse()
+            if urlsplit(self.path).path == "/state":
+                if not allowed(self.headers, self.path, port, token):
+                    return self._refuse()
                 return self._send(json.dumps(talk.show()).encode(), "application/json")
-            self._send(PAGE.replace("__TEXTS__", json.dumps(TEXTS, ensure_ascii=False)).encode(), "text/html; charset=utf-8")
+            self._send(PAGE.replace("__TEXTS__", json.dumps(TEXTS, ensure_ascii=False)).replace("__TOKEN__", token).encode(), "text/html; charset=utf-8")
 
         def do_POST(self) -> None:
-            if self.path == "/start":
+            if not allowed(self.headers, self.path, port, token):
+                return self._refuse()
+            where = urlsplit(self.path).path
+            if where == "/start":
                 talk.start()
-            elif self.path == "/stop":
+            elif where == "/stop":
                 talk.stop()
-            elif self.path == "/here":
+            elif where == "/here":
                 talk.seen = time.monotonic()
             self._send(json.dumps(talk.show()).encode(), "application/json")
 

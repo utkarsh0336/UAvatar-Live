@@ -20,7 +20,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..settings import REPO, big, data
@@ -30,13 +30,21 @@ NAME = "uavatar-m01"  # our app at Modal; every other one is not ours
 GPU = "RTX-PRO-6000"
 APP = REPO / "trainer/gpu/modal_app.py"
 GPU_RATE = "gpu_hour_cost_rtx6000"
-CPU, MEMORY_GIB, SMALL_MEMORY_GIB = 4.0, 48.0, 12.0  # as in modal_app.py: the walls count the most that a container may take
+CPU, MEMORY_GIB, SMALL_MEMORY_GIB = 4.0, 48.0, 12.0  # as in modal_app.py, where they are limits too: the walls count the most that a container may take
+FILL_CPU, FILL_MEMORY_GIB = 2.0, 4.0
+IDLE_CPU, IDLE_MEMORY_GIB = 0.25, 0.5
 MONTH = 27.0  # dollars for everything on Modal in December, from its free credit only
 STEPS = {"a": 1.0, "b": 8.0, "c": 9.0, "d": 6.0, "e": 3.0, "f": 1.5}  # the wall of each step; what is left over goes to the next one
 UP_TO = {"a": 1.0, "b": 9.0, "c": 18.0, "d": 24.0, "e": 27.0}  # what may be spent in all when the step ends
 PRACTICE = 1.0  # all functions without a GPU together, before the first GPU second
 SHARE = 0.85  # of a wall the work may use: the rest pays starting, loading and saving, and what the bill shows late
 STORAGE_DAYS = 5  # the Volumes stay at most until 31 December
+STORED = {  # GiB on the Volumes, and when each part is deleted at the latest: Wan right after d (`gpu clean wan`), the rest after e (`gpu clean all`)
+    "wan": (117.5, "uavatar-models", "2026-12-28 00:00"),
+    "rest": (22.5, "uavatar-models", "2027-01-01 00:00"),
+    "work": (3.0, "uavatar-work", "2027-01-01 00:00"),
+}
+A_MONTH_DAYS = 28  # a month of storage counted as 28 days: never less than Modal's own counting
 LIVE_MINUTES = 20  # "Talk with Eitan" ends by itself after so many minutes
 D_ROUNDS = 2
 
@@ -124,21 +132,29 @@ def ours(a: dict) -> bool:
 
 def stop_all() -> list[str]:
     """Every app of ours that is not stopped, and every container of it. Others are not touched: `proof` names them."""
-    stopped = []
-    mine = [a for a in apps() if ours(a) and _running(a)]
-    for a in mine:
-        cli("app", "stop", "--yes", a["app_id"])
-        stopped.append(a["app_id"])
-    ids = {a["app_id"] for a in mine}
-    for c in containers():
-        if str(c.get("app_id", c.get("App ID", ""))) in ids:
-            cli("container", "stop", "--yes", str(c.get("task_id", c.get("Container ID", ""))))
-            stopped.append(str(c.get("task_id", c.get("Container ID", ""))))
-    log(f"stopped: {', '.join(stopped) or 'nothing was running'}")
+    stopped, problems = [], []
+    every = [a for a in apps() if ours(a)]
+    ids = {a["app_id"] for a in every}
+    for c in containers():  # first the containers: `modal container list --json` names them container_id and app_id (modal 1.7.1)
+        box = str(c.get("container_id") or c.get("Container ID") or "")
+        if box and str(c.get("app_id") or c.get("App ID") or "") in ids:
+            try:
+                cli("container", "stop", "--yes", box)
+                stopped.append(box)
+            except Refused as e:  # it may have ended in the meantime: the proof says whether it still runs
+                problems.append(str(e))
+    for a in every:
+        if _running(a):
+            try:
+                cli("app", "stop", "--yes", a["app_id"])
+                stopped.append(a["app_id"])
+            except Refused as e:
+                problems.append(str(e))
+    log(f"stopped: {', '.join(stopped) or 'nothing was running'}" + (f"; {' | '.join(problems)}" if problems else ""))
     return stopped
 
 
-def proof(tries: int = 6) -> dict:
+def proof(tries: int = 6, volumes: bool = True) -> dict:
     """Modal's own lists: no container, no app that is not stopped. A container that is ending gets some seconds."""
     for n in range(tries):
         running, boxes = [a for a in apps() if _running(a)], containers()
@@ -147,8 +163,25 @@ def proof(tries: int = 6) -> dict:
         time.sleep(5 * (n + 1) if n < tries - 1 else 0)
     said = {"at": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "nothing_runs": not running and not boxes, "apps_running": [f"{a.get('description')} {a.get('state')}" for a in running],
             "containers": len(boxes)}
+    if volumes:
+        said["volumes"] = stored_now()
     log(f"proof: {json.dumps(said)}")
     return said
+
+
+def stored_now() -> list[dict]:
+    """The Volumes in Modal's own list, with what this module put into them and what that costs a day (Modal's list has no sizes)."""
+    try:
+        names = [v.get("name") for v in _json("volume", "list")]
+        a_day = rates()["storage"] / A_MONTH_DAYS
+    except (Refused, ValueError, KeyError) as e:
+        return [{"problem": f"The Volumes could not be listed: {e}"}]
+    gone = ledger().get("deleted", {})
+    out = []
+    for name in names:
+        gib = sum(size for part, (size, volume, _) in STORED.items() if volume == name and part not in gone)
+        out.append({"name": name, "gib": gib, "dollars_a_day": round(gib * a_day, 3)} if gib else {"name": name, "gib": "not ours or empty"})
+    return out
 
 
 @contextmanager
@@ -183,7 +216,37 @@ def per_hour(r: dict[str, float], gpu: bool) -> float:
 
 def bill() -> float:
     """What Modal counts for this month until now, before the credit."""
-    return float(_json("billing", "summary")["metered_cost"])
+    return bill_parts()["all"]
+
+
+def bill_parts() -> dict[str, float]:
+    """The bill, and its part for the Volumes: storage is counted on its own (see storage())."""
+    said = _json("billing", "summary")
+    parts = said.get("metered_cost_breakdown") or {}
+    return {"all": float(said["metered_cost"]), "volumes": float(parts.get("volumes", 0) or 0)}
+
+
+def storage(book: dict, rate_a_month: float, now: datetime | None = None) -> dict:
+    """Dollars of the Volumes: stored from the first fill until now, and still to come until each part is deleted as planned (a day more for each day it is late)."""
+    now = now or datetime.now()
+    fills = [p["began"] for p in book.get("practice", []) if p.get("word") == "fill" and p.get("began")]
+    if not fills:
+        return {"so_far": 0.0, "to_come": 0.0}
+    since, a_day, gone = datetime.strptime(min(fills), "%Y-%m-%d %H:%M:%S"), rate_a_month / A_MONTH_DAYS, book.get("deleted", {})
+    so_far = to_come = 0.0
+    for part, (gib, _, until) in STORED.items():
+        end = datetime.strptime(gone[part], "%Y-%m-%d %H:%M:%S") if part in gone else None
+        planned = datetime.strptime(until, "%Y-%m-%d %H:%M")
+        so_far += gib * a_day * max(0.0, ((end or now) - since).total_seconds() / 86400)
+        if end is None:
+            to_come += gib * a_day * ((planned if planned > now else now + timedelta(days=1)) - now).total_seconds() / 86400
+    return {"so_far": round(so_far, 3), "to_come": round(to_come, 3)}
+
+
+def stored_dollars(book: dict, r: dict[str, float], parts: dict[str, float]) -> float:
+    """What the Volumes cost in this month, all of it: what the bill shows (or more, it shows it late) and what is still to come."""
+    st = storage(book, r["storage"])
+    return round(max(parts["volumes"], st["so_far"]) + st["to_come"], 3)
 
 
 def ledger(now: float | None = None) -> dict:
@@ -205,22 +268,23 @@ def _save(book: dict) -> None:
 
 
 def counted(book: dict) -> float:
+    """The start, every step and every practice; a run that is still open counts with its whole wall."""
     return book.get("start", 0.0) + sum(s.get("dollars", 0) for s in book["steps"]) + sum(p.get("dollars", 0) for p in book["practice"])
 
 
-def spent(book: dict | None = None, now: float | None = None) -> float:
-    """The larger of the bill and my own counting: the bill shows a run some minutes late."""
+def spent(book: dict | None = None, now: float | None = None, volumes: float = 0.0) -> float:
+    """Work, without the Volumes: the larger of the bill and my own counting (the bill shows a run some minutes late)."""
     book = book or ledger()
-    return max(bill() if now is None else now, counted(book))
+    return max((bill() if now is None else now) - volumes, counted(book))
 
 
-def wall(step: str, so_far: float, book: dict) -> float:
-    """Dollars that this step may use now; 0: it does not begin. The steps count from what was spent before them and on practice, the month counts everything.
-    Three dollars always stay for e, the owner's "Talk with Eitan"."""
+def wall(step: str, so_far: float, book: dict, stored: float = 0.0) -> float:
+    """Dollars that this step may use now; 0: it does not begin. The steps count from what was spent before them and on practice, the month counts everything,
+    the Volumes too (`stored`: all they cost this month, also what is still to come). Three dollars always stay for e, the owner's "Talk with Eitan"."""
     before = book.get("start", 0.0) + sum(p.get("dollars", 0) for p in book["practice"])
     steps = max(0.0, so_far - before)
     keep = 0.0 if step == "e" else STEPS["e"]
-    left = MONTH - keep - so_far
+    left = MONTH - keep - so_far - stored
     if step == "f":
         return STEPS["f"] if left >= STEPS["f"] else 0.0
     if step == "d" and sum(s["step"] == "d" and s["word"] == "jobs" for s in book["steps"]) >= D_ROUNDS:
@@ -287,57 +351,216 @@ def run_app(word: str, order: dict, seconds: float, shown: Callable[[str], None]
     return answer
 
 
-def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = print, dollars: float | None = None) -> dict:
-    """One piece of work on the card, within the wall of its step. Afterwards: everything stopped and the proof, the cost in the ledger."""
-    book = ledger()
-    before = bill()
-    so_far = spent(book, before)
-    r = rates()
-    hourly = per_hour(r, gpu=True)
-    most = wall(step, so_far, book) if dollars is None else min(dollars, wall(step, so_far, book))
-    deadline = seconds_for(most, hourly)
-    if deadline < 120:
-        raise Refused(f"Step {step} does not begin: its wall leaves {most:.2f} dollars, {so_far:.2f} of {MONTH:.0f} are spent this month.")
-    order = order | {"gpu": True, "deadline": deadline}
-    entry = {"step": step, "word": word, "run": order.get("run", ""), "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "wall": round(most, 2), "deadline_s": deadline,
-             "hourly": round(hourly, 3), "bill_before": before}
-    log(f"step {step} {word}: wall {most:.2f} $, {deadline} s at {hourly:.2f} $/h, {so_far:.2f} $ spent")
-    began = time.monotonic()
-    with afterwards_nothing_runs(f"step {step}") as end:
+@contextmanager
+def one_at_a_time() -> Iterator[None]:
+    """Only one start at a time from this PC: a lock on a file that the system frees when this program ends, however it ends."""
+    folder().mkdir(parents=True, exist_ok=True)
+    f = open(folder() / "lock", "a+b")  # noqa: SIM115 - held for the whole run
+    try:
+        f.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise Refused("Another step runs from this PC now. Wait until it has ended; look with: python -m trainer gpu proof") from None
+    try:
+        yield
+    finally:
         try:
-            answer = run_app(word, order, deadline, shown)
-        except KeyboardInterrupt:
-            answer = {"problem": "broken off by hand"}
-    used = (time.monotonic() - began)
-    entry |= {"seconds": round(used), "dollars": round(min(most, used / 3600 * hourly), 3), "nothing_runs": end["proof"].get("nothing_runs", False), "proof": end["proof"],
-              "answer": answer}
+            f.seek(0)
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        finally:
+            f.close()
+
+
+def _open(book: dict) -> list[tuple[str, dict]]:
+    return [(kind, e) for kind in ("steps", "practice") for e in book[kind] if e.get("open")]
+
+
+def _add(kind: str, entry: dict) -> None:
     book = ledger()
-    book["steps"].append(entry)
+    book[kind].append(entry)
     _save(book)
-    return entry
+
+
+def _change(kind: str, ident: str, **fields) -> dict:
+    book = ledger()
+    for e in book[kind]:
+        if e.get("id") == ident:
+            e.update(fields)
+            _save(book)
+            return e
+    raise Refused(f"The ledger has no line {ident}.")
+
+
+def _heard(kind: str, ident: str, shown: Callable[[str], None]) -> Callable[[str], None]:
+    """The lines of the run; the number of its call goes into the ledger at once, so that a lost driver can be followed."""
+    def line(text: str) -> None:
+        shown(text)
+        if text.startswith('{"call": "fc-'):
+            _change(kind, ident, call_id=json.loads(text)["call"])
+    return line
+
+
+def _before_a_start(book: dict, step: str = "", word: str = "") -> tuple[str, dict] | None:
+    """Nothing may run at Modal before a start (its own lists). A step of ours that still runs is followed, if it is the same step; else the start is refused.
+    A run whose driver was lost and that has ended since is settled first, from the watch in the Volume."""
+    seen = proof(tries=1, volumes=False)
+    going = _open(book)
+    if not seen["nothing_runs"]:
+        same = [(k, e) for k, e in going if e.get("step") == step and e.get("word") == word and step]
+        if same:
+            return same[-1]
+        raise Refused(f"Something still runs at Modal ({', '.join(seen['apps_running']) or str(seen['containers']) + ' containers'}). Nothing new begins. "
+                      "The same step again follows it; else stop it with: python -m trainer gpu stop-all")
+    for kind, e in going:
+        _settle_lost(kind, e)
+    return None
+
+
+def _settle_lost(kind: str, e: dict) -> dict:
+    """A run whose driver was lost, and that does not run any more: its seconds from the watch in the Volume, else its whole wall."""
+    seconds = None
+    if e.get("run") and e.get("call"):
+        said = run_app("read", {"file": f"runs/{e['run']}/ledger-{e['call']}.json"}, 120, lambda _: None)
+        try:
+            seconds = float(json.loads(said.get("text") or "{}").get("seconds"))
+        except (TypeError, ValueError):
+            seconds = None
+    reserved = float(e.get("reserved", e.get("dollars", 0)))
+    dollars = reserved if seconds is None else min(reserved, (seconds + 180) / 3600 * float(e["hourly"]))  # 3 minutes for starting and loading
+    log(f"settled after a lost driver: {e.get('id')}: {dollars:.3f} $ ({'watch' if seconds is not None else 'whole wall'})")
+    return _change(kind, e["id"], open=False, lost=True, seconds=seconds, dollars=round(dollars, 3))
+
+
+def _follow(kind: str, e: dict, shown: Callable[[str], None]) -> dict:
+    """Waits for a run that a lost driver started, never a second start; then everything stopped, the proof, and the ledger settled."""
+    began = datetime.strptime(e["began"], "%Y-%m-%d %H:%M:%S")
+
+    def left() -> float:
+        return float(e.get("deadline_s", 0)) + 60 + 300 - (datetime.now() - began).total_seconds()
+
+    shown(f"{e['id']} still runs: it is followed, nothing new begins.")
+    end: dict = {}
+    try:
+        with afterwards_nothing_runs(f"follow {e['id']}") as end:
+            if e.get("call_id") and left() > 0:
+                answer = run_app("follow", {"call_id": e["call_id"], "deadline": max(30.0, left())}, max(30.0, left()), shown)
+            else:
+                answer = {"problem": "no call to follow (the live bridge, or its number never came back): waited for its wall"}
+                while left() > 0 and not proof(tries=1, volumes=False)["nothing_runs"]:
+                    time.sleep(min(30.0, max(1.0, left())))
+    except KeyboardInterrupt:
+        answer = {"problem": "broken off by hand"}
+    except Exception as x:  # noqa: BLE001
+        answer = {"problem": keys.hide(f"{type(x).__name__}: {x}")}
+    used = (datetime.now() - began).total_seconds()
+    runs = not end.get("proof", {}).get("nothing_runs", False)
+    return _change(kind, e["id"], open=runs, followed=True, seconds=round(used), answer=answer, proof=end.get("proof"), nothing_runs=not runs,
+                   dollars=round(float(e["reserved"]) if runs else min(float(e["reserved"]), used / 3600 * float(e["hourly"])), 3))
+
+
+def _run(kind: str, entry: dict, word: str, order: dict, shown: Callable[[str], None], title: str) -> dict:
+    """The ledger line with the whole wall before the start; after it, everything stopped, the proof, and the line settled. If the proof fails, the line stays open
+    with its whole wall, and the next start must find that nothing runs."""
+    entry |= {"open": True, "reserved": entry["dollars"]}
+    _add(kind, entry)
+    began, end = time.monotonic(), {}
+    try:
+        with afterwards_nothing_runs(title) as end:
+            answer = run_app(word, order, order["deadline"], _heard(kind, entry["id"], shown))
+    except KeyboardInterrupt:
+        answer = {"problem": "broken off by hand"}
+    except Exception as e:  # noqa: BLE001 - the line is settled by the proof, not left open with its whole wall
+        answer = {"problem": keys.hide(f"{type(e).__name__}: {e}")}
+    used = time.monotonic() - began
+    runs = not end.get("proof", {}).get("nothing_runs", False)
+    return _change(kind, entry["id"], open=runs, seconds=round(used), nothing_runs=not runs, proof=end.get("proof"), answer=answer,
+                   dollars=round(entry["reserved"] if runs else min(entry["reserved"], used / 3600 * entry["hourly"]), 4))
+
+
+def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = print, dollars: float | None = None) -> dict:
+    """One piece of work on the card, within the wall of its step: one at a time, only when nothing runs at Modal, the whole wall in the ledger before the start.
+    The same step again while it still runs (its driver was lost) follows it and never starts a second one."""
+    with one_at_a_time():
+        book = ledger()
+        if going := _before_a_start(book, step, word):
+            return _follow(*going, shown)
+        book, parts, r = ledger(), bill_parts(), rates()
+        stored = stored_dollars(book, r, parts)
+        so_far = spent(book, parts["all"], parts["volumes"])
+        hourly = per_hour(r, gpu=True)
+        most = wall(step, so_far, book, stored) if dollars is None else min(dollars, wall(step, so_far, book, stored))
+        deadline = seconds_for(most, hourly)
+        if deadline < 120:
+            raise Refused(f"Step {step} does not begin: its wall leaves {most:.2f} dollars; {so_far:.2f} of {MONTH:.0f} are spent this month, the Volumes take {stored:.2f}.")
+        call = f"{datetime.now():%m%d-%H%M%S}"
+        order = order | {"gpu": True, "deadline": deadline, "call": call}
+        entry = {"id": f"{step}-{word}-{call}", "step": step, "word": word, "run": order.get("run", ""), "call": call, "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
+                 "wall": round(most, 2), "deadline_s": deadline, "hourly": round(hourly, 3), "bill_before": parts["all"], "stored": stored, "dollars": round(most, 3)}
+        log(f"step {step} {word}: wall {most:.2f} $, {deadline} s at {hourly:.2f} $/h, {so_far:.2f} $ spent, the Volumes {stored:.2f} $")
+        return _run("steps", entry, word, order, shown, f"step {step}")
 
 
 def cpu_step(what: str, word: str, order: dict, shown: Callable[[str], None] = print) -> dict:
-    """Work without a GPU: filling the Volume, practice with the stand-ins. Together at most PRACTICE dollars."""
-    book = ledger()
-    hourly, most = per_hour(rates(), gpu=False), practice_wall(book)
-    deadline = min(seconds_for(most, hourly), 1500) if word != "fill" else 3 * 3600  # practice is short; the fill loads 140 GB
-    if most < 0.05:
-        raise Refused(f"The dollar for practice without a GPU is used up: {PRACTICE - most:.2f} of {PRACTICE:.2f}.")
-    order = order | {"gpu": False, "deadline": min(deadline, order.get("deadline", deadline))}
-    at = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
-    began = time.monotonic()
-    with afterwards_nothing_runs(what) as end:
-        answer = run_app(word, order, order["deadline"], shown)
-    used = time.monotonic() - began
-    fill_hourly = 2 * rates()["cpu"] + 4 * rates()["memory"] if word == "fill" else hourly
-    entry = {"what": what, "word": word, "began": at, "seconds": round(used), "hourly": round(fill_hourly, 4),
-             "dollars": round(used / 3600 * fill_hourly, 4), "nothing_runs": end["proof"].get("nothing_runs", False), "answer": answer}
-    book = ledger()
-    book["practice"].append(entry)
-    _save(book)
-    return entry
+    """Work without a GPU: filling the Volume, practice with the stand-ins. Together at most PRACTICE dollars; one at a time, as the steps."""
+    with one_at_a_time():
+        book = ledger()
+        if _before_a_start(book):
+            raise Refused("Something still runs at Modal.")
+        book, r = ledger(), rates()
+        hourly = (FILL_CPU * r["cpu"] + FILL_MEMORY_GIB * r["memory"]) if word == "fill" else per_hour(r, gpu=False)
+        most = practice_wall(book)
+        if most < 0.05:
+            raise Refused(f"The dollar for practice without a GPU is used up: {PRACTICE - most:.2f} of {PRACTICE:.2f}.")
+        deadline = min(seconds_for(most, hourly), 3 * 3600 if word == "fill" else 1500, int(order.get("deadline", 10**9)))  # practice is short; the fill loads 140 GB
+        call = f"{datetime.now():%m%d-%H%M%S}"
+        order = order | {"gpu": False, "deadline": deadline, "call": call}
+        entry = {"id": f"practice-{word}-{call}", "what": what, "word": word, "run": order.get("run", ""), "call": call, "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
+                 "deadline_s": deadline, "hourly": round(hourly, 4), "dollars": round((deadline + 120) / 3600 * hourly, 4)}
+        return _run("practice", entry, word, order, shown, what)
 
 
-def storage_dollars(gib: float, r: dict[str, float], days: int = STORAGE_DAYS) -> float:
-    return gib * r["storage"] * days / 30
+def prove_stop(shown: Callable[[str], None] = print) -> dict:
+    """A container that waits on a quarter of a core, stopped from here while it runs: the proof that stop_all finds and stops what really runs."""
+    with one_at_a_time():
+        book = ledger()
+        if _before_a_start(book):
+            raise Refused("Something still runs at Modal.")
+        r = rates()
+        hourly, deadline, call = IDLE_CPU * r["cpu"] + IDLE_MEMORY_GIB * r["memory"], 300, f"{datetime.now():%m%d-%H%M%S}"
+        entry = {"id": f"practice-idle-{call}", "what": "proof that stop_all stops a running container", "word": "idle", "call": call,
+                 "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "deadline_s": deadline, "hourly": round(hourly, 4), "dollars": round((deadline + 120) / 3600 * hourly, 4)}
+        entry |= {"open": True, "reserved": entry["dollars"]}
+        _add("practice", entry)
+        seen: dict = {}
+        driver = threading.Thread(target=lambda: seen.update(answer=run_app("idle", {"deadline": deadline, "call": call}, deadline, lambda _: None)), daemon=True)
+        began = time.monotonic()
+        with afterwards_nothing_runs("proof of stopping") as end:
+            driver.start()
+            boxes: list[dict] = []
+            while not boxes and time.monotonic() - began < 240:
+                time.sleep(10)
+                boxes = containers()
+            seen["containers_seen"] = len(boxes)
+            seen["fields"] = sorted(boxes[0]) if boxes else []
+            seen["stopped"] = stop_all()
+            seen["right_after"] = proof(volumes=False)
+        driver.join(timeout=200)
+        used = time.monotonic() - began
+        shown(json.dumps(seen))
+        return _change("practice", entry["id"], open=not end["proof"].get("nothing_runs", False), seconds=round(used), nothing_runs=end["proof"].get("nothing_runs", False),
+                       answer=seen, proof=end["proof"], dollars=round(min(entry["reserved"], used / 3600 * hourly), 4))
+
+
+def storage_dollars(gib: float, r: dict[str, float], days: float = STORAGE_DAYS) -> float:
+    return gib * r["storage"] * days / A_MONTH_DAYS

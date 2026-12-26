@@ -275,8 +275,9 @@ def live(name: str, command: list[str] | None, shown: Callable[[str], None] = pr
 
     seconds = minutes * 60
     book = cloud.ledger()
-    so_far = cloud.spent(book)
-    most = cloud.wall(name, so_far, book)
+    parts, r = cloud.bill_parts(), cloud.rates()
+    so_far = cloud.spent(book, parts["all"], parts["volumes"])
+    most = cloud.wall(name, so_far, book, cloud.stored_dollars(book, r, parts))
     hourly = cloud.per_hour(cloud.rates(), gpu=True)
     dollars = min(most, (seconds + 240) / 3600 * hourly / cloud.SHARE)  # the minutes, and four for starting
     entry = cloud.gpu_step(name, "live", {"run": f"{name}-live", "ports": ports}, looked, dollars=dollars)

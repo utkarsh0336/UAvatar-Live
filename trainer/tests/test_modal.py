@@ -36,7 +36,23 @@ class TheCodeHasItsNets(unittest.TestCase):
                     self.assertIn(None, words, f"{name}: **LIMITS")  # max_containers=1, scaledown_window=2, retries=0
                     self.assertFalse(words & {"min_containers", "buffer_containers", "region", "keep_warm"}, name)
                     made += 1
-        self.assertEqual(made, 4)
+        self.assertEqual(made, 5)  # fill, jobs, measure, idle, Live
+
+    def test_every_processor_has_a_limit(self) -> None:
+        """A plain number is a request only: Modal then allows 16 cores more and bills what is used (modal/_resources.py)."""
+        for name, calls in _decorators(self.tree).items():
+            for call in calls:
+                for k in call.keywords:
+                    if k.arg in ("cpu", "memory"):
+                        self.assertTrue(isinstance(k.value, (ast.Tuple, ast.Name, ast.IfExp)), f"{name}: {k.arg} needs a limit")
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("constants", APP)
+        text = APP.read_text("utf-8")
+        for line in ("CPU = (4.0, 4.0)", "FILL_CPU = (2.0, 2.0)", "MEMORY = (32768, 49152)", "SMALL_MEMORY = (8192, 12288)"):
+            self.assertIn(line, text)
+        self.assertIsNotNone(spec)
+        self.assertEqual((cloud.CPU, cloud.MEMORY_GIB, cloud.FILL_CPU), (4.0, 48.0, 2.0))  # the walls count what is set as the limit
         self.assertIn("LIMITS = dict(max_containers=1, scaledown_window=2, retries=0)", self.text)
 
     def test_every_address_asks_for_a_proxy_token(self) -> None:
@@ -102,25 +118,39 @@ class TheProof(unittest.TestCase):
     def test_nothing_runs(self) -> None:
         with mock.patch.object(cloud, "apps", return_value=[{"app_id": "ap-1", "description": "uavatar-m01", "state": "stopped"}]), \
                 mock.patch.object(cloud, "containers", return_value=[]), mock.patch.object(cloud, "log"):
-            self.assertTrue(cloud.proof(tries=1)["nothing_runs"])
+            self.assertTrue(cloud.proof(tries=1, volumes=False)["nothing_runs"])
 
     def test_something_runs(self) -> None:
         with mock.patch.object(cloud, "apps", return_value=[{"app_id": "ap-2", "description": "other", "state": "deployed"}]), \
-                mock.patch.object(cloud, "containers", return_value=[{"task_id": "ta-1"}]), mock.patch.object(cloud, "log"), mock.patch.object(cloud.time, "sleep"):
-            said = cloud.proof(tries=2)
+                mock.patch.object(cloud, "containers", return_value=[{"container_id": "ta-1"}]), mock.patch.object(cloud, "log"), mock.patch.object(cloud.time, "sleep"):
+            said = cloud.proof(tries=2, volumes=False)
         self.assertFalse(said["nothing_runs"])
         self.assertEqual(said["containers"], 1)
 
     def test_only_ours_are_stopped_and_also_after_an_error(self) -> None:
         stopped = []
         listed = [{"app_id": "ap-1", "description": "uavatar-m01", "state": "ephemeral"}, {"app_id": "ap-2", "description": "someone else", "state": "deployed"}]
-        with mock.patch.object(cloud, "apps", return_value=listed), mock.patch.object(cloud, "containers", return_value=[]), \
+        boxes = [{"container_id": "ta-1", "app_id": "ap-1", "start_time": "x"}, {"container_id": "ta-2", "app_id": "ap-2", "start_time": "x"}]  # modal 1.7.1 --json
+        with mock.patch.object(cloud, "apps", return_value=listed), mock.patch.object(cloud, "containers", return_value=boxes), \
                 mock.patch.object(cloud, "cli", side_effect=lambda *w, **k: stopped.append(w)), mock.patch.object(cloud, "log"), \
                 mock.patch.object(cloud, "proof", return_value={"nothing_runs": True}):
             with self.assertRaises(RuntimeError):
                 with cloud.afterwards_nothing_runs("test"):
                     raise RuntimeError("broken")
-        self.assertEqual(stopped, [("app", "stop", "--yes", "ap-1")])  # without --yes Modal asks, and nothing would stop
+        self.assertEqual(stopped, [("container", "stop", "--yes", "ta-1"), ("app", "stop", "--yes", "ap-1")])  # without --yes Modal asks, and nothing would stop
+
+    def test_a_container_that_ended_meanwhile_does_not_break_the_stopping(self) -> None:
+        def cli(*w, **k):
+            if w[0] == "container":
+                raise cloud.Refused("not found")
+            done.append(w)
+
+        done = []
+        with mock.patch.object(cloud, "apps", return_value=[{"app_id": "ap-1", "description": "uavatar-m01", "state": "ephemeral"}]), \
+                mock.patch.object(cloud, "containers", return_value=[{"container_id": "ta-1", "app_id": "ap-1"}]), mock.patch.object(cloud, "cli", side_effect=cli), \
+                mock.patch.object(cloud, "log"):
+            cloud.stop_all()
+        self.assertEqual(done, [("app", "stop", "--yes", "ap-1")])
 
 
 class Keys(unittest.TestCase):
@@ -183,6 +213,157 @@ class Order(unittest.TestCase):
     def test_a_ledger_line_has_no_key(self) -> None:
         line = json.dumps({"answer": keys.hide("token ak-zzzzzzzzzzzzzzzzzz")})
         self.assertNotIn("zzzzzzzzzzzz", line)
+
+
+class Storage(unittest.TestCase):
+    """The Volumes cost every day: the wall of the month keeps what they will cost until their planned deletion."""
+
+    def book(self, **more) -> dict:
+        fill = {"word": "fill", "began": "2026-12-27 01:00:00", "dollars": 0.0}
+        return {"month": "2026-12", "start": 0.0, "steps": [], "practice": [fill], "judged": {"c": "good"}} | more
+
+    def test_wan_until_after_d_and_the_rest_until_the_end_of_december(self) -> None:
+        now = cloud.datetime(2026, 12, 27, 13, 0)
+        st = cloud.storage(self.book(), 0.09, now)
+        a_day = 0.09 / cloud.A_MONTH_DAYS
+        self.assertAlmostEqual(st["so_far"], 143.0 * a_day * 0.5, places=2)
+        self.assertAlmostEqual(st["to_come"], 117.5 * a_day * 11 / 24 + 25.5 * a_day * (4 + 11 / 24), places=2)
+
+    def test_deleted_parts_cost_no_more_and_late_ones_a_day_more(self) -> None:
+        now = cloud.datetime(2026, 12, 29, 12, 0)
+        late = cloud.storage(self.book(), 0.09, now)
+        gone = cloud.storage(self.book(deleted={"wan": "2026-12-27 20:00:00"}), 0.09, now)
+        self.assertGreater(late["to_come"], gone["to_come"] + 117.5 * 0.09 / cloud.A_MONTH_DAYS * 0.99)
+        self.assertLess(gone["so_far"], late["so_far"])
+
+    def test_the_month_keeps_the_volumes(self) -> None:
+        book = self.book()
+        self.assertEqual(cloud.wall("e", 26.0, book), 1.0)
+        self.assertEqual(cloud.wall("e", 26.0, book, stored=0.75), 0.25)
+        self.assertEqual(cloud.wall("d", 17.0, book, stored=1.2), 27 - 3 - 17 - 1.2)  # the step walls stay, the month gives less
+        self.assertEqual(cloud.wall("f", 22.0, book, stored=1.2), 0.0)
+
+
+class OneAtATime(unittest.TestCase):
+    """Never two cards: a lock on this PC, nothing running at Modal before a start, the ledger line with the whole wall before the start."""
+
+    def setUp(self) -> None:
+        import tempfile
+
+        self.folder = Path(tempfile.mkdtemp())
+        self.patches = [mock.patch.object(cloud, "folder", return_value=self.folder), mock.patch.object(cloud, "log")]
+        for p in self.patches:
+            p.start()
+        cloud._save({"month": f"{cloud.datetime.now():%Y-%m}", "start": 0.0, "steps": [], "practice": [], "judged": {}})
+
+    def tearDown(self) -> None:
+        for p in self.patches:
+            p.stop()
+
+    def test_a_second_start_on_this_pc_is_refused(self) -> None:
+        with cloud.one_at_a_time():
+            with self.assertRaises(cloud.Refused):
+                with cloud.one_at_a_time():
+                    pass
+        with cloud.one_at_a_time():  # freed again
+            pass
+
+    def test_nothing_begins_while_something_runs(self) -> None:
+        running = {"nothing_runs": False, "apps_running": ["uavatar-m01 ephemeral"], "containers": 1}
+        with mock.patch.object(cloud, "proof", return_value=running), mock.patch.object(cloud, "run_app") as started:
+            with self.assertRaises(cloud.Refused):
+                cloud.gpu_step("b", "jobs", {"run": "b-twelve"})
+            with self.assertRaises(cloud.Refused):
+                cloud.cpu_step("practice", "jobs", {"run": "practice-clips"})
+        started.assert_not_called()
+
+    def _rates(self):
+        return {"gpu": 3.39, "cpu": 0.0473, "memory": 0.008, "storage": 0.09}
+
+    def test_the_whole_wall_is_in_the_ledger_before_the_start_and_settled_after(self) -> None:
+        seen = {}
+
+        def run(word, order, seconds, shown, secret=False):
+            book = cloud.ledger()
+            seen["during"] = [dict(e) for e in book["steps"]]
+            shown('{"call": "fc-123"}')
+            return {"result": {}}
+
+        quiet = {"nothing_runs": True, "apps_running": [], "containers": 0}
+        with mock.patch.object(cloud, "proof", return_value=quiet), mock.patch.object(cloud, "stop_all", return_value=[]), \
+                mock.patch.object(cloud, "bill_parts", return_value={"all": 0.5, "volumes": 0.0}), mock.patch.object(cloud, "rates", return_value=self._rates()), \
+                mock.patch.object(cloud, "run_app", side_effect=run):
+            done = cloud.gpu_step("b", "jobs", {"run": "b-twelve"}, lambda _: None)
+        during = seen["during"][0]
+        self.assertTrue(during["open"])
+        self.assertEqual(during["dollars"], during["reserved"])
+        self.assertEqual(during["dollars"], 9.0 - 0.5)  # what a left over goes on to b
+        self.assertFalse(done["open"])
+        self.assertLess(done["dollars"], 0.01)
+        self.assertEqual(done["call_id"], "fc-123")
+
+    def test_a_lost_driver_is_followed_and_never_started_again(self) -> None:
+        lost = {"id": "b-jobs-1", "step": "b", "word": "jobs", "run": "b-twelve", "call": "1", "call_id": "fc-9", "began": f"{cloud.datetime.now():%Y-%m-%d %H:%M:%S}",
+                "deadline_s": 6000, "hourly": 3.963, "dollars": 8.0, "reserved": 8.0, "open": True}
+        book = cloud.ledger()
+        book["steps"].append(lost)
+        cloud._save(book)
+        words = []
+        states = iter([{"nothing_runs": False, "apps_running": ["uavatar-m01 ephemeral"], "containers": 1}] + [{"nothing_runs": True, "apps_running": [], "containers": 0}] * 5)
+        with mock.patch.object(cloud, "proof", side_effect=lambda *a, **k: next(states)), mock.patch.object(cloud, "stop_all", return_value=[]), \
+                mock.patch.object(cloud, "run_app", side_effect=lambda word, *a, **k: words.append(word) or {"result": {}}):
+            done = cloud.gpu_step("b", "jobs", {"run": "b-twelve"}, lambda _: None)
+        self.assertEqual(words, ["follow"])  # followed, not started
+        self.assertTrue(done["followed"])
+        self.assertFalse(done["open"])
+        self.assertEqual(len(cloud.ledger()["steps"]), 1)
+
+    def test_a_lost_run_that_ended_is_settled_from_its_watch_before_the_next(self) -> None:
+        lost = {"id": "a-jobs-1", "step": "a", "word": "jobs", "run": "a-clip", "call": "1", "began": "2026-12-27 05:00:00", "deadline_s": 500, "hourly": 3.963,
+                "dollars": 0.6, "reserved": 0.6, "open": True}
+        book = cloud.ledger()
+        book["steps"].append(lost)
+        cloud._save(book)
+        with mock.patch.object(cloud, "proof", return_value={"nothing_runs": True, "apps_running": [], "containers": 0}), \
+                mock.patch.object(cloud, "run_app", return_value={"text": json.dumps({"seconds": 120.0})}):
+            self.assertIsNone(cloud._before_a_start(cloud.ledger(), "b", "jobs"))
+        settled = cloud.ledger()["steps"][0]
+        self.assertFalse(settled["open"])
+        self.assertAlmostEqual(settled["dollars"], 300 / 3600 * 3.963, places=3)
+
+
+    def test_an_error_is_settled_by_the_proof_not_left_with_its_whole_wall(self) -> None:
+        quiet = {"nothing_runs": True, "apps_running": [], "containers": 0}
+        with mock.patch.object(cloud, "proof", return_value=quiet), mock.patch.object(cloud, "stop_all", return_value=[]), \
+                mock.patch.object(cloud, "bill_parts", return_value={"all": 0.0, "volumes": 0.0}), mock.patch.object(cloud, "rates", return_value=self._rates()), \
+                mock.patch.object(cloud, "run_app", side_effect=RuntimeError("no network")):
+            done = cloud.gpu_step("a", "jobs", {"run": "a-clip"}, lambda _: None, dollars=0.6)
+        self.assertFalse(done["open"])
+        self.assertLess(done["dollars"], 0.01)
+        self.assertIn("no network", done["answer"]["problem"])
+
+
+class TalkPage(unittest.TestCase):
+    def test_only_this_page_starts_the_card(self) -> None:
+        from trainer.gpu import talk
+
+        good = {"Host": "127.0.0.1:8797", "Origin": "http://127.0.0.1:8797"}
+        self.assertTrue(talk.allowed(good, "/start?t=abc", 8797, "abc"))
+        self.assertFalse(talk.allowed(good, "/start", 8797, "abc"))
+        self.assertFalse(talk.allowed(good, "/start?t=abd", 8797, "abc"))
+        self.assertFalse(talk.allowed({"Host": "evil.example:8797"}, "/start?t=abc", 8797, "abc"))  # DNS rebinding
+        self.assertFalse(talk.allowed({"Host": "127.0.0.1:8797", "Origin": "https://evil.example"}, "/start?t=abc", 8797, "abc"))
+
+
+class ModalWords(unittest.TestCase):
+    def test_only_looking_words_pass(self) -> None:
+        from trainer.gpu import __main__ as gpu
+
+        with mock.patch.object(cloud, "cli", return_value="[]") as cli:
+            for words in (["run", "x.py"], ["deploy", "x.py"], ["serve", "x.py"], ["shell"], ["app", "stop", "ap-1"], ["volume", "rm", "x", "/"]):
+                self.assertEqual(gpu.main(["modal", *words]), 1, words)
+            self.assertEqual(gpu.main(["modal", "app", "list"]), 0)
+        self.assertEqual(cli.call_count, 1)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,8 @@ import modal
 REPO = Path(__file__).resolve().parents[2] if len(Path(__file__).resolve().parents) > 2 else Path("/repo")  # in a container the file may stand alone
 NAME = "uavatar-m01"
 GPU = "RTX-PRO-6000"  # one at a time, 96 GB
-CPU = 4.0
+CPU = (4.0, 4.0)  # cores asked for, and the most: without a limit Modal allows 16 more and bills what is used
+FILL_CPU = (2.0, 2.0)
 MEMORY = (32768, 49152)  # MiB: what is asked for, and the most it may take. The walls count the most
 SMALL_MEMORY = (8192, 12288)  # practice on the processor
 SAFE = 60  # seconds before the wall in which a function saves what it has and ends
@@ -130,7 +131,7 @@ def _say(root: Path, line: str) -> None:
 
 
 # --- models into the Volume, without a GPU ---
-@app.function(image=FILL, cpu=2.0, memory=(2048, 4096), timeout=3 * 3600, volumes={"/big/models": models}, **LIMITS)
+@app.function(image=FILL, cpu=FILL_CPU, memory=(2048, 4096), timeout=3 * 3600, volumes={"/big/models": models}, **LIMITS)
 def fill(ids: list[str]) -> list[str]:
     """The models by trainer/store.py, with their licence read again on their page and every checksum compared; the small models of the checks; the answer model."""
     import subprocess
@@ -338,6 +339,11 @@ def main(word: str, order: dict) -> dict:
     if word == "proxy-allow":  # the token of the key store, for the environment of our app
         modal.Workspace.from_context().proxy_tokens.allow(os.environ["UAVATAR_PROXY_KEY"], order.get("environment", "main"))
         return {"allowed": order.get("environment", "main")}
+    if word == "follow":  # {"call_id", "deadline"}: waits for a call that a lost driver started, without starting anything
+        try:
+            return {"result": modal.FunctionCall.from_id(order["call_id"]).get(timeout=float(order["deadline"]))}
+        except Exception as e:  # noqa: BLE001 - ended, stopped or not over yet: the driver stops and proves anyway
+            return {"result": {}, "problem": f"{type(e).__name__}: {e}".splitlines()[0]}
     if word == "live":  # {"run", "deadline", "ports": {name: port on this PC}}: the bridge and the tunnel stay until the caller closes the input of this program, or the wall
         with work.batch_upload(force=True) as batch:
             batch.put_file(_order_file(order), "live.json")
@@ -347,9 +353,23 @@ def main(word: str, order: dict) -> dict:
     with modal.enable_output(), app.run(detach=True):
         if word == "fill":
             return {"said": fill.remote(order["ids"])}
+        if word == "idle":
+            call = idle.spawn(float(order["deadline"]))
+            print(json.dumps({"call": call.object_id}), flush=True)
+            try:
+                return {"result": call.get(timeout=float(order["deadline"]) + 120)}
+            except Exception as e:  # noqa: BLE001 - stopped from outside: that is the point
+                return {"result": {}, "problem": type(e).__name__}
         call = _call(word, order)
         print(json.dumps({"call": call.object_id}), flush=True)
         return {"result": call.get(timeout=order["deadline"] + 900)}
+
+
+@app.function(image=FILL, cpu=(0.25, 0.25), memory=(256, 512), timeout=600, **LIMITS)
+def idle(seconds: float) -> str:
+    """Only for the proof that stopping works: a container that waits, on a quarter of a core."""
+    time.sleep(min(seconds, 540))
+    return "waited"
 
 
 def _call(word: str, order: dict):

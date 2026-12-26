@@ -3,14 +3,15 @@
     key modal            types in the Modal token (hidden) and keeps it in the key store of the system
     key modal --move     moves it from ~/.modal.toml into the key store, and out of the file only after a call with the stored key has worked
     key proxy            makes the proxy token of the live bridge and keeps it in the key store
-    modal <words>        Modal's own command, with the key from the key store: modal app list, modal billing summary, ...
-    proof                Modal's own lists: nothing of ours runs (and nothing else either)
+    modal <words>        Modal's own command, with the key from the key store, only words that look: app list|logs, container list, billing, volume list|ls
+    proof                Modal's own lists: nothing runs (ours or else), and the Volumes with what they cost a day
     stop-all             stops every app and container of ours, then the proof
-    plan                 seconds and dollars of every step, from today's prices
-    spent                the ledger of this month beside the bill of Modal
+    prove-stop           a container that waits on a quarter core, stopped from here while it runs (practice, a few cents at most)
+    plan                 seconds and dollars of every step, from today's prices; writes <private>/rented/modal/plan.md
+    spent                the ledger of this month beside the bill of Modal, and the Volumes
     fill [ids]           the models into the Volume, without a GPU
     practise [parts]     the way of every step without a GPU, with the stand-ins: clips, measure, live
-    step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall. d: --clips wait_1,ask_1 [--changes file.json]; c and e: --record <command ...>
+    step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall; only when nothing runs at Modal; the same step again while it still runs follows it. d: --clips wait_1,ask_1 [--changes file.json]; c and e: --record <command ...>
     judge c good|bad     what the judges said: e begins only after "c good"
     talk [port]          the page "Talk with Eitan" for our admin on http://127.0.0.1:8797: price, what is left, one button (step e)
     fetch <run>          everything of a run onto this PC, with a check that every file opens
@@ -91,7 +92,9 @@ def plan() -> dict:
             "storage_a_day": {"whole_models_140_gib": round(cloud.storage_dollars(140, r, 1), 2), "without_wan_22_gib": round(cloud.storage_dollars(22, r, 1), 2)},
             "month_wall": cloud.MONTH, "practice_wall": cloud.PRACTICE}
     rows = "\n".join(f"| {s} | {e['what']} | {e['seconds']} | {e['dollars']:.2f} | {e['wall']:.2f} | {e['longest_s']} |" for s, e in expected.items())
-    book = cloud.ledger()
+    book, parts = cloud.ledger(), cloud.bill_parts()
+    st, stored = cloud.storage(book, r["storage"]), cloud.stored_dollars(book, r, parts)
+    practice = sum(p.get("dollars", 0) for p in book["practice"])
     done = "\n".join(f"| {p.get('began', '')} | {p.get('what', '')} | {p.get('seconds', '')} | {p.get('dollars', 0):.3f} | {p.get('nothing_runs')} |" for p in book["practice"])
     (cloud.folder() / "plan.md").write_text(f"""# Prompt 14 on Modal: seconds and dollars (private, never in git)
 
@@ -103,7 +106,13 @@ A step may use {cloud.SHARE:.0%} of its wall for work; the rest pays starting an
 |---|---|---|---|---|---|
 {rows}
 
-Stored: all models about {said['storage_a_day']['whole_models_140_gib']} dollars a day, without Wan about {said['storage_a_day']['without_wan_22_gib']}: `python -m trainer gpu clean wan` after d.
+Stored: all models about {said['storage_a_day']['whole_models_140_gib']} dollars a day, without Wan about {said['storage_a_day']['without_wan_22_gib']}: `python -m trainer gpu clean wan` right after d is fetched.
+The Volumes this month: {st['so_far']:.2f} dollars stored until now, {st['to_come']:.2f} still to come until Wan is deleted on {cloud.STORED['wan'][2]} and the rest on {cloud.STORED['rest'][2]}
+(a day more for each day either is late); the wall of the month keeps {stored:.2f} for them.
+
+Worst case, every step at its whole wall (4 cores and 48 GiB as limits, the container ending by its own time limit): a {cloud.STEPS['a']:.2f}, b {cloud.STEPS['b']:.2f}, c {cloud.STEPS['c']:.2f},
+then the month cuts: d at most {max(0.0, cloud.MONTH - cloud.STEPS['e'] - stored - practice - book.get('start', 0.0) - cloud.STEPS['a'] - cloud.STEPS['b'] - cloud.STEPS['c']):.2f}, e at most {cloud.STEPS['e']:.2f},
+f nothing; with practice {practice:.2f}, the bill before {book.get('start', 0.0):.2f} and the Volumes {stored:.2f}: {cloud.MONTH:.2f} at the most. No step runs twice at once (a lock, and Modal's list before every start).
 
 ## Functions without a GPU so far (each one: stopped and proven afterwards)
 
@@ -122,7 +131,11 @@ def main(words: list[str]) -> int:
         if word == "key":
             _say(key(rest))
         elif word == "modal":
+            if tuple(rest[:2]) not in LOOKING and tuple(rest[:1]) not in LOOKING:
+                raise cloud.Refused("Only words that look pass here (" + ", ".join(" ".join(w) for w in LOOKING) + "): every start goes through a step and its wall.")
             _say(cloud.cli(*rest, seconds=600))
+        elif word == "prove-stop":
+            _say(cloud.prove_stop())
         elif word == "proof":
             said = cloud.proof()
             _say(said)
@@ -133,7 +146,10 @@ def main(words: list[str]) -> int:
             _say(plan())
         elif word == "spent":
             book = cloud.ledger()
-            _say({"bill_this_month": cloud.bill(), "counted": round(cloud.counted(book), 3), "steps": [{k: s[k] for k in ("step", "word", "run", "dollars", "seconds", "nothing_runs")} for s in book["steps"]],
+            parts, r = cloud.bill_parts(), cloud.rates()
+            _say({"bill_this_month": parts["all"], "of_it_volumes": parts["volumes"], "counted": round(cloud.counted(book), 3),
+                  "volumes_this_month_with_what_is_to_come": cloud.stored_dollars(book, r, parts), "storage": cloud.storage(book, r["storage"]),
+                  "open": [e.get("id") for _, e in cloud._open(book)], "steps": [{k: s[k] for k in ("step", "word", "run", "dollars", "seconds", "nothing_runs")} for s in book["steps"]],
                   "practice": [{k: p[k] for k in ("what", "dollars", "seconds", "nothing_runs")} for p in book["practice"]]})
         elif word == "fill":
             _say(prompt14.fill(rest or None))
@@ -165,6 +181,17 @@ def main(words: list[str]) -> int:
 
 
 PRACTICE_RUNS = ("practice-clips", "practice-measure", "practice-live")
+LOOKING = {("app", "list"), ("app", "logs"), ("container", "list"), ("billing",), ("volume", "list"), ("volume", "ls"), ("--help",)}
+
+
+def _deleted(*parts: str) -> None:
+    """What is no longer stored counts no more for the wall of the month."""
+    from datetime import datetime
+
+    book = cloud.ledger()
+    for part in parts:
+        book.setdefault("deleted", {})[part] = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
+    cloud._save(book)
 
 
 def _listing(path: str) -> list[dict]:
@@ -182,6 +209,7 @@ def clean(what: str) -> dict:
         from ..store import MODELS
 
         cloud.cli("volume", "rm", "-r", "uavatar-models", f"/{MODELS['clips-full'].folder}", seconds=600)
+        _deleted("wan")
         return {"deleted": f"uavatar-models/{MODELS['clips-full'].folder}"}
     if what == "practice":  # what the stand-ins made is never a clip: it goes when the check is done, here and on Modal
         import shutil
@@ -199,6 +227,7 @@ def clean(what: str) -> dict:
     if what == "all":
         for name in ("uavatar-models", "uavatar-work"):
             cloud.cli("volume", "delete", name, "--yes", seconds=600)
+        _deleted("wan", "rest", "work")
         return {"deleted": ["uavatar-models", "uavatar-work"]}
     raise cloud.Refused("clean practice | clean wan | clean all")
 
