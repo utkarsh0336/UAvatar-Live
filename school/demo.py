@@ -26,6 +26,20 @@ def there() -> bool:
     return by_email("platform@uavatar.example") is not None
 
 
+def modules() -> list[str]:
+    """At every start of the app, after build(), never in the tests: each module with a practice.py puts its own practice data in, once."""
+    import importlib
+
+    done = []
+    for found in sorted((REPO / "school" / "modules").glob("*/practice.py")):
+        try:
+            if importlib.import_module(f"school.modules.{found.parent.name}.practice").build():
+                done.append(found.parent.name)
+        except Exception as e:  # noqa: BLE001 - the practice data of one module never stops the app
+            print(f"The practice data of module {found.parent.name} could not be loaded: {type(e).__name__}: {e}", flush=True)
+    return done
+
+
 def build() -> None:
     """Once. A second call changes nothing."""
     if there():

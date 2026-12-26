@@ -34,6 +34,7 @@ def run() -> int:
     from . import db, demo
     new = db.migrate()
     demo.build()
+    demo.modules()
     print(f"{name()}: the database is ready" + (f", new: {', '.join(Path(f).name for f in new)}" if new else ""), flush=True)
     env, node = os.environ | UTF8 | {"SCHOOL_PORT": str(port()), "SCHOOL_PAGE": str(page())}, shutil.which("node")
     # both read their input and end when it closes: nothing is left behind if this program is killed hard

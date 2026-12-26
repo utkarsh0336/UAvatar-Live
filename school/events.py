@@ -43,5 +43,9 @@ def record(c: psycopg.Connection, me: Person, kind: str, *, person: str | None =
 
 
 def audit(c: psycopg.Connection, me: Person, what: str, target: str = "", **detail) -> None:
-    """Sign-ins, changes of rights and settings, reading or exporting a student's data, deletions: who, what, whom. In the same transaction as the work itself."""
+    """Sign-ins, changes of rights and settings, reading or exporting a student's data, deletions: who, what, whom. In the same transaction as the work itself.
+    A person of UAvatar itself belongs to no school: the row goes into core.platform_audit, with the same chain of hashes."""
+    if not me.school_id:
+        c.execute("insert into core.platform_audit (person_id, what, target, detail, n, before_hash, hash) values (%s, %s, %s, %s, 0, '', '')", (me.id, what, target, Jsonb(detail)))
+        return
     c.execute("insert into core.audit (school_id, person_id, what, target, detail, n, before_hash, hash) values (%s, %s, %s, %s, %s, 0, '', '')", (me.school_id, me.id, what, target, Jsonb(detail)))
