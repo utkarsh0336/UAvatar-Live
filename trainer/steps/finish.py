@@ -47,6 +47,8 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
     with tempfile.TemporaryDirectory(prefix="finish-") as folder:
         ask = Ask(Path(folder))
         person = ask("masks", pictures=frames)
+        if job.settings.get("there_and_back"):
+            frames, person = no_flash(frames, person)
         even = colours(frames, first, last, person)
         layers, dirt = cut_out(even, person)
         group = next((m["group"] for m in load("movements")["movements"] if m["id"] == job.item), "")
@@ -56,6 +58,7 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
         beside = max(clips.apart(on_wall(a[None])[0], on_wall(b[None])[0]) for a, b in ((layers[0], first), (layers[-1], last)))
         layers = joined(layers, first, last)
         times = softly(len(frames), round(len(frames) / rate * RATE))
+        times = only_real(times, too_far(layers))
         more = straight(between(layers, times, ask))
         more[0], more[-1] = first, last  # nothing was in between here
         tip = follow(layers, times, group, ask) if group in WITH_TIP else [None] * len(more)
@@ -528,6 +531,63 @@ def softly(raw: int, many: int) -> np.ndarray:
     pace = np.interp(np.arange(many - 1), [0, long, many - 2 - long, many - 2], [0.2, 1, 1, 0.2])
     times = np.concatenate([[0], np.cumsum(pace)])
     return times * (raw - 1) / times[-1]
+
+
+def no_flash(frames: np.ndarray, person: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """A clip that goes there and back turns round at the picture of the middle. The video model shows that one a little lighter than all it made on the way: a flash of one picture.
+    The pictures before and after it are the same one, so he simply holds still there for a moment."""
+    k = len(frames) // 2
+    if k < 2:
+        return frames, person
+    turn, usual = (np.abs(frames[i].astype(np.int16) - frames[i - 1]).mean() for i in (k, k - 1))
+    if turn <= max(1.5 * usual, 1):
+        return frames, person
+    frames, person = frames.copy(), person.copy()
+    frames[k], person[k] = frames[k - 1], person[k - 1]
+    return frames, person
+
+
+TOO_FAR = 0.0007  # of the picture: so large is a place that no program can follow from one raw picture to the next. A hand that flies: 0.001 to 0.01, all else less than 0.0006
+
+
+def too_far(layers: np.ndarray) -> list[tuple[int, int]]:
+    """Where he moves so far between two raw pictures that a picture in between would show two hands in one: from which raw picture to which. There the way from the first to the
+    second and the way back do not agree, and what is fetched along that way looks different."""
+    seen, him, here = on_wall(layers), layers[..., 3] > 127, _here(layers.shape[1])
+    side = layers.shape[1]
+
+    def lost(i: int) -> float:
+        there, back = _flow(seen[i], seen[i + 1]) - here, _flow(seen[i + 1], seen[i]) - here
+        most = 0
+        for a, b, go, come in ((i, i + 1, there, back), (i + 1, i, back, there)):
+            other = np.abs(_from(seen[b], here + go).astype(np.float32) - seen[a]).max(-1)
+            bad = (cv2.GaussianBlur(other, (0, 0), 2) > 40) & him[a] & (np.linalg.norm(go + _from(come, here + go), axis=-1) > side / 80)
+            most = max(most, int(cv2.erode(bad.astype(np.uint8), _round(max(1, side // 160))).sum()))
+        return most / side ** 2
+    runs: list[tuple[int, int]] = []
+    for i, much in enumerate(_each(lost, range(len(layers) - 1))):
+        if much > TOO_FAR:
+            begins = runs.pop()[0] if runs and i - runs[-1][1] <= 2 else i  # one movement, not two
+            runs.append((begins, i + 1))
+    return runs
+
+
+def only_real(times: np.ndarray, runs: list[tuple[int, int]]) -> np.ndarray:
+    """In these places every raw picture is shown once, as it is, and nothing in between. The rest of the clip takes the time that is saved, so the clip stays as long as it was."""
+    steps, last = len(times) - 1, round(float(times[-1]))
+    free = [(a, b) for a, b in zip([0, *(e for _, e in runs)], [*(b for b, _ in runs), last]) if b > a]
+    left = steps - sum(e - b for b, e in runs)
+    if not runs or left < len(free):
+        return times
+    number = np.arange(len(times))
+    ends = [np.interp(part, times, number) for part in free]  # when each other part began and ended
+    long = np.array([b - a for a, b in ends])
+    many = np.maximum(1, np.floor(long * left / long.sum())).astype(int)
+    many[int(long.argmax())] += left - many.sum()
+    parts = [np.interp(np.linspace(a, b, n + 1), number, times) for (a, b), n in zip(ends, many)] + [np.arange(b, e + 1.0) for b, e in runs]
+    parts.sort(key=lambda p: p[0])
+    new = np.concatenate([[0.0], *(p[1:] for p in parts)])
+    return np.where(np.abs(new - new.round()) < 1e-4, new.round(), new)
 
 
 def _no_shreds(layer: np.ndarray) -> np.ndarray:

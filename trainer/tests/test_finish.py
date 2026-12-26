@@ -347,6 +347,41 @@ class TheShoulder(unittest.TestCase):
                 self.assertEqual((found.ok, bool(found.say)), (ok, not ok), found)
 
 
+class AHandThatFlies(unittest.TestCase):
+    """What moves too far between two raw pictures is shown as the video model made it, never as two hands in one."""
+
+    def clip(self, hands: list[int]) -> np.ndarray:
+        cloth = cv2.GaussianBlur(np.random.default_rng(1).integers(90, 200, (640, 640, 3)).astype(np.float32), (0, 0), 5).astype(np.uint8)
+        layers = np.zeros((len(hands), 640, 640, 4), np.uint8)
+        for layer, x in zip(layers, hands):
+            layer[250:, 100:300] = np.dstack([cloth, np.full((640, 640), 255, np.uint8)])[250:, 100:300]
+            cv2.ellipse(layer, (x, 200), (38, 26), x, 0, 360, (200, 130, 90, 255), -1)
+            cv2.line(layer, (x, 200), (x + 40, 150), (220, 150, 110, 255), 14)
+        return layers
+
+    def test_only_the_fast_part_is_found(self):
+        self.assertEqual(f.too_far(self.clip([400 + 2 * i for i in range(8)])), [])
+        self.assertEqual(f.too_far(self.clip([330, 332, 334, 336, 420, 505, 590, 592, 594])), [(3, 6)])
+
+    def test_there_every_raw_picture_is_shown_once_and_the_clip_stays_as_long(self):
+        usual = f.softly(49, 77)
+        times = f.only_real(usual, [(4, 10), (38, 44)])
+        self.assertEqual((len(times), times[0], times[-1]), (77, 0, 48))
+        self.assertTrue((np.diff(times) > 0).all())
+        for begins, ends in ((4, 10), (38, 44)):
+            self.assertEqual(times[(times >= begins) & (times <= ends)].tolist(), list(range(begins, ends + 1)))
+        np.testing.assert_array_equal(f.only_real(usual, []), usual)  # every other clip stays as it was
+        self.assertEqual(len(f.only_real(f.softly(17, 27), [(0, 3), (12, 16)])), 27)
+
+    def test_the_picture_of_the_middle_does_not_flash(self):
+        way = np.stack([np.full((8, 8, 3), 100 + 2 * i, np.uint8) for i in range(5)])
+        frames = np.concatenate([way, way[:1] + 60, way[::-1]])
+        calm, _ = f.no_flash(frames, frames[..., 0])
+        self.assertEqual((calm[5, 0, 0, 0], frames[5, 0, 0, 0], len(calm)), (108, 160, 11))
+        there = np.concatenate([way, way[-2::-1]])
+        self.assertIs(f.no_flash(there, there[..., 0])[0], there)
+
+
 class ThePlayer(unittest.TestCase):
     def test_a_real_pose_is_shown_itself_and_its_own_tip_counts(self):
         """The sample avatar has cut-outs of the kit as stand-ins. A clip begins in the real pose: beside it a stand-in would jump."""
