@@ -1,0 +1,436 @@
+"""The live classroom: a lesson is started, students join, ask without speaking, and the human teacher stops or takes over within a second, always."""
+from __future__ import annotations
+
+import threading
+import time
+
+import pytest
+from pydantic import TypeAdapter
+
+from school import db, rights
+from school.modules.classroom import api, live, teacher
+from school.people import by_email
+
+
+@pytest.fixture(autouse=True)
+def practice(monkeypatch, tmp_path):
+    """The stand-in teacher, and no private folder of module 1: the tests run on every PC and on GitHub."""
+    monkeypatch.setenv("CLASSROOM_TEACHER", "practice")
+    monkeypatch.setenv("UAVATAR_TRAINER_DATA", str(tmp_path))
+    monkeypatch.setenv("TRAINER_URL", "http://127.0.0.1:9")
+    api._scripts.clear()
+
+
+def choices(client, as_):
+    today = client.get("/classroom/today", headers=as_("teacher@haifa"))
+    assert today.status_code == 200, today.text
+    data = today.json()
+    group = next(k for k in data["classes"] if k["name"] == "8A")
+    return data, group
+
+
+@pytest.fixture
+def lesson(client, as_):
+    """A planned lesson of 8A with the sample lesson. Thrown away afterwards, with everything that belongs to it."""
+    data, group = choices(client, as_)
+    made = client.post("/classroom/sessions", headers=as_("teacher@haifa"), json={"class_id": group["id"], "lesson_id": data["lessons"][0]["id"]})
+    assert made.status_code == 201, made.text
+    yield made.json()
+    with db.pool().connection() as c:
+        c.execute("delete from core.session where id = %s", (made.json()["id"],))
+
+
+def do(client, as_, session, what, who="teacher@haifa", **more):
+    return client.post(f"/classroom/sessions/{session['id']}/do", headers=as_(who), json={"what": what, **more})
+
+
+def running(client, as_, lesson):
+    assert do(client, as_, lesson, "start").json()["state"] == "running"
+    return lesson
+
+
+def joined(client, as_, lesson, who="student1@haifa"):
+    answer = client.post("/classroom/join", headers=as_(who), json={"code": lesson["code"].lower(), "way": "code"})
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def screen(client, as_, lesson, kind="board", who="teacher@haifa", after=0):
+    got = client.post("/classroom/ticket", headers=as_(who), json={"session_id": lesson["id"], "screen": kind})
+    assert got.status_code == 200, got.text
+    return client.websocket_connect(f"/classroom/live/{lesson['id']}?ticket={got.json()['ticket']}&after={after}")
+
+
+def until(socket, kind, seconds=3.0):
+    """The next message of this kind, read in a thread: a test never hangs."""
+    found: list = []
+
+    def read():
+        while True:
+            m = socket.receive_json()
+            if m["kind"] == kind:
+                found.append(m)
+                return
+
+    t = threading.Thread(target=read, daemon=True)
+    t.start()
+    t.join(seconds)
+    assert found, f"no message {kind} within {seconds} seconds"
+    return found[0]
+
+
+# --- 2.1 plan, start, pause, mute, take over --------------------------------------------------------------------------------------------------------------------
+
+def test_a_teacher_plans_and_starts_a_lesson(client, as_, lesson):
+    assert len(lesson["code"]) == 6 and lesson["state"] == "planned" and lesson["mine"] and lesson["teacher"] == "practice"
+    started = do(client, as_, lesson, "start").json()
+    assert started["state"] == "running" and started["clock"]["playing"]
+    with db.pool().connection() as c:
+        kinds = [r["kind"] for r in c.execute("select kind from core.event where session_id = %s order by at", (lesson["id"],)).fetchall()]
+    assert kinds[:2] == ["session.started", "session.state"]
+    assert lesson["id"] in [s["id"] for s in client.get("/classroom/today", headers=as_("teacher@haifa")).json()["sessions"]]
+
+
+def test_nobody_else_leads_or_sees_it(client, as_, lesson):
+    path = f"/classroom/sessions/{lesson['id']}"
+    assert client.get(path, headers=as_("teacher2@haifa")).status_code == 404, "a teacher of another class"
+    assert client.get(path, headers=as_("teacher@bergen")).status_code == 404, "another school"
+    assert client.get(path, headers=as_("student12@haifa")).status_code == 404, "a student of another class"
+    assert client.get(path, headers=as_("parent@haifa")).status_code == 403
+    assert client.get(path, headers=as_("student1@haifa")).status_code == 200, "a student of the class sees it"
+    assert do(client, as_, lesson, "start", "student1@haifa").status_code == 403
+    assert do(client, as_, lesson, "start", "teacher2@haifa").status_code == 404
+    assert do(client, as_, lesson, "start", "admin@haifa").status_code == 403, "the office does not lead a lesson"
+    group = choices(client, as_)[1]
+    other = client.get("/classroom/today", headers=as_("teacher@bergen")).json()
+    wrong = client.post("/classroom/sessions", headers=as_("teacher@bergen"), json={"class_id": group["id"], "lesson_id": other["lessons"][0]["id"]})
+    assert wrong.status_code == 404, "a class of another school"
+    for screen_kind, who in (("board", "student1@haifa"), ("console", "teacher2@haifa"), ("student", "teacher@haifa")):
+        assert client.post("/classroom/ticket", headers=as_(who), json={"session_id": lesson["id"], "screen": screen_kind}).status_code in (403, 404)
+
+
+def test_only_possible_changes(client, as_, lesson):
+    assert do(client, as_, lesson, "go_on").json()["state"] == "running", "go on from planned starts it"
+    assert do(client, as_, lesson, "take_over").json()["state"] == "taken_over"
+    refused = do(client, as_, lesson, "go_on")
+    assert refused.status_code == 409 and refused.json()["code"] == "not_now", "after taking over the teacher gives it back first"
+    assert do(client, as_, lesson, "give_back").json()["state"] == "paused"
+    assert do(client, as_, lesson, "end").json()["state"] == "ended"
+    assert do(client, as_, lesson, "start").status_code == 409
+
+
+def test_the_human_teacher_always_wins(client, as_, lesson, haifa):
+    running(client, as_, lesson)
+    with db.school(haifa) as c:
+        row = api.find(c, haifa, lesson["id"], lead=True)
+        assert api.change(c, haifa, row, "paused", by="line")["state"] == "paused", "the line may stop him"
+    do(client, as_, lesson, "take_over")
+    for by in ("avatar", "line"):
+        for to in ("running", "ended", "paused"):
+            with db.school(haifa) as c, pytest.raises(api.Refused):
+                api.change(c, haifa, api.find(c, haifa, lesson["id"]), to, by=by)
+    assert client.get(f"/classroom/sessions/{lesson['id']}", headers=as_("teacher@haifa")).json()["state"] == "taken_over"
+
+
+def test_stop_and_take_over_reach_the_screen_within_a_second_also_when_the_avatar_hangs(client, as_, lesson, monkeypatch):
+    """Stop silences the screens first, then tells the avatar's service. Here that service hangs for five seconds."""
+    hung = threading.Event()
+
+    def hangs(self, *args):
+        hung.set()
+        time.sleep(5)
+
+    monkeypatch.setattr(teacher.Practice, "pause", hangs)
+    running(client, as_, lesson)
+    with screen(client, as_, lesson) as board:
+        until(board, "hello")
+        assert until(board, "state")["data"]["state"] == "running", "first the start, from before the screen was there"
+        for what, state in (("stop", "paused"), ("go_on", "running"), ("take_over", "taken_over")):
+            began = time.monotonic()
+            assert do(client, as_, lesson, what).status_code == 200
+            message = until(board, "state", 1.0)
+            assert message["data"]["state"] == state and time.monotonic() - began < 1.0
+    assert hung.wait(2), "the avatar's service heard of it too, afterwards"
+
+
+def test_mute_and_one_step_back(client, as_, lesson):
+    running(client, as_, lesson)
+    with screen(client, as_, lesson) as board:
+        until(board, "hello")
+        assert do(client, as_, lesson, "mute").json()["muted"]
+        assert until(board, "muted")["data"]["on"] is True
+        assert not do(client, as_, lesson, "unmute").json()["muted"]
+    with db.pool().connection() as c:
+        c.execute("update classroom.run set position = 12, since = now() where session_id = %s", (lesson["id"],))
+    api._scripts.clear()
+    back = do(client, as_, lesson, "back").json()["clock"]["t"]
+    steps = client.get(f"/classroom/sessions/{lesson['id']}/script", headers=as_("teacher@haifa")).json()["steps"]
+    assert any(abs(s["start"] - back) < 0.2 for s in steps) and back <= 12, (back, [s["start"] for s in steps])
+
+
+def test_the_screens_get_every_message_after_a_broken_line(client, as_, lesson):
+    running(client, as_, lesson)
+    with screen(client, as_, lesson) as board:
+        until(board, "hello")
+        first = until(board, "state")
+    do(client, as_, lesson, "stop")
+    do(client, as_, lesson, "go_on")
+    with screen(client, as_, lesson, after=first["n"]) as board:
+        until(board, "hello")
+        again = [until(board, "state")["data"]["state"], until(board, "state")["data"]["state"]]
+    assert again == ["paused", "running"], "the rest came, in order, and nothing twice"
+
+
+def test_a_ticket_is_valid_once(client, as_, lesson):
+    got = client.post("/classroom/ticket", headers=as_("teacher@haifa"), json={"session_id": lesson["id"], "screen": "board"}).json()["ticket"]
+    with client.websocket_connect(f"/classroom/live/{lesson['id']}?ticket={got}") as board:
+        assert board.receive_json()["kind"] == "hello"
+    with pytest.raises(Exception), client.websocket_connect(f"/classroom/live/{lesson['id']}?ticket={got}") as board:
+        board.receive_json()
+    assert live.use("not a ticket", lesson["id"]) is None
+
+
+def test_skip_the_next_part(client, as_, lesson):
+    running(client, as_, lesson)
+    before = client.get(f"/classroom/sessions/{lesson['id']}/script", headers=as_("teacher@haifa")).json()
+    assert do(client, as_, lesson, "skip", step="s03").status_code == 200
+    after = client.get(f"/classroom/sessions/{lesson['id']}/script", headers=as_("teacher@haifa")).json()
+    assert "s03" not in [s["id"] for s in after["steps"]] and after["length"] < before["length"]
+    assert do(client, as_, lesson, "skip", step="nothing").status_code == 409
+
+
+def test_the_offer_send(client, as_, lesson, haifa):
+    from school.modules.classroom.offers import send
+    with screen(client, as_, lesson, kind="console") as console:
+        until(console, "hello")
+        with db.school(haifa) as c:
+            assert send(c, lesson["id"], "quiz_open", {"quiz": "q"}, to="teacher") > 0
+        assert until(console, "quiz_open")["data"] == {"quiz": "q"}
+    with db.school(haifa) as c:
+        assert send(c, "00000000-0000-0000-0000-000000000000", "quiz_open", {}) is None
+
+
+# --- 2.2 joining without face recognition ---------------------------------------------------------------------------------------------------------------------
+
+def test_join_by_code_or_qr_only_in_the_own_class(client, as_, lesson):
+    me = joined(client, as_, lesson)
+    assert me["joined"] and me["present"] == 1
+    assert client.post("/classroom/join", headers=as_("student12@haifa"), json={"code": lesson["code"]}).json()["code"] == "no_code", "another class"
+    assert client.post("/classroom/join", headers=as_("student1@bergen"), json={"code": lesson["code"]}).status_code == 404, "another school"
+    assert client.post("/classroom/join", headers=as_("student1@haifa"), json={"code": "ZZZZZZ"}).status_code == 404
+    assert client.post("/classroom/join", headers=as_("teacher@haifa"), json={"code": lesson["code"]}).status_code == 403
+    assert client.post("/classroom/join", headers=as_("student2@haifa"), json={"code": lesson["code"], "way": "qr"}).status_code == 200
+    people = {p["name"]: p for p in client.get(f"/classroom/sessions/{lesson['id']}/people", headers=as_("teacher@haifa")).json()}
+    assert people["Noam"]["way"] == "code" and people["Tamar"]["way"] == "qr" and not people["Yusuf"]["here"]
+    assert len(people) == 8 and people["Noam"]["seat"]
+    with db.pool().connection() as c:
+        ways = {r["way"] for r in c.execute("select data->>'way' as way from core.event where session_id = %s and kind = 'student.joined'", (lesson["id"],)).fetchall()}
+    assert ways == {"code", "qr"}
+
+
+def test_the_teacher_says_yes_by_list_or_seat(client, as_, lesson):
+    people = client.get(f"/classroom/sessions/{lesson['id']}/people", headers=as_("teacher@haifa")).json()
+    yusuf = next(p for p in people if p["name"] == "Yusuf")
+    after = client.post(f"/classroom/sessions/{lesson['id']}/here", headers=as_("teacher@haifa"), json={"person_id": yusuf["person_id"], "way": "seat"}).json()
+    assert next(p for p in after if p["name"] == "Yusuf") | {"answers": 0} == yusuf | {"here": True, "way": "seat", "named": True, "answers": 0}
+    stranger = by_email("student12@haifa.example")
+    assert client.post(f"/classroom/sessions/{lesson['id']}/here", headers=as_("teacher@haifa"), json={"person_id": stranger.id}).status_code == 404
+    assert client.post(f"/classroom/sessions/{lesson['id']}/here", headers=as_("teacher2@haifa"), json={"person_id": yusuf["person_id"]}).status_code == 404
+
+
+def test_young_classes_do_not_join_by_themselves(client, as_, lesson, monkeypatch):
+    monkeypatch.setitem(rights.STUDENTS_FROM_GRADE, "IL", 9)
+    refused = client.post("/classroom/join", headers=as_("student1@haifa"), json={"code": lesson["code"]})
+    assert refused.status_code == 403 and refused.json()["code"] == "not_for_class"
+    assert client.get("/classroom/mine", headers=as_("student1@haifa")).json() == []
+
+
+def test_join_by_login_from_the_own_page(client, as_, lesson):
+    mine = client.get("/classroom/mine", headers=as_("student1@haifa")).json()
+    assert lesson["id"] in [s["id"] for s in mine]
+    assert lesson["id"] not in [s["id"] for s in client.get("/classroom/mine", headers=as_("student12@haifa")).json()]
+    assert client.post(f"/classroom/sessions/{lesson['id']}/enter", headers=as_("student1@haifa")).json()["joined"]
+
+
+def test_the_qr_leads_to_the_join_page(client, as_, lesson):
+    answer = client.get(f"/classroom/sessions/{lesson['id']}/qr", headers=as_("teacher@haifa"), params={"address": "http://127.0.0.1:5302/school.html"})
+    assert answer.status_code == 200 and answer.headers["content-type"].startswith("image/svg") and b"<svg" in answer.content
+    assert client.get(f"/classroom/sessions/{lesson['id']}/qr", headers=as_("teacher@haifa"), params={"address": "javascript:alert(1)"}).status_code == 422
+    assert client.get(f"/classroom/sessions/{lesson['id']}/qr", headers=as_("student1@haifa"), params={"address": "http://x"}).status_code == 403
+
+
+# --- 2.3 and 2.4: questions without speaking, answers with a name only when allowed --------------------------------------------------------------------------
+
+def ask(client, as_, lesson, who="student1@haifa", **question):
+    answer = client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_(who), json=question)
+    assert answer.status_code == 201, answer.text
+    return answer.json()
+
+
+def test_a_question_by_text_is_answered_with_the_name(client, as_, lesson):
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    with screen(client, as_, lesson) as board:
+        until(board, "hello")
+        q = ask(client, as_, lesson, way="text", text="What does three x mean?")
+        said = until(board, "answer")["data"]
+    assert q["state"] == "answered" and said["sure"] and said["practice"] == "answer prepared in the sample lesson"
+    assert said["parts"][0]["text"] == "Good question, Noam." and said["parts"][1]["text"] == "Three x means three times x."
+    lesson_now = client.get(f"/classroom/sessions/{lesson['id']}", headers=as_("teacher@haifa")).json()
+    assert lesson_now["clock"]["wait"] > 0, "the lesson stands still while he answers, and goes on by itself"
+    with db.pool().connection() as c:
+        kept = c.execute("select data from core.event where session_id = %s and kind = 'question.asked'", (lesson["id"],)).fetchone()["data"]
+    assert kept == {"way": "text", "text": "What does three x mean?", "answered": "yes"}
+
+
+def test_from_the_room_he_says_no_name(client, as_, lesson):
+    running(client, as_, lesson)
+    with screen(client, as_, lesson) as board:
+        until(board, "hello")
+        ask(client, as_, lesson, "teacher@haifa", way="text", text="What does three x mean?")
+        assert until(board, "answer")["data"]["parts"][0]["text"] == "Good question, thank you for asking."
+
+
+def test_what_he_does_not_know_goes_to_the_teacher(client, as_, lesson):
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    q = ask(client, as_, lesson, way="text", text="Who painted the Mona Lisa?")
+    assert q["state"] == "not_sure" and "teacher" in q["proposal"][0]
+    listed = client.get(f"/classroom/sessions/{lesson['id']}/questions", headers=as_("teacher@haifa")).json()
+    assert listed[0]["who"] == "Noam" and listed[0]["state"] == "not_sure"
+    assert client.post(f"/classroom/sessions/{lesson['id']}/questions/{q['id']}", headers=as_("teacher@haifa"), json={"what": "done"}).json()[0]["state"] == "done"
+
+
+def test_ask_by_picture(client, as_, lesson):
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    with screen(client, as_, lesson) as board:
+        until(board, "hello")
+        again = ask(client, as_, lesson, way="picture", picture="again")
+        said = until(board, "answer")["data"]["parts"]
+    assert again["state"] == "answered" and said[0]["text"] == "Of course, once more." and said[1]["text"] == "Hello, class. I'm Eitan."
+    helped = ask(client, as_, lesson, way="picture", picture="help")
+    assert helped["state"] == "waiting" and helped["note"] == "help", "help goes to the human teacher, never to the AI"
+    assert client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student1@haifa"), json={"way": "picture"}).status_code == 422
+    assert client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student1@haifa"), json={"way": "text", "text": "  "}).status_code == 422
+
+
+def test_only_who_joined_asks(client, as_, lesson):
+    running(client, as_, lesson)
+    assert client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student1@haifa"), json={"way": "text", "text": "Hi"}).json()["code"] == "join_first"
+    assert client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("student12@haifa"), json={"way": "text", "text": "Hi"}).status_code == 404
+    assert client.post(f"/classroom/sessions/{lesson['id']}/ask", headers=as_("teacher2@haifa"), json={"way": "text", "text": "Hi"}).status_code == 404
+
+
+def test_answers_wait_for_the_teachers_yes(client, as_, lesson):
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    assert do(client, as_, lesson, "approval_on").json()["approval"]
+    q = ask(client, as_, lesson, way="text", text="Why do we have to do it on both sides?")
+    assert q["state"] == "waiting" and q["note"] == "approval" and "Think of the scale again." in q["proposal"]
+    with screen(client, as_, lesson) as board:
+        until(board, "hello")
+        decided = client.post(f"/classroom/sessions/{lesson['id']}/questions/{q['id']}", headers=as_("teacher@haifa"), json={"what": "yes"}).json()
+        assert until(board, "answer")["data"]["question"] == q["id"]
+    assert decided[0]["state"] == "answered"
+    other = ask(client, as_, lesson, way="text", text="What does three x mean?")
+    assert client.post(f"/classroom/sessions/{lesson['id']}/questions/{other['id']}", headers=as_("teacher@haifa"), json={"what": "skip"}).json()[0]["state"] == "skipped"
+    assert client.post(f"/classroom/sessions/{lesson['id']}/questions/{other['id']}", headers=as_("teacher@haifa"), json={"what": "yes"}).status_code == 409
+
+
+def test_while_taken_over_questions_go_to_the_teacher(client, as_, lesson):
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    do(client, as_, lesson, "take_over")
+    q = ask(client, as_, lesson, way="text", text="What does three x mean?")
+    assert q["state"] == "waiting" and q["note"] == "taken_over" and q["proposal"] == []
+
+
+def test_a_spoken_question_is_never_kept_as_sound(client, as_, lesson):
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    with screen(client, as_, lesson) as board:
+        until(board, "hello")
+        assert client.post(f"/classroom/sessions/{lesson['id']}/listening", headers=as_("student1@haifa"), json={"on": True}).status_code == 200
+        assert until(board, "listening")["data"]["on"] is True, "every screen shows that he listens"
+    answer = client.post(f"/classroom/sessions/{lesson['id']}/ask-voice", headers=as_("student1@haifa") | {"Content-Type": "application/octet-stream"}, content=b"\x00\x01" * 16000)
+    assert answer.status_code == 201 and answer.json()["state"] == "waiting" and answer.json()["note"] == "not_heard", "the practice teacher has no ear"
+    with db.pool().connection() as c:
+        columns = [r["column_name"] for r in c.execute("select column_name from information_schema.columns where table_schema = 'classroom'").fetchall()]
+    assert not any(w in " ".join(columns) for w in ("sound", "audio", "voice", "picture_file")), "no column could hold a sound"
+    assert client.post(f"/classroom/sessions/{lesson['id']}/ask-voice", headers=as_("student1@haifa"), content=b"").status_code == 422
+
+
+def test_a_raised_hand(client, as_, lesson):
+    joined(client, as_, lesson)
+    assert client.post(f"/classroom/sessions/{lesson['id']}/hand", headers=as_("student1@haifa"), json={"up": True}).status_code == 200
+    people = client.get(f"/classroom/sessions/{lesson['id']}/people", headers=as_("teacher@haifa")).json()
+    assert next(p for p in people if p["name"] == "Noam")["hand_up"]
+    after = client.post(f"/classroom/sessions/{lesson['id']}/hands-down", headers=as_("teacher@haifa")).json()
+    assert not any(p["hand_up"] for p in after)
+    assert client.post(f"/classroom/sessions/{lesson['id']}/hand", headers=as_("student2@haifa"), json={"up": True}).json()["code"] == "join_first"
+
+
+# --- the avatar of module 1 ------------------------------------------------------------------------------------------------------------------------------------
+
+def test_his_files_only_what_a_screen_shows(client, as_, lesson, tmp_path):
+    folder = tmp_path / "avatars" / "eitan"
+    (folder / "poses/ready/try-01").mkdir(parents=True)
+    (folder / "photos").mkdir()
+    (folder / "poses/ready/try-01/pose.png").write_bytes(b"\x89PNG practice")
+    (folder / "photos/me.jpg").write_bytes(b"private")
+    (folder / "avatar.json").write_text('{"id": "eitan"}', "utf-8")
+    base = f"/classroom/sessions/{lesson['id']}/teacher/"
+    assert client.get(base + "poses/ready/try-01/pose.png", headers=as_("student1@haifa")).content == b"\x89PNG practice"
+    for wrong in ("photos/me.jpg", "avatar.json", "poses/../photos/me.jpg", "poses/ready/try-01/x.exe"):
+        assert client.get(base + wrong, headers=as_("teacher@haifa")).status_code == 404, wrong
+    assert client.get(base + "poses/ready/try-01/pose.png", headers=as_("student12@haifa")).status_code == 404
+    assert client.get(base + "poses/ready/try-01/pose.png", headers=as_("teacher@bergen")).status_code == 404
+
+
+def test_the_script_has_every_step_with_its_time(client, as_, lesson):
+    made = client.get(f"/classroom/sessions/{lesson['id']}/script", headers=as_("student1@haifa")).json()
+    assert made["title"] == "Find the value of x" and made["steps"][0]["start"] == 0 and made["length"] > 60
+    assert all(b["start"] > a["start"] for a, b in zip(made["steps"], made["steps"][1:]))
+    assert made["teacher"]["ai"] and "pictures" in made["teacher"]["practice"], "without his folder the page says so"
+
+
+def test_the_messages_to_module_1_keep_its_contract():
+    """What the line to WS /avatars/{id}/live sends, checked against trainer/contract."""
+    from trainer.contract.models import FromBrowser
+    sent: list = []
+
+    class Fake:
+        open = True
+
+        def send(self, message):
+            sent.append(message)
+
+        def wait_answer(self, question, seconds):
+            return {"type": "answer", "question": question, "heard": "what is x", "sentences": ["x is five."], "sure": True, "about_lesson": True, "passed_on": False}
+
+        answers: dict = {}
+
+        def close(self):
+            sent.append("closed")
+
+    one = teacher.Module1("eitan")
+    one.lines["s"] = Fake()
+    one.pause("s", 3.0)
+    one.go_on("s")
+    one.back("s", 1.0)
+    reply = one.ask(None, teacher.Asked(id="q1", session="s", text="", way="voice", sound=b"\x00" * 64000), {})
+    one.ask(None, teacher.Asked(id="q2", session="s", text="What is x?", way="text"), {})
+    one.stop("s")
+    check = TypeAdapter(FromBrowser)
+    for m in sent:
+        if isinstance(m, dict):
+            check.validate_python(m)
+    assert reply.sure and reply.heard == "what is x" and sum(isinstance(m, bytes) for m in sent) == 2 and sent[-2:] == [{"type": "bye"}, "closed"]
+
+
+def test_a_hanging_module_1_does_not_hold_the_class(monkeypatch):
+    monkeypatch.delenv("CLASSROOM_TEACHER")
+    began = time.monotonic()
+    assert teacher.chosen("eitan").kind == "practice"
+    assert time.monotonic() - began < 1.5
