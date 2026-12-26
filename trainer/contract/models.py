@@ -85,6 +85,17 @@ class Upload(Model):
     problem: str = ""
 
 
+class Closer(Model):
+    """A part of a picture that I look at in large before I say "good": the eyes and the hands are wrong most often."""
+
+    what: Literal["eyes", "hand"]
+    left: float
+    """As parts of the width of the picture, 0 to 1. The eyes are twice as wide as high, a hand is a square."""
+    top: float
+    """As part of the height."""
+    width: float
+
+
 class Result(Model):
     """What the pages show of everything that the module makes."""
 
@@ -108,7 +119,10 @@ class Result(Model):
     problem: str = ""
     """Why no try was good enough."""
     checks: list[Check] = []
+    closer: list[Closer] = []
     word: Word = ""
+    wrong: str = ""
+    """What is wrong with this one, in my words. It is made again with the next start."""
 
 
 class Picture(Result):
@@ -381,6 +395,15 @@ class Verdict(Model):
     """false: "again" only marks. The next check or training makes everything that is marked, in one run."""
 
 
+class Look(Model):
+    """My word on one result, while I look at them one after the other. "again" only marks: the next check or training makes it, together with the others."""
+
+    item: str
+    """As in the field `item` of an Event, for example "poses/ready"."""
+    word: Word
+    wrong: Annotated[str, Field(max_length=300)] = ""
+
+
 class Export(Model):
     """The whole avatar as one zip for the other device, or only what was chosen."""
 
@@ -426,6 +449,7 @@ class JobResult(Model):
     files: dict[str, str] = {}
     """Name of the result: file in the folder out/."""
     checks: list[Check] = []
+    closer: list[Closer] = []
     place: PlaceId
     gpu: str = ""
     seconds: Seconds

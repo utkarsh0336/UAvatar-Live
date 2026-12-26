@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import small_models
 from .files import write
-from .settings import REPO, big, data
+from .settings import REPO, big, data, same_text
 
 WANTED = REPO / "trainer/requirements.txt"
 def python() -> Path:
@@ -28,7 +28,7 @@ def python() -> Path:
 def packages() -> str:
     """Exactly the packages of requirements.txt. After a `git pull` that changed the file they are loaded again."""
     exe, mark = python(), big("envs/service/packages.txt")
-    if exe.is_file() and mark.is_file() and mark.read_bytes() == WANTED.read_bytes():
+    if exe.is_file() and same_text(mark, WANTED):
         return "are there"
     print("The free Python packages are loaded, about 180 MB ...", flush=True)
     if not exe.is_file():

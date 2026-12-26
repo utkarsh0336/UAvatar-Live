@@ -12,9 +12,11 @@ import time
 import traceback
 from pathlib import Path
 
+from .checks import problem
 from .contract import Job, JobResult
 from .files import gone, keep, write
-from .steps import work
+from .steps import closer, work
+from .tools import HAND
 
 
 def run(folder: Path) -> JobResult:
@@ -23,9 +25,12 @@ def run(folder: Path) -> JobResult:
     (folder / "result.json").unlink(missing_ok=True)
     gone(out)
     out.mkdir()
+    HAND.most_gb = 0
     result = JobResult(job=job.id, place=job.place, seconds=0, practice=job.place == "practice")
     try:
         result.files, result.checks = work(job)(job, folder / "in", out)
+        if job.kind in ("picture.make", "pose.make") and not problem(result.checks):
+            result.closer = closer(out / next(iter(result.files.values())))
         for file in out.rglob("*"):  # before anybody hears that it is finished
             if file.is_file():
                 keep(file)
@@ -33,6 +38,8 @@ def run(folder: Path) -> JobResult:
         traceback.print_exc()
         said = str(e).strip().splitlines()
         result.files, result.error = {}, (said[0] if said else type(e).__name__).rstrip(".") + "."
+    if HAND.most_gb:  # a tool worked on the graphics card
+        result.gpu, result.memory_gb = HAND.gpu, HAND.most_gb
     result.seconds = round(time.monotonic() - began, 3)
     write(folder / "result.json", result.model_dump_json(indent=1).encode())
     return result

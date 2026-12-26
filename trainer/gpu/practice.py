@@ -18,10 +18,9 @@ from ..contract import Job, JobResult
 from ..files import gone, move
 from ..settings import data
 from ..steps import practice
-from .base import Machine, Order, Place, RunPod, of_costs
+from .base import ROOM, Machine, Order, Place, RunPod, of_costs
 
 LOST_AT = "write2_1"  # the machine that has this movement drops out in the middle of it, once
-ROOM = "practice-"
 
 
 class Practice(Place):

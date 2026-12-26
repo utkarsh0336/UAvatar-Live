@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Form, Header, UploadFile, WebSocket
 from fastapi.responses import FileResponse, StreamingResponse
 
-from .models import (Approve, Avatar, AvatarId, Delete, Export, ForTeacher, GoOnWith, MovePhoto, Place, Problem, Short, StartCheck, Stopped, Train, Upload, Verdict)
+from .models import (Approve, Avatar, AvatarId, Delete, Export, ForTeacher, GoOnWith, Look, MovePhoto, Place, Problem, Short, StartCheck, Stopped, Train, Upload, Verdict)
 
 
 def empty() -> FastAPI:
@@ -88,6 +88,11 @@ def train(id: AvatarId, how: Train) -> Avatar:
 @app.post("/avatars/{id}/verdict")
 def verdict(id: AvatarId, my: Verdict) -> Avatar:
     """A part is good, or has to be made again."""
+
+
+@app.post("/avatars/{id}/look")
+def look(id: AvatarId, my: Look) -> Avatar:
+    """One picture or pose is good, or has to be made again, with my reason. Also after a stop, when not everything is there yet."""
 
 
 @app.post("/avatars/{id}/stop")

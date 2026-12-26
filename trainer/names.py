@@ -69,3 +69,4 @@ PARTS = {
     "questions": "Answering questions",
 }
 MOST_AGAIN = 3  # so often a part that I mark is made again
+NOT_YET = "This place cannot do it yet: it comes with one of the next prompts."

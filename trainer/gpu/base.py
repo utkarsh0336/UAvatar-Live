@@ -11,6 +11,8 @@ from typing import Literal
 from ..contract import JobResult
 from ..lists import load
 
+ROOM = "room-"  # the folders in work/now where the jobs of a run are done. The next worker deletes what a dead one left
+
 
 @dataclass
 class Order:
@@ -35,6 +37,7 @@ class Machine:
     job: str = ""  # what it does, or what it did when it dropped out
     worked: float = 0  # seconds since it has this job
     idle: float = 0  # seconds since it has none
+    waits: str = ""  # why it does not begin yet, in one sentence for me
 
 
 class Place:
@@ -44,11 +47,16 @@ class Place:
     start_seconds = 0  # until a machine has started and loaded its models
     needs_limit = False  # rented: it never starts without my limit in rupees
     example = False  # practice: time and rupees are examples, nothing is charged
+    kinds: tuple[str, ...] = ()  # only these jobs. (): all
 
     @classmethod
     def why_not(cls) -> str:
         """Why it is not ready, in words for the page. "": it is ready."""
         return ""
+
+    @classmethod
+    def can(cls, kind: str) -> bool:
+        return not cls.kinds or kind in cls.kinds
 
     # One object for each run.
     def __init__(self, order: Order) -> None:
@@ -82,15 +90,6 @@ class Place:
 
 def of_costs(id: str) -> dict:
     return next(p for p in load("costs")["places"] if p["id"] == id)
-
-
-class Desktop(Place):
-    id, name = "desktop", of_costs("desktop")["name"]
-    about = "Costs only electricity. Close other programs that use the graphics card."
-
-    @classmethod
-    def why_not(cls) -> str:
-        return "Real work on the RTX 3050 comes with prompt 9."
 
 
 class Rented(Place):

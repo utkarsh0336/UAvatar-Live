@@ -14,21 +14,25 @@ from ..names import OTHERS, PICTURES
 SECONDS = {"picture.make": 40, "voice.make": 60, "look.train": 3600, "pose.make": 60, "voice.read": 600, "clip.make": 115, "voice.train": 1500, "voice.prove": 300,
            "face.film": 120, "lesson.make": 300}
 MEMORY_GB = {"look.train": 12, "voice.train": 16, "face.film": 24}  # all others 8
+ON_DESKTOP = {"picture.make": 130, "pose.make": 130}  # the same on an RTX 3050, measured in prompt 9, with four tries. What is not in here it cannot do yet
 GUESS = {"clip.make": 4}  # so many tries until one is good; all others one
 MOST_TRIES = {"clip.make": load("checks")["tries"]["clip"]}  # then it is given up; all others 4
+# Where a pose begins at a real place (steps/poses.py): the photos that show nearly this pose, with a straight head. The other poses begin with "write2".
+BEGINS = {"ready": ("board_explaining",), "write2": ("board_writing",), "face": ("board_closeup", "head_neutral"), "aside": ("body_front",)}
 # Practice mode: the cut-out of the kit that stands for a pose which the kit does not have.
 STAND_IN = {"turned": "cutouts/write.png", "write1": "cutouts/write.png", "write3": "cutouts/write.png", "write4": "cutouts/write.png", "aside": "cutouts/point.png"}
 
+WHOLE = "body_front"
 LISTS = {"checking": ("pictures", "voices"), "training": ("poses", "movements", "expressions", "others")}
 
 
-def plan(a: Avatar, phase: Phase, place: PlaceId) -> list[Job]:
-    """Everything that is open in this phase. What has failed waits until I say "go on"."""
+def plan(a: Avatar, phase: Phase, place: PlaceId, failed: bool = False) -> list[Job]:
+    """Everything that is open in this phase. What has failed waits until I say "go on": `failed` counts it too, because a new run tries it again."""
     return [
         Job(id=f"{a.id}.{step}.{r.id}.{r.tries + 1}", avatar=a.id, place=place, kind=kind, step=step, item=r.id, name=r.name, attempt=r.tries + 1, needs=needs, inputs=inputs,
             settings=settings | ({"wrong": r.again} if r.again else {}), memory_gb=MEMORY_GB.get(kind, 8), minutes=round(seconds(kind, place) / 60, 2))
-        for step, kind, r, needs, inputs, settings in (_checking(a) if phase == "checking" else _training(a, place))
-        if r.state != "failed" and not is_there(r, place)]
+        for step, kind, r, needs, inputs, settings in (_checking(a, place) if phase == "checking" else _training(a, place))
+        if (failed or r.state != "failed") and not is_there(r, place)]
 
 
 def is_there(r: Result, place: PlaceId) -> bool:
@@ -43,7 +47,12 @@ def there(a: Avatar, place: PlaceId) -> set[str]:
 
 def seconds(kind: str, place: PlaceId) -> float:
     """Expected for one job. In practice mode one job stands for all the tries that a good clip needs."""
-    return SECONDS[kind] * (GUESS.get(kind, 1) if place == "practice" else 1)
+    return ON_DESKTOP.get(kind, 0) if place == "desktop" else SECONDS[kind] * (GUESS.get(kind, 1) if place == "practice" else 1)
+
+
+def until_good(kind: str, place: PlaceId) -> float:
+    """Expected seconds until one try is good enough."""
+    return seconds(kind, place) * (1 if place == "practice" else GUESS.get(kind, 1))
 
 
 def home(job: Job) -> tuple[str, str]:
@@ -59,13 +68,16 @@ def home(job: Job) -> tuple[str, str]:
 type Row = tuple[str, str, Result, list[str], dict[str, str], dict]  # step, kind, what it makes, needs, inputs (files of the avatar), settings
 
 
-def _checking(a: Avatar) -> Iterator[Row]:
+def _checking(a: Avatar, place: PlaceId) -> Iterator[Row]:
     """Step 2: the pictures that I did not upload, and four voices to choose from."""
     texts, own, made = load("picture_texts"), {p.id: p.file for p in a.pictures if p.by_me}, {p.id: p for p in a.pictures}
     for p in texts["pictures"]:
         near = [*[name for name in p["use_first"] if name in own][:2], "head_front"]  # the picture model gets one to three pictures of the person
+        files, needs = {name: own.get(name, "") for name in near}, []
+        if place != "practice" and WHOLE in p["use_first"]:  # only this one shows the trousers and the shoes: without it they are others in every picture
+            files, needs = {WHOLE: made[WHOLE].file} | files, [f"pictures/{WHOLE}"]
         end = texts["end_for_board_pictures" if p["id"].startswith("board") else "end"]
-        yield "check", "picture.make", made[p["id"]], [], {name: own.get(name, "") for name in near}, {"text": f"{texts['start']} {p['text']} {end}".format(person=a.look)}
+        yield "check", "picture.make", made[p["id"]], needs, files, {"text": f"{texts['start']} {p['text']} {end}".format(person=a.look)}
     for v in a.voices:
         yield "check", "voice.make", v, [], {}, {"about": v.about, "say": v.says}
 
@@ -82,9 +94,18 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
 
     yield "look", "look.train", other["look"], [], {id: pictures[id].file for id in PICTURES}, {}
     for p in texts["poses"]:
-        ready_made = p["ready_made"] or (STAND_IN.get(p["id"]) if place == "practice" else None)
-        yield "look", "pose.make", poses[p["id"]], [], ({"ready_made": ready_made} if a.example and ready_made else {}) | {n: pictures[n].file for n in p["from_pictures"]}, {
-            "text": p["text"].format(person=a.look), "background": texts["background"]}
+        needs = []
+        if place == "practice":
+            files = {n: pictures[n].file for n in p["from_pictures"]}
+            if a.example and (ready_made := p["ready_made"] or STAND_IN.get(p["id"])):
+                files = {"ready_made": ready_made} | files
+        else:  # they share one frame and one light
+            begins = BEGINS.get(p["id"])
+            files = {n: pictures[n].file for n in begins} if begins else {"base": poses["write2"].file}
+            files["front"] = pictures["head_front"].file
+            if p["id"] != "ready":
+                needs, files["light"] = ["poses/ready"] + ([] if begins else ["poses/write2"]), poses["ready"].file
+        yield "look", "pose.make", poses[p["id"]], needs, files, {"text": p["text"].format(person=a.look), "background": texts["background"], "person": a.look}
     yield "voice", "voice.read", other["voice_text"], [], {"voice": next((v.file for v in a.voices if v.id == a.voice), "")}, {}
     first = moves["first_test"]
     for m in sorted(moves["movements"], key=lambda m: first.index(m["id"]) if m["id"] in first else len(first)):

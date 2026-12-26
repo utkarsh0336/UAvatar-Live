@@ -172,7 +172,7 @@ class MyWord(Quick):
             ask.train(id)
         a = ask("approve", id, json={"which": "first", "voice": "deep"} if "deep" in {v.id for v in a.voices} else {"which": "first", "voice": a.voices[1].id})
         self.assertEqual([p["word"] for p in a["parts"]], ["good"] * 2 + [""] * 6)
-        for place, words in (("desktop", "comes with prompt 9"), ("runpod", "Comes with prompt 13"), ("modal", "Comes with prompt 13"), ("amd", "Comes with prompt 13")):
+        for place, words in (("desktop", "The models are not on this PC yet"), ("runpod", "Comes with prompt 13"), ("modal", "Comes with prompt 13"), ("amd", "Comes with prompt 13")):
             with self.subTest(place=place), self.refused(409, words):
                 ask("train", id, json={"place": place, "gpus": 1, "limit_inr": 100})
 

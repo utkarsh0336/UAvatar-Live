@@ -148,7 +148,8 @@ class Asked:
         id = self.new(name)
         self.send(id, "head_front", picture=drawn(light=light))
         self("check", id, json={})
-        assert self.until(id).state == "first_yes"
+        a = self.until(id)
+        assert a.state == "first_yes", (a.state, a.problem, [(p.id, p.problem) for p in a.pictures if p.problem])
         self("approve", id, json={"which": "first", "voice": "calm"})
         return id
 

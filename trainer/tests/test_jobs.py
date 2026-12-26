@@ -103,7 +103,7 @@ class ThePlan(unittest.TestCase):
         a = avatar()
         finish_all(a, "checking"), finish_all(a, "training")
         self.assertEqual((plan(a, "training", "practice"), len(plan(a, "training", "desktop")), len(plan(a, "checking", "runpod"))), ([], 110, 30))
-        clip = plan(a, "training", "desktop")[10]
+        clip = plan(a, "training", "runpod")[10]
         self.assertEqual((clip.attempt, clip.minutes, plan(avatar(), "training", "practice")[10].minutes), (2, round(115 / 60, 2), round(4 * 115 / 60, 2)))
         finish(a, plan(a, "training", "desktop")[0], practice=False)
         self.assertTrue(is_there(a.others[0], "desktop") and is_there(a.others[0], "practice"))

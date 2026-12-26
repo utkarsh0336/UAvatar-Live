@@ -21,6 +21,7 @@ TABLE: dict[str, dict[str, str]] = {
     "good":              {"first_yes": "first_yes", "first_yes given": "first_yes", "second_yes": "second_yes"},
     "again":             {"first_yes": "checking", "first_yes given": "checking", "second_yes": "training", "ready": "training"},
     "mark":              {"first_yes": "first_yes", "first_yes given": "first_yes", "second_yes": "second_yes", "ready": "second_yes"},  # it is made with the next run
+    "look at":           {here: here.split()[0] for here in ALL if here not in ("draft", "checking", "training")},  # single pictures and poses, also when not everything is there yet
     "stop":              {"checking": "stopped", "training": "stopped"},
     "go on":             {"stopped checking": "checking", "failed checking": "checking", "stopped training": "training", "failed training": "training"},
     "everything is made": {"checking": "first_yes", "training": "second_yes"},

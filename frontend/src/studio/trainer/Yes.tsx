@@ -1,10 +1,11 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../../components/Icon";
 import { fileUrl, firstYes, judge, secondYes, useCall, type Avatar, type Part, type PartId } from "../api";
 import { GROUPS } from "../Ready";
 import { count } from "../Setup";
 import { Choice, Foot, Hear, Hint, Shot } from "../ui";
 import { Player } from "./Lesson";
+import { toLookAt } from "./Look";
 import { atSecond, called, Face, Film, Help, Origin, resultsOf, type PageProps } from "./parts";
 
 export const Check = (props: PageProps) => (atSecond(props.avatar) ? <Second {...props} /> : <First {...props} />);
@@ -41,7 +42,7 @@ const Again = ({ what, on, onMark }: { what: string; on: boolean; onMark: (on: b
 /** The end of both pages: what I marked is made again, or else `children` holds my yes. */
 function Decide({ avatar, marks, open, missing, problem, children }: Pick<PageProps, "avatar" | "open"> & { marks: Marks; missing: string; problem: ReturnType<typeof useCall>["problem"]; children: ReactNode }) {
   const [wrong, setWrong] = useState("");
-  const { problem: refused, busy, run } = useCall();
+  const { problem: refused, busy, once } = useCall();
   const field = useId();
   if (!marks.many)
     return (
@@ -51,7 +52,7 @@ function Decide({ avatar, marks, open, missing, problem, children }: Pick<PagePr
       </Foot>
     );
   const redo = () =>
-    run(async () => {
+    once(async () => {
       await marks.save(wrong.trim());
       open({ at: "plan", id: avatar.id });
     });
@@ -64,7 +65,7 @@ function Decide({ avatar, marks, open, missing, problem, children }: Pick<PagePr
         <input id={field} className="uav-input" value={wrong} maxLength={300} autoComplete="off" placeholder="The hand looks strange" onChange={(e) => setWrong(e.target.value)} />
       </div>
       <Foot missing={refused?.say ?? "Next you see the time and the cost."}>
-        <button type="button" className="hm-btn hm-btn--main hm-btn--large" disabled={busy} onClick={redo}>
+        <button type="button" className="hm-btn hm-btn--main hm-btn--large" aria-disabled={busy} onClick={redo}>
           <Icon name="again" size={16} />
           Make {marks.many} marked again
         </button>
@@ -80,9 +81,9 @@ function First({ avatar, open }: PageProps) {
   const { id } = avatar;
   const marks = useMarks(avatar);
   const [voice, setVoice] = useState(avatar.voice);
-  const { problem, busy, run } = useCall();
+  const { problem, busy, once } = useCall();
   const yes = () =>
-    run(async () => {
+    once(async () => {
       await marks.save(); // a mark that I took back
       await firstYes(id, voice);
       open({ at: "plan", id });
@@ -117,12 +118,17 @@ function First({ avatar, open }: PageProps) {
         </section>
       </div>
       <Pictures avatar={avatar} marks={marks}>
+        {toLookAt(avatar).length > 0 && (
+          <button type="button" className="hm-btn hm-btn--line" onClick={() => open({ at: "look", id })}>
+            Look at every picture in large
+          </button>
+        )}
         <button type="button" className="hm-textlink" onClick={() => open({ at: "photos", id })}>
           Change my photos
         </button>
       </Pictures>
       <Decide avatar={avatar} marks={marks} open={open} problem={problem} missing={voice ? "Next you see the time and the cost of the training." : "Next: choose one of the four voices."}>
-        <button type="button" className="hm-btn hm-btn--main hm-btn--large" disabled={!voice || busy} onClick={yes}>
+        <button type="button" className="hm-btn hm-btn--main hm-btn--large" disabled={!voice} aria-disabled={busy} onClick={yes}>
           <Icon name="check" size={16} />
           Yes, go on to the training
         </button>
@@ -166,17 +172,21 @@ export function Pictures({ avatar, marks, children }: { avatar: Avatar; marks?: 
 function Second({ avatar, open }: PageProps) {
   const { id, state } = avatar;
   const marks = useMarks(avatar);
-  const { problem, busy, run } = useCall();
+  const { problem, busy, run, once } = useCall();
   const parts = avatar.parts.filter((p) => p.at === "second");
   const good = parts.filter((p) => p.word === "good" && !marks.of(p.id).length);
+  const line = useRef<Promise<void>>(Promise.resolve());
   const isGood = (some: Part[]) => {
     some.forEach((p) => marks.set(p.id, []));
-    void run(async () => {
-      for (const p of some) if (p.word !== "good") await judge(id, p.id, "good");
-    });
+    // One after the other: I can go on to the next part while the service still answers
+    line.current = line.current.then(() =>
+      run(async () => {
+        for (const p of some) if (p.word !== "good") await judge(id, p.id, "good");
+      }),
+    );
   };
   const publish = () =>
-    run(async () => {
+    once(async () => {
       await secondYes(id);
       open({ at: "done", id }, true);
     });
@@ -191,7 +201,7 @@ function Second({ avatar, open }: PageProps) {
           <div className="st-card__head">
             <h2 id="parts-title">Six parts</h2>
             {good.length < parts.length && !marks.many && (
-              <button type="button" className="hm-textlink" disabled={busy} onClick={() => isGood(parts)}>
+              <button type="button" className="hm-textlink" aria-disabled={busy} onClick={() => isGood(parts)}>
                 Everything looks good
               </button>
             )}
@@ -207,7 +217,7 @@ function Second({ avatar, open }: PageProps) {
                       {p.new && !marked && <span className="st-tag">New version</span>}
                       {marked > 0 && marked < p.made.length && <span className="st-tag">{marked} marked</span>}
                     </legend>
-                    <Choice className="st-pill" name={p.id} checked={good.includes(p)} disabled={busy} onChoose={() => isGood([p])}>
+                    <Choice className="st-pill" name={p.id} checked={good.includes(p)} onChoose={() => isGood([p])}>
                       <span>Looks good</span>
                     </Choice>
                     <Choice className="st-pill st-pill--again" name={p.id} checked={marked > 0} disabled={p.again >= p.most_again} onChoose={() => marks.set(p.id, idsOf(p))}>
@@ -215,7 +225,7 @@ function Second({ avatar, open }: PageProps) {
                     </Choice>
                     {p.id === "voice" && spoken && <Hear file={fileUrl(id, spoken.file)} what="the trained voice" />}
                     {clips > 1 && (
-                      <button type="button" className="hm-textlink" onClick={() => showClips(p.id)}>
+                      <button type="button" className="hm-textlink" onClick={() => (p.id === "look" ? open({ at: "look", id }) : showClips(p.id))}>
                         Look at all {clips}
                       </button>
                     )}
@@ -241,7 +251,7 @@ function Second({ avatar, open }: PageProps) {
             Open avatar
           </button>
         ) : (
-          <button type="button" className="hm-btn hm-btn--main hm-btn--large" disabled={good.length < parts.length || busy} onClick={publish}>
+          <button type="button" className="hm-btn hm-btn--main hm-btn--large" disabled={good.length < parts.length} aria-disabled={busy} onClick={publish}>
             <Icon name="check" size={16} />
             Approve and publish
           </button>

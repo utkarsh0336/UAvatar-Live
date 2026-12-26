@@ -106,14 +106,13 @@ class Store:
         except ValidationError:
             if not kit.is_kit(old := json.loads(text)):
                 raise
-            avatar = complete(kit.avatar(old, folder))
+            avatar = kit.avatar(old, folder)
             write(folder / kit.KEPT, text, self.now)  # the points of the stylus in the cut-outs stand only there
-            write(folder / "avatar.json", _json(avatar), self.now)
-        before = avatar.model_copy()
+        before = avatar.model_copy(deep=True)
         avatar.id = folder.name  # it may have been copied by hand
         if avatar.consent and not (folder / avatar.consent.file).is_file():
             avatar.consent = None  # no form, no consent
-        if avatar != before:
+        if complete(avatar) != before:  # an older version of this program did not know everything that an avatar has today
             write(folder / "avatar.json", _json(avatar), self.now)
         return avatar
 
@@ -163,6 +162,7 @@ class Store:
         """A complete folder moves in, in one go. It never takes the place of an avatar that is there."""
         with self.lock:
             self.free(avatar.id)
+            write(folder / "avatar.json", _json(complete(avatar)), self.now)  # the other device may have an older version
             move(folder, self.avatars / avatar.id)
             self._index(avatar)
             self.version[avatar.id] += 1

@@ -20,7 +20,8 @@
 .st h3 {
   font-weight: var(--uav-fw-semibold);
 }
-.hm-btn:disabled {
+.hm-btn:disabled,
+.hm-btn[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
 }

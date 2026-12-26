@@ -19,6 +19,8 @@ voice = m.Voice(id="calm", name="Calm", state="done", file="voices/calm/try-01/v
 moves = {x["id"]: x for x in load("movements")["movements"]}
 clip = m.Clip(id="write2_1", name="Writing 4", group=load("movements")["groups"]["write"]["name"], seconds=81 / 16, state="done", file="clips/write2_1/try-02/clip.mp4",
               preview="clips/write2_1/try-02/clip.webp", tries=2, again="a finger was wrong", checks=[face])
+pose = m.Result(id="write2", name="Writing at height 2", state="waiting", file="poses/write2/try-01/pose.png", tries=1, checks=[face], closer=[m.Closer(what="hand", left=0.78, top=0.3, width=0.2)],
+                word="again", wrong="A hand is not right")
 smile = m.Clip(id="smile", name="Smile", group="Facial expressions", seconds=81 / 16, state="running", tries=1)
 cost = m.Cost(phase="training", place="practice", gpus=6, limit_inr=1000, began=BEGAN, seconds=6300, gpu_seconds=37800, inr=980, example=True)
 progress = m.Progress(percent=52, seconds_left=2400, now=["Writing 5", "Smile"])
@@ -39,12 +41,12 @@ avatar = m.Avatar(
     parts=[m.Part(id=id, name=name, at="first" if id in ("pictures", "voices") else "second") for id, name in names.PARTS.items()], costs=[cost], photos=[good, bad],
     pictures=[m.Picture(id="head_front", name=names.PICTURES["head_front"], state="done", file="photos/p1.jpg", by_me=True, word="good"),
               m.Picture(id="head_back", name=names.PICTURES["head_back"], state="done", file="pictures/head_back/try-01/picture.jpg", tries=1)],
-    voices=[voice], poses=[m.Result(id="write2", name="Writing at height 2", state="done", file="poses/write2/try-01/pose.png", tries=1, checks=[face])], movements=[clip], expressions=[smile],
+    voices=[voice], poses=[pose], movements=[clip], expressions=[smile],
     others=[m.Result(id="look", name=names.OTHERS["look"][1], state="done", file="look/try-01/look.safetensors", tries=1)])
 
 EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     # an avatar
-    avatar, m.Short(**short), problem, dark.limit, dark, bad, m.Upload(file="IMG_2041.HEIC", photo=bad, problem="Too dark"), avatar.poses[0], avatar.pictures[1], voice, clip,
+    avatar, m.Short(**short), problem, dark.limit, dark, bad, m.Upload(file="IMG_2041.HEIC", photo=bad, problem="Too dark"), pose, pose.closer[0], avatar.pictures[1], voice, clip,
     avatar.steps[3], m.Part(id="writing", name=names.PARTS["writing"], at="second", state="done", word="again", wrong="The hand covers the last sign.", items=["write2_1"], again=1),
     cost, progress, estimate,
     m.Place(id="runpod", name="RunPod, RTX 5090", about="Rented. It runs only while it works.", ready=False, why="Comes with prompt 13.", inr_per_hour=129.14, most_gpus=8,
@@ -54,7 +56,7 @@ EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     m.Event(id=214, at=later(105), kind="again", say="Writing 4 is made again: a finger was wrong.", state="training", progress=progress, item="movements/write2_1"),
     # what a page sends
     m.MovePhoto(place="head_45_left"), m.Delete(name="Noor"), m.StartCheck(), m.Approve(which="first", voice="calm"), m.Train(place="practice", gpus=6, limit_inr=1000),
-    m.GoOnWith(limit_inr=2000), m.Verdict(part="writing", word="again", wrong="The hand covers the last sign.", items=["write2_1"]), m.Export(what="everything"),
+    m.GoOnWith(limit_inr=2000), m.Verdict(part="writing", word="again", wrong="The hand covers the last sign.", items=["write2_1"]), m.Look(item="poses/write2", word="again", wrong="A hand is not right"), m.Export(what="everything"),
     # a job
     m.Job(id="noor-3f2a.movements.write2_1.2", avatar="noor-3f2a", place="desktop", kind="clip.make", step="movements", item="write2_1", name="Writing 4", attempt=2, needs=["poses/write2"],
           inputs={"first": "write2.png", "last": "write2.png"}, settings={"text": moves["write2_1"]["text"], "frames": 81, "size": 640, "seed": 2}, memory_gb=8, minutes=2),

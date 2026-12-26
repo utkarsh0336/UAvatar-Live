@@ -32,7 +32,16 @@ export function Dialog({ open, title, onClose, children }: Props) {
   };
 
   return (
-    <dialog ref={box} className="uav-dialog" aria-labelledby={heading} closedby="any" onClose={onClose} onClick={beside}>
+    <dialog
+      ref={box}
+      className="uav-dialog"
+      aria-labelledby={heading}
+      closedby="any"
+      // Esc: the event "close" comes only with the next picture on the screen. On a busy PC the next key is pressed by then, so the page has to know it at once.
+      onCancel={(e) => e.target === e.currentTarget && onClose()}
+      onClose={() => !box.current?.open && onClose()} // it was opened again in the meantime: then it stays open
+      onClick={beside}
+    >
       {open && (
         <>
           <button type="button" className="uav-dialog__close" onClick={onClose} aria-label="Close">

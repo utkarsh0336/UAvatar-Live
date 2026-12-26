@@ -293,7 +293,9 @@
     "again": "",
     "problem": "",
     "checks": [],
+    "closer": [],
     "word": "good",
+    "wrong": "",
     "by_me": true
    },
    {
@@ -309,7 +311,9 @@
     "again": "",
     "problem": "",
     "checks": [],
+    "closer": [],
     "word": "",
+    "wrong": "",
     "by_me": false
    }
   ],
@@ -327,7 +331,9 @@
     "again": "",
     "problem": "",
     "checks": [],
+    "closer": [],
     "word": "",
+    "wrong": "",
     "about": "A man with a warm, calm and clear voice",
     "says": "Hello, class. I'm Eitan. Let us find the value of x."
    }
@@ -336,7 +342,7 @@
    {
     "id": "write2",
     "name": "Writing at height 2",
-    "state": "done",
+    "state": "waiting",
     "file": "poses/write2/try-01/pose.png",
     "preview": "",
     "at": null,
@@ -360,7 +366,16 @@
       "say": ""
      }
     ],
-    "word": ""
+    "closer": [
+     {
+      "what": "hand",
+      "left": 0.78,
+      "top": 0.3,
+      "width": 0.2
+     }
+    ],
+    "word": "again",
+    "wrong": "A hand is not right"
    }
   ],
   "movements": [
@@ -391,7 +406,9 @@
       "say": ""
      }
     ],
+    "closer": [],
     "word": "",
+    "wrong": "",
     "group": "Writing",
     "seconds": 5.0625
    }
@@ -410,7 +427,9 @@
     "again": "",
     "problem": "",
     "checks": [],
+    "closer": [],
     "word": "",
+    "wrong": "",
     "group": "Facial expressions",
     "seconds": 5.0625
    }
@@ -429,7 +448,9 @@
     "again": "",
     "problem": "",
     "checks": [],
-    "word": ""
+    "closer": [],
+    "word": "",
+    "wrong": ""
    }
   ]
  },
@@ -527,7 +548,7 @@
  "Result": {
   "id": "write2",
   "name": "Writing at height 2",
-  "state": "done",
+  "state": "waiting",
   "file": "poses/write2/try-01/pose.png",
   "preview": "",
   "at": null,
@@ -551,7 +572,22 @@
     "say": ""
    }
   ],
-  "word": ""
+  "closer": [
+   {
+    "what": "hand",
+    "left": 0.78,
+    "top": 0.3,
+    "width": 0.2
+   }
+  ],
+  "word": "again",
+  "wrong": "A hand is not right"
+ },
+ "Closer": {
+  "what": "hand",
+  "left": 0.78,
+  "top": 0.3,
+  "width": 0.2
  },
  "Picture": {
   "id": "head_back",
@@ -566,7 +602,9 @@
   "again": "",
   "problem": "",
   "checks": [],
+  "closer": [],
   "word": "",
+  "wrong": "",
   "by_me": false
  },
  "Voice": {
@@ -582,7 +620,9 @@
   "again": "",
   "problem": "",
   "checks": [],
+  "closer": [],
   "word": "",
+  "wrong": "",
   "about": "A man with a warm, calm and clear voice",
   "says": "Hello, class. I'm Eitan. Let us find the value of x."
  },
@@ -613,7 +653,9 @@
     "say": ""
    }
   ],
+  "closer": [],
   "word": "",
+  "wrong": "",
   "group": "Writing",
   "seconds": 5.0625
  },
@@ -766,6 +808,11 @@
   ],
   "start": true
  },
+ "Look": {
+  "item": "poses/write2",
+  "word": "again",
+  "wrong": "A hand is not right"
+ },
  "Export": {
   "what": "everything"
  },
@@ -815,6 +862,7 @@
     "say": ""
    }
   ],
+  "closer": [],
   "place": "desktop",
   "gpu": "RTX 3050",
   "seconds": 1290.0,

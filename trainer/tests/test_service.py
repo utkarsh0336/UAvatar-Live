@@ -8,8 +8,10 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import stat
+import tempfile
 import threading
 import time
 import unittest
@@ -86,6 +88,7 @@ class TheCalls(WithService):
         self.assertEqual(ask("stop", id)["state"], "stopped")
         self.assertEqual(ask("go_on", id, json={})["state"], "checking")
         self.assertEqual(ask.until(id).state, "first_yes")
+        self.assertEqual(ask("look", id, json={"item": "pictures/head_neutral", "word": "good"})["state"], "first_yes")
         self.assertEqual(ask("approve", id, json={"which": "first", "voice": "calm"})["voice"], "calm")
         self.assertEqual([(p["id"], p["ready"], len(p["training"])) for p in ask("places", params={"avatar": id})],
                          [("practice", True, 8), ("desktop", False, 1), ("amd", False, 1), ("modal", False, 8), ("runpod", False, 8)])
@@ -430,6 +433,13 @@ class PhotosAndFiles(WithService):
         for part in (f"bytes={size}-", "bytes=9-3", "bytes=-", "bytes=-0", "bytes=0-1,5-6", "lines=0-1"):
             self.assertEqual((get(part).status_code, get(part).json()["say"][-1]), (416, "."), part)
 
+    def test_a_file_that_gets_shorter_on_its_way_breaks_off(self):
+        file = Path(self.enterContext(tempfile.TemporaryDirectory())) / "clip.mp4"
+        file.write_bytes(bytes(9))
+        with self.assertRaises(OSError):  # and it does not go round for ever
+            for _ in zip(range(5), avatars._pieces(file, 0, 19)):
+                pass
+
     def test_a_file_that_is_deleted_on_its_way_breaks_off(self):
         id = self.ask.new()
         (self.data / "avatars" / id / "clip.mp4").write_bytes(bytes(30_000_000))
@@ -630,6 +640,21 @@ class TheIndex(WithService):
         self.ask("change", "copied-by-hand", data={"name": "Noor B"})
         self.assertEqual([e.id for e in self.ask.store.events("copied-by-hand", 0)], list(range(1, last + 2)))
         self.assertEqual(json.loads((folder / "copied-by-hand/events.jsonl").read_text("utf-8").splitlines()[-1])["id"], last + 1)
+
+    def test_one_that_an_older_version_wrote_gets_what_is_new(self):
+        id = self.filled()[3][0]
+        self.ended(self.ask)
+        file = self.data / "avatars" / id / "avatar.json"
+        new = json.loads(file.read_text("utf-8"))
+        old = json.dumps({k: v for k, v in new.items() if k not in ("others", "parts")})
+        file.write_text(old, "utf-8")
+        self.ask = self.started()
+        self.assertEqual(json.loads(file.read_text("utf-8")), new)
+        shutil.copytree(file.parent, self.data / "work/now/other")  # and one from the other device
+        (self.data / "work/now/other/avatar.json").write_text(old, "utf-8")
+        self.ask("delete", id, json={"name": new["name"]})
+        self.ask.store.take_in(self.data / "work/now/other", Avatar.model_validate_json(old))
+        self.assertEqual(json.loads(file.read_text("utf-8")), new)
 
     def test_without_its_form_a_real_person_has_no_consent(self):
         id = self.ask("create", data={"name": "Mira", "person": "real"}, files={"consent": ("form.pdf", b"%PDF-1.7")})["id"]

@@ -25,8 +25,7 @@ from typing import TextIO
 from ..contract import Job, JobResult
 from ..files import alone, gone, move, write
 from ..gpu import PLACES
-from ..gpu.base import Machine, Order, Place
-from ..gpu.practice import ROOM
+from ..gpu.base import ROOM, Machine, Order, Place
 from ..settings import data
 
 LEASE, RESULT = "lease", "result.json"

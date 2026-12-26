@@ -26,10 +26,11 @@ In the folder of the repository:
 | `python -m trainer` | starts the service and the website, and shows the address of the pages. All calls of the service, with what they take and answer: http://127.0.0.1:8788/docs |
 | `python -m trainer try` | the same for trying out, on other ports and with a copy of the sample Eitan: my avatars are not touched, and everything is deleted at the end |
 | `python -m trainer index` | reads the folders of all avatars again and builds the index; every start does this too |
-| `python -m trainer test` | runs all tests, a little more than a minute: one of them is a whole practice run; `python -m trainer test -k export` only those with this word in their name |
+| `python -m trainer test` | runs all tests, about three minutes: one of them is a whole practice run; `python -m trainer test -k export` only those with this word in their name |
 | `python -m trainer.run_job <folder>` | does one job by hand, for example one of `work/jobs`. The worker does it in the same way |
 | `python -m trainer practice` | shows one practice run in this window, about a minute |
 | `python -m trainer voice` | once, for the desktop: the voice and the ear for questions in the live lesson, 1.3 GB in an environment of their own. The answers come from Ollama: `ollama pull qwen3.5:4b`. Without them questions are typed, answers are read, and what he cannot answer goes to the human teacher |
+| `python -m trainer.store list` | the large free models: name, size, licence and its page, folder. `get pictures` reads the licence again, says the size and loads the model with its own Python, once; `check` compares every file with its checksum |
 | `python -m trainer contract` | after a change in `contract`: writes `openapi.json`, the examples, and the types of the pages (`frontend/src/studio/contract.ts`) again |
 
 Ctrl+C ends it. After a `git pull` that changed the packages, the next start loads the difference by itself.
@@ -42,6 +43,22 @@ The browser test of the teacher and his lesson is `node scripts/verify-teacher.m
 The pages use the service only with the switch `VITE_TRAINER=1`. The setup writes it into `frontend/.env.local`, so `npm run dev` has it too, and the commands above set it
 themselves. Without it the pages are the preview. A build (`npm run build`) is for the public website and always the preview, whatever stands in `.env.local`.
 
+## The graphics card of this PC
+
+The place "This PC" makes real pictures and poses on an NVIDIA card with 8 GB, and costs only electricity. It needs one command, once:
+
+```text
+python -m trainer.store get pictures
+```
+
+That is FLUX.2 [klein] 4B by Black Forest Labs, Apache 2.0: 16 GB for the model and 3 GB for its own Python. Free on the disk have to be 20 GB more than that.
+
+- The page "Time and cost" offers the place as soon as the model is there and enough graphics memory is free. When another program takes the memory, the page says so and the run waits.
+- Only at night: in `trainer.toml` of the private folder `[desktop]` and below it `night = "22:00-07:00"`. What is begun is finished, the next one waits for the evening.
+- One job at a time, also with two avatars. The model stays loaded until a run ends.
+- A lesson can be open beside it. The model that answers questions leaves the card then and works on the processor, so an answer takes longer until the run ends.
+- Four tries for each picture and each pose. The best one that passes all checks stays, and then comes my own look: "Look at every picture in large" on the pages.
+
 ## Folders and files
 
 | Name | What it does |
@@ -53,8 +70,9 @@ themselves. Without it the pages are the preview. A build (`npm run build`) is f
 | `contract` | everything that pages, service, jobs and live lesson say to each other: `models.py`, `calls.py`; `openapi.json` and `examples.json` are made from them |
 | `service` | the web server with every call of the contract. `store.py` keeps the folders of the avatars, `states.py` has the one table of all states and allowed changes, `transfer.py` sends and takes in a whole avatar as one zip, `runs.py` plans the jobs, enters the results and watches the limit, `watch.py` starts the worker and starts it again when it dies |
 | `jobs` | `plan.py`: what an avatar needs minus what is there; `ledger.py`: the money; `worker.py`: the process that does the jobs |
-| `gpu` | the places where jobs run. `base.py` says what every place can do, `practice.py` is the first one: machines that do not exist |
-| `steps` | the work itself, one function for each kind of job. `practice.py` makes the stand-ins |
+| `gpu` | the places where jobs run. `base.py` says what every place can do; `practice.py`: machines that do not exist; `desktop.py`: the graphics card of this PC |
+| `steps` | the work itself, one function for each kind of job. `practice.py` makes the stand-ins, `pictures.py` the missing sides of a person, `poses.py` the eight poses with the geometry in `figure.py`; `pictures_program.py` holds the picture model and runs in a Python of its own |
+| `store.py`, `tools.py` | the large models of this device; the programs that hold them, one at a time |
 | `run_job.py` | does one job in one folder, the same way on every place |
 | `live` | the live lesson. `rules.py` and `chooser.py` choose the movements, `session.py` sends the plan, `talk.py` leads through a question, `knowledge.py` is the one door for contents ([KNOWLEDGE.md](../docs/avatar-trainer/KNOWLEDGE.md)), `sums.py` checks every sum, `speech.py` speaks and hears |
 | `video.py` | writes and reads clips |
@@ -70,6 +88,7 @@ Private data lies in `Documents/UAvatar-private/avatar-trainer`, or where the en
 |---|---|
 | `avatars/<id>` | one avatar is one folder, and this folder is the truth: `avatar.json`, `events.jsonl` and its files. `for-the-teacher.jsonl` holds the questions that he could not answer, without names. A folder that is copied here is there after the next start |
 | `work/now` | what is not finished: uploads, imports. Every start empties it |
+| `models`, `envs` | the large models and the Python environments of the tools. When OneDrive copies the private folder, they lie in `UAvatar-trainer` in the folder of the user instead, or where `UAVATAR_TRAINER_BIG` points |
 | `work/jobs` | the jobs that are given out now, one folder each: `job.json`, `in`, `out`, `result.json`. The files `lease`, `lost-1`, `error-1` say who has it and what went wrong |
 | `index.sqlite` | a fast index for lists and events. It can be deleted: every start builds it again |
 | `logs/service.log` | one line for each call: time, call, a short form of the avatar's id, answer, duration, size. No names, no photos, no texts |

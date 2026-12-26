@@ -12,7 +12,7 @@ import urllib.request
 import venv
 from pathlib import Path
 
-from .settings import REPO, big
+from .settings import REPO, big, same_text
 
 WANTED = REPO / "trainer/requirements-voice.txt"
 KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
@@ -60,7 +60,7 @@ def fetch(name: str) -> str:
 def load() -> None:
     folder, exe = big("envs/speech"), big("envs/speech") / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     mark = folder / "packages.txt"
-    if not (exe.is_file() and mark.is_file() and mark.read_bytes() == WANTED.read_bytes()):
+    if not (exe.is_file() and same_text(mark, WANTED)):
         print("The free Python packages for the voice are loaded, about 310 MB ...", flush=True)
         if not exe.is_file():
             venv.create(folder, with_pip=True)

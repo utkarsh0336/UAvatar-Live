@@ -6,7 +6,7 @@ import { media } from "./data";
 import type { Own } from "./store";
 
 /** The pages of the module. Every page but the first belongs to one avatar. */
-export type StudioPage = { at: "start" } | { at: "photos" | "voice" | "plan" | "training" | "check" | "done" | "avatar" | "lesson"; id: string };
+export type StudioPage = { at: "start" } | { at: "photos" | "voice" | "plan" | "training" | "check" | "look" | "done" | "avatar" | "lesson"; id: string };
 /** Opens a page; with `instead` the present one is left out when the visitor goes back. */
 export type OpenPage = (page: StudioPage, instead?: boolean) => void;
 export interface PageProps {

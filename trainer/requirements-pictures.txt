@@ -1,0 +1,10 @@
+# The Python for the pictures and poses (envs/pictures): `python -m trainer.store get pictures` installs it. Only for a device with an NVIDIA card.
+# All free for commercial use: torch (BSD), diffusers, transformers, accelerate (Apache 2.0), bitsandbytes (MIT).
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+diffusers==0.43.0
+transformers==5.27.1
+accelerate==1.16.0
+bitsandbytes==0.51.0
+safetensors==0.8.0
+pillow==13.0.0

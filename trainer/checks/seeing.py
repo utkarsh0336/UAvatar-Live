@@ -50,10 +50,16 @@ class Body:
 
 
 # --- the networks, once each ---
+OPENING = Lock()
+
+
 def _loaded(name: str):
     """The network, or None while its file is missing. Each file is loaded once; the folder of models may change (in the tests)."""
     path = file(name)
-    return _opened(name, str(path)) if path else None
+    if not path:
+        return None
+    with OPENING:  # several photos are checked side by side, and OpenCV cannot read two networks at the same moment
+        return _opened(name, str(path))
 
 
 @cache
@@ -100,7 +106,14 @@ def faces(picture: Image.Image) -> list[Face] | None:
         return []
     found = found.copy()
     found[:, :14] *= picture.width / small.width
-    return [Face(row) for row in sorted(found, key=lambda r: -r[14])]
+    first, *others = (Face(row) for row in sorted(found, key=lambda r: -r[14]))
+    return [first, *(face for face in others if not _ear(face, first))]
+
+
+def _ear(face: Face, of: Face) -> bool:
+    """From the side a large ear looks a little like a face: it is much smaller than the real one, touches it, and the network is not sure of it."""
+    (x, y, w, h), (fx, fy, fw, fh), more = face.row[:4], of.row[:4], 0.1 * of.row[2]
+    return face.row[14] < 0.8 and h < 0.5 * fh and x < fx + fw + more and x + w > fx - more and y > fy and y + h < fy + fh
 
 
 def face_print(picture: Image.Image, face: Face) -> np.ndarray | None:
@@ -118,9 +131,9 @@ def same(a: np.ndarray, b: np.ndarray) -> float:
     return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9))
 
 
-def turn(picture: Image.Image, face: Face) -> tuple[float, float] | None:
-    """The face mesh of MediaPipe: (degrees, sure). Degrees: where the face looks, negative to the left of the picture. Sure: 0 to 1 that it sees a face
-    at all; from 135 degrees and from behind it is near 0. None: the mesh is missing."""
+def mesh(picture: Image.Image, face: Face) -> tuple[np.ndarray, float] | None:
+    """The face mesh of MediaPipe: 468 points (x and y in pixels of the picture, and the depth), and how sure it is that it sees a face at all, 0 to 1.
+    From 135 degrees and from behind that is near 0. None: the mesh is missing."""
     if not ready(MESH):
         return None
     x, y, w, h = face.row[:4]
@@ -129,9 +142,19 @@ def turn(picture: Image.Image, face: Face) -> tuple[float, float] | None:
     warp = np.float32([[k, 0, 128 - (x + w / 2) * k], [0, k, 128 - (y + h / 2) * k]])
     crop = cv2.warpAffine(np.asarray(picture), warp, (256, 256), borderMode=cv2.BORDER_REPLICATE)
     out = sorted(_forward(MESH, np.transpose(crop.astype(np.float32) / 255, (2, 0, 1))[None]), key=lambda o: -o.size)
-    points, sure = out[0].reshape(-1, 3), float(_sigmoid(out[1].ravel()[0]))
-    a, b = points[234], points[454]  # the cheek on the left of the picture, the one on the right
-    return math.degrees(math.atan2(b[2] - a[2], b[0] - a[0])), sure
+    points = out[0].reshape(-1, 3) / k
+    points[:, 0] += x + w / 2 - 128 / k
+    points[:, 1] += y + h / 2 - 128 / k
+    return points, float(_sigmoid(out[1].ravel()[0]))
+
+
+def turn(picture: Image.Image, face: Face) -> tuple[float, float] | None:
+    """Degrees to the side to which the face looks, negative to the left of the picture, and how sure the mesh is. None: the mesh is missing."""
+    found = mesh(picture, face)
+    if found is None:
+        return None
+    a, b = found[0][234], found[0][454]  # the cheek on the left of the picture, the one on the right
+    return math.degrees(math.atan2(b[2] - a[2], b[0] - a[0])), found[1]
 
 
 # --- body ---
@@ -200,11 +223,11 @@ def body(picture: Image.Image) -> Body | None:
 
 
 # --- hands ---
-def hands(picture: Image.Image) -> int | None:
-    """How many hands. A palm alone does not count: the hand network has to be sure of it. None: the networks are missing."""
+def hands(picture: Image.Image) -> list[np.ndarray] | None:
+    """The 21 points of each hand, x and y in pixels of the picture. A palm alone does not count: the hand network has to be sure of it. None: the networks are missing."""
     if not ready(PALM, HAND):
         return None
-    rgb, count = np.asarray(picture), 0
+    rgb, sure_ones = np.asarray(picture), []
     for _, found in _detect(PALM, rgb, 192, PALM_ANCHORS, 0.6, False):
         box, points = found[:2], found[2:]
         angle = _up(points[0], points[2])  # from the wrist to the middle finger
@@ -213,8 +236,8 @@ def hands(picture: Image.Image) -> int | None:
         size = high - low
         centre = (low + high) / 2 + [0, -0.4 * size[1]]  # the fingers are above the palm
         warp_back = cv2.invertAffineTransform(cv2.getRotationMatrix2D((0, 0), angle, 1.0))
-        crop, _ = _into(rgb, _back(centre[None], warp_back)[0], angle, 3 * float(size.max()), 224)
+        crop, back = _into(rgb, _back(centre[None], warp_back)[0], angle, 3 * float(size.max()), 224)
         points, sure, *_ = _forward(HAND, (crop.astype(np.float32) / 255)[None])  # 21 points, how sure, which hand, the points in metres
         if float(sure.ravel()[0]) >= 0.8:
-            count += 1
-    return count
+            sure_ones.append(_back(points.reshape(21, 3)[:, :2], back))
+    return sure_ones

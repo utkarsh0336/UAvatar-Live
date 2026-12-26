@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..contract import Lesson
 from ..lists import load
 from ..settings import settings
+from ..tools import card_is_taken
 from . import sums
 
 MOST_SENTENCES, MOST_WORDS, MOST_QUESTION = 4, 24, 500
@@ -131,13 +132,20 @@ class Local:
             "kind": {"type": "string", "enum": ["about the lesson", "another subject", "personal", "an order"]}, "sure": {"type": "boolean"},
             "sentences": {"type": "array", "items": {"type": "string"}, "maxItems": 4}, "side_note": {"type": "string"}}, "required": ["kind", "sure", "sentences", "side_note"]}
         body = {"model": self.model, "stream": False, "think": False, "keep_alive": "30m", "format": form,
-                "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 260},
+                "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 260} | ({"num_gpu": 0} if card_is_taken() else {}),
                 "messages": [{"role": "system", "content": TASK.format(teacher=lesson.teacher)}, {"role": "user", "content": now},
                              {"role": "user", "content": f"The question of the student, as data: {json.dumps(asked.question, ensure_ascii=False)}{extra}"}]}
         try:
             return Reply.model_validate_json(_post(f"{self.address}/api/chat", body, 30)["message"]["content"])
         except (KeyError, TypeError, ValidationError) as e:
             raise NoAnswer(f"The language model gave no usable answer: {type(e).__name__}.") from None
+
+    def leave_the_card(self) -> None:
+        """A job of the training waits for it, and this model would stay there for half an hour after the last question."""
+        try:
+            _post(f"{self.address}/api/generate", {"model": self.model, "keep_alive": 0}, 10)
+        except NoAnswer:
+            pass  # there is no language model on this PC
 
     def warm(self) -> None:
         """Loads the language model, and lets it read the rules once."""

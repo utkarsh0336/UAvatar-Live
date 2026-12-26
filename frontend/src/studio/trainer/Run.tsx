@@ -3,6 +3,7 @@ import { Icon } from "../../components/Icon";
 import { fileUrl, goOn, makePictures, stop, train, useCall, usePlaces, type PlaceId, type Result, type Step } from "../api";
 import { count } from "../Setup";
 import { Ask, Choice, Foot, Hear, Hint, Shot, Stepper } from "../ui";
+import { toLookAt } from "./Look";
 import { called, charged, Face, Film, Help, madeIn, phaseOf, rupees, running, time, type At, type PageProps } from "./parts";
 import { STEPS } from "./Setup";
 
@@ -15,7 +16,7 @@ const cards = (n: number) => (n === 1 ? "one graphics card" : `${n} graphics car
 export function Plan({ avatar, open }: PageProps) {
   const { id, name } = avatar;
   const places = usePlaces(avatar);
-  const { problem, busy, run } = useCall();
+  const { problem, busy, once } = useCall();
   const [pictures, setPictures] = useState(false); // the stand-ins of practice mode have to be made at a real place first
   const phase = pictures ? "checking" : phaseOf(avatar), first = phase === "checking";
   const on = avatar.before === phase, last = avatar.costs.filter((c) => c.phase === phase).at(-1);
@@ -39,13 +40,14 @@ export function Plan({ avatar, open }: PageProps) {
   const toLimit = () => field.current?.focus();
   const go = (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setLeft(true);
     if (wrong) return toLimit();
     setAsking(true);
   };
   const start = () => {
     setAsking(false);
-    void run(async () => {
+    void once(async () => {
       await (on ? goOn : first ? makePictures : train)(id, { place: placeId, gpus, limit_inr: sum || null });
       open({ at: "training", id }, true);
     });
@@ -166,7 +168,7 @@ export function Plan({ avatar, open }: PageProps) {
         </aside>
       </div>
       <Foot missing={problem?.say ?? (place && !guess ? "Everything is made already." : "")} onBack={() => open({ at: avatar.state === "draft" ? "voice" : avatar.before ? "training" : "check", id })}>
-        <button type="submit" className="hm-btn hm-btn--main hm-btn--large" disabled={!guess || busy}>
+        <button type="submit" className="hm-btn hm-btn--main hm-btn--large" disabled={!guess} aria-disabled={busy}>
           {button}
           <Icon name="arrowRight" size={16} />
         </button>
@@ -205,7 +207,7 @@ const newest = <T extends Result>(some: T[]) => some.filter((r) => r.at && r.sta
 /** What is happening now, in every state. While something runs, the pages before it lead here. */
 export function Training({ avatar, news, open }: PageProps) {
   const [stopping, setStopping] = useState(false);
-  const { problem, busy, run: call } = useCall();
+  const { problem, busy, once } = useCall();
   const { id, state, percent } = avatar, name = called(avatar);
   const on = running(avatar), first = phaseOf(avatar) === "checking", run = avatar.costs.at(-1);
   const voice = avatar.voices.find((v) => v.id === avatar.voice);
@@ -330,8 +332,13 @@ export function Training({ avatar, news, open }: PageProps) {
           </button>
         )}
         <Help problem={avatar.problem ?? null} at="training" avatar={avatar} open={open} main />
+        {avatar.before && toLookAt(avatar).length > 0 && (
+          <button type="button" className="hm-btn hm-btn--line hm-btn--large" onClick={() => open({ at: "look", id })}>
+            Look at the {first ? "pictures" : "poses"}
+          </button>
+        )}
         {on && (
-          <button type="button" className="hm-btn hm-btn--line hm-btn--large" disabled={busy} onClick={() => setStopping(true)}>
+          <button type="button" className="hm-btn hm-btn--line hm-btn--large" aria-disabled={busy} onClick={() => busy || setStopping(true)}>
             {first ? "Stop" : "Stop training"}
           </button>
         )}
@@ -345,7 +352,7 @@ export function Training({ avatar, news, open }: PageProps) {
         onNo={() => setStopping(false)}
         onYes={() => {
           setStopping(false);
-          void call(() => stop(id));
+          void once(() => stop(id));
         }}
       >
         <p>What is finished is kept, and you can go on later. Parts that are being made right now begin again then.</p>

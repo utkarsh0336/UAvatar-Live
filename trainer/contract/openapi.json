@@ -618,6 +618,58 @@
     }
    }
   },
+  "/avatars/{id}/look": {
+   "post": {
+    "summary": "Look",
+    "description": "One picture or pose is good, or has to be made again, with my reason. Also after a stop, when not everything is there yet.",
+    "operationId": "look",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Look"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Avatar"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/avatars/{id}/stop": {
    "post": {
     "summary": "Stop",
@@ -1703,8 +1755,20 @@
       "type": "array",
       "default": []
      },
+     "closer": {
+      "items": {
+       "$ref": "#/components/schemas/Closer"
+      },
+      "type": "array",
+      "default": []
+     },
      "word": {
       "$ref": "#/components/schemas/Word",
+      "default": ""
+     },
+     "wrong": {
+      "type": "string",
+      "description": "What is wrong with this one, in my words. It is made again with the next start.",
       "default": ""
      },
      "group": {
@@ -1730,11 +1794,44 @@
      "again",
      "problem",
      "checks",
+     "closer",
      "word",
+     "wrong",
      "group",
      "seconds"
     ],
     "description": "One of the 80 movements or 16 facial expressions."
+   },
+   "Closer": {
+    "properties": {
+     "what": {
+      "type": "string",
+      "enum": [
+       "eyes",
+       "hand"
+      ]
+     },
+     "left": {
+      "type": "number",
+      "description": "As parts of the width of the picture, 0 to 1. The eyes are twice as wide as high, a hand is a square."
+     },
+     "top": {
+      "type": "number",
+      "description": "As part of the height."
+     },
+     "width": {
+      "type": "number"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "what",
+     "left",
+     "top",
+     "width"
+    ],
+    "description": "A part of a picture that I look at in large before I say \"good\": the eyes and the hands are wrong most often."
    },
    "Consent": {
     "properties": {
@@ -2362,6 +2459,13 @@
       },
       "type": "array"
      },
+     "closer": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Closer"
+      },
+      "type": "array"
+     },
      "place": {
       "$ref": "#/components/schemas/PlaceId"
      },
@@ -2386,6 +2490,7 @@
      "error",
      "files",
      "checks",
+     "closer",
      "place",
      "gpu",
      "seconds",
@@ -2831,6 +2936,29 @@
     ],
     "type": "object"
    },
+   "Look": {
+    "properties": {
+     "item": {
+      "type": "string",
+      "description": "As in the field `item` of an Event, for example \"poses/ready\"."
+     },
+     "word": {
+      "$ref": "#/components/schemas/Word"
+     },
+     "wrong": {
+      "type": "string",
+      "maxLength": 300,
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "item",
+     "word"
+    ],
+    "description": "My word on one result, while I look at them one after the other. \"again\" only marks: the next check or training makes it, together with the others."
+   },
    "MovePhoto": {
     "properties": {
      "place": {
@@ -3094,8 +3222,20 @@
       "type": "array",
       "default": []
      },
+     "closer": {
+      "items": {
+       "$ref": "#/components/schemas/Closer"
+      },
+      "type": "array",
+      "default": []
+     },
      "word": {
       "$ref": "#/components/schemas/Word",
+      "default": ""
+     },
+     "wrong": {
+      "type": "string",
+      "description": "What is wrong with this one, in my words. It is made again with the next start.",
       "default": ""
      },
      "by_me": {
@@ -3119,7 +3259,9 @@
      "again",
      "problem",
      "checks",
+     "closer",
      "word",
+     "wrong",
      "by_me"
     ],
     "description": "One of the 27 pictures of an avatar."
@@ -3466,8 +3608,20 @@
       "type": "array",
       "default": []
      },
+     "closer": {
+      "items": {
+       "$ref": "#/components/schemas/Closer"
+      },
+      "type": "array",
+      "default": []
+     },
      "word": {
       "$ref": "#/components/schemas/Word",
+      "default": ""
+     },
+     "wrong": {
+      "type": "string",
+      "description": "What is wrong with this one, in my words. It is made again with the next start.",
       "default": ""
      }
     },
@@ -3486,7 +3640,9 @@
      "again",
      "problem",
      "checks",
-     "word"
+     "closer",
+     "word",
+     "wrong"
     ],
     "description": "What the pages show of everything that the module makes."
    },
@@ -4035,8 +4191,20 @@
       "type": "array",
       "default": []
      },
+     "closer": {
+      "items": {
+       "$ref": "#/components/schemas/Closer"
+      },
+      "type": "array",
+      "default": []
+     },
      "word": {
       "$ref": "#/components/schemas/Word",
+      "default": ""
+     },
+     "wrong": {
+      "type": "string",
+      "description": "What is wrong with this one, in my words. It is made again with the next start.",
       "default": ""
      },
      "about": {
@@ -4063,7 +4231,9 @@
      "again",
      "problem",
      "checks",
+     "closer",
      "word",
+     "wrong",
      "about",
      "says"
     ],

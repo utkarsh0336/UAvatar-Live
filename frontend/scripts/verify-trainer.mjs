@@ -4,8 +4,8 @@
  *   node scripts/verify-trainer.mjs [folder for pictures]        ONLY=way,phone runs only some of the visitors
  *
  * It starts `python -m trainer try`: a service and a website of its own, on other ports, with a copy of the sample files. My avatars are not touched.
- * Five visitors at the same time: one goes the whole way, one uses only the keyboard, one brings photos of a real person and has two windows open, one uses a phone,
- * and one loses the connection to the service. Without the sample files of the kit (Documents/UAvatar-private/avatar-trainer) this test cannot run.
+ * Six visitors at the same time: one goes the whole way, one uses only the keyboard, one brings photos of a real person and has two windows open, one looks at every
+ * picture in large, one uses a phone, and one loses the connection to the service. Without the sample files of the kit (Documents/UAvatar-private/avatar-trainer) this test cannot run.
  */
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -67,15 +67,18 @@ async function visitor(viewport, options = {}, base = BASE) {
   });
   context.setDefaultTimeout(20000);
   const wide = [];
+  /** Every picture of the page is there. */
+  const loaded = () =>
+    page.evaluate(async () => {
+      for (const i of document.images) if (i.checkVisibility()) i.loading = "eager";
+      await Promise.all([...document.images].filter((i) => i.checkVisibility()).map((i) => i.decode().catch(() => undefined)));
+    });
   const shot = async (name, whole = true) => {
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (over > 0) wide.push(`${name}: ${over} px too wide`);
     if (!OUT) return;
-    await page.evaluate(async (whole) => {
-      if (whole) scrollTo(0, 0); // otherwise the header stands in the middle of the picture
-      for (const i of document.images) if (i.checkVisibility()) i.loading = "eager";
-      await Promise.all([...document.images].filter((i) => i.checkVisibility()).map((i) => i.decode().catch(() => undefined)));
-    }, whole);
+    if (whole) await page.evaluate(() => scrollTo(0, 0)); // otherwise the header stands in the middle of the picture
+    await loaded();
     await page.screenshot({ path: `${OUT}/trainer_${viewport.width}_${name}.png`, fullPage: whole });
   };
   await page.goto(`${base}#create`, { waitUntil: "load" });
@@ -103,7 +106,7 @@ async function visitor(viewport, options = {}, base = BASE) {
     };
   };
   return {
-    ...at(page), context, seen, wide, shot,
+    ...at(page), context, seen, wide, shot, loaded,
     window: async () => {
       const more = await context.newPage();
       await more.goto(`${base}#create`, { waitUntil: "load" });
@@ -290,6 +293,7 @@ async function wholeWay() {
   const dialog = page.getByRole("dialog"), sure = dialog.getByRole("button", { name: "Delete avatar" });
   check("deleting needs the typed name", await sure.isDisabled());
   await shot("22_delete", false);
+  await v.loaded(); // a picture that is on its way when its avatar goes breaks off, and the browser calls that an error
   await dialog.getByRole("textbox").fill("Adam B");
   await sure.click();
   await until("Create your own avatar");
@@ -359,6 +363,22 @@ async function keyboard() {
   await use("Yes, go on to the training");
   await until("Time and cost");
   await page.getByRole("radio", { name: /^Practice/ }).waitFor(); // the places come with a call of their own, a moment after the title
+  // Esc and at once the next keys, as fast as they come: the question opens again
+  const quick = await page.evaluate(async () => {
+    const button = [...document.querySelectorAll(".st-foot button")].find((b) => b.innerText.includes("Start training"));
+    const page = async () => { for (let i = 0; i < 9; i++) await null; }; // the page gets its turn, but no new picture comes in between
+    button.click();
+    await page();
+    const box = button.form.querySelector("dialog"), was = box.open;
+    box.requestClose();
+    await page();
+    button.click();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))));
+    return was && box.open;
+  });
+  check("a question that is closed and asked for again at once is there", quick);
+  await keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
   await tabTo("Practice");
   await tabTo("6");
   await keyboard.press("ArrowRight");
@@ -388,13 +408,19 @@ async function keyboard() {
   await use("Play");
   check("only the keyboard: the sample lesson", (await sounding(page)).length === 1);
   await use("Pause");
+  // The service takes its time: the Tab key goes on all the same, and nothing of what I decide is lost
+  const late = (r) => wait(1500).then(() => r.continue()).catch(() => undefined);
+  await page.route("**/verdict", late);
   await use("Looks good", "Space");
+  const began = Date.now();
   await use("Look at all 16");
+  check("only the keyboard: it goes on while the service still answers", Date.now() - began < 1400, `${Date.now() - began} ms`);
   await page.waitForFunction(() => document.activeElement.tagName === "SUMMARY");
   await use("Play: Smile");
   check("only the keyboard: a clip", await page.locator(".st-clip canvas").first().waitFor().then(() => true, () => false));
   await use("Everything looks good");
-  await page.waitForFunction(() => [...document.querySelectorAll(".st-foot button")].some((b) => b.innerText.includes("Approve") && !b.disabled));
+  await page.waitForFunction(() => [...document.querySelectorAll(".st-foot button")].some((b) => b.innerText.includes("Approve") && !b.disabled && b.ariaDisabled !== "true"));
+  await page.unroute("**/verdict", late);
   await use("Approve and publish");
   check("only the keyboard: published", await until("Kim is ready to teach"));
   await use("Use in a lesson");
@@ -471,6 +497,68 @@ async function realPerson() {
   clean("real person", v);
 }
 
+/** Every picture in large, one after the other: good, or again with a reason. */
+async function review() {
+  const v = await visitor({ width: 1440, height: 900 }), { page, press, button, until, says, shot } = v;
+  await until("Create your own avatar");
+  const front = await photo("head_front");
+  await alone(async () => {
+    await press("New avatar");
+    await until("Photos of your teacher");
+    await v.choose(() => press("Choose photos"), [front]);
+    await says("1 of 27 pictures are yours.");
+  });
+  await press("Next: name and voice");
+  await page.getByLabel("Name", { exact: true }).fill("Mia");
+  await press("Next: pictures and voices");
+  await until("Pictures and voices");
+  await v.start("Make them now");
+  await until("The pictures and voices are ready");
+  await press("Look at them");
+  await until("Your first yes");
+  await press("Look at every picture in large");
+  check("look: a page shows one picture after the other in large", (await until("Look at every picture")) && (await says(/^1 of 26$/)));
+  const name = () => page.locator(".st-look__big figcaption b").innerText(), first = await name();
+  check("look: my front photo stands beside it", await page.getByAltText("The front photo, to compare").isVisible());
+  check("look: the eyes are enlarged, sharp enough for every lash", await page.locator('.st-zoom[data-wide] img').first().evaluate((i) => i.getBoundingClientRect().width > 1.5 * i.closest(".st-zoom").getBoundingClientRect().width));
+  check("look: it is said that these are stand-ins", await page.locator(".st-look__big .st-tag", { hasText: "Stand-in" }).isVisible());
+  await shot("50_look");
+  await press("Good");
+  check("look: good leads to the next one", (await says(/^2 of 26$/)) && (await says(`“${first}” is good. 2 of 26`)) && (await says("1 of 26 look good to you so far.")));
+  const second = await name();
+  await press("The eyes look strange");
+  check("look: so does a reason", await says(/^3 of 26$/));
+  await page.keyboard.press("ArrowLeft");
+  check("look: the arrow keys turn the pages, and the mark is there", (await says(/^2 of 26$/)) && (await says("Will be made again: The eyes look strange.")) && (await button("Make 1 marked again").isVisible()));
+  await shot("51_look_marked");
+  await button("Previous").focus();
+  await page.keyboard.press("Enter");
+  check("look: at the first one the focus goes on to the button that still works", (await says(/^1 of 26$/)) && (await button("Previous").isDisabled()) && (await page.evaluate(() => document.activeElement.textContent.trim())) === "Next");
+  await page.keyboard.press("ArrowRight");
+  await says(/^2 of 26$/);
+  await press("Take it back");
+  check("look: a mark can be taken back", await button("Take it back").waitFor({ state: "detached" }).then(() => true, () => false));
+  await page.getByLabel("Something else is wrong").fill("The ear is too large.");
+  await page.keyboard.press("Enter");
+  await says(/^3 of 26$/);
+  const marked = (await v.state("Mia")).pictures.filter((p) => p.word);
+  check("look: a reason of my own arrives in the service", marked.map((p) => `${p.name}: ${p.word} ${p.wrong}`).join() === `${first}: good ,${second}: again The ear is too large`, marked.map((p) => `${p.name}: ${p.word} ${p.wrong}`).join());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot("52_look_phone");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await press("Make 1 marked again");
+  await until("Make it again");
+  check("look: only the marked one is made again", await says(/^1 picture$/));
+  await v.start("Make it again");
+  await until("The pictures and voices are ready");
+  await press("Look at them");
+  await press("Look at every picture in large");
+  check("look: the page goes on where I have not said a word yet", (await until("Look at every picture")) && (await name()) === second && (await says("Made again: The ear is too large")));
+  const again = (await v.state("Mia")).pictures.filter((p) => p.tries > 1);
+  check("look: the others stay as they are", again.map((p) => p.name).join() === second, again.map((p) => p.name).join());
+  clean("look", v);
+}
+
 /** The same pages on a phone: nothing too wide, every button large enough to tap. */
 async function phone() {
   const v = await visitor({ width: 390, height: 844 }, { hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), { page, press, button, until, says, shot, start } = v;
@@ -479,7 +567,7 @@ async function phone() {
     await shot(name);
     const list = await page.evaluate(() =>
       [...document.querySelectorAll("main button, main a, main summary, main select, main label:has(input[type=radio], input[type=checkbox], input[type=file])")]
-        .filter((e) => e.checkVisibility() && !e.closest(".hm-carousel"))
+        .filter((e) => e.checkVisibility() && !e.closest(".hm-carousel, .st-look__all ol"))
         .map((e) => ({ r: e.getBoundingClientRect(), t: (e.getAttribute("aria-label") || e.textContent || "").trim().slice(0, 30) }))
         .filter(({ r }) => r.height < 24 || r.width < 24 || r.right > window.innerWidth + 0.5 || r.left < -0.5)
         .map(({ r, t }) => `${t} ${Math.round(r.width)}x${Math.round(r.height)}`),
@@ -533,6 +621,17 @@ async function phone() {
   await page.getByRole("dialog").getByRole("button", { name: "Start now" }).click();
   await until("Eitan is trained", TRAINED);
   await press("Check the result");
+  await until("Check Eitan");
+  await press("Look at all 8");
+  check("phone: the poses in large", await until("Look at every pose"));
+  await press("Good");
+  await says(/^2 of 8$/);
+  check("phone: after my word the next pose stands on the screen", await page.locator(".st-look__big img").evaluate((i) => i.getBoundingClientRect().top >= 0 && i.getBoundingClientRect().top < 200));
+  await look("11_poses");
+  for (let i = 0; i < 6; i++) await press("Next");
+  const strip = () => page.locator(".st-look__all [aria-current]").evaluate((b) => b.getBoundingClientRect().left >= 0 && b.getBoundingClientRect().right <= window.innerWidth);
+  check("phone: the small picture of the open pose stays in sight", (await says(/^8 of 8$/)) && (await strip()));
+  await page.goBack();
   await until("Check Eitan");
   await press("Look at all 16");
   await page.getByRole("checkbox", { name: "Make again: Surprise" }).check();
@@ -616,7 +715,7 @@ async function noService() {
   }
 }
 
-const parts = { way: wholeWay, keys: keyboard, real: realPerson, phone, service: noService };
+const parts = { way: wholeWay, keys: keyboard, real: realPerson, look: review, phone, service: noService };
 await Promise.all(
   Object.entries(parts)
     .filter(([name]) => !process.env.ONLY || process.env.ONLY.split(",").includes(name))

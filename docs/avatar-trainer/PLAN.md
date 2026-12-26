@@ -75,6 +75,7 @@ POST   /avatars/{id}/check           start step 2: place and limit in rupees
 POST   /avatars/{id}/approve         first: with the chosen voice, after it "train" is allowed; second: publish
 POST   /avatars/{id}/train           place, number of GPUs, limit in rupees
 POST   /avatars/{id}/verdict         part, good or again, what is wrong, single items if I name them; "again" starts at once, or only marks for the next start
+POST   /avatars/{id}/look            one picture or pose: good or again, what is wrong; only marks
 POST   /avatars/{id}/stop            /go-on
 GET    /avatars/{id}/events          progress while it happens (server-sent events)
 GET    /avatars/{id}/files/{path}    with ranges

@@ -4,13 +4,29 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from ..contract import Check, Job
-from . import practice
+from PIL import Image
+
+from ..checks import clips, photos
+from ..contract import Check, Closer, Job
+from . import pictures, poses, practice
 
 type Work = Callable[[Job, Path, Path], tuple[dict[str, str], list[Check]]]
+
+REAL: dict[str, Work] = {"picture.make": pictures.make, "pose.make": poses.make}
+
+
+def closer(file: Path) -> list[Closer]:
+    """The eyes and the hands in a finished picture or pose, for the page on which I look at it."""
+    with Image.open(file) as p:
+        picture = p.convert("RGBA")
+    wall = Image.new("RGBA", picture.size, (*clips.GREEN, 255))
+    wall.alpha_composite(picture)
+    return photos.closer(wall.convert("RGB"))
 
 
 def work(job: Job) -> Work:
     if job.place == "practice":
         return practice.make
+    if job.kind in REAL:
+        return REAL[job.kind]
     raise NotImplementedError("Real work of this kind comes with a later prompt")

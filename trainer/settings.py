@@ -13,6 +13,9 @@ They are read from trainer.toml in the data folder. The file is not needed: for 
     photo_mb = 25           # one photo
     photos = 27             # in one upload
 
+    [desktop]
+    night = ""              # "22:00-07:00": the graphics card of this PC begins work only in these hours. Empty: at once
+
     [knowledge]
     address = ""            # the knowledge base for lessons and questions (docs/avatar-trainer/KNOWLEDGE.md). Empty: the language model on this PC
 
@@ -51,6 +54,7 @@ class Settings:
     page: int = 5173
     limits: Limits = Limits()
     knowledge: str = ""
+    night: str = ""
 
 
 def data() -> Path:
@@ -62,6 +66,11 @@ def big(name: str) -> Path:
     """The folder for the models and for the Python environments. Never where OneDrive would copy it into the cloud."""
     here = os.environ.get("UAVATAR_TRAINER_BIG") or (Path.home() / "UAvatar-trainer" if "onedrive" in str(data()).lower() else data())
     return Path(here) / name
+
+
+def same_text(one: Path, other: Path) -> bool:
+    """Whether the packages are the ones of the list. Git ends the lines of a file in another way on Windows, so the words count and not the bytes."""
+    return one.is_file() and one.read_text("utf-8").split() == other.read_text("utf-8").split()
 
 
 def settings() -> Settings:
@@ -81,14 +90,20 @@ def settings() -> Settings:
     address = known.get("address", "")
     if address and not re.fullmatch(r"https://[\w.-]+(:\d+)?(/[\w./-]*)?|http://(127\.0\.0\.1|localhost)(:\d+)?(/[\w./-]*)?", address):
         raise Wrong(f"{file}: the address of the knowledge base begins with https://, or with http://127.0.0.1 on this PC, and holds no key.")
+    desktop = said.pop("desktop", {})
+    if not isinstance(desktop, dict) or set(desktop) - {"night"}:
+        raise Wrong(f"{file}: below [desktop] stands only night, the hours in which the graphics card works.")
+    night = desktop.get("night", "")
+    if not isinstance(night, str) or night and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d", night) or night and night[:5] == night[6:]:
+        raise Wrong(f"{file}: the hours of the night look like this: night = \"22:00-07:00\".")
     for name, variable in (("port", "TRAINER_PORT"), ("page", "TRAINER_PAGE")):  # a second one beside it: the tests, and `python -m trainer try`
         if os.environ.get(variable):
             said[name] = int(os.environ[variable])
-    return Settings(**_checked(file, Settings, said), limits=Limits(**_checked(file, Limits, limits)), knowledge=address)
+    return Settings(**_checked(file, Settings, said), limits=Limits(**_checked(file, Limits, limits)), knowledge=address, night=night)
 
 
 def _checked(file: Path, kind: type, said: dict) -> dict:
-    known = {f.name: f.default for f in fields(kind) if f.name not in ("limits", "knowledge")}
+    known = {f.name: f.default for f in fields(kind) if f.name not in ("limits", "knowledge", "night")}
     for name, value in said.items():
         if re.search("key|token|secret|password", name, re.I):
             raise Wrong(f"{file}: “{name}” looks like a key. Keys never stand in a file: delete this line and make a new key, because others could read this one.")

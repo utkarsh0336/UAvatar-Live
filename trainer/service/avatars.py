@@ -22,15 +22,15 @@ from fastapi.responses import StreamingResponse
 
 from ..checks import photos as look_at
 from ..checks import problem, seeing
-from ..contract import (Approve, Avatar, Consent, Cost, Delete, Event, Export, ForTeacher, GoOnWith, MovePhoto, Part, Phase, Photo, Picture, Place, Problem, Result, Short, StartCheck, Stopped,
-                        Lesson, Train, Upload, Verdict)
+from ..contract import (Approve, Avatar, Consent, Cost, Delete, Event, Export, ForTeacher, GoOnWith, Lesson, Look, MovePhoto, Part, Phase, Photo, Picture, Place, Problem, Result,
+                        Short, StartCheck, Stopped, Train, Upload, Verdict)
 from ..files import move, write
 from ..gpu import PLACES
 from ..jobs import ledger
 from ..jobs.plan import plan
 from ..live import knowledge, session, talk, timeline
 from ..live.speech import Speech
-from ..names import LESSON, PICTURES, TIMELINE
+from ..names import LESSON, NOT_YET, PICTURES, TIMELINE
 from ..settings import settings
 from . import states, transfer
 from .kit import KEPT
@@ -42,6 +42,7 @@ from .store import GONE, NO_FILE, Store
 TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4", ".json": "application/json"}
 MOST_PHOTOS = len(PICTURES)
 NO_PLACE = "There is no such place for a photo."
+ASKED = "you asked for it"  # why something is made again when I gave no reason
 FOR_TEACHER = "for-the-teacher.jsonl"
 SENTENCES = 20  # so many of the last ones a new page gets
 FOR_EVER = {"Cache-Control": "private, max-age=31536000, immutable"}  # a new version always has a new path
@@ -380,6 +381,34 @@ class Service:
                 tell("state", no.problem.say)
         return a
 
+    def look(self, id: str, my: Look) -> Avatar:
+        """My word on one result. What I mark waits for the next run, beside what I marked before."""
+        with self.store.edit(id) as (a, _):
+            states.may(a, "look at")
+            part = next((p for p in a.parts if my.item in p.made), None)
+            if not part:
+                raise Refused(404, f"There is nothing with the name “{my.item}”.")
+            if part.at != ("first" if a.state == "first_yes" or a.before == "checking" else "second"):
+                raise Refused(409, f"“{part.name}” is judged at the {part.at} yes.")
+            r, again = next(r for r in of_part(a, part.id) if my.item.endswith(f"/{r.id}")), my.word == "again"
+            if again and isinstance(r, Picture) and r.by_me:
+                raise Refused(409, "This is your own photo. Put a better one in its place.", "photos", "Change the photos")
+            if again and part.again >= part.most_again:
+                raise Refused(409, f"“{part.name}” was made again {part.again} times already. More is not possible.")
+            if r.state not in ("done", "waiting") or not r.file:
+                raise Refused(409, f"“{r.name}” is not there yet.")
+            others = [m.id for m in _marked(a, part) if m is not r]
+            if again or part.word == "again":
+                part.items = [*others, *[r.id] * again]
+                part.word, part.wrong = "again" if part.items else "", part.wrong if others else ""
+            r.wrong = (my.wrong.strip() or ASKED) if again else ""
+            _mark(a, part.at)
+            if not again:
+                r.word = my.word
+            elif a.state not in ("stopped", "failed"):
+                states.change(a, "mark")
+        return a
+
     def stop(self, id: str) -> Avatar:
         with self.store.edit(id) as (a, tell):
             states.may(a, "stop")
@@ -394,6 +423,7 @@ class Service:
             gpus = how.gpus or min(last.gpus, PLACES[place].most_gpus)
             limit = how.limit_inr if how.limit_inr is not None or last.place != place else self._rest(last)
             states.change(a, "go on")
+            _count_marks(a, phase, new=True)
             self._run(a, tell, phase, place, gpus, limit)
         return a
 
@@ -423,8 +453,10 @@ class Service:
                 raise Refused(409, "A photo from the front is needed.", "photos", "Add a photo")
             if bad := next((p for p in a.pictures if p.by_me and p.problem), None):
                 raise Refused(409, f"{bad.name}: {bad.problem}. Take another photo or leave it out.", "photos", "Change the photos")
-        elif not to.example and any(r.practice for r in (*a.pictures, *(v for v in a.voices if v.id == a.voice))):
+        elif not to.example and any(r.practice for r in (*a.pictures, *(v for v in a.voices if v.id == a.voice and to.can("voice.read")))):
             raise Refused(409, "The pictures and the voice are only stand-ins from practice mode. First start the check on a real place.", "check", "Start the check")
+        if (open_ := plan(a, phase, to.id, failed=True)) and not any(to.can(job.kind) for job in open_):
+            raise Refused(409, f"{to.name} cannot make what is still open. {NOT_YET}", "places", "Choose another place")
         if to.needs_limit:
             if limit_inr is None:
                 raise Refused(409, f"{to.name} is rented. It never starts without your limit in rupees.", "train", "Enter a limit")
@@ -438,7 +470,7 @@ class Service:
         a = self.store.avatar(avatar) if avatar else None
         answer = []
         for p in PLACES.values():
-            check, training = (plan(a, phase, p.id) if a else [] for phase in ("checking", "training"))
+            check, training = (plan(a, phase, p.id, failed=True) if a else [] for phase in ("checking", "training"))
             why = p.why_not()
             answer.append(Place(
                 id=p.id, name=p.name, about=p.about, ready=not why, why=why, example=p.example, inr_per_hour=round(ledger.rupees(p, 3600), 2), most_gpus=p.most_gpus,
@@ -526,20 +558,22 @@ def _mark(a: Avatar, at: str) -> None:
         if id(r) in marked:
             r.state, r.word, r.refused = "waiting", "again", 0
         elif r.word == "again":
-            r.state, r.word = "done", ""
+            r.state, r.word, r.wrong = "done", "", ""
 
 
-def _count_marks(a: Avatar, phase: Phase) -> None:
+def _count_marks(a: Avatar, phase: Phase, new: bool = False) -> None:
     """The marks go into the run that begins now: one more of the three times for each part. What shares something with it waits for my word again: writing is also a
-    part of the movements."""
+    part of the movements. `new`: a run goes on, and only what I marked since it stopped is counted."""
     parts = [part for part in a.parts if part.at == ("first" if phase == "checking" else "second")]
-    new = {id(r) for part in parts for r in _marked(a, part)}
+    if new:
+        parts = [part for part in parts if part.word == "again" and any(r.wrong for r in _marked(a, part))]
+    marked = {id(r) for part in parts for r in _marked(a, part)}
     for part in parts:
         if part.word == "again":
             part.again += 1
             for r in _marked(a, part):
-                r.again = part.wrong or "you asked for it"
-        elif part.word == "good" and any(id(r) in new for r in of_part(a, part.id)):
+                r.again, r.wrong = r.wrong or part.wrong or ASKED, ""
+        elif part.word == "good" and any(id(r) in marked for r in of_part(a, part.id)):
             part.word, part.new = "", True
 
 
@@ -588,6 +622,8 @@ def _pieces(file: Path, start: int, end: int) -> Iterator[bytes]:
         with open(file, "rb") as f:
             f.seek(start)
             piece = f.read(min(1 << 18, end - start + 1))
+        if not piece:
+            raise OSError("The file has become shorter while it was on its way.")
         start += len(piece)
         yield piece
 

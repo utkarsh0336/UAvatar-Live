@@ -23,7 +23,7 @@ const NEXT: Record<Stage, [label: string, at: "photos" | "training" | "check" | 
 export default function Studio({ page, open, ...site }: StudioProps) {
   const avatars = useAvatars();
   const avatar = page.at === "start" ? undefined : avatars.find((a) => a.id === page.id); // gone after a reload: then the first page opens
-  const at = page.at === "start" || !avatar ? undefined : page.at;
+  const at = page.at === "start" || !avatar ? undefined : page.at === "look" ? "check" : page.at; // the page for single pictures needs the service
   const Page = at && PAGES[at];
   const back = at && BACK[at];
   return (

@@ -16,7 +16,7 @@ export const STEPS: Parameters<typeof Stepper>[0]["steps"] = [
 
 export function Photos({ avatar, open }: PageProps) {
   const { id, consent } = avatar;
-  const { problem, busy, run } = useCall();
+  const { problem, busy, run, once } = useCall();
   const [sending, setSending] = useState({ many: 0, to: "" });
   const [came, setCame] = useState<Upload[]>([]);
   const [chosen, setChosen] = useState<About>({}); // what I have just chosen, until the service has it
@@ -68,7 +68,7 @@ export function Photos({ avatar, open }: PageProps) {
             onSamples={sample ? () => run(async () => send(await samplePhotos(sample, PLACES), null)) : undefined}
           />
           <Help problem={problem} at="photos" avatar={avatar} open={open} />
-          {others.length > 0 && <MorePhotos avatar={avatar} photos={others} busy={busy} onPlace={(photo, place) => run(() => movePhoto(id, photo, place))} onOut={(photo) => run(() => deletePhoto(id, photo))} />}
+          {others.length > 0 && <MorePhotos avatar={avatar} photos={others} busy={busy} onPlace={(photo, place) => once(() => movePhoto(id, photo, place))} onOut={(photo) => run(() => deletePhoto(id, photo))} />}
         </div>
         <aside className="st-side" aria-label="About the photos">
           <AboutPhotos good={good} all={avatar.pictures.length} />
@@ -97,7 +97,7 @@ export function Photos({ avatar, open }: PageProps) {
         </aside>
       </div>
       <Foot missing={missing}>
-        <button type="button" className="hm-btn hm-btn--main hm-btn--large" disabled={!!missing || busy} onClick={() => open({ at: "voice", id })}>
+        <button type="button" className="hm-btn hm-btn--main hm-btn--large" disabled={!!missing} aria-disabled={busy} onClick={() => busy || open({ at: "voice", id })}>
           Next: name and voice
           <Icon name="arrowRight" size={16} />
         </button>
@@ -148,7 +148,7 @@ function MorePhotos({ avatar, photos, busy, onPlace, onOut }: { avatar: Avatar; 
                     </option>
                   ))}
                 </select>
-                <button type="submit" className="hm-btn hm-btn--line hm-btn--small" disabled={busy}>
+                <button type="submit" className="hm-btn hm-btn--line hm-btn--small" aria-disabled={busy}>
                   Put it there
                 </button>
               </form>

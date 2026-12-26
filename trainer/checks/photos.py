@@ -14,7 +14,7 @@ import numpy as np
 import pi_heif
 from PIL import Image, ImageCms, ImageOps, ImageStat, UnidentifiedImageError
 
-from ..contract import Check
+from ..contract import Check, Closer
 from ..names import MAYBE_NO_FACE
 from . import limit, result, seeing
 
@@ -76,7 +76,7 @@ class Seen:
     face: seeing.Face | None = None
     turn: tuple[float, float] | None = None
     body: seeing.Body | None = None
-    hands: int | None = None
+    hands: list[np.ndarray] | None = None
     frame: str = ""
     """"head", "half" (at the board), "body" (from head to feet), "": not clear."""
     view: str = ""
@@ -99,6 +99,23 @@ def see(picture: Image.Image) -> Seen:
     seen.frame = _frame(seen, picture.height)
     seen.view = _view(seen)  # it needs the frame
     return seen
+
+
+def closer(picture: Image.Image, seen: Seen | None = None) -> list[Closer]:
+    """What I look at in large before I say "good": the eyes, twice as wide as high, and each hand, as a square."""
+    seen, found = seen or see(picture), []
+
+    def add(what: str, x: float, y: float, width: float, height: float) -> None:
+        found.append(Closer(what=what, left=round((x - width / 2) / picture.width, 4), top=round((y - height / 2) / picture.height, 4), width=round(width / picture.width, 4)))
+    if seen.face and seen.face.row[14] > 0.73:  # below that it is an ear: from behind 0.64 to 0.69, with an eye 0.77 and more
+        right, left = seen.face.row[4:6], seen.face.row[6:8]
+        wide = max(2.4 * float(np.linalg.norm(left - right)), 0.8 * float(seen.face.row[2]))  # from the side the eyes lie close together
+        add("eyes", *((right + left) / 2), wide, wide / 2)
+    for points in seen.hands or []:
+        low, high = points.min(axis=0), points.max(axis=0)
+        side = 1.5 * float((high - low).max())
+        add("hand", *((low + high) / 2), side, side)
+    return found
 
 
 def _frame(seen: Seen, height: int) -> str:
@@ -165,7 +182,7 @@ def check(picture: Image.Image, place: str, front: np.ndarray | None = None, see
     fewest = 0 if place in MAYBE_NO_FACE or not place else 1
     side, least = max(picture.size), limit("photo", "size").min
     light, range_ = ImageStat.Stat(picture.convert("L")).mean[0], limit("photo", "light")
-    found = seen.faces
+    found, hands = seen.faces, None if seen.hands is None else len(seen.hands)
     checks = [
         result("photo", "size", side >= least, side, "" if side >= least else f"Too small: {side:,} pixels"),
         result("photo", "light", range_.min <= light <= range_.max, light, "Too dark" if light < range_.min else "Too bright" if light > range_.max else ""),
@@ -173,9 +190,9 @@ def check(picture: Image.Image, place: str, front: np.ndarray | None = None, see
                "Not checked: the face finder is missing on this device" if found is None
                else "No face found" if found < fewest else f"{found} people in the picture" if found > 1 else ""),
         _side(seen, place),
-        result("picture", "hands", None if seen.hands is None else seen.hands <= limit("picture", "hands").max, seen.hands,
-               "Not checked: the hand finder is missing on this device" if seen.hands is None
-               else f"{seen.hands} hands in the picture" if seen.hands > limit("picture", "hands").max else ""),
+        result("picture", "hands", None if hands is None else hands <= limit("picture", "hands").max, hands,
+               "Not checked: the hand finder is missing on this device" if hands is None
+               else f"{hands} hands in the picture" if hands > limit("picture", "hands").max else ""),
     ]
     mine = seeing.face_print(picture, seen.face) if seen.face and front is not None else None
     if same := same_face(mine, bool(seen.face), seen.view, place, front):

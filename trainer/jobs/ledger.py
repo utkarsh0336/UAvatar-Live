@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from ..contract import Estimate, Job
 from ..gpu.base import Place
 from ..lists import load
-from .plan import GUESS, SECONDS
+from .plan import until_good
 
 RESERVE = 1.25  # everything may take a quarter longer
 LAST_SECONDS = 60  # of each machine are held back: so long it may take until it has really ended
@@ -28,7 +28,7 @@ def most_seconds(place: type[Place], gpus: int, limit_inr: float | None) -> floa
 
 def estimate(place: type[Place], gpus: int, jobs: Iterable[Job]) -> Estimate:
     """Time and cost of these jobs. The lesson waits for all the others."""
-    work = {job.id: SECONDS[job.kind] * GUESS.get(job.kind, 1) for job in jobs}
+    work = {job.id: until_good(job.kind, place.id) for job in jobs}
     last = sum(s for id, s in work.items() if ".teach." in id)
     seconds = place.start_seconds + (sum(work.values()) - last) / gpus + last
     cost = rupees(place, gpus * seconds)

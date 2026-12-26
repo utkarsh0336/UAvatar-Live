@@ -2,7 +2,7 @@
  * The service of the Avatar Trainer on this PC (trainer/service), behind the path /trainer of the Vite server. This is the only file that talks to it.
  * The types come from its contract: `python -m trainer contract` makes contract.ts from trainer/contract/openapi.json.
  */
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { components } from "./contract";
 
 type Contract = components["schemas"];
@@ -132,6 +132,8 @@ export const firstYes = (id: string, voice: string) => post(id, "approve", { whi
 export const secondYes = (id: string) => post(id, "approve", { which: "second" });
 /** My word on a part, or on single items of it. "again" only marks them: the next run makes them. */
 export const judge = (id: string, part: PartId, word: Part["word"], items: string[] = [], wrong = "") => post(id, "verdict", { part, word, items, wrong, start: false });
+/** My word on one picture or pose, for example "poses/ready". "again" only marks it, beside what is marked already. */
+export const lookAt = (id: string, item: string, word: Result["word"], wrong = "") => post(id, "look", { item, word, wrong });
 
 export const fileUrl = (id: string, file: string) => file && `${BASE}/avatars/${id}/files/${file}`;
 
@@ -249,11 +251,16 @@ export function useLesson({ id, others }: Avatar) {
   return lesson && { ...lesson, practice, url: (sound: string) => fileUrl(id, file.replace(/[^/]+$/, sound)) };
 }
 
-/** For the buttons: runs calls one after the other, and keeps what the service says when it refuses. */
+/**
+ * For the buttons: runs calls, and keeps what the service says when it refuses. `once` does nothing while a call is on its way: for what a second press must not do again.
+ * Such a button gets `aria-disabled` meanwhile, not `disabled`: with that it would lose the focus, and the Tab key would hang on it until the answer comes.
+ */
 export function useCall() {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
+  const on = useRef(0);
   const run = useCallback(async (act: () => Promise<unknown>) => {
+    on.current++;
     setBusy(true);
     setProblem(null);
     try {
@@ -261,8 +268,11 @@ export function useCall() {
     } catch (e) {
       setProblem(e instanceof Refused ? e.problem : { say: `This page has a mistake: ${(e as Error).message}`, do: "", button: "" });
     } finally {
-      setBusy(false);
+      setBusy(--on.current > 0);
     }
   }, []);
-  return { problem, busy, run };
+  const once = useCallback(async (act: () => Promise<unknown>) => {
+    if (!on.current) await run(act);
+  }, [run]);
+  return { problem, busy, run, once };
 }

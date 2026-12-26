@@ -30,6 +30,7 @@ from ..gpu.base import Machine, Order, Place
 from ..jobs import ledger
 from ..jobs.plan import LISTS, MOST_TRIES, home, is_there, plan, seconds, there
 from ..jobs.worker import LEASE, RESULT
+from ..names import NOT_YET
 from ..settings import settings
 from . import states
 from .overview import of_part, of_phase
@@ -61,6 +62,7 @@ class Run:
     machines: int = 0  # so many has the present worker been told to start
     idle: float = 0  # so long a machine may wait for work
     stop: bool = False
+    said: str = ""  # why a machine waits, as I was told last
     told: set[str] = field(default_factory=set)  # machines of which I know that they dropped out
     picture: list = field(default_factory=list)  # how its machines were at the last look
     next: float = 0  # then the costs are written down again, also if nothing happened
@@ -213,7 +215,7 @@ class Runs:
     def _look(self, run: Run) -> None:
         """Enters what is finished, counts the money, gives out the next jobs, or ends the run."""
         machines = self.worker.run(run.name)[1]
-        picture = [(m.name, m.state, m.job) for m in machines]
+        picture = [(m.name, m.state, m.job, m.waits) for m in machines]
         if picture == run.picture and time.monotonic() < run.next and not any((self.jobs / id / RESULT).is_file() for id in run.hand):
             return
         run.picture, run.next = picture, time.monotonic() + 2
@@ -225,6 +227,10 @@ class Runs:
                 if m.state == "lost" and m.name not in run.told:
                     run.told.add(m.name)
                     tell("lost", f"{m.name} dropped out." + (f" “{run.hand[m.job].name}” goes to another one." if m.job in run.hand else ""))
+            if (waits := next((m.waits for m in machines if m.waits), "")) != run.said:
+                run.said = waits
+                if waits:
+                    tell("info", waits)
             self._take_over(a, tell, run)
             how, say = self._give_out(a, tell, run, machines)
             if how:
@@ -276,7 +282,8 @@ class Runs:
             return True
         files = {key: f"{this}/{file}" for key, file in result.files.items()}
         r.preview = files.pop("preview", "")
-        r.state, r.file, r.at, r.practice, r.checks, r.problem, r.refused, r.word = "done", next(iter(files.values())), datetime.now(timezone.utc), result.practice, result.checks, "", 0, ""
+        r.state, r.file, r.at, r.practice, r.checks, r.closer = "done", next(iter(files.values())), datetime.now(timezone.utc), result.practice, result.checks, result.closer
+        r.problem, r.refused, r.word = "", 0, ""
         tell("result", "", item)
         return True
 
@@ -285,6 +292,12 @@ class Runs:
         if len(run.told) > LOST:
             return "failed", f"{len(run.told)} machines dropped out one after the other. Everything that is finished is kept. Try it again later."
         open_, done = plan(a, run.phase, run.place.id), there(a, run.place.id)
+        if never := [job for job in open_ if not run.place.can(job.kind)]:
+            for job in never:
+                r = _of(a, home(job)[0], job.item)
+                r.state, r.problem = "failed", NOT_YET
+            tell("info", f"{len(never)} part{'s' * (len(never) > 1)} cannot be made there yet. The others are made now.")
+            open_ = [job for job in open_ if run.place.can(job.kind)]
         ready = [job for job in open_ if job.id not in run.hand and done.issuperset(job.needs)]
         purse, short, living = self._purse(run, machines), False, run.machines - sum(m.state in OVER for m in machines)
         cheapest = min((60 * job.minutes for job in ready), default=0)
@@ -373,20 +386,22 @@ class Runs:
             if r.state == "running":
                 r.state = "waiting"
         kept, button = f"{sum(r.state == 'done' for r in made)} of {len(made)} parts are finished and kept.", "Go on"
+        for part in a.parts:
+            if part.word == "again":  # what was made waits for my new word, the rest stays marked
+                part.items = [r.id for r in of_part(a, part.id) if r.word == "again"]
+                if not part.items:
+                    part.word, part.wrong, part.new = "", "", True
         if how == "done":
             say = "Everything is made. Judge the six parts and say yes."
             if run.phase == "checking":
                 say = "The pictures and voices are ready. Look at them, choose a voice and say yes."
-            for part in a.parts:
-                if part.word == "again":
-                    part.word, part.new = "", True
         elif how == "me":
             say = f"You stopped it. {kept}"
         elif how == "limit":
             say, button = f"The limit of ₹{cost.limit_inr:,.0f} is reached. {kept}", NEW_LIMIT
         elif not say:
-            wrong = [f"“{r.name}”" for r in made if r.state == "failed"]
-            say = f"{', '.join(wrong[:3])}{f' and {len(wrong) - 3} more' if len(wrong) > 3 else ''} did not succeed. {kept}"
+            wrong = [f"“{r.name}”" for r in made if r.state == "failed" and r.problem != NOT_YET]
+            say = f"{', '.join(wrong[:3])}{f' and {len(wrong) - 3} more' if len(wrong) > 3 else ''} did not succeed. {kept}" if wrong else f"What this place can make is made. {kept} The rest comes with the next prompts."
         cost.ended, cost.end, a.progress = datetime.now(timezone.utc), how, None
         states.change(a, {"done": "everything is made", "me": "stop"}.get(how, how))
         a.problem = None if how == "done" else Problem(say=say, do="go_on", button=button)

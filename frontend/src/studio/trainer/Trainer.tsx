@@ -3,6 +3,7 @@ import { create, useAvatar, useAvatars, useCall, type Avatar as OneAvatar, type 
 import { Frame, Start, type Card, type StudioProps } from "../Frame";
 import { Hint, Sounds, type OpenPage } from "../ui";
 import { Lesson } from "./Lesson";
+import { Look, toLookAt } from "./Look";
 import { atSecond, Face, phaseOf, running, type At } from "./parts";
 import { Avatar, Done } from "./Ready";
 import { Plan, Training } from "./Run";
@@ -10,7 +11,7 @@ import { Photos, Voice } from "./Setup";
 import { Check } from "./Yes";
 import "./trainer.css";
 
-const PAGES = { photos: Photos, voice: Voice, plan: Plan, training: Training, check: Check, done: Done, avatar: Avatar, lesson: Lesson };
+const PAGES = { photos: Photos, voice: Voice, plan: Plan, training: Training, check: Check, look: Look, done: Done, avatar: Avatar, lesson: Lesson };
 
 /** The state of an avatar in the list: its colour, its words, what its button says, and which page it opens. */
 const STATES: Record<State, [Card["stage"], state: string, action: string, At]> = {
@@ -27,11 +28,12 @@ const STATES: Record<State, [Card["stage"], state: string, action: string, At]> 
 /** A page that does not fit the state of the avatar: the browser's Back button leads there, or something has happened in another window. Then the progress says how things stand. */
 function pageFor(at: At, avatar?: OneAvatar): At {
   if (!avatar) return at;
-  const fits = at === "check" ? ["first_yes", "second_yes", "ready"].includes(avatar.state) : at === "done" ? avatar.state === "ready" : !["photos", "voice", "plan"].includes(at) || !running(avatar);
+  const fits = at === "check" ? ["first_yes", "second_yes", "ready"].includes(avatar.state) : at === "done" ? avatar.state === "ready" : at === "look" ? !running(avatar) && toLookAt(avatar).length > 0 : !["photos", "voice", "plan"].includes(at) || !running(avatar);
   return fits ? at : "training";
 }
 function pageBefore(at: At, avatar: OneAvatar): At | undefined {
   if (at === "plan") return avatar.before ? "training" : avatar.state === "draft" ? "voice" : "check";
+  if (at === "look") return avatar.before ? "training" : "check";
   return at === "voice" ? "photos" : at === "lesson" ? "avatar" : undefined;
 }
 
@@ -48,13 +50,14 @@ export default function Trainer({ page, open, ...site }: StudioProps) {
     if (at && id && at !== page.at) open({ at, id }, true); // and it stays there when the run is over
   }, [at, id, open, page.at]);
   const Page = at && PAGES[at];
-  const practice = avatar && (avatar.practice || avatar.costs.at(-1)?.example);
+  const last = avatar?.costs.at(-1), practice = last ? last.example : avatar?.practice; // the last run says it: a real one may stand on stand-ins, and they have a label of their own
   const names: Record<At, string> = {
     photos: "Photos",
     voice: "Name and voice",
     plan: avatar && phaseOf(avatar) === "checking" ? "Pictures and voices" : "Time and cost",
     training: "Progress",
     check: avatar && atSecond(avatar) ? "Your second yes" : "Your first yes",
+    look: avatar && phaseOf(avatar) === "checking" ? "Every picture" : "Every pose",
     done: "Published",
     avatar: "Avatar",
     lesson: "Lesson",

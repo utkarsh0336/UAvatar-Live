@@ -2,7 +2,7 @@
 
 Read this first in every session. Keep it short: facts, not stories. Newest on top.
 
-**Next prompt:** 9, on the desktop. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop did 5, 6 and 7. Now the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12. Prompts 14 to 17 never start without the owner's yes and a limit in rupees.
+**Next prompt:** 10, on the desktop. On 26 December 2026 the owner asked for 9 to 12 on the same day, with helpers that work side by side. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop did 5, 6 and 7. Now the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12. Prompts 14 to 17 never start without the owner's yes and a limit in rupees.
 
 | Prompt | State | Tried on | Evidence |
 |---|---|---|---|
@@ -14,7 +14,7 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 | 6 Smart board, player and timeline | **done** | laptop, GitHub | `#teacher/eitan` teaches the sample lesson in 99 s, captions, pause, one step back, pages, close-up and board, full screen. `verify-teacher.mjs`: 17 of 17 checks in Chrome. The tip lies on the stroke at ten moments (0 px each, 6 allowed); no silence over a second except after the three questions to the class; the face never leaves the picture and every finished line can be read once; 20 random stops in real time: 57 strokes, none lost or doubled; phone width; clips mode with drawn practice clips cut out by their masks. Six screenshots and the phone looked at, compared with `look_like_this.jpg`. 127 Python tests (200 random lessons among them), 9 node tests (`npm test`, now also on GitHub); [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51863063279) green |
 | 7 Movement decisions and the live session | **done** | laptop, GitHub | 200 random lessons, cheerful and serious: no nod, smile or praise before an answer is checked, no jump, no second without a plan, nothing cheerful in a serious lesson, the limits of repeating kept. `verify-teacher.mjs` with 300 ms on each way of the line, 20 of 20: the sample lesson through WS `/avatars/{id}/live` from the first to the last stroke (57 of 57, 100 s for 99 s); the connection cut ten times, back each time after 0.3 to 1.2 s at the right stroke; "stop" in 38 ms. `python -m trainer.live.rehearse` writes the whole plan. 136 Python tests, 9 node tests; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51866791084) green. On the desktop the lesson ran once more, with the small model: 21 of 21 checks. The model was not better than random for an independent blind judge, so the random choice stays, see below |
 | 8 Questions: listen, answer, go on | **done** | desktop, GitHub | `verify-questions.mjs` in Chrome with the real voice, ear and language model: 20 of 20 questions right or honestly “not sure”, each time on at the same stroke; a spoken question, “Not yet” up to the human teacher, two questions at once. With the stand-in behind an address the same, without another change. Values below; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51897637749) green on Windows and Linux |
-| 9 The desktop's own GPU: pictures and poses | open, desktop | | |
+| 9 The desktop's own GPU: pictures and poses | **done** | desktop | From Eitan's front photo alone five other sides that pass every check; all eight poses pass: where he faces the class the head differs by 0.24 % in size and 0.5 px in place at most. A pose takes 2 to 3.5 min for four tries, with 5.6 GB. Every picture looked at enlarged, beside the real photos. `verify-trainer.mjs` 105 of 105 checks in Chrome. Values below |
 | 10 Movements: from two pictures to a finished clip | open, desktop | | |
 | 11 The voice | open, desktop | | |
 | 12 Face and lips | open, desktop | | |
@@ -161,13 +161,41 @@ A spoken question (a sound file stood for the microphone): first word 0.02 s aft
 - Voice and ear are in an environment of their own (`python -m trainer voice`, 1.3 GB). Kokoro needs `phonemizer` and `espeak-ng` (GPL): they run only in that separate program. Prompt 11 replaces them.
 - Not tried: a real microphone with a real person, and the voice setup on a fresh PC.
 
+## Prompt 9: pictures and poses (desktop, 26 December 2026)
+
+| Measured on the RTX 3050 with 8 GB | Time | Memory of the card |
+|---|---|---|
+| One picture of 1024 x 1024 from one photo | 24 to 28 s; the first after a start 51 to 64 s | 5.5 GB |
+| One picture from two or three photos | 43 to 72 s | up to 6.9 GB |
+| One missing side: four tries with all checks | 105 to 195 s | 5.5 GB |
+| One pose: four tries with all checks | 110 to 212 s | 5.6 GB |
+| All eight poses, through the service | 26 min, with one pose at 472 s because another program used the card | 5.6 GB |
+
+- **The model:** FLUX.2 [klein] 4B, 16.0 GB, Apache 2.0 (read again on its page), both large parts in 4 bit. The part that reads the text goes to the main memory while the picture is made. `python -m trainer.store list|get|check`; the version and every checksum are fixed.
+- **It changes a picture well and starts a new one badly.** With the text of a whole pose it makes another, smaller person in the middle. "Change only the wall ..." on a photo keeps the face, the size and the place. So each pose begins with a photo that shows nearly this pose, already put into the frame. The other heights of writing begin with the finished writing pose: the arm is cut out and turned until the tip has the right height, and the model makes one real arm of it.
+- **The cut-outs of the kit are not used at a real place.** The photos alone gave the same quality, so there is only one way, for Eitan as for everybody.
+- **One frame, one light:** where he faces the class, the size of the head differs by 0.24 % at most and its place by 0.5 px; from behind by 0.04 px. The tip of the stylus is at most 1 px away from the height that it should have. Each photo has a light of its own, so the skin and the clothes each get the colour of the first pose; without that the skin differed by 36 of 255. From behind only a hand, an ear and the neck are bare: with the light of the blue shirt the hand turned green, which I saw and no check did. Now it gets the colour of the skin, and the check "light" looks at the hand too.
+- **The sides from the front photo alone:** five of five pass. From the side the mesh finds −64° and +56° (his real photos −59° and +46°), half to the side −34° and +36° (−28° and +25°), turned away −84° (−66°). Face score 0.55 and 0.52 from the side, 0.72 half to the side. Beside the real photos it is the same man.
+- **The program passed a pose that my eyes did not.** The close-up had only a thin beard, with a face score of 0.83; a try with his full beard had 0.81. So there is a check of its own now, "beard": how dark the lower face is against the cheeks, compared with the photo (right 0 to 0.13, thin 0.15, gone 0.30).
+- **A sleeve that hangs down** lay on the back like a flap, and the model kept the flap. It gets narrow at the armpit now, as cloth does, before the model sees it.
+- **The green wall shines on a person.** The colours are taken back from the photo, place by place where both show the same folds. The edge is as soft as in the picture and has the colour from just inside; before there were dots, black stairs in the hair and a dark line around him. White dots that the model scatters in dark hair go.
+- **Changed in `trainer/data`:** `checks.json` has 16 new lines for "pose". `picture_texts.json`: four texts turned the head only half way. Old values: `head_90_left` "Head and shoulders exactly from the side: the nose points to the left side of the picture. One ear is visible."; `head_135_left` "Head and shoulders from behind at an angle: the nose points away from the camera to the left. Only the cheek and one ear are visible."; the same with "right" for the other two.
+- **My own look:** "Look at every picture in large" on the pages, before the first yes for the sides and after the poses for them: eyes and hands enlarged, the front photo beside it, one click for good or a reason. "Again" makes only this one new.
+- **This PC:** nothing stays on the card after a stop. With 4.5 GB taken by another program the page said so and nothing started; it needs 6 GB. Another program on the card at the same time makes a job three times slower (one pose 472 s, one side 410 s). So a job has the card alone: the answer model of a lesson leaves it, and answers from the processor until the job is done. The night hours are tried only in the tests.
+- **Two photos at the same moment:** OpenCV cannot read two networks side by side. In one of many test runs a photo check failed that way; now they are read one after the other.
+- **The power went away in the middle of the run**, after two poses. After the start the run went on with the missing six; nothing was lost and nothing made twice.
+- **How the final eight were made:** the run through the service made all eight. After it the finishing became better, so `ready`, `aside`, `face`, `write1` and `write2` are finished again from the same pictures of the model, and `turned`, `write3` and `write4` are made again by the same step, called directly, because the sleeve is new. All eight pass, and I looked at each one enlarged.
+- **Weak:** the program does not always find the hand from behind and says so; then I look myself. Clothes in the green of the wall cannot be cut out.
+- **Not tried:** a real person, a woman, other clothes; the installation of `envs/pictures` through `store get` on a fresh PC (here it was made by hand with the same list); all eight poses through the service in one go with the final program.
+
 ## Money
 
-Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small models of the checks (69 MB, MIT and Apache 2.0), and Python 3.12 (22 MB) where it is missing.
+Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small models of the checks (69 MB, MIT and Apache 2.0), Python 3.12 (22 MB) where it is missing, and for prompt 9 FLUX.2 [klein] 4B (16.0 GB, Apache 2.0) with 3 GB of Python packages.
 `imageio-ffmpeg` is BSD-2-Clause. The ffmpeg inside is GPL: it runs only as a program of its own and is never copied into this repository. Before the module goes to other people as one package, look at this again.
 
 ## Sessions
 
+- 26 December 2026, desktop: prompt 9, pictures and poses. Found on the way and repaired: an avatar.json from an older version gave a 500 at the check; the page of a real run said “Practice mode”; an ear counted as an eye in the enlarged pictures; hair in the green light had black stairs at its edge.
 - 26 December 2026, desktop: prompt 8, questions.
 - 26 December 2026, desktop: what waited from prompts 5 and 7: the voice check and the small model.
 - 26 December 2026, laptop: prompt 7 done without the small model, movement decisions and the live session. Found on the way and repaired: the service had no WebSocket library at all; a line just looked back at the class twice in a row; a movement of no length between two others.

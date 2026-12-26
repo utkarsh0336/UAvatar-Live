@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from ..contract import Avatar, Clip, Part, Photo, Picture, Result, Step, Voice
 from ..lists import load
-from ..names import OTHERS, PARTS, PICTURES, STEPS
+from ..names import NOT_YET, OTHERS, PARTS, PICTURES, STEPS
 
 MOVEMENTS, EXPRESSIONS, POSES, VOICES = load("movements"), load("expressions"), load("poses"), load("voice")
 FACES = "Facial expressions"
@@ -101,7 +101,7 @@ def _of_step(a: Avatar, step: str) -> list[Result]:
 def _step(a: Avatar, id: str, name: str, text: str) -> Step:
     mine = _of_step(a, id)
     done, total = sum(r.state == "done" for r in mine), len(mine)
-    state = "done" if mine and done == total else "running" if any(r.state == "running" for r in mine) else "failed" if any(r.state == "failed" for r in mine) else "waiting"
+    state = "done" if mine and done == total else "running" if any(r.state == "running" for r in mine) else "failed" if any(r.state == "failed" and r.problem != NOT_YET for r in mine) else "waiting"
     if id == "upload":
         done, total = sum(not p.problem for p in a.photos), len(a.photos)
         state = "done" if done and done == total and best_photo(a, "head_front") else "waiting"

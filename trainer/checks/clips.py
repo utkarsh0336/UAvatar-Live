@@ -38,7 +38,8 @@ def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None =
             edges.append(last_border)
         if (number - 1) % people == 0:
             picture = Image.fromarray(np.ascontiguousarray(colour))
-            hands.append(seeing.hands(picture))
+            seen = seeing.hands(picture)
+            hands.append(None if seen is None else len(seen))
             scores.append(_face(picture, front))
     if not number:
         return [result("clip", "background", False, None, "The clip cannot be read")]

@@ -88,11 +88,11 @@ export function Delete({ avatar, open }: Pick<PageProps, "avatar" | "open">) {
   const { id, name } = avatar;
   const [asking, setAsking] = useState(false);
   const [typed, setTyped] = useState("");
-  const { problem, busy, run } = useCall();
+  const { problem, busy, once } = useCall();
   const field = useId(), hint = useId();
   const go = (e: FormEvent) => {
     e.preventDefault();
-    void run(async () => {
+    void once(async () => {
       await remove(id, typed);
       open({ at: "start" }, true);
     });
@@ -127,7 +127,7 @@ export function Delete({ avatar, open }: Pick<PageProps, "avatar" | "open">) {
             <button type="button" className="hm-btn hm-btn--line" onClick={() => setAsking(false)} data-first={name ? undefined : true}>
               Keep
             </button>
-            <button type="submit" className="hm-btn hm-btn--danger" disabled={busy || typed.trim() !== name}>
+            <button type="submit" className="hm-btn hm-btn--danger" disabled={typed.trim() !== name} aria-disabled={busy}>
               Delete avatar
             </button>
           </div>
