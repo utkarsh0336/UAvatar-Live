@@ -451,6 +451,78 @@ class ASleeveAtTheEdge(unittest.TestCase):
                 self.assertIs(f.inside(layers), layers)
 
 
+class TheLightInATurn(unittest.TestCase):
+    """From a pose that faces the class to one that does not. Everything is drawn: dark hair, a face, a shirt with folds, and a hand with a white stylus. In the middle the shirt shines
+    up as much as in the real turn (from 67 to 80), skin and hair get dark all at once."""
+    HEAD = {"x": 0.35, "y": 0.35, "size": 0.213, "angle": 0.0}
+    OF = light.Shape(192, 136, 35)
+    PLACES = {"face": (230, 224), "hand": (530, 352), "hair": (120, 224)}
+
+    @staticmethod
+    def him(shirt: float, skin: float, hair: float) -> np.ndarray:
+        rgb, mask = np.zeros((640, 640, 3), np.float32), np.zeros((640, 640), np.uint8)
+        folds = 1 + 0.22 * np.sin(np.arange(90, 420) / 12.7)[None, :, None]
+        rgb[310:, 90:420], mask[310:, 90:420] = np.clip(np.float32([140, 165, 205]) * folds * shirt, 0, 255), 255
+        for middle, size, colour in (((224, 200), (62, 100), np.float32([42, 34, 30]) * hair), ((224, 230), (48, 62), np.float32([205, 150, 120]) * skin), ((330, 530), (38, 38), np.float32([200, 145, 118]) * skin)):
+            here = cv2.ellipse(np.zeros((640, 640), np.uint8), middle, size, 0, 0, 360, 1, -1) > 0
+            rgb[here], mask[here] = colour, 255
+        rgb[285:312, 200:248], mask[285:312, 200:248] = np.float32([190, 138, 110]) * skin, 255
+        cv2.line(rgb, (310, 478), (352, 582), (250, 248, 250), 7)
+        return np.dstack([cv2.GaussianBlur(rgb, (0, 0), 1).round().astype(np.uint8), mask])  # soft edges, as in a real picture
+
+    @classmethod
+    def setUpClass(cls):
+        cls.layers = np.stack([cls.him(1 + 0.33 * math.exp(-((i - 6) / 1.5) ** 2), 1 if i < 6 else 0.7, 1 if i < 6 else 0.6) for i in range(11)])
+        cls.done = np.stack(light.turn(cls.layers, cls.layers[0], cls.layers[-1], cls.OF, True))
+
+    def bright(self, layers: np.ndarray, place: str) -> np.ndarray:
+        y, x = self.PLACES[place]
+        return np.array([light._lab(p[y - 6:y + 6, x - 6:x + 6, :3])[..., 0].mean() for p in layers])
+
+    def test_the_clothes_go_evenly_and_get_their_folds_back(self):
+        before, after = (np.array([light.clothes(p, self.OF) for p in some]) for some in (self.layers, self.done))
+        self.assertGreater(np.ptp(before), 10)
+        self.assertLess(np.ptp(after), 1.5)
+        folds = [np.ptp(light._lab(p[400:401, 110:300, :3])[..., 0]) for p in (self.layers[0], self.layers[6], self.done[6])]
+        self.assertLess(folds[1], 0.9 * folds[0])
+        self.assertGreater(folds[2], 0.93 * folds[0])
+        np.testing.assert_array_equal(self.done[..., 3], self.layers[..., 3], "his outline stays")
+
+    def test_skin_and_hair_get_dark_slowly(self):
+        for place in self.PLACES:
+            before, after = np.diff(self.bright(self.layers, place)), np.diff(self.bright(self.done, place))
+            self.assertLess(-after.min(), 0.5 * -before.min(), place)
+            self.assertLess(after.max(), 0.6, place)
+            self.assertAlmostEqual(after.sum(), before.sum(), delta=1.5, msg=place)
+
+    def test_the_white_stylus_stays_white_and_the_hand_gets_no_rim(self):
+        rows = np.arange(500, 570, 10)
+        line = self.done[:, rows, (310 + (rows - 478) * 42 / 104).round().astype(int), :3].astype(int)
+        self.assertLess(np.abs(line - (250, 248, 250)).max(), 12)
+        for done in self.done:
+            row = light._lab(done[530:531, 270:312, :3])[0, :, 0]  # from the shirt into the hand
+            self.assertGreater(row.min(), min(row[:15].min(), row[-10:].min()) - 3)
+
+    def test_only_between_the_class_and_the_board_and_backwards_it_is_the_same(self):
+        layers = self.layers
+        front, back = layers[0], layers[-1]
+
+        def go(some: np.ndarray, first: np.ndarray, last: np.ndarray, facing: tuple) -> np.ndarray:
+            with mock.patch.object(f, "heads", lambda p: [self.HEAD if any(np.array_equal(p[0], q) for q in facing) else None]), mock.patch.object(f, "_turn", lambda p: 0.0):
+                return f.even_turn(some, first, last)
+        self.assertIs(go(layers, front, back, (front, back)), layers)
+        self.assertIs(go(layers, front, back, ()), layers)
+        there = go(layers, front, back, (front,))
+        self.assertGreater(np.abs(there[6].astype(int) - layers[6]).max(), 20)
+        np.testing.assert_array_equal(go(layers[::-1], back, front, (front,))[::-1], there)
+
+    def test_the_check_refuses_a_shirt_that_shines_up(self):
+        with mock.patch.object(f, "_to_the_class", lambda p: self.HEAD if p[230, 224, 0] > 180 else None):
+            self.assertIs(f.clothes_light(self.layers).ok, False)
+            self.assertIs(f.clothes_light(self.done).ok, True)
+            self.assertIsNone(f.clothes_light(self.layers[6:]).ok, "it begins and ends at the board: he may look back there")
+
+
 class AHandThatFlies(unittest.TestCase):
     """What moves too far between two raw pictures is shown as the video model made it, never as two hands in one."""
 

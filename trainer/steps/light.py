@@ -209,7 +209,7 @@ def shape(pose: np.ndarray, head: Head | None = None) -> Shape:
 
 
 def parts(layer: np.ndarray, of: Shape) -> np.ndarray:
-    """4 x height x width, 0 to 1: the clothes, the skin of the head, the skin of the hands, the hair. The white stylus in the hand is none of them."""
+    """4 x height x width, 0 to 1: the clothes, the skin of the head, the skin of the hands, the hair."""
     rgb = layer[..., :3].astype(np.float32)
     y = np.arange(len(layer), dtype=np.float32)[:, None] - _top(layer) - of.tall  # from the chin down
     bright = _lab(cv2.GaussianBlur(rgb, (0, 0), 1))[..., 0]
@@ -217,7 +217,7 @@ def parts(layer: np.ndarray, of: Shape) -> np.ndarray:
     low = np.clip(y / (0.15 * of.size) - 3, 0, 1)
     at_the_neck, below = np.clip(y / (0.1 * of.size) + 2, 0, 1), np.clip(y / (0.2 * of.size) - 2.5, 0, 1)
     hair = (1 - skin) * (1 - at_the_neck + at_the_neck * (1 - below) * np.clip((of.between - bright) / 10 + 0.5, 0, 1))
-    return np.stack([1 - skin - hair, skin * (1 - low), skin * low, hair]).clip(0, 1).astype(np.float32) * (1 - _stylus(layer, _top(layer) + of.tall))
+    return np.stack([1 - skin - hair, skin * (1 - low), skin * low, hair]).clip(0, 1).astype(np.float32)
 
 
 def _stylus(layer: np.ndarray, below: float) -> np.ndarray:
@@ -236,7 +236,7 @@ def _stylus(layer: np.ndarray, below: float) -> np.ndarray:
 
 def _seen(layer: np.ndarray, of: Shape) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """The colours in LAB, the parts, the clothes at the marks (3 x light, a and b) and the middle light of each part. NaN: there is too little of it."""
-    lab, his = _lab(layer[..., :3]), parts(layer, of)
+    lab, his = _lab(layer[..., :3]), parts(layer, of) * (1 - _stylus(layer, _top(layer) + of.tall))
     inner = cv2.erode((layer[..., 3] > 245).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     marks, middle = np.full((3, 3), np.nan), np.full(4, np.nan)
     for k, part in enumerate(his):
@@ -292,5 +292,7 @@ def turn(layers: np.ndarray, first: np.ndarray, last: np.ndarray, of: Shape, awa
 
 
 def clothes(layer: np.ndarray, of: Shape) -> float:
-    """How light his clothes are, 0 to 100."""
-    return float(_seen(layer, of)[3][0])
+    """How light his clothes are, 0 to 100. NaN: they are hardly seen."""
+    half = cv2.resize(layer, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    his = (parts(half, Shape(of.tall / 2, of.size / 2, of.between))[0] > 0.9) & (cv2.erode((half[..., 3] > 245).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
+    return float(_lab(half[..., :3])[..., 0][his].mean()) if his.sum() > 200 else math.nan

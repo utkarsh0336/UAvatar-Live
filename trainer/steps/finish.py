@@ -85,7 +85,7 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
         found.append(shoulder(more))
     if held_check:
         found.append(held_check)
-    found.append(face_light(more, track["head"]))
+    found += [face_light(more, track["head"]), clothes_light(more)]
     return {"clip": "clip.mp4", "preview": "clip.webp", "track": TRACK}, found
 
 
@@ -1015,14 +1015,19 @@ def even_light(layers: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.nd
     return np.stack(light.even(layers, [_place(h, side) for h in seen], *((p, _place(h, side)) for p, h in zip((first, last), ends))))
 
 
+def _to_the_class(pose: np.ndarray) -> dict | None:
+    """His head in a pose that faces the class, None in one that is turned to the board."""
+    head = heads(pose[None])[0]
+    return head if head and abs(_turn(pose)) < 0.1 else None
+
+
 def even_turn(layers: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.ndarray:
     """Only between a pose that faces the class and one that faces the board: there the video model lets the light wander most."""
-    to_the_class = [h if (h := heads(p[None])[0]) and abs(_turn(p)) < 0.1 else None for p in (first, last)]
-    if (to_the_class[0] is None) == (to_the_class[1] is None):
+    begin, end = _to_the_class(first), _to_the_class(last)
+    if (begin is None) == (end is None):
         return layers
-    away = to_the_class[1] is None
-    pose, head = (first, to_the_class[0]) if away else (last, to_the_class[1])
-    return np.stack(light.turn(layers, first, last, light.shape(pose, _place(head, len(pose))), away, _each))
+    pose, head = (first, begin) if begin else (last, end)
+    return np.stack(light.turn(layers, first, last, light.shape(pose, _place(head, len(pose))), begin is not None, _each))
 
 
 def face_light(layers: np.ndarray, seen: list[dict[str, float] | None]) -> Check:
@@ -1040,6 +1045,23 @@ def face_light(layers: np.ndarray, seen: list[dict[str, float] | None]) -> Check
     much = max(found) - min(found)
     ok = much <= limit("clip", "light of the face").max
     return result("clip", "light of the face", ok, much, "" if ok else "The light on the face changes during the clip")
+
+
+def clothes_light(layers: np.ndarray) -> Check:
+    """How far the light of his clothes leaves the even way from the first picture to the last one, 0 to 100. What one picture alone shows does not count. A clip that begins and ends
+    at the board is not judged: when he looks back there, one sees another side of his clothes."""
+    name = "light of the clothes"
+    pose, head = next(((p, h) for p in (layers[0], layers[-1]) if (h := _to_the_class(p))), (None, None))
+    if head is None:
+        return result("clip", name, None, None, "")
+    of = light.shape(pose, _place(head, len(pose)))
+    seen = np.array(_each(lambda p: light.clothes(p, of), layers))
+    if np.isnan(seen).any():
+        return result("clip", name, None, None, "")
+    seen = np.array([np.median(seen[max(0, i - 2):i + 3]) for i in range(len(seen))])
+    much = float(np.abs(seen - np.linspace(seen[0], seen[-1], len(seen))).max())
+    ok = much <= limit("clip", name).max
+    return result("clip", name, ok, much, "" if ok else "The clothes get lighter or darker during the clip")
 
 
 # --- f) the files ---
