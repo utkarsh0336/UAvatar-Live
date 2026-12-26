@@ -30,6 +30,7 @@ lesson = load("sample_lesson")
 at = m.At(step="s09", part=2, stroke=1)
 writing = m.Writing(**lesson["steps"][3]["parts"][0])
 cue = m.Cue(at=12.4, seconds=81 / 16, step="s04", what="movement", id="write1_1", why="board.write")
+for_teacher = m.ForTeacher(asked=later(90), lesson="equation-1", step="s09", question="Who will win the football game tonight?", why="another subject")
 sound = m.Sound(type="sound", id="q1-answer1", at=31.2, seconds=1.9, words=[m.SpokenWord(word="Three", at=31.2, seconds=0.3)])
 
 avatar = m.Avatar(
@@ -49,7 +50,7 @@ EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     m.Place(id="runpod", name="RunPod, RTX 5090", about="Rented. It runs only while it works.", ready=False, why="Comes with prompt 13.", inr_per_hour=129.14, most_gpus=8,
             best_gpus=6, needs_limit=True, checking=m.Estimate(gpus=1, seconds=1400, inr=63, reserve_inr=13), training=[estimate]),
     m.Stopped(place="runpod", stopped=2, left=0, say="RunPod lists no machine of the Avatar Trainer any more."),
-    m.Consent(file="consent/form.pdf", at=BEGAN, rented=False), avatar.yes,
+    for_teacher, m.Consent(file="consent/form.pdf", at=BEGAN, rented=False), avatar.yes,
     m.Event(id=214, at=later(105), kind="again", say="Writing 4 is made again: a finger was wrong.", state="training", progress=progress, item="movements/write2_1"),
     # what a page sends
     m.MovePhoto(place="head_45_left"), m.Delete(name="Noor"), m.StartCheck(), m.Approve(which="first", voice="calm"), m.Train(place="practice", gpus=6, limit_inr=1000),
@@ -71,6 +72,7 @@ EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     m.View(type="view", at=30, view="close"),
     m.Answer(type="answer", question="q1", heard="what does three x mean", sentences=["Three x means three times x.", "It is x, plus x, plus x."], sure=True, about_lesson=True,
              passed_on=False, sources=["equation-1"]),
+    m.React(type="react", what="movement", id="listen_1", why="student.speaks, from the present pose"),
     m.SideNote(type="side_note", question="q1", text="3x = x + x + x", at=33.5), m.Status(type="status", now="answering"), m.LiveProblem(type="problem", problem=m.Problem(
         say="The live face does not answer. The lesson goes on with recorded movements.")),
 )}

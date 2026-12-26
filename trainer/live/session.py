@@ -66,12 +66,19 @@ class Session:
             case Back():
                 self.sent_from = self.sent_to = 0.0  # the browser goes back: its next "ready" gets the seconds there
                 return []
-            case Question() | Clear():
-                return [_problem("Questions come with prompt 8. The lesson goes on.")]
             case Bye():
                 self.state = "ended"
                 return [Status(type="status", now="ended")]
         return []
+
+    def pose_at(self, at: At) -> str:
+        """The pose in which he stands at this place."""
+        t, ways = self.second_of(at), {m.id: m for m in rules.moves().values()}
+        body = [c for c in self.cues if c.what == "movement" and c.at <= t + 0.01]
+        if not body:
+            return "ready"
+        way = ways[body[-1].id]
+        return way.end if t >= body[-1].at + body[-1].seconds / 2 else way.start
 
     def second_of(self, at: At) -> float:
         """The second at which this part of a step begins: there the browser goes on, with the stroke that it knows."""
@@ -108,26 +115,68 @@ def _problem(say: str) -> LiveProblem:
     return LiveProblem(type="problem", problem=Problem(say=say))
 
 
-async def run(receive: Callable[[], Awaitable[str]], send: Callable[[str], Awaitable[None]], session: Session) -> None:
-    """Reads the browser and answers, until it says bye or goes. TRAINER_LIVE_DELAY makes each way of the line slower, for the tests."""
+async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str | bytes], Awaitable[None]], session: Session, talk: Callable | None = None) -> None:
+    """Reads the browser and answers, until it says bye or goes. An answer to a question comes while the browser is read further: `talk` makes the part that
+    does it from the function that sends. TRAINER_LIVE_DELAY makes each way of the line slower, for the tests."""
     delay = float(os.environ.get("TRAINER_LIVE_DELAY", "0") or 0)
-    while True:
-        text = await receive()
-        if delay:
-            await asyncio.sleep(delay)
-        try:
-            message = READ.validate_json(text)
-        except ValidationError as wrong:
-            first = wrong.errors()[0]
-            out: list[FromServer] = [_problem(f"{'.'.join(str(p) for p in first['loc']) or 'This message'}: {first['msg']}.")]
-        else:
+    line: asyncio.Queue[tuple[float, list[str | bytes]]] = asyncio.Queue()
+    clock = asyncio.get_running_loop().time
+
+    async def out(m: FromServer, sound: bytes = b"") -> None:
+        line.put_nowait((clock() + delay, [m.model_dump_json(), *[sound] * bool(sound)]))  # a sound directly behind its message
+
+    async def sends() -> None:
+        while True:
+            when, parts = await line.get()
+            if (wait := when - clock()) > 0:
+                await asyncio.sleep(wait)
+            for part in parts:
+                await send(part)
+            line.task_done()
+
+    sender = asyncio.create_task(sends())
+    questions = talk(out) if talk else None
+    try:
+        while not sender.done():
+            text = await receive()
+            if delay:
+                await asyncio.sleep(delay)
+            if isinstance(text, bytes):
+                if questions:
+                    questions.hears(text)
+                continue
             try:
-                out = session.answer(message)
+                message = READ.validate_json(text)
+            except ValidationError as wrong:
+                first = wrong.errors()[0]
+                await out(_problem(f"{'.'.join(str(p) for p in first['loc']) or 'This message'}: {first['msg']}."))
+                continue
+            try:
+                if isinstance(message, Question | Clear) and session.started:
+                    if questions is None:
+                        await out(_problem("Questions cannot be asked here. The lesson goes on."))
+                    elif isinstance(message, Question):
+                        session.second_of(message.at)  # a place that the lesson does not have is refused
+                        session.stroke, session.state = message.at, "answering"
+                        await questions.question(message)
+                    else:
+                        await questions.clear(message)
+                    continue
+                if isinstance(message, GoOn | Back | Bye) and questions:
+                    await questions.stop()
+                answers = session.answer(message)
             except ValueError as wrong:
-                out = [_problem(str(wrong))]
-        if delay and out:
-            await asyncio.sleep(delay)
-        for m in out:
-            await send(m.model_dump_json())
-        if session.state == "ended":
-            return
+                answers = [_problem(str(wrong))]
+            for m in answers:
+                await out(m)
+            if session.state == "ended":
+                sent = asyncio.create_task(line.join())
+                await asyncio.wait({sent, sender}, return_when=asyncio.FIRST_COMPLETED)
+                sent.cancel()
+                return
+        sender.result()
+    finally:
+        if questions:
+            await questions.stop()
+        sender.cancel()
+        await asyncio.gather(sender, return_exceptions=True)

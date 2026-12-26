@@ -6,6 +6,7 @@ import functools
 import json
 import re
 import secrets
+import threading
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -21,13 +22,14 @@ from fastapi.responses import StreamingResponse
 
 from ..checks import photos as look_at
 from ..checks import problem, seeing
-from ..contract import (Approve, Avatar, Consent, Cost, Delete, Event, Export, GoOnWith, MovePhoto, Part, Phase, Photo, Picture, Place, Problem, Result, Short, StartCheck, Stopped,
+from ..contract import (Approve, Avatar, Consent, Cost, Delete, Event, Export, ForTeacher, GoOnWith, MovePhoto, Part, Phase, Photo, Picture, Place, Problem, Result, Short, StartCheck, Stopped,
                         Lesson, Train, Upload, Verdict)
 from ..files import move, write
 from ..gpu import PLACES
 from ..jobs import ledger
 from ..jobs.plan import plan
-from ..live import session, timeline
+from ..live import knowledge, session, talk, timeline
+from ..live.speech import Speech
 from ..names import LESSON, PICTURES, TIMELINE
 from ..settings import settings
 from . import states, transfer
@@ -40,6 +42,7 @@ from .store import GONE, NO_FILE, Store
 TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4", ".json": "application/json"}
 MOST_PHOTOS = len(PICTURES)
 NO_PLACE = "There is no such place for a photo."
+FOR_TEACHER = "for-the-teacher.jsonl"
 SENTENCES = 20  # so many of the last ones a new page gets
 FOR_EVER = {"Cache-Control": "private, max-age=31536000, immutable"}  # a new version always has a new path
 
@@ -54,7 +57,11 @@ class Service:
         self.ending: Callable[[], bool] = lambda: False  # web.py knows when the service ends
         self.looks: dict[tuple[str, str], Look] = {}  # avatar, photo: what the networks saw. A photo never changes, so this is never old
 
+        self.speech, self.contents = Speech(), knowledge.knowledge()
+        self.warm: threading.Thread | None = None
+
     def close(self) -> None:
+        self.speech.close()
         self.runs.close()
         self.store.close()
 
@@ -448,6 +455,31 @@ class Service:
             left = {place: self.runs.at_work(place) for place in before}
         return [Stopped(place=place, stopped=many - left[place], left=left[place], say=f"{PLACES[place].name}: no machine is at work any more.") for place, many in before.items()]
 
+    def _warm(self, not_sure: str) -> None:
+        """With the first lesson the voice, the ear and the language model are loaded and the fixed sentences are made, while he begins to teach."""
+        if self.warm is None:
+            def work() -> None:
+                talk.prepare(self.speech, not_sure)
+                self.speech.hear(bytes(32000))
+                if isinstance(self.contents, knowledge.Local):
+                    self.contents.warm()
+            self.warm = threading.Thread(target=work, daemon=True)
+            self.warm.start()
+
+    def _pass_on(self, id: str, lesson: str, question: str, step: str, why: str) -> None:
+        """One line for the human teacher: the words and the place, no name and no sound."""
+        row = ForTeacher(asked=datetime.now(timezone.utc), lesson=lesson, step=step, question=question, why=why)
+        with self.store.lock:
+            self.store.avatar(id)  # deleted in the meantime: nothing of it comes back
+            with open(self.store.file(id, FOR_TEACHER), "ab") as f:
+                f.write(row.model_dump_json().encode() + b"\n")
+
+    def questions(self, id: str) -> list[ForTeacher]:
+        self.store.avatar(id)
+        file = self.store.file(id, FOR_TEACHER)
+        rows = file.read_text("utf-8").splitlines() if file.is_file() else []
+        return [ForTeacher.model_validate_json(row) for row in reversed(rows)]
+
     async def live(self, socket: WebSocket, id: str) -> None:
         """The live lesson of the sample lesson of this avatar (trainer/live/session.py)."""
         await socket.accept()
@@ -460,12 +492,25 @@ class Service:
             file = self.store.file(id, made.file)
             lesson = Lesson.model_validate_json(await run_in_threadpool(file.read_bytes))
             lesson_session = await run_in_threadpool(session.Session, lesson, made.file.rsplit("/", 1)[0] + "/" if "/" in made.file else "")
-            await session.run(socket.receive_text, socket.send_text, lesson_session)
+            self._warm(lesson.when_not_sure.say)
+            await session.run(functools.partial(_hears, socket), functools.partial(_says, socket), lesson_session, lambda send: talk.Talk(
+                lesson_session, self.contents, self.speech, send, functools.partial(self._pass_on, id, lesson.id)))
             await socket.close()
         except Refused as no:
             await socket.close(1008, no.problem.say)
         except WebSocketDisconnect:
             pass  # the browser has gone: after a lost connection it says hello again
+
+
+async def _hears(socket: WebSocket) -> str | bytes:
+    m = await socket.receive()
+    if m["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect(m.get("code", 1000))
+    return m["bytes"] if m.get("bytes") is not None else m["text"]
+
+
+async def _says(socket: WebSocket, part: str | bytes) -> None:
+    await (socket.send_bytes(part) if isinstance(part, bytes) else socket.send_text(part))
 
 
 def _marked(a: Avatar, part: Part) -> list[Result]:

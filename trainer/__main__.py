@@ -5,6 +5,7 @@
     python -m trainer try        a practice run in the pages, with a copy of the sample files; everything is deleted at the end
     python -m trainer test       runs all tests, a little more than a minute; `test -k export` only those with this word in their name
     python -m trainer practice   shows one practice run in this window, about a minute
+    python -m trainer voice      loads the voice and the ear for questions in the live lesson, 1.3 GB, once: for the desktop
     python -m trainer contract   writes openapi.json, the examples and the types of the pages again, after a change in trainer/contract
 
 A new device first needs the setup command of trainer/README.md, once.
@@ -109,7 +110,7 @@ def tests(exe: Path, more: list[str]) -> int:
 
 
 def main() -> None:
-    in_window = {"practice": ["-m", "trainer.service.practice_run"], "contract": ["-m", "trainer.contract"], "index": ["-m", "trainer.service", "index"]}
+    in_window = {"practice": ["-m", "trainer.service.practice_run"], "contract": ["-m", "trainer.contract"], "voice": ["-m", "trainer.voice_models"], "index": ["-m", "trainer.service", "index"]}
     sys.stdout.reconfigure(errors="replace")  # a window that cannot show ₹ or an accent gets a sign in its place, not a crash
     word = sys.argv[1] if len(sys.argv) > 1 else ""
     if word not in ("", "try", "test", *in_window):

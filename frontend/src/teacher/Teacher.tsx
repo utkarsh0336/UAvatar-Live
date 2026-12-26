@@ -5,8 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Avatar, Lesson } from "../studio/api";
 import { counted, lay, pageAt, penAt, strokeAt, type Cue } from "./board/board.ts";
+import { layNote, type Note } from "./board/note.ts";
+import { Asking } from "./player/asking.ts";
 import { Clip, classroom, drawBoard, Still, type Seen, type Teacher as Picture } from "./player/layers.ts";
-import { Live } from "./player/live.ts";
+import { Live, type At } from "./player/live.ts";
 import { prepare, sceneAt, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
 import "./teacher.css";
 
@@ -48,6 +50,9 @@ function words(lesson: Lesson, cue: Cue | null) {
   return step ? step.say || step.parts.map((p) => p.say).join(" ") : "";
 }
 
+/** What the page shows of a question. */
+const asked = ({ active, mic, now, say, heard, caption, problem, note, clear }: Asking) => ({ active, mic, now, say, heard, caption, problem, note, clear });
+
 export function TeacherPage() {
   const [address] = useState(() => window.location.hash.replace(/^#teacher\/?/, "").split("/"));
   const [loaded, setLoaded] = useState<Loaded | string | null>(null);
@@ -68,19 +73,26 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   // The plan comes from the live session of the service, a few seconds ahead; the clock is here.
   const line = useRef<Live | null>(null);
   const [version, setVersion] = useState(0);
+  // A question: the buttons of this drawing of the page stop the clock and let it go on.
+  const buttons = useRef({ stop: (): At => ({ step: "", part: 0, stroke: 0 }), goOn: () => {} });
+  const [asking] = useState(() => new Asking(() => line.current, () => buttons.current.stop(), () => buttons.current.goOn()));
+  const noted = useRef<{ text: string; since: number; note: Note | null }>({ text: "", since: 0, note: null });
+  const [question, setQuestion] = useState("");
   useEffect(() => {
     const where = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${BASE}/avatars/${avatar.id}/live`;
     const live = (line.current = new Live(where, lesson.id, () => setVersion((v) => v + 1)));
+    live.asking = asking;
     const ready = setInterval(() => live.send({ type: "ready", until: clock.current.t }), 500);
     return () => {
       clearInterval(ready);
+      asking.finish(false);
       live.close();
     };
-  }, [avatar.id, lesson.id]);
+  }, [avatar.id, lesson.id, asking]);
   const cues = useMemo(() => line.current?.cues ?? [], [version]); // eslint-disable-line react-hooks/exhaustive-deps
   const geometry = useMemo(() => ({ ...base, cues }), [base, cues]);
   const board = useMemo(() => lay(lesson, cues, base.stage), [lesson, cues, base.stage]);
-  const [shown, setShown] = useState({ t: 0, playing: false, say: "", view: "board" as View, page: 0, pages: 1 });
+  const [shown, setShown] = useState({ t: 0, playing: false, say: "", view: "board" as View, page: 0, pages: 1, ask: asked(asking) });
   const [view, setView] = useState<"auto" | View>("auto");
   const [lookAt, setLookAt] = useState<number | null>(null); // an older page that I look at
   const moments = useMemo(() => prepare(geometry, board), [geometry, board]);
@@ -103,6 +115,15 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   /** What is seen of him at this moment: the clip of the movement, or still pictures, of which one turns into the next in the middle of a movement. */
   const seenAt = (scene: Scene, playing: boolean): Seen[] => {
     const m = scene.movement, clip = m && clipFor(m.id), frame = (pose: string) => geometry.poses[pose]?.frame ?? [0, -40, 960, 960];
+    if (asking.active) {
+      // In the answer he faces the class. While a student speaks he stays as he stood; with clips he makes the movement that the rules chose.
+      if (asking.view && poses.ready) return [{ who: poses.ready, seconds: 0, share: 1, frame: frame("ready") }];
+      const r = asking.react, c = r && clipFor(r.id), since = r ? (performance.now() - r.since) / 1000 : 0;
+      if (c?.showing?.() && since < 81 / 16) {
+        c.play?.(since, 1);
+        return [{ who: c, seconds: since, share: 1, frame: CLIP_FRAME }];
+      }
+    }
     if (m && clip && clip.showing?.()) {
       const seconds = m.part * m.seconds * (geometry.cues.find((x) => x.id === m.id && x.what === "movement")?.speed ?? 1);
       if (playing) clip.play?.(seconds, 1);
@@ -171,7 +192,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         const s = cue.what === "say" && cue.at + cue.seconds > t && cue.at < t + 5 ? sounds.get(cue.step) : null;
         if (s && s.preload !== "auto") s.preload = "auto";
       }
-      const page = lookAt ?? pageAt(board, t), want = view === "auto" ? scene.view : view;
+      const page = lookAt ?? pageAt(board, t), want = view !== "auto" ? view : (asking.active && asking.view) || scene.view;
       const stage = geometry.stage.size;
       if (want === "close" && poses.face) {
         // The close-up fills the picture: its photo is cut to the width of the stage, the face a little above the middle.
@@ -180,18 +201,20 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         ctx.fillRect(0, 0, stage[0], stage[1]);
         poses.face.draw(ctx, 0, x * scale, (stage[1] - h * scale) * 0.35, w * scale, h * scale);
       } else {
-        drawBoard(ctx, room, geometry.stage, board, page, t, seenAt(scene, c.playing), scene.offset);
+        if (noted.current.text !== asking.note) noted.current = { text: asking.note, since: performance.now(), note: layNote(asking.note, board.pages[page], t, geometry.stage) };
+        const { note, since } = noted.current;
+        drawBoard(ctx, room, geometry.stage, board, page, t, seenAt(scene, c.playing), asking.active && asking.view ? [0, 0] : scene.offset, note && { note, seconds: (performance.now() - since) / 1000 });
       }
       (window as unknown as { __teacher: unknown }).__teacher = { ...scene, page, pages: board.pages.length, strokes: board.pages[page].strokes.filter((s) => s.start <= t).length };
       setShown((s) => {
-        const next = { t: Math.round(t * 10) / 10, playing: c.playing, say: words(lesson, scene.say), view: want, page, pages: pageAt(board, t) + 1 };
+        const next = { t: Math.round(t * 10) / 10, playing: c.playing, say: words(lesson, scene.say), view: want, page, pages: pageAt(board, t) + 1, ask: asked(asking) };
         return JSON.stringify(s) === JSON.stringify(next) ? s : next;
       });
       frameId = requestAnimationFrame(tick);
     };
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [geometry, board, moments, room, poses, sounds, lesson, view, lookAt]);
+  }, [geometry, board, moments, room, poses, sounds, lesson, view, lookAt, asking]);
 
   useEffect(() => () => {
     clipsOf.current.forEach((c) => c.dispose?.());
@@ -207,6 +230,16 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     if (was && !playing) line.current?.send({ type: "pause", at: strokeAt(board, t) ?? { step: sceneAt(geometry, board, moments, t).step, part: 0, stroke: 0 } });
     if (!was && playing) line.current?.send({ type: "go_on" });
   };
+  buttons.current = {
+    stop: () => {
+      go(clock.current.t, false);
+      return strokeAt(board, clock.current.t) ?? { step: sceneAt(geometry, board, moments, clock.current.t).step, part: 0, stroke: 0 };
+    },
+    goOn: () => {
+      const { t } = clock.current;
+      if (t > 0 && t < geometry.length) go(t, true);
+    },
+  };
   const toggle = () => (clock.current.playing ? go(clock.current.t, false) : go(clock.current.t >= geometry.length ? 0 : clock.current.t, true));
   const minutes = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   // The test drives the clock through this, the same way as the buttons do.
@@ -214,6 +247,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     go, length: geometry.length, cues: geometry.cues, poses: geometry.poses, stage: geometry.stage, covered,
     live: () => { const l = line.current!; return { open: l.open, until: l.until, lost: l.lost, back: l.back, stroke: l.stroke, problem: l.problem, waiting: clock.current.waiting }; },
     cut: () => line.current?.cut(),
+    asking,
     /** For the test: the whole plan from the session, as the browser would get it while the lesson runs. */
     learn: async () => {
       const l = line.current!;
@@ -265,11 +299,15 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       </header>
       <div className="tc-frame" ref={frame}>
         <canvas ref={canvas} width={geometry.stage.size[0]} height={geometry.stage.size[1]} aria-label={`${avatar.name} teaches at the smart board`} role="img" />
-        <p className="tc-caption" aria-live="polite">{shown.say}</p>
+        <p className="tc-caption" aria-live="polite">{shown.ask.active ? shown.ask.caption : shown.say}</p>
       </div>
       <div className="tc-controls" role="group" aria-label="The lesson">
-        <button type="button" onClick={toggle}>{shown.playing ? "Pause" : shown.t > 0 && shown.t < geometry.length ? "Go on" : "Play"}</button>
         <button type="button" onClick={() => {
+          asking.finish(false); // the student does not want to hear the rest of the answer
+          toggle();
+        }}>{shown.playing ? "Pause" : shown.t > 0 && shown.t < geometry.length ? "Go on" : "Play"}</button>
+        <button type="button" onClick={() => {
+          asking.finish(false);
           line.current?.send({ type: "back" });
           go(stepBack(geometry, clock.current.t));
         }}>One step back</button>
@@ -292,6 +330,46 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         )}
         <button type="button" onClick={() => void frame.current?.requestFullscreen?.()}>Full screen</button>
       </div>
+      <section className="tc-ask" aria-label="Ask a question">
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          if (!question.trim()) return;
+          asking.typed(question);
+          setQuestion("");
+        }}>
+          <button type="button" className="tc-hold" aria-pressed={!!shown.ask.mic}
+            onPointerDown={(e) => {
+              if (e.button) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              void asking.press();
+            }}
+            onPointerUp={() => asking.release()} onPointerCancel={() => asking.release()} onBlur={() => asking.release()} onContextMenu={(e) => e.preventDefault()}
+            onKeyDown={(e) => {
+              if (e.key !== " " && e.key !== "Enter") return;
+              e.preventDefault(); // else a click follows
+              if (!e.repeat) void asking.press();
+            }}
+            onKeyUp={(e) => (e.key === " " || e.key === "Enter") && asking.release()}
+            onClick={(e) => {
+              if (!e.detail) void (asking.mic ? asking.release() : asking.press()); // a click without a pointer: a screen reader, once to begin and once to end
+            }}>
+            {{ "": "Hold to ask", opens: "The microphone opens…", open: "Speak now, then let go" }[shown.ask.mic]}
+          </button>
+          <label htmlFor="tc-question">or type it</label>
+          <input id="tc-question" value={question} maxLength={500} autoComplete="off" onChange={(e) => setQuestion(e.target.value)} />
+          <button type="submit">Ask</button>
+        </form>
+        <p className="tc-status" role="status">
+          {shown.ask.problem || (shown.ask.active ? [{ thinking: "He thinks about your question.", listening: "He listens.", answering: "He answers." }[shown.ask.now], shown.ask.say].filter(Boolean).join(" ") : "")}
+        </p>
+        {shown.ask.active && shown.ask.heard && <p className="tc-heard">Your question: “{shown.ask.heard}”{shown.ask.note && <> Side note: <b>{shown.ask.note}</b></>}</p>}
+        {shown.ask.clear && (
+          <div className="tc-clear" role="group" aria-label="Is it clear now?">
+            <button type="button" onClick={() => asking.answerClear(true)}>Yes, it is clear</button>
+            <button type="button" onClick={() => asking.answerClear(false)}>Not yet</button>
+          </div>
+        )}
+      </section>
     </main>
   );
 }

@@ -23,6 +23,9 @@ export class Live {
   back = 0;
   stroke: At | null = null;
   problem = "";
+  /** Everything that belongs to a question goes there, a sound together with its message. */
+  asking: { take: (m: FromServer, sound: ArrayBuffer | null) => void; lost: () => void } | null = null;
+  private before: FromServer | null = null; // its sound is the next binary message
   private socket: WebSocket | null = null;
   private tries = 0;
   private ended = false;
@@ -35,6 +38,8 @@ export class Live {
 
   private connect() {
     const s = (this.socket = new WebSocket(this.url));
+    s.binaryType = "arraybuffer";
+    this.before = null;
     s.onopen = () => {
       if (this.tries || this.lost) this.back++;
       this.open = true;
@@ -42,18 +47,31 @@ export class Live {
       this.send({ type: "hello", lesson: this.lesson, at: this.stroke });
       this.changed();
     };
-    s.onmessage = (e) => this.take(JSON.parse(String(e.data)) as FromServer);
+    s.onmessage = (e) => {
+      if (typeof e.data !== "string") {
+        if (this.before) this.asking?.take(this.before, e.data as ArrayBuffer);
+        this.before = null;
+        return;
+      }
+      const m = JSON.parse(e.data) as FromServer;
+      if (m.type === "sound" && m.question && !m.silent) this.before = m;
+      else this.take(m);
+    };
     s.onclose = () => {
       if (this.socket !== s) return;
       const was = this.open;
       this.open = false;
-      if (was) this.lost++;
+      if (was) {
+        this.lost++;
+        this.asking?.lost();
+      }
       this.changed();
       if (!this.ended) setTimeout(() => this.connect(), 1000 * AGAIN[Math.min(this.tries++, AGAIN.length - 1)]);
     };
   }
 
   private take(m: FromServer) {
+    this.asking?.take(m, null);
     if (m.type === "plan") {
       // It replaces what was planned from its start to its end.
       this.cues = [...this.cues.filter((c) => c.at < m.start || c.at >= m.until), ...m.cues].sort((a, b) => a.at - b.at);
@@ -67,6 +85,11 @@ export class Live {
 
   send(m: FromBrowser) {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(m));
+  }
+
+  /** A piece of a spoken question: 16 bit, 16 kHz. */
+  sound(piece: ArrayBuffer) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(piece);
   }
 
   /** The stroke that is drawn now: the server keeps it, for a lost connection. */

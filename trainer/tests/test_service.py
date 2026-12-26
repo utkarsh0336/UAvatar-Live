@@ -94,6 +94,10 @@ class TheCalls(WithService):
         self.assertEqual(ask.avatar(id).state, "stopped")
         self.put(id, "second_yes")
         self.assertEqual(ask("verdict", id, json={"part": "look", "word": "good"})["parts"][2]["word"], "good")
+        self.assertEqual(ask("questions", id), [])
+        for question, why in (("Who wins tonight?", "another subject"), ("Why is it called x?", "not sure")):
+            ask.running.service._pass_on(id, "equation-1", question, "s09", why)
+        self.assertEqual([(q["question"], q["why"]) for q in ask("questions", id)], [("Why is it called x?", "not sure"), ("Who wins tonight?", "another subject")])
         self.assertEqual(ask.used, {r.name for r in calls.app.routes if isinstance(r, APIRoute)})
 
     def test_what_is_allowed_in_which_state(self):

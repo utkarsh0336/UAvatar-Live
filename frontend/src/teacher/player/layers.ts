@@ -2,6 +2,7 @@
  * The layers of the picture, from back to front: the classroom, the ink, a faint reflection of the teacher in the glass, the teacher.
  * A teacher is a still cut-out or a clip with its mask: both have the same interface, so the player does not care which one it has.
  */
+import type { Note } from "../board/note.ts";
 import { glowsAt, inkAt, type Board, type Stage } from "../board/board.ts";
 import { drawGlow, drawStroke } from "../board/ink.ts";
 
@@ -147,7 +148,8 @@ export interface Seen {
 }
 
 /** Draws the board view of one second. A picture that fades in lies over the one that fades out, so nothing shines through him. */
-export function drawBoard(ctx: CanvasRenderingContext2D, room: HTMLCanvasElement, stage: Stage, board: Board, page: number, t: number, teachers: Seen[], offset: [number, number]) {
+export function drawBoard(ctx: CanvasRenderingContext2D, room: HTMLCanvasElement, stage: Stage, board: Board, page: number, t: number, teachers: Seen[], offset: [number, number],
+  note: { note: Note; seconds: number } | null = null) {
   const glass = stage.board_glass, [W, H] = stage.size;
   ctx.clearRect(0, 0, W, H);
   ctx.drawImage(room, 0, 0);
@@ -156,8 +158,11 @@ export function drawBoard(ctx: CanvasRenderingContext2D, room: HTMLCanvasElement
   ctx.rect(glass.left, glass.top, glass.right - glass.left, glass.bottom - glass.top);
   ctx.clip();
   const shown = board.pages[page];
-  for (const g of glowsAt(shown, t)) drawGlow(ctx, g, t);
-  for (const { stroke, part } of inkAt(shown, t)) drawStroke(ctx, stroke, part);
+  if (!note?.note.alone) {
+    for (const g of glowsAt(shown, t)) drawGlow(ctx, g, t);
+    for (const { stroke, part } of inkAt(shown, t)) drawStroke(ctx, stroke, part);
+  }
+  for (const s of note?.note.strokes ?? []) if (s.start <= note!.seconds) drawStroke(ctx, s, s.end <= note!.seconds ? 1 : (note!.seconds - s.start) / Math.max(1e-6, s.end - s.start));
   // His reflection: faint, soft, mirrored at the left edge of the glass.
   ctx.filter = "blur(5px)";
   ctx.translate(2 * glass.left + 60, 0);

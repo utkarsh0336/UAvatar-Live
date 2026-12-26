@@ -72,7 +72,8 @@
   align-items: center;
   margin-top: 14px;
 }
-.tc-controls button {
+.tc-controls button,
+.tc-ask button {
   min-height: 40px;
   padding: 0 14px;
   border-radius: 999px;
@@ -82,7 +83,8 @@
   font: inherit;
   cursor: pointer;
 }
-.tc-controls button[aria-pressed="true"] {
+.tc-controls button[aria-pressed="true"],
+.tc-ask button[aria-pressed="true"] {
   background: #5b3df5;
   border-color: #5b3df5;
   color: #fff;
@@ -100,4 +102,45 @@
 .tc-note {
   padding: 40px 0;
   font-size: 1.1rem;
+}
+.tc-ask {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid #dfe1e7;
+  border-radius: 12px;
+  background: #fff;
+}
+.tc-ask form,
+.tc-clear {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+}
+.tc-ask .tc-hold {
+  min-width: 190px;
+  min-height: 48px;
+  font-weight: 600;
+  touch-action: none; /* a finger that is held does not scroll the page */
+  user-select: none;
+}
+.tc-ask input {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #8a8f9b;
+  border-radius: 8px;
+  font: inherit;
+}
+.tc-status,
+.tc-heard {
+  margin: 10px 0 0;
+  color: #555b66;
+}
+.tc-status:empty {
+  margin: 0;
+}
+.tc-clear {
+  margin-top: 10px;
 }

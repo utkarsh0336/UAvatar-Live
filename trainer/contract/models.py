@@ -654,8 +654,15 @@ class Sound(Model):
     at: Seconds
     seconds: Seconds
     file: FilePath = ""
-    """"": the sound follows as the next binary message."""
+    """"": the sound follows as the next binary message (WAV)."""
     words: list[SpokenWord] = []
+    question: str = ""
+    """It belongs to the answer to this question. While the lesson stands still, its clock does too: these sounds are played one after the other as they
+    come, `at` is 0, and the seconds of the words count from the beginning of the sound."""
+    text: str = ""
+    """The sentence, for the caption of an answer."""
+    silent: bool = False
+    """This device has no voice: no binary message follows. The text is shown for `seconds`."""
 
 
 class Caption(Model):
@@ -705,6 +712,25 @@ class SideNote(Model):
     at: Seconds
 
 
+class React(Model):
+    """What his body or his face does while the lesson stands still, from the present pose."""
+
+    type: Literal["react"]
+    what: Literal["movement", "expression"]
+    id: str
+    why: str
+
+
+class ForTeacher(Model):
+    """A question that he could not answer. It waits for the human teacher. No name and no sound is kept."""
+
+    asked: Time
+    lesson: str
+    step: str
+    question: str
+    why: str
+
+
 class Status(Model):
     type: Literal["status"]
     now: Literal["loading", "teaching", "listening", "thinking", "answering", "paused", "ended"]
@@ -718,4 +744,4 @@ class LiveProblem(Model):
     problem: Problem
 
 
-type FromServer = Annotated[Plan | Line | Sound | Caption | FacePicture | View | Answer | SideNote | Status | LiveProblem, Field(discriminator="type")]
+type FromServer = Annotated[Plan | Line | Sound | Caption | FacePicture | View | Answer | SideNote | React | Status | LiveProblem, Field(discriminator="type")]

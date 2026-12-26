@@ -701,6 +701,13 @@
   "left": 0,
   "say": "RunPod lists no machine of the Avatar Trainer any more."
  },
+ "ForTeacher": {
+  "asked": "2026-12-25T10:30:00Z",
+  "lesson": "equation-1",
+  "step": "s09",
+  "question": "Who will win the football game tonight?",
+  "why": "another subject"
+ },
  "Consent": {
   "file": "consent/form.pdf",
   "at": "2026-12-25T09:00:00Z",
@@ -1149,7 +1156,10 @@
     "at": 31.2,
     "seconds": 0.3
    }
-  ]
+  ],
+  "question": "",
+  "text": "",
+  "silent": false
  },
  "Caption": {
   "type": "caption",
@@ -1182,6 +1192,12 @@
   "sources": [
    "equation-1"
   ]
+ },
+ "React": {
+  "type": "react",
+  "what": "movement",
+  "id": "listen_1",
+  "why": "student.speaks, from the present pose"
  },
  "SideNote": {
   "type": "side_note",

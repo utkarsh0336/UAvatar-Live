@@ -815,6 +815,51 @@
     }
    }
   },
+  "/avatars/{id}/questions": {
+   "get": {
+    "summary": "Questions",
+    "description": "What this avatar could not answer in its lessons: the list for the human teacher, newest first.",
+    "operationId": "questions",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,40}$",
+       "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+      },
+      "description": "The name of its folder. It never changes, also when the avatar gets a new name."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/ForTeacher"
+         }
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/avatars/{id}/export": {
    "post": {
     "summary": "Export Avatar",
@@ -1985,6 +2030,35 @@
     "type": "string",
     "description": "A path in the folder of the avatar, for GET /avatars/{id}/files/{path}. \"\": there is none yet. A new version always has a new path."
    },
+   "ForTeacher": {
+    "properties": {
+     "asked": {
+      "$ref": "#/components/schemas/Time"
+     },
+     "lesson": {
+      "type": "string"
+     },
+     "step": {
+      "type": "string"
+     },
+     "question": {
+      "type": "string"
+     },
+     "why": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "asked",
+     "lesson",
+     "step",
+     "question",
+     "why"
+    ],
+    "description": "A question that he could not answer. It waits for the human teacher. No name and no sound is kept."
+   },
    "FromBrowser": {
     "discriminator": {
      "mapping": {
@@ -2039,6 +2113,7 @@
       "line": "#/components/schemas/Line",
       "plan": "#/components/schemas/Plan",
       "problem": "#/components/schemas/LiveProblem",
+      "react": "#/components/schemas/React",
       "side_note": "#/components/schemas/SideNote",
       "sound": "#/components/schemas/Sound",
       "status": "#/components/schemas/Status",
@@ -2070,6 +2145,9 @@
      },
      {
       "$ref": "#/components/schemas/SideNote"
+     },
+     {
+      "$ref": "#/components/schemas/React"
      },
      {
       "$ref": "#/components/schemas/Status"
@@ -3268,6 +3346,36 @@
     ],
     "type": "object"
    },
+   "React": {
+    "additionalProperties": false,
+    "description": "What his body or his face does while the lesson stands still, from the present pose.",
+    "properties": {
+     "type": {
+      "const": "react",
+      "type": "string"
+     },
+     "what": {
+      "enum": [
+       "movement",
+       "expression"
+      ],
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "why": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "what",
+     "id",
+     "why"
+    ],
+    "type": "object"
+   },
    "Ready": {
     "additionalProperties": false,
     "description": "The clips and sounds up to this second of the lesson are loaded.",
@@ -3483,7 +3591,7 @@
      "file": {
       "$ref": "#/components/schemas/FilePath",
       "default": "",
-      "description": "\"\": the sound follows as the next binary message."
+      "description": "\"\": the sound follows as the next binary message (WAV)."
      },
      "words": {
       "default": [],
@@ -3491,6 +3599,21 @@
        "$ref": "#/components/schemas/SpokenWord"
       },
       "type": "array"
+     },
+     "question": {
+      "default": "",
+      "description": "It belongs to the answer to this question. While the lesson stands still, its clock does too: these sounds are played one after the other as they\ncome, `at` is 0, and the seconds of the words count from the beginning of the sound.",
+      "type": "string"
+     },
+     "text": {
+      "default": "",
+      "description": "The sentence, for the caption of an answer.",
+      "type": "string"
+     },
+     "silent": {
+      "default": false,
+      "description": "This device has no voice: no binary message follows. The text is shown for `seconds`.",
+      "type": "boolean"
      }
     },
     "required": [
@@ -3499,7 +3622,10 @@
      "at",
      "seconds",
      "file",
-     "words"
+     "words",
+     "question",
+     "text",
+     "silent"
     ],
     "type": "object"
    },

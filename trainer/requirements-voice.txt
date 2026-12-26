@@ -1,0 +1,42 @@
+# The voice and the ear of the live lesson, in a Python of their own (envs/speech): python -m trainer voice. About 310 MB. The desktop only, see README.md.
+# faster-whisper, ctranslate2, onnxruntime, kokoro-onnx: MIT. phonemizer and espeak-ng, which Kokoro uses to know how words sound, are GPL: they only run
+# in this program of its own (speech_program.py), no code of them is in this repository. Kokoro is a stand-in; prompt 11 puts VoxCPM2 in its place.
+faster-whisper==1.2.1
+ctranslate2==4.9.0
+kokoro-onnx==0.6.1
+onnxruntime==1.31.1
+av==16.1.0
+numpy==2.5.4
+# faster-whisper 1.2.1 cannot open a file with av 19.
+# The checks of trainer/checks also run here.
+pydantic==2.14.4
+
+# What these bring with them.
+annotated-types==0.8.0
+anyio==4.16.0
+attrs==26.1.0
+click==8.5.1
+cloudpickle==3.1.3
+colorama==0.4.6 ; sys_platform == "win32"
+dlinfo==2.0.0
+espeakng-loader==0.2.4
+filelock==4.7.0
+flatbuffers==26.12.11
+fsspec==2026.9.0
+h11==0.16.0
+hf-xet==1.8.2
+httpcore2==2.18.2
+httpx2==2.18.2
+huggingface_hub==2.8.0
+idna==3.22
+joblib==1.6.0
+packaging==26.4
+phonemizer==3.6.0
+protobuf==7.37.1
+pydantic_core==2.50.5
+PyYAML==6.0.5
+tokenizers==0.23.3
+tqdm==4.70.2
+truststore==0.10.5
+typing-inspection==0.4.5
+typing_extensions==4.16.0

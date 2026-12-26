@@ -1,0 +1,205 @@
+"""One question in the live lesson, from "stop" to "go on" (PLAN.md, section 11).
+
+The browser has stopped already. Then: listen, a ready sentence at once, the answer sentence by sentence, the side note, "Is it clear now?". Not clear:
+another way with a new example, twice at most, then the human teacher. Then on with the next stroke. More questions wait in a queue. What he cannot
+answer goes on the list for the human teacher: only the words of the question and the place in the lesson, never a sound and never a name.
+"""
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from ..contract.models import Answer, At, Clear, FromServer, LiveProblem, Problem, Question, React, SideNote, Sound, Status, View
+from . import knowledge as contents
+from . import rules
+from .session import Session
+from .speech import MOST_SOUND, Speech, Spoken
+
+READY = ("Let me see.", "One moment, please.", "Let me think about that.", "Let us look at that together.")  # no praise: nothing is checked yet
+CLEAR = "Is it clear now?"
+GO_ON = "Then let us go on."
+ANOTHER_WAY = "Then let me say it in another way."
+TO_THE_TEACHER = "Then I will pass your question on to your teacher."
+NOT_HEARD = "I could not hear a question. Please ask again, or type it."
+ALWAYS = (*READY, CLEAR, GO_ON, ANOTHER_WAY, TO_THE_TEACHER, NOT_HEARD)  # made before the lesson, so they come at once
+ANOTHER_WAYS = 2
+WAIT_FOR_CLEAR = 12.0  # after his last word: nobody says anything, so he goes on
+MOST_WAITING = 10
+
+
+def prepare(speech: Speech, not_sure: str) -> None:
+    for text in (*ALWAYS, not_sure):
+        speech.keep(text)
+
+
+@dataclass
+class Waiting:
+    id: str
+    at: At
+    text: str = ""
+    sound: bytes = b""
+
+
+class Talk:
+    def __init__(self, session: Session, source: contents.Knowledge, speech: Speech, send: Callable[[FromServer, bytes], Awaitable[None]],
+                 pass_on: Callable[[str, str, str], None]) -> None:
+        self.session, self.source, self.speech, self.send, self.pass_on = session, source, speech, send, pass_on
+        self.queue: deque[Waiting] = deque()
+        self.speaks: tuple[Question, bytearray] | None = None  # a student is speaking now
+        self.task: asyncio.Task | None = None
+        self.said = 0  # sounds so far
+        self.asked = 0  # questions so far: the ready sentences take turns
+        self.wants: asyncio.Future[bool] | None = None
+        self.now = ""
+        self.lasts = 0.0  # seconds of sound that were sent since the last question to the student
+
+    def busy(self) -> bool:
+        return self.task is not None and not self.task.done()
+
+    async def question(self, m: Question) -> None:
+        if m.sound == "begins":
+            if not self.speech.there():
+                return await self.tell(LiveProblem(type="problem", problem=Problem(say="This device cannot hear. Type your question, please.")))
+            self.speaks = (m, bytearray())
+            await self.status("listening")
+            return await self.body("student.speaks", m.at)
+        if m.sound == "ends":
+            if self.speaks is None or self.speaks[0].id != m.id:
+                return
+            sound, self.speaks = bytes(self.speaks[1]), None
+            return await self.take(Waiting(m.id, m.at, sound=sound or b"\0\0"))
+        if m.text.strip():
+            await self.take(Waiting(m.id, m.at, text=m.text))
+
+    def hears(self, piece: bytes) -> None:
+        if self.speaks and len(self.speaks[1]) < MOST_SOUND:
+            self.speaks[1].extend(piece)
+
+    async def take(self, w: Waiting) -> None:
+        if len(self.queue) >= MOST_WAITING:
+            return await self.tell(LiveProblem(type="problem", problem=Problem(say="There are ten questions waiting already. Ask this one a little later.")))
+        if self.busy():
+            self.queue.append(w)
+            many = len(self.queue)
+            return await self.status(self.now or "answering", f"{many} question{'s' if many > 1 else ''} waiting.")
+        self.task = asyncio.create_task(self._all(w))
+
+    async def clear(self, m: Clear) -> None:
+        if self.wants and not self.wants.done():
+            self.wants.set_result(m.clear)
+
+    async def stop(self) -> None:
+        """The student wants to go on now, or has gone."""
+        self.queue.clear()
+        self.speaks = None
+        if self.task and not self.task.done():
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+        self.task = None
+
+    # --- one after the other ---
+    async def _all(self, w: Waiting) -> None:
+        await self._one(w)
+        while self.queue:
+            await self._one(self.queue.popleft())
+        self.now = ""
+        self.session.state = "teaching"
+        await self.status("teaching")  # the browser goes on with the next stroke when it has played everything
+
+    async def _one(self, w: Waiting) -> None:
+        await self.status("thinking")
+        await self.tell(View(type="view", at=0, view="close"))
+        ready = READY[self.asked % len(READY)]
+        self.asked += 1
+        await self.say(w.id, ready)
+        thinks = asyncio.create_task(self._thinks(w.at))
+        try:
+            place, sums = self._place(w.at)
+            text = w.text.strip()
+            if w.sound:
+                hint = f"A lesson: {self.session.lesson.title}. {' '.join(place.board[-2:])}"
+                text = (await asyncio.to_thread(self.speech.hear, w.sound, hint) or "").strip()
+                if not text:
+                    thinks.cancel()
+                    return await self.say(w.id, NOT_HEARD)
+            asked = contents.Asked(question=text, place=place, language=self.session.lesson.language)
+            for turn in range(ANOTHER_WAYS + 1):
+                reply = await asyncio.to_thread(contents.answer, self.source, asked, sums)
+                thinks.cancel()
+                fixed = self.session.lesson.when_not_sure.say
+                sentences = reply.sentences if reply.sure else [fixed]
+                await self.status("answering")
+                await self.tell(Answer(type="answer", question=w.id, heard=text, sentences=sentences, sure=reply.sure, about_lesson=reply.kind == "about the lesson",
+                                       passed_on=not reply.sure, sources=reply.sources))
+                if not reply.sure:
+                    self.pass_on(text, w.at.step, reply.kind if reply.kind != "about the lesson" else "not sure")
+                    return await self.say(w.id, fixed)
+                for i, sentence in enumerate(sentences):
+                    await self.say(w.id, sentence)
+                    if i == 0 and reply.side_note:
+                        await self.tell(SideNote(type="side_note", question=w.id, text=reply.side_note, at=self.session.second_of(w.at)))
+                if await self._clear(w.id):
+                    if not self.queue:
+                        await self.say(w.id, GO_ON)
+                    return
+                if turn < ANOTHER_WAYS:
+                    await self.status("thinking")
+                    await self.say(w.id, ANOTHER_WAY)
+                    asked = asked.model_copy(update={"before": [*asked.before, *sentences]})
+            self.pass_on(text, w.at.step, "not clear")
+            await self.say(w.id, TO_THE_TEACHER)
+        finally:
+            thinks.cancel()
+
+    async def _clear(self, id: str) -> bool:
+        await self.say(id, CLEAR)
+        self.wants = asyncio.get_running_loop().create_future()
+        await self.status("answering", CLEAR)
+        try:
+            return await asyncio.wait_for(self.wants, self.lasts + WAIT_FOR_CLEAR)
+        except TimeoutError:
+            return True
+        finally:
+            self.wants, self.lasts = None, 0.0
+
+    async def _thinks(self, at: At) -> None:
+        await asyncio.sleep(rules.THINK_AFTER)
+        await self.body("answer.preparing", at, waited=rules.THINK_AFTER)
+
+    def _place(self, at: At) -> tuple[contents.Place, list[str]]:
+        """What was said and written up to here; and everything of the lesson, for the check of the sums."""
+        lesson, said, board, later, all_of_it = self.session.lesson, [], [], [], []
+        here = False
+        for step in lesson.steps:
+            words = step.say or " ".join(p.say for p in step.parts)
+            line = "".join(p.write for p in step.parts) if step.event == "board.write" else ""
+            all_of_it += [t for t in (words, line) if t]
+            if not here:
+                said += [words] * bool(words)
+                board += [line] * bool(line)
+            else:
+                later += [t for t in (words, line) if t]
+            here = here or step.id == at.step
+        return contents.Place(lesson=lesson.id, title=lesson.title, step=at.step, said=said, board=board, later=later), all_of_it
+
+    # --- to the browser ---
+    async def tell(self, m: FromServer) -> None:
+        await self.send(m, b"")
+
+    async def status(self, now: str, say: str = "") -> None:
+        self.now = now
+        await self.tell(Status(type="status", now=now, say=say))
+
+    async def body(self, event: str, at: At, waited: float = 0.0) -> None:
+        cues = rules.react(event, self.session.pose_at(at), self.session.lesson.mood, waited=waited)
+        for what, id, why in cues:
+            await self.tell(React(type="react", what=what, id=id, why=why))
+
+    async def say(self, question: str, text: str, tone: str = "calm") -> None:
+        spoken: Spoken = await asyncio.to_thread(self.speech.speak, text, tone)
+        self.said += 1
+        self.lasts += spoken.seconds
+        words = [{"word": w, "at": a, "seconds": s} for w, a, s in spoken.words]
+        await self.send(Sound(type="sound", id=f"{question}-{self.said}", at=0, seconds=spoken.seconds, words=words, question=question, text=text, silent=not spoken.sound), spoken.sound)

@@ -13,6 +13,9 @@ They are read from trainer.toml in the data folder. The file is not needed: for 
     photo_mb = 25           # one photo
     photos = 27             # in one upload
 
+    [knowledge]
+    address = ""            # the knowledge base for lessons and questions (docs/avatar-trainer/KNOWLEDGE.md). Empty: the language model on this PC
+
 Never a key in it: with one the service does not start.
 """
 from __future__ import annotations
@@ -47,6 +50,7 @@ class Settings:
     port: int = 8788
     page: int = 5173
     limits: Limits = Limits()
+    knowledge: str = ""
 
 
 def data() -> Path:
@@ -71,14 +75,20 @@ def settings() -> Settings:
     limits = said.pop("limits", {})
     if not isinstance(limits, dict):
         raise Wrong(f"{file}: the limits stand below a line [limits].")
+    known = said.pop("knowledge", {})
+    if not isinstance(known, dict) or set(known) - {"address"} or not isinstance(known.get("address", ""), str):
+        raise Wrong(f"{file}: below [knowledge] stands only the address of the knowledge base, in quotation marks.")
+    address = known.get("address", "")
+    if address and not re.fullmatch(r"https://[\w.-]+(:\d+)?(/[\w./-]*)?|http://(127\.0\.0\.1|localhost)(:\d+)?(/[\w./-]*)?", address):
+        raise Wrong(f"{file}: the address of the knowledge base begins with https://, or with http://127.0.0.1 on this PC, and holds no key.")
     for name, variable in (("port", "TRAINER_PORT"), ("page", "TRAINER_PAGE")):  # a second one beside it: the tests, and `python -m trainer try`
         if os.environ.get(variable):
             said[name] = int(os.environ[variable])
-    return Settings(**_checked(file, Settings, said), limits=Limits(**_checked(file, Limits, limits)))
+    return Settings(**_checked(file, Settings, said), limits=Limits(**_checked(file, Limits, limits)), knowledge=address)
 
 
 def _checked(file: Path, kind: type, said: dict) -> dict:
-    known = {f.name: f.default for f in fields(kind) if f.name != "limits"}
+    known = {f.name: f.default for f in fields(kind) if f.name not in ("limits", "knowledge")}
     for name, value in said.items():
         if re.search("key|token|secret|password", name, re.I):
             raise Wrong(f"{file}: “{name}” looks like a key. Keys never stand in a file: delete this line and make a new key, because others could read this one.")

@@ -1,0 +1,198 @@
+/**
+ * A question in the lesson, on the side of the browser (PLAN.md, section 11). The lesson stops here at once; what the service sends for the answer is
+ * played one after the other: sentences, the side note, "Is it clear now?". When everything is played, the lesson goes on at the same second.
+ */
+import type { components } from "../../studio/contract";
+import type { View } from "./scene.ts";
+import type { At, Live } from "./live.ts";
+import { Microphone } from "./microphone.ts";
+
+type FromServer = components["schemas"]["FromServer"];
+type Sentence = { what: "sound"; text: string; seconds: number; sound: ArrayBuffer | null; answer: boolean };
+type Next = Sentence | { what: "view"; view: View } | { what: "note"; text: string } | { what: "clear" } | { what: "end" };
+
+const LONGEST = 30; // seconds: the service hears no more than that
+const AFTER = 150; // milliseconds that the microphone stays open after the release
+
+export class Asking {
+  active = false;
+  /** The microphone: closed, opening (perhaps the browser asks), open. */
+  mic: "" | "opens" | "open" = "";
+  now = "";
+  say = "";
+  heard = "";
+  caption = "";
+  problem = "";
+  view: View | null = null;
+  note = "";
+  clear = false;
+  react: { id: string; since: number } | null = null;
+  /** performance.now() of what counts: pressed or sent, asked, the first sound, the first sound of the answer. For the measurements. */
+  times: Record<"stopped" | "asked" | "first" | "answer", number> = { stopped: 0, asked: 0, first: 0, answer: 0 };
+  private next: Next[] = [];
+  private playing: { stop: () => void; hold: (on: boolean) => void } | null = null;
+  private begun = false; // the service works on it
+  private answers = false; // what comes now belongs to the answer
+  private many = 0;
+  private id = "";
+  private open = new Set<string>();
+  private microphone: Microphone | null = null;
+  private limit = 0;
+
+  constructor(private line: () => Live | null, private stop: () => At, private goOn: () => void) {}
+
+  private ask(): { id: string; at: At } {
+    this.times = { stopped: performance.now(), asked: 0, first: 0, answer: 0 };
+    const at = this.stop();
+    if (!this.active) Object.assign(this, { active: true, begun: false, answers: false, heard: "", caption: "", view: null, note: "", clear: false, now: "thinking", say: "", react: null });
+    this.problem = "";
+    const id = `q${++this.many}`;
+    this.open.add(id);
+    return { id, at };
+  }
+
+  typed(text: string) {
+    if (!text.trim() || !this.line()?.open) return void (this.problem = text.trim() ? "The line to the service is down. Try again in a moment." : "");
+    const { id, at } = this.ask();
+    this.times.asked = performance.now();
+    this.line()!.send({ type: "question", id, at, text: text.trim().slice(0, 500), sound: "" });
+  }
+
+  /** The button is pressed: the lesson is silent at once, then the microphone opens. */
+  async press() {
+    if (this.mic) return;
+    if (!this.line()?.open) return void (this.problem = "The line to the service is down. Try again in a moment.");
+    const { id, at } = this.ask(), m = (this.microphone = new Microphone());
+    this.mic = "opens";
+    this.playing?.hold(true); // he does not talk while a student speaks
+    try {
+      if (!(await m.open((piece) => this.line()?.sound(piece)))) return;
+    } catch {
+      this.release();
+      this.problem = "The microphone is not free or not allowed. Type your question, please.";
+      return;
+    }
+    if (this.microphone !== m) return;
+    this.id = id;
+    this.mic = "open";
+    this.line()?.send({ type: "question", id, at, text: "", sound: "begins" });
+    this.limit = window.setTimeout(() => this.release(), LONGEST * 1000);
+  }
+
+  release() {
+    const m = this.microphone, was = this.mic;
+    if (!m) return;
+    this.microphone = null;
+    clearTimeout(this.limit);
+    if (was !== "open") {
+      void m.close();
+      this.mic = "";
+      this.playing?.hold(false);
+      this.problem = "Hold the button while you speak.";
+      if (!this.begun) this.finish(true);
+      return;
+    }
+    const id = this.id, at = this.stop();
+    void m.close(AFTER).then(() => {
+      this.mic = "";
+      this.times.asked = performance.now();
+      this.line()?.send({ type: "question", id, at, text: "", sound: "ends" });
+      this.playing?.hold(false);
+    });
+  }
+
+  answerClear(clear: boolean) {
+    this.clear = false;
+    this.line()?.send({ type: "clear", question: [...this.open].pop() ?? "", clear });
+  }
+
+  take(m: FromServer, sound: ArrayBuffer | null) {
+    if (!this.active) return;
+    if (m.type === "status") {
+      if (["thinking", "listening", "answering"].includes(m.now)) {
+        this.begun = true;
+        this.now = m.now;
+        this.say = m.say === "Is it clear now?" ? "" : m.say;
+        if (m.now === "thinking") this.answers = false;
+        if (m.say === "Is it clear now?") this.add({ what: "clear" });
+      } else if (m.now === "teaching" && this.begun) this.add({ what: "end" }); // before that it belongs to something older
+    } else if (m.type === "problem") {
+      this.problem = m.problem.say;
+      if (!this.begun) this.finish(true);
+    } else if (!this.begun) return;
+    else if (m.type === "answer") {
+      this.heard = m.heard;
+      this.answers = true;
+    } else if (m.type === "view") this.add({ what: "view", view: m.view === "close" ? "close" : "board" });
+    else if (m.type === "side_note") this.add({ what: "note", text: m.text });
+    else if (m.type === "react" && m.what === "movement") this.react = { id: m.id, since: performance.now() };
+    else if (m.type === "sound" && m.question) this.add({ what: "sound", text: m.text, seconds: m.seconds, sound: m.silent ? null : sound, answer: this.answers });
+  }
+
+  private add(n: Next) {
+    this.next.push(n);
+    if (!this.playing) this.go();
+  }
+
+  /** The next things, up to a sound; that one calls it again when it is over. */
+  private go() {
+    this.playing = null;
+    for (let n = this.next.shift(); n; n = this.next.shift()) {
+      if (n.what === "sound") return this.play(n);
+      if (n.what === "view") Object.assign(this, { view: n.view, note: "", clear: false });
+      else if (n.what === "note") Object.assign(this, { note: n.text, view: "board" });
+      else if (n.what === "clear") this.clear = true;
+      else return this.finish(true);
+    }
+  }
+
+  private play(s: Sentence) {
+    this.caption = s.text;
+    this.clear = false;
+    const begins = () => {
+      this.times.first ||= performance.now();
+      if (s.answer) this.times.answer ||= performance.now();
+    };
+    if (!s.sound) {
+      begins();
+      const timer = setTimeout(() => this.go(), s.seconds * 1000);
+      this.playing = { stop: () => clearTimeout(timer), hold: () => undefined };
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([s.sound], { type: "audio/wav" })), a = new Audio(url);
+    let over = false;
+    const end = (next: boolean) => {
+      if (over) return;
+      over = true;
+      a.pause();
+      URL.revokeObjectURL(url);
+      if (next) this.go();
+    };
+    a.onplaying = begins;
+    a.onended = a.onerror = () => end(true);
+    const start = () => void a.play().catch((e: DOMException) => e.name !== "AbortError" && end(true));
+    this.playing = { stop: () => end(false), hold: (on) => (on ? a.pause() : start()) };
+    if (!this.mic) start();
+  }
+
+  /** Everything of the answer ends. With `goOn` the lesson goes on where it stopped. */
+  finish(goOn: boolean) {
+    this.playing?.stop();
+    this.playing = null;
+    this.next = [];
+    this.open.clear();
+    clearTimeout(this.limit);
+    void this.microphone?.close();
+    this.microphone = null;
+    if (!this.active) return;
+    Object.assign(this, { active: false, mic: "", view: null, note: "", clear: false, caption: "", now: "", say: "", react: null });
+    if (goOn) this.goOn();
+  }
+
+  /** The line went down: the service has forgotten the question. */
+  lost() {
+    if (!this.active) return;
+    this.finish(true);
+    this.problem = "The line was lost during the answer. Please ask again.";
+  }
+}

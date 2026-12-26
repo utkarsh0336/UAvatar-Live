@@ -78,6 +78,7 @@ POST   /avatars/{id}/verdict         part, good or again, what is wrong, single 
 POST   /avatars/{id}/stop            /go-on
 GET    /avatars/{id}/events          progress while it happens (server-sent events)
 GET    /avatars/{id}/files/{path}    with ranges
+GET    /avatars/{id}/questions       what he could not answer: the list for the human teacher
 POST   /avatars/{id}/export          /avatars/import
 GET    /places                       price, ready or why not, estimate for this avatar
 POST   /places/stop-all

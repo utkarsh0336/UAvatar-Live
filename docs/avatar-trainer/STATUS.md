@@ -2,7 +2,7 @@
 
 Read this first in every session. Keep it short: facts, not stories. Newest on top.
 
-**Next prompt:** 8, on the desktop. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop did 5, 6 and 7. Now the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12. Prompts 14 to 17 never start without the owner's yes and a limit in rupees.
+**Next prompt:** 9, on the desktop. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop did 5, 6 and 7. Now the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12. Prompts 14 to 17 never start without the owner's yes and a limit in rupees.
 
 | Prompt | State | Tried on | Evidence |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 | 5 Photos and checks | **done** | laptop, GitHub | Eitan's 27 pictures pass, each at its place; Noa's 19 pictures with a face are "another person" against his front photo; each of seven drawn clips is judged right (one good, six with one mistake each); the practice run uses every check without a GPU. Values below. 121 Python tests; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51828499213) green. `verify-trainer.mjs` on the laptop: all 85 checks green, five visitors at once. The voice check ran on the desktop with the real faster-whisper, see below |
 | 6 Smart board, player and timeline | **done** | laptop, GitHub | `#teacher/eitan` teaches the sample lesson in 99 s, captions, pause, one step back, pages, close-up and board, full screen. `verify-teacher.mjs`: 17 of 17 checks in Chrome. The tip lies on the stroke at ten moments (0 px each, 6 allowed); no silence over a second except after the three questions to the class; the face never leaves the picture and every finished line can be read once; 20 random stops in real time: 57 strokes, none lost or doubled; phone width; clips mode with drawn practice clips cut out by their masks. Six screenshots and the phone looked at, compared with `look_like_this.jpg`. 127 Python tests (200 random lessons among them), 9 node tests (`npm test`, now also on GitHub); [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51863063279) green |
 | 7 Movement decisions and the live session | **done** | laptop, GitHub | 200 random lessons, cheerful and serious: no nod, smile or praise before an answer is checked, no jump, no second without a plan, nothing cheerful in a serious lesson, the limits of repeating kept. `verify-teacher.mjs` with 300 ms on each way of the line, 20 of 20: the sample lesson through WS `/avatars/{id}/live` from the first to the last stroke (57 of 57, 100 s for 99 s); the connection cut ten times, back each time after 0.3 to 1.2 s at the right stroke; "stop" in 38 ms. `python -m trainer.live.rehearse` writes the whole plan. 136 Python tests, 9 node tests; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51866791084) green. On the desktop the lesson ran once more, with the small model: 21 of 21 checks. The model was not better than random for an independent blind judge, so the random choice stays, see below |
-| 8 Questions: listen, answer, go on | open, desktop | | |
+| 8 Questions: listen, answer, go on | **done** | desktop, GitHub | `verify-questions.mjs` in Chrome with the real voice, ear and language model: 20 of 20 questions right or honestly “not sure”, each time on at the same stroke; a spoken question, “Not yet” up to the human teacher, two questions at once. With the stand-in behind an address the same, without another change. Values below |
 | 9 The desktop's own GPU: pictures and poses | open, desktop | | |
 | 10 Movements: from two pictures to a finished clip | open, desktop | | |
 | 11 The voice | open, desktop | | |
@@ -139,6 +139,28 @@ Still start values: stylus and tip on the line, for prompts 6 and 10.
   Blind comparison with 110 new sentences by another model (Gemma 3 4B): 33 times the same choice as random, 77 pairs. Claude, who also wrote the examples, chose the model in 47 of 54 pairs while speaking and 7 of 16 while waiting. Gemma 4 12B, independent, each pair in both orders: 23 of 47 and 5 of 14, no better than luck.
   **Not shown to be better, so it is not used:** the chooser stays random. `TRAINER_CHOOSER=model` turns it on for the next comparison, with real clips (prompt 10) and best with the owner as the judge.
 
+## Prompt 8: questions (desktop, 26 December 2026)
+
+| Measured 20 times in the browser on the desktop | Middle | Longest |
+|---|---|---|
+| Silence after the question is sent (17 times he was speaking at that moment; allowed 0.25 s) | under 0.01 s | under 0.01 s |
+| Until a second picture shows that the pen stands still, in a test browser without a graphics card | 0.09 s | 0.38 s |
+| First word, the ready sentence ("Let me see."; allowed 1.5 s) | 0.01 s | 0.02 s |
+| First word of the answer itself | 1.96 s | 2.87 s |
+
+All on this PC, without a network in between. The very first question after a start took 10 s, because voice and model were still loading; both load when a lesson opens.
+A spoken question (a sound file stood for the microphone): first word 0.02 s after the release, answer 2.6 s. Through the address: middle 1.96 s, longest 2.85 s.
+
+- **The answers were read, not only counted.** The first version passed the check with two bad ones ("like one plus one plus one" for 3x). Now the model also gets what the lesson will still say and the prepared answers of the author. One of the 20 questions is prepared there.
+- Weak: "another way" uses a new example from daily life, but Qwen3.5-4B does not always lead it back to the question (why we divide by three). A better knowledge base or model goes behind the same door.
+- "Why is it called x?" gets "not sure": it is honest, but a person would answer it.
+- The time of each word is estimated from its length: Kokoro does not tell it. Prompt 11 needs the real ones, prompt 12 too.
+- The side note stands in blue on the first free line, or on a clean page. When the lesson goes on, it is gone and the board is as before.
+- While a student speaks at the board he looks back over the shoulder; with still pictures he only stands still. His face does not move during an answer: prompt 12.
+- Questions that he could not answer: `for-the-teacher.jsonl` in the folder of the avatar, `GET /avatars/{id}/questions`. Nothing in the studio pages shows the list yet.
+- Voice and ear are in an environment of their own (`python -m trainer voice`, 1.3 GB). Kokoro needs `phonemizer` and `espeak-ng` (GPL): they run only in that separate program. Prompt 11 replaces them.
+- Not tried: a real microphone with a real person, and the voice setup on a fresh PC.
+
 ## Money
 
 Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small models of the checks (69 MB, MIT and Apache 2.0), and Python 3.12 (22 MB) where it is missing.
@@ -146,6 +168,7 @@ Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small mod
 
 ## Sessions
 
+- 26 December 2026, desktop: prompt 8, questions.
 - 26 December 2026, desktop: what waited from prompts 5 and 7: the voice check and the small model.
 - 26 December 2026, laptop: prompt 7 done without the small model, movement decisions and the live session. Found on the way and repaired: the service had no WebSocket library at all; a line just looked back at the class twice in a row; a movement of no length between two others.
 

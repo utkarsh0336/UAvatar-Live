@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Form, Header, UploadFile, WebSocket
 from fastapi.responses import FileResponse, StreamingResponse
 
-from .models import (Approve, Avatar, AvatarId, Delete, Export, GoOnWith, MovePhoto, Place, Problem, Short, StartCheck, Stopped, Train, Upload, Verdict)
+from .models import (Approve, Avatar, AvatarId, Delete, Export, ForTeacher, GoOnWith, MovePhoto, Place, Problem, Short, StartCheck, Stopped, Train, Upload, Verdict)
 
 
 def empty() -> FastAPI:
@@ -109,6 +109,11 @@ def events(id: AvatarId, last_event_id: Annotated[int, Header()] = 0):
 @app.get("/avatars/{id}/files/{path:path}", response_class=FileResponse)
 def file(id: AvatarId, path: str, range: Annotated[str, Header()] = ""):
     """One picture, sound or clip. With ranges, so that a video can be jumped through. The sample lesson is a JSON file in the form of Lesson; its sounds lie beside it."""
+
+
+@app.get("/avatars/{id}/questions")
+def questions(id: AvatarId) -> list[ForTeacher]:
+    """What this avatar could not answer in its lessons: the list for the human teacher, newest first."""
 
 
 @app.post("/avatars/{id}/export", response_class=StreamingResponse, responses={200: {"description": "One zip.", "content": {"application/zip": {}}}})

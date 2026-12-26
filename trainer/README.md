@@ -29,11 +29,15 @@ In the folder of the repository:
 | `python -m trainer test` | runs all tests, a little more than a minute: one of them is a whole practice run; `python -m trainer test -k export` only those with this word in their name |
 | `python -m trainer.run_job <folder>` | does one job by hand, for example one of `work/jobs`. The worker does it in the same way |
 | `python -m trainer practice` | shows one practice run in this window, about a minute |
+| `python -m trainer voice` | once, for the desktop: the voice and the ear for questions in the live lesson, 1.3 GB in an environment of their own. The answers come from Ollama: `ollama pull qwen3.5:4b`. Without them questions are typed, answers are read, and what he cannot answer goes to the human teacher |
 | `python -m trainer contract` | after a change in `contract`: writes `openapi.json`, the examples, and the types of the pages (`frontend/src/studio/contract.ts`) again |
 
 Ctrl+C ends it. After a `git pull` that changed the packages, the next start loads the difference by itself.
 
 The browser test of the pages is `node scripts/verify-trainer.mjs` in the folder `frontend`, about a minute.
+
+The browser test of the teacher and his lesson is `node scripts/verify-teacher.mjs`, four minutes. The one of the questions is `node scripts/verify-questions.mjs`
+(with `--http` through the stand-in for the knowledge base), about three minutes: it needs the voice and Ollama, so it runs on the desktop only.
 
 The pages use the service only with the switch `VITE_TRAINER=1`. The setup writes it into `frontend/.env.local`, so `npm run dev` has it too, and the commands above set it
 themselves. Without it the pages are the preview. A build (`npm run build`) is for the public website and always the preview, whatever stands in `.env.local`.
@@ -52,9 +56,11 @@ themselves. Without it the pages are the preview. A build (`npm run build`) is f
 | `gpu` | the places where jobs run. `base.py` says what every place can do, `practice.py` is the first one: machines that do not exist |
 | `steps` | the work itself, one function for each kind of job. `practice.py` makes the stand-ins |
 | `run_job.py` | does one job in one folder, the same way on every place |
+| `live` | the live lesson. `rules.py` and `chooser.py` choose the movements, `session.py` sends the plan, `talk.py` leads through a question, `knowledge.py` is the one door for contents ([KNOWLEDGE.md](../docs/avatar-trainer/KNOWLEDGE.md)), `sums.py` checks every sum, `speech.py` speaks and hears |
 | `video.py` | writes and reads clips |
 | `checks` | what is checked in a photo and in a clip |
 | `files.py` | writes a file under another name first and then renames it: a file that is there is complete |
+| `voice_models.py` | loads the voice and the ear |
 | `prepare.py`, `setup.ps1`, `setup.sh` | make a new device ready |
 | `tests` | tests without GPU, internet or private files |
 
@@ -62,7 +68,7 @@ Private data lies in `Documents/UAvatar-private/avatar-trainer`, or where the en
 
 | Name | What it is |
 |---|---|
-| `avatars/<id>` | one avatar is one folder, and this folder is the truth: `avatar.json`, `events.jsonl` and its files. A folder that is copied here is there after the next start |
+| `avatars/<id>` | one avatar is one folder, and this folder is the truth: `avatar.json`, `events.jsonl` and its files. `for-the-teacher.jsonl` holds the questions that he could not answer, without names. A folder that is copied here is there after the next start |
 | `work/now` | what is not finished: uploads, imports. Every start empties it |
 | `work/jobs` | the jobs that are given out now, one folder each: `job.json`, `in`, `out`, `result.json`. The files `lease`, `lost-1`, `error-1` say who has it and what went wrong |
 | `index.sqlite` | a fast index for lists and events. It can be deleted: every start builds it again |

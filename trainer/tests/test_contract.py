@@ -17,7 +17,7 @@ from ..settings import REPO
 THINGS = {n: c for n, c in vars(models).items() if isinstance(c, type) and issubclass(c, models.Model) and c is not models.Model}
 CALLS = """POST /avatars, PATCH /avatars/{id}, DELETE /avatars/{id}, GET /avatars, GET /avatars/{id}, POST /avatars/{id}/photos, PATCH /avatars/{id}/photos/{photo},
     DELETE /avatars/{id}/photos/{photo}, POST /avatars/{id}/check, POST /avatars/{id}/approve, POST /avatars/{id}/train, POST /avatars/{id}/verdict,
-    POST /avatars/{id}/stop, POST /avatars/{id}/go-on, GET /avatars/{id}/events, GET /avatars/{id}/files/{path}, POST /avatars/{id}/export, POST /avatars/import,
+    POST /avatars/{id}/stop, POST /avatars/{id}/go-on, GET /avatars/{id}/events, GET /avatars/{id}/questions, GET /avatars/{id}/files/{path}, POST /avatars/{id}/export, POST /avatars/import,
     GET /places, POST /places/stop-all, GET /avatars/{id}/live"""
 
 
@@ -45,7 +45,7 @@ class Contract(unittest.TestCase):
 
     def test_every_message_of_a_live_lesson(self):
         for kind, words in ((models.FromBrowser, "hello ready stroke question clear pause go_on back bye"),
-                            (models.FromServer, "plan line sound caption face view answer side_note status problem")):
+                            (models.FromServer, "plan line sound caption face view answer side_note react status problem")):
             mine = {e.type: e for e in EXAMPLES.values() if hasattr(e, "type")}
             for word in words.split():
                 self.assertEqual(TypeAdapter(kind).validate_json(mine[word].model_dump_json()), mine[word])
