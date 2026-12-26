@@ -163,7 +163,7 @@
    "why": ""
   },
   {
-   "at": 28.708,
+   "at": 27.208,
    "seconds": 2.062,
    "step": "s08",
    "what": "movement",
@@ -172,8 +172,8 @@
    "why": "the way from “ready” to “aside”"
   },
   {
-   "at": 30.77,
-   "seconds": 3.0625,
+   "at": 29.27,
+   "seconds": 4.0625,
    "step": "s08",
    "what": "movement",
    "id": "point_1",
@@ -181,7 +181,7 @@
    "why": "board.point"
   },
   {
-   "at": 31.07,
+   "at": 30.77,
    "seconds": 4.37,
    "step": "s08",
    "what": "say",
@@ -190,7 +190,7 @@
    "why": ""
   },
   {
-   "at": 33.833,
+   "at": 33.333,
    "seconds": 1.587,
    "step": "s09",
    "what": "movement",
@@ -199,7 +199,7 @@
    "why": "the way from “aside” to “turned”"
   },
   {
-   "at": 35.419,
+   "at": 34.919,
    "seconds": 0.817,
    "step": "s09",
    "what": "movement",
@@ -208,7 +208,7 @@
    "why": "the way from “turned” to “write2”"
   },
   {
-   "at": 35.79,
+   "at": 35.49,
    "seconds": 8.05,
    "step": "s09",
    "what": "say",
@@ -217,7 +217,7 @@
    "why": ""
   },
   {
-   "at": 36.236,
+   "at": 35.736,
    "seconds": 1.1,
    "step": "s09",
    "what": "write",
@@ -226,7 +226,7 @@
    "why": ""
   },
   {
-   "at": 37.336,
+   "at": 36.836,
    "seconds": 1.45,
    "step": "s09",
    "what": "write",
@@ -235,7 +235,7 @@
    "why": ""
   },
   {
-   "at": 38.786,
+   "at": 38.286,
    "seconds": 1.45,
    "step": "s09",
    "what": "write",
@@ -244,7 +244,7 @@
    "why": ""
   },
   {
-   "at": 40.236,
+   "at": 39.85,
    "seconds": 2.0,
    "step": "s09",
    "what": "write",
@@ -253,7 +253,7 @@
    "why": ""
   },
   {
-   "at": 42.27,
+   "at": 41.97,
    "seconds": 1.45,
    "step": "s09",
    "what": "write",
@@ -262,7 +262,7 @@
    "why": ""
   },
   {
-   "at": 44.19,
+   "at": 43.89,
    "seconds": 2.29,
    "step": "s10",
    "what": "say",
@@ -271,7 +271,7 @@
    "why": ""
   },
   {
-   "at": 44.19,
+   "at": 43.89,
    "seconds": 2.29,
    "step": "s10",
    "what": "write",
@@ -280,7 +280,7 @@
    "why": "no time to step aside and point: the target glows"
   },
   {
-   "at": 44.705,
+   "at": 44.405,
    "seconds": 1.062,
    "step": "s11",
    "what": "movement",
@@ -289,7 +289,7 @@
    "why": "the way from “write2” to “turned”"
   },
   {
-   "at": 45.768,
+   "at": 45.468,
    "seconds": 1.062,
    "step": "s11",
    "what": "movement",
@@ -298,7 +298,7 @@
    "why": "the way from “turned” to “write3”"
   },
   {
-   "at": 46.83,
+   "at": 46.53,
    "seconds": 3.58,
    "step": "s11",
    "what": "say",
@@ -307,7 +307,7 @@
    "why": ""
   },
   {
-   "at": 46.83,
+   "at": 46.53,
    "seconds": 1.1,
    "step": "s11",
    "what": "write",
@@ -316,7 +316,7 @@
    "why": ""
   },
   {
-   "at": 48.1,
+   "at": 47.8,
    "seconds": 0.65,
    "step": "s11",
    "what": "write",
@@ -325,7 +325,7 @@
    "why": ""
   },
   {
-   "at": 48.94,
+   "at": 48.64,
    "seconds": 1.35,
    "step": "s11",
    "what": "write",
@@ -334,7 +334,7 @@
    "why": ""
   },
   {
-   "at": 50.76,
+   "at": 50.46,
    "seconds": 3.84,
    "step": "s12",
    "what": "say",
@@ -343,7 +343,7 @@
    "why": ""
   },
   {
-   "at": 54.6,
+   "at": 54.3,
    "seconds": 2.5,
    "step": "s12",
    "what": "wait",
@@ -352,7 +352,7 @@
    "why": "a question to the class"
   },
   {
-   "at": 57.45,
+   "at": 57.15,
    "seconds": 2.53,
    "step": "s13",
    "what": "say",
@@ -361,7 +361,7 @@
    "why": ""
   },
   {
-   "at": 60.33,
+   "at": 60.03,
    "seconds": 4.56,
    "step": "s14",
    "what": "say",
@@ -370,7 +370,7 @@
    "why": ""
   },
   {
-   "at": 60.33,
+   "at": 60.03,
    "seconds": 0.55,
    "step": "s14",
    "what": "write",
@@ -379,7 +379,7 @@
    "why": ""
   },
   {
-   "at": 61.0,
+   "at": 60.7,
    "seconds": 0.65,
    "step": "s14",
    "what": "write",
@@ -388,7 +388,7 @@
    "why": ""
   },
   {
-   "at": 61.85,
+   "at": 61.55,
    "seconds": 1.35,
    "step": "s14",
    "what": "write",
@@ -397,7 +397,7 @@
    "why": ""
   },
   {
-   "at": 63.32,
+   "at": 63.02,
    "seconds": 1.45,
    "step": "s14",
    "what": "write",
@@ -406,7 +406,7 @@
    "why": ""
   },
   {
-   "at": 64.77,
+   "at": 64.47,
    "seconds": 0.817,
    "step": "s15",
    "what": "movement",
@@ -415,7 +415,7 @@
    "why": "the way from “write3” to “turned”"
   },
   {
-   "at": 65.465,
+   "at": 65.165,
    "seconds": 2.83,
    "step": "s15",
    "what": "say",
@@ -424,7 +424,7 @@
    "why": ""
   },
   {
-   "at": 65.587,
+   "at": 65.287,
    "seconds": 0.817,
    "step": "s15",
    "what": "movement",
@@ -433,7 +433,7 @@
    "why": "the way from “turned” to “write4”"
   },
   {
-   "at": 66.405,
+   "at": 66.105,
    "seconds": 0.485,
    "step": "s15",
    "what": "write",
@@ -442,7 +442,7 @@
    "why": ""
   },
   {
-   "at": 66.89,
+   "at": 66.59,
    "seconds": 0.65,
    "step": "s15",
    "what": "write",
@@ -451,7 +451,7 @@
    "why": ""
   },
   {
-   "at": 67.54,
+   "at": 67.24,
    "seconds": 0.755,
    "step": "s15",
    "what": "write",
@@ -460,7 +460,7 @@
    "why": ""
   },
   {
-   "at": 68.295,
+   "at": 67.995,
    "seconds": 0.817,
    "step": "s16",
    "what": "movement",
@@ -469,7 +469,7 @@
    "why": "the way from “write4” to “turned”"
   },
   {
-   "at": 69.112,
+   "at": 68.812,
    "seconds": 3.0625,
    "step": "s16",
    "what": "movement",
@@ -478,7 +478,7 @@
    "why": "board.underline"
   },
   {
-   "at": 69.245,
+   "at": 68.945,
    "seconds": 1.26,
    "step": "s16",
    "what": "say",
@@ -487,7 +487,7 @@
    "why": ""
   },
   {
-   "at": 69.412,
+   "at": 69.112,
    "seconds": 0.8,
    "step": "s16",
    "what": "write",
@@ -496,7 +496,7 @@
    "why": ""
   },
   {
-   "at": 70.855,
+   "at": 70.555,
    "seconds": 4.72,
    "step": "s17",
    "what": "say",
@@ -505,7 +505,7 @@
    "why": ""
   },
   {
-   "at": 72.174,
+   "at": 71.874,
    "seconds": 2.0625,
    "step": "s18",
    "what": "movement",
@@ -514,7 +514,7 @@
    "why": "a new page"
   },
   {
-   "at": 73.206,
+   "at": 72.906,
    "seconds": 0.0,
    "step": "s18",
    "what": "page",
@@ -523,7 +523,7 @@
    "why": "a new page"
   },
   {
-   "at": 74.862,
+   "at": 74.562,
    "seconds": 1.062,
    "step": "s19",
    "what": "movement",
@@ -532,7 +532,7 @@
    "why": "the way from “turned” to “write1”"
   },
   {
-   "at": 75.925,
+   "at": 75.625,
    "seconds": 5.81,
    "step": "s19",
    "what": "say",
@@ -541,7 +541,7 @@
    "why": ""
   },
   {
-   "at": 75.925,
+   "at": 75.625,
    "seconds": 1.8,
    "step": "s19",
    "what": "write",
@@ -550,7 +550,7 @@
    "why": ""
   },
   {
-   "at": 77.845,
+   "at": 77.545,
    "seconds": 1.45,
    "step": "s19",
    "what": "write",
@@ -559,7 +559,7 @@
    "why": ""
   },
   {
-   "at": 79.415,
+   "at": 79.115,
    "seconds": 0.65,
    "step": "s19",
    "what": "write",
@@ -568,7 +568,7 @@
    "why": ""
   },
   {
-   "at": 80.265,
+   "at": 79.965,
    "seconds": 1.35,
    "step": "s19",
    "what": "write",
@@ -577,7 +577,7 @@
    "why": ""
   },
   {
-   "at": 81.615,
+   "at": 81.315,
    "seconds": 0.817,
    "step": "s20",
    "what": "movement",
@@ -586,7 +586,7 @@
    "why": "the way from “write1” to “turned”"
   },
   {
-   "at": 82.085,
+   "at": 81.785,
    "seconds": 2.68,
    "step": "s20",
    "what": "say",
@@ -595,7 +595,7 @@
    "why": ""
   },
   {
-   "at": 82.432,
+   "at": 82.132,
    "seconds": 1.587,
    "step": "s20",
    "what": "movement",
@@ -604,7 +604,7 @@
    "why": "the way from “turned” to “ready”"
   },
   {
-   "at": 85.115,
+   "at": 84.815,
    "seconds": 5.51,
    "step": "s21",
    "what": "say",
@@ -613,7 +613,7 @@
    "why": ""
   },
   {
-   "at": 90.975,
+   "at": 90.675,
    "seconds": 1.17,
    "step": "s22",
    "what": "say",
@@ -622,7 +622,7 @@
    "why": ""
   },
   {
-   "at": 92.145,
+   "at": 91.845,
    "seconds": 4.0,
    "step": "s22",
    "what": "wait",
@@ -631,7 +631,7 @@
    "why": "a question to the class"
   },
   {
-   "at": 96.495,
+   "at": 96.195,
    "seconds": 0.0,
    "step": "s23",
    "what": "view",
@@ -640,7 +640,7 @@
    "why": "lesson.end"
   },
   {
-   "at": 96.495,
+   "at": 96.195,
    "seconds": 2.71,
    "step": "s23",
    "what": "say",
@@ -649,7 +649,7 @@
    "why": ""
   }
  ],
- "length": 99.205,
+ "length": 98.90499999999999,
  "stage": {
   "size": [
    1536,

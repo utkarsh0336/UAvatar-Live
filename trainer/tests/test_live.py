@@ -95,6 +95,19 @@ class Timeline(unittest.TestCase):
                 lesson = random_lesson(seed)
                 check(self, lesson, plan(lesson))
 
+    def test_the_arm_rises_with_the_word(self):
+        """His hands come together first: so the clip of pointing begins long enough before the word, and he is at the side by then."""
+        cues = plan(SAMPLE)
+        point = next(c for c in cues if c.what == "movement" and c.id.startswith("point_"))
+        said = next(c for c in cues if c.what == "say" and c.step == point.step)
+        self.assertAlmostEqual(said.at - point.at, timeline.EARLY + timeline.RISES, delta=0.01)
+
+    def test_he_points_twice_in_a_row(self):
+        """The second time is cut short, and the first time still holds him up: then that one is cut short too."""
+        lesson = random_lesson(144)
+        self.assertIn(["board.point", "board.point", "board.write"], [[s.event for s in lesson.steps[i:i + 3]] for i in range(len(lesson.steps))])
+        self.assertEqual([(a, b) for a, b, why in silences(plan(lesson)) if b - a > MOST_SILENCE and not why], [])
+
     def test_the_pages_test_the_timeline_of_today(self):
         self.assertEqual(timeline.FIXTURE.read_text("utf-8"), timeline.fixture(), "sample-timeline.json is old: python -m trainer.live.timeline --fixture")
 

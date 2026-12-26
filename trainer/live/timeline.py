@@ -23,6 +23,7 @@ MOST_SILENCE = 1.0  # longer only with a reason
 FASTER = 1.3  # turning, walking and raising the stylus may play so much faster, no other movement
 MAY_HURRY = ("turn", "walk", "stylus")
 EARLY = 0.3  # the arm rises a moment before the word that it points to
+RISES = 1.2  # in a clip of pointing his hands come together first (movements.json, point_1 to 4): so late the arm rises
 WORD_LATE = 0.6  # so long strokes may come after their words, when he comes from another line and a silence would be longer
 HAND = 1.6  # the hand may write so much faster than the lesson says, to keep up with the voice
 FACING = 2.0  # he turns to the class only if he can face it so long
@@ -98,10 +99,15 @@ def plan(lesson: Lesson) -> list[Cue]:
     while True:
         cues = _plan(lesson, short)
         late = {c.step for a, b, why in silences(cues) if b - a > MOST_SILENCE and not why for c in cues if c.what == "say" and abs(c.at - b) < 0.01}
-        guilty = {s.id for s, after in zip(lesson.steps, lesson.steps[1:]) if s.event in POINTING and s.id not in short and (after.id in late or s.id in late)}
+        guilty = {s.id for i, s in enumerate(lesson.steps) if s.id in late for s in (s, _held_up_by(lesson.steps[:i], short)) if s and s.event in POINTING and s.id not in short}
         if not guilty:
             return cues
         short |= guilty
+
+
+def _held_up_by(steps: list[LessonStep], short: set[str]) -> LessonStep | None:
+    """What still keeps his arm busy: when he points twice in a row, or says a short sentence after it, it is not always the step just before."""
+    return next((s for s in reversed(steps) if s.id not in short and not s.event.startswith("speak")), None)
 
 
 def _plan(lesson: Lesson, short: set[str]) -> list[Cue]:
@@ -132,17 +138,17 @@ def _plan(lesson: Lesson, short: set[str]) -> list[Cue]:
 
     for i, step in enumerate(lesson.steps):
         after = lesson.steps[i + 1] if i + 1 < len(lesson.steps) else None
-        need = pose_for(step, before, pose)
+        need, normal = pose_for(step, before, pose), voice_free + (PAUSE if cues else 0)
         if step.id in short:
             need = pose if pose != "ready" and not pose.startswith("write") else "turned" if pose.startswith("write") and step.event != "board.point" else pose
             if step.event == "board.point" or pose == "ready":
                 need = pose
         if need == "ready" and pose != "ready" and step.event.startswith("speak") and after is not None and after.event in BOARD:
             there_and_back = sum(w.seconds / FASTER for w in way(pose, "ready") + way("ready", "turned"))
-            if step.seconds < there_and_back + FACING:
-                need = pose  # a short sentence between two things on the board: he stays there and does not turn away for a moment
-        normal = voice_free + (PAUSE if cues else 0)
-        arrived = go(way(pose, need), normal, step.id)
+            if min(step.seconds, normal + step.seconds - max(moving, body_free)) < there_and_back + FACING:
+                need = pose  # a short sentence between two things on the board, or his arm is still busy there: he stays and does not turn away for a moment
+        lead = EARLY + RISES if step.event == "board.point" and step.id not in short else 0  # so long before the word his clip begins
+        arrived = go(way(pose, need), normal - lead, step.id)
         pose = need
         begin = normal
         if step.event == "board.write" and step.parts:  # the first strokes come at the latest with the end of their words
@@ -178,7 +184,7 @@ def _plan(lesson: Lesson, short: set[str]) -> list[Cue]:
                 body_free = moving = max(moving, begin + 0.8)
         elif step.event in POINTING:
             move = _pointing(step, pose)
-            start = max(arrived, moving, begin - EARLY)
+            start = max(arrived, moving, begin - (lead or EARLY))
             clip(move, start, step.id, step.event)
             if step.event != "board.point":
                 cues.append(Cue(at=round(start + EARLY, 3), seconds=0.8, step=step.id, what="write", id="0"))
