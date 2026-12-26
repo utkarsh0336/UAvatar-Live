@@ -35,3 +35,7 @@ Pygments==2.21.1
 starlette==1.11.2
 typing-inspection==0.4.5
 typing_extensions==4.16.0
+
+# Module 18, masters (UMaster): a whole school from one Excel file. Pure Python, MIT.
+openpyxl==3.1.5
+et-xmlfile==2.0.0
