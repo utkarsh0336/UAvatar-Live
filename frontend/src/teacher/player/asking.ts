@@ -8,7 +8,7 @@ import type { At, Live } from "./live.ts";
 import { Microphone } from "./microphone.ts";
 
 type FromServer = components["schemas"]["FromServer"];
-type Sentence = { what: "sound"; text: string; seconds: number; sound: ArrayBuffer | null; answer: boolean };
+type Sentence = { what: "sound"; id: string; text: string; seconds: number; sound: ArrayBuffer | null; answer: boolean };
 type Next = Sentence | { what: "view"; view: View } | { what: "note"; text: string } | { what: "clear" } | { what: "end" };
 
 const LONGEST = 30; // seconds: the service hears no more than that
@@ -27,6 +27,10 @@ export class Asking {
   note = "";
   clear = false;
   react: { id: string; since: number } | null = null;
+  /** The mood that the rules chose for this moment, and since when (performance.now()). */
+  mood: { id: string; since: number } | null = null;
+  /** The sentence that he speaks now: its id, and the second in it, from the sound itself. After its end it counts on, until the next one begins. */
+  voice: { id: string; seconds: () => number } | null = null;
   /** performance.now() of what counts: pressed or sent, asked, the first sound, the first sound of the answer. For the measurements. */
   times: Record<"stopped" | "asked" | "first" | "answer", number> = { stopped: 0, asked: 0, first: 0, answer: 0 };
   private next: Next[] = [];
@@ -44,7 +48,7 @@ export class Asking {
   private ask(): { id: string; at: At } {
     this.times = { stopped: performance.now(), asked: 0, first: 0, answer: 0 };
     const at = this.stop();
-    if (!this.active) Object.assign(this, { active: true, begun: false, answers: false, heard: "", caption: "", view: null, note: "", clear: false, now: "thinking", say: "", react: null });
+    if (!this.active) Object.assign(this, { active: true, begun: false, answers: false, heard: "", caption: "", view: null, note: "", clear: false, now: "thinking", say: "", react: null, mood: null, voice: null });
     this.problem = "";
     const id = `q${++this.many}`;
     this.open.add(id);
@@ -126,7 +130,8 @@ export class Asking {
     } else if (m.type === "view") this.add({ what: "view", view: m.view === "close" ? "close" : "board" });
     else if (m.type === "side_note") this.add({ what: "note", text: m.text });
     else if (m.type === "react" && m.what === "movement") this.react = { id: m.id, since: performance.now() };
-    else if (m.type === "sound" && m.question) this.add({ what: "sound", text: m.text, seconds: m.seconds, sound: m.silent ? null : sound, answer: this.answers });
+    else if (m.type === "react" && m.what === "expression") this.mood = { id: m.id, since: performance.now() };
+    else if (m.type === "sound" && m.question) this.add({ what: "sound", id: m.id, text: m.text, seconds: m.seconds, sound: m.silent ? null : sound, answer: this.answers });
   }
 
   private add(n: Next) {
@@ -153,6 +158,7 @@ export class Asking {
       this.times.first ||= performance.now();
       if (s.answer) this.times.answer ||= performance.now();
     };
+    this.voice = null;
     if (!s.sound) {
       begins();
       const timer = setTimeout(() => this.go(), s.seconds * 1000);
@@ -160,10 +166,13 @@ export class Asking {
       return;
     }
     const url = URL.createObjectURL(new Blob([s.sound], { type: "audio/wav" })), a = new Audio(url);
-    let over = false;
+    let over = false, ended = 0;
+    this.voice = { id: s.id, seconds: () => (ended ? s.seconds + (performance.now() - ended) / 1000 : a.currentTime) };
+    this.mood = null; // he speaks again: calm
     const end = (next: boolean) => {
       if (over) return;
       over = true;
+      ended = performance.now();
       a.pause();
       URL.revokeObjectURL(url);
       if (next) this.go();
@@ -185,7 +194,7 @@ export class Asking {
     void this.microphone?.close();
     this.microphone = null;
     if (!this.active) return;
-    Object.assign(this, { active: false, mic: "", view: null, note: "", clear: false, caption: "", now: "", say: "", react: null });
+    Object.assign(this, { active: false, mic: "", view: null, note: "", clear: false, caption: "", now: "", say: "", react: null, mood: null, voice: null });
     if (goOn) this.goOn();
   }
 

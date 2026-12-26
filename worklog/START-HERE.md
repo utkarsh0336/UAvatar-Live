@@ -31,9 +31,9 @@ Is repo (UAvatar-Live) par aage ka kaam karo. Desktop par Avatar Trainer ke prom
 
 | | |
 |---|---|
-| **Turn** | the desktop, since 26 December 2026, 09:04 IST |
-| **Handed over** | no, the desktop is working |
-| **Next step** | Avatar Trainer, **prompt 12 of 18** on the **desktop**: [face and lips](../docs/avatar-trainer/prompts/12.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. Then stop: 13 only when the owner says so. Prompts 14 to 17 only with the owner's yes and a limit in rupees |
+| **Turn** | free since the evening of 26 December 2026: the laptop may go on |
+| **Handed over** | yes, all code is on GitHub. The desktop may still make clips at night: that changes only its private folder, nothing in git |
+| **Next step** | Avatar Trainer, **prompt 13 of 18**, only when the owner says so: [AMD, Modal and RunPod, ready but not used](../docs/avatar-trainer/prompts/13.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. The desktop stopped after 12. Still open from prompt 10, only on the desktop: the clips that the owner has to accept (table in STATUS.md of the module). Prompts 14 to 17 only with the owner's yes and a limit in rupees |
 | **Waits for the owner** | nothing for prompts 6 and 7. The six pictures of the cards, see "Only on one device" |
 
 ## Routine
@@ -71,7 +71,7 @@ Only one device works at a time. Never both.
 | Nancy, live video call | FlashTalk-14B on eight rented GPUs was fast enough in a test on 22 December | not live; every run needs the owner's yes and a limit | [plan](../docs/FLASHTALK_LIVE_PLAN.md) |
 | Sofia | 3D avatar on the first page: 215 recorded lines, chosen by fixed rules, no language model | live | [STATUS](../docs/STATUS.md) |
 | Education prototype | Nancy teaches at a chalkboard | a prototype, not part of the website | [README](../education/README.md) |
-| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompts 1 to 9 and 11 of 18 are done, 10 is ready in code and its clips wait for the owner. The whole way works in the browser. Pictures, poses, the first clips and the voice are real now, the live face still practice | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md), [the owner's PDF](Avatar_Trainer_backend_prompts_English.pdf) |
+| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompts 1 to 9, 11 and 12 of 18 are done, 10 is ready in code and its clips wait for the owner. The whole way works in the browser. Pictures, poses, the first clips and the voice are real now; the live face is ready, but live it needs a larger card | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md), [the owner's PDF](Avatar_Trainer_backend_prompts_English.pdf) |
 | Work of 23 December on the desktop | sales, education and training as modules, classroom, 20 avatars | set aside, not on GitHub: local branch `backup/studio-classroom-2026-12-23` on the desktop. It clashes with the new website. Do not merge it unless the owner asks | |
 
 ## What the owner has decided
@@ -93,6 +93,7 @@ Only one device works at a time. Never both.
 | Laptop | six pictures of the cards in `frontend/public/local-media/`: `noa.jpg`, `eitan.jpg`, `riya.jpg`, `daniel.jpg`, `meera.jpg`, `kabir.jpg` | the cards on the desktop show letters until they are copied |
 | Laptop | key and script for the deploy of the website | a new deploy |
 | Desktop | RTX 3050: prompts 8 to 12 and 18 of the Avatar Trainer | real work on a GPU |
+| Desktop | the finished pictures, poses, clips and voice of the avatar Eitan, in the private folder of the module (`avatars/eitan`), and the page to look at them | the teacher with real movements on the laptop. Everything else (code, tests, prompt 13) works without them. The owner copies that folder by hand, never through git |
 | Desktop | sales library, router model and GPU speech of Nancy, outside the repository | Nancy at full speed on this PC; the live site does not need them |
 | Both, by hand | the newest `avatar-trainer-kit*.zip` in Downloads; `.env` files | the private files of the Avatar Trainer, unpacked by its setup command; keys never go into git or into the chat |
 

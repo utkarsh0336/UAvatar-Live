@@ -1,0 +1,210 @@
+"""The face server: one lesson at a time gets the pictures of the live face for the sound that it sends. It listens only on this computer; from outside it is reached
+through an SSH tunnel. It starts, stops and rents nothing.
+
+    python trainer/gpu/face_server/server.py <folder of live-face> <folder of live-face-ear> [--port 8803]
+    python trainer/gpu/face_server/server.py --drawn [--port 0]                                              for the tests: no graphics card, no face
+
+Then TRAINER_FACE=127.0.0.1:8803 for the service. Every message is: length (4 bytes, little endian), one letter, content.
+
+    to the server      I {"expression": id} newline PNG           the starting picture of a mood; {"expression": id, "same_as": other} newline: the same as another
+                       B {"turn", "expression"}                   a sentence begins
+                       A turn, number (4 bytes each), sound       16 bit, 16 kHz, one channel
+                       E {"turn"}                                 that was all of its sound
+                       X {"expression"}                           another mood, from the next pictures on, without a jump
+                       C {"turn"}                                 this sentence is not wanted any more
+    from the server    M {"type": "hello" | "ready" | "turn_done" | "problem", ...}
+                       F turn, number of the picture (4 bytes each), mood, newline, JPEG
+
+The protocol of benchmark/flashhead/pod/fh_stream_server.py, made smaller: between the sentences the pages show the clip of his mood, so there are no idle pictures here.
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import socket
+import struct
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import cv2
+import numpy as np
+from engine import SIDE, STEP, Drawn, FlashHead
+from PIL import Image
+
+MOST = 32 << 20  # bytes of one message
+
+
+def log(say: str) -> None:
+    print(time.strftime("%H:%M:%S"), say, flush=True)
+
+
+@dataclass
+class Turn:
+    id: int
+    sound: bytearray = field(default_factory=bytearray)
+    complete: bool = False
+
+
+class Lesson:
+    """One connection. This thread draws, a second one listens: a stop is heard while a picture is being made."""
+
+    def __init__(self, line: socket.socket, engine) -> None:
+        self.line, self.engine = line, engine
+        self.news, self.sending, self.open = threading.Condition(), threading.Lock(), True
+        self.pictures: deque[tuple[dict, bytes]] = deque()
+        self.turns: deque[Turn] = deque()
+        self.unwanted: set[int] = set()
+        self.moods: list[str] = []
+        self.mood = ""
+
+    # --- the line ---
+    def send(self, letter: bytes, content: bytes) -> None:
+        with self.sending:
+            self.line.sendall(struct.pack("<I", len(content) + 1) + letter + content)
+
+    def say(self, type: str, **more) -> None:
+        self.send(b"M", json.dumps({"type": type, **more}).encode())
+
+    def _exactly(self, n: int) -> bytes:
+        got = bytearray()
+        while len(got) < n:
+            if not (piece := self.line.recv(min(n - len(got), 1 << 20))):
+                raise ConnectionError
+            got += piece
+        return bytes(got)
+
+    def listens(self) -> None:
+        try:
+            while True:
+                length = struct.unpack("<I", self._exactly(4))[0]
+                if not 0 < length <= MOST:
+                    raise ConnectionError
+                body = self._exactly(length)
+                with self.news:
+                    self._hears(body[:1], body[1:])
+                    self.news.notify_all()
+        except (OSError, ValueError, KeyError, struct.error):  # the lesson has ended, or it does not speak this language
+            self.end()
+
+    def _hears(self, letter: bytes, content: bytes) -> None:
+        if letter == b"I":
+            head, _, png = content.partition(b"\n")
+            self.pictures.append((json.loads(head), png))
+        elif letter == b"A":
+            turn = struct.unpack("<I", content[:4])[0]
+            for t in self.turns:
+                if t.id == turn:
+                    t.sound += content[8:]
+        elif letter in b"BEXC":
+            m = json.loads(content)
+            if letter == b"B":
+                self.turns.append(Turn(m["turn"]))
+                self.mood = m["expression"]
+            elif letter == b"X":
+                self.mood = m["expression"]
+            elif letter == b"E":
+                for t in self.turns:
+                    t.complete |= t.id == m["turn"]
+            else:
+                self.unwanted.add(m["turn"])
+
+    def end(self) -> None:
+        with self.news:
+            self.open = False
+            self.news.notify_all()
+        try:
+            self.line.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    # --- the work ---
+    def run(self) -> None:
+        threading.Thread(target=self.listens, daemon=True).start()
+        try:
+            self.say("hello", renderer=self.engine.name, side=SIDE)
+            while self.open:
+                with self.news:
+                    self.news.wait_for(lambda: self.pictures or self.turns or not self.open)
+                    picture = self.pictures.popleft() if self.pictures else None
+                if not self.open:
+                    break
+                if picture:
+                    self._take(*picture)
+                elif self.turns:
+                    self._speak(self.turns[0])
+        except OSError:
+            pass  # the lesson has ended
+        except Exception as e:  # noqa: BLE001 - whatever breaks here: the lesson goes on without the live face, and it is said why
+            log(f"{type(e).__name__}: {e}")
+            try:
+                self.say("problem", say=f"The live face stopped: {type(e).__name__}.")
+            except OSError:
+                pass
+        finally:
+            self.end()
+            self.line.close()
+
+    def _take(self, about: dict, png: bytes) -> None:
+        mood = about["expression"]
+        if about.get("same_as"):
+            self.engine.same(mood, about["same_as"])
+        else:
+            self.engine.take(mood, Image.open(io.BytesIO(png)))
+        self.moods.append(mood)
+        if not self.pictures:
+            self.say("ready", expressions=self.moods)
+
+    def _speak(self, turn: Turn) -> None:
+        many, k = self.engine.many, 0
+        size = many * STEP * 2
+        while True:
+            with self.news:
+                self.news.wait_for(lambda: len(turn.sound) >= (k + many) * STEP * 2 or turn.complete or turn.id in self.unwanted or not self.open)
+                part, mood = bytes(turn.sound[k * STEP * 2: k * STEP * 2 + size]), self.mood
+                if turn.id in self.unwanted or not self.open or not part:
+                    break
+            self.engine.mood(mood)
+            pictures = self.engine.step(np.frombuffer(part.ljust(size, b"\0"), "<i2").astype(np.float32) / 32768)
+            for i, picture in enumerate(pictures):  # the last ones reach a little beyond the sound: they fill the pause after it
+                if turn.id in self.unwanted:
+                    break
+                jpeg = cv2.imencode(".jpg", picture[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
+                self.send(b"F", struct.pack("<II", turn.id, k + i) + mood.encode() + b"\n" + jpeg)
+            k += many
+        with self.news:
+            self.turns.popleft()
+            self.unwanted = {t for t in self.unwanted if t > turn.id}
+        if self.open:
+            self.say("turn_done", turn=turn.id)
+
+
+def main() -> None:
+    a = argparse.ArgumentParser(description="The face server of the Avatar Trainer.")
+    a.add_argument("model", type=Path, nargs="?")
+    a.add_argument("ear", type=Path, nargs="?")
+    a.add_argument("--port", type=int, default=8803)
+    a.add_argument("--drawn", action="store_true")
+    v = a.parse_args()
+    if not v.drawn and not (v.model and v.ear):
+        a.error("The folders of live-face and live-face-ear are missing.")
+    engine = Drawn() if v.drawn else FlashHead(v.model.resolve(), v.ear.resolve())
+    with socket.create_server(("127.0.0.1", v.port)) as door:
+        log(f"{engine.name}: ready on 127.0.0.1:{door.getsockname()[1]}")
+        lesson = work = None
+        while True:
+            line, _ = door.accept()
+            line.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            if lesson:  # the newest one counts: a page that was loaded again takes the place of the old one
+                lesson.end()
+                work.join()
+            lesson = Lesson(line, engine)
+            work = threading.Thread(target=lesson.run, daemon=True)
+            work.start()
+
+
+if __name__ == "__main__":
+    main()

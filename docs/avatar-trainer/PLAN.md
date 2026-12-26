@@ -141,6 +141,7 @@ Programs cannot see an extra finger: I look at all 96 clips once.
 - The server plans at least two seconds ahead. The browser has the exact clock, its sound, draws the ink, plays the clips and reports which stroke is drawn.
 - "Stop" happens in the browser at once, within 0.25 seconds, and is told to the server after that. So a slow line does not matter.
 - Messages from the browser: hello, ready, stroke, question (sound or text), clear or not clear, pause, go on, one step back, bye. From the server: plan, line, sound, caption, face picture, view, answer, side note, status, problem.
+- Pictures of the live face come only if the browser asks for them in its hello: each with its sentence, its second in it, the mood and the place of the head. The sound leads, a late one is dropped, and after a second without one the calm clip takes over.
 - Everything with a meaning is a fixed rule (`choice_rules.json`). A small model chooses only among neutral movements. The lesson also works without it.
 - After a lost connection the lesson goes on within 30 seconds at the same stroke.
 

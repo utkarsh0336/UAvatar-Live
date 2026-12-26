@@ -25,7 +25,9 @@ export class Live {
   problem = "";
   /** Everything that belongs to a question goes there, a sound together with its message. */
   asking: { take: (m: FromServer, sound: ArrayBuffer | null) => void; lost: () => void } | null = null;
-  private before: FromServer | null = null; // its sound is the next binary message
+  /** The pictures of the live face go there. */
+  face: { take: (m: Schemas["FacePicture"], jpeg: ArrayBuffer) => void } | null = null;
+  private before: FromServer | null = null; // its sound or picture is the next binary message
   private socket: WebSocket | null = null;
   private tries = 0;
   private ended = false;
@@ -44,17 +46,18 @@ export class Live {
       if (this.tries || this.lost) this.back++;
       this.open = true;
       this.tries = 0;
-      this.send({ type: "hello", lesson: this.lesson, at: this.stroke });
+      this.send({ type: "hello", lesson: this.lesson, at: this.stroke, face: !!this.face });
       this.changed();
     };
     s.onmessage = (e) => {
       if (typeof e.data !== "string") {
-        if (this.before) this.asking?.take(this.before, e.data as ArrayBuffer);
+        if (this.before?.type === "face") this.face?.take(this.before, e.data as ArrayBuffer);
+        else if (this.before) this.asking?.take(this.before, e.data as ArrayBuffer);
         this.before = null;
         return;
       }
       const m = JSON.parse(e.data) as FromServer;
-      if (m.type === "sound" && m.question && !m.silent) this.before = m;
+      if ((m.type === "sound" && m.question && !m.silent) || m.type === "face") this.before = m;
       else this.take(m);
     };
     s.onclose = () => {

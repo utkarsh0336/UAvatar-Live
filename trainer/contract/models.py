@@ -570,6 +570,8 @@ class Hello(Model):
     lesson: str
     at: At | None = None
     """After a lost connection: go on here. null: from the beginning."""
+    face: bool = False
+    """Send the pictures of the live face too."""
 
 
 class Ready(Model):
@@ -698,12 +700,31 @@ class Caption(Model):
     """"": the teacher."""
 
 
+class Head(Model):
+    """Where a head is in a picture or a clip. All as shares of the width of the picture."""
+
+    x: float
+    """The middle between forehead and chin."""
+    y: float
+    size: float
+    """From the forehead to the chin, as with a closed mouth."""
+    angle: float = 0
+    """To one shoulder, in degrees; clockwise is positive."""
+
+
 class FacePicture(Model):
     """One picture of the live face. The JPEG is the next binary message. A picture that comes too late is dropped."""
 
     type: Literal["face"]
+    sound: str
+    """The id of the sentence that he speaks in it."""
     at: Seconds
+    """From the beginning of this sentence. After its end a few more follow, until the mouth is closed."""
     expression: str
+    label: str = ""
+    """"Practice face": a stand-in that moves only the mouth of the still picture with the loudness."""
+    head: Head | None = None
+    """Where his head is in this picture, to put the face on the moving body."""
 
 
 class View(Model):

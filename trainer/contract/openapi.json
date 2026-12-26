@@ -2109,17 +2109,41 @@
       "const": "face",
       "type": "string"
      },
+     "sound": {
+      "description": "The id of the sentence that he speaks in it.",
+      "type": "string"
+     },
      "at": {
-      "$ref": "#/components/schemas/Seconds"
+      "$ref": "#/components/schemas/Seconds",
+      "description": "From the beginning of this sentence. After its end a few more follow, until the mouth is closed."
      },
      "expression": {
       "type": "string"
+     },
+     "label": {
+      "default": "",
+      "description": "\"Practice face\": a stand-in that moves only the mouth of the still picture with the loudness.",
+      "type": "string"
+     },
+     "head": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Head"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Where his head is in this picture, to put the face on the moving body."
      }
     },
     "required": [
      "type",
+     "sound",
      "at",
-     "expression"
+     "expression",
+     "label",
+     "head"
     ],
     "type": "object"
    },
@@ -2306,6 +2330,35 @@
     "type": "object",
     "description": "Goes on where it was stopped. null: as before."
    },
+   "Head": {
+    "additionalProperties": false,
+    "description": "Where a head is in a picture or a clip. All as shares of the width of the picture.",
+    "properties": {
+     "x": {
+      "description": "The middle between forehead and chin.",
+      "type": "number"
+     },
+     "y": {
+      "type": "number"
+     },
+     "size": {
+      "description": "From the forehead to the chin, as with a closed mouth.",
+      "type": "number"
+     },
+     "angle": {
+      "default": 0,
+      "description": "To one shoulder, in degrees; clockwise is positive.",
+      "type": "number"
+     }
+    },
+    "required": [
+     "x",
+     "y",
+     "size",
+     "angle"
+    ],
+    "type": "object"
+   },
    "Hello": {
     "additionalProperties": false,
     "description": "The first message.",
@@ -2327,6 +2380,11 @@
        }
       ],
       "description": "After a lost connection: go on here. null: from the beginning."
+     },
+     "face": {
+      "default": false,
+      "description": "Send the pictures of the live face too.",
+      "type": "boolean"
      }
     },
     "required": [

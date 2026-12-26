@@ -26,6 +26,7 @@
 }
 .tc-frame {
   position: relative;
+  container-type: inline-size;
   border-radius: 12px;
   overflow: hidden;
   background: #d9d8d3;
@@ -52,7 +53,9 @@
   left: 50%;
   bottom: 4%;
   transform: translateX(-50%);
+  width: max-content; /* else it gets only the half beside "left" and breaks early, over his beard */
   max-width: 86%;
+  text-wrap: pretty;
   margin: 0;
   padding: 6px 14px;
   border-radius: 8px;
@@ -64,6 +67,21 @@
 }
 .tc-caption:empty {
   display: none;
+}
+/* In a small picture the words would lie on his chin. There they stand below it, in a bar that is always there, so that nothing jumps. */
+@container (max-width: 560px) {
+  .tc-caption,
+  .tc-caption:empty {
+    position: static;
+    display: grid;
+    place-content: center;
+    transform: none;
+    width: auto;
+    max-width: none;
+    min-height: calc(2.7em + 12px);
+    border-radius: 0;
+    background: #1d1f24;
+  }
 }
 .tc-controls {
   display: flex;
@@ -143,4 +161,30 @@
 }
 .tc-clear {
   margin-top: 10px;
+}
+.tc-speaks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 14px 0 0;
+  padding: 8px 14px 10px;
+  border: 1px solid #dfe1e7;
+  border-radius: 12px;
+  accent-color: #5b3df5;
+}
+.tc-speaks legend {
+  padding: 0 6px;
+  color: #555b66;
+}
+.tc-speaks label {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  cursor: pointer;
+}
+.tc-speaks input {
+  flex: none;
+  width: 18px;
+  height: 18px;
 }

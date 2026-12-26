@@ -10,7 +10,10 @@ import { layNote, type Note } from "./board/note.ts";
 import { Asking } from "./player/asking.ts";
 import { Clip, classroom, drawBoard, Still, type Seen } from "./player/layers.ts";
 import { Live, type At } from "./player/live.ts";
-import { fit, prepare, sceneAt, standIn, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
+import { CloseUp, closeAt, moodAt, type Speaks } from "./player/closeup.ts";
+import { LiveFace, type Spoken } from "./player/face.ts";
+import { headOf, OnBody } from "./player/onbody.ts";
+import { fit, prepare, sceneAt, shows, standIn, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
 import "./teacher.css";
 
 const BASE = "/trainer";
@@ -71,6 +74,10 @@ export function TeacherPage() {
 const CLIPS = 16;
 /** The frame of a clip on the stage (poses.json, clip_frame.covers). */
 const CLIP_FRAME: [number, number, number, number] = [0, -40, 960, 960];
+/** The length of a clip that begins and ends in the same pose, and the place where this browser remembers the setting of the live face. */
+const ONE_CLIP = 81 / 16, SPEAKS = "uavatar-trainer-speaks";
+/** With "speak in the close-up" the side note on the board is shown for so many milliseconds; after that it stands below the picture. */
+const NOTE_READ = 6000;
 
 function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loaded & { clips: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null), frame = useRef<HTMLDivElement>(null);
@@ -81,24 +88,31 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   // A question: the buttons of this drawing of the page stop the clock and let it go on.
   const buttons = useRef({ stop: (): At => ({ step: "", part: 0, stroke: 0 }), goOn: () => {} });
   const [asking] = useState(() => new Asking(() => line.current, () => buttons.current.stop(), () => buttons.current.goOn()));
+  // The live face, on the body or in the close-up.
+  const [face] = useState(() => new LiveFace());
+  const [onBody] = useState(() => new OnBody());
+  const [closeUp] = useState(() => new CloseUp());
+  const [speaks, setSpeaks] = useState<Speaks>(() => (localStorage.getItem(SPEAKS) === "close" ? "close" : "body"));
   const noted = useRef<{ text: string; since: number; note: Note | null }>({ text: "", since: 0, note: null });
   const [question, setQuestion] = useState("");
   useEffect(() => {
     const where = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${BASE}/avatars/${avatar.id}/live`;
     const live = (line.current = new Live(where, lesson.id, () => setVersion((v) => v + 1)));
     live.asking = asking;
+    live.face = face;
     const ready = setInterval(() => live.send({ type: "ready", until: clock.current.t }), 500);
     return () => {
       clearInterval(ready);
       asking.finish(false);
       live.close();
     };
-  }, [avatar.id, lesson.id, asking]);
+  }, [avatar.id, lesson.id, asking, face]);
   const cues = useMemo(() => line.current?.cues ?? [], [version]); // eslint-disable-line react-hooks/exhaustive-deps
   const clipsOf = useRef(new Map<string, Clip>());
+  const moodNow = useRef(""); // the clip of the mood that plays in the close-up
   const [known, setKnown] = useState(0); // clips that are loaded: from then on it is known where his hand is in them
   // The real clip that a movement plays: its own, or one that stands in for it.
-  const real = useMemo(() => avatar.movements.filter((m) => m.file && !m.practice).map((m) => m.id), [avatar.movements]);
+  const real = useMemo(() => avatar.movements.filter(shows).map((m) => m.id), [avatar.movements]);
   const plays = useMemo(() => new Map(avatar.movements.map((m) => [m.id, real.includes(m.id) ? m.id : standIn(m.id, real, base.ways)])), [avatar.movements, real, base.ways]);
   const geometry = useMemo<Geometry>(() => {
     const [left, top, side] = CLIP_FRAME, clipOf = (id: string) => clipsOf.current.get(plays.get(id) ?? "");
@@ -113,7 +127,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     return { ...base, cues, tips, film };
   }, [base, cues, known, plays]); // eslint-disable-line react-hooks/exhaustive-deps
   const board = useMemo(() => lay(lesson, cues, base.stage), [lesson, cues, base.stage]);
-  const [shown, setShown] = useState({ t: 0, playing: false, say: "", view: "board" as View, page: 0, pages: 1, ask: asked(asking) });
+  const [shown, setShown] = useState({ t: 0, playing: false, say: "", view: "board" as View, page: 0, pages: 1, face: "", ask: asked(asking) });
   const [view, setView] = useState<"auto" | View>("auto");
   const [lookAt, setLookAt] = useState<number | null>(null); // an older page that I look at
   const moments = useMemo(() => prepare(geometry, board), [geometry, board]);
@@ -123,18 +137,9 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   const sounds = useMemo(() => new Map(lesson.steps.filter((s) => s.audio).map((s) => [s.id, Object.assign(new Audio(), { preload: "none", src: file(avatar.id, folder + s.audio) })])), [lesson, avatar.id, folder]);
   const voice = useRef<HTMLAudioElement | null>(null);
 
-  /** The clip of a movement, if it has one: made ready a little before it is needed. `begin`: it waits at a later place, where he goes on after a piece was left out. */
-  const clipFor = (movement: string, begin = 0) => {
-    const played = plays.get(movement) ?? movement, made = avatar.movements.find((m) => m.id === played && m.file), id = begin ? `${played} from ${begin}` : played;
-    if (!made || (made.practice && !clips)) return null;
-    const all = clipsOf.current;
-    let c = all.get(id);
-    if (!c) {
-      const path = file(avatar.id, made.file);
-      c = new Clip(path, made.practice ? "" : path.replace(/[^/]+$/, "clip.json"), begin);
-      if (!made.practice) void c.ready.then(() => setKnown((n) => n + 1));
-    }
-    // The clip that was needed last stands at the end. The first ones go: a browser plays only so many videos on one page.
+  /** A clip by its name. The one that was needed last stands at the end; the first ones go: a browser plays only so many videos on one page. */
+  const clipOf = (id: string, make: () => Clip) => {
+    const all = clipsOf.current, c = all.get(id) ?? make();
     all.delete(id);
     all.set(id, c);
     for (const [old, x] of all) {
@@ -143,6 +148,45 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       all.delete(old);
     }
     return c;
+  };
+  /** A finished clip knows where his head and the tip are (clip.json beside it); one of practice mode does not. */
+  const made = (m: { file: string; practice: boolean }, begin = 0) => new Clip(file(avatar.id, m.file), m.practice ? "" : file(avatar.id, m.file).replace(/[^/]+$/, "clip.json"), begin);
+  /** The clip of a movement, if it has one: made ready a little before it is needed. `begin`: it waits at a later place, where he goes on after a piece was left out. */
+  const clipFor = (movement: string, begin = 0) => {
+    const played = plays.get(movement) ?? movement, m = avatar.movements.find((m) => m.id === played && m.file);
+    if (!m || (m.practice ? !clips : !shows(m))) return null;
+    return clipOf(begin ? `${played} from ${begin}` : played, () => {
+      const c = made(m, begin);
+      if (!m.practice) void c.ready.then(() => setKnown((n) => n + 1));
+      return c;
+    });
+  };
+
+  const calm = lesson.mood === "serious" ? "serious" : "neutral";
+  /**
+   * His mood in the close-up as a clip. The calm one runs on and on: also while the lesson stands still, and while he speaks without a live face.
+   * In practice mode the still picture stands in, unless clips were asked for.
+   */
+  const moodClip = (t: number, speaks: boolean) => {
+    const now = performance.now() / 1000, asks = asking.mood && { id: asking.mood.id, seconds: now - asking.mood.since / 1000 };
+    const mood = (!speaks && (asking.active ? asks : clock.current.playing && moodAt(geometry.cues, t, calm))) || { id: calm, seconds: 0 };
+    const of = (id: string) => avatar.expressions.find((e) => e.id === id && e.file && (clips || !e.practice));
+    const one = (mood.seconds < ONE_CLIP && of(mood.id)) || of(calm);
+    moodNow.current = one ? `mood ${one.id}` : "";
+    if (!one) return { id: mood.id, clip: null };
+    const c = clipOf(moodNow.current, () => made(one)), seconds = one.id === calm ? now % ONE_CLIP : mood.seconds;
+    if (!c.showing()) return { id: mood.id, clip: null };
+    c.play(seconds, 1);
+    return { id: mood.id, clip: { who: c, seconds, head: c.head } };
+  };
+
+  /** Which sentence sounds now, and how far it is: from the sound itself, because the lips follow it. */
+  const spokenAt = (t: number): Spoken | null => {
+    if (asking.active) return asking.voice && !asking.mic ? { id: asking.voice.id, seconds: asking.voice.seconds() } : null;
+    if (!clock.current.playing || clock.current.waiting) return null;
+    const cue = geometry.cues.filter((c) => c.what === "say" && c.at <= t).pop(), sound = cue && sounds.get(cue.step);
+    if (!cue) return null;
+    return { id: cue.step, seconds: sound && !sound.paused && !sound.ended ? sound.currentTime : t - cue.at };
   };
 
   /** What is seen of him at this moment: the clip of the movement, or still pictures, of which one turns into the next in the middle of a movement. */
@@ -254,36 +298,39 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         clipFor(m.id);
         if (later) clipFor(m.id, leave + later);
       }
-      const m = scene.movement, keep = [...(m?.pieces ?? []).map((p) => clipFor(m!.id, p.from)), asking.react && clipFor(asking.react.id)];
+      const m = scene.movement, keep = [...(m?.pieces ?? []).map((p) => clipFor(m!.id, p.from)), asking.react && clipFor(asking.react.id), clipsOf.current.get(moodNow.current)];
       for (const clip of clipsOf.current.values()) if (!keep.includes(clip)) clip.rest();
       for (const cue of geometry.cues) {
         const s = cue.what === "say" && cue.at + cue.seconds > t && cue.at < t + 5 ? sounds.get(cue.step) : null;
         if (s && s.preload !== "auto") s.preload = "auto";
       }
-      const page = lookAt ?? pageAt(board, t), want = view !== "auto" ? view : (asking.active && asking.view) || scene.view;
+      const page = lookAt ?? pageAt(board, t), noteRead = noted.current.text === asking.note && performance.now() - noted.current.since > NOTE_READ;
+      // With the setting "body" he is seen as half body before the board all the time; the large face comes only with its button, or with the setting "close".
+      const inClose = asking.active ? asking.view !== "board" || noteRead : closeAt(geometry.cues, t, planned), own = speaks === "close" && inClose ? "close" : "board";
+      const want = view !== "auto" ? view : own;
+      const spoken = spokenAt(t), live = face.see(spoken), mood = moodClip(t, !!spoken && !live);
       const stage = geometry.stage.size;
       if (want === "close" && poses.face) {
-        // The close-up fills the picture: its photo is cut to the width of the stage, the face a little above the middle.
-        const [x, , w, h] = geometry.poses.face.frame, scale = stage[0] / w;
-        ctx.fillStyle = "#d9d8d3";
-        ctx.fillRect(0, 0, stage[0], stage[1]);
-        poses.face.draw(ctx, 0, x * scale, (stage[1] - h * scale) * 0.35, w * scale, h * scale);
+        closeUp.draw(ctx, [stage[0], stage[1]], { who: poses.face, seconds: 0, head: geometry.poses.face?.head ?? null }, mood.clip, live);
       } else {
         if (noted.current.text !== asking.note) noted.current = { text: asking.note, since: performance.now(), note: layNote(asking.note, board.pages[page], t, geometry.stage) };
         const { note, since } = noted.current;
-        drawBoard(ctx, room, geometry.stage, board, page, t, seenAt(scene, c.playing), asking.active && asking.view ? [0, 0] : scene.offset, note && { note, seconds: (performance.now() - since) / 1000 });
+        const inPose = (who: unknown) => geometry.poses[Object.keys(poses).find((id) => poses[id] === who) ?? ""]?.head;
+        const seen = seenAt(scene, c.playing).map((x) => ({ ...x, who: onBody.put(x.who, headOf(x.who, inPose(x.who)), live) }));
+        drawBoard(ctx, room, geometry.stage, board, page, t, seen, asking.active && asking.view ? [0, 0] : scene.offset, note && { note, seconds: (performance.now() - since) / 1000 });
       }
-      (window as unknown as { __teacher: unknown }).__teacher = { ...scene, page, pages: board.pages.length, strokes: board.pages[page].strokes.filter((s) => s.start <= t).length };
+      (window as unknown as { __teacher: unknown }).__teacher = { ...scene, view: want, asks: asking.active, mood: mood.id, face: live && { expression: live.expression, share: live.share, head: live.head }, page, pages: board.pages.length, strokes: board.pages[page].strokes.filter((s) => s.start <= t).length };
       setShown((s) => {
-        const next = { t: Math.round(t * 10) / 10, playing: c.playing, say: words(lesson, scene.say), view: want, page, pages: pageAt(board, t) + 1, ask: asked(asking) };
+        const next = { t: Math.round(t * 10) / 10, playing: c.playing, say: words(lesson, scene.say), view: want, page, pages: pageAt(board, t) + 1, face: face.label, ask: asked(asking) };
         return JSON.stringify(s) === JSON.stringify(next) ? s : next;
       });
       frameId = requestAnimationFrame(tick);
     };
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [geometry, board, moments, room, poses, sounds, lesson, view, lookAt, asking]);
+  }, [geometry, board, moments, room, poses, sounds, lesson, view, lookAt, asking, speaks, face, onBody, closeUp]);
 
+  useEffect(() => () => face.dispose(), [face]);
   useEffect(() => () => {
     clipsOf.current.forEach((c) => c.dispose());
     clipsOf.current.clear();
@@ -316,7 +363,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     go, length: geometry.length, cues: geometry.cues, poses: geometry.poses, stage: geometry.stage, covered,
     live: () => { const l = line.current!; return { open: l.open, until: l.until, lost: l.lost, back: l.back, stroke: l.stroke, problem: l.problem, waiting: clock.current.waiting }; },
     cut: () => line.current?.cut(),
-    asking,
+    asking, face, mood: () => clipsOf.current.get(moodNow.current)?.state() ?? null,
     /** For the test: the whole plan from the session, as the browser would get it while the lesson runs. */
     learn: async () => {
       const l = line.current!;
@@ -375,6 +422,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         <p className="tc-who">
           {avatar.name}, {avatar.person === "ai" ? "an AI teacher, not a real person" : "an avatar"}
           {practice && <span className="tc-label">Practice: {practice}</span>}
+          {shown.face && <span className="tc-label">{shown.face}: only the mouth moves, with the loudness of the voice</span>}
           {real.length > 0 && real.length < avatar.movements.length && (
             <span className="tc-label">{real.length} of {avatar.movements.length} movements are ready. Where one is missing, he waits, writes or stands still.</span>
           )}
@@ -413,6 +461,19 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         )}
         <button type="button" onClick={() => void frame.current?.requestFullscreen?.()}>Full screen</button>
       </div>
+      <fieldset className="tc-speaks">
+        <legend>While he speaks</legend>
+        {(["body", "close"] as const).map((v) => (
+          <label key={v}>
+            <input type="radio" name="tc-speaks" value={v} checked={speaks === v} onChange={() => {
+              localStorage.setItem(SPEAKS, v);
+              setSpeaks(v);
+              setView("auto");
+            }} />
+            {{ body: "Face on the body", close: "Close-up; the board view only to write and point" }[v]}
+          </label>
+        ))}
+      </fieldset>
       <section className="tc-ask" aria-label="Ask a question">
         <form onSubmit={(e) => {
           e.preventDefault();

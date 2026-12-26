@@ -2,7 +2,7 @@
 
 Read this first in every session. Keep it short: facts, not stories. Newest on top.
 
-**Next prompt:** 12, on the desktop. On 26 December 2026 the owner asked for 9 to 12 on the same day, with helpers that work side by side. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop did 5, 6 and 7. Now the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12. Prompts 14 to 17 never start without the owner's yes and a limit in rupees.
+**Next prompt:** 13, only when the owner says so. 8 to 12 were done on the desktop on 26 December 2026; the owner said to stop after 12. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop did 5, 6 and 7. Now the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12. Prompts 14 to 17 never start without the owner's yes and a limit in rupees.
 
 | Prompt | State | Tried on | Evidence |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 | 9 The desktop's own GPU: pictures and poses | **done** | desktop | From Eitan's front photo alone five other sides that pass every check; all eight poses pass: where he faces the class the head differs by 0.24 % in size and 0.5 px in place at most. A pose takes 2 to 3.5 min for four tries, with 5.6 GB. Every picture looked at enlarged, beside the real photos. `verify-trainer.mjs` 105 of 105 checks in Chrome. Values below; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51926752632) green on Windows and Linux |
 | 10 Movements: from two pictures to a finished clip | **code ready, clips wait for the owner** | desktop | not done yet: the owner has to look at the twelve clips of `first_test` and accept them. Six are good and in use, six are being made again. Seventeen tries so far: six good, seven refused by the owner, two by my own eyes, two turns that a check or my eye did not trust. A clip of 81 pictures takes 8.3 to 11.3 minutes in the model and 2 to 3 more for finishing, with 6.26 GB at most. Joins in the sample lesson with eight real clips and still pictures for the refused ones: 44, none left out, the largest 0.66 of the usual change from picture to picture (1.0 allowed); a leap of 12 pixels put in on purpose was found at all 44. The code, its tests and the player are complete. Values below |
 | 11 The voice | **done** | desktop | the owner let Claude choose one of the four voices: “calm”. The 20 test sentences are understood completely, each at its first try (95 % wanted); the whole sample lesson is spoken in this voice, 23 of 23 parts at their stroke. After a question the ready sentence comes in 0.009 s at most, but the first word of the answer itself takes 6.2 s in the middle and 13.5 s at most: too slow on this card, a number for the rented GPU. Values below |
-| 12 Face and lips | open, desktop | | |
+| 12 Face and lips | **done** | desktop | with the stand-in, the lesson and five questions in both views and both settings; the lips at most 52 ms from the voice (100 allowed), measured on recordings of the page. `verify-face.mjs` 21 of 21 checks, with the smart board over the whole picture. The real face made a film of 18.5 s on this card, 25 times slower than live. Expressions: none of the 16 is made yet, all stand in the queue of the desktop. Values below |
 | 13 AMD, Modal and RunPod, ready but not used | open | | |
 | 14 First test on a rented GPU | needs my yes | | |
 | 15 The full training of Eitan | needs my yes | | |
@@ -247,13 +247,45 @@ A spoken question (a sound file stood for the microphone): first word 0.02 s aft
 - **The add-on for the voice** (voice.read, voice.train): the 135 sentences, the list of sounds, the configuration and the choice of the best state are ready. Tried with four steps: 29 s, at most 6.06 GB, and the loss of the sentences kept back went from 0.9008 to 0.8953. So the full add-on fits on this PC, about 18 minutes; it is only worth it if the test stays at 100 % and an ear hears no difference.
 - **Not tried:** the full add-on; other languages than English; an ear of a person for all sounds. Changed in `trainer/data`: `voice.json` has a fixed “seed” for each voice, no old value was changed; `spoken.json` is new.
 
+## Prompt 12: face and lips (desktop, 26 December 2026)
+
+| What | Result |
+|---|---|
+| Lips against the voice, stand-in, on recordings of the page (minus: the lips come first; 100 ms allowed) | setting “Face on the body”: -17 ms; setting “Close-up”: -25 ms in the close-up, -52 ms on the body |
+| Pictures of the face, ten answers and two lessons | 7,939 came, 8 too late and dropped, none shown more than 14 ms after its sound; 0 % of the lesson without the live face |
+| Mood of the face against the rules | 0 of 8,255 pictures of the page differ |
+| Five questions in the lesson, both settings | five of five answers with the live face, he goes on at most 0.03 s beside his place |
+| No picture for a second | the calm picture comes; back in full 0.15 s after the pictures come again |
+| Film of the real face on the RTX 3050 | 18.5 s of film, 463 pictures of 512 x 512, in 461 s and 42 s of loading: 25 times slower than live; 6.75 GB, 13.2 GB of main memory while loading |
+| Lips of the real face at the 15 sounds m, b, p | closed (0.006 open, 0.056 on average while he speaks), 10 to 30 ms before the voice |
+| Light of the film from picture to picture | the wall changes by 0.4 of 255 in the middle, 2.9 at most; before the repair 5.9 |
+
+- **One interface** (`trainer/live/face.py`): starting pictures in, one sentence of sound in, pictures with their time out, another expression at any moment, stop, state. Behind it stands SoulX-FlashHead with Model_Pro on a large card (`TRAINER_FACE` names the address of its face server, `trainer/gpu/face_server`, copied from `benchmark/flashhead` and changed), or a stand-in everywhere else.
+- **The stand-in, "Practice face",** moves only the mouth of the still picture with the loudness. The page says so beside his name.
+- **The sound leads.** The browser shows the picture that belongs to the second of the sound; one that comes too late is dropped, and after a second without one the clip of his mood takes over.
+- **In the board view** the live face lies on the moving body: place, size and angle from both heads, the light and the colour of the skin from the body, a soft edge inside the hair and the ears. The setting "While he speaks" chooses between "Face on the body" and "Close-up; the board view only to write and point".
+- **The real one on this card:** 18.5 s of film in 461 s, so 25 times slower than live. For a film yes, live it needs a larger card (prompt 14). `python -m trainer.steps.face film` makes it.
+- **Found on the way:** FlashHead matches its colours in 16 bit; an even wall turned greener by up to 6 steps of 255 and the light on his skin flickered. In 32 bit nothing moves. The glow of every finished stroke was painted again for each picture: a full page came down to 1 or 2 pictures a second, now 60.
+- **The licence:** the page of the weights says "other"; below it says that the Pro variant with VAE_WAN is Apache 2.0 as a whole. Model_Lite is never loaded. A lawyer checks this before the first sale.
+- **Expressions:** the 16 clips are planned with the code of prompt 10 and stand in the queue of the desktop; none is made yet. Until then a calm picture stands in. The finished ones are looked at by a person.
+- **Not tried:** the face server with the real face in a live lesson (it needs a large card, prompt 14); the 16 expressions as real clips; other languages than English; a real phone (only its width was tried); the contrast of the words under him was not measured
+
+**The look, changed on the owner's word (26 December 2026).** Like a class on YouTube: he stands as half body in front, and the black smart board fills the whole picture behind him, with a soft light behind his place so that dark hair can be seen. The grey wall and his reflection are gone. The large face comes only when it is chosen; the plan no longer switches to it by itself. Writing, stylus and poses are where they were. `WALL` in `trainer/live/face.py` was (217, 216, 211) and is (55, 64, 75).
+
+**What the owner wants in the end (26 December 2026), and what is still missing for it.**
+
+1. One uploaded photo, and three hours later a teacher with all gestures. The way from one photo is built, but no avatar has gone all of it for real. This PC needs about 16.5 hours for the 96 clips if every first try is good, so three hours need several rented cards: prompts 13 to 15, with the owner's yes and limit.
+2. An avatar is trained once and stays as a card; for a new subject it is not trained again. This is how it is built.
+3. Later a knowledge base, not now. A subject in it is divided into classes and lectures by the system, and on the card of an avatar one chooses the subject. The lecture comes with its timing: what to say, when to write, when to ask. No prompt has this yet: `KNOWLEDGE.md` has the door for a finished lesson, not the making of one. Today one address serves the whole module.
+
 ## Money
 
-Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small models of the checks (69 MB, MIT and Apache 2.0), Python 3.12 (22 MB) where it is missing, for prompt 9 FLUX.2 [klein] 4B (16.0 GB, Apache 2.0), and for prompt 10 Wan2.2 I2V A14B in 4 bit with its add-ons (25.9 GB, Apache 2.0), BiRefNet (0.44 GB, MIT), RIFE 4.25 (23 MB, MIT) and SAM 2.1 small (0.18 GB, Apache 2.0); each group has about 3 GB of Python packages; for prompt 11 VoxCPM2 (5.0 GB, Apache 2.0).
+Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small models of the checks (69 MB, MIT and Apache 2.0), Python 3.12 (22 MB) where it is missing, for prompt 9 FLUX.2 [klein] 4B (16.0 GB, Apache 2.0), and for prompt 10 Wan2.2 I2V A14B in 4 bit with its add-ons (25.9 GB, Apache 2.0), BiRefNet (0.44 GB, MIT), RIFE 4.25 (23 MB, MIT) and SAM 2.1 small (0.18 GB, Apache 2.0); each group has about 3 GB of Python packages; for prompt 11 VoxCPM2 (5.0 GB, Apache 2.0); for prompt 12 SoulX-FlashHead Pro with its ear (6.9 GB; the page says “other”, a lawyer checks it before a sale).
 `imageio-ffmpeg` is BSD-2-Clause. The ffmpeg inside is GPL: it runs only as a program of its own and is never copied into this repository. Before the module goes to other people as one package, look at this again.
 
 ## Sessions
 
+- 26 December 2026, desktop: prompt 12. Face and lips. Found on the way and repaired: the light of the real face flickered (its colours were matched in 16 bit); the glow of every finished stroke was painted again for each picture; the real head moves by up to 5.7 % of the picture, and the face would have trembled on the body; a picture that had come in time could still be shown up to a second later when no newer one was there. On the owner's word the smart board now fills the whole picture.
 - 26 December 2026, desktop: prompt 11. The voice with VoxCPM2 on the desktop's own card. Found on the way and repaired: two words of lines on the board were cut in the middle, because the ear is up to 0.6 s wrong at the beginning of a word; the answer model stayed on the processor for half an hour after a job (19 to 25 s for an answer). The stand-in voice was heard by the ear although nobody uses the times of its words: without it a sentence takes 1.19 s instead of 2.36 s in the middle.
 - 26 December 2026, desktop: prompt 10. Movements with Wan2.2 I2V on the desktop's own card. Found on the way and repaired: a double hand and a half transparent shirt in fast pictures; a hand that was green for one picture; a wall with a wrong green at the edge of the window; he stopped dead at the end of a clip; tiny jerks of somebody who only breathes. After a power cut a clip now goes on at its last finished step.
 - 26 December 2026, desktop: prompt 9, pictures and poses. Found on the way and repaired: an avatar.json from an older version gave a 500 at the check; the page of a real run said “Practice mode”; an ear counted as an eye in the enlarged pictures; hair in the green light had black stairs at its edge.

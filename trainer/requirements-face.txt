@@ -1,0 +1,18 @@
+# The Python for the live face (envs/face): `python -m trainer.store get live-face` installs it. Only for a device with an NVIDIA card.
+# All free for commercial use: torch (BSD), transformers, diffusers, accelerate, opencv (Apache 2.0), loguru, einops, pyloudnorm (MIT). Kept out: mediapipe, xfuser, xformers and
+# flash-attn, which its page lists: they are for several cards or for cutting out the face, and there are none for Windows.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+# The program of the model changes a class of transformers and asks for exactly this version.
+transformers==4.57.3
+diffusers==0.35.1
+accelerate==1.16.0
+safetensors==0.8.0
+opencv-python-headless==5.1.0.95
+imageio-ffmpeg==0.8.2
+pillow==13.0.0
+einops==0.8.1
+loguru==0.7.3
+pyloudnorm==0.1.1
+PyYAML==6.0.5

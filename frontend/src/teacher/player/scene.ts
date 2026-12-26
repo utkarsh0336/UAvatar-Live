@@ -4,6 +4,7 @@
  */
 import { glowsAt, pageAt, penAt, type Board, type Cue, type Pen, type Stage } from "../board/board.ts";
 import type { Point } from "../board/strokes.ts";
+import type { Head } from "./face.ts";
 
 export interface PoseInfo {
   /** Its picture in the folder of the avatar. */
@@ -18,6 +19,8 @@ export interface PoseInfo {
   top: number | null;
   /** How far the picture reaches below the stage: so far he can be moved up. */
   below: number;
+  /** Where his head is in the picture, if he looks into the camera: the live face goes there. */
+  head?: Head | null;
 }
 export interface Geometry {
   cues: Cue[];

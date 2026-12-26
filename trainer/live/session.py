@@ -115,14 +115,17 @@ def _problem(say: str) -> LiveProblem:
     return LiveProblem(type="problem", problem=Problem(say=say))
 
 
-async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str | bytes], Awaitable[None]], session: Session, talk: Callable | None = None) -> None:
+async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str | bytes], Awaitable[None]], session: Session, talk: Callable | None = None,
+              face: Callable | None = None) -> None:
     """Reads the browser and answers, until it says bye or goes. An answer to a question comes while the browser is read further: `talk` makes the part that
-    does it from the function that sends. TRAINER_LIVE_DELAY makes each way of the line slower, for the tests."""
+    does it from the function that sends. `face` makes the part with the pictures of the live face in the same way (faces.py). TRAINER_LIVE_DELAY makes each way of the line slower, for the tests."""
     delay = float(os.environ.get("TRAINER_LIVE_DELAY", "0") or 0)
     line: asyncio.Queue[tuple[float, list[str | bytes]]] = asyncio.Queue()
     clock = asyncio.get_running_loop().time
 
     async def out(m: FromServer, sound: bytes = b"") -> None:
+        if faces:
+            faces.sees(m, sound)
         line.put_nowait((clock() + delay, [m.model_dump_json(), *[sound] * bool(sound)]))  # a sound directly behind its message
 
     async def sends() -> None:
@@ -135,6 +138,7 @@ async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str
             line.task_done()
 
     sender = asyncio.create_task(sends())
+    faces = face(out) if face else None
     questions = talk(out) if talk else None
     try:
         while not sender.done():
@@ -152,6 +156,8 @@ async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str
                 await out(_problem(f"{'.'.join(str(p) for p in first['loc']) or 'This message'}: {first['msg']}."))
                 continue
             try:
+                if faces:
+                    faces.hears(message)
                 if isinstance(message, Question | Clear) and session.started:
                     if questions is None:
                         await out(_problem("Questions cannot be asked here. The lesson goes on."))
@@ -178,5 +184,7 @@ async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str
     finally:
         if questions:
             await questions.stop()
+        if faces:
+            await faces.stop()
         sender.cancel()
         await asyncio.gather(sender, return_exceptions=True)

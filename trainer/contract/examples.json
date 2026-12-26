@@ -1099,7 +1099,8 @@
    "step": "s09",
    "part": 2,
    "stroke": 1
-  }
+  },
+  "face": true
  },
  "Ready": {
   "type": "ready",
@@ -1218,8 +1219,22 @@
  },
  "FacePicture": {
   "type": "face",
-  "at": 31.24,
-  "expression": "neutral"
+  "sound": "s09",
+  "at": 1.24,
+  "expression": "neutral",
+  "label": "Practice face",
+  "head": {
+   "x": 0.5,
+   "y": 0.48,
+   "size": 0.5,
+   "angle": -0.9
+  }
+ },
+ "Head": {
+  "x": 0.5,
+  "y": 0.48,
+  "size": 0.5,
+  "angle": -0.9
  },
  "View": {
   "type": "view",

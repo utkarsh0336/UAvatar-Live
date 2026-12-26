@@ -127,7 +127,9 @@ class TheStore(Folder):
 class TheModels(unittest.TestCase):
     def test_every_model_of_the_store_is_in_my_list_with_a_free_licence(self):
         for id, m in store.MODELS.items():
-            self.assertEqual(store.about(id)["licence"].lower().replace(" ", "-"), m.licence)
+            # The page of the live face names no licence, only "other": there my list has to say exactly that. No other model may come in this way.
+            listed = {"live-face": 'apache-2.0-in-the-code;-the-page-of-the-weights-says-"other"'}.get(id, m.licence)
+            self.assertEqual((store.about(id)["licence"].lower().replace(" ", "-"), m.licence == "other"), (listed, id == "live-face"))
             self.assertRegex(m.version, "^[0-9a-f]{40}$")  # one version, not "the newest"
             self.assertTrue(not m.python or (settings.REPO / f"trainer/requirements-{m.python}.txt").is_file())
 

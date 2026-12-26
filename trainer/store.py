@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 import venv
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -42,12 +42,19 @@ class Model:
     version: str
     files: tuple[str, ...]
     licence: str  # as its page has to name it
+    with_it: tuple[str, ...] = field(default=(), kw_only=True)  # models that it cannot work without: "get" loads them too
+    code: tuple[str, str] = field(default=(), kw_only=True)  # its program: the address for git, and the one version of it. It lies beside the model, in "code"
     python: str = ""  # its environment: envs/<python>, from trainer/requirements-<python>.txt
     python_gb: float = 0  # to load
     also: tuple[Model, ...] = ()  # what it needs from other pages, into the same folder
 
 
 MODELS = {  # by the id in trainer/data/models.json
+    # Its page says "other", and below "Component Licenses": the weights and VAE_Wan are Apache 2.0, "If you only use Pro variant (VAE_WAN), the whole workflow is
+    # under Apache-2.0". Model_Lite and VAE_LTX (Open RAIL-M) are never loaded.
+    "live-face": Model("SoulX-FlashHead-1_3B", "Soul-AILab/SoulX-FlashHead-1_3B", "74d81686a7bd750b276ec1ade295bc4077c5868a", ("Model_Pro/*", "VAE_Wan/*", "README.md"), "other", "face", 3.0,
+                       with_it=("live-face-ear",), code=("https://github.com/Soul-AILab/SoulX-FlashHead", "8ca0f753181ec972eb6eff8455638f0878a74317")),
+    "live-face-ear": Model("wav2vec2-base-960h", "facebook/wav2vec2-base-960h", "22aad52d435eb6dbaf354bdad9b0da84ce7d6156", ("model.safetensors", "*config.json"), "apache-2.0"),
     "pictures": Model("FLUX.2-klein-4B", "black-forest-labs/FLUX.2-klein-4B", "e7b7dc27f91deacad38e78976d1f2b499d76a294",
                       ("transformer/*", "text_encoder/*", "tokenizer/*", "vae/*", "scheduler/*", "model_index.json"), "apache-2.0", "pictures", 3.0),
     # trainer/steps/clips_program.py says why these: the video model in 4 bit, the add-ons for four steps, the reader of the text in 6 bit, the picture packer and the settings
@@ -84,7 +91,7 @@ def python(name: str) -> Path:
 
 def there(id: str) -> bool:
     """Everything has arrived: the list of checksums is written last."""
-    return (folder(id) / LIST).is_file() and (not MODELS[id].python or _packages_there(MODELS[id].python))
+    return (folder(id) / LIST).is_file() and (not MODELS[id].python or _packages_there(MODELS[id].python)) and _code_there(id) and all(map(there, MODELS[id].with_it))
 
 
 # --- the page of the model ---
@@ -181,6 +188,31 @@ def environment(name: str, say: str) -> None:
     (big(f"envs/{name}") / "packages.txt").write_bytes(wanted.read_bytes())
 
 
+# --- the program of a model ---
+def _git(*words: str, at: Path) -> str:
+    return subprocess.run(["git", "-C", at, *words], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+
+
+def _code_there(id: str) -> bool:
+    """The number of a version is a checksum of all its files, so git itself says whether they are the right ones."""
+    to = folder(id) / "code"
+    try:
+        return not MODELS[id].code or (to / ".git").is_dir() and _git("rev-parse", "HEAD", at=to) == MODELS[id].code[1]
+    except (OSError, subprocess.CalledProcessError):
+        return False
+
+
+def _load_code(id: str) -> None:
+    (address, version), to = MODELS[id].code, folder(id) / "code"
+    try:
+        if not (to / ".git").is_dir():
+            subprocess.run(["git", "init", "--quiet", to], check=True)
+        _git("fetch", "--quiet", "--depth", "1", address, version, at=to)
+        _git("-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", version, at=to)
+    except (OSError, subprocess.CalledProcessError):
+        raise Refused(f"The program of the model did not arrive from {address}. Try again later.") from None
+
+
 # --- the three commands ---
 def get(id: str) -> None:
     m, card = MODELS[id], about(id)
@@ -206,6 +238,12 @@ def get(id: str) -> None:
     write(to / LIST, {"model": m.repo, "version": m.version, "licence": m.licence, "files": want} | ({"also": [{"model": a.repo, "version": a.version} for a in m.also]} if m.also else {}))
     if m.python:
         environment(m.python, "The free Python packages for it are loaded ...")
+    if not _code_there(id):
+        print(f"  code      {m.code[0]}, version {m.code[1][:8]}", flush=True)
+        _load_code(id)
+    for other in m.with_it:
+        if not there(other):
+            get(other)
     print("Ready.")
 
 
@@ -226,8 +264,9 @@ def main(words: list[str]) -> int:
     match words:
         case ["list"]:
             show()
-        case ["get", id] if id in MODELS:
-            get(id)
+        case ["get", *ids] if ids and set(ids) <= set(MODELS):
+            for id in ids:
+                get(id)
         case ["check", *ids] if set(ids) <= set(MODELS):
             wrong = 0
             for id in ids or [i for i in MODELS if (folder(i) / LIST).is_file()]:

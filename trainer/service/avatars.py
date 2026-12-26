@@ -28,7 +28,7 @@ from ..files import gone, move, write
 from ..gpu import PLACES
 from ..jobs import ledger
 from ..jobs.plan import home, plan
-from ..live import knowledge, session, talk, timeline
+from ..live import faces, head, knowledge, session, talk, timeline
 from ..live.sentences import folder_of, print_of
 from ..live.speech import Own, Speech, own_voice
 from ..names import LESSON, NOT_YET, PICTURES, TIMELINE, TRACK
@@ -260,6 +260,7 @@ class Service:
         cues = timeline.plan(Lesson.model_validate_json(lesson.read_bytes()))
         made = timeline.teacher({r.id: r.file for r in a.poses if r.file}, cutouts, a.example, lambda f: _top(self.store.file(id, f)),
                                 lambda f: _size(self.store.file(id, f)), lambda f: _tip(self.store.file(id, f)), {r.id for r in a.poses if r.file and not r.practice})
+        head.on_poses(made["poses"], lambda f: self.store.file(id, f))
         body = json.dumps({"cues": [c.model_dump(mode="json") for c in cues], "length": timeline.length(cues)} | made, ensure_ascii=False).encode()
         return StreamingResponse(iter([body]), 200, {"Cache-Control": "no-store", "Content-Length": str(len(body))}, "application/json")
 
@@ -546,7 +547,8 @@ class Service:
             try:
                 self._warm(speech, lesson)
                 await session.run(functools.partial(_hears, socket), functools.partial(_says, socket), lesson_session, lambda send: talk.Talk(
-                    lesson_session, self.contents, speech, send, functools.partial(self._pass_on, id, lesson.id)))
+                    lesson_session, self.contents, speech, send, functools.partial(self._pass_on, id, lesson.id)),
+                    faces.of_avatar(a, self.store.avatars / id, lesson_session))
             finally:
                 self.lessons -= 1
                 later = threading.Timer(REST, lambda: self.lessons or self.speech.rest())

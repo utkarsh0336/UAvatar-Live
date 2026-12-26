@@ -44,6 +44,7 @@ avatar = m.Avatar(
     voices=[voice], poses=[pose], movements=[clip], expressions=[smile],
     others=[m.Result(id="look", name=names.OTHERS["look"][1], state="done", file="look/try-01/look.safetensors", tries=1)])
 
+head = m.Head(x=0.5, y=0.48, size=0.5, angle=-0.9)
 EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     # an avatar
     avatar, m.Short(**short), problem, dark.limit, dark, bad, m.Upload(file="IMG_2041.HEIC", photo=bad, problem="Too dark"), pose, pose.closer[0], avatar.pictures[1], voice, clip,
@@ -65,12 +66,13 @@ EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     m.Lesson(**lesson | {"steps": lesson["steps"][:4], "questions": lesson["questions"][:1]}), m.LessonStep(**lesson["steps"][3]), m.LessonQuestion(**lesson["questions"][0]),
     m.LessonPlace(step="s09", part=2), writing, m.Spoken(**lesson["when_not_sure"]),
     # the browser in a live lesson
-    at, m.Hello(type="hello", lesson="equation-1", at=at), m.Ready(type="ready", until=18), m.Stroke(type="stroke", at=at),
+    at, m.Hello(type="hello", lesson="equation-1", at=at, face=True), m.Ready(type="ready", until=18), m.Stroke(type="stroke", at=at),
     m.Question(type="question", id="q1", at=at, text="What does 3x mean?"), m.Clear(type="clear", question="q1", clear=True), m.Pause(type="pause", at=at), m.GoOn(type="go_on"),
     m.Back(type="back"), m.Bye(type="bye"),
     # the server in a live lesson
     cue, m.Plan(type="plan", start=12, until=20, cues=[cue]), m.Line(type="line", step="s04", page=1, line=1, color="white", parts=[writing]), sound.words[0], sound,
-    m.Caption(type="caption", at=31.2, seconds=1.9, text="Three x means three times x."), m.FacePicture(type="face", at=31.24, expression="neutral"),
+    m.Caption(type="caption", at=31.2, seconds=1.9, text="Three x means three times x."),
+    m.FacePicture(type="face", sound="s09", at=1.24, expression="neutral", label="Practice face", head=head), head,
     m.View(type="view", at=30, view="close"),
     m.Answer(type="answer", question="q1", heard="what does three x mean", sentences=["Three x means three times x.", "It is x, plus x, plus x."], sure=True, about_lesson=True,
              passed_on=False, sources=["equation-1"]),

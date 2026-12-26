@@ -133,8 +133,9 @@ try {
     await until("second_yes");
     check("Eitan is trained in practice mode", true);
   }
-  const eitan = await api("/avatars/eitan"), real = eitan.movements.filter((m) => m.file && !m.practice).map((m) => m.id);
-  if (REAL) check("Eitan has his real poses and clips", eitan.poses.every((p) => p.file && !p.practice) && real.length > 0, `${real.length} clips: ${real.join(", ")}`);
+  const eitan = await api("/avatars/eitan"), real = eitan.movements.filter((m) => m.file && !m.practice && m.state === "done" && m.word !== "again").map((m) => m.id);
+  const refused = eitan.movements.filter((m) => !real.includes(m.id) && !m.practice && (m.file || m.word === "again" || m.state === "waiting")).map((m) => m.id);
+  if (REAL) check("Eitan has his real poses and clips", eitan.poses.every((p) => p.file && !p.practice) && real.length > 0, `${real.length} clips: ${real.join(", ")}; refused or not finished, a still picture or a stand-in instead: ${refused.join(", ") || "none"}`);
 
   browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio",
     "--disable-gpu", "--enable-unsafe-swiftshader"] }); // the graphics card belongs to the models

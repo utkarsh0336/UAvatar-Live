@@ -30,6 +30,7 @@ In the folder of the repository:
 | `python -m trainer.run_job <folder>` | does one job by hand, for example one of `work/jobs`. The worker does it in the same way |
 | `python -m trainer practice` | shows one practice run in this window, about a minute |
 | `python -m trainer voice` | once, for the desktop: the voice and the ear for questions in the live lesson, 1.3 GB in an environment of their own. The answers come from Ollama: `ollama pull qwen3.5:4b`. Without them questions are typed, answers are read, and what he cannot answer goes to the human teacher |
+| `python -m trainer.steps.face film "Hello, class."` | a film of the live face with this text, not live: 20 seconds take about nine minutes on a card with 8 GB. Once before it: `python -m trainer.store get live-face`, 7 GB |
 | `python -m trainer.store list` | the large free models: name, size, licence and its page, folder. `get pictures` reads the licence again, says the size and loads the model with its own Python, once; `check` compares every file with its checksum |
 | `python -m trainer contract` | after a change in `contract`: writes `openapi.json`, the examples, and the types of the pages (`frontend/src/studio/contract.ts`) again |
 
@@ -38,7 +39,8 @@ Ctrl+C ends it. After a `git pull` that changed the packages, the next start loa
 The browser test of the pages is `node scripts/verify-trainer.mjs` in the folder `frontend`, about a minute.
 
 The browser test of the teacher and his lesson is `node scripts/verify-teacher.mjs`, four minutes. The one of the questions is `node scripts/verify-questions.mjs`
-(with `--http` through the stand-in for the knowledge base), about three minutes: it needs the voice and Ollama, so it runs on the desktop only.
+(with `--http` through the stand-in for the knowledge base), about three minutes: it needs the voice and Ollama, so it runs on the desktop only. The one of the live
+face is `node scripts/verify-face.mjs`, with `--quick` a shorter one; `python -m trainer lips <recording>` measures how far the lips are from the voice.
 
 The pages use the service only with the switch `VITE_TRAINER=1`. The setup writes it into `frontend/.env.local`, so `npm run dev` has it too, and the commands above set it
 themselves. Without it the pages are the preview. A build (`npm run build`) is for the public website and always the preview, whatever stands in `.env.local`.
@@ -79,11 +81,11 @@ Each group has a Python of its own, about 3 GB. Free on the disk have to be 20 G
 | `contract` | everything that pages, service, jobs and live lesson say to each other: `models.py`, `calls.py`; `openapi.json` and `examples.json` are made from them |
 | `service` | the web server with every call of the contract. `store.py` keeps the folders of the avatars, `states.py` has the one table of all states and allowed changes, `transfer.py` sends and takes in a whole avatar as one zip, `runs.py` plans the jobs, enters the results and watches the limit, `watch.py` starts the worker and starts it again when it dies |
 | `jobs` | `plan.py`: what an avatar needs minus what is there; `ledger.py`: the money; `worker.py`: the process that does the jobs |
-| `gpu` | the places where jobs run. `base.py` says what every place can do; `practice.py`: machines that do not exist; `desktop.py`: the graphics card of this PC |
+| `gpu` | the places where jobs run. `base.py` says what every place can do; `practice.py`: machines that do not exist; `desktop.py`: the graphics card of this PC. `face_server` is the program of the live face for a large card |
 | `steps` | the work itself, one function for each kind of job. `practice.py` makes the stand-ins, `pictures.py` the missing sides of a person, `poses.py` the eight poses with the geometry in `figure.py`, `clips.py` the movements between two poses, `finish.py` what makes a clip of them: colours, cut-out, 25 pictures a second, the tip of the stylus, the head. The files `*_program.py` hold the large models and run in Pythons of their own |
 | `store.py`, `tools.py` | the large models of this device; the programs that hold them, one at a time |
 | `run_job.py` | does one job in one folder, the same way on every place |
-| `live` | the live lesson. `rules.py` and `chooser.py` choose the movements, `session.py` sends the plan, `talk.py` leads through a question, `knowledge.py` is the one door for contents ([KNOWLEDGE.md](../docs/avatar-trainer/KNOWLEDGE.md)), `sums.py` checks every sum, `speech.py` speaks and hears, `spoken.py` writes names, signs and units as they are spoken (`data/spoken.json`: add your names there) |
+| `live` | the live lesson. `rules.py` and `chooser.py` choose the movements, `session.py` sends the plan, `talk.py` leads through a question, `knowledge.py` is the one door for contents ([KNOWLEDGE.md](../docs/avatar-trainer/KNOWLEDGE.md)), `sums.py` checks every sum, `face.py` is the one door for the live face (the real one behind the address in `TRAINER_FACE`, else a stand-in), `faces.py` keeps it with the voice, `speech.py` speaks and hears, `spoken.py` writes names, signs and units as they are spoken (`data/spoken.json`: add your names there) |
 | `video.py` | writes and reads clips |
 | `checks` | what is checked in a photo and in a clip; `joins.py` compares the end of each clip with the beginning of the next |
 | `files.py` | writes a file under another name first and then renames it: a file that is there is complete |

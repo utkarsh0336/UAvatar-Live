@@ -6,6 +6,7 @@ import itertools
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -21,6 +22,7 @@ from unittest import mock
 import httpx
 from PIL import Image, ImageDraw
 
+from .. import small_models
 from ..contract import Avatar, Lesson, Problem, calls
 from ..files import gone, write
 from ..jobs.plan import LISTS
@@ -34,6 +36,14 @@ MODELS = big("models")
 TEMP = tempfile.gettempdir()  # a running service moves it into its own folder
 PYTHON = getattr(sys, "_base_executable", sys.executable)  # on Windows sys.executable is only a small program that starts this one
 QUICK = {"TRAINER_PRACTICE_PACE": "0.02", "TRAINER_PRACTICE_SIDE": "160"}  # practice mode without its pauses, and with small clips
+
+
+def with_small_models(folder: Path) -> None:
+    """The small models of the checks for a data folder of a test. The large ones lie beside them and are many gigabytes: they are never copied."""
+    (folder / "models").mkdir(parents=True, exist_ok=True)
+    for name in small_models.FILES:
+        if (MODELS / name).is_file():
+            shutil.copy2(MODELS / name, folder / "models" / name)
 
 
 @cache

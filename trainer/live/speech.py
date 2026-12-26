@@ -163,7 +163,7 @@ class Speech:
 
     def hear(self, sound: bytes, hint: str = "") -> str | None:
         """None: this device cannot hear. Empty: nothing was understood. The sound is not kept."""
-        if not self.there():
+        if not self.there() or os.environ.get("TRAINER_EAR") == "off":  # a test without a spoken question saves its 1.6 GB
             return None
         try:
             return self._ask("hear", {"hear": base64.b64encode(sound[:MOST_SOUND]).decode(), "hint": hint}).get("text", "")

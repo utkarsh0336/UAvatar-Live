@@ -1,7 +1,8 @@
 /**
- * The layers of the picture, from back to front: the classroom, the ink, a faint reflection of the teacher in the glass, the teacher.
+ * The layers of the picture, from back to front: the classroom, the ink, the teacher.
  * A teacher is a still cut-out or a clip with its mask: both have the same interface, so the player does not care which one it has.
  */
+import { Written } from "../board/written.ts";
 import type { Note } from "../board/note.ts";
 import { glowsAt, inkAt, type Board, type Stage } from "../board/board.ts";
 import { drawGlow, drawStroke } from "../board/ink.ts";
@@ -215,35 +216,28 @@ export class Over implements Teacher {
   }
 }
 
-/** The classroom of poses.json, drawn: a light grey wall, the black smart board at the right, its glass a little brighter at the top left. */
+/** Behind him, in the board view and in the close-up: so bright that his dark hair stands out. The live face gets the same colour behind it (trainer/live/face.py). */
+export const LIT = "#37404b";
+
+/** The black smart board fills the whole picture, as in a class on video. A soft light lies on it behind his place, a thin dark frame around it. */
 export function classroom(stage: Stage): HTMLCanvasElement {
-  const [W, H] = stage.size, glass = stage.board_glass;
-  const out = Object.assign(document.createElement("canvas"), { width: W, height: H }), ctx = out.getContext("2d")!;
-  const wall = ctx.createRadialGradient(W * 0.08, H * 0.35, 40, W * 0.45, H * 0.5, W * 0.85);
-  wall.addColorStop(0, "#f4f3ef");
-  wall.addColorStop(1, "#d9d8d3");
-  ctx.fillStyle = wall;
+  const [W, H] = stage.size, out = Object.assign(document.createElement("canvas"), { width: W, height: H }), ctx = out.getContext("2d")!;
+  const board = ctx.createLinearGradient(0, 0, W, H);
+  board.addColorStop(0, "#15181c");
+  board.addColorStop(1, "#0a0c0f");
+  ctx.fillStyle = board;
   ctx.fillRect(0, 0, W, H);
-  const frame = { left: glass.left - 11, top: glass.top - 11, right: glass.right + 11, bottom: glass.bottom + 15 };
   ctx.save();
-  ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
-  ctx.shadowBlur = 22;
-  ctx.shadowOffsetY = 10;
-  ctx.fillStyle = "#1c1e21";
-  ctx.beginPath();
-  ctx.roundRect(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top, 8);
-  ctx.fill();
+  ctx.translate(330, 330); // his head, where he stands and speaks
+  ctx.scale(430, 420);
+  const light = ctx.createRadialGradient(0, 0, 0, 0, 0, 2);
+  for (let k = 0; k <= 10; k++) light.addColorStop(k / 10, `rgba(55, 64, 75, ${k < 10 ? Math.exp(-2 * (k / 5) ** 2).toFixed(3) : 0})`); // LIT, as a bell curve
+  ctx.fillStyle = light;
+  ctx.fillRect(-2, -2, 8, 4);
   ctx.restore();
-  const g = ctx.createLinearGradient(glass.left, glass.top, glass.right, glass.bottom);
-  g.addColorStop(0, "#15181c");
-  g.addColorStop(1, "#0a0c0f");
-  ctx.fillStyle = g;
-  ctx.fillRect(glass.left, glass.top, glass.right - glass.left, glass.bottom - glass.top);
-  const shine = ctx.createLinearGradient(glass.left, glass.top, glass.left + 260, glass.top + 300); // the window of the room, faint in the glass
-  shine.addColorStop(0, "rgba(255, 255, 255, 0.05)");
-  shine.addColorStop(1, "rgba(255, 255, 255, 0)");
-  ctx.fillStyle = shine;
-  ctx.fillRect(glass.left, glass.top, 420, 360);
+  ctx.strokeStyle = "#1f2226";
+  ctx.lineWidth = 10;
+  ctx.strokeRect(0, 0, W, H);
   return out;
 }
 
@@ -256,31 +250,26 @@ export interface Seen {
   arm?: Arm;
 }
 
+const written = { page: new Written(), note: new Written() };
+
 /** Draws the board view of one second. A picture that fades in lies over the one that fades out, so nothing shines through him. */
 export function drawBoard(ctx: CanvasRenderingContext2D, room: HTMLCanvasElement, stage: Stage, board: Board, page: number, t: number, teachers: Seen[], offset: [number, number],
   note: { note: Note; seconds: number } | null = null) {
-  const glass = stage.board_glass, [W, H] = stage.size;
+  const [W, H] = stage.size;
   ctx.clearRect(0, 0, W, H);
   ctx.drawImage(room, 0, 0);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(glass.left, glass.top, glass.right - glass.left, glass.bottom - glass.top);
-  ctx.clip();
   const shown = board.pages[page];
   if (!note?.note.alone) {
+    const ink = inkAt(shown, t);
     for (const g of glowsAt(shown, t)) drawGlow(ctx, g, t);
-    for (const { stroke, part } of inkAt(shown, t)) drawStroke(ctx, stroke, part);
+    written.page.draw(ctx, ink.filter((i) => i.part >= 1).map((i) => i.stroke));
+    for (const { stroke, part } of ink) if (part < 1) drawStroke(ctx, stroke, part);
   }
-  for (const s of note?.note.strokes ?? []) if (s.start <= note!.seconds) drawStroke(ctx, s, s.end <= note!.seconds ? 1 : (note!.seconds - s.start) / Math.max(1e-6, s.end - s.start));
-  // His reflection: faint, soft, mirrored at the left edge of the glass.
-  ctx.filter = "blur(5px)";
-  ctx.translate(2 * glass.left + 60, 0);
-  ctx.scale(-1, 1);
-  for (const [i, { who, seconds, share, frame, arm }] of teachers.entries()) {
-    ctx.globalAlpha = 0.07 * (i ? share : 1);
-    who.draw(ctx, seconds, frame[0] + offset[0], frame[1] + offset[1], frame[2], frame[3], arm);
+  if (note) {
+    const { note: { strokes }, seconds } = note;
+    written.note.draw(ctx, strokes.filter((s) => s.end <= seconds));
+    for (const s of strokes) if (s.start <= seconds && seconds < s.end) drawStroke(ctx, s, (seconds - s.start) / (s.end - s.start));
   }
-  ctx.restore();
   for (const [i, { who, seconds, share, frame, arm }] of teachers.entries()) {
     ctx.globalAlpha = i ? share : 1;
     who.draw(ctx, seconds, frame[0] + offset[0], frame[1] + offset[1], frame[2], frame[3], arm);

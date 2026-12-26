@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+import wave
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,7 +26,8 @@ from fastapi.routing import APIRoute
 from PIL import Image
 
 from ..contract import Avatar, Lesson, Yes, calls, schema
-from ..files import safe
+from ..contract.models import FacePicture
+from ..files import safe, write
 from ..lists import load
 from ..live import timeline
 from ..names import PICTURES
@@ -33,7 +35,7 @@ from ..service import avatars, states
 from ..service.kit import KEPT
 from .. import small_models
 from ..settings import data
-from .helper import KIT, WithService, drawn, said, small_eitan, unlike
+from .helper import KIT, WithService, drawn, said, small_eitan, unlike, with_small_models
 
 NOA = data() / "site-media/studio/noa"
 
@@ -181,6 +183,44 @@ class TheCalls(WithService):
             self.assertEqual([m["type"] for m in answers], said)
             self.assertIn(words, answers[-1]["reason"])
 
+    def test_the_live_face_comes_only_if_the_page_asks_for_it(self):
+        """Each picture directly behind its message, with its sentence, its second in it and the mood of the rules. Without a graphics card it is the stand-in, and it says so."""
+        id, lesson, tone = self.ask.checked(), load("sample_lesson"), io.BytesIO()
+        with wave.open(tone, "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", ""))
+            w.writeframes(b"\0\x20\0\xe0" * 24000)
+        with self.ask.store.edit(id) as (a, _):
+            made = next(r for r in a.others if r.id == "lesson")
+            made.state, made.practice, made.file = "done", True, "lesson/try-01/lesson.json"
+        folder = self.data / "avatars" / id / "lesson/try-01"
+        write(folder / "lesson.json", json.dumps(lesson).encode())
+        for step in lesson["steps"][:3]:
+            write(folder / step["audio"], tone.getvalue())
+
+        async def begin(asks: bool) -> list[dict]:
+            up, got, enough = asyncio.Queue(), [], asyncio.Event()
+
+            async def send(message: dict) -> None:
+                got.append(message)
+                if message.get("bytes"):
+                    enough.set()
+            up.put_nowait({"type": "websocket.connect"})
+            up.put_nowait({"type": "websocket.receive", "text": json.dumps({"type": "hello", "lesson": lesson["id"], "face": asks})})
+            line = asyncio.create_task(self.ask.running.server.config.app({"type": "websocket", "path": f"/avatars/{id}/live", "query_string": b"", "subprotocols": [], "headers": [(b"host", b"127.0.0.1")]}, up.get, send))
+            try:
+                await asyncio.wait_for(enough.wait(), 20 if asks else 1)
+            except TimeoutError:
+                self.assertFalse(asks, "no picture came")
+            up.put_nowait({"type": "websocket.disconnect", "code": 1000})
+            await asyncio.wait_for(line, 10)
+            return got
+        got = [m for m in asyncio.run(begin(True)) if m["type"] == "websocket.send"]
+        first = next(i for i, m in enumerate(got) if m.get("bytes"))
+        said = FacePicture.model_validate_json(got[first - 1]["text"])
+        self.assertEqual((said.sound, said.at, said.expression, said.label, said.head), (lesson["steps"][0]["id"], 0, "smile", "Practice face", None))  # nobody is in the drawn photo: no head
+        self.assertEqual(got[first]["bytes"][:3], b"\xff\xd8\xff")
+        self.assertFalse([m for m in asyncio.run(begin(False)) if m.get("bytes") or '"type":"face"' in m.get("text", "")])
+
     def test_the_page_with_all_calls(self):
         answer = self.ask.http.get("/docs")
         self.assertEqual(answer.status_code, 200)
@@ -285,10 +325,8 @@ class PhotosAndFiles(WithService):
     @unittest.skipUnless(KIT.is_dir() and NOA.is_dir() and not small_models.missing(), "the kit or the small models are missing on this device")
     def test_another_person(self):
         """Noa's photos in an avatar with Eitan's front photo: each of them is another person. Without the front photo it is not checked yet."""
-        import shutil
-        from .helper import MODELS
         self.ended(self.ask)
-        shutil.copytree(MODELS, self.data / "models", ignore=lambda folder, names: [n for n in names if "whisper" in n])
+        with_small_models(self.data)
         ask = self.ask = self.started()
         id = ask.new()
         mine = ask.send(id, "head_front", picture=(KIT / "photos/head_front.png").read_bytes())[0]["photo"]
@@ -825,10 +863,8 @@ class Eitan(WithService):
 
     @unittest.skipUnless(KIT.is_dir(), "the kit is not on this device")
     def test_the_real_one(self):
-        import shutil
-        from .helper import MODELS
         shutil.copytree(KIT, self.data / "avatars/eitan")
-        shutil.copytree(MODELS, self.data / "models", ignore=lambda folder, names: [n for n in names if "whisper" in n]) if MODELS.is_dir() else None
+        with_small_models(self.data)
         if (kept := self.data / "avatars/eitan" / KEPT).is_file():
             kept.replace(kept.with_name("avatar.json"))
         self.ask = self.started()
