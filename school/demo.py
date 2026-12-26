@@ -32,8 +32,11 @@ def modules() -> list[str]:
 
     done = []
     for found in sorted((REPO / "school" / "modules").glob("*/practice.py")):
-        if importlib.import_module(f"school.modules.{found.parent.name}.practice").build():
-            done.append(found.parent.name)
+        try:
+            if importlib.import_module(f"school.modules.{found.parent.name}.practice").build():
+                done.append(found.parent.name)
+        except Exception as e:  # noqa: BLE001 - the practice data of one module never stops the app
+            print(f"The practice data of module {found.parent.name} could not be loaded: {type(e).__name__}: {e}", flush=True)
     return done
 
 
