@@ -1,0 +1,45 @@
+import { useState } from "react";
+import { call, Refused } from "../../kit/api";
+import { useTexts } from "../../kit/texts";
+import { Button, Pill, Wrong } from "../../kit/ui";
+import { Question as Shown, ready, type Given, type Item, type Way } from "./parts";
+import "./learning.css";
+
+/** What the classroom (module 2) gets with classroom.send(..., "quiz", {"question": ...}): one question without its key. */
+interface Sent {
+  quiz: string;
+  id: string;
+  n: number;
+  of: number;
+  kind: Item["kind"];
+  text: string;
+  body: Item["body"];
+  language: string;
+  marks: number;
+}
+
+/** `<Offered name="learning.Question" question={...} onAnswer={...} />`: one question of a quiz in class, with every way to answer. The answer goes to module 5. */
+export function Question({ question, onAnswer }: { question: Sent; onAnswer?: () => void }) {
+  const { t } = useTexts();
+  const [given, setGiven] = useState<Given>({});
+  const [way, setWay] = useState<Way>("text");
+  const [saved, setSaved] = useState(false);
+  const [wrong, setWrong] = useState<Refused>();
+  const [id] = useState(() => crypto.randomUUID());
+  if (!question?.id) return null;
+  const item: Item = { id: question.id, n: question.n, kind: question.kind, level: 1, topic: {}, text: question.text, body: question.body ?? {}, key: null, marks: question.marks, source: "" };
+  const send = () =>
+    call("POST", `/learning/quizzes/${question.quiz}/answers`, { id, question_id: question.id, way, given }).then(
+      () => (setSaved(true), setTimeout(() => onAnswer?.(), 1500)),
+      (e: Refused) => (e.problem.code === "answered" ? (setSaved(true), onAnswer?.()) : setWrong(e)),
+    );
+  return (
+    <div className="ln-offered">
+      <Shown item={item} of={question.of} lang={question.language} given={given} onGiven={setGiven} way={way} onWay={setWay} locked={saved} />
+      <Wrong error={wrong} />
+      <div className="ks-row">
+        {saved ? <Pill kind="good">{t("learning.play.is_saved")}</Pill> : <Button kind="primary" icon="check" disabled={!ready(item.kind, given, item)} onClick={() => void send()}>{t("learning.play.save")}</Button>}
+      </div>
+    </div>
+  );
+}

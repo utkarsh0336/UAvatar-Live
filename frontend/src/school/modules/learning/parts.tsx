@@ -1,0 +1,253 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useTexts } from "../../kit/texts";
+import { Button, Icon, keepMath } from "../../kit/ui";
+
+/** What every page of module 5 shares: the kinds of questions, a question with all ways to answer, the pictures, the voice, an answer as text. */
+export type Kind = "one" | "many" | "number" | "text" | "match" | "picture";
+export type Names = Record<string, string>;
+export interface Item {
+  id: string;
+  n: number;
+  kind: Kind;
+  level: number;
+  topic: Names;
+  text: string;
+  body: { options?: string[]; left?: string[]; right?: string[] };
+  key: { right?: number | number[]; value?: string; within?: number; pairs?: number[]; ideas?: { says: string; words: string[] }[] } | null;
+  marks: number;
+  source: string;
+  answers?: number;
+  right?: number;
+}
+export type Given = { choice?: number; choices?: number[]; value?: string; text?: string; pairs?: number[] };
+export type Way = "voice" | "text" | "picture";
+export interface Marked {
+  points: number;
+  out_of: number;
+  correct: boolean | null;
+  how: "key" | "sum" | "rubric" | "teacher" | "nobody";
+  final: boolean;
+  why: { found?: { idea: number; says: string; at: [number, number]; words: string }[]; missing?: number[]; read?: string | false; wanted?: string };
+  note: string;
+  by: string | null;
+  at: string;
+}
+
+/** The name of a topic in the language of the page, else in English. */
+export const named = (names: Names | undefined, language: string) => (names ? names[language] || names.en || "" : "");
+/** Numbers of the page: 1.5 → "1.5", "١٫٥" */
+export const number = (n: number, language: string) => new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(n);
+
+/** Mathematics and words of a question, in its own language and direction. Every formula stays whole and left to right. */
+export function Said({ text, lang, as = "span" }: { text: string; lang?: string; as?: "span" | "p" | "b" }) {
+  const Tag = as;
+  return <Tag dir="auto" lang={lang}>{keepMath(text)}</Tag>;
+}
+
+// --- pictures: drawn here, never a photo ---------------------------------------------------------------------------------------------------------------------
+
+export const PICTURES = ["balance_left", "balance_level", "balance_right", "triangle", "square", "circle"] as const;
+export function Picture({ name, size = 96 }: { name: string; size?: number }) {
+  const tilt = name === "balance_left" ? -12 : name === "balance_right" ? 12 : 0;
+  return (
+    <svg className="ln-picture" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+      {name.startsWith("balance") && (
+        <g>
+          <path d="M50 30 L50 86 M34 88 H66" />
+          <g transform={`rotate(${tilt} 50 30)`}>
+            <path d="M14 30 H86" />
+            <path d="M14 30 L6 52 H22 Z M86 30 L78 52 H94 Z" className="ln-picture__fill" />
+          </g>
+          <circle cx="50" cy="30" r="4" className="ln-picture__fill" />
+        </g>
+      )}
+      {name === "triangle" && <path d="M50 16 L88 82 H12 Z" className="ln-picture__fill" />}
+      {name === "square" && <rect x="18" y="18" width="64" height="64" rx="4" className="ln-picture__fill" />}
+      {name === "circle" && <circle cx="50" cy="50" r="34" className="ln-picture__fill" />}
+    </svg>
+  );
+}
+
+// --- the voice: only on this device ---------------------------------------------------------------------------------------------------------------------------
+
+const VOICE: Record<string, string> = { en: "en-US", he: "he-IL", ar: "ar-SA" };
+type Ear = { lang: string; processLocally?: boolean; interimResults: boolean; start(): void; stop(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; onerror: (() => void) | null };
+type EarClass = { new (): Ear; available?: (o: { langs: string[]; processLocally: boolean }) => Promise<string> };
+
+/**
+ * Reading aloud uses the voice of the browser, on this device. Listening only where the browser listens ON this device (processLocally):
+ * the voice of a child never leaves it. Where that is not possible, there is no button for it; the answer is typed or chosen.
+ */
+export function useVoice(language: string) {
+  const [can, setCan] = useState(false);
+  const ear = useRef<Ear | null>(null);
+  useEffect(() => {
+    const Kind = ((window as unknown as { SpeechRecognition?: EarClass }).SpeechRecognition) as EarClass | undefined;
+    if (!Kind?.available) return void setCan(false);
+    let here = true;
+    Kind.available({ langs: [VOICE[language] ?? "en-US"], processLocally: true }).then((state) => here && setCan(state === "available"), () => here && setCan(false));
+    return () => void (here = false);
+  }, [language]);
+  const listen = () =>
+    new Promise<string>((done) => {
+      const Kind = (window as unknown as { SpeechRecognition: EarClass }).SpeechRecognition;
+      const one = new Kind();
+      one.lang = VOICE[language] ?? "en-US";
+      one.processLocally = true;
+      one.interimResults = false;
+      let heard = "";
+      one.onresult = (e) => (heard = Array.from(e.results).map((r) => r[0].transcript).join(" "));
+      one.onend = () => done(heard.trim());
+      one.onerror = () => done("");
+      ear.current = one;
+      one.start();
+    });
+  const say = (text: string) => {
+    if (!("speechSynthesis" in window)) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = VOICE[language] ?? "en-US";
+    speechSynthesis.speak(u);
+  };
+  return { can, listen, say, stop: () => ear.current?.stop(), reads: typeof window !== "undefined" && "speechSynthesis" in window };
+}
+
+// --- one question with every way to answer ----------------------------------------------------------------------------------------------------------------------
+
+/** Is this answer complete enough to be sent? */
+export function ready(kind: Kind, given: Given, item: Item): boolean {
+  if (kind === "one" || kind === "picture") return typeof given.choice === "number";
+  if (kind === "many") return !!given.choices?.length;
+  if (kind === "number") return !!given.value?.trim();
+  if (kind === "text") return !!given.text?.trim();
+  return (given.pairs?.length ?? 0) === (item.body.left?.length ?? 0) && given.pairs!.every((p) => p >= 0);
+}
+
+/**
+ * A question and its answer. `given` and `onGiven` hold the answer; `locked`: it was sent and cannot be changed any more.
+ * The language of the question (`lang`) decides its direction, the page decides the language of the buttons.
+ */
+export function Question({ item, lang, given, onGiven, locked, way, onWay, of }: { item: Item; lang: string; given: Given; onGiven: (g: Given) => void; locked?: boolean; way?: Way; onWay?: (w: Way) => void; of?: number }) {
+  const { t, language } = useTexts();
+  const id = useId();
+  const voice = useVoice(lang);
+  const [hearing, setHearing] = useState(false);
+  const options = item.body.options ?? [];
+  const head = (
+    <div className="ln-q__head">
+      <span className="ln-q__n">{of ? t("learning.play.n_of", { n: item.n, of }) : t("learning.play.n", { n: item.n })}</span>
+      <span className="ln-muted">{t("learning.marks_n", { n: item.marks })}</span>
+      {voice.reads && <Button kind="ghost" small icon="voice" onClick={() => voice.say(item.text)}>{t("learning.play.read_aloud")}</Button>}
+    </div>
+  );
+  const hear = async () => {
+    setHearing(true);
+    const heard = await voice.listen();
+    setHearing(false);
+    if (!heard) return;
+    onWay?.("voice");
+    onGiven(item.kind === "number" ? { value: heard } : { text: heard });
+  };
+  let answer: ReactNode = null;
+  if (item.kind === "one" || item.kind === "picture" || item.kind === "many") {
+    const many = item.kind === "many";
+    answer = (
+      <fieldset className={`ln-options ${item.kind === "picture" ? "ln-options--pictures" : ""}`} disabled={locked}>
+        <legend className="ks-hidden">{t(many ? "learning.play.choose_many" : "learning.play.choose_one")}</legend>
+        {options.map((o, i) => {
+          const on = many ? !!given.choices?.includes(i) : given.choice === i;
+          return (
+            <label key={i} className={`ln-option ${on ? "ln-option--on" : ""}`}>
+              <input type={many ? "checkbox" : "radio"} name={id} checked={on} onChange={() => {
+                onWay?.(item.kind === "picture" ? "picture" : "text");
+                onGiven(many ? { choices: on ? given.choices!.filter((c) => c !== i) : [...(given.choices ?? []), i].sort() } : { choice: i });
+              }} />
+              {item.kind === "picture" ? (<><Picture name={o} /><span>{t(`learning.picture.${o}`)}</span></>) : <Said text={o} lang={lang} />}
+            </label>
+          );
+        })}
+      </fieldset>
+    );
+  } else if (item.kind === "number" || item.kind === "text") {
+    const field = item.kind === "number" ? (
+      <input id={`${id}-a`} className="uav-input ln-number" dir="ltr" inputMode="decimal" autoComplete="off" maxLength={60} value={given.value ?? ""} disabled={locked}
+        onChange={(e) => (onWay?.("text"), onGiven({ value: e.target.value }))} />
+    ) : (
+      <textarea id={`${id}-a`} className="uav-input ln-area" dir="auto" lang={lang} maxLength={1000} value={given.text ?? ""} disabled={locked}
+        onChange={(e) => (onWay?.("text"), onGiven({ text: e.target.value }))} />
+    );
+    answer = (
+      <div className="uav-field">
+        <label className="uav-field__label" htmlFor={`${id}-a`}>{t(item.kind === "number" ? "learning.play.your_number" : "learning.play.your_text")}</label>
+        {field}
+        {item.kind === "number" && <p className="uav-field__hint">{t("learning.play.number_hint")}</p>}
+        {!locked && voice.can && <Button small icon="mic" onClick={() => (hearing ? voice.stop() : void hear())} aria-pressed={hearing}>{hearing ? t("learning.play.listening") : t("learning.play.by_voice")}</Button>}
+        {way === "voice" && <p className="ln-muted">{t("learning.play.heard")}</p>}
+      </div>
+    );
+  } else if (item.kind === "match") {
+    const left = item.body.left ?? [], right = item.body.right ?? [];
+    const pairs = given.pairs ?? left.map(() => -1);
+    answer = (
+      <div className="ln-match">
+        {left.map((l, i) => (
+          <div key={i} className="ln-match__row">
+            <label htmlFor={`${id}-m${i}`}><Said text={l} lang={lang} /></label>
+            <Icon name="arrowRight" size={18} />
+            <select id={`${id}-m${i}`} className="uav-input uav-select-input" value={pairs[i]} disabled={locked}
+              onChange={(e) => (onWay?.("text"), onGiven({ pairs: pairs.map((p, j) => (j === i ? Number(e.target.value) : p)) }))}>
+              <option value={-1}>{t("learning.play.choose")}</option>
+              {right.map((r, j) => <option key={j} value={j}>{keepMath(r)}</option>)}
+            </select>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="ln-q">
+      {head}
+      <p className="ln-q__text"><Said text={item.text} lang={lang} /></p>
+      {answer}
+      <p className="ln-muted ln-q__topic">{named(item.topic, language)} · {t(`learning.level.${item.level}`)}</p>
+    </div>
+  );
+}
+
+// --- an answer, read out as text -------------------------------------------------------------------------------------------------------------------------------
+
+/** What a student answered, readable: the option, the number, the text (with the places that the rubric found), the pairs. */
+export function Answered({ item, given, found, lang }: { item: Item; given: Given; found?: Marked["why"]["found"]; lang: string }) {
+  const { t } = useTexts();
+  const options = item.body.options ?? [];
+  const option = (i: number) => (item.kind === "picture" ? t(`learning.picture.${options[i]}`) : keepMath(options[i] ?? "?"));
+  if (item.kind === "one" || item.kind === "picture") return <span dir="auto" lang={lang}>{option(given.choice ?? -1)}</span>;
+  if (item.kind === "many") return <span dir="auto" lang={lang}>{(given.choices ?? []).map(option).join(" · ")}</span>;
+  if (item.kind === "number") return <bdi dir="ltr" className="ks-formula">{given.value}</bdi>;
+  if (item.kind === "match") {
+    const right = item.body.right ?? [];
+    return (
+      <ul className="ln-pairs" dir="auto" lang={lang}>
+        {(item.body.left ?? []).map((l, i) => <li key={i}>{keepMath(l)} → {keepMath(right[given.pairs?.[i] ?? -1] ?? "?")}</li>)}
+      </ul>
+    );
+  }
+  const text = given.text ?? "", marks = [...(found ?? [])].sort((a, b) => a.at[0] - b.at[0]);
+  const pieces: ReactNode[] = [];
+  let at = 0;
+  for (const f of marks) {
+    if (f.at[0] < at) continue;
+    pieces.push(text.slice(at, f.at[0]), <mark key={f.at[0]} className="ln-found" title={f.says}>{text.slice(f.at[0], f.at[1])}</mark>);
+    at = f.at[1];
+  }
+  pieces.push(text.slice(at));
+  return <span dir="auto" lang={lang}>{pieces}</span>;
+}
+
+/** The right answer of a question, readable. */
+export function RightAnswer({ item, lang }: { item: Item; lang: string }) {
+  const key = item.key ?? {};
+  if (item.kind === "text") return <ul className="ln-pairs" dir="auto" lang={lang}>{(key.ideas ?? []).map((i, n) => <li key={n}>{keepMath(i.says)}</li>)}</ul>;
+  const given: Given = item.kind === "many" ? { choices: key.right as number[] } : item.kind === "match" ? { pairs: key.pairs } : item.kind === "number" ? { value: key.value } : { choice: key.right as number };
+  return <Answered item={item} given={given} lang={lang} />;
+}
