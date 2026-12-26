@@ -11,16 +11,16 @@ Wrong tries are slowed down for the person and for the address, and a wrong name
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
 from school import db, events, ids, people
-from school.people import Person, need
+from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import port, practice
 
@@ -499,19 +499,21 @@ class Card(BaseModel):
     until: datetime
 
 
-def start_code(c: psycopg.Connection, me: Person, person_id: object) -> dict:
+def start_code(c: psycopg.Connection, me: Person, person_id: object, school_id: str = "") -> dict:
     """A card for a student, an invitation for a parent or a member of staff: a start code that works once, for 14 days. The old password works until it is used.
-    Also offered to other modules (offers.py), for example when the office adds a person."""
+    Also offered to other modules (offers.py), for example when the office adds a person. UAvatar's admin (no school of his own) gives it with `school_id`:
+    then it goes into the log of that school too, and start_by stays empty, because he is no person of the school."""
     who = c.execute("select id, uid, shown_name, kind, coalesce(email, uid) as login from core.person where id = %s and left_on is null", (str(person_id),)).fetchone()
     if not who:
         raise Refused(404, "There is no such person.", code="no_person")
     code = guard.new_code(3)
-    values = {"school": me.school_id, "who": who["id"], "code": guard.keyed("start", str(who["id"]), code), "days": timedelta(days=START_DAYS), "me": me.id}
+    school = me.school_id or school_id
+    values = {"school": school, "who": who["id"], "code": guard.keyed("start", str(who["id"]), code), "days": timedelta(days=START_DAYS), "me": me.id if me.school_id else None}
     # Two steps instead of "on conflict": the school may not read the columns that an upsert would have to read.
     row = c.execute("update people.secret set start_code = %(code)s, start_until = now() + %(days)s, start_by = %(me)s where person_id = %(who)s returning start_until", values).fetchone()
     row = row or c.execute("""insert into people.secret (school_id, person_id, start_code, start_until, start_by) values (%(school)s, %(who)s, %(code)s, now() + %(days)s, %(me)s)
                               returning start_until""", values).fetchone()
-    events.audit(c, me, "people.start_code_made", who["uid"], kind=who["kind"])
+    events.audit(c, me if me.school_id else replace(me, school_id=school), "people.start_code_made", who["uid"], kind=who["kind"], **({} if me.school_id else {"by": "uavatar"}))
     return {"uid": who["uid"], "name": who["shown_name"], "kind": who["kind"], "login": who["login"], "code": code, "until": row["start_until"]}
 
 
@@ -519,3 +521,65 @@ def start_code(c: psycopg.Connection, me: Person, person_id: object) -> dict:
 def card(id: UUID, me: Person = need("school_admin")) -> Card:
     with db.school(me) as c:
         return Card(**start_code(c, me, id))
+
+
+# ---- UAvatar's admin: the first administrator of a school gets his invitation from us
+
+def uavatar_admin(me: Person = Depends(signed_in)) -> Person:
+    """UAvatar's own admin, on a server only with his second factor (PDF 9.1)."""
+    if not me.is_a("platform_admin") or not (me.factors >= 2 or practice()):
+        raise Refused(403, "You do not have the right for this.", "Only the admin of UAvatar, signed in with the second factor.", code="no_right")
+    return me
+
+
+class School(BaseModel):
+    id: UUID
+    uid: str
+    name: str
+    state: str
+
+
+class Admin(BaseModel):
+    id: UUID
+    uid: str
+    name: str
+    login: str
+    password: bool
+
+
+def our_school(id: UUID) -> str:
+    """The id of a school that exists, read from our own database: only then may db.school_by_id use it."""
+    with db.platform() as c:
+        row = c.execute("select id from core.school where id = %s", (str(id),)).fetchone()
+    if not row:
+        raise Refused(404, "There is no such school.", code="no_school")
+    return str(row["id"])
+
+
+@router.get("/schools")
+def schools(me: Person = Depends(uavatar_admin)) -> list[School]:
+    with db.platform() as c:
+        return [School(**r) for r in c.execute("select id, uid, name, state from core.school order by name").fetchall()]
+
+
+ADMINS = """select p.id, p.uid, p.shown_name as name, coalesce(p.email, p.uid) as login, coalesce(s.password_at is not null, false) as password
+            from core.person p join core.role r on r.person_id = p.id and r.role = 'school_admin' left join people.secret s on s.person_id = p.id
+            where p.left_on is null {more} order by p.shown_name"""
+
+
+@router.get("/schools/{id}/admins")
+def school_admins(id: UUID, me: Person = Depends(uavatar_admin)) -> list[Admin]:
+    with db.school_by_id(our_school(id)) as c:
+        return [Admin(**r) for r in c.execute(ADMINS.format(more="")).fetchall()]
+
+
+@router.post("/schools/{id}/admins/{person}/start")
+def school_admin_card(id: UUID, person: UUID, me: Person = Depends(uavatar_admin)) -> Card:
+    """An invitation for an administrator of a school: in the school's log and in UAvatar's own."""
+    school = our_school(id)
+    with db.school_by_id(school) as c:
+        if not c.execute(ADMINS.format(more="and p.id = %s"), (str(person),)).fetchone():
+            raise Refused(404, "This school has no such administrator.", code="no_person")
+        made = start_code(c, me, person, school)
+    logged(me, "people.start_code_made", made["uid"], school=school)
+    return Card(**made)

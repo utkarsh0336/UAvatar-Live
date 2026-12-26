@@ -189,6 +189,64 @@ function StartCard({ made, close }: { made: Made; close: () => void }) {
   );
 }
 
+interface School {
+  id: string;
+  uid: string;
+  name: string;
+  state: string;
+}
+interface Admin {
+  id: string;
+  uid: string;
+  name: string;
+  login: string;
+  password: boolean;
+}
+
+/** UAvatar's admin: the first administrator of a school gets the invitation from us; the office of the school then invites its own people. */
+function Schools() {
+  const { t } = useTexts();
+  const schools = useCall<School[]>("/people/schools");
+  const [school, setSchool] = useState("");
+  const chosen = school || schools.data?.[0]?.id || "";
+  const admins = useCall<Admin[]>(chosen ? `/people/schools/${chosen}/admins` : "");
+  const [made, setMade] = useState<Made>();
+  const [wrong, setWrong] = useState<Refused>();
+  const give = (row: Admin) => call<Made>("POST", `/people/schools/${chosen}/admins/${row.id}/start`).then((m) => (setWrong(undefined), setMade(m), admins.again()), setWrong);
+
+  return (
+    <>
+      <PageHead title={t("people.schools_title")} text={t("people.schools_text")} />
+      <Wrong error={wrong ?? schools.error ?? admins.error} again={schools.error ? schools.again : admins.again} />
+      {!schools.data && !schools.error && <Busy />}
+      {schools.data && (
+        <Card title={t("kit.entries", { n: admins.data?.length ?? 0 })}>
+          <div className="pp-filters">
+            <Select label={t("people.school")} value={chosen} onChange={(e) => setSchool(e.target.value)} options={schools.data.map((s) => ({ value: s.id, label: s.name }))} />
+          </div>
+          {admins.data && !admins.data.length && <Notice title={t("people.no_admins")} />}
+          {!!admins.data?.length && (
+            <Table
+              title={t("people.schools_title")}
+              rows={admins.data}
+              rowKey={(r) => r.id}
+              columns={[
+                { title: t("people.name"), cell: (r) => <span dir="auto">{r.name}</span> },
+                { title: t("people.login"), cell: (r) => <span dir="ltr" className="pp-mono">{r.login}</span> },
+                { title: t("people.state"), cell: (r) => (r.password ? <Pill kind="good">{t("people.state_in")}</Pill> : <Pill kind="warning">{t("people.state_none")}</Pill>) },
+                { title: t("people.do"), cell: (r) => <Button small onClick={() => give(r)}>{t("people.give_invitation")}</Button> },
+              ]}
+            />
+          )}
+        </Card>
+      )}
+      <Dialog open={!!made} title={t("people.invitation_title")} onClose={() => setMade(undefined)}>
+        {made && <StartCard made={made} close={() => setMade(undefined)} />}
+      </Dialog>
+    </>
+  );
+}
+
 /** A card was scanned while somebody is signed in on this device. */
 function Signed({ me }: { me: Me }) {
   const { t } = useTexts();
@@ -206,5 +264,6 @@ const ALL: Page["roles"] = ["student", "teacher", "school_admin", "guardian", "p
 export const pages: Page[] = [
   { path: "/people/mine", title: "people.mine_title", roles: ALL, menu: { order: 30, icon: "shield" }, view: MySignIn },
   { path: "/people/accounts", title: "people.accounts_title", roles: ["school_admin"], menu: { order: 31, icon: "user" }, view: Accounts },
+  { path: "/people/schools", title: "people.schools_title", roles: ["platform_admin"], menu: { order: 32, icon: "compass" }, view: Schools },
   { path: "/people/start", title: "people.card_here_title", roles: ALL, view: Signed },
 ];

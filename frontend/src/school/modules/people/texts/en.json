@@ -104,5 +104,9 @@
   "problem.password_long": "This password is too long. Take at most 200 signs.",
   "problem.password_common": "Many people use this password. Choose one that only you know.",
   "problem.password_simple": "This password is too easy to guess. Take words instead of rows of keys or letters.",
-  "problem.password_personal": "This password is made of your name, your e-mail or your school. Choose other words."
+  "problem.password_personal": "This password is made of your name, your e-mail or your school. Choose other words.",
+  "people.schools_title": "Administrators of schools",
+  "people.schools_text": "UAvatar invites the first administrator of a school. The office of the school then gives the cards and invitations of its own people.",
+  "people.school": "School",
+  "people.no_admins": "This school has no administrator yet."
 }

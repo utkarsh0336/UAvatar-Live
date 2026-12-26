@@ -357,3 +357,31 @@ def test_a_password_may_not_be_the_name_of_the_school(client, as_):
     assert first_time(fresh(), made["login"], made["code"]).status_code == 200, "the start code is still good after a refused password"
     changed = client.post("/people/password", json={"old": GOOD, "new": "haifa practice school 2026"}, headers=as_("teacher@haifa"))
     assert changed.status_code == 422 and changed.json()["code"] == "password_personal"
+
+
+def test_uavatars_admin_invites_the_administrator_of_a_school(client, as_, monkeypatch):
+    from dataclasses import replace
+
+    from school.problems import Refused
+    line = platform("opener@uavatar.example", "Opener Practice")
+    me = fresh()
+    step = first_time(me, "opener@uavatar.example", line.split("start code ")[1].split()[0]).json()
+    me.post("/people/enrol", json={"code": code_now(step["key"])})
+    person = signed_in(Request({"type": "http", "headers": [(b"cookie", f"{api.cookie()}={me.cookies.get(api.cookie())}".encode())]}))
+    haifa = next(s for s in me.get("/people/schools").json() if s["name"] == "Haifa Practice School")
+    office = next(a for a in me.get(f"/people/schools/{haifa['id']}/admins").json() if a["login"] == "admin@haifa.example")
+    made = me.post(f"/people/schools/{haifa['id']}/admins/{office['id']}/start").json()
+    assert made["login"] == "admin@haifa.example" and len(made["code"]) == 14
+    for other in ("student3@haifa.example", "admin@bergen.example"):  # no admin, or the admin of another school
+        assert me.post(f"/people/schools/{haifa['id']}/admins/{by_email(other).id}/start").json()["code"] == "no_person"
+    assert me.get(f"/people/schools/{uuid.uuid4()}/admins").json()["code"] == "no_school"
+    assert client.get("/people/schools", headers=as_("admin@haifa")).status_code == 403
+    with db.platform() as c:
+        assert c.execute("select count(*) as n from core.platform_audit where person_id = %s and what = 'people.start_code_made'", (person.id,)).fetchone()["n"] == 1
+    with db.school_by_id(haifa["id"]) as c:
+        assert c.execute("select count(*) as n from core.audit where person_id = %s and what = 'people.start_code_made'", (person.id,)).fetchone()["n"] == 1
+    assert first_time(fresh(), made["login"], made["code"]).json()["next"] in ("enrol", "factor"), "the invitation works"
+    monkeypatch.setenv("SCHOOL_LIVE", "1")
+    assert api.uavatar_admin(person) == person
+    with pytest.raises(Refused):
+        api.uavatar_admin(replace(person, factors=1))
