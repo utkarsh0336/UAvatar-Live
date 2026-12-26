@@ -12,6 +12,8 @@ from school.people import by_email
 from school.problems import Refused
 
 NO_SCHOOL = {"core.school", "core.platform_person"}  # these two are looked at below. A module names its own here only with a reason beside it
+NO_SCHOOL |= {"core.platform_audit"}  # what the people of UAvatar itself did: they belong to no school (events.audit)
+NO_SCHOOL |= {f"knowledge.{t}" for t in ("book", "passage", "kset", "set_book", "attached")}  # module 4: UAvatar's own knowledge base. Only the role school_knowledge writes; a school reads approved rows, never another school's (owner_school), through row level security
 MADE_BY_POSTGRES = ("pg_catalog", "information_schema", "public", "pg_toast")
 
 
@@ -130,6 +132,20 @@ def test_the_audit_log_shows_a_change(haifa):
             c.execute("update core.audit set target = 'somebody else' where school_id = %s and n = 2", (haifa.school_id,))
             assert c.execute(check, (haifa.school_id,)).fetchone()["n"] == 1
             raise ZeroDivisionError  # puts it back
+
+
+def test_the_people_of_uavatar_have_a_log_of_their_own():
+    me = by_email("platform@uavatar.example")
+    with db.platform() as c:
+        for i in range(2):
+            events.audit(c, me, "practice.done", str(i), step=i)
+        rows = c.execute("select n, what, before_hash, hash, core.platform_audit_hash(a) as real from core.platform_audit a order by n desc limit 2").fetchall()
+    assert rows[0]["before_hash"] == rows[1]["hash"] and all(r["hash"] == r["real"] for r in rows)
+    for change in ("update core.platform_audit set what = 'a.b'", "delete from core.platform_audit"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), db.platform() as c:
+            c.execute(change)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), db.school(by_email("admin@haifa.example")) as c:
+        c.execute("select * from core.platform_audit")
 
 
 def test_a_deletion_is_noted_for_the_classroom_boxes(haifa):
