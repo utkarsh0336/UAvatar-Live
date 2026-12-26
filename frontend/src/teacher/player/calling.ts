@@ -14,11 +14,13 @@ const BEGIN = 5, FLOOR = 0.003, ABOVE = 3.2, LEAST = 0.008;
 const WHILE_HE_SPEAKS = 1.6;
 /** The service did not hear a student within this time: it was a noise, the lesson goes on. */
 const NO_STUDENT = 900;
+/** Every second the page asks whether the service is there; no answer for 3 s: the line is lost, also when a proxy still holds the socket. */
+const PING = 1000, GONE = 3000;
 
-export type CallFromPage = { type: "call"; what: "open" | "close" | "stopped" | "typed"; lesson?: boolean; greet?: boolean; playing?: boolean; text?: string };
+export type CallFromPage = { type: "call"; what: "open" | "close" | "stopped" | "typed" | "ping"; lesson?: boolean; greet?: boolean; playing?: boolean; text?: string };
 export type CallNews = {
   type: "call"; now: "open" | "listening" | "heard" | "thinking" | "speaking" | "waiting" | "ended"; hush?: boolean; heard?: string; lesson?: "" | "here" | "again" | "next";
-  practice?: string; voice?: "own" | "kokoro" | "windows" | "none" | ""; door?: "school" | "stand-in" | "local" | "";
+  practice?: string; pong?: boolean; voice?: "own" | "kokoro" | "windows" | "none" | ""; door?: "school" | "stand-in" | "local" | "";
 };
 /** What went wrong, for a plain message in the language of the page: the line to the service, or the microphone. */
 export type CallProblem = "" | "line" | "microphone";
@@ -40,6 +42,8 @@ export class Calling {
   private floor = FLOOR;
   private voiced = 0;
   private waiting = 0;
+  private pinging = 0;
+  private heardFrom = 0;
 
   constructor(private line: () => Live | null, private asking: Asking, private speaks: () => boolean, private playing: () => boolean, private changed: () => void) {}
 
@@ -70,6 +74,11 @@ export class Calling {
     }
     this.open = true;
     this.now = "open";
+    this.heardFrom = Date.now();
+    this.pinging = window.setInterval(() => {
+      if (Date.now() - this.heardFrom > GONE) return this.lost();
+      this.line()?.send({ type: "call", what: "ping" });
+    }, PING);
     live.send({ type: "call", what: "open", lesson: true, greet: false });
     this.changed();
   }
@@ -80,6 +89,7 @@ export class Calling {
     void this.microphone?.close();
     this.microphone = null;
     clearTimeout(this.waiting);
+    clearInterval(this.pinging);
     if (this.open && this.line()?.open) this.line()?.send({ type: "call", what: "close" });
     Object.assign(this, { open: false, starting: false, now, heard: "", level: 0 });
     this.changed();
@@ -89,6 +99,7 @@ export class Calling {
   lost() {
     if (!this.microphone && !this.open) return;
     clearTimeout(this.waiting);
+    clearInterval(this.pinging);
     if (this.asking.active) this.asking.finish(false);
     void this.microphone?.close();
     this.microphone = null;
@@ -124,6 +135,8 @@ export class Calling {
   /** A message of the service about the call. */
   take(m: CallNews) {
     if (!this.open) return;
+    this.heardFrom = Date.now();
+    if (m.pong) return;
     this.now = m.now;
     if (m.now === "open") Object.assign(this, { voice: m.voice ?? "", door: m.door ?? "" });
     if (m.heard) this.heard = m.heard;

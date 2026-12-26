@@ -51,6 +51,8 @@ class CallNews(BaseModel):
     """The lesson goes on: where it stopped, at the beginning of its sentence, or with the next sentence."""
     practice: str = ""
     """What stands in for his voice, his ear or his knowledge on this device, in English for the log."""
+    pong: bool = False
+    """The answer to a "ping" of the page: the service is there. `now` means nothing then."""
     voice: str = ""
     """For the label in the language of the page: "own" (his own voice), "kokoro" or "windows" (stand-ins), "none"."""
     door: str = ""

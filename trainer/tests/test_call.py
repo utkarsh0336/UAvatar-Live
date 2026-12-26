@@ -139,7 +139,7 @@ class Talking(unittest.TestCase):
             await call.open(greet=greet)
             for what in script:
                 if isinstance(what, tuple) and what[0] == "until_quiet":
-                    for _ in range(400):
+                    for _ in range(1000):
                         if call.state == "quiet" and not call.listener.speaking:
                             break
                         await self.feed(call, quiet(0.02), pieces)
@@ -189,7 +189,7 @@ class Talking(unittest.TestCase):
         self.assertIn("Think of the scale again.", self.says(call))
 
     def test_interrupted_he_is_silent_and_takes_up_his_thought(self):
-        call = self.run_call([0.3, "Why do we have to do it on both sides?", ("into", 0.5), "Okay.", ("until_quiet",)], seconds=0.3)
+        call = self.run_call([0.3, "Why do we have to do it on both sides?", ("into", 0.5), "Okay.", ("until_quiet",)], seconds=1.0)  # 0.5 s into a line of 1 s: never in a pause between lines
         events = [(t, w, d) for t, w, d in call.record.events]
         hush = [e for e in events if e[1] == "hush"]
         self.assertEqual(len(hush), 1, events)
@@ -468,7 +468,8 @@ class TheSocket(unittest.TestCase):
         incoming: asyncio.Queue = asyncio.Queue()
 
         async def go():
-            for m in ('{"type": "hello", "lesson": "%s"}' % lesson.id, '{"type": "call", "what": "open", "lesson": true}', *[p for p in quiet(0.2) + hum(0.4)]):
+            for m in ('{"type": "hello", "lesson": "%s"}' % lesson.id, '{"type": "call", "what": "open", "lesson": true}', '{"type": "call", "what": "ping"}',
+                      *[p for p in quiet(0.2) + hum(0.4)]):
                 await incoming.put(m)
 
             async def receive():
@@ -495,6 +496,7 @@ class TheSocket(unittest.TestCase):
         texts = [p for p in got if isinstance(p, str)]
         self.assertTrue(any('"type":"call"' in p and '"open"' in p for p in texts), texts[:5])
         self.assertTrue(any('"type":"call"' in p and '"listening"' in p for p in texts), "the microphone reached the call")
+        self.assertTrue(any('"pong":true' in p for p in texts), "the page learns that the service is there")
 
 
 if __name__ == "__main__":

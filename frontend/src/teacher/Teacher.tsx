@@ -509,7 +509,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
           {calling.open && (calling.voice || calling.door) && (
             <p className="tc-label tc-source">
               {[calling.voice && calling.voice !== "own" ? talk.t("practice") : "",
-                [calling.voice && talk.t(`voice_${calling.voice}`), calling.door && talk.t(`door_${calling.door}`)].filter(Boolean).join("; ")].filter(Boolean).join(" ")}
+                [calling.voice && talk.t(`voice_${calling.voice}`), calling.door && talk.t(`door_${calling.door}`)].filter(Boolean).join(talk.lang === "ar" ? "؛ " : "; ")].filter(Boolean).join(" ")}
             </p>
           )}
           {calling.open && calling.heard && <p className="tc-heard">{talk.t("heard")} “<bdi>{calling.heard}</bdi>”</p>}

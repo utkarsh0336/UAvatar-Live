@@ -330,7 +330,7 @@ class Rehearsal:
         signs = [e[2]["sign"] for e in ev if e[1] == "sign"]
         twice = sum(1 for x, y in zip(signs, signs[1:]) if x == y)
         return {"kind": self.s.kind, "name": self.s.name, "spoke into a sentence": into, "silent after an interruption (s)": hush,
-                "first sound after a turn (s)": self.call.first["sound"], "first word of an answer (s)": self.call.first["answer"],
+                "time to the sign (s)": self.call.first["sign"], "first sound after a turn (s)": self.call.first["sound"], "first word of an answer (s)": self.call.first["answer"],
                 "signs": signs, "same sign twice in a row": twice, "steps": self.results,
                 "nudges": sum(1 for e in ev if e[1] == "nudge"), "heard (invented students only)": [[e[2].get("heard", ""), e[2].get("sure", 0)] for e in ev if e[1] == "student ends"], "events": [[round(e[0], 2), e[1], {k: v for k, v in e[2].items() if k in ("why", "waited", "heard", "sure", "text", "sign", "cut", "kept", "n")}]
                                                                 for e in ev], "seconds": round(self.call.now(), 1)}
@@ -473,6 +473,7 @@ def totals(all_of_them: list[dict]) -> dict:
             "interruptions": len(flat("silent after an interruption (s)")) + sum(1 for m in all_of_them for h in m["silent after an interruption (s)"] if h is None),
             "silent after an interruption, middle and longest (s)": [middle(flat("silent after an interruption (s)")), max(flat("silent after an interruption (s)"), default=None)],
             "not silent within 2 s": sum(1 for m in all_of_them for h in m["silent after an interruption (s)"] if h is None),
+            "time to the sign, middle and longest (s)": [middle(flat("time to the sign (s)")), max(flat("time to the sign (s)"), default=None)],
             "first sound after a turn, middle and longest (s)": [middle(flat("first sound after a turn (s)")), max(flat("first sound after a turn (s)"), default=None)],
             "first word of an answer, middle and longest (s)": [middle(flat("first word of an answer (s)")), max(flat("first word of an answer (s)"), default=None)],
             "same sign twice in a row": sum(m["same sign twice in a row"] for m in all_of_them), "steps": len(steps), "steps right": sum(1 for s in steps if s["ok"]),

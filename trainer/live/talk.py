@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from ..contract.models import Answer, At, Clear, FromServer, LiveProblem, Problem, Question, React, SideNote, Sound, Status, View
 from . import knowledge as contents
 from . import rules
-from .call import Call, Hands
+from .call import Call, CallNews, Hands
 from .sentences import ALWAYS, ANOTHER_WAY, CLEAR, GO_ON, NOT_HEARD, READY, TO_THE_TEACHER, tone_of
 from .session import Session
 from .speech import MOST_SOUND, Speech, Spoken
@@ -97,6 +97,8 @@ class Talk:
             await self.call.open(greet=bool(m.get("greet", False)))
         elif self.call is None:
             return
+        elif what == "ping":  # the page asks every second whether the service is still there; a proxy may hold a socket open after the service is gone
+            await self.send(CallNews(now="open", pong=True), b"")
         elif what == "close":
             await self.call.close()
             self.call = None
