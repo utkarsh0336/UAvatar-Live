@@ -1,0 +1,223 @@
+"""Module 17: the start pages with real numbers, the page of all modules, the show, the AI teacher from module 1, and the third practice school.
+`client` and `as_` come from school/tests/conftest.py; this database has only Haifa and Bergen."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from school.modules.home import api
+from school.problems import Refused
+from school.settings import REPO
+
+PEOPLE = {"admin@haifa": "office", "principal@haifa": "principal", "teacher@haifa": "teacher", "teacher2@haifa": "teacher", "student1@haifa": "student",
+          "parent@haifa": "parent", "trustee@haifa": "trustee", "platform@uavatar": "platform"}
+
+
+def start(client, as_, who: str) -> dict:
+    answer = client.get("/home/start", headers=as_(who))
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def numbers(page: dict) -> dict:
+    return {n["key"]: n for n in page["numbers"]}
+
+
+def test_each_person_gets_an_own_start_page(client, as_):
+    for who, kind in PEOPLE.items():
+        page = start(client, as_, who)
+        assert page["who"] == kind, who
+        assert page["numbers"] and page["steps"], who
+        assert all(s["path"].startswith("/") for s in page["steps"]), who
+    assert client.get("/home/start").status_code == 401
+
+
+def test_the_numbers_are_real_and_add_up(client, as_):
+    """Haifa has one lesson of yesterday in 8A with 7 of 8 students and 42 answers (school/demo.py)."""
+    principal = start(client, as_, "principal@haifa")
+    n, classes = numbers(principal), principal["tables"][0]["rows"]
+    assert n["students"]["n"] == 12 and n["classes"]["n"] == 2 and n["teachers"]["n"] == 2
+    assert n["lessons_3w"]["n"] == 1 == sum(r["sessions"] for r in classes)
+    assert sum(r["students"] for r in classes) == 12
+    eight_a = next(r for r in classes if r["name"] == "8A")
+    assert (eight_a["came"], eight_a["expected"], eight_a["marked"]) == (7, 8, 42)
+    assert n["attendance"]["n"] == round(100 * 7 / 8) and n["right"]["of"] == 42
+    office, trustee = numbers(start(client, as_, "admin@haifa")), numbers(start(client, as_, "trustee@haifa"))
+    assert office["students"]["n"] == trustee["students"]["n"] == 12
+    assert trustee["lessons_3w"]["n"] == n["lessons_3w"]["n"] and trustee["right"]["n"] == n["right"]["n"]
+
+
+def test_a_teacher_sees_only_the_own_classes(client, as_):
+    mine = {r["name"] for r in start(client, as_, "teacher@haifa")["tables"][0]["rows"]}
+    other = {r["name"] for r in start(client, as_, "teacher2@haifa")["tables"][0]["rows"]}
+    assert mine == {"8A", "8B"} and other == {"8B"}, "teacher leads both classes in demo.py, teacher2 only teaches 8B"
+    bergen = {r["id"] for r in start(client, as_, "teacher@bergen")["tables"][0]["rows"]}
+    haifa = {r["id"] for r in start(client, as_, "teacher@haifa")["tables"][0]["rows"]}
+    assert bergen and not bergen & haifa, "another school"
+
+
+def test_parent_and_student_see_only_their_own(client, as_):
+    parent = start(client, as_, "parent@haifa")
+    assert [r["name"] for r in parent["tables"][0]["rows"]] == ["Noam"]
+    assert numbers(parent)["children"]["n"] == 1
+    student = start(client, as_, "student1@haifa")
+    assert numbers(student)["came"]["n"] == 1 and numbers(student)["came"]["of"] == 1
+    assert student["may_use"] is True  # grade 8 in Israel
+    absent = start(client, as_, "student8@haifa")  # the one who was not there yesterday
+    assert numbers(absent)["came"]["n"] == 0
+
+
+def test_the_trustee_and_the_platform_see_totals_only(client, as_):
+    trustee = json.dumps(start(client, as_, "trustee@haifa"))
+    for name in ("Noam", "Dana Levi", "Karim Mansour", "8A", "Tamar"):
+        assert name not in trustee, name
+    platform = start(client, as_, "platform@uavatar")
+    assert numbers(platform)["schools"]["n"] == 2 and numbers(platform)["students"]["n"] == 24
+    assert "Noam" not in json.dumps(platform) and "Dana Levi" not in json.dumps(platform)
+
+
+def test_the_status_words():
+    assert api.read_status("Now: not started\n\n## Tasks\n\n- [ ] 5.1 a\n- [ ] 5.2 b\n\n## Waits for\n\nNothing.\n") == ("building", 0, 2)
+    assert api.read_status("## Tasks\n\n- [x] 5.1 a\n- [ ] 5.2 b\n\n## Waits for\n\nNothing.\n\n## For the owner\n\nA.\n") == ("works", 1, 2)
+    assert api.read_status("## Tasks\n\n- [x] 5.1 a\n\n## Waits for\n\n- M04 knowledge.search: the stand-in []\n") == ("practice", 1, 1)
+    assert api.read_status("- [x] 5.1 a\nCard: being built\n") == ("building", 1, 1)
+    assert api.read_status("- [ ] 5.1 a\nCard: practice data\n") == ("practice", 0, 1)
+
+
+def test_sixteen_cards_with_the_word_of_their_status(client, as_):
+    cards = client.get("/home/modules", headers=as_("student1@haifa")).json()
+    assert [c["number"] for c in cards] == list(range(1, 17))
+    parts = {c["number"]: [p["number"] for p in c["parts"]] for c in cards}
+    assert parts[1] == [19, 20] and parts[3] == [18] and parts[4] == [21]
+    for card in [c for c in cards if c["number"] != 1] + [p for c in cards for p in c["parts"] if p["number"] != 20]:
+        file = REPO / f"docs/school/status/M{card['number']:02d}.md"
+        state, done, total = api.read_status(file.read_text("utf-8"))
+        assert (card["done"], card["total"]) == (done, total)
+        assert card["state"] == (state if card["there"] else "building"), card["number"]
+    assert cards[0]["state"] in ("works", "building") and cards[0]["total"] == 18
+
+
+def test_the_show_has_ten_steps_and_only_in_practice(client, as_, monkeypatch):
+    steps = client.get("/home/show", headers=as_("principal@haifa")).json()
+    assert [s["n"] for s in steps] == list(range(1, 11))
+    assert all(link["person"].endswith(("@cedar", "@uavatar")) for s in steps for link in s["links"])
+    assert any(link["path"] == "/home/modules" for link in steps[-1]["links"])
+    monkeypatch.setenv("SCHOOL_LIVE", "1")  # on a server nobody can stand in for another person, so there is no show
+    with pytest.raises(Refused):
+        api.show(me=None)
+
+
+# ---------------------------------------------------------------- the AI teacher
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 100
+AVATAR = {"id": "eitan", "name": "Eitan", "about": "AI-made, not a real person.", "face": "photos/head_front.png", "voice": "calm",
+          "pictures": [{"id": "head_front", "name": "Front", "file": "photos/head_front.png"}],
+          "movements": [{"id": "talk_open", "name": "Talking", "file": "clips/talk_open/try-01/clip.mp4", "preview": "clips/talk_open/try-01/clip.webp", "seconds": 3.2},
+                        {"id": "practice", "name": "Drawn", "file": "clips/x/clip.mp4", "practice": True}],
+          "voices": [{"id": "calm", "name": "Calm", "file": "voices/calm/voice.wav", "says": "Hello, class."}],
+          "consent": {"file": "consent/form-1.pdf"}}
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    home = tmp_path / "avatars/eitan"
+    for name in ("photos/head_front.png", "clips/talk_open/try-01/clip.mp4", "voices/calm/voice.wav", "consent/form-1.pdf"):
+        (home / name).parent.mkdir(parents=True, exist_ok=True)
+        (home / name).write_bytes(PNG)
+    (home / "avatar.json").write_text(json.dumps(AVATAR), "utf-8")
+    monkeypatch.setenv("UAVATAR_TRAINER_DATA", str(tmp_path))
+    monkeypatch.setenv("TRAINER_ADDRESS", "http://127.0.0.1:9")  # nobody listens there
+    api._kept.clear()
+    yield home
+    api._kept.clear()
+
+
+def test_the_teacher_comes_from_the_folder_when_the_service_is_away(client, as_, folder):
+    t = client.get("/home/teacher", headers=as_("student1@haifa")).json()
+    assert (t["name"], t["source"], t["trainer_id"]) == ("Eitan", "folder", "eitan")
+    assert [c["id"] for c in t["clips"]] == ["talk_open"], "a practice clip is never shown"
+    assert t["voice"]["file"] == "voices/calm/voice.wav" and t["says"] == "Hello, class."
+    got = client.get("/home/teacher/file", params={"path": "photos/head_front.png"}, headers=as_("parent@haifa"))
+    assert got.status_code == 200 and got.content == PNG and got.headers["content-type"] == "image/png"
+    part = client.get("/home/teacher/file", params={"path": "photos/head_front.png"}, headers=as_("teacher@haifa") | {"Range": "bytes=0-7"})
+    assert part.status_code == 206 and part.content == PNG[:8]
+
+
+def test_no_file_outside_the_list(client, as_, folder):
+    for path in ("consent/form-1.pdf", "avatar.json", "../eitan/avatar.json", "photos/../avatar.json", "photos/other.png"):
+        assert client.get("/home/teacher/file", params={"path": path}, headers=as_("teacher@haifa")).status_code == 404, path
+    assert client.get("/home/teacher/file", params={"path": "photos/head_front.png"}).status_code == 401
+
+
+def test_the_teacher_comes_through_the_service_of_module_1(client, as_, folder, monkeypatch):
+    asked = []
+
+    class Trainer(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            if self.path == "/avatars/eitan":
+                body, kind = json.dumps(AVATAR | {"name": "Eitan from the service"}).encode(), "application/json"
+            elif self.path == "/avatars/eitan/files/photos/head_front.png":
+                body, kind = PNG, "image/png"
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Trainer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("TRAINER_ADDRESS", f"http://127.0.0.1:{server.server_address[1]}")
+    try:
+        t = client.get("/home/teacher", headers=as_("teacher@haifa")).json()
+        assert (t["name"], t["source"]) == ("Eitan from the service", "service")
+        got = client.get("/home/teacher/file", params={"path": "photos/head_front.png"}, headers=as_("teacher@haifa"))
+        assert got.status_code == 200 and got.content == PNG
+        assert "/avatars/eitan/files/photos/head_front.png" in asked
+    finally:
+        server.shutdown()
+
+
+# ---------------------------------------------------------------- the third practice school
+def test_a_new_database_gets_cedar_hill_by_itself_and_its_numbers_add_up(tmp_path):
+    env = os.environ | {"UAVATAR_SCHOOL_DATA": str(tmp_path), "PYTHONIOENCODING": "utf-8"}
+    run = subprocess.run([sys.executable, "-m", "school.modules.home.tests.cedar_check"], cwd=REPO, env=env, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    line = next((x for x in run.stdout.splitlines() if x.startswith("CEDAR ")), None)
+    assert line, run.stdout[-2000:] + run.stderr[-4000:]
+    found = json.loads(line[6:])
+    made = found["made"]
+    assert (made["classes"], made["students"], made["teachers"], made["parents"]) == (8, 160, 12, 160)
+    assert made["sessions"] == 120 and made["quizzes"] == 24, "three weeks of five school days, one lesson with the AI teacher a day in each class"
+    assert found["schools"] == found["schools_after_second_start"] == 3, "Haifa, Bergen and Cedar Hill, once"
+    principal, office, trustee = (numbers(found[w]) for w in ("principal", "admin", "trustee"))
+    classes = found["principal"]["tables"][0]["rows"]
+    assert principal["students"]["n"] == office["students"]["n"] == trustee["students"]["n"] == sum(r["students"] for r in classes) == 160
+    assert principal["classes"]["n"] == office["classes"]["n"] == trustee["classes"]["n"] == len(classes) == 8
+    assert principal["teachers"]["n"] == office["teachers"]["n"] == trustee["teachers"]["n"] == 12
+    assert office["parents"]["n"] == 160
+    assert principal["lessons_3w"]["n"] == trustee["lessons_3w"]["n"] == sum(r["sessions"] for r in classes) == 120
+    assert sum(g["students"] for g in found["trustee"]["tables"][0]["rows"]) == 160
+    assert principal["attendance"]["n"] == trustee["attendance"]["n"] and principal["right"]["n"] == trustee["right"]["n"]
+    assert 80 <= principal["attendance"]["n"] <= 99 and 40 <= principal["right"]["n"] <= 95
+    teacher = found["teacher"]
+    assert sorted(r["name"] for r in teacher["tables"][0]["rows"]) == ["8A", "8B"]
+    assert numbers(teacher)["to_mark"]["n"] > 100, "the last maths quiz of 8A waits for its marks"
+    assert numbers(found["teacher4"])["to_mark"]["n"] == 0, "the science teacher does not mark a maths quiz"
+    assert any(s["key"] == "mark" for s in teacher["steps"])
+    assert numbers(found["parent"])["children"]["n"] == 1 and numbers(found["student1"])["came"]["of"] == 15
+    platform = found["platform"]
+    cedar = next(r for r in platform["tables"][0]["rows"] if r["name"] == "Cedar Hill Practice School")
+    assert cedar["students"] == 160 and cedar["built_here"] and numbers(platform)["schools"]["n"] == 3
+    assert numbers(found["haifa_principal"])["students"]["n"] == 12, "Haifa stays as it is"
