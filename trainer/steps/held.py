@@ -114,7 +114,7 @@ def _above(layer: np.ndarray, found: Line) -> float:
     warm, way = _warm(layer, 1.0), _way(found.angle)
     for k in np.arange(2, found.long, 0.5):
         x, y = found.tip + way * k
-        here = [warm[int(y), int(np.clip(x + s, 0, len(layer) - 1))] for s in (-7, -2, -1, 0, 1, 2, 7)]
+        here = [warm[min(int(y), len(layer) - 1), int(np.clip(x + s, 0, len(layer) - 1))] for s in (-7, -2, -1, 0, 1, 2, 7)]
         if min(here[1:-1]) > 22 or min(here[0], here[-1]) > 22:
             return float(k)
     return found.long
@@ -138,7 +138,7 @@ def _threads(rgb: np.ndarray) -> np.ndarray:
 
 def _at_threads(layer: np.ndarray, place: np.ndarray) -> np.ndarray:
     """Do such threads stand right above this place, they show better than the hand where the stylus was. But it stays at the top of the hand."""
-    x, y = place.round().astype(int)
+    x, y = np.clip(place, 20, len(layer) - 20).round().astype(int)
     row = np.median(_threads(layer[..., :3])[y - 19:y - 3, x - 10:x + 11], axis=0) - 4.0
     if row.max() < 10:
         return place
@@ -195,6 +195,8 @@ def places(layers: np.ndarray, middle: int) -> tuple[dict[int, Place], Line, Lin
         place.front, place.old = True, found
     area = [int(h.sum()) for h in hands]
     ways = np.array([p.out for p in out.values()])
+    if ways.min() < 40 or ways.max() > len(layers[0]) - 40:
+        raise Lost("the hand is at the edge of the picture")
     if any(not 0.6 < area[i + 1] / area[i] < 1.6 for i in range(begin + 1, middle)) or len(ways) > 2 and np.abs(np.diff(ways, 2, axis=0)).max() > 28:
         raise Lost("the hand cannot be followed")
     return out, first, last
@@ -240,7 +242,8 @@ def _colours(layer: np.ndarray, found: Line, begin: float, end: float) -> tuple[
     way = _way(found.angle)
     at = found.tip + np.linspace(begin, end, 30)[:, None] * way
     across = np.array([way[1], -way[0]])
-    sides = [np.median([layer[int(round(y)), int(round(x)), :3] for x, y in at + s * across], axis=0) for s in np.arange(-2.5, 3, 0.5)]
+    points = [np.clip(at + s * across, 0, len(layer) - 1).round().astype(int) for s in np.arange(-2.5, 3, 0.5)]
+    sides = [np.median(layer[q[:, 1], q[:, 0], :3], axis=0) for q in points]
     lit = int(np.argmax([c.sum() for c in sides[:7]]))
     return sides[lit], sides[min(lit + 6, len(sides) - 1)]  # the light comes from the left: the shaded side is 3 pixels further
 
