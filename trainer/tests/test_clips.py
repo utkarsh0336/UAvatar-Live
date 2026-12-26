@@ -17,6 +17,7 @@ from PIL import Image
 
 from .. import store
 from ..checks import result
+from ..checks.clips import _border, _inside
 from ..contract import Job
 from ..jobs.plan import movements_in_order, plan
 from ..lists import load
@@ -201,6 +202,39 @@ class OneTry(Folder):
             with mock.patch.object(clips, "finish", good):
                 hands, inside = clips.make(self.job, self.data / "in", self.data / "out")[1]
             self.assertEqual((hands.ok, inside.ok, "frame" in inside.say), (True, all_well, not all_well))  # with this word the next try gets the whole picture
+
+    def test_a_fingertip_over_the_edge_gets_a_round_end_and_a_palm_stays_a_fault(self):
+        wall, y = np.random.default_rng(3).integers(0, 9, (7, 640, 640, 3), np.uint8) + np.uint8((0, 170, 60)), np.arange(640)
+
+        def made(shape) -> np.ndarray:  # from the third picture to the last but one it reaches over the right edge
+            frames = wall.copy()
+            frames[2:6][:, shape] = 200, 150, 130
+            return frames
+
+        def passes(frames: np.ndarray) -> bool:
+            edges = [_border(255 * clips._him(f).astype(np.uint8)) for f in frames]
+            return _inside(edges, edges[-1]).ok
+
+        rows, columns = np.meshgrid(y, y, indexing="ij")
+        finger = made((columns > 500) & (abs(rows - 406) <= 6))  # 13 rows
+        palm = made((columns > 500) & (abs(rows - 406) <= 30))
+        sleeve = made(np.hypot(rows - 406, columns - 490.5) < 150)  # its bend only just touches the edge
+        self.assertEqual([passes(f) for f in (finger, palm)], [False, False])
+        cured = clips.with_round_tips(finger)
+        self.assertTrue(passes(cured))
+        self.assertTrue(np.array_equal(cured[[0, 1, 6]], finger[[0, 1, 6]]) and np.array_equal(cured[:, :, :629], finger[:, :, :629]))  # nothing else
+        high = clips._him(cured[3])[:, [625, 632, 636, 638, 639]].sum(0).tolist()
+        self.assertEqual((high[0], high[-1], high), (13, 0, sorted(high, reverse=True)))
+        self.assertTrue(np.array_equal(clips.with_round_tips(finger[:, :, ::-1]), cured[:, :, ::-1]))  # at the left edge too
+        for other in (palm, sleeve):
+            self.assertTrue(np.array_equal(clips.with_round_tips(other), other))
+        self.assertFalse(passes(clips.with_round_tips(palm)))
+        striped = finger.copy()
+        striped[:, :, 600:] = striped[:, :, 599:600]
+        self.assertTrue(np.array_equal(clips.with_round_tips(striped), striped))  # there the window ends before the edge: a fault
+        clips.keep_raw(self.data / "in" / clips.RAW, finger, 16)
+        clips.make(self.job, self.data / "in", self.data / "out")
+        self.assertTrue(np.array_equal(self.finished[0][0], cured) and np.array_equal(clips.read_raw(self.data / "out" / clips.RAW), finger))
 
     def test_a_program_that_breaks_off_says_why(self):
         with mock.patch.object(clips.HAND, "ask", side_effect=Ended("The graphics memory is not enough")), self.assertRaisesRegex(Ended, "memory is not enough"):

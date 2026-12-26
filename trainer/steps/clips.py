@@ -26,6 +26,7 @@ from .finish import finish
 RAW = "raw.mkv"
 SMALLER, ASIDE = 0.96, 0.031  # so the video model gets him when his sleeve is close to the left edge: a little smaller, and 20 of 640 pixels further right
 ROOM, BESIDE = 0.05, {"talk": 0.22, "ask": 1, "point": 1, "swipe": 1}  # so much stays free around him, and to the right of him for his arm (else 0.13), as shares of the side
+TIP = 0.03  # of the side of the picture: what is not higher at its edge is a fingertip
 
 TOGETHER = "The {person} brings both hands together in front of the belly, close to the body. The right hand holds the white stylus. The feet stay. "
 
@@ -43,7 +44,7 @@ def make(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]
             frames = np.load(raw)
             raw.unlink()
         keep_raw(out / RAW, frames, float(job.settings["frames_per_second"]))
-    files, found = finish(frames, job, given, out)
+    files, found = finish(with_round_tips(frames), job, given, out)
     if (much := cut_off(frames)) > EDGE:
         found = [result("clip", c.name, False, much, "the teacher leaves the frame: a part of him is cut off") if c.name == "inside the frame" else c for c in found]
     return files, found
@@ -56,9 +57,54 @@ def cut_off(frames: np.ndarray) -> float:
     for way in (frames, frames[:, :, ::-1], frames.transpose(0, 2, 1, 3)):  # from the left, from the right and from above
         ends = int((way[:, :, 1:] != way[:, :, :-1]).any((0, 1, 3)).argmax())
         if ends:  # else the window goes to the edge of the picture
-            colours = way[:, :, ends].astype(np.int16)
-            most = max(most, int((colours[..., 1] - np.maximum(colours[..., 0], colours[..., 2]) < 40).sum(1).max()))
+            most = max(most, int(_him(way[:, :, ends]).sum(1).max()))
     return most / (3 * frames.shape[2])
+
+
+def _him(colours: np.ndarray) -> np.ndarray:
+    """Where something else than the green wall is."""
+    colours = colours.astype(np.int16)
+    return colours[..., 1] - np.maximum(colours[..., 0], colours[..., 2]) < 40
+
+
+def with_round_tips(frames: np.ndarray) -> np.ndarray:
+    """A finger that reaches a little over the left or the right edge of the picture gets a round end just before it. A hand or a sleeve there stays as it is, and the check
+    "inside the frame" says no. So does what ends at the window of the video model: beyond that nothing is painted."""
+    side, out = frames.shape[2], frames.copy()
+    for way in (out, out[:, :, ::-1]):  # the left edge is the right one in the mirror
+        if np.array_equal(way[:, :, -1], way[:, :, -2]):
+            continue
+        many, parts = cv2.connectedComponents(_him(way[:, :, -1]).astype(np.uint8))  # number x height: each finger over the time
+        for part in range(1, many):
+            rows = {i: np.flatnonzero(line == part) for i, line in enumerate(parts) if (line == part).any()}
+            high = [int(r[-1] - r[0]) + 1 for r in rows.values()]
+            if max(high) > TIP * side:
+                continue
+            long = max(4, round(0.8 * float(np.median(high))))  # so far before the edge the round end begins
+            own = np.float32([(h, r.mean(), *_piece(_him(way[i][:, -1 - long]), r.mean())) for h, (i, r) in zip(high, rows.items())])
+            if own[:, 2].max() > 2 * TIP * side:
+                continue  # it gets much higher soon: a sleeve that only just touches the edge
+            y, x = np.mgrid[:side, 1 - 4 * long:1].astype(np.float32)  # 0 is the last column
+            to, end = np.clip(x / long + 1, 0, 1), np.clip((x + long) / (long - 0.5), 0, 1)
+            for n, i in enumerate(rows):
+                h, c, h_in, c_in = np.clip(np.median(own[max(0, n - 2):n + 3], axis=0), own[n] - 1, own[n] + 1)  # calm from picture to picture
+                off = np.abs(y - c_in - (c - c_in) * to)
+                keep = np.clip((((h_in + (h - h_in) * to) / 2 + 0.6) * np.sqrt(1 - end ** 2.4) - off) / 1.6 + 0.5, 0, 1)
+                keep[(x <= -long) | (off > 3 * h)] = 1
+                strip = way[i][:, -4 * long:]
+                wall = np.median(strip[(off < 3 * h) & ~_him(strip)], axis=0)
+                strip[:] = (strip * keep[..., None] + wall * (1 - keep[..., None])).round()
+    return out
+
+
+def _piece(column: np.ndarray, near: float) -> tuple[float, float]:
+    """Of the pieces of him in one column the one next to this height: how high it is, and its middle."""
+    ends = np.flatnonzero(np.diff(np.r_[False, column, False]))
+    if not len(ends):
+        return 0, near
+    high, middle = ends[1::2] - ends[::2], (ends[1::2] + ends[::2] - 1) / 2
+    n = int(np.abs(middle - near).argmin())
+    return float(high[n]), float(middle[n])
 
 
 def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
@@ -140,8 +186,8 @@ def with_room(file: Path, to: Path) -> Path:
 def back_to_his_place(frames: np.ndarray) -> np.ndarray:
     """The pictures of a way that was made from pictures `with_room`: he gets his size and his place again. Where his elbow would go out of the picture on the way, he sways softly to
     the right, only as far as it needs. What the video model itself cut off lies at the edge afterwards too, so that the check sees it."""
-    side, colours, soft = frames.shape[2], frames.astype(np.int16), lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
-    him = ((colours[..., 1] - np.maximum(colours[..., 0], colours[..., 2])) < 40).sum(1) >= 3  # number x width: columns in which something else than the green wall is
+    side, soft = frames.shape[2], lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
+    him = _him(frames).sum(1) >= 3  # number x width
     left = (np.where(him.any(1), him.argmax(1), side) - ASIDE * side) / SMALLER
     at = np.linspace(0, 1, len(frames))
     way = soft(at / 0.31) - soft((at - 0.56) / 0.44)
