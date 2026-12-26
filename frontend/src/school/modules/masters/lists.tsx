@@ -3,7 +3,8 @@ import type { IconName } from "../../../components/Icon";
 import { call, Refused, useCall } from "../../kit/api";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Dialog, Icon, Notice, PageHead, Pill, Table, TextInput, Wrong, type Column } from "../../kit/ui";
+import { Busy, Button, Card, Dialog, Icon, Notice, PageHead, Pager, Pill, Table, TextInput, Wrong, type Column } from "../../kit/ui";
+import { pageCount, pageOf } from "../../kit/parts";
 import { API, Form, fullName, LANGS, Sure, useLookups, type Field, type Group, type Lookups, type Person, type Row } from "./parts";
 
 type T = ReturnType<typeof useTexts>["t"];
@@ -262,7 +263,7 @@ export function ListPage({ list }: { list: ListKey }) {
   const [left, setLeft] = useState(false);
   const { data, error, again } = useCall<Row[]>(`${def.read}${def.people && left ? "?left=true" : ""}`);
   const [query, setQuery] = useState("");
-  const [shown, setShown] = useState(PAGE);
+  const [page, setPage] = useState(1);
   const [form, setForm] = useState<Row | "new">();
   const [gone, setGone] = useState<Row>();
   const [remove, setRemove] = useState<Row>();
@@ -291,16 +292,16 @@ export function ListPage({ list }: { list: ListKey }) {
       <a className="ms-back" href={link("/masters")}><Icon name="arrowLeft" size={18} /> {t("masters.back_to")}</a>
       <PageHead title={t(`masters.list.${list}`)} text={t(`masters.list.${list}.about`)}>
         {def.fields && <Button kind="primary" icon="plus" onClick={() => setForm("new")}>{t("masters.new")}</Button>}
-        {def.people && <Button onClick={() => (setLeft(!left), setShown(PAGE))}>{t(left ? "masters.left.hide" : "masters.left.show")}</Button>}
+        {def.people && <Button onClick={() => (setLeft(!left), setPage(1))}>{t(left ? "masters.left.hide" : "masters.left.show")}</Button>}
       </PageHead>
       {said && <Notice kind="good" title={said} />}
       <Wrong error={wrong ?? error} again={() => (setWrong(undefined), again())} />
       {!data && !error && <Busy />}
       {data && (
         <Card title={rows.length === data.length ? t("masters.count", { n: data.length }) : t("masters.shown", { shown: String(rows.length), all: String(data.length) })}>
-          <Search label={t("masters.search")} value={query} change={(v) => (setQuery(v), setShown(PAGE))} />
-          <Table title={t(`masters.list.${list}`)} rows={rows.slice(0, shown)} rowKey={(r) => r.id} columns={columns} />
-          {rows.length > shown && <Button onClick={() => setShown(shown + PAGE)}>{t("masters.more")}</Button>}
+          <Search label={t("masters.search")} value={query} change={(v) => (setQuery(v), setPage(1))} />
+          <Table title={t(`masters.list.${list}`)} rows={pageOf(rows, page, PAGE)} rowKey={(r) => r.id} columns={columns} />
+          <Pager page={page} pages={pageCount(rows.length, PAGE)} onPage={setPage} />
         </Card>
       )}
       <Dialog open={!!form} title={form === "new" ? `${t("masters.new")}: ${t(`masters.list.${list}`)}` : t("masters.change")} onClose={() => setForm(undefined)}>

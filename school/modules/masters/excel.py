@@ -25,6 +25,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from pydantic import ValidationError
 
 from school import db, events, ids
+from school.limits import takes_files
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import practice
@@ -32,7 +33,8 @@ from school.settings import practice
 from . import store as s
 
 router = APIRouter()
-MOST_BYTES, MOST_ROWS = 5_000_000, 5000
+MOST_MB, MOST_ROWS = 5, 5000
+MOST_BYTES = MOST_MB * 1024 * 1024
 LANGUAGES = ("en", "he", "ar")
 
 # The sheets in the order in which they are saved: what a row points to comes before it. (column, must be filled)
@@ -418,6 +420,7 @@ async def _bytes(file: UploadFile) -> bytes:
 
 
 @router.post("/excel/check")
+@takes_files(megabytes=MOST_MB)
 async def check(file: UploadFile = File(...), me: Person = need("school_admin")) -> dict:
     """The preview: nothing is saved."""
     data = await _bytes(file)
@@ -426,6 +429,7 @@ async def check(file: UploadFile = File(...), me: Person = need("school_admin"))
 
 
 @router.post("/excel/save")
+@takes_files(megabytes=MOST_MB)
 async def save(file: UploadFile = File(...), me: Person = need("school_admin")) -> dict:
     """Everything or nothing. With a fault nothing is saved, and the answer names it."""
     data = await _bytes(file)

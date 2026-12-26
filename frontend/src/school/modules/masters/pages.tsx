@@ -1,11 +1,11 @@
-import { useState, type DragEvent } from "react";
-import { call, Refused, useCall } from "../../kit/api";
+import { useState } from "react";
+import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Page, Role } from "../../kit/pages";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Dialog, Empty, Icon, Notice, PageHead, Pill, Select, Table, Wrong } from "../../kit/ui";
+import { Busy, Button, Card, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, Wrong } from "../../kit/ui";
 import { LISTS, ListForm, ListPage, type ListKey } from "./lists";
-import { API, dayName, download, Form, fullName, hhmm, LANGS, Sure, until, upload, useLookups, type Field, type Group, type Person, type Slot } from "./parts";
+import { API, dayName, download, Form, fullName, hhmm, LANGS, Sure, until, useLookups, type Field, type Group, type Person, type Slot } from "./parts";
 import "./masters.css";
 
 interface Summary {
@@ -305,18 +305,22 @@ function ExcelPage() {
   const [result, setResult] = useState<Checked>();
   const [phase, setPhase] = useState<"idle" | "checking" | "saving" | "saved">("idle");
   const [wrong, setWrong] = useState<Refused>();
-  const [over, setOver] = useState(false);
+  const [sent, setSent] = useState(0);
+  const [stop, setStop] = useState<AbortController>();
 
+  const send = (path: "check" | "save", chosen: File, then: (r: Checked) => void) => {
+    const line = new AbortController();
+    setSent(0), setStop(line), setWrong(undefined);
+    upload<Checked>(`${API}/excel/${path}`, [chosen], { name: "file", progress: setSent, signal: line.signal })
+      .then(then, (e: Refused) => (e.problem.code !== "stopped" && setWrong(e), setPhase("idle")))
+      .finally(() => setStop(undefined));
+  };
   const check = (chosen?: File) => {
     if (!chosen) return;
-    setFile(chosen), setResult(undefined), setWrong(undefined), setPhase("checking");
-    upload<Checked>(`${API}/excel/check`, chosen).then((r) => (setResult(r), setPhase("idle")), (e: Refused) => (setWrong(e), setPhase("idle")));
+    setFile(chosen), setResult(undefined), setPhase("checking");
+    send("check", chosen, (r) => (setResult(r), setPhase("idle")));
   };
-  const save = () => {
-    setPhase("saving");
-    upload<Checked>(`${API}/excel/save`, file!).then((r) => (setResult(r), setPhase("saved")), (e: Refused) => (setWrong(e), setPhase("idle")));
-  };
-  const drop = (e: DragEvent) => (e.preventDefault(), setOver(false), check(e.dataTransfer.files[0]));
+  const save = () => (setPhase("saving"), send("save", file!, (r) => (setResult(r), setPhase("saved"))));
   const file2 = (path: string, name: string) => download(`${API}/excel/${path}?language=${language}`, name).catch(setWrong);
   const total = (k: "new" | "changed") => result?.sheets.reduce((n, s) => n + s[k], 0) ?? 0;
 
@@ -328,15 +332,13 @@ function ExcelPage() {
         <Button onClick={() => file2("template", "umaster-template.xlsx")}>{t("masters.excel.template")}</Button>
         {summary.data?.practice && <Button onClick={() => file2("practice", "umaster-practice-school.xlsx")}>{t("masters.excel.practice")}</Button>}
       </div>
-      <label className={`ms-drop ${over ? "ms-drop--over" : ""}`} onDragOver={(e) => (e.preventDefault(), setOver(true))} onDragLeave={() => setOver(false)} onDrop={drop}>
-        <Icon name="upload" size={32} />
-        <b>{t("masters.excel.drop")}</b>
-        <span className="ms-muted">{t("masters.excel.only")}</span>
-        <span className="uav-btn uav-btn--secondary">{t("masters.excel.choose")}</span>
-        <input className="ks-hidden" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => (check(e.target.files?.[0]), (e.target.value = ""))} />
-      </label>
-      {phase === "checking" && <p className="ks-busy" role="status">{t("masters.excel.checking")}</p>}
-      {phase === "saving" && <p className="ks-busy" role="status">{t("masters.excel.saving")}</p>}
+      <FileDrop label={t("masters.excel.choose")} hint={t("masters.excel.only")} accept={[".xlsx"]} max={1} maxTotal={MOST_BYTES} disabled={phase === "checking" || phase === "saving"} onFiles={(files) => check(files[0])} />
+      {(phase === "checking" || phase === "saving") && (
+        <div className="ms-sending" role="status">
+          <Progress label={t(phase === "checking" ? "masters.excel.checking" : "masters.excel.saving")} value={sent < 1 ? sent : undefined} />
+          {stop && sent < 1 && <Button onClick={() => stop.abort()}>{t("masters.excel.stop")}</Button>}
+        </div>
+      )}
       <Wrong error={wrong} />
       {phase === "saved" && <Notice kind="good" title={t("masters.excel.done", { new: String(total("new")), changed: String(total("changed")) })}><a href={link("/masters")}>{t("masters.back_to")}</a></Notice>}
       {result && phase !== "saved" && file && <Preview result={result} name={file.name} save={save} again={() => (setFile(undefined), setResult(undefined))} busy={phase !== "idle"} />}
@@ -393,6 +395,9 @@ function Preview({ result, name, save, again, busy }: { result: Checked; name: s
 }
 
 const ADMIN: Role[] = ["school_admin"];
+/** As much as the service takes in one Excel file (MOST_MB in excel.py; 1 MB = 1024 × 1024 bytes). */
+const MOST_BYTES = 5 * 1024 * 1024;
+
 const LIST_PAGES = (Object.keys(LISTS) as ListKey[]).map((list): Page => ({ path: `/masters/${list}`, title: `masters.list.${list}`, roles: ADMIN, view: () => <ListPage list={list} /> }));
 
 /** Only the school's office sees UMaster: a teacher sees no list that he may not change. The service checks it again on every call. */

@@ -235,19 +235,6 @@ async function failed(answer: Response): Promise<never> {
   throw new Refused(answer.status, await answer.json().catch(() => ({ say: `The service answers ${answer.status}.`, do: "", code: "mistake" })));
 }
 
-/** A file to the service, as the form of a page would send it. */
-export async function upload<T>(path: string, file: File): Promise<T> {
-  const body = new FormData();
-  body.append("file", file);
-  let answer: Response;
-  try {
-    answer = await fetch(`/school-api${path}`, { method: "POST", credentials: "same-origin", headers: headers(), body });
-  } catch {
-    throw new Refused(0, { say: "There is no connection.", do: "", code: "no_line" });
-  }
-  return answer.ok ? ((await answer.json()) as T) : failed(answer);
-}
-
 /** A file from the service, saved by the browser under its own name. */
 export async function download(path: string, name: string): Promise<void> {
   let answer: Response;
