@@ -10,6 +10,7 @@ One line for each package that we chose ourselves. What they bring along stands 
 | segno | 1.6.6 | BSD-3-Clause | the QR to join a class (module 2) |
 | wsproto | 1.3.2 | MIT | WebSockets in plain Python: the screens of a class (uvicorn) and the line to module 1 (module 2) |
 | pytest, httpx | see requirements.txt | MIT, BSD-3 | tests |
+| SecLists, three lists of common passwords (data, not code) | master, copied on 2026-12-27 | MIT, text in school/modules/people/common-passwords.LICENSE | the passwords of 12 and more signs that a new password may not be (module 3) |
 | react, vite, typescript | see package.json | MIT, MIT, Apache-2.0 | the pages, as in the website |
 | axe-core, playwright-core | see package.json | MPL-2.0, Apache-2.0 | only for checks, never in the product |
 | openpyxl (with et-xmlfile) | 3.1.5 (2.0.0) | MIT (MIT); pure Python, last release 8 June 2024 | module 18: the Excel template, the export, and a whole school from one Excel file |
