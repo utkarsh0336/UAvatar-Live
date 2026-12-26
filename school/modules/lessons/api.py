@@ -170,7 +170,7 @@ def for_review(me: Person = need("teacher", "school_admin")) -> list[dict]:
     """The page for the maths teacher: every lesson that an AI wrote and that waits for his yes or no, with its facts and pages."""
     with db.school(me) as c:
         ensure_practice(c, me)
-        rows = c.execute(f"{LIST} where m.practice order by m.topic").fetchall()
+        rows = c.execute(f"{LIST} where m.practice order by coalesce(m.topic, '') = '', m.topic, l.title").fetchall()  # the ten of the book first
         said = {str(r["lesson_id"]): r for r in c.execute("""select distinct on (lesson_id) lesson_id, verdict, remark, looked, at, (select shown_name from core.person where id = person_id) as who
                                                             from lessons.review order by lesson_id, at desc""").fetchall()}
         return [_detail(r) | {"review": said.get(str(r["id"]))} for r in rows]

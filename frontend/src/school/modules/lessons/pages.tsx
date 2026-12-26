@@ -3,7 +3,7 @@ import { call, Refused, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Check, Empty, Notice, PageHead, Pager, Pill, Select, Table, Tabs, TextInput, Wrong, pageCount, pageOf, tell } from "../../kit/ui";
+import { Busy, Button, Card, Check, Empty, Notice, PageHead, Pager, Pill, Select, Table, Tabs, TextInput, Wrong, ltr, pageCount, pageOf, tell } from "../../kit/ui";
 import { Board, type Shown, type Step } from "./Board";
 import "./lessons.css";
 
@@ -92,7 +92,7 @@ function Lessons({ me }: { me: Me }) {
   const { t, date } = useTexts();
   const { data, error, again } = useCall<Row[]>("/lessons");
   const [page, setPage] = useState(1);
-  const waiting = (data ?? []).filter((r) => r.practice && r.reviewed === "waits").length;
+  const waiting = (data ?? []).filter((r) => r.practice && r.topic && r.reviewed === "waits").length; // the ten of the free book; a lesson of the practice maker says so on its own page
   return (
     <>
       <PageHead title={t("lessons.title")} text={t("lessons.about")}>
@@ -115,7 +115,7 @@ function Lessons({ me }: { me: Me }) {
             rows={pageOf(data, page, 10)}
             columns={[
               { title: t("lessons.col.lesson"), cell: (r) => <a href={link(`/lessons/${r.id}`)} className="ls-link" dir="auto">{r.title}</a> },
-              { title: t("lessons.col.source"), cell: (r) => <span className="ls-muted" dir="auto">{r.book} · {t("lessons.pages", { pages: r.pages })}</span> },
+              { title: t("lessons.col.source"), cell: (r) => <span className="ls-muted" dir="auto">{r.book} · {t("lessons.pages", { pages: ltr(r.pages) })}</span> },
               { title: t("lessons.col.state"), cell: (r) => <StatePill state={r.state} /> },
               { title: t("lessons.col.checks"), cell: (r) => <Pill kind={r.passed ? "good" : "bad"}>{r.passed ? t("lessons.checks.all") : t("lessons.checks.not_all")}</Pill> },
               { title: t("lessons.col.reviewed"), cell: (r) => (r.practice ? <ReviewPill reviewed={r.reviewed} /> : <span className="ls-muted">—</span>) },
@@ -192,7 +192,7 @@ function New({ me }: { me: Me }) {
                       options={theSet!.books.map((b) => ({ value: b.id, label: b.title }))} />
                     {chapters && chapters.length > 0 ? (
                       <Select label={t("lessons.new.chapter")} value={chapter} onChange={(e) => setChapter(e.target.value)} required
-                        options={[{ value: "", label: t("lessons.new.choose") }, ...chapters.map((c) => ({ value: c.number, label: `${c.number} ${c.title} (${t("lessons.pages", { pages: `${c.first_printed}–${c.last_printed}` })})` }))]} />
+                        options={[{ value: "", label: t("lessons.new.choose") }, ...chapters.map((c) => ({ value: c.number, label: `${c.number} ${c.title} (${t("lessons.pages", { pages: ltr(`${c.first_printed}–${c.last_printed}`) })})` }))]} />
                     ) : (
                       <div className="ls-pages">
                         <TextInput label={t("lessons.new.first")} type="number" inputMode="numeric" min={1} max={theBook.pages || undefined} value={first} onChange={(e) => setFirst(e.target.value)} required />
@@ -483,8 +483,6 @@ function Review({ me }: { me: Me }) {
               <h2 id="ls-review-title" dir="auto">{lesson.title}</h2>
               <ReviewPill reviewed={lesson.reviewed} />
             </div>
-            <p className="ls-muted" dir="ltr" lang="en">{lesson.source}</p>
-            {lesson.licence && <p>{t("lessons.licence", { licence: lesson.licence })} · <a href={lesson.book_url} target="_blank" rel="noreferrer noopener" className="ls-link">{t("lessons.book_link")}</a></p>}
             <h3>{t("lessons.goals")}</h3>
             <ul className="ls-goals" dir="ltr" lang="en">{lesson.goals.map((g) => <li key={g}>{g}</li>)}</ul>
             <h3>{t("lessons.review.lesson")}</h3>

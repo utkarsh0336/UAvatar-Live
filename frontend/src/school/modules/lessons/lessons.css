@@ -3,7 +3,7 @@
 .ls-link { color: var(--uav-violet-700); font-weight: var(--uav-fw-medium); text-decoration: underline; text-underline-offset: 3px; }
 .ls-link:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); border-radius: var(--uav-r-sm); }
 .ls-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); }
-.ls-pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--uav-s-3); }
+.ls-pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--uav-s-3); align-items: start; }
 .ls-goals { margin: 0; padding-inline-start: var(--uav-s-5); display: grid; gap: var(--uav-s-1); }
 
 .ls-checks { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--uav-s-2); }

@@ -21,15 +21,15 @@ def address() -> str:
     return (os.environ.get("TRAINER_ADDRESS") or f"http://127.0.0.1:{os.environ.get('TRAINER_PORT') or 8788}").rstrip("/")
 
 
-def _get(path: str) -> bytes:
-    with urllib.request.urlopen(f"{address()}{path}", timeout=SECONDS) as answer:  # noqa: S310 - only the service of module 1 on this PC
+def _get(path: str, seconds: float = SECONDS) -> bytes:
+    with urllib.request.urlopen(f"{address()}{path}", timeout=seconds) as answer:  # noqa: S310 - only the service of module 1 on this PC
         return answer.read()
 
 
 def stage(trainer_id: str) -> tuple[dict | None, str]:
     """({"stage", "poses", "ways", "practice"}, "") or (None, why). Kept for a minute: the pictures of an avatar do not change during a lesson."""
     kept = _kept.get(trainer_id)
-    if kept and time.monotonic() - kept[0] < 60:
+    if kept and time.monotonic() - kept[0] < (60 if kept[1] else 5):  # a service that did not answer is asked again soon
         return kept[1], kept[2]
     try:
         avatar = json.loads(_get(f"/avatars/{urllib.parse.quote(trainer_id)}"))
@@ -38,7 +38,7 @@ def stage(trainer_id: str) -> tuple[dict | None, str]:
             found, why = None, "Eitan has no finished sample lesson in the service of module 1 yet, so his place at the board is not known."
         else:
             folder = lesson["file"].rsplit("/", 1)[0]
-            made = json.loads(_get(f"/avatars/{urllib.parse.quote(trainer_id)}/files/{folder}/timeline.json"))
+            made = json.loads(_get(f"/avatars/{urllib.parse.quote(trainer_id)}/files/{folder}/timeline.json", 20))  # worked out on the first call
             practice = [p["id"] for p in avatar.get("poses", []) if p.get("practice")]
             found, why = {"stage": made["stage"], "poses": made["poses"], "ways": made["ways"], "practice": practice}, ""
     except (OSError, ValueError, KeyError, urllib.error.URLError):
