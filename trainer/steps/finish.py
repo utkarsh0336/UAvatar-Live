@@ -552,21 +552,28 @@ TOO_FAR = 0.0007  # of the picture: so large is a place that no program can foll
 
 def too_far(layers: np.ndarray) -> list[tuple[int, int]]:
     """Where he moves so far between two raw pictures that a picture in between would show two hands in one: from which raw picture to which. There the way from the first to the
-    second and the way back do not agree, and what is fetched along that way looks different."""
+    second and the way back do not agree, and what is fetched along that way looks different. The pictures next to it belong to it as long as he is still that fast: a finger alone
+    is too thin to be found."""
     seen, him, here = on_wall(layers), layers[..., 3] > 127, _here(layers.shape[1])
     side = layers.shape[1]
 
-    def lost(i: int) -> float:
+    def lost(i: int) -> tuple[float, bool]:
         there, back = _flow(seen[i], seen[i + 1]) - here, _flow(seen[i + 1], seen[i]) - here
         most = 0
         for a, b, go, come in ((i, i + 1, there, back), (i + 1, i, back, there)):
             other = np.abs(_from(seen[b], here + go).astype(np.float32) - seen[a]).max(-1)
             bad = (cv2.GaussianBlur(other, (0, 0), 2) > 40) & him[a] & (np.linalg.norm(go + _from(come, here + go), axis=-1) > side / 80)
             most = max(most, int(cv2.erode(bad.astype(np.uint8), _round(max(1, side // 160))).sum()))
-        return most / side ** 2
+        way = np.linalg.norm(there, axis=-1)[him[i]]
+        return most / side ** 2, len(way) > 0 and float(np.percentile(way, 99)) > side / 20
     runs: list[tuple[int, int]] = []
-    for i, much in enumerate(_each(lost, range(len(layers) - 1))):
-        if much > TOO_FAR:
+    said = _each(lost, range(len(layers) - 1))
+    found = [much > TOO_FAR for much, _ in said]
+    for order in (range(1, len(said)), range(len(said) - 2, -1, -1)):
+        for i in order:
+            found[i] = found[i] or said[i][1] and found[i - order.step]
+    for i, bad in enumerate(found):
+        if bad:
             begins = runs.pop()[0] if runs and i - runs[-1][1] <= 2 else i  # one movement, not two
             runs.append((begins, i + 1))
     return runs
