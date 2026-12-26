@@ -6,7 +6,7 @@
 trainer/tools.py takes this program instead of the other one when TRAINER_CLIPS=full (on Modal). It needs about 75 GB of graphics memory: both halves of the model
 stay on the card, in 16 bit. Only the window in which he moves is made; around it the green wall goes on, as in clips_program.py.
 
-TRAINER_CLIPS_STAND_IN=1: the same way with a tiny model of random numbers, on the processor. For practice only: it proves the way, never a clip.
+TRAINER_CLIPS_STAND_IN=1: the same way with a tiny model of random numbers, on the processor, 5 pictures and 2 steps. For practice only: it proves the way, never a clip.
 """
 from __future__ import annotations
 
@@ -109,12 +109,15 @@ class Clips:
         if m["frames"] % 4 != 1 or any(edge % 16 for edge in (size, *window)):
             raise ValueError("A clip has 4 times something plus 1 pictures, and its size is 16 times something")
         first, last = (picture(m[k], size).crop((left, top, right, bottom)) for k in ("first", "last"))
-        made = self.pipe(image=first, last_image=last, prompt=m["text"], negative_prompt=AGAINST, height=bottom - top, width=right - left, num_frames=m["frames"],
-                         num_inference_steps=int(m.get("steps", STEPS)), guidance_scale=GUIDE, guidance_scale_2=GUIDE,
+        made = self.pipe(image=first, last_image=last, prompt=m["text"], negative_prompt=AGAINST, height=bottom - top, width=right - left, num_frames=5 if STAND_IN else m["frames"],
+                         num_inference_steps=2 if STAND_IN else int(m.get("steps", STEPS)), guidance_scale=GUIDE, guidance_scale_2=GUIDE,
                          generator=torch.Generator("cpu").manual_seed(m["seed"]), output_type="np").frames[0]
         if not np.isfinite(made).all():
             raise ValueError("The clip is broken: it has places without a colour")
         clip = (np.clip(made, 0, 1) * 255).round().astype(np.uint8)
+        if STAND_IN:  # random numbers cannot be cut out: what goes on is the first picture fading into the last, so that the rest of the way runs. Never a clip.
+            ends = [np.asarray(e, dtype=np.float32) for e in (first, last)]
+            clip = np.stack([(ends[0] * (1 - t) + ends[1] * t).round().astype(np.uint8) for t in np.linspace(0, 1, m["frames"])])
         np.save(m["to"], whole(clip, size, window))
         gb = torch.cuda.max_memory_reserved() / 2**30 if CARD == "cuda" else 0
         return {"seconds": round(time.monotonic() - began, 1), "memory_gb": round(gb, 2), "spent": {"load": self.load, "steps": int(m.get("steps", STEPS))}}
