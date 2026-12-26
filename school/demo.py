@@ -26,6 +26,17 @@ def there() -> bool:
     return by_email("platform@uavatar.example") is not None
 
 
+def modules() -> list[str]:
+    """At every start of the app, after build(), never in the tests: each module with a practice.py puts its own practice data in, once."""
+    import importlib
+
+    done = []
+    for found in sorted((REPO / "school" / "modules").glob("*/practice.py")):
+        if importlib.import_module(f"school.modules.{found.parent.name}.practice").build():
+            done.append(found.parent.name)
+    return done
+
+
 def build() -> None:
     """Once. A second call changes nothing."""
     if there():
