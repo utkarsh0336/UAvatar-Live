@@ -1,0 +1,58 @@
+/* UMaster in the look of the website: every value comes from theme.css. Only inline-start and inline-end, so every page also works from right to left.
+   The drop zone and the week are parts that the kit does not have yet (module 7 builds file choosing): they move there once it has them. */
+.ms-eyebrow { margin-block-end: calc(var(--uav-s-4) * -1); }
+.ms-h2 { font-size: var(--uav-fs-xl); margin-block-start: var(--uav-s-2); }
+.ms-muted { color: var(--uav-muted); }
+.ms-id { font-family: var(--uav-mono); font-size: var(--uav-fs-sm); color: var(--uav-ink-2); white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
+.ms-link { color: var(--uav-violet-700); font-weight: var(--uav-fw-semibold); }
+.ms-back { display: inline-flex; align-items: center; gap: var(--uav-s-2); justify-self: start; min-height: 44px; color: var(--uav-violet-700); font-weight: var(--uav-fw-medium); text-decoration: none; }
+.ms-back:hover { text-decoration: underline; }
+[dir="rtl"] .ms-back svg { transform: scaleX(-1); }
+.ms-lead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2); color: var(--uav-ink-2); }
+
+.ms-school { grid-template-columns: 1fr auto; align-items: start; }
+.ms-school__name { font-size: var(--uav-fs-xl); font-weight: var(--uav-fw-semibold); margin-block: var(--uav-s-1) var(--uav-s-3); }
+.ms-facts { display: flex; flex-wrap: wrap; gap: var(--uav-s-3) var(--uav-s-8); margin: 0; }
+.ms-facts dt { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.ms-facts dd { margin: 0; font-weight: var(--uav-fw-medium); }
+
+.ms-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--uav-s-4); }
+.ms-card { align-content: start; gap: var(--uav-s-2); border-radius: var(--uav-r-lg); transition: box-shadow var(--uav-dur) var(--uav-ease), border-color var(--uav-dur) var(--uav-ease); }
+.ms-card__top { display: flex; justify-content: space-between; align-items: center; }
+.ms-card__count { font-size: var(--uav-fs-2xl); font-weight: var(--uav-fw-bold); color: var(--uav-violet-700); font-variant-numeric: tabular-nums; }
+.ms-card__about { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+
+.ms-search { max-width: 420px; }
+.ms-actions, .ms-pills { display: inline-flex; flex-wrap: wrap; gap: var(--uav-s-1); }
+.ms-knows { display: inline-flex; gap: var(--uav-s-2); align-items: flex-start; color: var(--uav-muted); font-size: var(--uav-fs-sm); max-width: 32ch; }
+.ms-knows svg { flex: none; color: var(--uav-violet-700); margin-block-start: 2px; }
+.ms-list { margin: 0; padding-inline-start: var(--uav-s-5); display: grid; gap: var(--uav-s-1); }
+.ms-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--uav-s-2); }
+.ms-children { display: grid; gap: var(--uav-s-2); }
+.ms-chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--uav-s-2); }
+.ms-chips li { display: inline-flex; align-items: center; gap: var(--uav-s-1); padding-inline: var(--uav-s-3) var(--uav-s-1); border-radius: var(--uav-r-pill); background: var(--uav-violet-50); color: var(--uav-violet-900); }
+.ms-danger-zone { display: grid; gap: var(--uav-s-2); justify-items: start; margin-block-start: var(--uav-s-4); padding-block-start: var(--uav-s-4); border-block-start: 1px solid var(--uav-border); }
+
+.ms-week { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--uav-s-3); }
+.ms-day h3 { font-size: var(--uav-fs-md); padding-block-end: var(--uav-s-2); margin-block-end: var(--uav-s-2); border-block-end: 2px solid var(--uav-violet-100); }
+.ms-day ol { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--uav-s-2); }
+.ms-lesson { display: grid; gap: 2px; width: 100%; min-height: 48px; padding: var(--uav-s-2) var(--uav-s-3); text-align: start; font: inherit; color: var(--uav-ink); background: var(--uav-violet-50);
+  border: 1px solid var(--uav-violet-100); border-inline-start: 4px solid var(--uav-violet-700); border-radius: var(--uav-r-md); cursor: pointer; }
+.ms-lesson:hover { border-color: var(--uav-violet-300); }
+.ms-lesson:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
+.ms-lesson__time { color: var(--uav-muted); font-size: var(--uav-fs-sm); font-variant-numeric: tabular-nums; }
+
+.ms-drop { display: grid; justify-items: center; gap: var(--uav-s-2); padding: var(--uav-s-10) var(--uav-s-4); border: 2px dashed var(--uav-violet-300); border-radius: var(--uav-r-lg);
+  background: var(--uav-surface); text-align: center; cursor: pointer; transition: background var(--uav-dur) var(--uav-ease), border-color var(--uav-dur) var(--uav-ease); }
+.ms-drop svg { color: var(--uav-violet-700); }
+.ms-drop:hover, .ms-drop--over { background: var(--uav-violet-50); border-color: var(--uav-violet-700); }
+.ms-drop:focus-within { box-shadow: var(--uav-focus-ring); }
+
+@media (max-width: 820px) {
+  .ms-school { grid-template-columns: 1fr; }
+  .ms-cards { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+  .ms-week { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-card, .ms-drop { transition: none; }
+}

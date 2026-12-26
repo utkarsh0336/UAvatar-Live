@@ -37,7 +37,7 @@ def school() -> dict[str, list[dict]]:
                 return pick
         raise RuntimeError("not enough invented names")
 
-    mail = lambda given, family: f"{given}.{family}@carmel-practice.example".lower()  # noqa: E731
+    mail = lambda given, family: f"{given}-{family}@carmel-practice.example".lower()  # noqa: E731  no dot before the @: the page checks take "a.b" for a missing text
     staff = []
     leads = {(k * 7) % 24 for k in range(len(CLASSES))}  # 20 different teachers lead a class
     for i in range(24):  # three teachers for each subject
