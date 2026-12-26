@@ -316,3 +316,12 @@ def test_the_pages_are_named_as_in_the_book(client):
     attach(client, a_set(client, book))
     said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "How do we solve an equation?"}).json()
     assert said["sources"] == ["Chapter 2, page 127"]
+
+
+def test_a_heading_of_a_pdf_is_a_paragraph_of_its_own():
+    text = "Determine Whether a Number is a Solution of an Equation\nSolving an equation is like discovering the answer\nto a puzzle. Any number that makes it true is a solution.\nMarcella has fewer male\ncousins than Greg."
+    blocks = read.paragraphs(read._lines(text))
+    assert blocks[0] == "Determine Whether a Number is a Solution of an Equation"
+    assert blocks[1].startswith("Solving an equation is like discovering the answer to a puzzle.")
+    assert "Marcella has fewer male cousins than Greg." in blocks[-1]
+    assert find.sentences_of("◦ If it is true, the number is a solution. Then stop.") == ["If it is true, the number is a solution.", "Then stop."]

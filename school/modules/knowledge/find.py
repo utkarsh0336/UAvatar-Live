@@ -121,12 +121,13 @@ def find(c: psycopg.Connection, question: str, sets: list[str] | None, n: int = 
 
 def sentences_of(text: str) -> list[str]:
     parts = re.split(r"(?<=[.!?؟])\s+(?=\S)", text)
-    return [p.strip() for p in parts if len(p.strip()) > 1]
+    return [p.strip().lstrip("◦•▪▸-–* ").strip() for p in parts if len(p.strip()) > 1]
 
 
 GENERIC = {"mean", "explain", "tell", "call", "use", "work", "exampl", "give", "show", "describ", "defin", "help", "understand", "learn", "know", "need",
            "find", "want", "say", "happen", "way", "thing", "someth", "pleas", "teacher", "differ"}
-LABEL = re.compile(r"\b[A-Z]{3,}\b.*\b[A-Z]{2,}\b|^In the following exercises|^Solution\b")  # layout of a book: TRY IT 2.55, EXAMPLE 2.29, exercises
+LABEL = re.compile(r"\b[A-Z]{3,}\b.*\b[A-Z]{2,}\b|\bIn the following exercises|^Solution\b|^Figure\b")  # layout of a book: TRY IT 2.55, EXAMPLE 2.29, exercises
+ENDS = (".", "!", "\u06d4")  # an answer is made of whole sentences, never of a question of the book or a heading
 
 
 def frequency(c: psycopg.Connection, words: list[str], sets: list[str] | None) -> tuple[int, dict[str, int]]:
@@ -170,7 +171,7 @@ class Extract:
         best: list[tuple[float, int, int, str, Found]] = []
         for rank, f in enumerate(found[:4]):
             for i, sentence in enumerate(sentences_of(f.text)):
-                if sentence.lower() in said or len(sentence.split()) > MOST_WORDS or len(sentence.split()) < 4 or LABEL.search(sentence):
+                if sentence.lower() in said or not 4 <= len(sentence.split()) <= MOST_WORDS or LABEL.search(sentence) or not sentence.endswith(ENDS) or "…" in sentence:
                     continue
                 own = set(stems(c, sentence, language))
                 cover = sum(weight[w] for w in asked if w in own) / whole

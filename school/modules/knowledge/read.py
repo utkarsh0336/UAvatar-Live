@@ -133,9 +133,33 @@ def _pdf(content: bytes, progress: Callable[[int, int], None]) -> Iterator[Page]
         except Exception:  # noqa: BLE001 - one bad page must not stop the book
             text = ""
         progress(i + 1, total)
-        # pypdf gives one line per line of the page; a line that ends a sentence and a short one are the ends of paragraphs
-        text = re.sub(r"([.!?:])\s*\n(?=[A-Z0-9\u0590-\u06ff])", r"\1\n\n", text)
-        yield Page(i + 1, paragraphs(text))
+        # a formula that the PDF draws instead of writing leaves a gap between two words: "Let  represent". It is marked, so that nobody takes the rest for whole.
+        text = re.sub(r"(?<=\w)[ \t]{2,}(?=\w)", " … ", text)
+        yield Page(i + 1, paragraphs(_lines(text)))
+
+
+def _heading(line: str) -> bool:
+    """A short line in Title Case without a full stop: the heading of a part, such as "Determine Whether a Number is a Solution of an Equation"."""
+    words = line.split()
+    if not 1 < len(words) <= 12 or line.rstrip()[-1:] in ".!?:;,":
+        return False
+    big = sum(w[:1].isupper() for w in words if len(w) > 3)
+    return words[0][:1].isupper() and big >= max(2, len([w for w in words if len(w) > 3]) * 0.6)
+
+
+def _lines(text: str) -> str:
+    """pypdf gives one line per line of the page. A line that ends a sentence before a new one, and a heading, end a paragraph."""
+    lines = text.split("\n")
+    out = []
+    for i, line in enumerate(lines):
+        out.append(line)
+        after = lines[i + 1].lstrip() if i + 1 < len(lines) else ""
+        if after[:1].isupper() or after[:1].isdigit() or "\u0590" <= after[:1] <= "\u06ff":
+            if line.rstrip()[-1:] in ".!?:" or _heading(line):
+                out.append("")
+        if _heading(line) and not after[:1].isupper():
+            out.append("")
+    return "\n".join(out)
 
 
 def _zip(content: bytes) -> zipfile.ZipFile:
