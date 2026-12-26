@@ -79,8 +79,9 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
     write_clip(out / "clip.mp4", (both(p) for p in more), (side, 2 * side), RATE, quality=16)
     (out / TRACK).write_text(json.dumps(track), "utf-8")
     preview(more).save(out / "clip.webp", quality=85)
-    front, *turned = (photos.face_print(photos.open_photo(given / job.inputs[name])) if job.inputs.get(name) else None for name in ("front", "turned_head", "turned_body"))
-    found = checks(out / "clip.mp4", first, last, front, beside, dirt, tip, group, [t for t in turned if t is not None])
+    front, turned = ([f for name in names if job.inputs.get(name) and (f := photos.face_print(photos.open_photo(given / job.inputs[name]))) is not None]
+                     for names in (("front", "front_body"), ("turned_head", "turned_body")))
+    found = checks(out / "clip.mp4", first, last, clips.between(front), beside, dirt, tip, group, turned)
     if group == "stylus":
         found.append(shoulder(more))
     if held_check:

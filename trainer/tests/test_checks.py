@@ -216,6 +216,17 @@ class Clips(unittest.TestCase):
                 alone, = clips._same([clips._face(picture, front)], front)  # without such photos everything is compared with the front, as before
                 self.assertEqual((alone.name, alone.ok), ("same face", of_front >= 0.5))
         self.assertAlmostEqual(clips.seeing.same(front, photo(0.6)), 0.6, 5)
+        self.assertEqual([c.ok for c in clips._same([("same face", 0.6), ("same face", 0.49), ("same face", 0.6)], front)], [False])  # one picture is enough
+
+    @unittest.skipUnless(MODELS_HERE and KIT.is_dir() and NOA.is_dir(), "the kit or the small models are missing on this device")
+    def test_two_photos_from_the_front_tell_him_from_another_person(self):
+        face = lambda file: photos.face_print(photos.open_photo(file))  # noqa: E731
+        head, body = (face(KIT / f"photos/{name}.png") for name in ("head_front", "body_front"))
+        middle, names = clips.between([head, body]), ("head_neutral", "head_speaking", "head_listening")
+        mine = [clips.seeing.same(middle, face(KIT / f"photos/{name}.png")) for name in names]
+        hers = [clips.seeing.same(middle, face(NOA / f"{name.replace('_', '-')}.jpg")) for name in names]
+        self.assertGreater(min(mine), 0.6)
+        self.assertLess(max(hers), 0.45)
 
     @unittest.skipUnless(MODELS_HERE and KIT.is_dir() and NOA.is_dir(), "the kit or the small models are missing on this device")
     def test_another_person_turned_to_the_board_is_refused(self):

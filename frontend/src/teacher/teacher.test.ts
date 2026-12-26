@@ -7,7 +7,7 @@ import { counted, inkAt, lay, pageAt, penAt, type Lesson } from "./board/board.t
 import { arrow, axes, besideText, line, numberLine, rectangle, round, triangle } from "./board/drawings.ts";
 import { SIGNS } from "./board/signs.ts";
 import { canWrite, write } from "./board/strokes.ts";
-import { ARM, fit, LEFT, prepare, reach, sceneAt, shows, standIn, stepBack, UP_DOWN, type Film, type Geometry, type Scene } from "./player/scene.ts";
+import { ARM, fit, LEFT, prepare, reach, saidAll, sceneAt, shows, standIn, stepBack, UP_DOWN, type Film, type Geometry, type Scene } from "./player/scene.ts";
 
 const lesson: Lesson = JSON.parse(readFileSync(new URL("../../../trainer/data/sample_lesson.json", import.meta.url), "utf-8"));
 const geometry: Geometry = JSON.parse(readFileSync(new URL("./sample-timeline.json", import.meta.url), "utf-8"));
@@ -170,6 +170,15 @@ test("one step back", () => {
   assert.equal(stepBack(geometry, Math.min(...s04) + 2), Math.min(...s04));
   assert.ok(stepBack(geometry, Math.min(...s04) + 0.5) < Math.min(...s04));
   assert.equal(stepBack(geometry, 0), 0);
+});
+
+test("a sentence that has been said is not said again", () => {
+  const sound = (ended: boolean, duration = 4.3) => ({ ended, duration });
+  assert.equal(saidAll(4.5, sound(true)), true, "the plan gives the sentence more time than its sound lasts");
+  assert.equal(saidAll(4.2, sound(true)), true, "the sound was a little faster than the clock");
+  assert.equal(saidAll(4.2, sound(false)), false, "it still speaks");
+  assert.equal(saidAll(1, sound(true)), false, "a jump back into the sentence says it again from there");
+  assert.equal(saidAll(1, sound(false, NaN)), false, "not loaded yet");
 });
 
 test("the drawings are pen strokes inside their place", () => {

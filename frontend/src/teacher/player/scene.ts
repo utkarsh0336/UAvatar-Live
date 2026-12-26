@@ -306,3 +306,9 @@ export function stepBack(g: Geometry, t: number): number {
   const here = now[now.length - 1] ?? 0;
   return t - here > 1 ? here : (now[now.length - 2] ?? 0);
 }
+
+/**
+ * Has the sound of a sentence come to its end, `inside` seconds after the sentence began? A sentence may count longer in the plan than its sound lasts.
+ * Then he is quiet until the next one: played again, the sound would begin at its first word, take the clock back with it, and the lesson would never go on.
+ */
+export const saidAll = (inside: number, sound: { duration: number; ended: boolean }): boolean => inside > sound.duration - (sound.ended ? 0.2 : 0);

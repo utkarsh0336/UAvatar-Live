@@ -13,7 +13,7 @@ import { Live, type At } from "./player/live.ts";
 import { CloseUp, closeAt, moodAt, type Speaks } from "./player/closeup.ts";
 import { LiveFace, type Spoken } from "./player/face.ts";
 import { headOf, OnBody } from "./player/onbody.ts";
-import { fit, prepare, sceneAt, shows, standIn, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
+import { fit, prepare, saidAll, sceneAt, shows, standIn, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
 import "./teacher.css";
 
 const BASE = "/trainer";
@@ -279,11 +279,11 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       const sound = scene.say ? sounds.get(scene.say.step) ?? null : null, playing = voice.current;
       if (playing && playing !== sound) playing.pause();
       if (sound && c.playing && !c.waiting) {
-        const inside = t - scene.say!.at;
-        if (sound.paused || playing !== sound) {
+        const inside = t - scene.say!.at, over = saidAll(inside, sound);
+        if (!over && (sound.paused || playing !== sound)) {
           sound.currentTime = inside;
           void sound.play().catch(() => undefined);
-        } else if (Math.abs(sound.currentTime - inside) > 0.12) {
+        } else if (!over && Math.abs(sound.currentTime - inside) > 0.12) {
           c.from = scene.say!.at + sound.currentTime;
           c.since = performance.now();
           t = c.t = c.from;

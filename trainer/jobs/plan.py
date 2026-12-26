@@ -106,7 +106,10 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
     voice = next((v.file for v in a.voices if v.id == a.voice), "")  # the one that I chose: all the others follow its sound
 
     def clip(step: str, r: Result, start: str, end: str, frames: int, text: str) -> Row:
-        return step, "clip.make", r, [f"poses/{p}" for p in dict.fromkeys((start, end))], {"first": poses[start].file, "last": poses[end].file, "front": pictures["head_front"].file}, {
+        files = {"first": poses[start].file, "last": poses[end].file, "front": pictures["head_front"].file}
+        if place != "practice":  # his face is compared with the middle of two photos
+            files["front_body"] = pictures["body_front"].file
+        return step, "clip.make", r, [f"poses/{p}" for p in dict.fromkeys((start, end))], files, {
             "text": text, "frames": frames, "frames_per_second": moves["frames_per_second"], "size": 640, "seed": r.tries + 1}
 
     yield "look", "look.train", other["look"], [], {id: pictures[id].file for id in PICTURES}, {}

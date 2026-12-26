@@ -105,6 +105,7 @@ class ThePlan(unittest.TestCase):
         jobs = {job.item: job for job in plan(a, "training", "desktop") if job.kind == "clip.make"}
         with_them = {item for item, job in jobs.items() if "turned_head" in job.inputs and "turned_body" in job.inputs}
         self.assertLessEqual({"to_board_1", "to_class_1", "back_1", "back_2", "go_to_board"}, with_them)
+        self.assertEqual([item for item, job in jobs.items() if not {"front", "front_body"} <= set(job.inputs)], [])  # both photos from the front go to every clip
         self.assertFalse(with_them & {"wait_1", "talk_open", "listen_3", "ask_1", "write2_1", "up_2", "down_2", "step_aside", "point_2"})
 
     def test_a_stand_in_counts_only_in_practice_mode(self):

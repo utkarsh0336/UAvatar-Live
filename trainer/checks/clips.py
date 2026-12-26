@@ -24,7 +24,7 @@ EDGE = 0.005  # the teacher may newly touch at most this share of the upper, lef
 
 def check(file: Path, first: np.ndarray | None = None, last: np.ndarray | None = None, front: np.ndarray | None = None, people: int = PEOPLE,
           faces: int = EVERY, turned: Sequence[np.ndarray] = ()) -> list[Check]:
-    """`first` and `last`: the two pose pictures in RGB, as the clip has to begin and end. `front`: the face of the front photo.
+    """`first` and `last`: the two pose pictures in RGB, as the clip has to begin and end. `front`: his face from the front, the middle of the photos of head and body.
     `turned`: the faces of the photos on which he is turned halfway to the board. `people`, `faces`: hands and faces in every so many pictures."""
     start = end = before = last_border = None
     beside = between(turned)
@@ -69,7 +69,8 @@ def apart(picture: np.ndarray, pose: np.ndarray) -> float:
 
 
 def between(faces: Sequence[np.ndarray]) -> np.ndarray | None:
-    """The middle of several photos of one person. With the best of two photos another person came to 0.59, with the middle of both to 0.54."""
+    """The middle of several photos of one person. With the best of two photos another person came to 0.59, with the middle of both to 0.54.
+    From the front: with one photo his own face fell to 0.455 when he raised the eyebrows, and other people reached 0.456. With the middle of two he has 0.509 and more, they 0.42."""
     return np.mean([f / np.linalg.norm(f) for f in faces], axis=0) if len(faces) else None
 
 
@@ -92,13 +93,12 @@ def _face(picture: Image.Image, front: np.ndarray | None, turned: np.ndarray | N
 
 
 def _same(scores: list[tuple[str, float] | None], front: np.ndarray | None) -> list[Check]:
-    """One line for the pictures from the front, and one more if he turns halfway to the board and there are photos of that. What one picture alone shows does not count:
-    while he blinks his eyes are half closed, and the score falls for that moment. A face that becomes another one stays so for longer."""
+    """One line for the pictures from the front, and one more if he turns halfway to the board and there are photos of that."""
     checks = []
     for name in (SAME, TURNED):
         seen = [score for which, score in filter(None, scores) if which == name]
         if seen:
-            worst, least = min(map(max, seen, seen[1:])) if len(seen) > 1 else seen[0], limit("clip", name).min
+            worst, least = min(seen), limit("clip", name).min
             checks.append(result("clip", name, worst >= least, worst, "" if worst >= least else f"the face changes into another person: face score {worst:.2f}"))
         elif name == SAME:  # the face is not turned to the camera
             checks.append(result("clip", name, None, None, "Not checked: no photo from the front" if front is None else ""))
