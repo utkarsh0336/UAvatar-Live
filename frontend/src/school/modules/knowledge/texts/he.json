@@ -149,7 +149,6 @@
   "knowledge.try.passages.two": "נמצאו שני קטעים",
   "knowledge.try.passages.many": "נמצאו {n} קטעים",
   "knowledge.try.passages.other": "נמצאו {n} קטעים",
-  "knowledge.try.place": "{book}, עמוד {page}",
   "knowledge.proposals.about": "מורים מגישים חומר משלהם. אם מקבלים אותו, הוא הופך לספר של בית הספר הזה בלבד, ובודקים ומאשרים אותו כמו כל ספר.",
   "knowledge.proposals.count.one": "הצעה אחת",
   "knowledge.proposals.count.two": "שתי הצעות",
@@ -216,5 +215,7 @@
   "knowledge.practice": "המערכת רצה במצב תרגול במחשב הזה. הגורם השני של הכניסה הוא תחליף עד שמודול 3 יהיה מוכן, ומי שיצר אווטאר הוא תחליף עד שסטודיו האווטארים (מודול 19) יאמר זאת. הספרים הם ספרי תרגול.",
   "knowledge.avatars.maker_stand_in": "נוצר על ידי: עוד לא ידוע (תחליף עד מודול 19)",
   "knowledge.upload.size_kb": "{kb} KB",
-  "knowledge.approve.tick": "סמנו קודם את התיבה: רק אז אווטאר רשאי להשתמש בזה."
+  "knowledge.approve.tick": "סמנו קודם את התיבה: רק אז אווטאר רשאי להשתמש בזה.",
+  "knowledge.try.page_n": "עמוד {page}",
+  "knowledge.try.comma": ", "
 }

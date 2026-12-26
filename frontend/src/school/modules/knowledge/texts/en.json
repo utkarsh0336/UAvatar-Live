@@ -143,7 +143,6 @@
   "knowledge.try.to_teacher": "In class this question goes on to the human teacher.",
   "knowledge.try.passages.one": "{n} passage that was found",
   "knowledge.try.passages.other": "{n} passages that were found",
-  "knowledge.try.place": "{book}, page {page}",
   "knowledge.proposals.about": "Teachers hand in material of their own. If you accept it, it becomes a book of that school only, and you check and approve it like every book.",
   "knowledge.proposals.count.one": "{n} proposal",
   "knowledge.proposals.count.other": "{n} proposals",
@@ -206,5 +205,7 @@
   "knowledge.practice": "This runs in practice mode on this PC. The second factor of your sign-in is a stand-in until module 3 is ready, and who made an avatar is a stand-in until the avatar studio (module 19) says it. The books are practice books.",
   "knowledge.avatars.maker_stand_in": "Made by: not known yet (stand-in until module 19)",
   "knowledge.upload.size_kb": "{kb} KB",
-  "knowledge.approve.tick": "Tick the box first: only then may an avatar use it."
+  "knowledge.approve.tick": "Tick the box first: only then may an avatar use it.",
+  "knowledge.try.page_n": "page {page}",
+  "knowledge.try.comma": ", "
 }

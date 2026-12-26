@@ -586,14 +586,20 @@ function TryIt({ first }: { first: string }) {
           )}
           {answer.side_note && <p className="kn-board" dir="ltr">{answer.side_note}</p>}
           {answer.sources.length > 0 && (
-            <p>
-              <b>{t("knowledge.try.from")}</b>{" "}
-              {answer.sources[0] === "SymPy"
-                ? t("knowledge.try.sympy")
-                : [...new Set(answer.passages.map((p) => t("knowledge.try.place", { book: p.book, page: p.page })))].map((place, i) => (
-                    <span key={place}>{i > 0 && "; "}<bdi>{place}</bdi></span>
-                  ))}
-            </p>
+            <div className="kn-sources">
+              <b>{t("knowledge.try.from")}</b>
+              <ul>
+                {answer.sources[0] === "SymPy" ? (
+                  <li>{t("knowledge.try.sympy")}</li>
+                ) : (
+                  [...new Map(answer.passages.map((p) => [`${p.book}|${p.page}`, p])).values()].map((p) => (
+                    <li key={`${p.book}|${p.page}`}>
+                      <bdi>{p.book}</bdi>{t("knowledge.try.comma")}{t("knowledge.try.page_n", { page: p.page })}
+                    </li>
+                  ))
+                )}
+              </ul>
+            </div>
           )}
           {!answer.sure && answer.sets > 0 && answer.kind === "about the lesson" && <Notice title={t("knowledge.try.to_teacher")} />}
           {answer.passages.length > 0 && (

@@ -155,7 +155,6 @@
   "knowledge.try.passages.few": "عُثر على {n} مقاطع",
   "knowledge.try.passages.many": "عُثر على {n} مقطعًا",
   "knowledge.try.passages.other": "عُثر على {n} مقطع",
-  "knowledge.try.place": "{book}، صفحة {page}",
   "knowledge.proposals.about": "يقدّم المعلمون موادهم الخاصة. إذا قبلتها، تصبح كتابًا لتلك المدرسة وحدها، ثم تفحصها وتعتمدها مثل أي كتاب.",
   "knowledge.proposals.count.zero": "لا اقتراحات",
   "knowledge.proposals.count.one": "اقتراح واحد",
@@ -226,5 +225,7 @@
   "knowledge.practice": "يعمل هذا في وضع التدريب على هذا الحاسوب. العامل الثاني لتسجيل الدخول بديل مؤقت حتى يجهز الوحدة 3، ومن صنع الأفاتار بديل مؤقت حتى يخبر به استوديو الأفاتار (الوحدة 19). الكتب كتب تدريب.",
   "knowledge.avatars.maker_stand_in": "من صنعه: غير معروف بعد (بديل مؤقت حتى الوحدة 19)",
   "knowledge.upload.size_kb": "{kb} كيلوبايت",
-  "knowledge.approve.tick": "ضع العلامة أولًا: عندها فقط يجوز للأفاتار استخدامه."
+  "knowledge.approve.tick": "ضع العلامة أولًا: عندها فقط يجوز للأفاتار استخدامه.",
+  "knowledge.try.page_n": "صفحة {page}",
+  "knowledge.try.comma": "، "
 }

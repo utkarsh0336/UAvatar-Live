@@ -63,3 +63,4 @@
   .kn-two { grid-template-columns: minmax(0, 1fr); }
 }
 .kn-panel textarea { font: inherit; }
+.kn-sources ul { margin: var(--uav-s-1) 0 0; padding-inline-start: var(--uav-s-5); }
