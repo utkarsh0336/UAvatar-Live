@@ -105,12 +105,15 @@ test("FileDrop: what does not fit is named, the rest goes on", () => {
   const heavy = checkFiles([f("a.pdf", 600), f("b.pdf", 600)], { ...rules, maxTotal: 1000 });
   assert.deepEqual([heavy.ok.length, heavy.faults], [0, [{ name: "", why: "total" }]], "too large together: nothing goes");
   assert.equal(checkFiles([f("anything.xyz")], {}).ok.length, 1, "without rules every file may go");
-  assert.equal(bytes(1_572_864), "1.5 MB", "1 MB = 1024 × 1024 bytes, as in the service");
-  assert.equal(bytes(30 * 1024 * 1024), "30 MB");
-  assert.equal(bytes(512, "en"), "0.5 kB", "never smaller than kB");
-  assert.equal(bytes(18, "en"), "0.018 kB");
-  assert.match(bytes(25 * 1024 * 1024, "ar"), /^(25|٢٥) م\.ب$/, "in the digits and short letters of the language");
-  assert.match(bytes(2048, "ar"), /ك\.ب$/);
+  assert.equal(bytes(1_572_864), "1.5\u00a0MB", "1 MB = 1024 × 1024 bytes, as in the service; a space that does not break");
+  assert.equal(bytes(30 * 1024 * 1024), "30\u00a0MB");
+  assert.equal(bytes(69, "en"), "69\u00a0bytes", "small files in bytes");
+  assert.equal(bytes(1, "en"), "1\u00a0byte");
+  assert.equal(bytes(69, "he"), "69\u00a0בתים");
+  assert.equal(bytes(2048, "he"), "2\u00a0kB");
+  assert.match(bytes(69, "ar"), /^(69|٦٩)\u00a0بايت$/);
+  assert.match(bytes(25 * 1024 * 1024, "ar"), /^(25|٢٥)\u00a0م\.ب$/, "in the digits and short letters of the language");
+  assert.match(bytes(2048, "ar"), /\u00a0ك\.ب$/);
 });
 
 test("Progress: always between nothing and all", () => {

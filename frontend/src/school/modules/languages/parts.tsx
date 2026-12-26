@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Refused } from "../../kit/api";
 import { useTexts } from "../../kit/texts";
-import { BarChart, Busy, Button, Card, Check, Dialog, Empty, FileDrop, Formula, Icon, keepMath, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
+import { BarChart, Busy, bytes, Button, Card, Check, Dialog, Empty, FileDrop, Formula, Icon, keepMath, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
 
 /**
  * Only in practice mode: every part of the kit in every state, in the language of the page. For the builders of the modules and for the reviewers.
@@ -9,8 +9,11 @@ import { BarChart, Busy, Button, Card, Check, Dialog, Empty, FileDrop, Formula, 
  */
 const ICONS = ["check", "alert", "info", "plus", "upload", "chat", "user", "arrowRight", "close", "again"] as const;
 
+/** The same numbers as on the page "Languages" and in its service. */
+const EACH = 25 * 1024 * 1024, TOGETHER = 30 * 1024 * 1024;
+
 export function Parts() {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   const [page, setPage] = useState(3);
   const [picked, setPicked] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -91,7 +94,7 @@ export function Parts() {
       </Card>
 
       <Card title={t("languages.parts.files")}>
-        <FileDrop label={t("languages.files.label")} hint={t("languages.files.hint")} accept={[".pdf", "image/*"]} max={2} maxBytes={2_000_000} onFiles={(f) => setPicked(f.map((x) => x.name))} />
+        <FileDrop label={t("languages.files.label")} hint={t("languages.files.hint", { size: bytes(EACH, language), total: bytes(TOGETHER, language) })} accept={[".pdf", ".docx", ".pptx", "image/*"]} max={10} maxBytes={EACH} maxTotal={TOGETHER} onFiles={(f) => setPicked(f.map((x) => x.name))} />
         {picked.length > 0 && <p>{picked.map((n) => <bdi key={n}>{n} </bdi>)}</p>}
         <FileDrop label={t("languages.parts.disabled")} onFiles={() => undefined} disabled />
       </Card>

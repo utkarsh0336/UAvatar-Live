@@ -95,10 +95,13 @@ export function checkFiles<F extends Picked>(files: F[], { accept = [], max = In
  * and in its answers are the same. Never smaller than kB, so that one table has one way of writing; Arabic in its short letters (ك.ب، م.ب).
  */
 export function bytes(n: number, language = "en"): string {
-  const [value, unit] = n >= 1024 ** 2 ? [n / 1024 ** 2, "megabyte"] : [n / 1024, "kilobyte"];
-  const digits = value > 0 && value < 1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 };
-  return new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: language === "ar" ? "narrow" : "short", ...digits }).format(value);
+  const [value, unit] = n >= 1024 ** 2 ? [n / 1024 ** 2, 2] : n >= 1024 ? [n / 1024, 1] : [n, 0];
+  const words = UNITS[language as keyof typeof UNITS] ?? UNITS.en;
+  const name = unit === 0 && n === 1 && language === "en" ? "byte" : words[unit];
+  return `${new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(value)}\u00a0${name}`;
 }
+/** One spelling for each language, whatever the browser knows: bytes, kB, MB. */
+const UNITS = { en: ["bytes", "kB", "MB"], he: ["בתים", "kB", "MB"], ar: ["بايت", "ك.ب", "م.ب"] } as const;
 
 /** Charts: the end of the scale is a round number a little above the largest value, with two to five steps to it. */
 export function scale(values: number[]): { end: number; ticks: number[] } {
