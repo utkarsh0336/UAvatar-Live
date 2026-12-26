@@ -1,0 +1,27 @@
+Solving equations: a practice chapter written for UAvatar
+
+An equation is a sentence of mathematics that says two expressions are equal. It has an equals sign between its two sides.
+
+A variable is a letter that stands for a number we do not know yet. In this chapter the variable is usually x.
+
+A solution of an equation is a number that makes the equation true when we put it in place of the variable.
+
+To check a solution, we put the number in place of the variable and work out both sides. If both sides are equal, the number is a solution.
+Keeping the balance
+
+An equation is like a scale in balance. Whatever we do to one side, we must also do to the other side.
+
+The Subtraction Property of Equality states that we may subtract the same number from both sides, and the two sides stay equal.
+
+The Addition Property of Equality states that we may add the same number to both sides, and the two sides stay equal.
+
+We subtract the same number from both sides so that the variable stands alone on one side. Then we can read its value.
+Solving step by step
+
+To solve an equation means to find the value of the variable that makes the equation true.
+
+First we look at what is done to the variable. Then we undo it on both sides, one step at a time.
+
+When a number is added to the variable, we subtract that number from both sides. When a number is subtracted, we add it to both sides.
+
+At the end we check the solution in the first equation. A good habit is to write each step on its own line.
