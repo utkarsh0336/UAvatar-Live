@@ -91,6 +91,7 @@ class Pose:
         self.skin = None if like is None or (self.board and ready is None) else f.tone(like, skin=True)
         self.person = str(job.settings.get("person", "person"))
         self.starts: dict[str, Path] = {}
+        self.line: tuple[int, float, float] | None = None  # of the shoulder, when the arm hangs lower than in the photo
         self.wanted: Head | Outline = BOARD if self.board else CLOSE if self.id == "face" else CLASS
 
     # --- the picture from which the model starts ---
@@ -105,9 +106,13 @@ class Pose:
                 self.wanted, arm = f.outline(figure), f.arm(figure)
                 self.hoped = arm.tip
                 if abs(arm.tip[1] - HEIGHT[self.id]) > 6:
+                    raised = figure
                     figure, self.hoped = f.bend(figure, arm, HEIGHT[self.id], FOLD.get(self.id, 0.6))
+                    self.line = f.shoulder_line(raised, arm, HEIGHT[self.id], FOLD.get(self.id, 0.6))
                     if self.low:
                         figure = f.low_shoulder(figure, arm, HEIGHT[self.id], FOLD.get(self.id, 0.6))
+                    if self.line:
+                        figure = f.lowered(figure, self.line)
                 figure = f.wider(figure)
             else:  # with its wall: that one goes together with everything else
                 figure = f.down(self.place(np.array(photos.open_photo(self.given[name]).convert("RGBA")), WIDE))
@@ -175,6 +180,8 @@ class Pose:
             figure = f.down(self.place(f.calm(figure) if self.board else figure), 0.05)
             if self.id == "face":
                 figure = f.aside(figure)
+            if self.line:  # the picture model paints the shoulder a little higher again
+                figure = f.lowered(figure, self.line)
             figure = f.lit_like(figure, self.skin, self.clothes, hand=f.tip_near(figure[..., 3] > 127, self.hoped) if self.board else None)
             Image.fromarray(figure).save(file)
             return Try(file, self.check(figure, around, outside, beard), self.larger)

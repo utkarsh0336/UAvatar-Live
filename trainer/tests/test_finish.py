@@ -328,6 +328,25 @@ class Finishing(Folder):
             self.finish("wait_1", person())
 
 
+class TheShoulder(unittest.TestCase):
+    """While the arm goes up or down the shoulder goes only one way."""
+
+    def clip(self, rows: list[int]) -> np.ndarray:
+        layers = np.zeros((len(rows), 640, 640, 4), np.uint8)
+        for layer, row in zip(layers, rows):
+            layer[row:, 100:347] = 255
+            layer[330:430, 340:500] = 255  # the arm
+        return layers
+
+    def test_one_that_comes_up_again_or_sinks_first_is_refused(self):
+        sinks = [int(y) for y in np.linspace(330, 362, 20)]
+        for rows, ok in ((sinks + [362] * 7, True), (sinks[::-1] + [330] * 7, True), (sinks + [360, 357, 353, 351, 351, 351, 351], False),
+                         ([355, 358, 360, 362, 362, *sinks[::-1]], False), (sinks + [361, 360, 360, 360], True)):
+            with self.subTest(rows=rows):
+                found = f.shoulder(self.clip(rows))
+                self.assertEqual((found.ok, bool(found.say)), (ok, not ok), found)
+
+
 class ThePlayer(unittest.TestCase):
     def test_a_real_pose_is_shown_itself_and_its_own_tip_counts(self):
         """The sample avatar has cut-outs of the kit as stand-ins. A clip begins in the real pose: beside it a stand-in would jump."""

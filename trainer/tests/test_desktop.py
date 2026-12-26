@@ -396,6 +396,29 @@ class TheGeometry(unittest.TestCase):
                 np.testing.assert_allclose(low[hand][seen].astype(int), bent[hand][seen], atol=10)  # the soft end of the wiping
                 self.assertLess(f.pieces(low)[1], 0.001)  # nothing is torn off
 
+    def test_the_shoulder_sinks_with_the_arm_and_the_head_and_the_hand_stay(self):
+        figure = person()
+        a, before = f.arm(figure), None
+        self.assertIsNone(f.shoulder_line(figure, a, poses.HEIGHT["write1"]))  # a raised arm
+        for id in ("write3", "write4", "turned"):
+            height, fold = poses.HEIGHT[id], poses.FOLD.get(id, 0.6)
+            bent, tip = f.bend(figure, a, height, fold)
+            line = x, y, slope = f.shoulder_line(figure, a, height, fold)
+            low = f.lowered(bent, line)
+            with self.subTest(pose=id):
+                self.assertLessEqual(slope, 0.41)
+                for column in range(x + 5, x + 60, 10):
+                    rows = [int((p[:, column, 3] > 127).argmax()) for p in (bent, low)]
+                    self.assertGreaterEqual(rows[1], rows[0])
+                    self.assertGreaterEqual(rows[1], y + slope * (column - x) - 4)
+                np.testing.assert_array_equal(low[:, :x - 100], bent[:, :x - 100])  # the head and the back
+                np.testing.assert_array_equal(low[:, x + 241:], bent[:, x + 241:])  # the hand and the stylus
+                again = f.lowered(low, line)
+                self.assertLess(np.abs(again[..., 3].astype(int) - low[..., 3]).mean(), 0.1)  # it is there already
+            if before is not None:
+                self.assertGreaterEqual(slope, before)  # the lower the arm, the steeper
+            before = slope if id == "write3" else before
+
     def test_an_arm_that_is_too_short_or_not_there(self):
         for height in (-300, 1200):
             with self.assertRaisesRegex(f.Unclear, "does not reach"):

@@ -700,3 +700,59 @@ def low_shoulder(figure: np.ndarray, a: Arm, height: float, fold: float = 0.6) -
     colour = wiped * even + (1 - wiped) * figure[..., :3]
     mask = np.where(outside > 0, 0, np.minimum(figure[..., 3], np.clip(inner * 128, 0, 255)))
     return np.dstack([np.clip(colour, 0, 255), mask]).round().astype(np.uint8)
+
+
+FALLS = 0.62  # so many degrees the line of the shoulder turns for each degree of the upper arm. Measured in a clip in which the video model lowered the arm by itself
+SLOPE = 22  # degrees: steeper it does not get beside an arm that hangs
+SINKS = 0.0235  # of the picture's side: so much lower the end of the collar lies as soon as the arm has come down by 33 degrees
+
+
+def _top(solid: np.ndarray, x: int, y: int) -> int:
+    """The outline above this point of the body, in its column: what lies above a gap, like the chin, does not count."""
+    above = np.flatnonzero(~solid[:y, x])
+    return int(above[-1]) + 1 if len(above) else 0
+
+
+def shoulder_line(raised: np.ndarray, a: Arm, height: float, fold: float = 0.6) -> tuple[int, float, float] | None:
+    """Where the outline of the shoulder lies when the arm has come down: the end of the collar (x, y) and how steep it falls from there. Nobody's shoulder comes up again while the
+    arm goes down. `raised`: the pose with the raised arm, `height` and `fold` as in bend()."""
+    if (turn := reach(a, height, fold)[0]) <= 0:
+        return None
+    solid = raised[..., 3] > 127
+    lump = range(int(a.edge - 0.07 * SIDE), int(a.edge + 0.04 * SIDE))
+    peak = min(lump, key=lambda x: _top(solid, x, int(a.shoulder[1])))
+    top = {x: int(solid[:, x].argmax()) for x in range(int(peak - 0.16 * SIDE), peak)}
+    x = max(top, key=top.get)
+    at = min(x + round(0.04 * SIDE), peak)
+    before = math.degrees(math.atan2(_top(solid, at, int(a.shoulder[1])) - top[x], max(1, at - x)))
+    return x, top[x] + SINKS * SIDE * float(_soft(np.float64(turn / 33))), math.tan(math.radians(min(before + FALLS * turn, SLOPE)))
+
+
+def lowered(figure: np.ndarray, line: tuple[int, float, float]) -> np.ndarray:
+    """The shoulder moved down to this line where it lies above it. The cloth below is pressed together a little, down to nothing at the middle of the back; the neck, the head
+    and the hand stay where they are."""
+    solid, (x0, y0, slope) = figure[..., 3] > 127, line
+    high, wide = solid.shape
+    inside = min(high - 1, int(y0 + 0.07 * SIDE))
+    columns = np.arange(x0 - int(0.1 * SIDE), min(wide, x0 + int(0.25 * SIDE)))
+    top = np.array([_top(solid, x, inside + int(max(0, x - x0) * max(slope, 0))) for x in columns])
+    free = top > y0 - 0.1 * SIDE  # there is air between the chin and the shoulder
+    if not free[columns >= x0][0]:
+        raise Unclear("the shoulder is not clear")
+    left = next((x for x, ok in zip(columns[::-1], free[::-1]) if x < x0 and not ok), columns[0]) + 1  # here the neck begins
+    less = np.maximum(0, y0 + slope * (columns - x0) - top)
+    less[columns < x0] = less[columns >= x0][:5].mean()
+    less = cv2.GaussianBlur(less.astype(np.float32)[None], (0, 0), 0.012 * SIDE)[0]  # no corner where the line meets the sleeve
+    less = np.where(free, less * _soft((columns - left) / max(1, x0 - left)), 0)
+    y = np.repeat(np.arange(high, dtype=np.float32)[:, None], wide, axis=1)
+    for x, up, down in zip(columns, top, less):
+        above = np.flatnonzero(solid[:up, x])
+        roof = min(int(above[-1]) + 3 if len(above) else 0, up - 3)  # the chin above the gap stays
+        if down > 0.05 and up > 3:
+            y[:, x] = np.interp(y[:, x], [0, roof, up - 2 + down, up + 0.24 * SIDE, high], [0, roof, up - 2, up + 0.24 * SIDE, high]) if roof > 0 else \
+                np.interp(y[:, x], [0, up - 2 + down, up + 0.24 * SIDE, high], [0, up - 2, up + 0.24 * SIDE, high])
+    x = np.repeat(np.arange(wide, dtype=np.float32)[None], high, axis=0)
+    moved = cv2.remap(_weighted(figure).astype(np.float32), x, y, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    mask = np.clip(moved[..., 3:], 0, 255)
+    made = np.dstack([np.clip(moved[..., :3] * 255 / np.maximum(mask, 1), 0, 255), mask]).round().astype(np.uint8)
+    return np.where((y == np.arange(high)[:, None])[..., None], figure, made)

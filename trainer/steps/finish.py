@@ -64,7 +64,10 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
     (out / TRACK).write_text(json.dumps(track), "utf-8")
     preview(more).save(out / "clip.webp", quality=85)
     front = photos.face_print(photos.open_photo(given / job.inputs["front"])) if job.inputs.get("front") else None
-    return {"clip": "clip.mp4", "preview": "clip.webp", "track": TRACK}, checks(out / "clip.mp4", first, last, front, beside, dirt, tip, group)
+    found = checks(out / "clip.mp4", first, last, front, beside, dirt, tip, group)
+    if group == "stylus":
+        found.append(shoulder(more))
+    return {"clip": "clip.mp4", "preview": "clip.webp", "track": TRACK}, found
 
 
 def _each(work: Callable, *what: Iterable) -> list:
@@ -822,6 +825,23 @@ def preview(layers: np.ndarray) -> Image.Image:
     small = np.array([cv2.resize(weighted(p), (80, 80), interpolation=cv2.INTER_AREA) for p in layers]).astype(np.float32)
     apart = [min(float(np.abs(p - small[0]).mean()), float(np.abs(p - small[-1]).mean())) for p in small]
     return Image.fromarray(layers[int(np.argmax(apart))]).resize((240, 240), Image.LANCZOS)
+
+
+def shoulder(layers: np.ndarray) -> Check:
+    """For a clip in which only the arm goes up or down. Then the outline of the shoulder goes only one way: when it sinks and comes up again at the end, nobody believes it."""
+    side = layers.shape[1]
+    solid = layers[..., 3] > 127
+    ends = [min(np.flatnonzero(p[y])[-1] for p in (solid[0], solid[-1])) for y in range(int(0.93 * side), int(0.97 * side))]
+    edge = float(np.median(ends))  # the right side of the body below the arm
+    found = []
+    for x in np.linspace(edge - 0.09 * side, edge - 0.02 * side, 8).astype(int):  # between the end of the collar and the sleeve
+        rows = np.array([np.flatnonzero(~p[:int(0.62 * side), x])[-1] + 1.0 for p in solid])
+        rows = cv2.blur(rows.astype(np.float32)[None], (3, 1), borderType=cv2.BORDER_REPLICATE)[0]  # one picture alone is not seen
+        up, down = (np.maximum.accumulate(rows) - rows).max(), (rows - np.minimum.accumulate(rows)).max()  # rows count downwards
+        found.append(min(up, down) / side * 640)
+    back = float(np.median(found))
+    ok = back <= limit("clip", "shoulder").max
+    return result("clip", "shoulder", ok, back, "" if ok else "The shoulder goes up and down again while the arm moves only one way")
 
 
 def checks(film: Path, first: np.ndarray, last: np.ndarray, front: np.ndarray | None, beside: float, dirt: float, tip: list, group: str) -> list[Check]:
