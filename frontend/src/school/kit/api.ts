@@ -52,7 +52,11 @@ export function upload<T = unknown>(path: string, files: File[], { fields = {}, 
     send.withCredentials = true;
     if (standIn.get()) send.setRequestHeader("X-Stand-In", standIn.get());
     send.upload.onprogress = (e) => e.lengthComputable && progress?.(e.loaded / e.total);
-    send.onerror = () => failed(new Refused(0, { say: "There is no connection.", do: "", code: "no_line" }));
+    // A service that refuses a sending at its door closes the line before the browser has sent everything: one empty call asks why.
+    send.onerror = () =>
+      fetch(`/school-api${path}`, { method: "POST", credentials: "include", headers: standIn.get() ? { "X-Stand-In": standIn.get() } : {} })
+        .then(async (r) => failed(new Refused(r.status === 401 || r.status === 403 ? r.status : 413, r.status === 401 || r.status === 403 ? await r.json() : { say: "This is more than the service takes at once.", do: "", code: "body_too_large" })))
+        .catch(() => failed(new Refused(0, { say: "There is no connection.", do: "", code: "no_line" })));
     // stopped with an AbortController: the files that were on the way are not taken
     send.onabort = () => failed(new Refused(0, { say: "Sending was stopped.", do: "", code: "stopped" }));
     if (signal?.aborted) return failed(new Refused(0, { say: "Sending was stopped.", do: "", code: "stopped" }));

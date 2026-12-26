@@ -15,6 +15,8 @@ export function Parts() {
   const [picked, setPicked] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  // every button of this page does something: it says what was pressed
+  const pressed = (name: string) => tell(t("languages.parts.pressed", { name: t(name) }));
   const sample = new Refused(409, { say: "Practice: this is how a refusal of the service looks.", do: "", code: "practice_refusal" });
   return (
     <>
@@ -26,12 +28,12 @@ export function Parts() {
 
       <Card title={t("languages.parts.buttons")}>
         <div className="ks-row">
-          <Button kind="primary" icon="plus">{t("languages.parts.primary")}</Button>
-          <Button>{t("languages.parts.secondary")}</Button>
-          <Button kind="ghost">{t("languages.parts.ghost")}</Button>
-          <Button kind="danger">{t("kit.delete")}</Button>
+          <Button kind="primary" icon="plus" onClick={() => pressed("languages.parts.primary")}>{t("languages.parts.primary")}</Button>
+          <Button onClick={() => pressed("languages.parts.secondary")}>{t("languages.parts.secondary")}</Button>
+          <Button kind="ghost" onClick={() => pressed("languages.parts.ghost")}>{t("languages.parts.ghost")}</Button>
+          <Button kind="danger" onClick={() => pressed("kit.delete")}>{t("kit.delete")}</Button>
           <Button disabled>{t("languages.parts.disabled")}</Button>
-          <Button small>{t("languages.parts.small")}</Button>
+          <Button small onClick={() => pressed("languages.parts.small")}>{t("languages.parts.small")}</Button>
         </div>
       </Card>
 
@@ -102,7 +104,7 @@ export function Parts() {
         <div className="ks-row">
           <Button onClick={() => setOpen(true)}>{t("languages.parts.open")}</Button>
           {ICONS.map((name) => (
-            <span key={name} className="lg-icon" title={name}>
+            <span key={name} className="lg-icon">
               <Icon name={name} />
             </span>
           ))}

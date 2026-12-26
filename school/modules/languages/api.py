@@ -147,7 +147,7 @@ def words(q: str = Query("", max_length=80), page: int = Query(1, ge=1, le=1000)
     return Words(total=len(rows), page=page, size=size, rows=rows[(page - 1) * size: page * size])
 
 
-MAX_FILES, MAX_BYTES, ALL_MB = 10, 25_000_000, 30  # each file, and all files of one call together (the door of the service refuses more at once)
+MAX_FILES, MAX_BYTES, ALL_MB = 10, 25 * 1024 * 1024, 30  # each file, and all files of one call together (the door of the service refuses more at once)
 TAKEN = {"pdf", "word", "powerpoint", "png", "jpeg", "webp"}  # teaching material: what module 4 takes too
 NAMES = {"pdf": (".pdf",), "word": (".docx",), "powerpoint": (".pptx",), "excel": (".xlsx",), "png": (".png",), "jpeg": (".jpg", ".jpeg"), "webp": (".webp",)}
 

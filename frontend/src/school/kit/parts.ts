@@ -29,7 +29,7 @@ export function keepMath(text: string): string {
     while (start < end && run[start] === "(" && opened > closed) (start++, opened--);
     const math = run.slice(start, end);
     if (!/[0-9A-Za-z]/.test(math)) return run; // a bracket alone belongs to the sentence
-    return run.slice(0, start) + ltr(math) + run.slice(end);
+    return run.slice(0, start) + ltr(math.replace(/ /g, "\u00a0")) + run.slice(end); // and never over two lines
   });
 }
 
@@ -90,10 +90,14 @@ export function checkFiles<F extends Picked>(files: F[], { accept = [], max = In
   if (ok.reduce((all, f) => all + f.size, 0) > maxTotal) return { ok: [], faults: [...faults, { name: "", why: "total" }] };
   return { ok, faults };
 }
-/** 1536000 → "1.5 MB", in the numbers of the language. */
+/**
+ * 1572864 → "1.5 MB", in the numbers of the language. 1 MB = 1024 × 1024 bytes, as in the service (school/limits.py), so the numbers on a page
+ * and in its answers are the same. Never smaller than kB, so that one table has one way of writing; Arabic in its short letters (ك.ب، م.ب).
+ */
 export function bytes(n: number, language = "en"): string {
-  const [value, unit] = n >= 1e6 ? [n / 1e6, "megabyte"] : n >= 1e3 ? [n / 1e3, "kilobyte"] : [n, "byte"];
-  return new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 1 }).format(value);
+  const [value, unit] = n >= 1024 ** 2 ? [n / 1024 ** 2, "megabyte"] : [n / 1024, "kilobyte"];
+  const digits = value > 0 && value < 1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 };
+  return new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: language === "ar" ? "narrow" : "short", ...digits }).format(value);
 }
 
 /** Charts: the end of the scale is a round number a little above the largest value, with two to five steps to it. */

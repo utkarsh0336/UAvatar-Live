@@ -32,6 +32,12 @@ interface Checked {
 }
 type Where = "mine" | "texts" | "words" | "files";
 
+/** Teachers, school administrators and UAvatar's own people: they see how far the texts are and the notes of the glossary. */
+const staff = (me: Me) => me.roles.some((r) => r === "teacher" || r === "school_admin" || r === "platform_admin");
+
+/** The name of a language in the language of the page: "אנגלית", "الإنجليزية". */
+const named = (code: Language, page: Language) => new Intl.DisplayNames([page], { type: "language" }).of(code) ?? code;
+
 function Languages({ me }: { me: Me }) {
   const { t } = useTexts();
   const first = new URLSearchParams(window.location.hash.split("?")[1]).get("tab") as Where | null;
@@ -39,16 +45,16 @@ function Languages({ me }: { me: Me }) {
   return (
     <>
       <PageHead title={t("languages.title")} text={t("languages.about")}>
-        {import.meta.env.DEV && <a className="uav-btn uav-btn--secondary" href={link("/languages/parts")}>{t("languages.all_parts")}</a>}
+        {import.meta.env.DEV && staff(me) && <a className="uav-btn uav-btn--secondary" href={link("/languages/parts")}>{t("languages.all_parts")}</a>}
       </PageHead>
       <Tabs
         label={t("languages.title")}
-        at={at}
+        at={!staff(me) && at === "texts" ? "mine" : at}
         onAt={setAt}
         tabs={[
           { id: "mine", label: t("languages.tab.mine"), panel: <Mine me={me} /> },
-          { id: "texts", label: t("languages.tab.texts"), panel: <Texts /> },
-          { id: "words", label: t("languages.tab.words"), panel: <Words /> },
+          ...(staff(me) ? [{ id: "texts" as const, label: t("languages.tab.texts"), panel: <Texts /> }] : []),
+          { id: "words", label: t("languages.tab.words"), panel: <Words me={me} /> },
           { id: "files", label: t("languages.tab.files"), panel: <Files /> },
         ]}
       />
@@ -66,6 +72,7 @@ function Mine({ me }: { me: Me }) {
   const [wrong, setWrong] = useState<Refused>();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string>();
+  const [saved, setSaved] = useState(false);
   // The message after saving comes in the new language: after the page has turned to it.
   useEffect(() => {
     if (!said) return;
@@ -79,6 +86,7 @@ function Mine({ me }: { me: Me }) {
     try {
       if (inSchool) await call("PUT", "/languages/mine", { language: now });
       setLanguage(now);
+      setSaved(true);
       setSaid(inSchool ? "languages.mine.saved" : "languages.mine.kept");
     } catch (e) {
       setWrong(e as Refused);
@@ -105,7 +113,7 @@ function Mine({ me }: { me: Me }) {
             </label>
           ))}
         </fieldset>
-        {inSchool && mine && !mine.chosen && <p className="uav-field__hint">{t("languages.mine.not_yet")}</p>}
+        {inSchool && mine && !mine.chosen && !saved && <p className="uav-field__hint">{t("languages.mine.not_yet")}</p>}
         <Wrong error={wrong} />
         <div className="ks-row">
           <Button kind="primary" icon="check" onClick={save} disabled={busy}>{t("kit.save")}</Button>
@@ -138,7 +146,7 @@ function Sample() {
 
 /** How far the texts of the pages are, module by module: read by the service from the files of the pages. */
 function Texts() {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   const { data, error, again } = useCall<{ module: string; en: number; he: number; ar: number }[]>("/languages/texts");
   if (!data) return error ? <Wrong error={error} again={again} /> : <Busy />;
   const name = (module: string) => (module === "kit" ? t("languages.texts.kit") : t(`${module}.title`) === `${module}.title` ? module : t(`${module}.title`));
@@ -146,9 +154,9 @@ function Texts() {
   return (
     <>
       <Card title={t("languages.texts.done")}>
-        <Progress label={t("languages.texts.in", { language: "English" })} value={1} hint={t("languages.texts.n", { n: sum("en") })} />
-        <Progress label={t("languages.texts.in", { language: "עברית" })} value={sum("he")} max={sum("en")} hint={t("languages.texts.n", { n: sum("he") })} />
-        <Progress label={t("languages.texts.in", { language: "العربية" })} value={sum("ar")} max={sum("en")} hint={t("languages.texts.n", { n: sum("ar") })} />
+        <Progress label={t("languages.texts.in", { language: named("en", language) })} value={1} hint={t("languages.texts.n", { n: sum("en") })} />
+        <Progress label={t("languages.texts.in", { language: named("he", language) })} value={sum("he")} max={sum("en")} hint={t("languages.texts.n", { n: sum("he") })} />
+        <Progress label={t("languages.texts.in", { language: named("ar", language) })} value={sum("ar")} max={sum("en")} hint={t("languages.texts.n", { n: sum("ar") })} />
       </Card>
       <Card>
         <BarChart title={t("languages.texts.chart")} label={t("languages.texts.module")} value={t("languages.texts.count")} rows={[...data].sort((a, b) => b.en - a.en).map((m) => ({ label: name(m.module), value: m.en }))} />
@@ -158,12 +166,12 @@ function Texts() {
 }
 
 /** The glossary: one word for each thing, a long list to search and to turn over. */
-function Words() {
-  const { t, date } = useTexts();
+function Words({ me }: { me: Me }) {
+  const { t, date, language } = useTexts();
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [size, setSize] = useState("12");
-  const [notes, setNotes] = useState(true);
+  const [notes, setNotes] = useState(false); // the notes are for teachers, in English
   const [open, setOpen] = useState<Word>();
   const { data, error, again } = useCall<{ total: number; page: number; size: number; rows: Word[] }>(`/languages/words?${new URLSearchParams({ q, page: String(page), size })}`);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1;
@@ -172,7 +180,7 @@ function Words() {
       <div className="lg-filters">
         <TextInput label={t("kit.search")} type="search" optional value={q} onChange={(e) => (setQ(e.target.value), setPage(1))} hint={t("languages.words.search_hint")} />
         <Select label={t("languages.words.size")} value={size} onChange={(e) => (setSize(e.target.value), setPage(1))} options={["12", "24", "48"].map((n) => ({ value: n, label: n }))} />
-        <Check label={t("languages.words.notes")} checked={notes} onChange={(e) => setNotes(e.target.checked)} />
+        {staff(me) && <Check label={t("languages.words.notes")} checked={notes} onChange={(e) => setNotes(e.target.checked)} />}
       </div>
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
@@ -189,35 +197,41 @@ function Words() {
             rowKey={(w) => w.key}
             columns={[
               {
-                title: "English",
+                title: named("en", language),
                 cell: (w) => (
-                  <span className="lg-en" lang="en" dir="ltr">
-                    {w.en}
-                    {notes && w.note && <small className="uav-muted">{w.note}</small>}
+                  <span className="lg-en">
+                    <bdi lang="en">{w.en}</bdi>
+                    {notes && staff(me) && w.note && <small className="uav-muted" lang="en"><bdi>{w.note}</bdi></small>}
                   </span>
                 ),
               },
-              { title: "עברית", cell: (w) => <span lang="he" dir="rtl">{w.he}</span> },
-              { title: "العربية", cell: (w) => <span lang="ar" dir="rtl">{w.ar}</span> },
-              { title: t("languages.words.do"), cell: (w: Word) => <Button kind="ghost" small onClick={() => setOpen(w)} aria-label={t("languages.words.show", { word: w[document.documentElement.lang as Language] ?? w.en })}>{t("languages.words.look")}</Button> },
+              { title: named("he", language), cell: (w) => <bdi lang="he">{w.he}</bdi> },
+              { title: named("ar", language), cell: (w) => <bdi lang="ar">{w.ar}</bdi> },
+              { title: t("languages.words.do"), cell: (w: Word) => <Button kind="ghost" small onClick={() => setOpen(w)} aria-label={t("languages.words.show", { word: w[language] ?? w.en })}>{t("languages.words.look")}</Button> },
             ]}
           />
           <Pager page={page} pages={pages} onPage={setPage} />
         </Card>
       )}
       <p className="uav-field__hint">{t("languages.words.source", { date: date("2026-12-27") })}</p>
-      <Dialog open={!!open} title={open?.en ?? ""} onClose={() => setOpen(undefined)}>
+      <Dialog open={!!open} title={open?.[language] ?? ""} onClose={() => setOpen(undefined)}>
         {open && (
           <div className="lg-word">
             <dl>
               {(["en", "he", "ar"] as const).map((code) => (
                 <div key={code}>
-                  <dt>{code === "en" ? "English" : code === "he" ? "עברית" : "العربية"}</dt>
-                  <dd lang={code} dir={code === "en" ? "ltr" : "rtl"}>{open[code]}</dd>
+                  <dt>{named(code, language)}</dt>
+                  <dd lang={code}>
+                    <bdi>{open[code]}</bdi>
+                  </dd>
                 </div>
               ))}
             </dl>
-            {open.note && <p className="uav-muted" lang="en" dir="ltr">{open.note}</p>}
+            {open.note && staff(me) && (
+              <p className="uav-muted" lang="en">
+                <bdi>{open.note}</bdi>
+              </p>
+            )}
             <Button data-first onClick={() => setOpen(undefined)}>{t("kit.close")}</Button>
           </div>
         )}
@@ -227,6 +241,9 @@ function Words() {
 }
 
 /** Choosing files, with the progress of sending and the answer of the service. The service reads what they really are and keeps nothing. */
+/** The same numbers as school/modules/languages/api.py: MAX_BYTES and ALL_MB (1 MB = 1024 × 1024 bytes, as everywhere in the school). */
+const EACH = 25 * 1024 * 1024, TOGETHER = 30 * 1024 * 1024;
+
 function Files() {
   const { t, language } = useTexts();
   const [sent, setSent] = useState<number>();
@@ -255,7 +272,7 @@ function Files() {
     <>
       <Card title={t("languages.files.title")}>
         <p className="uav-muted">{t("languages.files.about")}</p>
-        <FileDrop label={t("languages.files.label")} hint={t("languages.files.hint")} accept={[".pdf", ".docx", ".pptx", "image/png", "image/jpeg", "image/webp"]} max={10} maxBytes={25_000_000} maxTotal={30 * 1024 * 1024} onFiles={send} disabled={sent !== undefined} />
+        <FileDrop label={t("languages.files.label")} hint={t("languages.files.hint", { size: size(EACH), total: size(TOGETHER) })} accept={[".pdf", ".docx", ".pptx", "image/png", "image/jpeg", "image/webp"]} max={10} maxBytes={EACH} maxTotal={TOGETHER} onFiles={send} disabled={sent !== undefined} />
         {sent !== undefined && (
           <div className="lg-sending">
             <Progress label={t("languages.files.sending")} value={sent} />

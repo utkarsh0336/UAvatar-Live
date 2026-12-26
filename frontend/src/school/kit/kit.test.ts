@@ -54,16 +54,18 @@ test("Formula and ltr(): mathematics stays left to right inside Hebrew and Arabi
 
 test("keepMath(): an equation inside a Hebrew or Arabic sentence stays whole, the sentence keeps its full stop and its brackets", () => {
   const L = "\u2066", R = "\u2069";
-  assert.equal(keepMath("حلّ المعادلة 2x + 3 = 11 من فضلك."), `حلّ المعادلة ${L}2x + 3 = 11${R} من فضلك.`);
-  assert.equal(keepMath("שטח העיגול הוא A = πr², ולכן A ≈ 28.3."), `שטח העיגול הוא ${L}A = πr²${R}, ולכן ${L}A ≈ 28.3${R}.`);
-  assert.equal(keepMath("(ראו x = 2)"), `(ראו ${L}x = 2${R})`);
-  assert.equal(keepMath("פתרו (a + b)² = 9"), `פתרו ${L}(a + b)² = 9${R}`);
-  assert.equal(keepMath("(x = 2 כאן)"), `(${L}x = 2${R} כאן)`);
-  assert.equal(keepMath("כש-r = 3 ס״מ"), `כש-${L}r = 3${R} ס״מ`, "the hyphen of a Hebrew prefix is no minus");
-  assert.equal(keepMath("הטמפרטורה -5° בלילה"), `הטמפרטורה ${L}-5°${R} בלילה`);
-  assert.equal(keepMath("الناتج 12 − 5 = 7، صحيح"), `الناتج ${L}12 − 5 = 7${R}، صحيح`, "numbers alone would be read from right to left");
-  assert.equal(keepMath("(ראו למטה)"), "(ראו למטה)", "a bracket alone belongs to the sentence");
-  assert.equal(keepMath("Solve 2x + 3 = 11."), "Solve 2x + 3 = 11.", "English stays as it is");
+  const keep = (text: string) => keepMath(text).replace(/\u00a0/g, " ");
+  assert.equal(keepMath("פתרו x = 4"), `פתרו ${L}x\u00a0=\u00a04${R}`, "spaces that do not break: a formula never stands on two lines");
+  assert.equal(keep("حلّ المعادلة 2x + 3 = 11 من فضلك."), `حلّ المعادلة ${L}2x + 3 = 11${R} من فضلك.`);
+  assert.equal(keep("שטח העיגול הוא A = πr², ולכן A ≈ 28.3."), `שטח העיגול הוא ${L}A = πr²${R}, ולכן ${L}A ≈ 28.3${R}.`);
+  assert.equal(keep("(ראו x = 2)"), `(ראו ${L}x = 2${R})`);
+  assert.equal(keep("פתרו (a + b)² = 9"), `פתרו ${L}(a + b)² = 9${R}`);
+  assert.equal(keep("(x = 2 כאן)"), `(${L}x = 2${R} כאן)`);
+  assert.equal(keep("כש-r = 3 ס״מ"), `כש-${L}r = 3${R} ס״מ`, "the hyphen of a Hebrew prefix is no minus");
+  assert.equal(keep("הטמפרטורה -5° בלילה"), `הטמפרטורה ${L}-5°${R} בלילה`);
+  assert.equal(keep("الناتج 12 − 5 = 7، صحيح"), `الناتج ${L}12 − 5 = 7${R}، صحيح`, "numbers alone would be read from right to left");
+  assert.equal(keep("(ראו למטה)"), "(ראו למטה)", "a bracket alone belongs to the sentence");
+  assert.equal(keep("Solve 2x + 3 = 11."), "Solve 2x + 3 = 11.", "English stays as it is");
 });
 
 test("keepMath(): 100,000 signs, also the worst ones, in less than 50 ms; a longer text comes back as it is", () => {
@@ -75,7 +77,7 @@ test("keepMath(): 100,000 signs, also the worst ones, in less than 50 ms; a long
     const out = keepMath(text);
     const took = performance.now() - start;
     assert.ok(took < 50, `${took.toFixed(1)} ms for ${JSON.stringify(text.slice(0, 6))}…`);
-    assert.equal(out.replace(/[\u2066\u2069]/g, ""), text, "nothing but the marks is added");
+    assert.equal(out.replace(/[\u2066\u2069]/g, "").replace(/\u00a0/g, " "), text, "nothing but the marks and the spaces that do not break");
   }
   const long = "א x" + ")".repeat(100_000);
   assert.equal(keepMath(long), long);
@@ -103,9 +105,12 @@ test("FileDrop: what does not fit is named, the rest goes on", () => {
   const heavy = checkFiles([f("a.pdf", 600), f("b.pdf", 600)], { ...rules, maxTotal: 1000 });
   assert.deepEqual([heavy.ok.length, heavy.faults], [0, [{ name: "", why: "total" }]], "too large together: nothing goes");
   assert.equal(checkFiles([f("anything.xyz")], {}).ok.length, 1, "without rules every file may go");
-  assert.equal(bytes(1_536_000), "1.5 MB");
-  assert.equal(bytes(512, "en"), "512 byte");
-  assert.match(bytes(25_000_000, "ar"), /(25|٢٥) /, "in the digits that the language uses here");
+  assert.equal(bytes(1_572_864), "1.5 MB", "1 MB = 1024 × 1024 bytes, as in the service");
+  assert.equal(bytes(30 * 1024 * 1024), "30 MB");
+  assert.equal(bytes(512, "en"), "0.5 kB", "never smaller than kB");
+  assert.equal(bytes(18, "en"), "0.018 kB");
+  assert.match(bytes(25 * 1024 * 1024, "ar"), /^(25|٢٥) م\.ب$/, "in the digits and short letters of the language");
+  assert.match(bytes(2048, "ar"), /ك\.ب$/);
 });
 
 test("Progress: always between nothing and all", () => {

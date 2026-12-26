@@ -1,10 +1,16 @@
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useId, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { Icon, type IconName } from "../../components/Icon";
 import type { Refused } from "./api";
 import { useTexts } from "./texts";
 
-export { Dialog } from "../../components/Dialog";
+import { Dialog as Box } from "../../components/Dialog";
 export { Icon };
+
+/** The dialog of the website; the name of its ✕ is in the language of the page. */
+export function Dialog(props: ComponentProps<typeof Box>) {
+  const { t } = useTexts();
+  return <Box closeLabel={t("kit.close")} {...props} />;
+}
 // The newer parts: tabs, choosing files, progress, pages of a long list, the message after saving, charts, mathematics from left to right.
 export { BarChart, FileDrop, Formula, Messages, Pager, Progress, Tabs, tell, type Bar, type Tab } from "./ui-more";
 export { bytes, keepMath, ltr, pageCount, pageOf } from "./parts";

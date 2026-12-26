@@ -55,6 +55,7 @@ const ask = (page, path, method = "GET", body) =>
   check((await ask(page, "/languages/mine")).language === "ar", "the service keeps Arabic for this student");
   const font = await page.evaluate(() => document.fonts.check('16px "UAV Arabic"', "العربية") && [...document.fonts].some((f) => f.family.includes("UAV Arabic") && f.status === "loaded"));
   check(font, "the Arabic letters come from the font in the project (Rubik), not from the internet");
+  check(!(await page.locator("[role=tabpanel]:not([hidden])").innerText()).includes("لم تختر بعد"), "one state after saving: no \"not chosen yet\" beside the message");
   await picture(page, "1-saved-ar");
   await ask(page, "/languages/mine", "PUT", { language: "en" });
   await context.close();
@@ -158,12 +159,14 @@ for (const [language, viewport] of [["he", undefined], ["ar", { width: 390, heig
   const { page, context } = await open("teacher@haifa", language, viewport);
   const caption = page.locator(".lg-sample").nth(2);
   const xs = await caption.evaluate((p) => {
-    const node = [...p.childNodes].find((n) => n.nodeType === 3 && n.data.includes("12 − 5 = 7"));
-    if (!node || !node.data.includes("\u206612 − 5 = 7\u2069")) return [];
-    const at = node.data.indexOf("12 − 5 = 7");
+    const math = "12\u00a0−\u00a05\u00a0=\u00a07"; // keepMath keeps it on one line with spaces that do not break
+    const node = [...p.childNodes].find((n) => n.nodeType === 3 && n.data.includes(math));
+    if (!node || !node.data.includes(`\u2066${math}\u2069`)) return [];
+    const at = node.data.indexOf(math);
     return [0, 3, 9].map((i) => { const r = document.createRange(); r.setStart(node, at + i); r.setEnd(node, at + i + 1); return r.getBoundingClientRect().x; });
   });
   check(xs.length === 3 && xs[0] < xs[1] && xs[1] < xs[2], `${language}: "12 − 5 = 7" inside the sentence reads from left to right`);
+  check((await page.locator(".ks-formula").first().evaluate((f) => getComputedStyle(f).whiteSpace)) === "nowrap", `${language}: a formula never stands on two lines`);
   await caption.screenshot({ path: OUT ? join(OUT, `5-math-${language}.png`) : undefined });
   await context.close();
 }

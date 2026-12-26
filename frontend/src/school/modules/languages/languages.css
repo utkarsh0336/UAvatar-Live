@@ -9,7 +9,7 @@
 .lg-language__name { font-size: var(--uav-fs-xl); font-weight: var(--uav-fw-bold); line-height: 1.3; }
 .lg-language__way { display: inline-flex; align-items: center; gap: var(--uav-s-1); color: var(--uav-muted); font-size: var(--uav-fs-sm); }
 .lg-sample { font-size: var(--uav-fs-lg); line-height: 1.7; }
-.lg-sample .ks-formula { padding: 2px var(--uav-s-2); border-radius: var(--uav-r-sm); background: var(--uav-violet-50); color: var(--uav-violet-900); font-weight: var(--uav-fw-semibold); }
+.lg-sample .ks-formula { padding: 2px 0; box-shadow: 3px 0 0 var(--uav-violet-50), -3px 0 0 var(--uav-violet-50); /* the colour reaches beside it, the full stop stays close */ border-radius: var(--uav-r-sm); background: var(--uav-violet-50); color: var(--uav-violet-900); font-weight: var(--uav-fw-semibold); }
 .lg-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: start; gap: var(--uav-s-4); }
 .lg-filters .ks-check { margin-block-start: 1.9rem; }
 .lg-word { display: grid; gap: var(--uav-s-4); }
@@ -25,7 +25,7 @@
 /* The arrow shows the direction of the language itself, whatever the direction of the page. */
 .lg-way { display: inline-grid; }
 .lg-way--back { transform: scaleX(-1); }
-.lg-en { display: grid; gap: 2px; }
+.lg-en { display: grid; justify-items: start; gap: 2px; } /* the English word stays beside its label, also from right to left */
 .lg-en small { font-size: var(--uav-fs-xs); }
 .lg-icon { display: inline-grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: var(--uav-r-md); background: var(--uav-violet-50); color: var(--uav-violet-700); }
 .lg-sending { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--uav-s-3); }

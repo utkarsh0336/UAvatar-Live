@@ -41,6 +41,7 @@
   "kit.chart.what": "מה",
   "kit.chart.how_many": "כמה",
   "problem.sign_in": "יש להיכנס למערכת.",
+  "problem.body_too_large": "זה יותר ממה שאפשר לשלוח בבת אחת. שלחו פחות קבצים או קבצים קטנים יותר.",
   "problem.no_right": "אין לכם הרשאה לפעולה הזאת.",
   "problem.no_line": "אין חיבור. בדקו את האינטרנט ונסו שוב.",
   "problem.mistake": "משהו השתבש אצלנו. נסו שוב.",

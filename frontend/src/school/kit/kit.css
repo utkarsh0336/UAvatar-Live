@@ -80,7 +80,9 @@
 /* Arabic letters are joined: space between them breaks the words. Its signs above and below need more room between the lines. */
 :root:lang(ar) * { letter-spacing: 0; }
 :root:lang(ar) :is(h1, h2, h3, .ks-head h1) { line-height: 1.35; }
-.ks-formula { font-variant-numeric: tabular-nums; }
+.ks-formula { font-variant-numeric: tabular-nums; white-space: nowrap; } /* a formula never stands on two lines */
+/* every kind of button shows the keyboard focus: the shadow of the main button must not hide it */
+.uav-btn:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 
 /* Tabs, as the pills of the website: white with a line, the chosen one dark. They wrap, so nothing is hidden on a phone. */
 .ks-tabs { display: grid; gap: var(--uav-s-5); min-width: 0; }
