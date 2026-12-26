@@ -109,7 +109,7 @@ def _row(r: dict) -> dict:
 def _one(c: psycopg.Connection, id: UUID) -> dict:
     r = c.execute(f"{LIST} where l.id = %s", (str(id),)).fetchone()
     if not r:
-        raise Refused(404, "There is no such lesson.", code="no_lesson")
+        raise Refused(404, "There is no such lesson.", code="lesson_unknown")
     return r
 
 
@@ -201,10 +201,10 @@ def make(new: New, me: Person = need("teacher")) -> dict:
         raise Refused(422, f"Choose a chapter of at most {MOST_PAGES} pages.", code="too_many_pages")
     with db.school(me) as c:
         if not c.execute("select 1 from core.avatar where id = %s and active", (str(new.avatar_id),)).fetchone():
-            raise Refused(404, "There is no such avatar.", code="no_avatar")
+            raise Refused(404, "There is no such avatar.", code="avatar_unknown")
         found = next((s for s in sources.sets(c, new.avatar_id) if s["id"] == new.set_id and any(b["id"] == new.book_id for b in s.get("books", []))), None)
         if not found:
-            raise Refused(403, "This book is not in a set of this avatar.", "Only UAvatar's knowledge admin attaches books to an avatar.", code="not_attached")
+            raise Refused(403, "This book is not in a set of this avatar.", "Only UAvatar's knowledge admin attaches books to an avatar.", code="not_in_set")
         subject = c.execute("select id from core.subject where code = %s or lower(name) = lower(%s) limit 1", (found["subject"], found["subject"])).fetchone()
         if not subject:
             raise Refused(422, "This school does not teach the subject of this set.", code="no_subject")

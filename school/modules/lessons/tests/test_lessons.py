@@ -167,7 +167,7 @@ def test_a_lesson_from_a_chapter(client, as_, made):
 def test_only_from_an_attached_set(client, as_, attached):
     new = {"avatar_id": eitan(), "set_id": "a-set-of-my-own", "book_id": attached["book_id"], "first_page": 1, "last_page": 2}
     refused = client.post("/lessons", headers=as_("teacher@haifa"), json=new)
-    assert refused.status_code == 403 and refused.json()["code"] == "not_attached"
+    assert refused.status_code == 403 and refused.json()["code"] == "not_in_set"
     theirs = new | {"set_id": attached["set_id"], "avatar_id": eitan("teacher@bergen")}
     assert client.post("/lessons", headers=as_("teacher@haifa"), json=theirs).status_code == 404, "the avatar of another school"
     assert client.post("/lessons", headers=as_("student1@haifa"), json=new).status_code == 403
