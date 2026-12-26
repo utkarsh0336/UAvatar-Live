@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from school import db, events, rights
 from school.offers import ask
+from school.limits import takes_files
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import practice
@@ -251,6 +252,7 @@ def books(me: Person = rights.knowledge_admin()) -> list[Book]:
 
 
 @router.post(f"{ADMIN}/books", status_code=201)
+@takes_files(megabytes=61)  # a little above read.MOST_BYTES, so that the call itself answers "larger than 60 MB"
 async def upload(request: Request, title: Annotated[str, Query(min_length=1, max_length=200)], language: Language = "en", subject: Annotated[str, Query(max_length=40)] = "",
                  grade: Annotated[int | None, Query(ge=0, le=13)] = None, name: Annotated[str, Query(max_length=300)] = "", words: Annotated[str, Query(max_length=3000)] = "",
                  replaces: UUID | None = None, first_page: Annotated[int, Query(ge=1, le=9999)] = 1, me: Person = rights.knowledge_admin()) -> Book:
@@ -533,6 +535,7 @@ def refuse(id: UUID, refusal: Refusal, me: Person = rights.knowledge_admin()) ->
 
 # --- a teacher proposes ----------------------------------------------------------------------------------------------------------------------
 @router.post("/proposals", status_code=201)
+@takes_files(megabytes=61)
 async def propose(request: Request, title: Annotated[str, Query(min_length=1, max_length=200)], language: Language = "en", subject: Annotated[str, Query(max_length=40)] = "",
                   grade: Annotated[int | None, Query(ge=0, le=13)] = None, name: Annotated[str, Query(max_length=300)] = "", note: Annotated[str, Query(max_length=1000)] = "",
                   me: Person = need("teacher")) -> Proposal:

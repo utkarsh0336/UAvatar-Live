@@ -1,0 +1,84 @@
+"""How much a call may send: one limit at the door, before anything is read.
+
+Every call may send at most MOST_BYTES (JSON, a short recording). A call that takes files says how much it takes:
+
+    @router.post("/files")
+    @takes_files(megabytes=30)
+    async def files(files: list[UploadFile] = File(...), me: Person = need(*EVERYONE)): ...
+
+A larger body is refused with 413 at once when its Content-Length says so, else as soon as it grows beyond the limit while it streams.
+For a call that takes files the person must be signed in before a single byte is read (401); the rights are checked by the call itself.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import anyio
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+
+from .people import WAYS
+from .problems import Refused
+
+MOST_BYTES = 1024 * 1024  # 1 MB: every call that takes no files
+
+
+def takes_files(megabytes: int) -> Callable:
+    """This call takes files, up to so many megabytes in one call (all files together)."""
+
+    def mark(endpoint: Callable) -> Callable:
+        endpoint.most_bytes = megabytes * 1024 * 1024
+        return endpoint
+
+    return mark
+
+
+class TooLarge(HTTPException):
+    """Raised before or while the body streams; it passes through the reading of a form and becomes the answer 413."""
+
+    def __init__(self, most: int) -> None:
+        super().__init__(413)
+        self.most = most
+
+
+class NotSignedIn(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(401)
+
+
+def too_large(most: int) -> Refused:
+    return Refused(413, f"This is larger than {most / 1024 / 1024:g} MB.", "Send less at once.", code="too_large")
+
+
+class BodyLimit:
+    """The door for the bodies of all calls (ASGI). It waits until the call asks for its first byte: then the route is known
+    (scope["endpoint"]), and its limit, before a byte is read."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        most, got = 0, 0
+
+        async def counted():
+            nonlocal most, got
+            if not most:
+                most = getattr(scope.get("endpoint"), "most_bytes", MOST_BYTES)
+                said = dict(scope["headers"]).get(b"content-length", b"0")
+                if not said.isdigit() or int(said) > most:
+                    raise TooLarge(most)
+                if most > MOST_BYTES and not await anyio.to_thread.run_sync(_someone, Request(scope)):
+                    raise NotSignedIn()
+            message = await receive()
+            got += len(message.get("body", b""))
+            if got > most:
+                raise TooLarge(most)
+            return message
+
+        await self.app(scope, counted, send)
+
+
+def _someone(request: Request) -> bool:
+    return any(way(request) for way in WAYS)
