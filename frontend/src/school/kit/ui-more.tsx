@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "../../components/Icon";
 import { bytes, checkFiles, messages, nextTab, pageNumbers, scale, share, type FileFault, type FileRules } from "./parts";
 import { useTexts } from "./texts";
@@ -59,6 +59,13 @@ export function FileDrop({ label, hint, onFiles, disabled, ...rules }: { label: 
   const id = useId(), input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [faults, setFaults] = useState<FileFault[]>([]);
+  // Files dropped beside the field would make the browser leave the page to open them: while a field is there, that does not happen.
+  useEffect(() => {
+    const stay = (e: Event) => (e as globalThis.DragEvent).dataTransfer?.types.includes("Files") && e.preventDefault();
+    window.addEventListener("dragover", stay);
+    window.addEventListener("drop", stay);
+    return () => (window.removeEventListener("dragover", stay), window.removeEventListener("drop", stay));
+  }, []);
   const take = (list: FileList | null) => {
     if (!list || disabled) return;
     const { ok, faults } = checkFiles([...list], rules);
@@ -76,7 +83,7 @@ export function FileDrop({ label, hint, onFiles, disabled, ...rules }: { label: 
         onDragLeave={() => setOver(false)}
         onDrop={drop}
       >
-        <Icon name="upload" size={28} />
+        <span className="ks-drop__icon"><Icon name="upload" size={22} /></span>
         <p>
           {t("kit.files.drop")}{" "}
           <button type="button" className="ks-drop__choose" disabled={disabled} aria-describedby={hint ? `${id}-hint` : undefined} aria-labelledby={`${id}-label ${id}-choose`} onClick={() => input.current?.click()}>
@@ -121,7 +128,7 @@ export function Pager({ page, pages, onPage, label }: { page: number; pages: num
   return (
     <nav className="ks-pager" aria-label={label ?? t("kit.pager.label")}>
       <button type="button" className="ks-pager__step" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label={t("kit.pager.previous")}>
-        <span className="ks-flip"><Icon name="arrowLeft" size={18} /></span>
+        <span className="ks-turn"><Icon name="arrowRight" size={16} /></span>
       </button>
       <ul>
         {pageNumbers(page, pages).map((p, i) =>
@@ -138,7 +145,7 @@ export function Pager({ page, pages, onPage, label }: { page: number; pages: num
       </ul>
       <span className="ks-pager__where">{t("kit.pager.where", { page: number(page), pages: number(pages) })}</span>
       <button type="button" className="ks-pager__step" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label={t("kit.pager.next")}>
-        <span className="ks-turn"><Icon name="arrowLeft" size={18} /></span>
+        <span className="ks-flip"><Icon name="arrowRight" size={16} /></span>
       </button>
     </nav>
   );

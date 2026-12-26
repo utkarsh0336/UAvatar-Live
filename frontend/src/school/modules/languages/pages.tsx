@@ -187,10 +187,17 @@ function Words() {
             rows={data.rows}
             rowKey={(w) => w.key}
             columns={[
-              { title: "English", cell: (w) => <span lang="en" dir="ltr">{w.en}</span> },
+              {
+                title: "English",
+                cell: (w) => (
+                  <span className="lg-en" lang="en" dir="ltr">
+                    {w.en}
+                    {notes && w.note && <small className="uav-muted">{w.note}</small>}
+                  </span>
+                ),
+              },
               { title: "עברית", cell: (w) => <span lang="he" dir="rtl">{w.he}</span> },
               { title: "العربية", cell: (w) => <span lang="ar" dir="rtl">{w.ar}</span> },
-              ...(notes ? [{ title: t("languages.words.note"), cell: (w: Word) => w.note && <span className="uav-muted" lang="en" dir="ltr">{w.note}</span> }] : []),
               { title: t("languages.words.do"), cell: (w: Word) => <Button kind="ghost" small onClick={() => setOpen(w)} aria-label={t("languages.words.show", { word: w[document.documentElement.lang as Language] ?? w.en })}>{t("languages.words.look")}</Button> },
             ]}
           />

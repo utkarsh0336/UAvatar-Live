@@ -25,3 +25,5 @@
 /* The arrow shows the direction of the language itself, whatever the direction of the page. */
 .lg-way { display: inline-grid; }
 .lg-way--back { transform: scaleX(-1); }
+.lg-en { display: grid; gap: 2px; }
+.lg-en small { font-size: var(--uav-fs-xs); }

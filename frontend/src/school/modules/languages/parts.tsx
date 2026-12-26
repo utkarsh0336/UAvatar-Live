@@ -57,7 +57,7 @@ export function Parts() {
         <Notice kind="info" title={t("languages.parts.info")} />
         <Notice kind="warning" title={t("languages.honest.title")} />
         <Wrong error={sample} again={() => tell(t("kit.again"))} />
-        {loading ? <Busy /> : <Button small onClick={() => (setLoading(true), setTimeout(() => setLoading(false), 4000))}>{t("languages.parts.loading")}</Button>}
+        <div className="ks-row">{loading ? <Busy /> : <Button small onClick={() => (setLoading(true), setTimeout(() => setLoading(false), 4000))}>{t("languages.parts.loading")}</Button>}</div>
         <Empty />
       </Card>
 
