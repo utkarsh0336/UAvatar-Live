@@ -127,6 +127,21 @@ const ask = (page, path, method = "GET", body) =>
   await context.close();
 }
 
+// 5. Mathematics in a sentence from texts (keepMath): in Hebrew and in Arabic "12 − 5 = 7" stays whole, from left to right.
+for (const [language, viewport] of [["he", undefined], ["ar", { width: 390, height: 844 }]]) {
+  const { page, context } = await open("teacher@haifa", language, viewport);
+  const caption = page.locator(".lg-sample").nth(2);
+  const xs = await caption.evaluate((p) => {
+    const node = [...p.childNodes].find((n) => n.nodeType === 3 && n.data.includes("12 − 5 = 7"));
+    if (!node || !node.data.includes("\u206612 − 5 = 7\u2069")) return [];
+    const at = node.data.indexOf("12 − 5 = 7");
+    return [0, 3, 9].map((i) => { const r = document.createRange(); r.setStart(node, at + i); r.setEnd(node, at + i + 1); return r.getBoundingClientRect().x; });
+  });
+  check(xs.length === 3 && xs[0] < xs[1] && xs[1] < xs[2], `${language}: "12 − 5 = 7" inside the sentence reads from left to right`);
+  await caption.screenshot({ path: OUT ? join(OUT, `5-math-${language}.png`) : undefined });
+  await context.close();
+}
+
 await browser.close();
 console.log(failed ? `${failed} faults` : "PASS  the page Languages does what it says");
 process.exit(failed ? 1 : 0);

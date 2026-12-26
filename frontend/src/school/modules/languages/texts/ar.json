@@ -22,6 +22,7 @@
   "languages.sample.solve": "حلّ المعادلة",
   "languages.sample.so": "إذن",
   "languages.sample.and": "ومنه",
+  "languages.sample.caption": "تعليق المعلم من نص: 12 − 5 = 7، ومساحة الدائرة A = πr²؛ فإذا كان r = 3 سم فإن A ≈ 28.3 سم².",
   "languages.sample.why": "تتبع الكلمات اتجاه اللغة. أما الرياضيات فتبقى من اليسار إلى اليمين في كل لغة.",
   "languages.texts.done": "نصوص الصفحات في كل لغة",
   "languages.texts.in": "النصوص باللغة: {language}",

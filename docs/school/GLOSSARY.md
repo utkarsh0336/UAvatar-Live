@@ -18,7 +18,7 @@ One word for each thing, in the three languages: `school/modules/languages/words
 ## Direction, numbers, mathematics
 
 - Hebrew and Arabic pages run from right to left: the kit sets `dir` on the page. CSS uses only `inline-start` and `inline-end` (the tests refuse `left` and `right`).
-- Mathematics, a number with its unit, a code, an ID stay **left to right** inside Hebrew and Arabic: `<Formula>2x + 3 = 11</Formula>` in a page, `ltr("2x + 3 = 11")` in a plain string (a title, an option).
+- Mathematics, a number with its unit, a code, an ID stay **left to right** inside Hebrew and Arabic: `<Formula>2x + 3 = 11</Formula>` in a page, `ltr("2x + 3 = 11")` in a plain string (a title, an option), and `keepMath(text)` for a whole sentence from texts or data with mathematics inside (a caption, a sentence of the teacher): it finds each piece of mathematics and keeps it whole.
 - Text that a person typed or a book holds: `dir="auto"`, so it finds its own direction.
 - Numbers and dates go through `Intl` (`t("...", { n })`, `date()`): every language writes them in its own way. A text with a number has all forms of the language: Hebrew `one`, `two`, `other`; Arabic `zero`, `one`, `two`, `few`, `many`, `other`.
 - Arrows that mean "next" or "back" turn round: `className="ks-flip"`.
@@ -33,7 +33,7 @@ Latin letters: Cal Sans, as on the website. Hebrew and Arabic: Rubik (SIL Open F
 | Part | For |
 |---|---|
 | `useTexts()`: `t`, `date`, `language` | every text, number and date |
-| `<Formula>`, `ltr()` | mathematics left to right |
+| `<Formula>`, `ltr()`, `keepMath()` | mathematics left to right, also inside a sentence from data |
 | `<Tabs>` | the arrows follow the eye in both directions |
 | `<Pager>`, `pageCount`, `pageOf` | long lists, numbers in the digits of the language |
 | `<BarChart>` | bars grow from the start of the line, also from the right |

@@ -45,11 +45,25 @@ test("no page names left or right: it has to work in both directions", () => {
 });
 
 // The newer parts (module 7). What they decide is in parts.ts; ui-more.tsx only shows it.
-import { bytes, checkFiles, ltr, messages, nextTab, pageCount, pageNumbers, pageOf, scale, share } from "./parts.ts";
+import { bytes, checkFiles, keepMath, ltr, messages, nextTab, pageCount, pageNumbers, pageOf, scale, share } from "./parts.ts";
 
 test("Formula and ltr(): mathematics stays left to right inside Hebrew and Arabic", () => {
   assert.equal(ltr("2x + 3 = 11"), "\u20662x + 3 = 11\u2069");
   assert.match(readFileSync(join(here, "ui-more.tsx"), "utf8"), /<bdi dir="ltr" className="ks-formula">/);
+});
+
+test("keepMath(): an equation inside a Hebrew or Arabic sentence stays whole, the sentence keeps its full stop and its brackets", () => {
+  const L = "\u2066", R = "\u2069";
+  assert.equal(keepMath("حلّ المعادلة 2x + 3 = 11 من فضلك."), `حلّ المعادلة ${L}2x + 3 = 11${R} من فضلك.`);
+  assert.equal(keepMath("שטח העיגול הוא A = πr², ולכן A ≈ 28.3."), `שטח העיגול הוא ${L}A = πr²${R}, ולכן ${L}A ≈ 28.3${R}.`);
+  assert.equal(keepMath("(ראו x = 2)"), `(ראו ${L}x = 2${R})`);
+  assert.equal(keepMath("פתרו (a + b)² = 9"), `פתרו ${L}(a + b)² = 9${R}`);
+  assert.equal(keepMath("(x = 2 כאן)"), `(${L}x = 2${R} כאן)`);
+  assert.equal(keepMath("כש-r = 3 ס״מ"), `כש-${L}r = 3${R} ס״מ`, "the hyphen of a Hebrew prefix is no minus");
+  assert.equal(keepMath("הטמפרטורה -5° בלילה"), `הטמפרטורה ${L}-5°${R} בלילה`);
+  assert.equal(keepMath("الناتج 12 − 5 = 7، صحيح"), `الناتج ${L}12 − 5 = 7${R}، صحيح`, "numbers alone would be read from right to left");
+  assert.equal(keepMath("(ראו למטה)"), "(ראו למטה)", "a bracket alone belongs to the sentence");
+  assert.equal(keepMath("Solve 2x + 3 = 11."), "Solve 2x + 3 = 11.", "English stays as it is");
 });
 
 test("Tabs: the arrows follow the eye in both directions, and go round", () => {

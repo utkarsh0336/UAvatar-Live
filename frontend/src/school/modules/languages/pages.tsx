@@ -4,7 +4,7 @@ import type { Me, Page } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { setLanguage, useTexts } from "../../kit/texts";
 import type { Language } from "../../kit/texts-core";
-import { BarChart, Busy, bytes, Button, Card, Check, Dialog, Empty, FileDrop, Formula, Icon, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
+import { BarChart, Busy, bytes, Button, Card, Check, Dialog, Empty, FileDrop, Formula, Icon, keepMath, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
 import { Parts } from "./parts";
 import "./languages.css";
 
@@ -130,6 +130,7 @@ function Sample() {
       <p className="lg-sample">
         {t("languages.sample.so")} <Formula>2x = 8</Formula> {t("languages.sample.and")} <Formula>x = 4</Formula>.
       </p>
+      <p className="lg-sample">{keepMath(t("languages.sample.caption"))}</p>
       <p className="uav-field__hint">{t("languages.sample.why")}</p>
     </Card>
   );

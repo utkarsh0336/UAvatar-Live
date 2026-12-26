@@ -22,6 +22,7 @@
   "languages.sample.solve": "Solve the equation",
   "languages.sample.so": "So",
   "languages.sample.and": "and so",
+  "languages.sample.caption": "A caption of the teacher, from a text: 12 − 5 = 7, and the area of a circle is A = πr²; with r = 3 cm, A ≈ 28.3 cm².",
   "languages.sample.why": "The words follow the direction of the language. Mathematics stays left to right in every language.",
   "languages.texts.done": "Texts of the pages in each language",
   "languages.texts.in": "Texts in {language}",

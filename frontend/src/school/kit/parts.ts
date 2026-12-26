@@ -3,6 +3,32 @@
 /** Mathematics, a number with its unit, a code: left to right also inside Hebrew and Arabic. For plain strings (a title, an option); in a page use <Formula>. */
 export const ltr = (text: string) => `\u2066${text}\u2069`;
 
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const MATH_RUN = /(?:(?<=^|[\s(])[-−])?[0-9A-Za-z(√π∑∫][0-9A-Za-z\s+\-−±×÷·*/=<>≤≥≠≈^()[\].,:'²³√π∑∫%°]*/g;
+const times = (text: string, sign: string) => text.split(sign).length - 1;
+
+/**
+ * Mathematics inside a sentence of Hebrew or Arabic (a caption, a sentence of the teacher, a title, a text from data):
+ * every piece of mathematics stays whole and left to right, the words around it follow their language.
+ * `keepMath(t("lesson.caption"))` or `keepMath(line.text)`: in a page, in a title or aria-label, in a caption track.
+ * A text without Hebrew or Arabic letters comes back as it is. A sentence that you write yourself in JSX: <Formula>.
+ */
+export function keepMath(text: string): string {
+  if (!RIGHT_TO_LEFT.test(text)) return text;
+  return text.replace(MATH_RUN, (run) => {
+    let math = run;
+    for (let before = ""; before !== math; ) {
+      before = math;
+      math = math.replace(/[\s.,:]+$/, ""); // the full stop at the end belongs to the sentence
+      if (/[)\]]$/.test(math) && times(math, "(") + times(math, "[") < times(math, ")") + times(math, "]")) math = math.slice(0, -1);
+    }
+    let start = 0;
+    while (math[start] === "(" && times(math, "(") > times(math, ")")) math = math.slice(1), start++;
+    if (!/[0-9A-Za-z]/.test(math)) return run; // a bracket alone belongs to the sentence
+    return run.slice(0, start) + ltr(math) + run.slice(start + math.length);
+  });
+}
+
 /** Tabs: the arrow keys follow the eye. From right to left, the arrow to the left goes to the next tab. */
 export function nextTab(now: number, key: string, count: number, rtl: boolean): number | undefined {
   const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[key];

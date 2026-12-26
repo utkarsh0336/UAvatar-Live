@@ -7,7 +7,7 @@ export { Dialog } from "../../components/Dialog";
 export { Icon };
 // The newer parts: tabs, choosing files, progress, pages of a long list, the message after saving, charts, mathematics from left to right.
 export { BarChart, FileDrop, Formula, Messages, Pager, Progress, Tabs, tell, type Bar, type Tab } from "./ui-more";
-export { bytes, ltr, pageCount, pageOf } from "./parts";
+export { bytes, keepMath, ltr, pageCount, pageOf } from "./parts";
 
 /** The buttons of the website: primary once on a page, secondary for the rest, ghost inside tables, danger for what cannot be undone. */
 export function Button({ kind = "secondary", icon, small, children, className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "ghost" | "danger"; icon?: IconName; small?: boolean }) {

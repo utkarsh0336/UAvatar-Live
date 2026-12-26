@@ -22,6 +22,7 @@
   "languages.sample.solve": "פתרו את המשוואה",
   "languages.sample.so": "לכן",
   "languages.sample.and": "ומכאן",
+  "languages.sample.caption": "כתובית של המורה, מתוך טקסט: 12 − 5 = 7, ושטח העיגול הוא A = πr²; כאשר r = 3 ס״מ, A ≈ 28.3 סמ״ר.",
   "languages.sample.why": "המילים הולכות בכיוון של השפה. מתמטיקה נשארת משמאל לימין בכל שפה.",
   "languages.texts.done": "הטקסטים של הדפים בכל שפה",
   "languages.texts.in": "טקסטים בשפה: {language}",
