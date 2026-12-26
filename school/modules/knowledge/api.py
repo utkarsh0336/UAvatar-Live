@@ -69,12 +69,14 @@ class SetOfBooks(BaseModel):
     made_at: datetime
     books: list[dict]
     avatars: list[str]
+    avatar_names: list[str] = []
 
 
 class Avatar(BaseModel):
     avatar: str
     name: str
     maker: str
+    maker_stand_in: bool = False
     schools: list[str]
     languages: list[str]
     sets: list[dict]
@@ -97,6 +99,7 @@ class Tried(BaseModel):
     sources: list[str]
     passages: list[Passage]
     sets: int
+    to_teacher: bool = False
 
 
 class Proposal(BaseModel):
@@ -159,14 +162,15 @@ def _avatars(c) -> dict[str, dict]:
     """Every avatar of every school (core.avatar) and of the studio, by its name in module 1."""
     found: dict[str, dict] = {}
     for r in c.execute("select * from knowledge.all_avatars()").fetchall():
-        a = found.setdefault(r["trainer_id"], {"avatar": r["trainer_id"], "name": r["name"], "maker": "UAvatar (Avatar Trainer)", "schools": [], "languages": []})
+        a = found.setdefault(r["trainer_id"], {"avatar": r["trainer_id"], "name": r["name"], "maker": "", "maker_stand_in": True, "schools": [], "languages": []})
         a["schools"].append(r["school"])
         a["languages"] = sorted(set(a["languages"]) | set(r["languages"] or []))
     with db.platform() as p:
         made = ask("studio.all_avatars", p, stand_in=[])
     for m in made or []:
-        a = found.setdefault(m["trainer_id"], {"avatar": m["trainer_id"], "name": m.get("name", m["trainer_id"]), "maker": "", "schools": [], "languages": []})
-        a["maker"] = m.get("maker") or a["maker"]
+        a = found.setdefault(m["trainer_id"], {"avatar": m["trainer_id"], "name": m.get("name", m["trainer_id"]), "maker": "", "maker_stand_in": True, "schools": [], "languages": []})
+        if m.get("maker"):  # module 19 knows who made it; until then the page says that it does not know yet
+            a["maker"], a["maker_stand_in"] = m["maker"], False
         if m.get("school") and m["school"] not in a["schools"]:
             a["schools"].append(m["school"])
     return found
@@ -193,6 +197,10 @@ def _new_book(c, me: Person, content: bytes, kind: str, title: str, subject: str
         old = _book(c, replaces)
         if old["state"] == "withdrawn":
             raise Refused(409, "A withdrawn book gets no new version. Upload it as a new book.", code="withdrawn")
+        # a new version belongs to whom the old one belongs: a school's own book stays that school's, always
+        owned = c.execute("select owner_school, proposal_id from knowledge.book where id = %s", (str(replaces),)).fetchone()
+        owner_school = str(owned["owner_school"]) if owned["owner_school"] else None
+        proposal_id = str(owned["proposal_id"]) if owned["proposal_id"] else None
         version = c.execute("select coalesce(max(version), 0) + 1 as v from knowledge.book where id = %s or replaces = %s", (str(replaces), str(replaces))).fetchone()["v"]
     file_hash = read.keep(content)
     row = c.execute("""insert into knowledge.book (title, subject, grade, language, kind, file_name, file_hash, size, version, replaces, owner_school, proposal_id, uploaded_by, first_page)
@@ -362,7 +370,8 @@ def _set(c, id: UUID) -> dict:
 @router.get(f"{ADMIN}/sets")
 def sets(me: Person = rights.knowledge_admin()) -> list[SetOfBooks]:
     with store.admin(me) as c:
-        return c.execute(f"{SETS} order by k.name, k.version desc").fetchall()
+        rows, names = c.execute(f"{SETS} order by k.name, k.version desc").fetchall(), {k: a["name"] for k, a in _avatars(c).items()}
+    return [{**r, "avatar_names": [names.get(a, a) for a in r["avatars"]]} for r in rows]
 
 
 @router.post(f"{ADMIN}/sets", status_code=201)
@@ -467,7 +476,12 @@ def try_it(asked: Try, me: Person = rights.knowledge_admin()) -> Tried:
 def history(me: Person = rights.knowledge_admin()) -> list[Line]:
     """Every change of the knowledge, newest first."""
     with store.admin(me) as c:
-        return c.execute("select n, at, what, target, detail from core.platform_audit where what like 'knowledge.%%' order by n desc limit 300").fetchall()
+        rows, names = c.execute("select n, at, what, target, detail from core.platform_audit where what like 'knowledge.%%' order by n desc limit 300").fetchall(), \
+            {k: a["name"] for k, a in _avatars(c).items()}
+    for r in rows:  # the page shows the avatar's name, never its key
+        if r["what"] in ("knowledge.attached", "knowledge.taken_away") and r["target"] in names:
+            r["target"] = names[r["target"]]
+    return rows
 
 
 PROPOSALS = """select p.id, s.name as school, p.by_name, p.title, p.note, p.subject, p.grade, p.language, p.kind, p.file_name, p.size, p.state, p.answer, p.at, p.decided_at, p.book_id

@@ -44,11 +44,13 @@ interface SetOfBooks {
   made_at: string;
   books: { id: string; title: string; state: string; version: number; pages: number }[];
   avatars: string[];
+  avatar_names?: string[];
 }
 interface Avatar {
   avatar: string;
   name: string;
   maker: string;
+  maker_stand_in?: boolean;
   schools: string[];
   languages: string[];
   sets: { id: string; name: string; subject: string; grade: number; language: string; version: number; books: number; pages: number }[];
@@ -95,6 +97,9 @@ interface Overview {
 const TABS = ["avatars", "books", "sets", "try", "proposals", "history"] as const;
 type Tab = (typeof TABS)[number];
 const LANGS = ["en", "he", "ar"];
+/** "0.4 MB" says nothing about a page of text: below one MB the page counts in KB. */
+const size = (bytes: number, t: (key: string, values?: Record<string, string | number>) => string) =>
+  bytes < 1048576 ? t("knowledge.upload.size_kb", { kb: Math.max(1, Math.round(bytes / 1024)) }) : t("knowledge.upload.size", { mb: (bytes / 1048576).toFixed(1) });
 const STATE_KIND: Record<string, "good" | "warning" | "bad" | "info"> = { reading: "info", read: "info", checked: "info", approved: "good", unreadable: "bad", withdrawn: "warning", proposed: "info", accepted: "good", refused: "warning" };
 const tabOf = (address: string): Tab => (new URLSearchParams(address.split("?")[1] ?? "").get("tab") as Tab) || "avatars";
 
@@ -120,6 +125,7 @@ function Admin() {
       <div className="kn-head">
         <span className="uav-eyebrow">{t("knowledge.eyebrow")}</span>
         <PageHead title={t("knowledge.title")} text={t("knowledge.about")} />
+        {overview?.practice && <Notice kind="info" title={t("knowledge.practice_title")}>{t("knowledge.practice")}</Notice>}
       </div>
       {overview && (
         <div className="kn-stats" role="list">
@@ -183,7 +189,7 @@ function Avatars({ changed, tryWith }: { changed: () => void; tryWith: (avatar: 
                 <span className="kn-avatar__face" aria-hidden="true">{a.name.slice(0, 1)}</span>
                 <div>
                   <h2 id={`kn-a-${a.avatar}`}>{a.name} <span className="kn-muted">· {t("knowledge.ai")}</span></h2>
-                  <p className="kn-muted">{t("knowledge.avatars.maker", { maker: a.maker || t("knowledge.avatars.unknown") })}</p>
+                  <p className="kn-muted">{a.maker_stand_in ? t("knowledge.avatars.maker_stand_in") : t("knowledge.avatars.maker", { maker: a.maker || t("knowledge.avatars.unknown") })}</p>
                   <p className="kn-muted">{a.schools.length ? t("knowledge.avatars.schools", { schools: a.schools.join(", ") }) : t("knowledge.avatars.no_school")}</p>
                 </div>
               </div>
@@ -250,7 +256,7 @@ function Upload({ replaces, done }: { replaces?: Book; done: (book: Book) => voi
       >
         <Icon name="upload" size={28} />
         <b>{file ? file.name : t("knowledge.upload.drop")}</b>
-        <span className="kn-muted">{file ? t("knowledge.upload.size", { mb: (file.size / 1048576).toFixed(1) }) : t("knowledge.upload.kinds")}</span>
+        <span className="kn-muted">{file ? size(file.size, t) : t("knowledge.upload.kinds")}</span>
         <input ref={input} type="file" className="ks-hidden" accept=".pdf,.docx,.pptx,.txt,.png,.jpg,.jpeg,.webp,.gif" onChange={(e) => choose(e.target.files?.[0])} aria-label={t("knowledge.upload.choose")} />
         <Button small onClick={() => input.current?.click()}>{file ? t("knowledge.upload.another") : t("knowledge.upload.choose")}</Button>
       </div>
@@ -297,7 +303,7 @@ function Bar({ share, label }: { share: number; label: string }) {
 function Books({ changed }: { changed: () => void }) {
   const { t, date } = useTexts();
   const { data, error, again } = useCall<Book[]>("/knowledge/admin/books");
-  const [open, setOpen] = useState<{ book: Book; what: "check" | "approve" | "version" }>();
+  const [open, setOpen] = useState<{ book: Book; what: "check" | "approve" | "version" | "withdraw" }>();
   const [adding, setAdding] = useState(false);
   const [wrong, setWrong] = useState<Refused>();
   const reading = data?.some((b) => b.state === "reading");
@@ -307,7 +313,7 @@ function Books({ changed }: { changed: () => void }) {
     return () => clearInterval(timer);
   }, [reading, again]);
   const done = () => (again(), changed(), setOpen(undefined), setWrong(undefined));
-  const withdraw = (b: Book) => window.confirm(t("knowledge.book.withdraw_sure", { title: b.title })) && call("POST", `/knowledge/admin/books/${b.id}/withdraw`).then(done, setWrong);
+  const withdraw = (b: Book) => call("POST", `/knowledge/admin/books/${b.id}/withdraw`).then(done, setWrong);
 
   return (
     <>
@@ -358,7 +364,7 @@ function Books({ changed }: { changed: () => void }) {
                       {b.state === "checked" && <Button small kind="primary" onClick={() => setOpen({ book: b, what: "approve" })}>{t("knowledge.book.approve")}</Button>}
                       {(b.state === "approved" || b.state === "checked") && <Button small onClick={() => setOpen({ book: b, what: "check" })}>{t("knowledge.book.look")}</Button>}
                       {b.state === "approved" && <Button small onClick={() => setOpen({ book: b, what: "version" })}>{t("knowledge.book.new_version")}</Button>}
-                      {b.state !== "withdrawn" && <Button small kind="ghost" onClick={() => withdraw(b)}>{t("knowledge.book.withdraw")}</Button>}
+                      {b.state !== "withdrawn" && <Button small kind="ghost" onClick={() => setOpen({ book: b, what: "withdraw" })}>{t("knowledge.book.withdraw")}</Button>}
                     </span>
                   ),
                 },
@@ -373,8 +379,17 @@ function Books({ changed }: { changed: () => void }) {
         <p className="kn-muted">{t("knowledge.upload.about")}</p>
         <Upload done={() => (setAdding(false), done())} />
       </Dialog>
-      <Dialog open={!!open} title={open ? t(`knowledge.book.${open.what}_title`, { title: open.book.title }) : ""} onClose={() => setOpen(undefined)}>
+      <Dialog open={!!open} title={open ? t(`knowledge.book.${open.what === "check" && open.book.state !== "read" ? "pages" : open.what}_title`, { title: open.book.title }) : ""} onClose={() => setOpen(undefined)}>
         {open?.what === "check" && <Pages book={open.book} done={done} />}
+        {open?.what === "withdraw" && (
+          <>
+            <p>{t("knowledge.book.withdraw_sure", { title: open.book.title })}</p>
+            <div className="ks-row">
+              <Button kind="danger" onClick={() => withdraw(open.book)}>{t("knowledge.book.withdraw")}</Button>
+              <Button onClick={() => setOpen(undefined)}>{t("kit.cancel")}</Button>
+            </div>
+          </>
+        )}
         {open?.what === "approve" && <Approve book={open.book} done={done} />}
         {open?.what === "version" && (
           <>
@@ -399,7 +414,7 @@ function Pages({ book, done }: { book: Book; done: () => void }) {
       {book.kind === "picture" && <img className="kn-picture" src={`/school-api/knowledge/admin/books/${book.id}/file`} alt={t("knowledge.check.picture", { title: book.title })} />}
       <div className="ks-row kn-pager">
         <Button small onClick={() => setPage(Math.max(first, page - 1))} disabled={page <= first}>{t("knowledge.check.before")}</Button>
-        <span aria-live="polite">{t("knowledge.check.page", { n: page, of: last })}</span>
+        <span aria-live="polite">{t("knowledge.check.page", { n: page, first, of: last })}</span>
         <Button small onClick={() => setPage(Math.min(last, page + 1))} disabled={page >= last}>{t("knowledge.check.next")}</Button>
       </div>
       <Wrong error={error ?? wrong} />
@@ -416,18 +431,21 @@ function Pages({ book, done }: { book: Book; done: () => void }) {
 
 function Approve({ book, done }: { book: Book; done: () => void }) {
   const { t } = useTexts();
+  const [tick, setTick] = useState(false);
   const [wrong, setWrong] = useState<Refused>();
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    call("POST", `/knowledge/admin/books/${book.id}/approve`, { licence: f.get("licence"), allowed_by: f.get("allowed_by"), sure: f.get("sure") === "on" }).then(done, setWrong);
+    if (f.get("sure") !== "on") return setTick(true);
+    call("POST", `/knowledge/admin/books/${book.id}/approve`, { licence: f.get("licence"), allowed_by: f.get("allowed_by"), sure: true }).then(done, setWrong);
   };
   return (
     <form className="ks-form" onSubmit={submit}>
       <p className="kn-muted">{book.replaces ? t("knowledge.approve.version") : t("knowledge.approve.about")}</p>
       <TextInput label={t("knowledge.approve.licence")} name="licence" maxLength={200} hint={t("knowledge.approve.licence_hint")} />
       <TextInput label={t("knowledge.approve.allowed_by")} name="allowed_by" maxLength={200} hint={t("knowledge.approve.allowed_by_hint")} />
-      <Check name="sure" required label={t("knowledge.approve.sure")} />
+      <Check name="sure" label={t("knowledge.approve.sure")} onChange={() => setTick(false)} />
+      {tick && <Notice kind="bad" title={t("knowledge.approve.tick")} />}
       <Wrong error={wrong} />
       <div className="ks-row">
         <Button kind="primary" type="submit" icon="check">{t("knowledge.book.approve")}</Button>
@@ -467,7 +485,7 @@ function Sets({ changed }: { changed: () => void }) {
                 <Button small onClick={() => call("POST", `/knowledge/admin/sets/${s.id}/version`).then(done, setWrong)}>{t("knowledge.sets.next_version")}</Button>
               </div>
               <p className="kn-muted">{t("knowledge.set.line", { subject: s.subject, grade: s.grade, language: t(`knowledge.lang.${s.language}`) })}</p>
-              <p className="kn-muted">{s.avatars.length ? t("knowledge.sets.known_by", { avatars: s.avatars.join(", ") }) : t("knowledge.sets.known_by_none")}</p>
+              <p className="kn-muted">{s.avatars.length ? t("knowledge.sets.known_by", { avatars: (s.avatar_names?.length ? s.avatar_names : s.avatars).join(", ") }) : t("knowledge.sets.known_by_none")}</p>
               {s.books.length ? (
                 <ul className="kn-list" aria-label={t("knowledge.tab.books")}>
                   {s.books.map((b) => (
@@ -518,6 +536,12 @@ function TryIt({ first }: { first: string }) {
   const { data: avatars } = useCall<Avatar[]>("/knowledge/admin/avatars");
   const [answer, setAnswer] = useState<Tried>();
   const [busy, setBusy] = useState(false);
+  const [who, setWho] = useState(first);
+  const [lang, setLang] = useState("en");
+  const chosen = avatars?.find((a) => a.avatar === who) ?? avatars?.[0];
+  const books = [...new Set(chosen?.sets.map((s) => s.language) ?? [])];
+  // a question is asked in the language of the avatar's books, unless the admin chooses another one
+  useEffect(() => setLang(books.length === 1 ? books[0] : LANGS.includes(language) ? language : "en"), [chosen?.avatar, books.join(), language]);
   const [wrong, setWrong] = useState<Refused>();
   const ask = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -536,8 +560,8 @@ function TryIt({ first }: { first: string }) {
         <p className="kn-muted">{t("knowledge.try.about")}</p>
         <form className="ks-form" onSubmit={ask}>
           <div className="kn-three kn-two">
-            <Select label={t("knowledge.try.avatar")} name="avatar" defaultValue={first || avatars[0].avatar} options={avatars.map((a) => ({ value: a.avatar, label: `${a.name} · ${t("knowledge.try.sets", { n: a.sets.length })}` }))} />
-            <Select label={t("knowledge.book.language")} name="language" defaultValue={LANGS.includes(language) ? language : "en"} options={LANGS.map((l) => ({ value: l, label: t(`knowledge.lang.${l}`) }))} />
+            <Select label={t("knowledge.try.avatar")} name="avatar" value={chosen?.avatar ?? ""} onChange={(e) => setWho(e.target.value)} options={avatars.map((a) => ({ value: a.avatar, label: `${a.name} · ${t("knowledge.try.sets", { n: a.sets.length })}` }))} />
+            <Select label={t("knowledge.try.language")} name="language" value={lang} onChange={(e) => setLang(e.target.value)} hint={books.length ? t("knowledge.try.books_in", { languages: books.map((l) => t(`knowledge.lang.${l}`)).join(", ") }) : undefined} options={LANGS.map((l) => ({ value: l, label: t(`knowledge.lang.${l}`) }))} />
           </div>
           <div className="uav-field">
             <label className="uav-field__label" htmlFor="kn-question">{t("knowledge.try.question")}</label>
@@ -563,7 +587,12 @@ function TryIt({ first }: { first: string }) {
           {answer.side_note && <p className="kn-board" dir="ltr">{answer.side_note}</p>}
           {answer.sources.length > 0 && (
             <p>
-              <b>{t("knowledge.try.from")}</b> {answer.sources.join("; ")}
+              <b>{t("knowledge.try.from")}</b>{" "}
+              {answer.sources[0] === "SymPy"
+                ? t("knowledge.try.sympy")
+                : [...new Set(answer.passages.map((p) => t("knowledge.try.place", { book: p.book, page: p.page })))].map((place, i) => (
+                    <span key={place}>{i > 0 && "; "}<bdi>{place}</bdi></span>
+                  ))}
             </p>
           )}
           {!answer.sure && answer.sets > 0 && answer.kind === "about the lesson" && <Notice title={t("knowledge.try.to_teacher")} />}
@@ -663,7 +692,7 @@ function History() {
 
 /** A teacher hands in own material as a proposal, and sees which sets the avatar of the school knows. Deciding is the knowledge admin's alone. */
 function Material({ me }: { me: Me }) {
-  const { t, date } = useTexts();
+  const { t, date, language } = useTexts();
   const teacher = me.roles.includes("teacher");
   const { data: mine, again } = useCall<Proposal[]>(teacher ? "/knowledge/proposals" : "");
   const { data: known, error } = useCall<{ name: string; avatar: string; sets: { name: string; version: number; subject: string; grade: number; language: string; books: string[] | null }[] }[]>("/knowledge/known");
@@ -725,7 +754,7 @@ function Material({ me }: { me: Me }) {
             <div className="kn-three">
               <TextInput label={t("knowledge.book.subject")} name="subject" defaultValue="maths" maxLength={40} />
               <TextInput label={t("knowledge.book.grade")} name="grade" type="number" min={0} max={13} defaultValue={8} optional />
-              <Select label={t("knowledge.book.language")} name="language" options={LANGS.map((l) => ({ value: l, label: t(`knowledge.lang.${l}`) }))} />
+              <Select label={t("knowledge.book.language")} name="language" defaultValue={LANGS.includes(language) ? language : "en"} options={LANGS.map((l) => ({ value: l, label: t(`knowledge.lang.${l}`) }))} />
             </div>
             <TextInput label={t("knowledge.material.note")} name="note" maxLength={1000} optional hint={t("knowledge.material.note_hint")} />
             {share !== undefined && <Bar share={share} label={t("knowledge.upload.sending", { n: Math.round(share * 100) })} />}

@@ -80,6 +80,10 @@ create table knowledge.proposal (
   at timestamptz not null default now());
 select core.protect('knowledge.proposal'), core.link('knowledge.proposal', 'person_id', 'core.person', 'cascade');
 revoke update on knowledge.proposal from school_app;
+-- a school hands in, and may take back what is not decided yet; a decision is only the admin's
+create policy undecided_in on knowledge.proposal as restrictive for insert to school_app
+  with check (state = 'proposed' and answer = '' and decided_at is null and book_id is null);
+create policy undecided_out on knowledge.proposal as restrictive for delete to school_app using (state = 'proposed');
 create policy admin on knowledge.proposal for all to school_knowledge using (true) with check (true);
 grant select, update (state, answer, decided_at, book_id) on knowledge.proposal to school_knowledge;
 

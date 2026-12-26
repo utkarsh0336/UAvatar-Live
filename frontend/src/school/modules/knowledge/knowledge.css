@@ -35,7 +35,7 @@
 .kn-choose { color: var(--uav-violet-700); text-decoration: underline; cursor: pointer; }
 .kn-drop:focus-within { outline: 3px solid var(--uav-violet-600); outline-offset: 2px; }
 .kn-drop { min-inline-size: 0; grid-template-columns: minmax(0, 1fr); }
-.kn-three { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--uav-s-3); }
+.kn-three { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--uav-s-3); align-items: start; }
 .kn-area { min-block-size: 96px; padding-block: var(--uav-s-3); resize: vertical; }
 .kn-bar { display: grid; gap: var(--uav-s-1); min-inline-size: 140px; }
 .kn-bar__track { block-size: 8px; border-radius: var(--uav-r-pill); background: var(--uav-violet-100); overflow: hidden; }
@@ -57,5 +57,9 @@
   .kn-stat { padding: var(--uav-s-3) var(--uav-s-4); }
   .kn-list li { flex-wrap: wrap; }
   .kn-inline > .uav-btn { flex: 1 1 auto; }
+  /* every tab stays in view: the row breaks instead of scrolling */
+  .kn-tabs { flex-wrap: wrap; overflow-x: visible; border-radius: var(--uav-r-lg); }
+  .kn-tabs > * { flex: 1 1 auto; }
+  .kn-two { grid-template-columns: minmax(0, 1fr); }
 }
 .kn-panel textarea { font: inherit; }

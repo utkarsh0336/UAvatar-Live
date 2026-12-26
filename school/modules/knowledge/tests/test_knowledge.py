@@ -10,7 +10,7 @@ import psycopg
 import pytest
 
 from school import db
-from school.modules.knowledge import find, offers, read
+from school.modules.knowledge import find, offers, practice, read, sums
 from school.people import by_email
 
 from . import files
@@ -246,7 +246,7 @@ def test_the_two_doors_of_the_teacher(client, key):
 
     attach(client, a_set(client, approved(client)))
     said = client.post("/knowledge/teacher/ask", json=ask, headers=key).json()
-    assert said["sure"] and said["sources"] == ["Practice Maths 8, page 1"] and set(said) == {"kind", "sure", "sentences", "side_note", "sources"}
+    assert said["sure"] and said["sources"] == ["Practice Maths 8, page 1"] and set(said) == {"kind", "sure", "sentences", "side_note", "sources", "to_teacher"} and not said["to_teacher"]
     assert all(len(s.split()) <= 24 for s in said["sentences"]) and len(said["sentences"]) <= 4
     lesson = client.post("/knowledge/teacher/lesson", json={"topic": "simple equations", "level": "beginner", "language": "en", "avatar": "eitan"}, headers=key)
     assert lesson.status_code == 404 and lesson.json()["code"] == "no_lesson", "until module 21 makes lessons from the chapter"
@@ -325,3 +325,83 @@ def test_a_heading_of_a_pdf_is_a_paragraph_of_its_own():
     assert blocks[1].startswith("Solving an equation is like discovering the answer to a puzzle.")
     assert "Marcella has fewer male cousins than Greg." in blocks[-1]
     assert find.sentences_of("◦ If it is true, the number is a solution. Then stop.") == ["If it is true, the number is a solution.", "Then stop."]
+
+
+def test_a_new_version_of_a_schools_own_book_stays_that_schools(client, haifa, bergen):
+    """An attack: the admin uploads a new version of a book that a Haifa teacher handed in. It must never become a book for every school."""
+    p = client.post("/knowledge/proposals", headers={"X-Stand-In": "teacher@haifa"}, params={"title": "Haifa fractions", "subject": "maths", "grade": 8},
+                    content=b"A fraction names a part of a whole. Haifa has a secret fraction rule: halves come first.").json()
+    book = wait(client, client.post(f"/knowledge/admin/proposals/{p['id']}/accept", headers=ADMIN).json()["id"])
+    for b in (book,):
+        client.post(f"/knowledge/admin/books/{b['id']}/check", headers=ADMIN)
+        client.post(f"/knowledge/admin/books/{b['id']}/approve", headers=ADMIN, json={"licence": "The teacher's own", "allowed_by": "Dana Levi", "sure": True})
+    attach(client, a_set(client, book, name="Haifa fractions"))
+    v2 = upload(client, b"A fraction names a part of a whole. Haifa has a secret fraction rule: thirds come first.", title="Haifa fractions", replaces=book["id"])
+    assert v2["version"] == 2 and v2["school"] == "Haifa Practice School"
+    client.post(f"/knowledge/admin/books/{v2['id']}/check", headers=ADMIN)
+    assert client.post(f"/knowledge/admin/books/{v2['id']}/approve", headers=ADMIN, json={"licence": "The teacher's own", "allowed_by": "Dana Levi", "sure": True}).json()["state"] == "approved"
+    with db.school(bergen) as c:
+        assert offers.search(c, "secret fraction rule", None, None, "en") == []
+        eitan = c.execute("select id from core.avatar where trainer_id = 'eitan'").fetchone()["id"]
+        assert not offers.answer(c, "What is the secret fraction rule?", avatar_id=eitan)["sure"]
+    with db.school(haifa) as c:
+        assert {f["page"] for f in offers.search(c, "secret fraction rule thirds", None, None, "en")} == {1}
+    assert not any(s["books"] for k in client.get("/knowledge/known", headers={"X-Stand-In": "teacher@bergen"}).json() for s in k["sets"])
+
+
+def test_a_school_cannot_decide_its_own_proposal(haifa):
+    teacher = by_email("teacher@haifa.example")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), db.school(teacher) as c:
+        c.execute("""insert into knowledge.proposal (school_id, person_id, by_name, title, kind, file_hash, size, state, decided_at)
+                     values (%s, %s, 'x', 'x', 'text', 'x', 1, 'accepted', now())""", (teacher.school_id, teacher.id))
+    with db.school(teacher) as c:
+        id = c.execute("insert into knowledge.proposal (school_id, person_id, by_name, title, kind, file_hash, size) values (%s, %s, 'x', 'x', 'text', 'x', 1) returning id",
+                       (teacher.school_id, teacher.id)).fetchone()["id"]
+    with db.pool().connection() as c:
+        c.execute("update knowledge.proposal set state = 'refused', decided_at = now() where id = %s", (id,))
+    with db.school(teacher) as c:
+        assert c.execute("delete from knowledge.proposal where id = %s", (id,)).rowcount == 0, "a decision stays"
+
+
+def test_what_is_asks_for_what_it_is(client):
+    book = approved(client, ("Subtraction Property of Equality. Notice how it mirrors the Subtraction Property of Equality. Try it with the next equation.\n\n"
+                             "In the previous examples, we used the Subtraction Property of Equality, which states that when we subtract the same quantity "
+                             "from both sides of an equation, we still have equality.").encode(), title="Equations")
+    attach(client, a_set(client, book))
+    said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "What is the Subtraction Property of Equality?"}).json()
+    assert said["sure"] and said["sentences"] == ["The Subtraction Property of Equality states that when we subtract the same quantity from both sides of an equation, "
+                                                  "we still have equality."]
+    only_notice = approved(client, b"Notice how it mirrors the Addition Property of Equality. Try the Addition Property of Equality now.", title="Notes")
+    attach(client, a_set(client, only_notice, name="Notes"))
+    said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "What is the Addition Property of Equality?"}).json()
+    assert not said["sure"] and said["to_teacher"], "a sentence that does not say what it is, is no answer"
+    said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "What is the Subtraction Property of Equality?", "language": "he"}).json()
+    assert said["sure"] and said["sources"] == ["Equations, עמוד 1"], "an English question on a Hebrew page is searched as English"
+
+
+def test_sums_are_worked_out_with_sympy(client):
+    assert sums.wrong("So 3 + 4 = 8.") and not sums.wrong("We know 3 + 4 = 7.") and not sums.wrong("If x = 5, then.")
+    assert sums.work_out("Solve 3x + 5 = 20") == ("x equals 5.", "x = 5")
+    assert sums.work_out("What is 12 + 7?", "ar") == ("12 + 7 يساوي 19.", "12 + 7 = 19")
+    for bad in ("solve __import__('os').system('x')", "what is 1/0?", "what is 9**9**9?", "What is the Subtraction Property?"):
+        assert sums.work_out(bad) is None, bad
+    attach(client, a_set(client, approved(client)))
+    said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "Solve 3x + 5 = 20"}).json()
+    assert said["sure"] and said["sentences"] == ["x equals 5."] and said["side_note"] == "x = 5"
+    wrong = approved(client, b"An equation has two sides. So in this book 3 + 4 = 8 is an equation with two sides.", title="Wrong sums")
+    attach(client, a_set(client, wrong, name="Wrong"))
+    said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "Is 3 + 4 = 8 an equation with two sides?"}).json()
+    assert all("= 8" not in s for s in said["sentences"]), "a wrong sum is never said"
+
+
+def test_practice_data_comes_by_itself_once(client, monkeypatch):
+    monkeypatch.setattr(practice, "OPENSTAX", practice.HERE / "not-there.pdf")
+    assert practice.build() == ["Solving equations (practice chapter by UAvatar)"]
+    assert practice.build() == [], "once"
+    attached = [l for l in client.get("/knowledge/admin/history", headers=ADMIN).json() if l["what"] == "knowledge.attached"]
+    assert attached[0]["target"] == "Eitan", "the name, never the key"
+    assert client.get("/knowledge/admin/sets", headers=ADMIN).json()[0]["avatar_names"] == ["Eitan"]
+    said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "What is a solution of an equation?"}).json()
+    assert said["sure"] and said["sources"] == ["Solving equations (practice chapter by UAvatar), page 1"]
+    said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "What is the Subtraction Property of Equality?"}).json()
+    assert said["sure"] and "states that" in said["sentences"][0] and said["sources"][0].endswith("page 2"), said

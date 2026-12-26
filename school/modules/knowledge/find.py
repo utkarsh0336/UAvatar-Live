@@ -18,6 +18,8 @@ from typing import Literal, Protocol
 
 import psycopg
 
+from . import sums
+
 MOST_QUESTION, MOST_SENTENCES, MOST_WORDS = 500, 4, 24
 
 SAY = {
@@ -35,6 +37,34 @@ PERSONAL = re.compile(r"\b(how old are you|are you (married|real|human|alive)|do
 CUES = re.compile(r"\b(is|are|means?|called|named|defined?|stands? for|represents?)\b|הוא|היא|נקרא|פירושו|هو|هي|يسمى|يعني", re.I)
 
 
+PAGE = {"en": "page", "he": "עמוד", "ar": "صفحة"}
+DEFINE = re.compile(r"^\s*(what\s+(is|are|does|do)\b|define\b|מה\s+(זה|הוא|היא|הם|הן)\b|ما\s+(هو|هي|معنى)\b)", re.I)
+DEFINITION = re.compile(r"\b(is|are)\s+(called|defined|known)\b|\bmeans?\b|\bstates?\b|\bsays?\b|\btells? us\b|\b(is|are)\s+(a|an|the|any|all)\b|\brepresents?\b|"
+                        r"נקרא|נקראת|פירושו|מוגדר|يسمى|يعني|تعريف", re.I)
+NOT_AN_ANSWER = re.compile(r"^(notice|remember|let's|let us|we will|we'll|in this|in the (next|previous)|now|then|try|can you|what|how|why)\b", re.I)
+WHICH = re.compile(r"^.*?\b((?:the|a|an)\s+[^,]{3,80}?),\s+which\s+(states|says|means|tells us)\s+that\s+(.+)$", re.I)
+
+
+def tongue(text: str, language: str) -> str:
+    """The language of a question by its letters: an English question asked on a Hebrew page is searched as English."""
+    if re.search(r"[\u0590-\u05ff]", text):
+        return "he"
+    if re.search(r"[\u0600-\u06ff]", text):
+        return "ar"
+    return "en" if re.search(r"[A-Za-z]{2}", text) else language
+
+
+def shorter(sentence: str) -> str:
+    """A long sentence "..., we used the X, which states that Y." is said as "The X states that Y." Nothing is added, only the start is left away."""
+    if len(sentence.split()) <= MOST_WORDS:
+        return sentence
+    m = WHICH.match(sentence)
+    if not m:
+        return sentence
+    said = f"{m.group(1)} {m.group(2)} that {m.group(3)}"
+    return said[0].upper() + said[1:]
+
+
 def config(language: str) -> str:
     """The dictionary of PostgreSQL for a language: English words are reduced to their stem; Hebrew and Arabic stay as they are."""
     return "english" if language == "en" else "simple"
@@ -50,8 +80,8 @@ class Found:
     score: float
     words: list[str] = field(default_factory=list)  # the stems of the passage
 
-    def source(self) -> str:
-        return f"{self.book}, page {self.page}"
+    def source(self, language: str = "en") -> str:
+        return f"{self.book}, {PAGE.get(language, PAGE['en'])} {self.page}"
 
 
 @dataclass
@@ -63,9 +93,14 @@ class Reply:
     sources: list[str] = field(default_factory=list)
     found: list[Found] = field(default_factory=list)
 
+    @property
+    def to_teacher(self) -> bool:
+        """Not sure, or not a question for the avatar: the classroom (module 2) hands the question to the human teacher."""
+        return not self.sure
+
     def plain(self) -> dict:
-        """The form of docs/avatar-trainer/KNOWLEDGE.md."""
-        return {"kind": self.kind, "sure": self.sure, "sentences": self.sentences, "side_note": self.side_note, "sources": self.sources}
+        """The form of docs/avatar-trainer/KNOWLEDGE.md, and to_teacher (a client that does not know it leaves it away)."""
+        return {"kind": self.kind, "sure": self.sure, "sentences": self.sentences, "side_note": self.side_note, "sources": self.sources, "to_teacher": self.to_teacher}
 
 
 def clean(question: str) -> str:
@@ -159,6 +194,8 @@ class Extract:
     name = "extract"
 
     def say(self, c: psycopg.Connection, question: str, found: list[Found], language: str, level: float, before: list[str], sets: list[str] | None = None) -> Reply | None:
+        reply_in, language = language, tongue(question, language)
+        define = bool(DEFINE.search(question))
         asked = list(dict.fromkeys(w for w in stems(c, question, language) if (len(w) > 1 or w.isdigit() or w == "x") and w not in GENERIC))
         if not asked or not found:
             return None
@@ -169,14 +206,19 @@ class Extract:
         whole = sum(weight.values())
         said = {s.strip().lower() for s in before}
         best: list[tuple[float, int, int, str, Found]] = []
-        for rank, f in enumerate(found[:4]):
+        for rank, f in enumerate(found[:10]):
             for i, sentence in enumerate(sentences_of(f.text)):
+                sentence = shorter(sentence)
+                if define and (not DEFINITION.search(sentence) or NOT_AN_ANSWER.search(sentence)):
+                    continue  # "What is ...?" is answered only by a sentence that says what it is
+                if sums.wrong(sentence):
+                    continue
                 if sentence.lower() in said or not 4 <= len(sentence.split()) <= MOST_WORDS or LABEL.search(sentence) or not sentence.endswith(ENDS) or "…" in sentence:
                     continue
                 own = set(stems(c, sentence, language))
                 cover = sum(weight[w] for w in asked if w in own) / whole
                 if cover and (len(asked) > 1 or CUES.search(sentence)):
-                    best.append((cover + (0.05 if CUES.search(sentence) else 0), -rank, -i, sentence, f))
+                    best.append((cover + (0.05 if CUES.search(sentence) else 0) + (0.1 if DEFINITION.search(sentence) else 0), -rank, -i, sentence, f))
         if not best:
             return None
         best.sort(key=lambda b: (b[0], b[1], b[2]), reverse=True)
@@ -186,7 +228,7 @@ class Extract:
         keep = 2 if level < 0.4 else 3
         chosen = [b for b in best if b[0] >= max(top * 0.75, 0.45)][:keep]
         chosen.sort(key=lambda b: (b[4].book, b[4].page, b[4].paragraph, -b[2]))
-        sources = list(dict.fromkeys(b[4].source() for b in chosen))
+        sources = list(dict.fromkeys(b[4].source(reply_in) for b in chosen))
         return Reply(kind="about the lesson", sure=True, sentences=[b[3] for b in chosen][:MOST_SENTENCES], sources=sources, found=[b[4] for b in chosen])
 
 
@@ -223,9 +265,11 @@ def answer(c: psycopg.Connection, question: str, avatar: str | None, language: s
         sets = attached(c, avatar)
         if not sets:
             return Reply(kind="about the lesson", sure=False, sentences=[SAY["no_lessons"][language]])
+    if worked := sums.work_out(question, language):
+        return Reply(kind="about the lesson", sure=True, sentences=[worked[0]], side_note=worked[1][:24], sources=["SymPy"])
     if lesson_id and (ready := _prepared(c, question, lesson_id)):
         return ready
-    found = find(c, question, sets, 5)
+    found = find(c, question, sets, 12)
     reply = SPEAKER.say(c, question, found, language, level, before or [], sets) if question else None
     if reply is None:
         return Reply(kind="about the lesson", sure=False, sentences=[SAY["dont_know"][language]], found=found[:3])

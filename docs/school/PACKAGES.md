@@ -11,3 +11,5 @@ One line for each package that we chose ourselves. What they bring along stands 
 | react, vite, typescript | see package.json | MIT, MIT, Apache-2.0 | the pages, as in the website |
 | axe-core, playwright-core | see package.json | MPL-2.0, Apache-2.0 | only for checks, never in the product |
 | pypdf | 7.4.2 | BSD-3-Clause, pure Python, no other package; released 19 December 2026 | module 4: the text of PDF files, page by page |
+| sympy | 1.14.0 | BSD-3-Clause; needs mpmath; the same version as trainer/requirements.txt | module 4: sums in an answer are checked and worked out |
+| mpmath | 1.3.0 | BSD-3-Clause, pure Python | needed by sympy |
