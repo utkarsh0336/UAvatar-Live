@@ -236,11 +236,11 @@ def _stylus(layer: np.ndarray, below: float) -> np.ndarray:
 
 def _seen(layer: np.ndarray, of: Shape) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """The colours in LAB, the parts, the clothes at the marks (3 x light, a and b) and the middle light of each part. NaN: there is too little of it."""
-    lab, his = _lab(layer[..., :3]), parts(layer, of) * (1 - _stylus(layer, _top(layer) + of.tall))
+    lab, his, others = _lab(layer[..., :3]), parts(layer, of), 1 - _stylus(layer, _top(layer) + of.tall)
     inner = cv2.erode((layer[..., 3] > 245).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     marks, middle = np.full((3, 3), np.nan), np.full(4, np.nan)
     for k, part in enumerate(his):
-        found = lab[(part > 0.9) & inner]
+        found = lab[(part * others > 0.9) & inner]
         if len(found) < 150:
             continue
         middle[k] = np.median(found[:, 0]) if k == 3 else found[:, 0].mean()  # a shine in the hair says nothing about the rest of it
@@ -248,7 +248,8 @@ def _seen(layer: np.ndarray, of: Shape) -> tuple[np.ndarray, np.ndarray, np.ndar
             found = found[np.argsort(found[:, 0])]
             at = np.linspace(0, 100, len(found))
             marks = np.array([[np.percentile(found[:, 0], q), *found[(at >= a) & (at <= b)][:, 1:].mean(0)] for q, a, b in MARKS])
-    return lab, his, marks, middle
+    soft = np.stack([cv2.GaussianBlur(part, (0, 0), 1) for part in his])  # at the edge of a hand both changes blend, else a dark line comes there
+    return lab, soft * others, marks, middle
 
 
 def _curve(bright: np.ndarray, now: np.ndarray, want: np.ndarray) -> np.ndarray:

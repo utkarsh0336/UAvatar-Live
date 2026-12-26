@@ -495,13 +495,16 @@ class TheLightInATurn(unittest.TestCase):
             self.assertLess(after.max(), 0.6, place)
             self.assertAlmostEqual(after.sum(), before.sum(), delta=1.5, msg=place)
 
-    def test_the_white_stylus_stays_white_and_the_hand_gets_no_strong_rim(self):
+    def test_the_white_stylus_stays_white_and_the_hand_gets_no_rim(self):
         rows = np.arange(500, 570, 10)
         line = self.done[:, rows, (310 + (rows - 478) * 42 / 104).round().astype(int), :3].astype(int)
         self.assertLess(np.abs(line - (250, 248, 250)).max(), 12)
-        for done in self.done:
-            row = light._lab(done[530:531, 270:312, :3])[0, :, 0]  # from the shirt into the hand
-            self.assertGreater(row.min(), min(row[:15].min(), row[-10:].min()) - 6)  # measured: one pixel is 4.8 darker
+
+        def rim(layer: np.ndarray) -> float:
+            """How much darker the edge between the shirt and the hand is than both. The drawing has a little of it: blue and skin mix to grey."""
+            row = light._lab(layer[530:531, 270:312, :3])[0, :, 0]
+            return min(row[:15].min(), row[-10:].min()) - row.min()
+        self.assertLess(max(map(rim, self.done)), rim(self.layers[0]) + 1.5)
 
     def test_only_between_the_class_and_the_board_and_backwards_it_is_the_same(self):
         layers = self.layers
