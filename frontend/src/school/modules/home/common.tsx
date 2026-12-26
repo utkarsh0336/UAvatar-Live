@@ -1,0 +1,79 @@
+import { useEffect, useState } from "react";
+import { standIn, useCall } from "../../kit/api";
+import { PAGES, type Me, type Page } from "../../kit/pages";
+import { link } from "../../kit/router";
+import { useTexts } from "../../kit/texts";
+
+/** The AI teacher of the school, as module 1 has made him (GET /home/teacher). */
+export interface MediaFile {
+  id: string;
+  name: string;
+  file: string;
+  preview: string;
+  seconds: number;
+}
+export interface TeacherInfo {
+  trainer_id: string;
+  name: string;
+  about: string;
+  source: "service" | "folder" | "none";
+  face: string;
+  pictures: MediaFile[];
+  clips: MediaFile[];
+  voice: MediaFile | null;
+  says: string;
+}
+export const useTeacher = () => useCall<TeacherInfo>("/home/teacher");
+
+const kept = new Map<string, Promise<string>>();
+/**
+ * A picture, clip or voice of the teacher as an address for <img>, <video> or <audio>. It comes through the school's service, which asks who it is:
+ * a tag of its own cannot send who stands in, so it is fetched once and kept for this page. undefined: still coming; "": it is not there.
+ */
+export function useMedia(path?: string) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (!path) return;
+    let here = true;
+    const who = standIn.get(), key = `${who}|${path}`;
+    let found = kept.get(key);
+    if (!found) {
+      found = fetch(`/school-api/home/teacher/file?path=${encodeURIComponent(path)}`, { credentials: "same-origin", headers: who ? { "X-Stand-In": who } : {} })
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+        .then((b) => URL.createObjectURL(b));
+      kept.set(key, found);
+      found.catch(() => kept.delete(key));
+    }
+    found.then(
+      (u) => here && setUrl(u),
+      () => here && setUrl(""),
+    );
+    return () => void (here = false);
+  }, [path]);
+  return url;
+}
+
+/** The first page under this beginning that this person may open, or null: then its module is not on main yet, and nothing links to an empty page. */
+export function pageFor(path: string, me: Me): Page | null {
+  const fits = (p: Page) => (p.path === path || p.path.startsWith(`${path}/`)) && !p.path.includes(":") && p.roles.some((r) => me.roles.includes(r));
+  return PAGES.find((p) => fits(p) && p.path === path) ?? PAGES.find((p) => fits(p) && p.menu) ?? PAGES.find(fits) ?? null;
+}
+export const hrefFor = (page: Page) => link(page.path);
+
+/** A text that may be missing: a topic or a subject that this module does not know yet is shown in plain words, never as its key. */
+export function useSoft() {
+  const { t } = useTexts();
+  return (key: string, otherwise: string) => {
+    const said = t(key);
+    return said === key ? otherwise.replace(/[._]+/g, " ") : said;
+  };
+}
+
+/** A percentage in the way of the language. */
+export function usePercent() {
+  const { language } = useTexts();
+  return (n: number | null | undefined) => (n === null || n === undefined ? "–" : new Intl.NumberFormat(language, { style: "percent" }).format(n / 100));
+}
+
+export const STATES = { works: "good", practice: "warning", building: "info" } as const;
+export type State = keyof typeof STATES;
