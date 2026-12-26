@@ -182,7 +182,7 @@ class Voices:
         if self.text_only:
             n = max(1, len(text.split()))
             t = np.arange(int(n * 0.28 * RATE)) / RATE
-            hum = 0.3 * np.sin(2 * np.pi * 180 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 3.5 * t) ** 2)
+            hum = 0.3 * np.sin(2 * np.pi * 180 * t) * np.abs(np.sin(2 * np.pi * 2.5 * t + 0.3))  # syllables: a voice goes up and down
             return (hum * s.loud).astype(np.float32)
         data, _, _ = windows.shared().speak(text, voice=windows.STUDENT, rate=s.rate)
         return (np.frombuffer(windows.pcm(data), "<i2").astype(np.float32) / 32768 * s.loud).astype(np.float32)
@@ -231,10 +231,14 @@ class Rehearsal:
     # --- his state, as the student sees and hears it ---
     def he_speaks(self) -> bool:
         now = self.call.now()
-        return any(e[2]["at"] <= now < e[2]["at"] + e[2]["seconds"] for e in self._says()) and not self._hushed_since(now)
+        return any(e[2]["at"] <= now < e[2]["at"] + e[2]["seconds"] for e in self._says() if self._heard(e)) and not self._hushed_since(now)
 
     def _says(self) -> list:
         return [e for e in self.call.record.events if e[1] == "says"]
+
+    def _heard(self, e) -> bool:
+        """A line is sent a little before it begins; silenced in between, the page drops it and nobody hears it."""
+        return not any(h[1] == "hush" and e[0] <= h[0] < e[2]["at"] for h in self.call.record.events)
 
     def _hushed_since(self, now: float) -> bool:
         says = self._says()
@@ -307,7 +311,7 @@ class Rehearsal:
 
     # --- the measures ---
     def measures(self) -> dict:
-        ev, says = self.call.record.events, self._says()
+        ev, says = self.call.record.events, [e for e in self._says() if self._heard(e)]
         hushes = [e[0] for e in ev if e[1] == "hush"]
         utterances: dict[int, list[Part]] = {}
         for p in self.parts:
@@ -328,7 +332,8 @@ class Rehearsal:
         return {"kind": self.s.kind, "name": self.s.name, "spoke into a sentence": into, "silent after an interruption (s)": hush,
                 "first sound after a turn (s)": self.call.first["sound"], "first word of an answer (s)": self.call.first["answer"],
                 "signs": signs, "same sign twice in a row": twice, "steps": self.results,
-                "nudges": sum(1 for e in ev if e[1] == "nudge"), "seconds": round(self.call.now(), 1)}
+                "nudges": sum(1 for e in ev if e[1] == "nudge"), "heard (invented students only)": [[e[2].get("heard", ""), e[2].get("sure", 0)] for e in ev if e[1] == "student ends"], "events": [[round(e[0], 2), e[1], {k: v for k, v in e[2].items() if k in ("why", "waited", "heard", "sure", "text", "sign", "cut", "kept", "n")}]
+                                                                for e in ev], "seconds": round(self.call.now(), 1)}
 
     # --- the recording ---
     def recording(self) -> bytes:
@@ -339,7 +344,7 @@ class Rehearsal:
             left[a:a + len(p.sound)] += p.sound[:len(left) - a]
         hushes = [e[0] for e in self.call.record.events if e[1] == "hush"]
         for (m, sound), e in zip(self.his, self._says()):
-            if not sound:
+            if not sound or not self._heard(e):
                 continue
             from .sound import open_wav
             s, r = open_wav(sound)
@@ -365,7 +370,7 @@ class Rehearsal:
     def transcript(self, teacher: str = "Eitan") -> str:
         rows = [(p.start, f"Student ({self.s.kind}): {p.text}" + (" ..." if any(q.utterance == p.utterance and q.start > p.start for q in self.parts) else "")) for p in self.parts]
         for t, what, d in self.call.record.events:
-            if what == "says":
+            if what == "says" and self._heard((t, what, d)):
                 rows.append((d["at"], f"{teacher}: {d['text']}"))
             elif what == "hush":
                 rows.append((t, f"[{teacher} falls silent; the rest is kept for later]" if d.get("kept") else f"[{teacher} falls silent]"))

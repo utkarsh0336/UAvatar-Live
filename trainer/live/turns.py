@@ -28,6 +28,7 @@ BEFORE = 15  # pieces kept from before the beginning (0.3 s), so the first word 
 QUICK, NORMAL, LONG = 0.6, 1.0, 2.2  # seconds of silence after a whole sentence, after something short, after a word that leads on
 MORE = 0.8  # at most so much more for a student who thinks aloud
 QUESTION_WORDS = set("why what how when where who which whose do does did can could is are was were will would should".split())
+WARM, STEADY = 25, 100  # frames: the first half second learns the room; two seconds of the same loudness are a noise
 HANGING = set("""and or but so because if then when while that which who whom whose what where why how the a an of to in on at for with from by about as than
 is are was were be been am do does did can could will would should shall may might must my your his her our their this these those its it's i i'm
 we you they he she
@@ -78,24 +79,36 @@ class Listener:
         self.turn = bytearray()
         self.voiced = 0.0  # seconds with voice in this turn
         self.loud = 1.0  # raised while he speaks himself: what is left of his voice in the microphone is no student
+        self.first: list[float] = []  # the first half second: only the noise of the room is learned
+        self.levels: deque[float] = deque(maxlen=STEADY)  # the loudness during a turn: a voice goes up and down, a fan or a street does not
 
     def level(self, piece: bytes) -> float:
         s = np.frombuffer(piece[:len(piece) // 2 * 2], "<i2").astype(np.float32) / 32768
         return float(np.sqrt(np.mean(s * s))) if len(s) else 0.0
 
     def is_voice(self, level: float) -> bool:
-        return level > max(3.2 * self.floor, 0.008) * self.loud
+        return level > max(2.2 * self.floor, 0.008) * self.loud
 
     def piece(self, piece: bytes) -> str | None:
         level = self.level(piece)
+        if len(self.first) < WARM:  # the first half second: the quieter part of it is the room, also when somebody speaks already
+            self.first.append(level)
+            self.floor = max(float(np.percentile(self.first, 20)), 0.001)
         voice = self.is_voice(level)
+        if self.speaking:
+            self.levels.append(level)
+            if len(self.levels) == STEADY and np.std(self.levels) < 0.3 * np.mean(self.levels):  # two seconds without syllables: a noise, no student
+                self.floor, self.voice = float(np.mean(self.levels)), 0
+                self.levels.clear()
+                voice = False
         if not self.speaking:
-            if not voice:
-                self.floor = 0.97 * self.floor + 0.03 * min(level, 4 * self.floor)  # the noise of the room, slowly
+            if self.loud == 1.0:  # while he speaks, his own voice in the microphone is not the room
+                self.floor = 0.97 * self.floor + 0.03 * min(level, (4 if not voice else 1.6) * self.floor)  # the noise of the room, slowly; a steady noise too
             self.before.append(piece)
             self.voice = self.voice + 1 if voice else 0
             if self.voice >= BEGIN:
                 self.speaking, self.paused, self.quiet = True, False, 0
+                self.levels.clear()
                 self.turn = bytearray(b"".join(self.before))
                 self.voiced = self.voice * FRAME / RATE
                 return "begins"
@@ -164,7 +177,8 @@ STOP = ("stop", "wait", "enough", "skip", "move on", "i know this", "i know that
 AGAIN = ("again", "repeat", "say that again", "what did you say", "pardon", "sorry what", "come again", "one more time", "once more")
 SLOWER = ("slower", "too fast", "slow down", "more slowly")
 NAME = re.compile(r"\b(?:my name is|i am|i'm|im|call me|this is|it's|its)\s+([a-z][a-z'-]+)\b", re.I)
-NOT_NAMES = set("a an the not so very really here sorry confused lost fine good ok okay ready back done new still also from in on at going trying asking".split())
+NOT_NAMES = set(("a an the not so very really here sorry confused lost fine good ok okay ready back done new still also from in on at going trying asking "
+ "zero one two three four five six seven eight nine ten eleven twelve x y bye hi hello thanks yes no what why how").split())
 
 
 def name_in(text: str) -> str:

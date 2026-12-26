@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import json
+import os
 import random
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -22,7 +25,7 @@ SILENCE = np.zeros(FRAME, "<i2").tobytes()
 
 def hum(seconds: float, loud: float = 0.3) -> list[bytes]:
     t = np.arange(int(seconds * RATE)) / RATE
-    s = (loud * np.sin(2 * np.pi * 180 * t) * 32767).astype("<i2").tobytes()
+    s = (loud * np.sin(2 * np.pi * 180 * t) * np.abs(np.sin(2 * np.pi * 2.5 * t + 0.3)) * 32767).astype("<i2").tobytes()  # syllables
     return [s[i:i + FRAME * 2] for i in range(0, len(s) - FRAME * 2 + 1, FRAME * 2)]
 
 
@@ -74,6 +77,18 @@ class Rules(unittest.TestCase):
         said = [ear.piece(p) for p in quiet(0.5) + hum(0.3)]
         self.assertEqual([s for s in said if s], ["pause", "goes_on"])
         self.assertGreater(len(ear.end()), RATE * 2 * 1.0)
+
+    def test_a_noisy_room_is_no_student(self):
+        def noise(seconds, loud):
+            n = (np.random.default_rng(2).normal(0, loud, int(seconds * RATE)) * 32767).astype("<i2").tobytes()
+            return [n[i:i + FRAME * 2] for i in range(0, len(n) - FRAME * 2 + 1, FRAME * 2)]
+        ear = turns.Listener()
+        self.assertNotIn("begins", [ear.piece(p) for p in noise(4, 0.02)], "a loud room from the start")
+        said = [ear.piece(p) for p in hum(0.8, 0.15)]
+        self.assertIn("begins", said, "a voice above it")
+        ear = turns.Listener()
+        said = [ear.piece(p) for p in quiet(0.6) + noise(5, 0.03)]
+        self.assertIn("pause", said, "a fan that is switched on: after two seconds without syllables the turn ends")
 
 
 class Mind:
@@ -265,6 +280,62 @@ class TheDoor(unittest.TestCase):
             self.assertEqual(asked[0].avatar, "noa")
             self.assertIn("Student: hello", asked[0].place.said)
             self.assertFalse(t._hands().lessons())
+
+
+class TheKey(unittest.TestCase):
+    """Outside practice the school's doors want the device key as "Authorization: Bearer <key>", and the avatar in the body; without the key: 401."""
+
+    def door(self):
+        import http.server
+        import threading
+        seen = []
+
+        class Door(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                seen.append((self.path, self.headers.get("Authorization"), body.get("avatar")))
+                if self.headers.get("Authorization") != "Bearer k-test-1":
+                    out, code = {"say": "This device is not known."}, 401
+                else:
+                    out, code = {"kind": "about the lesson", "sure": True, "sentences": ["Three x means three times x."], "sources": ["Prealgebra 2e 2.3, page 127"]}, 200
+                data = json.dumps(out).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Door)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}/knowledge/teacher", seen
+
+    def test_the_key_and_the_avatar_go_along(self):
+        address, seen = self.door()
+        asked = knowledge.Asked(question="What does three x mean?", place=knowledge.Place(lesson="l", title="t", step="s"), avatar="eitan")
+        reply = knowledge.Http(address, key="k-test-1").ask(asked)
+        self.assertTrue(reply.sure)
+        self.assertEqual(reply.sources, ["Prealgebra 2e 2.3, page 127"])
+        self.assertEqual(seen[-1], ("/knowledge/teacher/ask", "Bearer k-test-1", "eitan"))
+        with self.assertRaises(knowledge.NoAnswer) as no:
+            knowledge.Http(address, key="k-wrong-2").ask(asked)
+        self.assertIn("401", str(no.exception))
+        self.assertNotIn("k-wrong-2", str(no.exception) + repr(knowledge.Http(address, key="k-wrong-2")))
+        honest = knowledge.answer(knowledge.Http(address, key=""), asked, [])
+        self.assertFalse(honest.sure, "without the key he says honestly that he does not know it")
+        self.assertIsNone(seen[-1][1])
+
+    def test_where_the_key_comes_from(self):
+        with mock.patch.dict(os.environ, {"TRAINER_KNOWLEDGE_KEY": "k-env-3"}):
+            self.assertEqual(knowledge.device_key(), "k-env-3")
+            self.assertEqual(knowledge.Http("http://127.0.0.1:1")._key, "k-env-3")
+        self.assertTrue(knowledge.safe_for_a_key("https://school.example/knowledge/teacher"))
+        self.assertTrue(knowledge.safe_for_a_key("http://127.0.0.1:8000/knowledge/teacher"))
+        self.assertFalse(knowledge.safe_for_a_key("http://school.example/knowledge/teacher"), "never a key over plain http to another PC")
+        self.assertFalse(knowledge.safe_for_a_key("http://127.0.0.1.evil.example/"))
 
 
 class _NoSpeech:

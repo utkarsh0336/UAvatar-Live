@@ -121,6 +121,7 @@ class Call:
         self.current = self.carry = ""  # the words of the turn that he works on; those of a turn that the student went on with
         self.spoke = False  # more than the small sign has been said to this turn
         self.asked_name = False
+        self.name_asked = 0  # how often he asked again for the name
 
     # --- the clock ---
     def now(self) -> float:
@@ -240,7 +241,7 @@ class Call:
         self.current, self.carry, self.spoke, self.nudges = text, "", False, 0
         self.waiting_for = {"sound", "answer"}
         kind = turns.kind(text)
-        if kind == "nothing" or (voiced < turns.SHORTEST and sure < ASK_BACK):
+        if kind == "nothing" or voiced < 0.1 or (voiced < turns.SHORTEST and sure < UNSURE and len(turns.words(text)) < 2):
             self.log("no turn", why="a short sound" if voiced < turns.SHORTEST else "no word understood")
             if kind == "nothing" and voiced >= 1.0:
                 return await self._say(turn, [self.choose("unclear")])
@@ -279,6 +280,12 @@ class Call:
             kind, text = "name", f"My name is {turns.words(text)[-1]}"  # "Rami." after "What is your name?"
         if kind == "name":
             self.name = turns.name_in(text)
+            if not self.name and self.name_asked < 2:
+                self.name_asked += 1
+                return await self._say(turn, [self.choose("name_again")])
+            if not self.name:
+                self.asked_name = False
+                return await self._say(turn, ["Never mind.", self.choose("open")])
             rest = text[turns.NAME.search(text).end():].strip(" ,.")
             if len(turns.words(rest)) >= 3:  # "I am Dana, and why do we ...": the question too
                 await self._say(turn, [self.choose("name", who=self.name)], end=False)
@@ -293,7 +300,11 @@ class Call:
             await self.send(CallNews(now="ended"), b"")
             return
         w = turns.words(text)
-        if self.asked_name and not self.name and w and w[0] not in turns.QUESTION_WORDS and (sure < ASK_BACK or "name" in w):
+        if self.asked_name and not self.name and w and w[0] not in turns.QUESTION_WORDS and len(w) <= 4 and (sure < ASK_BACK or "name" in w):
+            self.name_asked += 1
+            if self.name_asked > 2:  # twice is enough: on without the name
+                self.asked_name = False
+                return await self._say(turn, ["Never mind.", self.choose("open")])
             return await self._say(turn, [self.choose("name_again")])  # the answer to "What is your name?" was not understood
         if sure < ASK_BACK and voiced < 0.8 and not self.asked_student:
             await self._sign(turn, sound=True)  # a short word after his explanation, "okay": like "mhm" on a call, no question back

@@ -75,8 +75,45 @@ class NoAnswer(Exception):
     """The knowledge cannot be reached, or what came back cannot be used."""
 
 
-def _post(address: str, body: dict | None, seconds: float) -> dict:
-    request = urllib.request.Request(address, json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json"})
+KEY_NAME = "UAvatar knowledge"  # the name of the device key in the key store of Windows (Credential Manager, a generic credential)
+
+
+def device_key() -> str:
+    """The key of this device for the knowledge doors of the school: from TRAINER_KNOWLEDGE_KEY (set by the program that starts the service), else from
+    the key store of Windows. Never from a file, never in a log or a message."""
+    if key := os.environ.get("TRAINER_KNOWLEDGE_KEY", "").strip():
+        return key
+    if os.name != "nt":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    class Credential(ctypes.Structure):
+        _fields_ = [("Flags", wintypes.DWORD), ("Type", wintypes.DWORD), ("TargetName", wintypes.LPWSTR), ("Comment", wintypes.LPWSTR),
+                    ("LastWritten", wintypes.FILETIME), ("CredentialBlobSize", wintypes.DWORD), ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+                    ("Persist", wintypes.DWORD), ("AttributeCount", wintypes.DWORD), ("Attributes", ctypes.c_void_p), ("TargetAlias", wintypes.LPWSTR),
+                    ("UserName", wintypes.LPWSTR)]
+    found = ctypes.POINTER(Credential)()
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    if not advapi.CredReadW(KEY_NAME, 1, 0, ctypes.byref(found)):  # 1: a generic credential
+        return ""
+    try:
+        blob = ctypes.string_at(found.contents.CredentialBlob, found.contents.CredentialBlobSize)
+        return (blob.decode("utf-16-le") if len(blob) % 2 == 0 and b"\x00" in blob else blob.decode("utf-8", "replace")).strip()
+    finally:
+        advapi.CredFree(found)
+
+
+def safe_for_a_key(address: str) -> bool:
+    """A key goes only over https, or to this PC (KNOWLEDGE.md)."""
+    return address.startswith("https://") or re.match(r"http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", address) is not None
+
+
+def _post(address: str, body: dict | None, seconds: float, key: str = "") -> dict:
+    headers = {"Content-Type": "application/json"}
+    if key and safe_for_a_key(address):
+        headers["Authorization"] = f"Bearer {key}"
+    request = urllib.request.Request(address, json.dumps(body).encode() if body is not None else None, headers)
     try:
         with urllib.request.urlopen(request, timeout=seconds) as r:
             return json.loads(r.read(1 << 20))
@@ -86,9 +123,10 @@ def _post(address: str, body: dict | None, seconds: float) -> dict:
             said = said.get("say") or said.get("detail") or said.get("problem", {}).get("say", "") if isinstance(said, dict) else ""
         except (OSError, ValueError, AttributeError):
             said = ""
-        raise NoAnswer(f"{e.code}: {said or e.reason}") from None
+        said = str(said or e.reason)
+        raise NoAnswer(f"{e.code}: {said.replace(key, '...') if key else said}") from None
     except (OSError, ValueError) as e:
-        raise NoAnswer(str(e)) from None
+        raise NoAnswer(str(e).replace(key, "...") if key else str(e)) from None
 
 
 EVERYDAY = ("closed bags that all hold the same number of apples, and nobody knows yet how many", "a scale with the same weight on both sides",
@@ -183,18 +221,22 @@ class Http:
 
     name = "http"
 
-    def __init__(self, address: str) -> None:
+    def __init__(self, address: str, key: str | None = None) -> None:
         self.address = address.rstrip("/")
+        self._key = device_key() if key is None else key  # the device key of the school: "Authorization: Bearer <key>"; not shown anywhere
+
+    def __repr__(self) -> str:
+        return f"Http({self.address!r})"
 
     def lesson(self, topic: str, level: str, language: str, avatar: str = "") -> Lesson:
         try:
-            return Lesson.model_validate(_post(f"{self.address}/lesson", {"topic": topic, "level": level, "language": language, "avatar": avatar}, 60))
+            return Lesson.model_validate(_post(f"{self.address}/lesson", {"topic": topic, "level": level, "language": language, "avatar": avatar}, 60, self._key))
         except ValidationError as e:
             raise NoAnswer(f"The lesson does not have the right form: {e.errors()[0]['msg']}.") from None
 
     def ask(self, asked: Asked) -> Reply:
         try:
-            return Reply.model_validate(_post(f"{self.address}/ask", asked.model_dump(), 30))
+            return Reply.model_validate(_post(f"{self.address}/ask", asked.model_dump(), 30, self._key))
         except ValidationError as e:
             raise NoAnswer(f"The answer does not have the right form: {e.errors()[0]['msg']}.") from None
 
