@@ -17,7 +17,10 @@ import { chromium } from "playwright-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
-const number = Number(basename(join(here, "../..")).match(/^M(\d\d)/)?.[1] ?? 0); // the folder of the session: M05-quizzes
+const fromFile = (folder) => { // the copy of an agent has a name of its own: the number stands in .module, perhaps in UTF-16 (PowerShell)
+  try { return Number(Buffer.from(readFileSync(join(folder, ".module")).filter((b) => b !== 0)).toString("latin1").match(/\d{1,2}/)?.[0] ?? 0); } catch { return 0; }
+};
+const number = Number(basename(join(here, "../..")).match(/^M(\d\d)/)?.[1] ?? fromFile(join(here, "../.."))); // the folder of the session: M05-quizzes
 const BASE = process.env.BASE_URL ?? `http://127.0.0.1:${process.env.SCHOOL_PAGE ?? 5300 + number}/school.html`;
 const [only = "", OUT = ""] = process.argv.slice(2);
 const EXAMPLES = JSON.parse(process.env.EXAMPLES ?? "{}");

@@ -11,8 +11,21 @@ MODULES = REPO / "school/modules"
 
 def number() -> int:
     """The module this folder works for, from its name: .claude/worktrees/M05-quizzes. 0: a folder for no module in particular."""
-    found = re.match(r"M(\d\d)", REPO.name)
-    return int(found[1]) if found else 0
+    return number_of(REPO)
+
+
+def number_of(folder: Path) -> int:
+    """From the name of the folder, or else from a file .module in it: the copy of an agent has a name of its own (.claude/worktrees/agent-...).
+    Read as bytes, because PowerShell may write the file in UTF-16; git ignores it."""
+    found = re.match(r"M(\d\d)", folder.name)
+    if found:
+        return int(found[1])
+    try:
+        raw = (folder / ".module").read_bytes()
+    except OSError:
+        return 0
+    found = re.search(rb"\d{1,2}", raw.replace(b"\x00", b""))  # UTF-16 has a zero byte beside each digit
+    return int(found[0]) if found else 0
 
 
 def name() -> str:

@@ -97,3 +97,6 @@ frontend/verify-out/
 
 # --- The worktrees of the sessions that work side by side (docs/school/START.md) ---
 .claude/worktrees/
+
+# The number of the module of an agent's copy (school/settings.py)
+/.module
