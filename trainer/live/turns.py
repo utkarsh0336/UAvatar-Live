@@ -27,6 +27,9 @@ BEFORE = 15  # pieces kept from before the beginning (0.3 s), so the first word 
 
 QUICK, NORMAL, LONG = 0.6, 1.0, 2.2  # seconds of silence after a whole sentence, after something short, after a word that leads on
 MORE = 0.8  # at most so much more for a student who thinks aloud
+# A sentence that ends in one of these, or has no other words, still lacks its verb or its object: "why do we've", "how do I", "we have".
+NOT_WHOLE = set("""i've we've you've they've we're you're they're i'd we'd you'd they'd he's she's there's what's that's
+have has had get make take put find give tell show use solve need want""".split())
 QUESTION_WORDS = set("why what how when where who which whose do does did can could is are was were will would should".split())
 WARM, STEADY = 25, 100  # frames: the first half second learns the room; two seconds of the same loudness are a noise
 HANGING = set("""and or but so because if then when while that which who whom whose what where why how the a an of to in on at for with from by about as than
@@ -154,7 +157,8 @@ def needed(text: str, habit: float = 0.0) -> float:
     w = words(text)
     if not w:
         return LONG  # something was heard, but no word: wait
-    leads_on = w[-1] in HANGING or w[-2:] == ["i", "mean"] or text.rstrip().endswith(("-", ",", "..."))
+    leads_on = w[-1] in HANGING or w[-1] in NOT_WHOLE or w[-2:] == ["i", "mean"] or text.rstrip().endswith(("-", ",", "..."))
+    leads_on = leads_on or all(x in HANGING or x in NOT_WHOLE or x in QUESTION_WORDS for x in w)  # an open start: "why do we", "what if", "how do I"
     if kind(text) == "thanks":
         return LONG + habit  # "Thank you ... bye.": nothing waits for an answer, so he lets the student finish
     if kind(text) in ("hello", "bye", "yes", "no", "stop", "again", "slower") and w[-1] not in ("and", "but", "so", "um", "uh", "the", "a"):

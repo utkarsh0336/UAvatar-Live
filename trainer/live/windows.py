@@ -94,11 +94,11 @@ def shared() -> Windows:
     return _shared
 
 
-SOUNDS_LIKE = ((r"^high\b", "hi"), (r"\bby\W*$", "bye"), (r"\b(ex|eggs|axe)\b", "x"), (r"^im\b", "I'm"), (r"\bhigh im\b", "hi I'm"))
+SOUNDS_LIKE = ((r"^high\b", "hi"), (r"\bby\W*$", "bye"), (r"\b(ex|eggs|axe)\b", "x"), (r"^im\b", "I'm"), (r"\bhigh im\b", "hi I'm"), (r"\bthank u5\b", "thank you bye"))
 
 
 def homophones(text: str) -> str:
-    """The dictation of Windows knows no lesson: "high im" is "hi I'm", "three ex" is "three x", "thanks by" is "thanks bye"."""
+    """The dictation of Windows knows no lesson: "high im" is "hi I'm", "three ex" is "three x", "thanks by" is "thanks bye", "thank U5" is "thank you bye" (only after "thank": "five" alone may be an answer)."""
     for a, b in SOUNDS_LIKE:
         text = re.sub(a, b, text, flags=re.I)
     return text

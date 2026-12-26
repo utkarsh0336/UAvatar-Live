@@ -128,7 +128,6 @@ class Call:
         self.voice_end = 0.0  # when the voice of the last turn ended
         self.first = {"sign": [], "sound": [], "answer": []}  # seconds after the voice of the student ended, for the measures
         self.signed = False  # the silent sign of this turn was given
-        self.last_kind = ""  # the kind of the last turn of the student
         self.waiting_for = set()  # what of the turn has not been measured yet
         self.current = self.carry = ""  # the words of the turn that he works on; those of a turn that the student went on with
         self.spoke = False  # more than the small sign has been said to this turn
@@ -260,12 +259,6 @@ class Call:
         self.current, self.carry, self.spoke, self.nudges = text, "", False, 0
         self.waiting_for = {"sound", "answer"}
         kind = turns.kind(text)
-        w = turns.words(text)
-        if kind == "thanks" and len([x for x in w if x not in ("thank", "thanks", "you", "very", "much")]) in (1, 2) and sure < WEAK:
-            kind = "bye"  # "thank U5", "thanks by": a weak ear at the end of a talk; thanks and a short word is a goodbye
-        elif self.last_kind == "thanks" and len(w) <= 2 and kind in ("question", "yes", "nothing") and sure < WEAK and voiced >= 0.1:
-            kind = "bye"  # "Bye." heard as "five" right after a thank-you
-        self.last_kind = kind
         if kind == "nothing" or voiced < 0.1 or (voiced < turns.SHORTEST and sure < UNSURE and len(turns.words(text)) < 2):
             self.log("no turn", why="a short sound" if voiced < turns.SHORTEST else "no word understood")
             if kind == "nothing" and voiced >= 1.0:
@@ -300,7 +293,7 @@ class Call:
         if kind == "hello":
             first = not any(s.who == "student" and turns.kind(s.text) == "hello" for s in self.history[:-1])
             hello = self.choose("hello" if first else "hello_again", name=name, teacher=self.teacher)
-            return await self._go_on(turn, "here", [hello] if self.thought or self.lesson_waits else [hello, self.choose("open")])
+            return await self._go_on(turn, "here", [hello] if self.thought or self.lesson_waits else [hello, *await self._open()])
         if kind == "question" and self.asked_name and 1 <= len(turns.words(text)) <= 2 and not self.name:
             kind, text = "name", f"My name is {turns.words(text)[-1]}"  # "Rami." after "What is your name?"
         if kind == "name":
@@ -310,12 +303,12 @@ class Call:
                 return await self._say(turn, [self.choose("name_again")])
             if not self.name:
                 self.asked_name = False
-                return await self._say(turn, ["Never mind.", self.choose("open")])
+                return await self._say(turn, ["Never mind.", *await self._open()])
             rest = text[turns.NAME.search(text).end():].strip(" ,.")
             if len(turns.words(rest)) >= 3:  # "I am Dana, and why do we ...": the question too
                 await self._say(turn, [self.choose("name", who=self.name)], end=False)
                 return await self._answer(turn, rest, sure)
-            return await self._go_on(turn, "here", [self.choose("name", who=self.name)] + ([] if self.thought or self.lesson_waits else [self.choose("open")]))
+            return await self._go_on(turn, "here", [self.choose("name", who=self.name)] + ([] if self.thought or self.lesson_waits else await self._open()))
         if kind == "thanks":
             return await self._go_on(turn, "here", [self.choose("thanks")])
         if kind == "bye":
@@ -329,10 +322,10 @@ class Call:
             self.name_asked += 1
             if self.name_asked > 2:  # twice is enough: on without the name
                 self.asked_name = False
-                return await self._say(turn, ["Never mind.", self.choose("open")])
+                return await self._say(turn, ["Never mind.", *await self._open()])
             return await self._say(turn, [self.choose("name_again")])  # the answer to "What is your name?" was not understood
         if sure < ASK_BACK and voiced < 0.8 and not self.asked_student:
-            await self._sign(turn, sound=True)  # a short word after his explanation, "okay": like "mhm" on a call, no question back
+            await self._sign(turn, sound=False)  # a short word after his explanation, "okay": a nod, no question back, no sound into a pause
             return await self._go_on(turn, "here")
         if sure < UNSURE or (sure < ASK_BACK and (len(w) < 3 or not self._plausible(text))):
             return await self._say(turn, [self.choose("unclear")])
@@ -341,8 +334,12 @@ class Call:
             return await self._say(turn, [self.choose("mean", heard=text.rstrip("?.!"))])
         await self._answer(turn, text, sure)
 
+    async def _open(self) -> list[str]:
+        """"What would you like to know?", only from an avatar that has lessons."""
+        return [] if await asyncio.to_thread(self.hands.lessons) is False else [self.choose("open")]
+
     async def _answer(self, turn: str, text: str, sure: float) -> None:
-        await self._sign(turn, sound=True)
+        await self._sign(turn, sound=False)  # the sign at once was silent; no "Mhm" that could fall into a pause: the first sound is the answer
         key = " ".join(turns.words(text))
         if key in self.known:
             sentences = [self.choose("said_before"), *self.known[key]]
@@ -506,7 +503,7 @@ class Call:
             self.nudging = self._task(self._nudge())
         else:
             self.asked_student = False
-            await self._say("together", [self.choose("together"), self.choose("open")] if not self.in_lesson else [self.choose("together")])
+            await self._say("together", [self.choose("together"), *await self._open()] if not self.in_lesson else [self.choose("together")])
 
     # --- small things ---
     def _plausible(self, text: str) -> bool:

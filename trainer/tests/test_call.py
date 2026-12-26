@@ -15,7 +15,7 @@ import numpy as np
 from ..contract import Lesson
 from ..contract.models import Sound
 from ..lists import load
-from ..live import knowledge, knowledge_server, session, talk, turns
+from ..live import knowledge, knowledge_server, session, talk, turns, windows
 from ..live.call import Call, CallNews, Hands
 from ..live.speech import Spoken
 from ..live.turns import FRAME, RATE
@@ -37,8 +37,10 @@ def quiet(seconds: float) -> list[bytes]:
 
 class Rules(unittest.TestCase):
     def test_a_pause_for_thinking_is_no_end(self):
-        for text in ("Why do we", "um", "I want to know about the", "and", "What is the", "So because", "Can you"):
+        for text in ("Why do we", "um", "I want to know about the", "and", "What is the", "So because", "Can you",
+                     "why do we've", "How do I", "What if", "we have", "Why do we have"):  # an open start waits, however sure the ear is
             self.assertEqual(turns.needed(text), turns.LONG, text)
+        self.assertEqual(windows.homophones("thank U5"), "thank you bye")
         for text in ("What does three x mean?", "Why do we have to do it on both sides?", "Bye.", "Okay."):
             self.assertEqual(turns.needed(text), turns.QUICK, text)
         self.assertGreater(turns.needed("What is x?", habit=0.5), turns.needed("What is x?"), "a student who thinks aloud gets more time")
@@ -280,6 +282,36 @@ class Talking(unittest.TestCase):
         call = asyncio.run(go())
         self.assertIn(turns.SAY["no_lessons"][0], [d["text"] for _, w, d in call.record.events if w == "says"])
         self.assertFalse([m for m in self.sent if isinstance(m, CallNews) and m.lesson], "he teaches nothing: the lesson stays where it stopped")
+
+    def turn_alone(self, text: str, sure: float, lessons=None):
+        async def go():
+            call = Call(Hands(hear=lambda sound: ("", 0.0), think=lambda q, s: knowledge.Reply(kind="about the lesson", sure=True, sentences=["Three x means three times x."]),
+                              speak=lambda t, tone: Spoken(b"", 0.05, ()), lessons=lambda: lessons, practice="test"), self._send, seed=1)
+            await call.open(greet=False)
+            await call._turn(text, sure, 1.0)
+            await call.close()
+            return call
+        return asyncio.run(go())
+
+    def test_a_thank_you_never_ends_the_talk(self):
+        for text, sure in (("thank you Eitan", 0.6), ("thank you so much", 0.6), ("thanks I see", 0.7), ("thank you", 0.6), ("thank you Eitan", 0.9)):
+            self.sent = []
+            call = self.turn_alone(text, sure)
+            self.assertFalse([m for m in self.sent if isinstance(m, CallNews) and m.now == "ended"], text)
+            self.assertIn(self.says(call)[0], turns.SAY["thanks"], text)
+        call = self.turn_alone("Thank you, bye.", 0.6)
+        self.assertTrue(call.ended, "a clear goodbye ends it")
+
+    def test_no_sound_before_the_answer(self):
+        self.sent = []
+        call = self.turn_alone("What does three x mean?", 1.0)
+        self.assertEqual(self.says(call), ["Three x means three times x."], "the first sound is the answer: no Mhm that could fall into a pause")
+
+    def test_without_lessons_no_open_question(self):
+        self.sent = []
+        call = self.turn_alone("My name is Noa.", 1.0, lessons=False)
+        self.assertFalse(set(self.says(call)) & set(turns.SAY["open"]), self.says(call))
+        self.assertTrue(self.says(call))
 
     def test_a_silent_student_gets_a_friendly_word(self):
         import trainer.live.call as c
