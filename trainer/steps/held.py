@@ -94,7 +94,7 @@ def line(layer: np.ndarray, held: np.ndarray) -> Line | None:
         seen = cv2.remap(white.astype(np.float32), np.float32(at[..., 0]), np.float32(at[..., 1]), cv2.INTER_LINEAR)
         on = np.flatnonzero(seen[:, np.abs(off) <= 3].max(1) > 0.5)
         first = last = 130
-        while (more := on[(on < first) & (on >= first - 14)]).size:
+        while (more := on[(on < first) & (on >= first - 19)]).size:
             first = int(more.min())
         while (more := on[(on > last) & (on <= last + 3)]).size:
             last = int(more.max())
