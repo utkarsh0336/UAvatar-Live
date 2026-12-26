@@ -124,7 +124,7 @@ def test_a_rented_gpu_waits_for_the_yes_of_uavatar(client, as_, make):
     me, a = as_("teacher@haifa"), make()
     b = client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "modal"}).json()
     assert b["waiting"] and b["request"]["state"] == "waiting"
-    assert client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "modal"}).json()["code"] == "waiting"
+    assert client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "modal"}).json()["code"] == "request_waiting"
     assert client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "somewhere"}).status_code == 422
     for who in ("teacher@haifa", "admin@haifa"):
         assert client.get("/studio/queue", headers=as_(who)).status_code == 403

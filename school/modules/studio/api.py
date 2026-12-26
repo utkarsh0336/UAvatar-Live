@@ -204,6 +204,15 @@ def _made(items: list[dict], *, done: bool = True) -> list[Made]:
     return [Made(id=r["id"], name=r.get("name", r["id"]), file=r["file"], preview=r.get("preview", ""), practice=r.get("practice", False)) for r in items if r.get("file") and (not done or r.get("state", "done") == "done")]
 
 
+def _one_of_each(clips: list[dict]) -> list[dict]:
+    """The first finished clip of each group of movements, named by its group: waiting, listening, talking with the hands, writing ..."""
+    seen: dict[str, dict] = {}
+    for clip in clips:
+        if clip.get("file") and clip.get("state", "done") == "done":
+            seen.setdefault(clip.get("group") or clip["id"], clip | {"name": clip.get("group") or clip.get("name", clip["id"])})
+    return list(seen.values())
+
+
 def _sync(c: psycopg.Connection, row: dict, a: dict | None) -> None:
     if a and (a["state"], a.get("percent", 0)) != (row["state"], row["percent"]):
         c.execute("update studio.avatar set state = %s, percent = %s where id = %s", (a["state"], a.get("percent", 0), row["id"]))
@@ -226,7 +235,7 @@ def _detail(c: psycopg.Connection, row: dict, a: dict, t: trainer.Trainer) -> De
         voice=a.get("voice", ""), first_yes=bool((a.get("yes") or {}).get("first")), consent_at=row["consent_at"], rented=row["rented"],
         seconds_left=progress.get("seconds_left"), working=progress.get("now", []), problem=((a.get("problem") or {}).get("say", "")),
         photos=[Photo(id=p["id"], place=p.get("place", ""), file=p["file"], problem=p.get("problem", ""), checks=[Check(name=k["name"], ok=k.get("ok"), say=k.get("say", "")) for k in p.get("checks", [])]) for p in a.get("photos", [])],
-        pictures=_made(a.get("pictures", [])), poses=_made(a.get("poses", [])), clips=_made(a.get("movements", []))[:24], expressions=_made(a.get("expressions", []))[:16],
+        pictures=_made(a.get("pictures", [])), poses=_made(a.get("poses", [])), clips=_made(_one_of_each(a.get("movements", []))), expressions=_made(a.get("expressions", []))[:16],
         voices=[Voice(id=v["id"], name=v.get("name", v["id"]), about=v.get("about", ""), says=v.get("says", ""), file=v["file"], practice=v.get("practice", False)) for v in a.get("voices", []) if v.get("file") and v.get("state") == "done"],
         sound=(voice or {}).get("file", ""), parts=[Part(id=p["id"], word=p.get("word", ""), state=p.get("state", "")) for p in a.get("parts", []) if p.get("at") == "second"],
         lessons=[Lessons(**s) for s in lessons], request=Request(**request) if request else None, stand_in=t.practice)
@@ -349,7 +358,7 @@ def delete(id: UUID, gone: Gone, me: Person = maker()) -> None:
 def photos(id: UUID, files: Annotated[list[UploadFile], File()], me: Person = maker()) -> list[Upload]:
     """One or more photos. Module 1 checks each one: sharp, one person, enough light, which side. It removes place, time and camera from the file."""
     if not 1 <= len(files) <= MOST_PHOTOS:
-        raise Refused(413, f"Please send 1 to {MOST_PHOTOS} photos at once.", code="too_many")
+        raise Refused(413, f"Please send 1 to {MOST_PHOTOS} photos at once.", code="too_many_pictures")
     t = trainer.door()
     with db.school(me) as c:
         row = _row(c, me, id)
@@ -444,7 +453,7 @@ def request(id: UUID, wanted: Ask, me: Person = maker()) -> Detail:
     with db.school(me) as c:
         row = _row(c, me, id)
         if c.execute("select id from studio.request where studio_id = %s and state = 'waiting'", (id,)).fetchone():
-            raise Refused(409, "A request for this avatar is waiting already.", code="waiting")
+            raise Refused(409, "A request for this avatar is waiting already.", code="request_waiting")
         if row["person"] == "real" and not row["rented"]:
             raise Refused(409, "The signed form does not allow rented machines to get the photos.", code="not_rented")
         c.execute("insert into studio.request (school_id, studio_id, asked_by, place) values (%s, %s, %s, %s)", (me.school_id, id, me.id, wanted.place))
