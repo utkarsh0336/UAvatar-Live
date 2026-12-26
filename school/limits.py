@@ -24,10 +24,10 @@ MOST_BYTES = 1024 * 1024  # 1 MB: every call that takes no files
 
 
 def takes_files(megabytes: int) -> Callable:
-    """This call takes files, up to so many megabytes in one call (all files together)."""
+    """This call takes files, up to so many megabytes in one call (all files together; 1 MB = 1024 × 1024 bytes, as on the pages)."""
 
     def mark(endpoint: Callable) -> Callable:
-        endpoint.most_bytes = megabytes * 1024 * 1024
+        endpoint.most_bytes = megabytes * 1024 * 1024 + MOST_BYTES  # the files, and 1 MB for the form around them
         return endpoint
 
     return mark
@@ -47,7 +47,8 @@ class NotSignedIn(HTTPException):
 
 
 def too_large(most: int) -> Refused:
-    return Refused(413, f"This is larger than {most / 1024 / 1024:g} MB.", "Send less at once.", code="too_large")
+    files = most - MOST_BYTES if most > MOST_BYTES else most  # what the call declared
+    return Refused(413, f"This is more than {files / 1024 / 1024:g} MB at once.", "Send fewer or smaller files.", code="body_too_large")
 
 
 class BodyLimit:

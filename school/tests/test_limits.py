@@ -70,16 +70,17 @@ def test_nobody_sends_200_mb_of_files(database, spooled, length):
     got = call("POST", "/languages/files", kind=kind, head=head, length=length)
     assert got["status"] in (401, 413) and got["read"] == 0, got
     assert got["status"] == (413 if length else 401), "the size first when it is said, else the sign-in, both before a byte is read"
+    assert got["code"] == ("body_too_large" if length else "sign_in") and got["answer"]["say"] != "This cannot be read."
     assert got["seconds"] < 2 and not spooled
 
 
 def test_a_student_sends_200_mb_of_files(database, spooled):
     kind, head = form()
     said = call("POST", "/languages/files", who="student1@haifa", kind=kind, head=head)
-    assert said["status"] == 413 and said["code"] == "too_large" and said["read"] == 0 and said["seconds"] < 2, said
+    assert said["status"] == 413 and said["code"] == "body_too_large" and said["read"] == 0 and said["seconds"] < 2, said
     streamed = call("POST", "/languages/files", who="student1@haifa", kind=kind, head=head, length=False)
-    assert streamed["status"] == 413 and streamed["code"] == "too_large", streamed
-    assert streamed["read"] <= 31 * MB, "refused as soon as the body grows beyond the 30 MB of the call"
+    assert streamed["status"] == 413 and streamed["code"] == "body_too_large" and "30 MB" in streamed["answer"]["say"], streamed
+    assert streamed["read"] <= 32 * MB, "refused as soon as the body grows beyond the 30 MB of the call"
     assert streamed["seconds"] < 10, streamed
     assert spooled and all(f.closed for f in spooled), "no file stays behind"
 

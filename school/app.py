@@ -56,6 +56,8 @@ def _wrong(_: Request, e: RequestValidationError) -> JSONResponse:
 def _failed(_: Request, e: Exception) -> JSONResponse:
     if isinstance(e, TooLarge):
         return _answer(too_large(e.most))
+    if isinstance(e, NotSignedIn):
+        return _answer(Refused(401, "Please sign in.", code="sign_in"))
     if isinstance(e, HTTPException):
         return _answer(Refused(e.status_code, "There is no such call." if e.status_code in (404, 405) else "This cannot be read.", code="no_call"))
     logging.getLogger("school").exception("a mistake in the code", exc_info=e)
