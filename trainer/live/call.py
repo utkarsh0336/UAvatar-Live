@@ -220,6 +220,8 @@ class Call:
         sound = bytes(self.listener.turn)
         heard, sure = await asyncio.to_thread(self.hands.hear, sound) if len(sound) > turns.SHORTEST * RATE * 2 else ("", 0.0)
         wait = turns.needed(heard or "", self.habit)
+        if sure < 0.5 and len(turns.words(heard or "")) <= 4 and turns.kind(heard or "") not in ("bye", "yes", "no", "stop", "hello", "thanks"):
+            wait = max(wait, turns.LONG + self.habit)  # a few words that the ear is not sure of: rather the beginning of a sentence than its end
         while self.listener.silent < wait and self.listener.speaking:
             await asyncio.sleep(0.02)
         if not self.listener.speaking:
@@ -300,7 +302,7 @@ class Call:
             await self.send(CallNews(now="ended"), b"")
             return
         w = turns.words(text)
-        if self.asked_name and not self.name and w and w[0] not in turns.QUESTION_WORDS and len(w) <= 4 and (sure < ASK_BACK or "name" in w):
+        if self.asked_name and not self.name and w and w[0] not in turns.QUESTION_WORDS and (len(w) <= 4 or "name" in w) and (sure < ASK_BACK or "name" in w):
             self.name_asked += 1
             if self.name_asked > 2:  # twice is enough: on without the name
                 self.asked_name = False
