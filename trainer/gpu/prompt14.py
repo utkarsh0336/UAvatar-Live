@@ -203,7 +203,7 @@ def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | Non
         clip_jobs(a, folder, [SHORT], "a-clip")
         upload_jobs("a-clip", shown)
         upload_avatar(folder, shown)
-        return [cloud.gpu_step("a", "jobs", {"run": "a-clip"}, shown, dollars=0.55),
+        return [cloud.gpu_step("a", "jobs", {"run": "a-clip"}, shown, dollars=0.6),
                 cloud.gpu_step("a", "measure", {"run": "a-live", "minutes": 0.5, "quick": True}, shown)]
     if name == "b":
         clip_jobs(a, folder, twelve(), "b-twelve")

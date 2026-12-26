@@ -78,7 +78,7 @@ def plan() -> dict:
     r = cloud.rates()
     hourly, small = cloud.per_hour(r, gpu=True), cloud.per_hour(r, gpu=False)
     expected = {  # seconds on the card, with starting and loading; from the measured times of prompts 10 to 12 and the size of the work, not measured on this card yet
-        "a": {"what": "the clip up_2 (17 pictures, 20 steps) and the live face for half a minute with three answers and a short film", "seconds": 600 + 420},
+        "a": {"what": "the clip up_2 (17 pictures, 20 steps; 0.60 of the wall) and the live face for half a minute, not compiled, three answers, a short film", "seconds": 460 + 300},
         "b": {"what": "the twelve clips, 581 pictures made by the model, to_class_1 is to_board_1 backwards", "seconds": 4200},
         "c": {"what": "ten minutes of the live face, ten answers, the same face, the 20 second film; then 12 minutes of the live bridge for the recording", "seconds": 1100 + 960},
         "d": {"what": "new tries of about four clips", "seconds": 1500},
@@ -87,9 +87,23 @@ def plan() -> dict:
     }
     for s, e in expected.items():
         e |= {"wall": cloud.STEPS[s], "dollars": round(e["seconds"] / 3600 * hourly, 2), "longest_s": cloud.seconds_for(cloud.STEPS[s], hourly)}
-    return {"dollars_an_hour_on_the_card": round(hourly, 3), "dollars_an_hour_without_a_card": round(small, 3), "steps": expected,
+    said = {"dollars_an_hour_on_the_card": round(hourly, 3), "dollars_an_hour_without_a_card": round(small, 3), "steps": expected,
             "storage_a_day": {"whole_models_140_gib": round(cloud.storage_dollars(140, r, 1), 2), "without_wan_22_gib": round(cloud.storage_dollars(22, r, 1), 2)},
             "month_wall": cloud.MONTH, "practice_wall": cloud.PRACTICE}
+    rows = "\n".join(f"| {s} | {e['what']} | {e['seconds']} | {e['dollars']:.2f} | {e['wall']:.2f} | {e['longest_s']} |" for s, e in expected.items())
+    (cloud.folder() / "plan.md").write_text(f"""# Prompt 14 on Modal: seconds and dollars (private, never in git)
+
+From Modal's prices of {cloud.datetime.now():%Y-%m-%d %H:%M}: {hourly:.3f} dollars an hour for one RTX-PRO-6000 with 4 cores and 48 GiB (the most it may take),
+{small:.3f} without a card. The wall of the month: {cloud.MONTH:.0f} dollars for everything on Modal; practice without a card at most {cloud.PRACTICE:.2f}.
+A step may use {cloud.SHARE:.0%} of its wall for work; the rest pays starting and what the bill shows late. What a step leaves goes to the next; 3 dollars always stay for e.
+
+| Step | What | Seconds (estimate) | Dollars (estimate) | Wall | Longest seconds |
+|---|---|---|---|---|---|
+{rows}
+
+Stored: all models about {said['storage_a_day']['whole_models_140_gib']} dollars a day, without Wan about {said['storage_a_day']['without_wan_22_gib']}: `python -m trainer gpu clean wan` after d.
+""", "utf-8")
+    return said
 
 
 def main(words: list[str]) -> int:

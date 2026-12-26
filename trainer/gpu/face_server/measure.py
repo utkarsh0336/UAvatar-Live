@@ -26,7 +26,8 @@ def measure(model: Path, ear: Path, start: Path, heard: Path, voice: Path, out: 
         sound = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 32768
     stand_in = os.environ.get("TRAINER_FACE_STAND_IN") == "1"
     began = time.time()
-    engine = Drawn() if stand_in else FlashHead(model, ear, live=True)  # live: compiled for the card, as in the face server
+    quick = os.environ.get("TRAINER_MEASURE_QUICK") == "1"  # step a: only whether it works, so not compiled; its pictures a second are lower than live
+    engine = Drawn() if stand_in else FlashHead(model, ear, live=True, compile=False if quick else None)  # live: compiled for the card, as in the face server
     load = round(time.time() - began, 1)
     engine.take("neutral", Image.open(start))
     count, size, steps = -(-len(sound) // STEP), engine.many * STEP, []
