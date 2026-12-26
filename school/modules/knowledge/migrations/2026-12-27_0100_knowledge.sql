@@ -16,6 +16,7 @@ create table knowledge.book (
   title text not null check (title <> '' and length(title) <= 200), subject text not null default '', grade int check (grade between 0 and 13), language text not null default 'en',
   kind text not null check (kind in ('pdf', 'word', 'powerpoint', 'picture', 'text')), file_name text not null default '', file_hash text not null, size bigint not null,
   pages int not null default 0, pages_read int not null default 0, problems text[] not null default '{}',
+  first_page int not null default 1 check (first_page between 1 and 9999), -- the number printed on the first page of the file: a chapter of a book begins at page 126
   state text not null default 'reading' check (state in ('reading', 'read', 'unreadable', 'checked', 'approved', 'withdrawn')),
   version int not null default 1, replaces uuid references knowledge.book on delete set null,
   owner_school uuid references core.school, proposal_id uuid,

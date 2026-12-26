@@ -26,14 +26,15 @@ def admin(me: Person | None = None) -> Iterator[psycopg.Connection]:
         yield c
 
 
-def start_reading(book_id: str, kind: str, file_hash: str, language: str, words: str = "") -> threading.Thread:
+def start_reading(book_id: str, kind: str, file_hash: str, language: str, words: str = "", first_page: int = 1) -> threading.Thread:
     """Reads the pages in the background; the page shows how far it is (pages_read of pages)."""
-    job = threading.Thread(target=_read, args=(book_id, kind, file_hash, language, words), name=f"knowledge-read-{book_id}", daemon=True)
+    job = threading.Thread(target=_read, args=(book_id, kind, file_hash, language, words, first_page), name=f"knowledge-read-{book_id}", daemon=True)
     job.start()
     return job
 
 
-def _read(book_id: str, kind: str, file_hash: str, language: str, words: str) -> None:
+def _read(book_id: str, kind: str, file_hash: str, language: str, words: str, first_page: int = 1) -> None:
+    """Each passage gets the number printed on its page: the page of the file plus first_page minus one."""
     empty: list[int] = []
     total = 0
 
@@ -49,13 +50,13 @@ def _read(book_id: str, kind: str, file_hash: str, language: str, words: str) ->
             with admin() as c:
                 for i, text in enumerate(page.paragraphs, 1):
                     c.execute("insert into knowledge.passage (book_id, page, paragraph, text, cfg) values (%s, %s, %s, %s, %s::regconfig) on conflict do nothing",
-                              (book_id, page.number, i, text, find.config(language)))
+                              (book_id, page.number + first_page - 1, i, text, find.config(language)))
                 c.execute("update knowledge.book set pages_read = %s, pages = greatest(%s, %s) where id = %s", (page.number, total, page.number, book_id))
             if not page.paragraphs:
                 empty.append(page.number)
         problems = []
         if empty:
-            shown = ", ".join(map(str, empty[:12])) + (" …" if len(empty) > 12 else "")
+            shown = ", ".join(str(e + first_page - 1) for e in empty[:12]) + (" …" if len(empty) > 12 else "")
             problems.append(f"{len(empty)} of {n} pages have no text that can be read (perhaps scanned pages or only pictures): {shown}.")
         with admin() as c:
             has = c.execute("select count(*) as n from knowledge.passage where book_id = %s", (book_id,)).fetchone()["n"]

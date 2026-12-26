@@ -304,3 +304,15 @@ def test_the_wall_for_sets_and_avatars(client):
     assert client.post("/knowledge/admin/sets", headers=ADMIN, json={"name": "", "subject": "maths", "grade": 8, "language": "en"}).status_code == 422
     assert client.post("/knowledge/admin/sets", headers=ADMIN, json={"name": "x", "subject": "maths", "grade": 99, "language": "en"}).status_code == 422
     assert client.delete(f"/knowledge/admin/avatars/eitan/sets/{s['id']}", headers=ADMIN).status_code == 404
+
+
+def test_the_pages_are_named_as_in_the_book(client):
+    """A chapter of a book begins at its own page number: the avatar names the page that is printed there."""
+    book = upload(client, files.pdf(), title="Chapter 2", first_page=126)
+    assert book["first_page"] == 126 and book["pages"] == 3
+    assert client.get(f"/knowledge/admin/books/{book['id']}/pages", headers=ADMIN).json()["with_text"] == [126, 127, 128]
+    client.post(f"/knowledge/admin/books/{book['id']}/check", headers=ADMIN)
+    client.post(f"/knowledge/admin/books/{book['id']}/approve", headers=ADMIN, json={"licence": "Invented", "allowed_by": "UAvatar", "sure": True})
+    attach(client, a_set(client, book))
+    said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "How do we solve an equation?"}).json()
+    assert said["sources"] == ["Chapter 2, page 127"]

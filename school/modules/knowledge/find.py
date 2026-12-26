@@ -10,6 +10,7 @@ later, with the same checks around it.
 """
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -123,42 +124,66 @@ def sentences_of(text: str) -> list[str]:
     return [p.strip() for p in parts if len(p.strip()) > 1]
 
 
+GENERIC = {"mean", "explain", "tell", "call", "use", "work", "exampl", "give", "show", "describ", "defin", "help", "understand", "learn", "know", "need",
+           "find", "want", "say", "happen", "way", "thing", "someth", "pleas", "teacher", "differ"}
+LABEL = re.compile(r"\b[A-Z]{3,}\b.*\b[A-Z]{2,}\b|^In the following exercises|^Solution\b")  # layout of a book: TRY IT 2.55, EXAMPLE 2.29, exercises
+
+
+def frequency(c: psycopg.Connection, words: list[str], sets: list[str] | None) -> tuple[int, dict[str, int]]:
+    """In how many passages of the books that may be used each stem stands, and how many passages there are."""
+    if not words:
+        return 0, {}
+    columns = ", ".join(f"count(*) filter (where p.words @@ %s::tsquery) as f{i}" for i in range(len(words)))
+    quoted = ["'" + w.replace("'", "''").replace("\\", "") + "'" for w in words]
+    row = c.execute(f"""select count(*) as n, {columns} from knowledge.passage p join knowledge.book b on b.id = p.book_id
+                        where b.state = 'approved' and (b.owner_school is null or b.owner_school = core.this_school())
+                          and (%s::uuid[] is null or exists (select from knowledge.set_book sb where sb.book_id = b.id and sb.set_id = any(%s::uuid[])))""",
+                    [*quoted, sets, sets]).fetchone()
+    return row["n"], {w: row[f"f{i}"] for i, w in enumerate(words)}
+
+
 class Speaker(Protocol):
     """Makes the spoken answer out of the passages found. It may only use what stands there."""
 
     name: str
 
-    def say(self, c: psycopg.Connection, question: str, found: list[Found], language: str, level: float, before: list[str]) -> Reply | None: ...
+    def say(self, c: psycopg.Connection, question: str, found: list[Found], language: str, level: float, before: list[str], sets: list[str] | None) -> Reply | None: ...
 
 
 class Extract:
     """Picks the sentences of the book that hold the words of the question, at most three, each short enough to be spoken. Invents nothing:
-    if the passages do not hold most of the question's words, there is no answer."""
+    a word of the question that the books never use, or sentences that hold too little of the question, give no answer. Rare words count more
+    than words that stand everywhere, such as "number" in a book of mathematics."""
 
     name = "extract"
 
-    def say(self, c: psycopg.Connection, question: str, found: list[Found], language: str, level: float, before: list[str]) -> Reply | None:
-        asked = [w for w in stems(c, question, language) if len(w) > 1 or w.isdigit() or w == "x"]
+    def say(self, c: psycopg.Connection, question: str, found: list[Found], language: str, level: float, before: list[str], sets: list[str] | None = None) -> Reply | None:
+        asked = list(dict.fromkeys(w for w in stems(c, question, language) if (len(w) > 1 or w.isdigit() or w == "x") and w not in GENERIC))
         if not asked or not found:
             return None
+        total, df = frequency(c, asked, sets)
+        if any(df[w] == 0 for w in asked if not w.isdigit()):
+            return None  # the books never speak of it
+        weight = {w: math.log((total + 1) / (df[w] + 0.5)) + 0.1 for w in asked}
+        whole = sum(weight.values())
         said = {s.strip().lower() for s in before}
         best: list[tuple[float, int, int, str, Found]] = []
-        for rank, f in enumerate(found[:3]):
+        for rank, f in enumerate(found[:4]):
             for i, sentence in enumerate(sentences_of(f.text)):
-                if sentence.lower() in said or len(sentence.split()) > MOST_WORDS:
+                if sentence.lower() in said or len(sentence.split()) > MOST_WORDS or len(sentence.split()) < 4 or LABEL.search(sentence):
                     continue
                 own = set(stems(c, sentence, language))
-                hit = sum(w in own for w in asked) / len(asked)
-                if hit and (len(asked) > 1 or CUES.search(sentence)):
-                    best.append((hit, -rank, -i, sentence, f))
+                cover = sum(weight[w] for w in asked if w in own) / whole
+                if cover and (len(asked) > 1 or CUES.search(sentence)):
+                    best.append((cover + (0.05 if CUES.search(sentence) else 0), -rank, -i, sentence, f))
         if not best:
             return None
         best.sort(key=lambda b: (b[0], b[1], b[2]), reverse=True)
         top = best[0][0]
-        if top < (0.5 if config(language) == "english" else 0.4):
+        if top < (0.6 if config(language) == "english" else 0.5):
             return None
         keep = 2 if level < 0.4 else 3
-        chosen = [b for b in best if b[0] >= top * 0.6][:keep]
+        chosen = [b for b in best if b[0] >= max(top * 0.75, 0.45)][:keep]
         chosen.sort(key=lambda b: (b[4].book, b[4].page, b[4].paragraph, -b[2]))
         sources = list(dict.fromkeys(b[4].source() for b in chosen))
         return Reply(kind="about the lesson", sure=True, sentences=[b[3] for b in chosen][:MOST_SENTENCES], sources=sources, found=[b[4] for b in chosen])
@@ -200,7 +225,7 @@ def answer(c: psycopg.Connection, question: str, avatar: str | None, language: s
     if lesson_id and (ready := _prepared(c, question, lesson_id)):
         return ready
     found = find(c, question, sets, 5)
-    reply = SPEAKER.say(c, question, found, language, level, before or []) if question else None
+    reply = SPEAKER.say(c, question, found, language, level, before or [], sets) if question else None
     if reply is None:
         return Reply(kind="about the lesson", sure=False, sentences=[SAY["dont_know"][language]], found=found[:3])
     return reply

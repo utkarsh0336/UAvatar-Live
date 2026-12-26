@@ -1,0 +1,58 @@
+/* The page "Knowledge admin" in the look of the website: violet, calm cards, large numbers. Only values of theme.css; only inline-start and inline-end. */
+.kn-head { display: grid; gap: var(--uav-s-2); }
+.kn-muted { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.kn-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--uav-s-3); }
+.kn-stat { display: grid; gap: var(--uav-s-1); padding: var(--uav-s-4) var(--uav-s-5); background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); box-shadow: var(--uav-shadow-card); }
+.kn-stat b { font-size: var(--uav-fs-2xl); line-height: 1; color: var(--uav-violet-700); font-variant-numeric: tabular-nums; }
+.kn-stat span { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.kn-tabs { display: flex; gap: var(--uav-s-1); padding: var(--uav-s-1); background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-pill); overflow-x: auto; scrollbar-width: thin; }
+.kn-tab { flex: none; display: inline-flex; align-items: center; gap: var(--uav-s-2); min-height: 44px; padding-inline: var(--uav-s-5); border: 0; border-radius: var(--uav-r-pill); background: transparent; color: var(--uav-ink-2); font: inherit; font-weight: var(--uav-fw-medium); cursor: pointer; white-space: nowrap; transition: background var(--uav-dur) var(--uav-ease), color var(--uav-dur) var(--uav-ease); }
+.kn-tab:hover { background: var(--uav-violet-50); }
+.kn-tab[aria-selected="true"] { background: var(--uav-violet-700); color: var(--uav-on-violet); }
+.kn-tab:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
+.kn-count { display: inline-grid; place-items: center; min-inline-size: 22px; block-size: 22px; padding-inline: 6px; border-radius: var(--uav-r-pill); background: var(--uav-violet-100); color: var(--uav-violet-900); font-size: var(--uav-fs-xs); }
+.kn-panel { display: grid; gap: var(--uav-s-5); align-content: start; }
+.kn-bar-row { justify-content: flex-end; }
+.kn-avatars { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: var(--uav-s-4); align-items: start; }
+.kn-avatar { box-shadow: var(--uav-shadow-card); }
+.kn-avatar__top { display: flex; gap: var(--uav-s-4); align-items: center; }
+.kn-avatar__top h2, .kn-set__top h2 { font-size: var(--uav-fs-lg); }
+.kn-avatar__top p { margin-block-start: 2px; }
+.kn-avatar__face { flex: none; display: grid; place-items: center; inline-size: 52px; block-size: 52px; border-radius: 50%; background: var(--uav-gradient); color: var(--uav-on-violet); font-size: var(--uav-fs-xl); font-weight: var(--uav-fw-bold); }
+.kn-set__top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--uav-s-3); }
+.kn-list { list-style: none; padding: 0; display: grid; gap: var(--uav-s-2); }
+.kn-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-3) var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); background: var(--uav-bg); }
+.kn-list li p { margin-block-start: 2px; }
+.kn-inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--uav-s-3); }
+.kn-inline .uav-field { flex: 1 1 220px; min-inline-size: 0; }
+.kn-cell { display: grid; gap: 2px; justify-items: start; }
+.kn-actions { display: flex; flex-wrap: wrap; gap: var(--uav-s-2); }
+.kn-problem { color: var(--uav-warning-ink); font-size: var(--uav-fs-sm); max-inline-size: 36ch; }
+.kn-upload { max-inline-size: none; }
+.kn-drop { display: grid; justify-items: center; gap: var(--uav-s-2); padding: var(--uav-s-8) var(--uav-s-5); border: 2px dashed var(--uav-violet-300); border-radius: var(--uav-r-lg); background: var(--uav-violet-50); color: var(--uav-violet-900); text-align: center; transition: background var(--uav-dur) var(--uav-ease), border-color var(--uav-dur) var(--uav-ease); }
+.kn-drop--over { background: var(--uav-violet-100); border-color: var(--uav-violet-600); }
+.kn-drop svg { color: var(--uav-violet-700); }
+.kn-file { max-inline-size: 100%; }
+.kn-three { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--uav-s-3); }
+.kn-area { min-block-size: 96px; padding-block: var(--uav-s-3); resize: vertical; }
+.kn-bar { display: grid; gap: var(--uav-s-1); min-inline-size: 140px; }
+.kn-bar__track { block-size: 8px; border-radius: var(--uav-r-pill); background: var(--uav-violet-100); overflow: hidden; }
+.kn-bar__fill { block-size: 100%; border-radius: var(--uav-r-pill); background: var(--uav-gradient); transition: inline-size var(--uav-dur) var(--uav-ease); }
+.kn-pages { display: grid; gap: var(--uav-s-4); }
+.kn-pager { align-items: center; justify-content: space-between; }
+.kn-page { display: grid; gap: var(--uav-s-3); max-block-size: 46vh; overflow: auto; padding: var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); background: var(--uav-bg); line-height: var(--uav-lh); }
+.kn-picture { max-inline-size: 100%; max-block-size: 260px; border-radius: var(--uav-r-md); border: 1px solid var(--uav-border); object-fit: contain; }
+.kn-try { display: grid; gap: var(--uav-s-5); }
+.kn-answer { box-shadow: var(--uav-shadow-card); }
+.kn-quote { display: grid; gap: var(--uav-s-2); margin: 0; padding: var(--uav-s-4) var(--uav-s-5); border-inline-start: 4px solid var(--uav-violet-500); border-radius: var(--uav-r-md); background: var(--uav-violet-50); font-size: var(--uav-fs-lg); color: var(--uav-ink); }
+.kn-board { justify-self: start; padding: var(--uav-s-2) var(--uav-s-4); border-radius: var(--uav-r-md); background: var(--uav-stage); color: var(--uav-on-violet); font-family: var(--uav-mono); }
+.kn-details summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; font-weight: var(--uav-fw-medium); color: var(--uav-violet-800); }
+.kn-passage { display: block; }
+.kn-passage p { margin-block-start: var(--uav-s-1); line-height: var(--uav-lh); }
+.kn-known { display: grid; gap: var(--uav-s-3); }
+@media (max-width: 820px) {
+  .kn-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kn-stat { padding: var(--uav-s-3) var(--uav-s-4); }
+  .kn-list li { flex-wrap: wrap; }
+  .kn-inline > .uav-btn { flex: 1 1 auto; }
+}

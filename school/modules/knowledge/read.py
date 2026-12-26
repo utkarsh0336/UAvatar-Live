@@ -94,7 +94,7 @@ class Page:
 
 
 def _tidy(text: str) -> str:
-    text = text.replace("\u00ad", "").replace("\ufb01", "fi").replace("\ufb02", "fl")
+    text = text.replace("\u00ad", "").replace("\ufb01", "fi").replace("\ufb02", "fl").replace("\ufffd", " ")  # a sign that the PDF does not name
     text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)  # a word broken at the end of a line
     return re.sub(r"\s+", " ", text).strip()
 

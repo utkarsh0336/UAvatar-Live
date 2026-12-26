@@ -44,6 +44,7 @@ class Book(BaseModel):
     size: int
     pages: int
     pages_read: int
+    first_page: int
     problems: list[str]
     state: str
     version: int
@@ -171,7 +172,7 @@ def _avatars(c) -> dict[str, dict]:
     return found
 
 
-BOOKS = """select b.id, b.uid, b.title, b.subject, b.grade, b.language, b.kind, b.file_name, b.size, b.pages, b.pages_read, b.problems, b.state, b.version, b.replaces,
+BOOKS = """select b.id, b.uid, b.title, b.subject, b.grade, b.language, b.kind, b.file_name, b.size, b.pages, b.pages_read, b.first_page, b.problems, b.state, b.version, b.replaces,
                   s.name as school, b.licence, b.allowed_by, b.uploaded_at, b.approved_at,
                   (select count(*) from knowledge.passage p where p.book_id = b.id) as passages,
                   coalesce((select array_agg(k.name || ' v' || k.version order by k.name) from knowledge.set_book sb join knowledge.kset k on k.id = sb.set_id where sb.book_id = b.id), '{}') as sets
@@ -186,7 +187,7 @@ def _book(c, id: UUID) -> dict:
 
 
 def _new_book(c, me: Person, content: bytes, kind: str, title: str, subject: str, grade: int | None, language: str, name: str, words: str,
-              replaces: UUID | None = None, owner_school: str | None = None, proposal_id: str | None = None) -> dict:
+              replaces: UUID | None = None, owner_school: str | None = None, proposal_id: str | None = None, first_page: int = 1) -> dict:
     version = 1
     if replaces:
         old = _book(c, replaces)
@@ -194,15 +195,16 @@ def _new_book(c, me: Person, content: bytes, kind: str, title: str, subject: str
             raise Refused(409, "A withdrawn book gets no new version. Upload it as a new book.", code="withdrawn")
         version = c.execute("select coalesce(max(version), 0) + 1 as v from knowledge.book where id = %s or replaces = %s", (str(replaces), str(replaces))).fetchone()["v"]
     file_hash = read.keep(content)
-    row = c.execute("""insert into knowledge.book (title, subject, grade, language, kind, file_name, file_hash, size, version, replaces, owner_school, proposal_id, uploaded_by)
-                       values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
-                    (title, subject, grade, language, kind, _file_name(name), file_hash, len(content), version, str(replaces) if replaces else None, owner_school, proposal_id, me.id)).fetchone()
+    row = c.execute("""insert into knowledge.book (title, subject, grade, language, kind, file_name, file_hash, size, version, replaces, owner_school, proposal_id, uploaded_by, first_page)
+                       values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
+                    (title, subject, grade, language, kind, _file_name(name), file_hash, len(content), version, str(replaces) if replaces else None, owner_school, proposal_id, me.id,
+                     first_page)).fetchone()
     events.audit(c, me, "knowledge.uploaded", str(row["id"]), title=title, kind=kind, version=version, by=me.name)
-    return {"id": str(row["id"]), "kind": kind, "file_hash": file_hash, "language": language, "words": words}
+    return {"id": str(row["id"]), "kind": kind, "file_hash": file_hash, "language": language, "words": words, "first_page": first_page}
 
 
 def _read_later(made: dict) -> None:
-    store.start_reading(made["id"], made["kind"], made["file_hash"], made["language"], made["words"])
+    store.start_reading(made["id"], made["kind"], made["file_hash"], made["language"], made["words"], made["first_page"])
 
 
 # --- the page "Knowledge admin" --------------------------------------------------------------------------------------------------------------
@@ -243,14 +245,14 @@ def books(me: Person = rights.knowledge_admin()) -> list[Book]:
 @router.post(f"{ADMIN}/books", status_code=201)
 async def upload(request: Request, title: Annotated[str, Query(min_length=1, max_length=200)], language: Language = "en", subject: Annotated[str, Query(max_length=40)] = "",
                  grade: Annotated[int | None, Query(ge=0, le=13)] = None, name: Annotated[str, Query(max_length=300)] = "", words: Annotated[str, Query(max_length=3000)] = "",
-                 replaces: UUID | None = None, me: Person = rights.knowledge_admin()) -> Book:
+                 replaces: UUID | None = None, first_page: Annotated[int, Query(ge=1, le=9999)] = 1, me: Person = rights.knowledge_admin()) -> Book:
     """The file is the body of the call (any type): the service looks at its first bytes, never at its name."""
     content = await _content(request)
     kind = _kind(content)
     if kind == "picture" and len(words.strip()) < 10:
         raise Refused(422, "Write a few sentences about the picture: until a model on this PC reads pictures, they are what the avatar knows of it.", code="picture_words")
     with store.admin(me) as c:
-        made = _new_book(c, me, content, kind, title.strip(), subject.strip().lower(), grade, language, name, words, replaces)
+        made = _new_book(c, me, content, kind, title.strip(), subject.strip().lower(), grade, language, name, words, replaces, first_page=first_page)
     _read_later(made)
     with store.admin(me) as c:
         return _book(c, UUID(made["id"]))
@@ -263,13 +265,15 @@ def book(id: UUID, me: Person = rights.knowledge_admin()) -> Book:
 
 
 @router.get(f"{ADMIN}/books/{{id}}/pages")
-def book_pages(id: UUID, page: Annotated[int, Query(ge=1)] = 1, me: Person = rights.knowledge_admin()) -> dict:
+def book_pages(id: UUID, page: Annotated[int | None, Query(ge=1)] = None, me: Person = rights.knowledge_admin()) -> dict:
     """What was read from one page, to check it before the approval."""
     with store.admin(me) as c:
         b = _book(c, id)
+        page = page or b["first_page"]
         rows = c.execute("select page, paragraph, text from knowledge.passage where book_id = %s and page = %s order by paragraph", (str(id), page)).fetchall()
         filled = [r["page"] for r in c.execute("select distinct page from knowledge.passage where book_id = %s order by page", (str(id),)).fetchall()]
-    return {"book": b["title"], "page": page, "pages": b["pages"], "with_text": filled, "paragraphs": [r["text"] for r in rows]}
+    return {"book": b["title"], "page": page, "first": b["first_page"], "last": b["first_page"] + max(b["pages"], 1) - 1, "pages": b["pages"], "with_text": filled,
+            "paragraphs": [r["text"] for r in rows]}
 
 
 @router.get(f"{ADMIN}/books/{{id}}/file")
