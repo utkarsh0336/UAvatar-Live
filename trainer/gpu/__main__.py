@@ -79,7 +79,7 @@ def plan() -> dict:
     hourly, small = cloud.per_hour(r, gpu=True), cloud.per_hour(r, gpu=False)
     expected = {  # seconds on the card, with starting and loading; from the measured times of prompts 10 to 12 and the size of the work, not measured on this card yet
         "a": {"what": "the clip up_2 (17 pictures, 20 steps; 0.60 of the wall) and the live face for half a minute, not compiled, three answers, a short film", "seconds": 460 + 300},
-        "b": {"what": "the twelve clips, 581 pictures made by the model, to_class_1 is to_board_1 backwards", "seconds": 4200},
+        "b": {"what": "the twelve clips, 581 pictures made by the model, to_class_1 is to_board_1 backwards; three pictures of a middle; the video model loaded four times", "seconds": 4600},
         "c": {"what": "ten minutes of the live face, ten answers, the same face, the 20 second film; then 12 minutes of the live bridge for the recording", "seconds": 1100 + 960},
         "d": {"what": "new tries of about four clips", "seconds": 1500},
         "e": {"what": "Talk with Eitan: at most 20 minutes and 4 for starting", "seconds": 1440},

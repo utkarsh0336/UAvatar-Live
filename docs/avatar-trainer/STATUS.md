@@ -25,6 +25,27 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 | 17 Online: classes on the website | needs my yes | | |
 | 18 The last check: everything end to end | open, desktop | | |
 
+## Prompt 14 on Modal: the plan (laptop, 27 December 2026)
+
+**The owner's decision of 27 December 2026:** some of the twelve clips of prompt 10 look robotic, so none is final. All twelve are made again on a rented GPU with the whole Wan 2.2 model: not 4 bit, 20 steps with guidance instead of four. The old ones stay; the owner chooses in the end. No clip is made on the laptop. The new ones wait in `<private>/rented/modal/runs/<run>/came/`, not in the avatar.
+
+**Place:** Modal, one RTX-PRO-6000 (96 GB) at a time, 4 processor cores, at most 48 GiB memory, no region chosen. **Key:** in the key store of Windows (`keyring`), no longer in `~/.modal.toml`; every Modal command goes through the module: `python -m trainer gpu modal app list`, `python -m trainer gpu modal billing summary`. The live bridge asks for a proxy token, also in the key store.
+
+**Three nets, each enough by itself:** (1) `trainer/gpu/cloud.py`: a step that its wall cannot pay does not begin; after every step, also after an error or Ctrl+C, everything of ours is stopped and Modal's own lists (`app list`, `container list`) must show that nothing runs. (2) In the container (`modal_app.Watch`): the seconds that the wall pays are counted in the Volume, over every restart, and the work ends a minute before. (3) Modal: every function has a time limit, at most one container, `scaledown_window` 2 s, no warm container, no retries. Never Model APIs, Shared Endpoints or `modal endpoint` (`test_modal.py` checks the code).
+
+**The steps.** The walls and the dollars of each step are in the private plan (`<private>/rented/modal/plan.md`, made again by `python -m trainer gpu plan` from today's prices): prices stay out of git. What a step leaves goes to the next; the wall of the month always keeps the share of e. Seconds are estimates from the size of the work, not measured on this card yet.
+
+| Step | What | Seconds on the card (estimate) | Command of the lead session |
+|---|---|---|---|
+| a | the clip `up_2` (17 pictures, 20 steps) and the live face for half a minute (not compiled), three answers, a short film | about 760 | `python -m trainer gpu step a` |
+| b | all twelve clips, 581 pictures made by the model; `to_class_1` is the new `to_board_1` backwards; three clips first need a picture of their middle, so the video model is loaded four times | about 4,600 | `python -m trainer gpu step b` (again with the same word: what is done stays done) |
+| c | ten minutes of the live face in his own voice, ten answers (first word), the same face after ten minutes, the 20 second film; then the live bridge for the recording with two questions and one interruption | about 1,100 + 960 | `python -m trainer gpu step c --record <command of the recording>` |
+| d | new tries of the clips that the judges sent back, at most two rounds | about 1,500 | `python -m trainer gpu step d --clips wait_1,ask_1 [--changes file.json]` |
+| e | “Talk with Eitan”, at most 20 minutes, only after `python -m trainer gpu judge c good` | at most 1,440 | the page: `python -m trainer gpu talk`, then http://127.0.0.1:8797 |
+| f | 100 steps of the look and the voice add-on | 0: **waits**, the look add-on has no trainer yet (prompt 15) and Eitan has no voice text | `python -m trainer gpu step f` says so |
+
+After each step: `python -m trainer gpu fetch <run>` (a-clip, a-live, b-twelve, c-live, d1-again, d2-again) and `python -m trainer gpu proof`. After d: `python -m trainer gpu clean wan` (117.5 GB stored cost every day). At the end: `python -m trainer gpu clean all`.
+
 ## Waits for the desktop
 
 Nothing.
