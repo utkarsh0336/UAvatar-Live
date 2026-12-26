@@ -120,7 +120,7 @@ class TheProof(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 with cloud.afterwards_nothing_runs("test"):
                     raise RuntimeError("broken")
-        self.assertEqual(stopped, [("app", "stop", "ap-1")])
+        self.assertEqual(stopped, [("app", "stop", "--yes", "ap-1")])  # without --yes Modal asks, and nothing would stop
 
 
 class Keys(unittest.TestCase):

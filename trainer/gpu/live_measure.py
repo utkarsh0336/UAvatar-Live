@@ -64,7 +64,7 @@ def answers(folder: Path, said: dict) -> None:
     a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
     local, rows = Local(), []
     place = Place(lesson="sample", title="A small riddle", step="s04", said=["Three times a number, plus five, is twenty."], board=["3x + 5 = 20"])
-    for question in QUESTIONS[:3] if QUICK else QUESTIONS:
+    for question in QUESTIONS[:2] if QUICK else QUESTIONS:
         began = time.perf_counter()
         reply = local.ask(Asked(question=question, place=place))
         text = time.perf_counter() - began
@@ -141,7 +141,11 @@ def measure(root: Path, minutes: float, left: float) -> dict:
     server = None if STAND_IN else _answers_ready()
     parts = [("face", lambda: face(folder, root, minutes, time_left() - 120, said))]
     if not STAND_IN:
-        parts = [("answers", lambda: answers(folder, said)), *parts, ("same_face", lambda: same_face(root, said)), ("film", lambda: film(folder, root, said))]
+        parts = [("answers", lambda: answers(folder, said)), *parts, ("same_face", lambda: same_face(root, said))]
+        if QUICK:  # step a: the film loads the face a second time; step c makes it
+            said["film"] = "left out in step a: step c makes it"
+        else:
+            parts.append(("film", lambda: film(folder, root, said)))
     else:
         said["answers"] = said["film"] = "left out in practice: no card"
     for name, part in parts:

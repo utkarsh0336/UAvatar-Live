@@ -127,12 +127,12 @@ def stop_all() -> list[str]:
     stopped = []
     mine = [a for a in apps() if ours(a) and _running(a)]
     for a in mine:
-        cli("app", "stop", a["app_id"])
+        cli("app", "stop", "--yes", a["app_id"])
         stopped.append(a["app_id"])
     ids = {a["app_id"] for a in mine}
     for c in containers():
         if str(c.get("app_id", c.get("App ID", ""))) in ids:
-            cli("container", "stop", str(c.get("task_id", c.get("Container ID", ""))))
+            cli("container", "stop", "--yes", str(c.get("task_id", c.get("Container ID", ""))))
             stopped.append(str(c.get("task_id", c.get("Container ID", ""))))
     log(f"stopped: {', '.join(stopped) or 'nothing was running'}")
     return stopped

@@ -37,7 +37,7 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 
 | Step | What | Seconds on the card (estimate) | Command of the lead session |
 |---|---|---|---|
-| a | the clip `up_2` (17 pictures, 20 steps) and the live face for half a minute (not compiled), three answers, a short film | about 760 | `python -m trainer gpu step a` |
+| a | the clip `up_2` (17 pictures, 20 steps) and the live face for half a minute (not compiled), two answers; the film comes in c | about 760 | `python -m trainer gpu step a` |
 | b | all twelve clips, 581 pictures made by the model; `to_class_1` is the new `to_board_1` backwards; three clips first need a picture of their middle, so the video model is loaded four times | about 4,600 | `python -m trainer gpu step b` (again with the same word: what is done stays done) |
 | c | ten minutes of the live face in his own voice, ten answers (first word), the same face after ten minutes, the 20 second film; then the live bridge for the recording with two questions and one interruption | about 1,100 + 960 | `python -m trainer gpu step c --record <command of the recording>` |
 | d | new tries of the clips that the judges sent back, at most two rounds | about 1,500 | `python -m trainer gpu step d --clips wait_1,ask_1 [--changes file.json]` |
