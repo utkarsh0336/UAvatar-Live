@@ -9,7 +9,7 @@
     plan                 seconds and dollars of every step, from today's prices
     spent                the ledger of this month beside the bill of Modal
     fill [ids]           the models into the Volume, without a GPU
-    practise             the way of every step without a GPU, with the stand-ins
+    practise [parts]     the way of every step without a GPU, with the stand-ins: clips, measure, live
     step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall. d: --clips wait_1,ask_1 [--changes file.json]; c and e: --record <command ...>
     judge c good|bad     what the judges said: e begins only after "c good"
     talk [port]          the page "Talk with Eitan" for our admin on http://127.0.0.1:8797: price, what is left, one button (step e)
@@ -128,7 +128,7 @@ def main(words: list[str]) -> int:
         elif word == "fill":
             _say(prompt14.fill(rest or None))
         elif word == "practise":
-            _say(prompt14.practise())
+            _say(prompt14.practise(parts=tuple(rest) or ("clips", "measure", "live")))
         elif word == "step" and rest:
             clips = next((rest[i + 1].split(",") for i, w in enumerate(rest) if w == "--clips"), None)
             changes = next((json.loads(Path(rest[i + 1]).read_text("utf-8")) for i, w in enumerate(rest) if w == "--changes"), None)

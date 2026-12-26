@@ -31,9 +31,22 @@ STAND_IN = os.environ.get("TRAINER_CLIPS_STAND_IN") == "1"
 CARD = "cpu" if STAND_IN or not torch.cuda.is_available() else "cuda"
 
 
+def _plain_text() -> None:
+    """The pipeline cleans the sentence with the package ftfy, which the environment of the clips does not have (its own program never needed it). Our sentences are
+    plain English: only entities and spaces are cleaned, as the pipeline does after ftfy."""
+    import html
+    import re
+
+    from diffusers.pipelines.wan import pipeline_wan_i2v as wan
+
+    wan.basic_clean = lambda text: html.unescape(html.unescape(text)).strip()
+    wan.prompt_clean = lambda text: re.sub(r"\s+", " ", wan.basic_clean(text)).strip()
+
+
 def pipeline(model: Path):
     """Each part goes straight from the disk to the card, in 16 bit; the pages of the model are 32 bit, and the main memory never holds it as a whole."""
     from diffusers import AutoencoderKLWan, WanImageToVideoPipeline, WanTransformer3DModel
+    _plain_text()
     from transformers import UMT5EncoderModel
 
     if STAND_IN:
@@ -48,10 +61,11 @@ def stand_in(model: Path):
     """The parts of the real pipeline with the settings of Wan2.2 A14B, but tiny and of random numbers. The reader of the text and the scheduler are the real ones."""
     from diffusers import AutoencoderKLWan, UniPCMultistepScheduler, WanImageToVideoPipeline, WanTransformer3DModel
     from transformers import AutoTokenizer, UMT5Config, UMT5EncoderModel
+    _plain_text()
 
     torch.manual_seed(0)
     half = dict(patch_size=(1, 2, 2), num_attention_heads=2, attention_head_dim=12, in_channels=36, out_channels=16, text_dim=32, freq_dim=256, ffn_dim=32, num_layers=2,
-                cross_attn_norm=True, qk_norm="rms_norm_across_heads", rope_max_seq_len=32)
+                cross_attn_norm=True, qk_norm="rms_norm_across_heads", rope_max_seq_len=1024)  # as long as the real one: the window is up to 40 patches high
     halves = [WanTransformer3DModel(**half).eval() for _ in range(2)]
     vae = AutoencoderKLWan(base_dim=3, z_dim=16, dim_mult=[1, 1, 1, 1], num_res_blocks=1, temperal_downsample=[False, True, True]).eval()
     reader = UMT5EncoderModel(UMT5Config(d_model=32, d_ff=37, num_layers=2, num_heads=4, vocab_size=256384, d_kv=8, relative_attention_num_buckets=8)).eval()
@@ -116,7 +130,11 @@ def main(model: Path, answer) -> None:
         except torch.cuda.OutOfMemoryError:
             out = {"problem": "The graphics memory is not enough"}
         except Exception as e:  # one bad clip must not end the program
-            out = {"problem": f"{type(e).__name__}: {e}".splitlines()[0]}
+            import traceback
+
+            traceback.print_exc()  # into the log of the container
+            where = traceback.extract_tb(e.__traceback__)[-1]
+            out = {"problem": f"{type(e).__name__}: {e}".splitlines()[0] + f" ({Path(where.filename).name}, line {where.lineno})"}
         if CARD == "cuda":
             torch.cuda.empty_cache()
         answer(out)

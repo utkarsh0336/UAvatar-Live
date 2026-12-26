@@ -80,10 +80,12 @@ def commit() -> None:
 
 # --- the watch: every function counts its seconds in the Volume and ends before the wall ---
 class Watch:
-    """`deadline`: the seconds that the wall of this step pays for this function, also over a restart after an interruption."""
+    """`deadline`: the seconds that the wall of this step pays for this function, also over a restart after an interruption. `call`: one start by the driver;
+    a new start of the same run is paid by a new wall and counts anew."""
 
-    def __init__(self, root: Path, deadline: float, stop=lambda: None) -> None:
-        self.file, self.deadline, self.stop, self.lock = root / "ledger.json", deadline, stop, threading.Lock()
+    def __init__(self, root: Path, deadline: float, stop=lambda: None, call: str = "") -> None:
+        call = call or os.environ.get("TRAINER_CALL", "")
+        self.file, self.deadline, self.stop, self.lock = root / f"ledger-{call}.json", deadline, stop, threading.Lock()
         root.mkdir(parents=True, exist_ok=True)
         old = json.loads(self.file.read_text("utf-8")) if self.file.is_file() else {}
         self.before, self.starts, self.began, self.state = float(old.get("seconds", 0)), int(old.get("starts", 0)) + 1, time.monotonic(), "working"
@@ -173,8 +175,8 @@ def jobs(run: str, deadline: float) -> dict:
     try:
         for job in sorted(p for p in (root / "jobs").iterdir() if p.is_dir()):
             done = root / "done" / job.name
-            if (done / "result.json").is_file():
-                continue
+            if (done / "result.json").is_file() and not json.loads((done / "result.json").read_text("utf-8")).get("error"):
+                continue  # done stays done; what broke is tried again
             if watch.over():
                 said[job.name] = "not begun: the wall of this step"
                 continue
@@ -239,7 +241,7 @@ class Live:
             os.environ["TRAINER_FACE_STAND_IN"] = "1"
         self.root = Path("/work/runs") / order["run"]
         self.programs: list[subprocess.Popen] = []
-        self.watch = Watch(self.root, float(order["deadline"]), self._end_all)
+        self.watch = Watch(self.root, float(order["deadline"]), self._end_all, order.get("call", ""))
         _say(self.root, f"live start {self.watch.starts}, wall {self.watch.deadline:.0f} s")
         left = max(60.0, self.watch.deadline - SAFE - self.watch.used())
         self.programs.append(subprocess.Popen([sys.executable, "-m", "trainer.gpu.live_measure", str(self.root), "0", str(left), "serve"], cwd="/repo"))
@@ -283,9 +285,13 @@ async def bridge(scope, receive, send) -> None:
             await send({"type": "http.response.body", "body": b"Only the live bridge is here."})
         return
     await receive()  # websocket.connect
-    try:
-        reader, writer = await asyncio.open_connection("127.0.0.1", PORTS[name])
-    except OSError:
+    for _ in range(120):  # the program behind the port may still be starting
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", PORTS[name])
+            break
+        except OSError:
+            await asyncio.sleep(1)
+    else:
         await send({"type": "websocket.close", "code": 1013})
         return
     await send({"type": "websocket.accept"})
@@ -325,8 +331,13 @@ def main(word: str, order: dict) -> dict:
         except Exception as e:  # noqa: BLE001 - not there yet
             return {"text": "", "problem": type(e).__name__}
     if word == "proxy-token":  # the key and the secret go back through the pipe to the key store, never onto the screen
-        token = modal.Workspace.from_context().proxy_tokens.create(name="uavatar-m01-live")
+        tokens = modal.Workspace.from_context().proxy_tokens
+        token = tokens.create(name="uavatar-m01-live")
+        tokens.allow(token.token_id, order.get("environment", "main"))  # a new token is scoped: it opens nothing until it is allowed for the environment
         return {"key": token.token_id, "secret": token.token_secret}
+    if word == "proxy-allow":  # the token of the key store, for the environment of our app
+        modal.Workspace.from_context().proxy_tokens.allow(os.environ["UAVATAR_PROXY_KEY"], order.get("environment", "main"))
+        return {"allowed": order.get("environment", "main")}
     if word == "live":  # {"run", "deadline", "ports": {name: port on this PC}}: the bridge and the tunnel stay until the caller closes the input of this program, or the wall
         with work.batch_upload(force=True) as batch:
             batch.put_file(_order_file(order), "live.json")
@@ -344,7 +355,7 @@ def main(word: str, order: dict) -> dict:
 def _call(word: str, order: dict):
     """The step with the options of its wall. Practice: the same functions without a GPU and with a stand-in."""
     real, deadline = order.get("gpu", False), float(order["deadline"])
-    env = {"TRAINER_CLIPS": "full"} | ({} if real else {"TRAINER_CLIPS_STAND_IN": "1", "TRAINER_FACE_STAND_IN": "1"}) | ({"TRAINER_MEASURE_QUICK": "1"} if order.get("quick") else {})
+    env = {"TRAINER_CLIPS": "full", "TRAINER_CALL": order.get("call", "")} | ({} if real else {"TRAINER_CLIPS_STAND_IN": "1", "TRAINER_FACE_STAND_IN": "1"}) | ({"TRAINER_MEASURE_QUICK": "1"} if order.get("quick") else {})
     options = dict(timeout=int(deadline) + SAFE, env=env)
     if real:
         options |= dict(gpu=GPU, cpu=CPU, memory=MEMORY)
@@ -356,7 +367,7 @@ def _order_file(order: dict) -> str:
     import tempfile
 
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
-        json.dump({"run": order["run"], "deadline": float(order["deadline"]), "stand_in": not order.get("gpu", False)}, f)
+        json.dump({"run": order["run"], "deadline": float(order["deadline"]), "stand_in": not order.get("gpu", False), "call": order.get("call", "")}, f)
     return f.name
 
 
@@ -373,32 +384,24 @@ async def _tunnel(address: str, ports: dict[str, int], seconds: float) -> None:
 
         async def carry(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, name: str) -> None:
             try:
-                for _ in range(30):  # the program behind the port may still be starting
-                    async with http.ws_connect(f"{over}/tcp/{name}", max_msg_size=0, heartbeat=20) as ws:
-                        first = await ws.receive()
-                        if first.type == aiohttp.WSMsgType.CLOSE and ws.close_code == 1013:
-                            await asyncio.sleep(2)
-                            continue
-                        if first.type == aiohttp.WSMsgType.BINARY:
-                            writer.write(first.data)
+                async with http.ws_connect(f"{over}/tcp/{name}", max_msg_size=0, heartbeat=20) as ws:  # the bridge waits until the port answers
 
-                        async def up() -> None:
-                            while piece := await reader.read(1 << 16):
-                                await ws.send_bytes(piece)
-                            await ws.close()
+                    async def up() -> None:
+                        while piece := await reader.read(1 << 16):
+                            await ws.send_bytes(piece)
+                        await ws.close()
 
-                        async def down() -> None:
-                            async for m in ws:
-                                if m.type != aiohttp.WSMsgType.BINARY:
-                                    break
-                                writer.write(m.data)
-                                await writer.drain()
+                    async def down() -> None:
+                        async for m in ws:
+                            if m.type != aiohttp.WSMsgType.BINARY:
+                                break
+                            writer.write(m.data)
+                            await writer.drain()
 
-                        both = [asyncio.ensure_future(up()), asyncio.ensure_future(down())]
-                        await asyncio.wait(both, return_when=asyncio.FIRST_COMPLETED)
-                        for task in both:
-                            task.cancel()
-                        return
+                    both = [asyncio.ensure_future(up()), asyncio.ensure_future(down())]
+                    await asyncio.wait(both, return_when=asyncio.FIRST_COMPLETED)
+                    for task in both:
+                        task.cancel()
             except (aiohttp.ClientError, OSError, asyncio.TimeoutError):
                 pass
             finally:
@@ -406,8 +409,18 @@ async def _tunnel(address: str, ports: dict[str, int], seconds: float) -> None:
 
         servers = [await asyncio.start_server(lambda r, w, name=name: carry(r, w, name), "127.0.0.1", port) for name, port in ports.items()]
         print(json.dumps({"live": "starting", "ports": ports}), flush=True)
+        began = time.monotonic()
         try:
-            async with http.ws_connect(f"{over}/tcp/hold", heartbeat=20) as hold:  # it starts the container and holds it while it is open
+            while True:  # the first call starts the container: it may answer "not yet" for a while
+                try:
+                    hold = await http.ws_connect(f"{over}/tcp/hold", heartbeat=20)
+                    break
+                except aiohttp.WSServerHandshakeError as e:
+                    print(json.dumps({"live": "waiting", "status": e.status}), flush=True)
+                    if e.status in (401, 403, 404) or time.monotonic() - began > min(600, seconds) or ended.is_set():
+                        raise
+                    await asyncio.sleep(5)
+            async with hold:  # it holds the container while it is open
                 print(json.dumps({"live": "open", "ports": ports}), flush=True)
                 gone = asyncio.ensure_future(hold.receive())
                 closed = asyncio.ensure_future(ended.wait())
@@ -415,7 +428,7 @@ async def _tunnel(address: str, ports: dict[str, int], seconds: float) -> None:
                 for task in (gone, closed):
                     task.cancel()
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            print(json.dumps({"live": "failed", "problem": type(e).__name__}), flush=True)
+            print(json.dumps({"live": "failed", "problem": type(e).__name__, "status": getattr(e, "status", None)}), flush=True)
         finally:
             for server in servers:
                 server.close()

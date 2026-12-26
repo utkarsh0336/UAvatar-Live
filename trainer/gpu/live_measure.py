@@ -37,6 +37,9 @@ def _avatar() -> Path:
     folder = data() / "avatars/eitan"
     if not folder.is_dir():
         shutil.copytree("/work/avatars/eitan", folder)
+    for sample in Path("/work/data").glob("*") if Path("/work/data").is_dir() else []:
+        if not (data() / sample.name).exists():
+            shutil.copytree(sample, data() / sample.name)
     return folder
 
 

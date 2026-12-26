@@ -256,6 +256,7 @@ def run_app(word: str, order: dict, seconds: float, shown: Callable[[str], None]
     """modal_app.py <word> <order>: its lines go into the log, and to `shown`, without any key. The last JSON line is the answer.
     It ends at the latest `seconds` + 5 minutes after it began: the container ended long before by its own watch.
     `secret`: the answer holds a key; then nothing is logged or shown, and only the answer comes back."""
+    order = {"call": f"{datetime.now():%m%d-%H%M%S}"} | order  # one start: the watch in the container counts it anew
     env = environment() | {"UAVATAR_LIVE_GPU": GPU if order.get("gpu") else "", "UAVATAR_LIVE_TIMEOUT": str(int(order.get("deadline", 600)) + 60)}
     program = subprocess.Popen([python(), "-X", "utf8", APP, word, json.dumps(order)], cwd=REPO, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
@@ -324,12 +325,13 @@ def cpu_step(what: str, word: str, order: dict, shown: Callable[[str], None] = p
     if most < 0.05:
         raise Refused(f"The dollar for practice without a GPU is used up: {PRACTICE - most:.2f} of {PRACTICE:.2f}.")
     order = order | {"gpu": False, "deadline": min(deadline, order.get("deadline", deadline))}
+    at = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
     began = time.monotonic()
     with afterwards_nothing_runs(what) as end:
         answer = run_app(word, order, order["deadline"], shown)
     used = time.monotonic() - began
     fill_hourly = 2 * rates()["cpu"] + 4 * rates()["memory"] if word == "fill" else hourly
-    entry = {"what": what, "word": word, "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "seconds": round(used), "hourly": round(fill_hourly, 4),
+    entry = {"what": what, "word": word, "began": at, "seconds": round(used), "hourly": round(fill_hourly, 4),
              "dollars": round(used / 3600 * fill_hourly, 4), "nothing_runs": end["proof"].get("nothing_runs", False), "answer": answer}
     book = ledger()
     book["practice"].append(entry)

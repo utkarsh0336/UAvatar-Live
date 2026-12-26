@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -26,7 +27,8 @@ from ..settings import data
 from . import cloud
 
 FILL = ["clips-full", "pictures", "cutout", "between", "tip", "live-face", "live-face-ear", "voice", "small", "speech", "answers"]
-SHORT = "up_2"  # the shortest of the twelve: 17 pictures
+SHORT = "up_2"
+SAMPLE = ("practice", "classroom")  # into /work/data, and from there into the data folder of the container  # the shortest of the twelve: 17 pictures
 
 
 def avatar(name: str = "eitan") -> tuple[Avatar, Path]:
@@ -101,6 +103,11 @@ def upload_avatar(folder: Path, shown: Callable[[str], None] = print) -> None:
         copy = Path(room) / folder.name
         shutil.copytree(folder, copy, ignore=shutil.ignore_patterns("events.jsonl", "*.part", "raw.mkv", "try-*.mkv"))
         said = cloud.run_app("upload", {"from": str(copy), "to": f"avatars/{folder.name}"}, 1800, shown)
+        if "problem" in said:
+            raise cloud.Refused(said["problem"])
+        for name in SAMPLE:  # the sample files of the kit that the service checks when it starts: no photo of a person
+            if (data() / name).is_dir():
+                said = cloud.run_app("upload", {"from": str(data() / name), "to": f"data/{name}"}, 600, shown)
     if "problem" in said:
         raise cloud.Refused(said["problem"])
 
@@ -141,15 +148,20 @@ def fill(ids: list[str] | None = None, shown: Callable[[str], None] = print) -> 
     return cloud.cpu_step("fill " + ", ".join(ids or FILL), "fill", {"ids": ids or FILL}, shown)
 
 
-def practise(shown: Callable[[str], None] = print) -> list[dict]:
+def practise(shown: Callable[[str], None] = print, parts: tuple[str, ...] = ("clips", "measure", "live")) -> list[dict]:
     """The way of every step without a GPU, with the stand-ins: a clip from a tiny random model, the drawn face, the live bridge. Nothing of it is a result."""
     a, folder = avatar()
-    clip_jobs(a, folder, [SHORT, "down_2"], "practice-clips")  # the turns need the picture model, too large for a processor
-    upload_jobs("practice-clips", shown)
-    upload_avatar(folder, shown)
-    done = [cloud.cpu_step("practice: three clips with the stand-in", "jobs", {"run": "practice-clips"}, shown),
-            cloud.cpu_step("practice: the drawn face for half a minute", "measure", {"run": "practice-measure", "minutes": 0.5}, shown)]
-    done.append(practise_live(shown))
+    done = []
+    if "clips" in parts:
+        clip_jobs(a, folder, [SHORT, "down_2"], "practice-clips")  # the turns need the picture model, too large for a processor
+        upload_jobs("practice-clips", shown)
+        done.append(cloud.cpu_step("practice: two clips with the stand-in", "jobs", {"run": "practice-clips"}, shown))
+    if "measure" in parts or "live" in parts:
+        upload_avatar(folder, shown)
+    if "measure" in parts:
+        done.append(cloud.cpu_step("practice: the drawn face for half a minute", "measure", {"run": "practice-measure", "minutes": 0.5}, shown))
+    if "live" in parts:
+        done.append(practise_live(shown))
     return done
 
 
@@ -160,21 +172,21 @@ def practise_live(shown: Callable[[str], None] = print, minutes: float = 4) -> d
 
     def looked(line: str) -> None:
         shown(line)
-        if '"live": "open"' in line:
-            checked["service"] = _ask_through(ports["service"])
+        if '"live": "open"' in line:  # asked beside, so that the lines of the tunnel go on being read
+            threading.Thread(target=lambda: checked.update(service=_ask_through(ports["service"], minutes * 60 - 30)), daemon=True).start()
 
     entry = cloud.cpu_step("practice: the live bridge and the tunnel", "live", {"run": "practice-live", "ports": ports, "deadline": minutes * 60}, looked)
     entry["through_the_tunnel"] = checked.get("service", "not reached")
     return entry
 
 
-def _ask_through(port: int, tries: int = 40) -> str:
+def _ask_through(port: int, seconds: float) -> str:
     """The first page of the service in the container, through the tunnel. Then the tunnel is closed."""
     import time
     import urllib.request
 
-    said = "no answer"
-    for _ in range(tries):
+    said, end = "no answer", time.monotonic() + seconds
+    while time.monotonic() < end:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/avatars", timeout=20) as r:
                 said = f"{r.status} {r.read(200).decode('utf-8', 'replace')}"
