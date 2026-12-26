@@ -92,12 +92,13 @@ def _face(picture: Image.Image, front: np.ndarray | None, turned: np.ndarray | N
 
 
 def _same(scores: list[tuple[str, float] | None], front: np.ndarray | None) -> list[Check]:
-    """One line for the pictures from the front, and one more if he turns halfway to the board and there are photos of that."""
+    """One line for the pictures from the front, and one more if he turns halfway to the board and there are photos of that. What one picture alone shows does not count:
+    while he blinks his eyes are half closed, and the score falls for that moment. A face that becomes another one stays so for longer."""
     checks = []
     for name in (SAME, TURNED):
         seen = [score for which, score in filter(None, scores) if which == name]
         if seen:
-            worst, least = min(seen), limit("clip", name).min
+            worst, least = min(map(max, seen, seen[1:])) if len(seen) > 1 else seen[0], limit("clip", name).min
             checks.append(result("clip", name, worst >= least, worst, "" if worst >= least else f"the face changes into another person: face score {worst:.2f}"))
         elif name == SAME:  # the face is not turned to the camera
             checks.append(result("clip", name, None, None, "Not checked: no photo from the front" if front is None else ""))

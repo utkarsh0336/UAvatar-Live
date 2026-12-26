@@ -58,8 +58,9 @@ def _mistakes(lists: dict[str, dict], practice: Path) -> Iterator[str]:
             yield f"movements.json: “{m['id']}” belongs to the group “{m['group']}”, which does not exist."
         if strange := {m["from"], m["to"]} - set(ids["poses"]):
             yield f"movements.json: “{m['id']}” uses the pose “{strange.pop()}”, which poses.json does not have."
-        if m["frames"] != groups[m["group"]]["frames"]:
-            yield f"movements.json: “{m['id']}” has {m['frames']} pictures, but its group has {groups[m['group']]['frames']}."
+        usual = groups[m["group"]]["frames"]  # one number, or several: he points longer than he underlines
+        if m["frames"] not in (usual if isinstance(usual, list) else [usual]):
+            yield f"movements.json: “{m['id']}” has {m['frames']} pictures, but its group has {' or '.join(map(str, usual)) if isinstance(usual, list) else usual}."
     for name, group in groups.items():
         if (many := sum(m["group"] == name for m in moves)) != group["clips"]:
             yield f"movements.json: the group “{name}” needs {group['clips']} movements, but has {many}."

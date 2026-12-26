@@ -62,7 +62,7 @@
   },
   "point": {
    "name": "Pointing, underlining, circling",
-   "frames": 49,
+   "frames": [65, 49],
    "clips": 8
   },
   "walk": {
