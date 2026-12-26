@@ -382,6 +382,13 @@ class TheLight(unittest.TestCase):
         self.assertTrue((self.even(layers, self.him(), self.him(), turn=0.2) == np.stack(layers)).all())
         self.assertTrue((self.even(layers, self.him(), self.him(), turn=math.nan) == np.stack(layers)).all(), "nor where his face is not seen")
 
+    def test_a_fold_that_comes_gives_the_shirt_no_colour(self):
+        him, fold = self.him(), self.him()
+        fold[330:, 360:440, :3] = (110, 145, 205)  # one side darker and bluer
+        done = self.even([him, him, *[fold] * 7, him, him], him, him)[5]
+        body, sleeve = ((light._lab(done[..., :3]) - light._lab(fold[..., :3]))[400, x, 1:] for x in (260, 400))
+        self.assertLess(np.abs(body - sleeve).max(), 1.5, "both sides get the same change of a and b")
+
     def test_a_hand_before_the_face_does_not_darken_it(self):
         him, hand = self.him(), self.him()
         cv2.circle(hand, (300, 250), 22, (60, 45, 40, 255), -1)

@@ -6,7 +6,7 @@ beside the head wherever it is. Only large soft differences count: a fold, a wri
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -19,15 +19,17 @@ MOST, TINT = 0.45, 12  # the logarithm of the light, and a and b, change at most
 EYE = np.float32([0.2126, 0.7152, 0.0722])
 PASSES = 3
 TINTED = 5
+SIDES = 0.5  # in a clip the face follows the light from side to side so far
 type Head = tuple[float, float, float]  # the middle of the face and its size, in pixels
 
 
 @dataclass
 class Light:
-    """For the skin (0) and the clothes (1): the logarithm of the light and the colour (a and b of LAB) at each place, how sure that is, and the middle colour in RGB."""
+    """For the skin (0) and the clothes (1): the logarithm of the light and the colour (a and b of LAB) at each place, how sure that is, the middle of it, and the middle colour in RGB."""
 
     places: np.ndarray  # 2 x HIGH x WIDE x 3
     sure: np.ndarray  # 2 x HIGH x WIDE
+    middle: np.ndarray  # 2 x 3
     colour: np.ndarray  # 2 x 3
 
 
@@ -71,7 +73,7 @@ def light(layer: np.ndarray, head: Head, like: np.ndarray | None = None, tinted:
     tint = _lab(rgb)[..., 1:]
     skin = _skin(rgb)
     weights = [there * (skin > 0.6) * (face > 0) * (rgb.sum(-1) > 170), there * (skin < 0.2) * (np.mgrid[:HIGH, :WIDE][0] > MIDDLE[1] + 0.6 * UNIT) * (rgb.sum(-1) > 90)]
-    places, sure, colour = [], [], []
+    places, sure, middle, colour = [], [], [], []
     for w, far in zip(weights, (7, 14)):
         w = w.astype(np.float32)
         whole = max(float(w.sum()), 1)
@@ -81,9 +83,10 @@ def light(layer: np.ndarray, head: Head, like: np.ndarray | None = None, tinted:
             total = cv2.GaussianBlur((what - middle) * w[..., None], (0, 0), far).reshape(what.shape)
             return total / (cv2.GaussianBlur(w, (0, 0), far)[..., None] + 0.01) + middle
         places.append(np.dstack([softly(bright, far), softly(tint, tinted if far == 7 else far)]))
+        middle.append((np.dstack([bright, tint]) * w[..., None]).sum((0, 1)) / whole)
         sure.append(np.full(w.shape, float(whole > 250), np.float32))
         colour.append(255 * ((linear * w[..., None]).sum((0, 1)) / whole) ** (1 / 2.2))
-    return Light(np.stack(places), np.stack(sure), np.stack(colour))
+    return Light(np.stack(places), np.stack(sure), np.stack(middle), np.stack(colour))
 
 
 def change(now: Light, want: Light) -> np.ndarray:
@@ -91,6 +94,11 @@ def change(now: Light, want: Light) -> np.ndarray:
     more = (want.places[..., :1] - now.places[..., :1]).clip(-MOST, MOST)
     tint = (want.places[..., 1:] - now.places[..., 1:] * np.exp(more / 3)).clip(-TINT, TINT)
     return np.concatenate([more, tint], axis=-1) * np.minimum(now.sure, want.sure)[..., None]
+
+
+def whole(light: Light) -> Light:
+    """The same light at every place."""
+    return replace(light, places=np.broadcast_to(light.middle[:, None, None], light.places.shape))
 
 
 def lit(layer: np.ndarray, head: Head, more: np.ndarray) -> np.ndarray:
@@ -130,13 +138,19 @@ def apart(a: np.ndarray, its: Head, b: np.ndarray, bs: Head) -> float:
 
 
 def even(layers: np.ndarray, heads: list[Head], first: tuple[np.ndarray, Head], last: tuple[np.ndarray, Head]) -> list[np.ndarray]:
-    """In a clip the light goes evenly from the first pose to the last. What changes fast is no light, it stays."""
+    """In a clip the light goes evenly from the first pose to the last. All of the face gets one change and all of the clothes another one, and the face softly a part of what
+    differs from side to side: when he turns a little, the folds and the shadow of the nose go to other places, and those are real. What changes fast is no light, it stays."""
     ends, seen, n = [light(*p) for p in (first, last)], [small(*p).astype(np.float32) for p in (first, last)], len(layers)
-    more = []
+    more, face = [], _near_face()[..., None]
     for i, (layer, head) in enumerate(zip(layers, heads)):
         t = i / max(1, n - 1)
-        want = Light(*((1 - t) * getattr(ends[0], k) + t * getattr(ends[1], k) for k in ("places", "sure", "colour")))
-        more.append(change(light(layer, head, (1 - t) * seen[0] + t * seen[1]), want))
+        want = Light(*((1 - t) * getattr(ends[0], k) + t * getattr(ends[1], k) for k in ("places", "sure", "middle", "colour")))
+        now = light(layer, head, (1 - t) * seen[0] + t * seen[1])
+        one = change(whole(now), whole(want))
+        side = change(now, want)[0] - one[0]
+        side -= (side * face).sum((0, 1)) / face.sum()
+        one[0] += SIDES * cv2.GaussianBlur(side, (0, 0), 14)
+        more.append(one)
     more = np.float32(more)
     more = cv2.sepFilter2D(more.reshape(n, -1), -1, np.ones(1), cv2.getGaussianKernel(9, 1.5), borderType=cv2.BORDER_REPLICATE).reshape(more.shape)
     return [lit(layer, head, m) for layer, head, m in zip(layers, heads, more)]
