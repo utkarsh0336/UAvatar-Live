@@ -1,0 +1,46 @@
+# After a push that changes the school part: a fresh copy of the repository, the one setup command, all tests of all modules on Windows and on Linux, and every page
+# in English, Hebrew and Arabic in a real browser. No GPU, no keys, no private files. A run is never cut off: of many pushes in a row, the newest one is tested next.
+name: school
+on:
+  push:
+    paths: ["school/**", "frontend/src/school/**", "frontend/school.html", "frontend/scripts/school/**", "frontend/scripts/verify-school.mjs", "frontend/package-lock.json", "frontend/vite.config.ts", ".github/workflows/school.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: school-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  service:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, setup: "bash school/setup.sh" }
+          - { os: windows-latest, setup: 'powershell -ExecutionPolicy Bypass -File school\setup.ps1' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: ${{ matrix.setup }} --without-pages
+      - run: python -m school test
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: bash school/setup.sh
+      - run: npm test
+        working-directory: frontend
+      - run: npm run build:school
+        working-directory: frontend
+      - name: Every page of every module
+        run: |
+          python -m school > school.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8900/health && curl -sf -o /dev/null http://127.0.0.1:5300/school.html && break; sleep 1; done
+          node frontend/scripts/verify-school.mjs || (cat school.log; exit 1)

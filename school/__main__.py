@@ -1,0 +1,115 @@
+"""The one command of the school part. In the folder of the repository:
+
+    python -m school            the service and the pages, with two practice schools; ends with Ctrl+C
+    python -m school test       all tests; `test quizzes` only the module of this name; `test -k word` only tests with this word
+    python -m school status     which module is how far, read from docs/school/status
+    python -m school fresh      throws the practice database of THIS session away; the next start builds a new one
+    python -m school sql "..."  asks this session's own database
+
+Every session has its own database, ports and pages, by the name of its folder (.claude/worktrees/M05-quizzes). A new PC first needs school/setup.ps1 or school/setup.sh, once.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import prepare
+from .settings import REPO, data, name, page, port
+
+UTF8 = {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
+
+SERVICE = """import os, sys, threading
+threading.Thread(target=lambda: (sys.stdin.buffer.read(), os._exit(0)), daemon=True).start()
+import uvicorn
+uvicorn.run("school.app:application", factory=True, host="127.0.0.1", port=int(os.environ["SCHOOL_PORT"]), log_level="warning")"""
+
+
+def run() -> int:
+    from . import db, demo
+    new = db.migrate()
+    demo.build()
+    print(f"{name()}: the database is ready" + (f", new: {', '.join(Path(f).name for f in new)}" if new else ""), flush=True)
+    env, node = os.environ | UTF8 | {"SCHOOL_PORT": str(port()), "SCHOOL_PAGE": str(page())}, shutil.which("node")
+    # both read their input and end when it closes: nothing is left behind if this program is killed hard
+    both = [subprocess.Popen([sys.executable, "-c", SERVICE], cwd=REPO, env=env, stdin=subprocess.PIPE)]
+    if node and (REPO / "frontend/node_modules/vite").is_dir():
+        both.append(subprocess.Popen([node, "--import", "data:text/javascript,process.stdin.on('end',()=>process.exit()).resume()", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", str(page()), "--strictPort", "--logLevel", "warn"], cwd=REPO / "frontend", env=env, stdin=subprocess.PIPE))
+        print(f"The pages: http://127.0.0.1:{page()}/school.html", flush=True)
+    else:
+        print("The pages do not start: their packages are missing. Run the setup in this folder once, see school/README.md.", flush=True)
+    print(f"The calls:  http://127.0.0.1:{port()}/docs", flush=True)
+    try:
+        while all(p.poll() is None for p in both):
+            time.sleep(0.3)
+    except KeyboardInterrupt:
+        pass
+    for p in both:
+        p.terminate()
+    return max(abs(p.wait() or 0) for p in both) if any(p.returncode for p in both) else 0
+
+
+def test(rest: list[str]) -> int:
+    """In a database of its own that is thrown away afterwards."""
+    import tempfile
+    words = [f"school/modules/{w}/tests" if (REPO / "school/modules" / w).is_dir() else w for w in rest] or []
+    if not any(w.startswith("school/") for w in words):
+        words += ["school/tests", *(str(p.relative_to(REPO)) for p in sorted((REPO / "school/modules").glob("*/tests")))]
+    with tempfile.TemporaryDirectory(prefix="school-test-", ignore_cleanup_errors=True) as folder:
+        env = os.environ | UTF8 | {"UAVATAR_SCHOOL_DATA": folder}
+        return subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--disable-warnings", *words], cwd=REPO, env=env)
+
+
+def status() -> int:
+    """As it is on GitHub now; without a connection, as it was the last time."""
+    sys.stdout.reconfigure(encoding="utf-8")
+    git = lambda *a: subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True, encoding="utf-8").stdout
+    git("fetch", "--quiet", "origin", "main")
+    read = lambda path: git("show", f"origin/main:{path}") or (REPO / path).read_text("utf-8")
+    trainer = read("docs/avatar-trainer/STATUS.md")  # module 1 keeps its own
+    prompts = re.findall(r"^\| (\d+) [^|]*\|([^|]*)\|", trainer, re.M)[:18]
+    going = next((n for n, state in prompts if "done" not in state), None)
+    print(f"M01  {sum('done' in state for _, state in prompts):2} of {len(prompts):2}  {f'prompt {going}' if going else 'finished'}")
+    for file in sorted((REPO / "docs/school/status").glob("M*.md")):
+        text = read(f"docs/school/status/{file.name}")
+        done, total = len(re.findall(r"^- \[x\]", text, re.M)), len(re.findall(r"^- \[[ x]\]", text, re.M))
+        now = re.search(r"^Now: *(.+)$", text, re.M)
+        print(f"{file.stem}  {done:2} of {total:2}  {now[1] if now else ''}")
+    return 0
+
+
+def main() -> int:
+    what, rest = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
+    if what == "status":
+        return status()
+    if what not in ("", "test", "fresh", "sql"):
+        print(__doc__)
+        return 2
+    if not prepare.ready():
+        if sys.version_info[:2] != (3, 12):
+            sys.exit(r"First run the setup once: powershell -ExecutionPolicy Bypass -File school\setup.ps1   (Linux: bash school/setup.sh)")
+        prepare.packages()
+    if Path(sys.prefix).resolve() != prepare.folder().resolve():
+        return subprocess.call([prepare.python(), "-m", "school", *sys.argv[1:]], cwd=REPO, env=os.environ | UTF8)
+    if what == "test":
+        return test(rest)
+    if what == "fresh":
+        shutil.rmtree(data() / "database", ignore_errors=True)
+        print(f"{name()}: the practice database is gone. The next start builds a new one.")
+        return 0
+    if what == "sql":
+        from . import db
+        with db.pool().connection() as c:
+            cursor = c.execute(rest[0])
+            for row in cursor.fetchall() if cursor.description else []:
+                print(row)
+        return 0
+    return run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

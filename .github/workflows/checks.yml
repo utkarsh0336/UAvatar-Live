@@ -3,7 +3,8 @@
 name: checks
 on:
   push:
-    paths: ["trainer/**", "frontend/**", ".github/workflows/checks.yml"]
+    # The pages of the schools have checks of their own (school.yml): a push there does not end a run of the Avatar Trainer.
+    paths: ["trainer/**", "frontend/**", ".github/workflows/checks.yml", "!frontend/src/school/**", "!frontend/school.html", "!frontend/scripts/school/**", "!frontend/scripts/verify-school.mjs"]
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,0 +1,74 @@
+"""The service. It finds the modules by itself: every folder in modules/ with an api.py that has a `router`. So nobody has to change this file for a new module."""
+from __future__ import annotations
+
+import importlib
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+
+from .people import Person, need
+from .problems import Refused
+from .settings import MODULES, page, port, practice
+
+EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
+
+
+def names() -> list[str]:
+    return sorted(f.parent.name for f in MODULES.glob("*/api.py") if practice() or f.parent.name != "pattern")  # pattern: only the example to copy from
+
+
+def application() -> FastAPI:
+    app = FastAPI(title="UAvatar school", docs_url="/docs" if practice() else None, redoc_url=None, openapi_url="/openapi.json" if practice() else None)
+    for name in names():
+        app.include_router(importlib.import_module(f"school.modules.{name}.api").router, prefix=f"/{name}", tags=[name])
+    app.add_exception_handler(Refused, lambda _, e: _answer(e))
+    app.add_exception_handler(RequestValidationError, _wrong)
+    app.add_exception_handler(HTTPException, _failed)
+    app.add_exception_handler(Exception, _failed)
+    app.middleware("http")(_door)
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"ok": True, "modules": names()}
+
+    @app.get("/me")
+    def me(who: Person = need(*EVERYONE)) -> dict:
+        return {"uid": who.uid, "name": who.name, "roles": sorted(who.roles), "positions": sorted(who.positions), "language": who.language}
+
+    return app
+
+
+def _answer(no: Refused) -> JSONResponse:
+    return JSONResponse(no.problem.model_dump(), no.status)
+
+
+def _wrong(_: Request, e: RequestValidationError) -> JSONResponse:
+    first = e.errors()[0]
+    place = ", ".join(str(p) for p in first["loc"][1:]) or "This"
+    return _answer(Refused(422, f"{place}: {first['msg']}.", code="wrong_input"))
+
+
+def _failed(_: Request, e: Exception) -> JSONResponse:
+    if isinstance(e, HTTPException):
+        return _answer(Refused(e.status_code, "There is no such call." if e.status_code in (404, 405) else "This cannot be read.", code="no_call"))
+    logging.getLogger("school").exception("a mistake in the code", exc_info=e)
+    return _answer(Refused(500, "The service made a mistake.", "Try it again. If it stays, tell your administrator.", code="mistake"))
+
+
+async def _door(request: Request, go):
+    """A change may only come from our own pages, or from a program without a browser (it sends no Origin). No answer is kept anywhere."""
+    origin = request.headers.get("origin")
+    if origin and request.method not in ("GET", "HEAD") and origin not in _ours(request):
+        return _answer(Refused(403, "This page may not do that.", code="strange_page"))
+    answer = await go(request)
+    for name, value in (("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "same-origin")):
+        answer.headers.setdefault(name, value)
+    return answer
+
+
+def _ours(request: Request) -> set[str]:
+    own = {f"{scheme}://{request.headers.get('host', '')}" for scheme in (["http", "https"] if practice() else ["https"])}
+    return own | ({f"http://{host}:{p}" for host in ("127.0.0.1", "localhost") for p in (page(), port())} if practice() else set())

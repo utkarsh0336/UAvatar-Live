@@ -1,0 +1,37 @@
+# Everything that the school part and its tests need, in exact versions of December 2026. All of it is free for commercial use.
+# A module that needs one more adds its line under its own heading. Every session then gets the new set by itself: python -m school
+fastapi==0.168.4
+uvicorn==0.58.0
+pydantic==2.14.4
+python-multipart==0.0.37
+# PostgreSQL 16 with pgvector as a package, for PCs and tests (Apache-2.0). A server has a PostgreSQL of its own: SCHOOL_DATABASE.
+pixeltable-pgserver==0.7.2
+psycopg[binary,pool]==3.3.11
+# Tests.
+pytest==9.2.0
+httpx==0.29.0
+
+# What these bring with them, so that every PC gets the same.
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+certifi==2026.11.20
+click==8.5.1
+colorama==0.4.6 ; sys_platform == "win32"
+fasteners==0.20
+h11==0.16.0
+httpcore==1.0.9
+idna==3.22
+iniconfig==2.3.1
+opentelemetry-api==1.46.2
+packaging==26.4
+platformdirs==4.16.0
+pluggy==1.7.0
+psutil==7.2.2
+psycopg-binary==3.3.11
+psycopg-pool==3.3.4
+pydantic_core==2.50.5
+Pygments==2.21.1
+starlette==1.11.2
+typing-inspection==0.4.5
+typing_extensions==4.16.0

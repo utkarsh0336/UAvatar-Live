@@ -1,0 +1,120 @@
+import { useEffect, useRef, useState } from "react";
+import { Brand } from "../../components/Brand";
+import { Icon } from "../../components/Icon";
+import { call, standIn, useCall } from "./api";
+import { PAGES, type Me } from "./pages";
+import { go, link, match, useAddress } from "./router";
+import { setLanguage, useTexts } from "./texts";
+import { LANGUAGES, type Language } from "./texts-core";
+import { Button, Busy, Card, Empty, Notice, Wrong } from "./ui";
+
+/** Finds the page for the address. Header, menu and languages are here; everything else belongs to the modules. */
+export function SchoolApp() {
+  const { t } = useTexts();
+  const address = useAddress();
+  const [turn, setTurn] = useState(0);
+  const { data: me, error } = useCall<Me>(`/me?${turn}`);
+  const main = useRef<HTMLElement>(null);
+  const found = PAGES.map((page) => ({ page, params: match(page.path, address) })).find((f) => f.params);
+  const own = me ? PAGES.filter((p) => p.roles.some((r) => me.roles.includes(r))) : [];
+  const title = found ? t(found.page.title) : t("kit.title");
+
+  useEffect(() => {
+    document.title = `${title} · UAvatar`;
+    main.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [address, title]);
+
+  if (error?.status === 401) return <SignIn done={() => setTurn((n) => n + 1)} />;
+  if (error) return <main className="ks-main"><Wrong error={error} again={() => setTurn((n) => n + 1)} /></main>;
+  if (!me) return <main className="ks-main"><Busy /></main>;
+
+  let content = <Start pages={own.filter((p) => p.menu)} me={me} />;
+  if (found && !own.includes(found.page)) content = <Notice kind="warning" title={t("kit.no_right")} />;
+  else if (found) content = <found.page.view params={found.params!} me={me} />;
+  else if (address !== "/") content = <Empty title={t("kit.not_found")} />;
+  if (found?.page.bare && own.includes(found.page)) return <main ref={main} tabIndex={-1}>{content}</main>;
+
+  return (
+    <div className="ks-app">
+      <a className="ks-skip" href="#content" onClick={(e) => (e.preventDefault(), main.current?.focus())}>{t("kit.to_content")}</a>
+      <Head me={me} />
+      <Menu pages={own} address={address} />
+      <main id="content" className="ks-main" ref={main} tabIndex={-1}>{content}</main>
+    </div>
+  );
+}
+
+function Head({ me }: { me?: Me }) {
+  const { t, language } = useTexts();
+  return (
+    <header className="ks-header">
+      <a className="ks-logo" href={link("/")}><Brand tone="dark" /></a>
+      <div className="ks-header__end">
+        <select className="ks-language" aria-label={t("kit.language")} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
+          {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
+        </select>
+        {me && <span className="ks-me">{me.name}</span>}
+        {me && <Button kind="ghost" small onClick={() => { standIn.set(""); call("POST", "/people/sign-out").catch(() => undefined).finally(() => (window.location.href = "school.html")); }}>{t("kit.sign_out")}</Button>}
+      </div>
+    </header>
+  );
+}
+
+function Menu({ pages, address }: { pages: typeof PAGES; address: string }) {
+  const { t } = useTexts();
+  const shown = pages.filter((p) => p.menu).sort((a, b) => a.menu!.order - b.menu!.order);
+  return (
+    <nav className="ks-menu" aria-label={t("kit.menu")}>
+      <ul>
+        {shown.map((p) => (
+          <li key={p.path}>
+            <a href={link(p.path)} aria-current={address.startsWith(p.path) ? "page" : undefined}>
+              <Icon name={p.menu!.icon} size={20} />
+              {t(p.title)}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+function Start({ pages, me }: { pages: typeof PAGES; me: Me }) {
+  const { t } = useTexts();
+  return (
+    <>
+      <div className="ks-head"><h1>{t("kit.hello", { name: me.name })}</h1></div>
+      <div className="ks-cards">
+        {pages.map((p) => (
+          <a key={p.path} className="ks-card ks-card--link" href={link(p.path)}>
+            <Icon name={p.menu!.icon} size={26} />
+            <b>{t(p.title)}</b>
+          </a>
+        ))}
+      </div>
+    </>
+  );
+}
+
+const PRACTICE = ["admin", "principal", "teacher", "teacher2", "student1", "student2", "parent", "trustee"];
+/** Only practice: whom do these pages stand for? Module 3 puts the real sign-in here, and this list stays only on a PC. */
+function SignIn({ done }: { done: () => void }) {
+  const { t } = useTexts();
+  const as = (name: string) => (standIn.set(name), go("/"), done());
+  return (
+    <div className="ks-app ks-app--plain">
+      <Head />
+      <main id="content" className="ks-main ks-main--narrow">
+        <div className="ks-head"><h1>{t("kit.sign_in")}</h1></div>
+        <Notice kind="warning" title={t("kit.practice")} />
+        {["haifa", "bergen"].map((school) => (
+          <Card key={school} title={school}>
+            <div className="ks-row">{PRACTICE.map((who) => <Button key={who} small onClick={() => as(`${who}@${school}`)}>{who}</Button>)}</div>
+          </Card>
+        ))}
+        <Card title="uavatar"><div className="ks-row"><Button small onClick={() => as("platform@uavatar")}>platform</Button></div></Card>
+      </main>
+    </div>
+  );
+}

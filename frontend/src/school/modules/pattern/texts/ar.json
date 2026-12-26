@@ -1,0 +1,15 @@
+{
+  "pattern.title": "الإعلانات",
+  "pattern.about": "صفحة مثال تُظهر كيفية بناء وحدة.",
+  "pattern.practice": "في وضع التدريب فقط",
+  "pattern.new": "إعلان جديد",
+  "pattern.class": "الصف",
+  "pattern.text": "النص",
+  "pattern.hint": "جملة أو جملتان. يقرؤها جميع طلاب الصف.",
+  "pattern.writer": "كتبه",
+  "pattern.at": "التاريخ",
+  "pattern.do": "الإجراء",
+  "problem.no_class": "هذا الصف غير موجود.",
+  "problem.no_student": "هذا الطالب غير موجود.",
+  "problem.no_notice": "لم يعد هذا الإعلان موجودًا."
+}

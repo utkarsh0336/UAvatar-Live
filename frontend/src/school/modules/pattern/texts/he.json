@@ -1,0 +1,15 @@
+{
+  "pattern.title": "הודעות",
+  "pattern.about": "דף לדוגמה. הוא מראה איך בונים מודול.",
+  "pattern.practice": "רק במצב תרגול",
+  "pattern.new": "הודעה חדשה",
+  "pattern.class": "כיתה",
+  "pattern.text": "תוכן ההודעה",
+  "pattern.hint": "משפט אחד או שניים. כל תלמידי הכיתה קוראים את ההודעה.",
+  "pattern.writer": "נכתב על ידי",
+  "pattern.at": "תאריך",
+  "pattern.do": "פעולה",
+  "problem.no_class": "הכיתה הזאת לא קיימת.",
+  "problem.no_student": "התלמיד הזה לא קיים.",
+  "problem.no_notice": "ההודעה הזאת כבר לא קיימת."
+}

@@ -1,0 +1,207 @@
+"""The parts that everybody uses. The first tests look at the tables of ALL modules: a new table without the wall between schools makes them red."""
+from __future__ import annotations
+
+import uuid
+
+import psycopg
+import pytest
+
+from school import db, events, ids, rights
+from school.app import application, names
+from school.people import by_email
+from school.problems import Refused
+
+NO_SCHOOL = {"core.school", "core.platform_person"}  # these two are looked at below. A module names its own here only with a reason beside it
+MADE_BY_POSTGRES = ("pg_catalog", "information_schema", "public", "pg_toast")
+
+
+def tables(c) -> list[dict]:
+    return c.execute("""select n.nspname || '.' || c.relname as name, c.relrowsecurity as wall, c.oid,
+                               exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'school_id' and a.attnotnull) as has_school
+                        from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r', 'p') and n.nspname <> all(%s) order by 1""", (list(MADE_BY_POSTGRES),)).fetchall()
+
+
+def test_every_table_has_the_wall():
+    with db.pool().connection() as c:
+        for t in tables(c):
+            if t["name"] not in NO_SCHOOL:
+                assert t["has_school"], f"{t['name']} has no column school_id uuid not null"
+                assert t["wall"], f"{t['name']}: write select core.protect('{t['name']}'); under the table"
+
+
+def test_nothing_points_into_another_school(haifa, bergen):
+    with db.pool().connection() as c:
+        plain = c.execute("""select k.conrelid::regclass::text as t, k.confrelid::regclass::text as other from pg_constraint k join pg_namespace n on n.oid = k.connamespace
+                             where k.contype = 'f' and n.nspname <> all(%s) and cardinality(k.conkey) = 1 and k.confrelid <> 'core.school'::regclass
+                             and exists (select from pg_attribute a where a.attrelid = k.confrelid and a.attname = 'school_id')""", (list(MADE_BY_POSTGRES),)).fetchall()
+    assert not plain, f"{plain}: use core.link instead of references"
+    with db.school(bergen) as c:
+        strange = c.execute("select id from core.class limit 1").fetchone()["id"]
+    with pytest.raises(psycopg.errors.ForeignKeyViolation), db.school(haifa) as c:
+        c.execute("insert into core.class_student (class_id, person_id, school_id) values (%s, %s, %s)", (strange, haifa.id, haifa.school_id))
+
+
+def test_a_deleted_person_is_gone_everywhere(haifa):
+    with pytest.raises(ZeroDivisionError), db.school(haifa) as c:
+        who = c.execute("select person_id from core.event where kind = 'answer.given' limit 1").fetchone()["person_id"]
+        c.execute("delete from core.person where id = %s", (who,))
+        assert c.execute("select count(*) as n from core.event where person_id = %s", (who,)).fetchone()["n"] == 0
+        assert c.execute("select count(*) as n from core.tombstone where row_id = %s", (who,)).fetchone()["n"] == 1
+        raise ZeroDivisionError  # puts everything back
+
+
+def test_a_school_never_sees_a_row_of_another(haifa, bergen):
+    with db.pool().connection() as c:
+        every = [t["name"] for t in tables(c) if t["has_school"]]
+    for me, other in ((haifa, bergen), (bergen, haifa)):
+        with db.school(me) as c:
+            for name in every:
+                try:
+                    with c.transaction():
+                        rows = c.execute(f"select count(*) as n from {name} where school_id = %s", (other.school_id,)).fetchone()["n"]
+                except psycopg.errors.InsufficientPrivilege:
+                    continue  # a table that the service may not read at all
+                assert rows == 0, name
+            assert c.execute("select count(*) as n from core.school").fetchone()["n"] == 1
+            assert c.execute("select count(*) as n from core.person").fetchone()["n"] == 18
+
+
+def test_a_school_cannot_write_into_another(haifa, bergen):
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), db.school(haifa) as c:
+        c.execute("insert into core.subject (school_id, code, name) values (%s, 'x', 'x')", (bergen.school_id,))
+    with db.school(haifa) as c:
+        assert c.execute("update core.person set shown_name = 'x' where school_id = %s", (bergen.school_id,)).rowcount == 0
+        assert c.execute("delete from core.class where school_id = %s", (bergen.school_id,)).rowcount == 0
+
+
+def test_without_a_school_nothing_is_seen():
+    with db._as("school_app") as c:
+        assert c.execute("select count(*) as n from core.person").fetchone()["n"] == 0
+
+
+def test_the_platform_sees_schools_but_no_student():
+    with db.platform() as c:
+        assert c.execute("select count(*) as n from core.school").fetchone()["n"] == 2
+    for table in ("core.person", "core.event", "core.lesson", "core.audit"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), db.platform() as c:
+            c.execute(f"select * from {table}")
+
+
+def test_ids(haifa):
+    with db.school(haifa) as c:
+        found = [r["uid"] for r in c.execute("select uid from core.person union all select uid from core.class union all select uid from core.avatar").fetchall()]
+    assert len(set(found)) == len(found) == 21 and all(ids.tidy(u) == u for u in found)
+    one = found[0]
+    assert ids.tidy(one.lower().replace("-", " ")) == one
+    wrong = sum(ids.tidy(one[:i] + s + one[i + 1:]) != "" for i in (2, 3, 4, 5, 7, 8, 9) for s in ids.SIGNS if s != one[i])
+    assert wrong <= 7, "a single wrong sign has to be noticed nearly always"
+
+
+def test_an_id_never_changes(haifa):
+    with pytest.raises(psycopg.errors.RaiseException), db.school(haifa) as c:
+        c.execute("update core.person set uid = 'S-0000-0000' where id = %s", (haifa.id,))
+
+
+def test_events_only_grow(haifa):
+    with db.school(haifa) as c:
+        student = c.execute("select id from core.person where kind = 'student' limit 1").fetchone()["id"]
+        given = str(uuid.uuid4())
+        for _ in range(2):  # a classroom box may send the same one twice
+            assert events.record(c, haifa, "hand.raised", person=student, data={"seen_by": "student", "sure": 1}, id=given) == given
+        assert c.execute("select count(*) as n from core.event where id = %s", (given,)).fetchone()["n"] == 1
+        with pytest.raises(ValueError, match="needs"):
+            events.record(c, haifa, "hand.raised", person=student)
+        with pytest.raises(ValueError, match="no kind"):
+            events.record(c, haifa, "hand.waved")
+    for change in ("update core.event set kind = 'a.b'", "delete from core.event", "update core.audit set what = 'a.b'", "delete from core.audit"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), db.school(haifa) as c:
+            c.execute(change)
+
+
+def test_the_audit_log_shows_a_change(haifa):
+    with db.school(haifa) as c:
+        for i in range(3):
+            events.audit(c, haifa, "practice.done", str(i), step=i)
+    check = """select count(*) as n from (select a.*, lag(hash, 1, '') over (order by n) as real_before from core.audit a where school_id = %s) a
+               where a.before_hash <> a.real_before or a.hash <> core.audit_hash(row(a.id, a.school_id, a.n, a.at, a.person_id, a.what, a.target, a.detail, a.before_hash, a.hash, a.changed_at)::core.audit)"""
+    with db.pool().connection() as c:
+        assert c.execute(check, (haifa.school_id,)).fetchone()["n"] == 0
+        with pytest.raises(ZeroDivisionError), c.transaction():
+            c.execute("update core.audit set target = 'somebody else' where school_id = %s and n = 2", (haifa.school_id,))
+            assert c.execute(check, (haifa.school_id,)).fetchone()["n"] == 1
+            raise ZeroDivisionError  # puts it back
+
+
+def test_a_deletion_is_noted_for_the_classroom_boxes(haifa):
+    with db.school(haifa) as c:
+        gone = c.execute("insert into core.subject (school_id, code, name) values (%s, 'gone', 'Gone') returning id", (haifa.school_id,)).fetchone()["id"]
+        c.execute("delete from core.subject where id = %s", (gone,))
+        assert c.execute("select of_table from core.tombstone where row_id = %s", (gone,)).fetchone()["of_table"] == "core.subject"
+
+
+def test_who_may_ask(client, as_):
+    assert client.get("/health").json()["ok"]
+    no = client.get("/me")
+    assert no.status_code == 401 and no.json()["code"] == "sign_in"
+    me = client.get("/me", headers=as_("teacher@haifa")).json()
+    assert me["roles"] == ["teacher"] and me["positions"] == ["class_in_charge"] and me["uid"].startswith("T-")
+    assert client.get("/me", headers=as_("platform@uavatar")).json()["roles"] == ["platform_admin"]
+    assert client.get("/me", headers=as_("nobody@haifa")).status_code == 401
+
+
+def test_a_server_has_no_stand_ins(client, as_, monkeypatch):
+    monkeypatch.setenv("SCHOOL_LIVE", "1")
+    assert client.get("/me", headers=as_("admin@haifa")).status_code == 401
+
+
+def test_another_website_cannot_change_anything(client, as_):
+    headers = as_("admin@haifa")
+    assert client.post("/health", headers=headers | {"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/health", headers=headers | {"Origin": "http://testserver"}).status_code == 405
+    answer = client.get("/health")
+    assert answer.headers["cache-control"] == "no-store" and client.get("/nothing").json()["say"] == "There is no such call."
+
+
+def test_every_call_of_a_module_asks_who_it_is():
+    """Without a sign-in a module may answer only what stands here."""
+    open_calls = {("GET", "/health")}
+    from fastapi.testclient import TestClient
+    client = TestClient(application(), raise_server_exceptions=False)
+    for path, methods in client.get("/openapi.json").json()["paths"].items():
+        for method in methods:
+            if (method.upper(), path) not in open_calls and not methods[method].get("x-open"):
+                call = path
+                for part in methods[method].get("parameters", []):
+                    call = call.replace("{%s}" % part["name"], str(uuid.UUID(int=0)))
+                assert client.request(method, call, json={}).status_code == 401, f"{method.upper()} {path} answers without a sign-in. Use need(...), or openapi_extra={{'x-open': True}} with a reason"
+
+
+def test_the_practice_schools(haifa):
+    with db.school(haifa) as c:
+        assert c.execute("select count(*) as n from core.event where kind = 'answer.given'").fetchone()["n"] == 42
+        assert c.execute("select state from core.lesson").fetchone()["state"] == "approved"
+    assert by_email("student1@bergen.example").roles == {"student"} and isinstance(names(), list)
+
+
+def test_who_sees_whom_inside_a_school():
+    def seen(who):
+        me = by_email(f"{who}@haifa.example")
+        with db.school(me) as c:
+            return rights.classes(c, me), rights.students(c, me)
+    (teacher, hers), (teacher2, his), (admin, every), (student, only), (parent, child), (trustee, none) = (seen(w) for w in ("teacher", "teacher2", "admin", "student1", "parent", "trustee"))
+    assert len(admin) == 2 and len(every) == 12
+    assert len(teacher) == 2 and len(hers) == 12, "in charge of both"
+    assert len(teacher2) == 1 and len(his) == 4
+    assert len(student) == 1 and only == {by_email("student1@haifa.example").id} == child
+    assert parent == trustee == none == set()
+    me = by_email("teacher2@haifa.example")
+    with db.school(me) as c, pytest.raises(Refused):
+        rights.sees_student(c, me, only.pop())
+
+
+def test_a_stand_in_only_in_practice(monkeypatch):
+    from school.offers import ask
+    assert ask("nobody.nothing", 1, stand_in="until then") == "until then" == ask("pattern.nothing", stand_in="until then")
+    monkeypatch.setenv("SCHOOL_LIVE", "1")
+    with pytest.raises(RuntimeError):
+        ask("nobody.nothing", stand_in=True)

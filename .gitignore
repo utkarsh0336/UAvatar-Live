@@ -24,6 +24,7 @@ __pycache__/
 # --- Node ---
 node_modules/
 dist/
+dist-school/
 build/
 .next/
 .vite/
@@ -93,3 +94,6 @@ frontend/verify-out/
 
 # Sofia, the avatar of the home page: public, licensed web files (see licences/ in that folder), needed by the build
 !frontend/public/assets/sofia/**
+
+# --- The worktrees of the sessions that work side by side (docs/school/START.md) ---
+.claude/worktrees/

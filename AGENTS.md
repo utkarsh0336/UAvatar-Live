@@ -2,6 +2,10 @@
 
 These rules apply to every human or AI agent working in this repository.
 
+## A session of one module of the school platform
+- If the name of this folder begins with M and two digits (for example `.claude/worktrees/M05-quizzes`), the session works for that module only. Read [docs/school/START.md](docs/school/START.md) and do what stands there. Its rules are in [docs/school/RULES.md](docs/school/RULES.md); the next section and the log in `worklog/` are then not for you.
+- Any other name: go on with the next section.
+
 ## Every session: one common log for two devices
 - The owner works on a desktop and on a laptop, one at a time. The folder `worklog/` is the common memory of both.
 - **First thing in every session, before anything else:** do the routine "Start" in [worklog/START-HERE.md](worklog/START-HERE.md) and go on with "Next step" there. A greeting, "start" or "go on" from the owner is enough for that. If the owner asks for something else, do the routine first and then what they ask.
@@ -13,6 +17,9 @@ These rules apply to every human or AI agent working in this repository.
 - The separate image + script → recorded-video project is out of scope; never modify it from here.
 - Ask for missing information only when it blocks the current task; otherwise proceed and record the assumption.
 - After every prompt, update `docs/STATUS.md` (completed work, evidence, blockers, next steps) and `checklist.md`.
+
+## School platform
+- `school/`, `frontend/school.html`, `frontend/src/school` and `docs/school` belong to the sessions of the modules 2 to 16, which work side by side in folders of their own. The session of the Avatar Trainer (module 1) leaves them alone, except for a line in a status file there.
 
 ## Avatar Trainer
 - The custom module in `trainer/` turns photos of one person into a teacher at a smart board. Its rules, plan, 18 prompts and status are in [docs/avatar-trainer](docs/avatar-trainer/STATUS.md): read `RULES.md` and `STATUS.md` there before you work on it.

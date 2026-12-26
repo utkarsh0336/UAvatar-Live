@@ -4,12 +4,14 @@ import react from "@vitejs/plugin-react";
 export default defineConfig(({ mode, command }) => {
   // VITE_TRAINER=1: "Create your own avatar" works with the service of trainer/ on this PC. Without it these pages are the preview.
   // A build is for the public website: there it is always the preview, also on a PC that has the switch in its .env.local.
-  const env = loadEnv(mode, ".", ["VITE_TRAINER", "TRAINER_"]);
+  const env = loadEnv(mode, ".", ["VITE_TRAINER", "TRAINER_", "SCHOOL_"]);
   const trainer = command === "serve" && env.VITE_TRAINER === "1";
   return {
     plugins: [react()],
-    cacheDir: env.TRAINER_PAGE && `node_modules/.vite-${env.TRAINER_PAGE}`, // of its own, so that it can run beside `npm run dev`
+    cacheDir: (env.TRAINER_PAGE || env.SCHOOL_PAGE) && `node_modules/.vite-${env.TRAINER_PAGE || env.SCHOOL_PAGE}`, // of its own, so that it can run beside `npm run dev`
     define: { "import.meta.env.VITE_TRAINER": JSON.stringify(trainer ? "1" : "") },
+    // The pages of the schools (school.html, src/school) are a product of their own: `npm run build:school`. The build of the website does not hold them.
+    build: mode === "school" ? { outDir: "dist-school", rollupOptions: { input: "school.html" } } : undefined,
     server: {
       host: "127.0.0.1",
       port: 5173,
@@ -18,6 +20,8 @@ export default defineConfig(({ mode, command }) => {
       proxy: {
         "/api": { target: "http://127.0.0.1:8787" },
         "/ws": { target: "ws://127.0.0.1:8787", ws: true },
+        // The service of school/. `python -m school` says which port it has.
+        "/school-api": { target: `http://127.0.0.1:${env.SCHOOL_PORT ?? 8900}`, ws: true, rewrite: (path: string) => path.slice("/school-api".length) },
         ...(trainer && {
           "/trainer": {
             target: `http://127.0.0.1:${env.TRAINER_PORT ?? 8788}`,

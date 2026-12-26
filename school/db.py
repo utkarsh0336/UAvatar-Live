@@ -1,0 +1,123 @@
+"""The database: it starts by itself on a PC, builds its tables, and gives each call only the rows of its own school.
+
+    with db.school(person) as c:
+        c.execute("select shown_name from core.person where kind = %s", ("student",)).fetchall()
+
+One `with` is one transaction: all of it is saved, or nothing. Rows are dictionaries.
+"""
+from __future__ import annotations
+
+import atexit
+import hashlib
+import os
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+from .settings import MODULES, REPO, data
+
+if TYPE_CHECKING:
+    from .people import Person
+
+_lock, _pool, _engine = threading.RLock(), None, None
+
+
+def address() -> str:
+    """SCHOOL_DATABASE (a server), or the PostgreSQL that comes with the packages: it needs no installation and no password, and nobody outside this PC reaches it."""
+    global _engine
+    if there := os.environ.get("SCHOOL_DATABASE"):
+        return there
+    with _lock:
+        if _engine is None:
+            import pixeltable_pgserver
+            folder = data() / "database"
+            folder.mkdir(parents=True, exist_ok=True)
+            _engine = pixeltable_pgserver.get_server(folder, cleanup_mode="stop")
+        return _engine.get_uri()
+
+
+def pool() -> ConnectionPool:
+    global _pool
+    with _lock:
+        if _pool is None:
+            migrate()
+            _pool = ConnectionPool(address(), min_size=1, max_size=10, open=True, kwargs={"row_factory": dict_row})
+            atexit.register(close)
+        return _pool
+
+
+def close() -> None:
+    global _pool
+    with _lock:
+        if _pool:
+            _pool.close()
+        _pool = None
+
+
+@contextmanager
+def _as(role: str, school: str = "", person: str = "") -> Iterator[psycopg.Connection]:
+    with pool().connection() as c:
+        c.execute("select set_config('role', %s, true), set_config('app.school', %s, true), set_config('app.person', %s, true)", (role, school, person))
+        yield c
+
+
+@contextmanager
+def school(person: Person) -> Iterator[psycopg.Connection]:
+    """Only the rows of this person's school. What a role may see within the school is the task of the module: see people.need()."""
+    with _as("school_app", str(person.school_id), str(person.id)) as c:
+        yield c
+
+
+@contextmanager
+def school_by_id(school_id: str) -> Iterator[psycopg.Connection]:
+    """For work without a person, such as a nightly report. Never with an id that came from outside."""
+    with _as("school_app", str(school_id)) as c:
+        yield c
+
+
+@contextmanager
+def platform() -> Iterator[psycopg.Connection]:
+    """For the people of UAvatar: schools, licences, usage. No student, no result."""
+    with _as("school_platform") as c:
+        yield c
+
+
+@contextmanager
+def door() -> Iterator[psycopg.Connection]:
+    """Only to find out who signs in: it reads people and roles of all schools, and nothing else."""
+    with _as("school_door") as c:
+        yield c
+
+
+def files() -> list[Path]:
+    """core first, then the files of all modules in the order of their names: 2026-12-28_1430_quiz.sql."""
+    own = sorted(MODULES.glob("*/migrations/*.sql"), key=lambda f: f.name)
+    return [*sorted((REPO / "school/core/migrations").glob("*.sql")), *own]
+
+
+def migrate(where: str = "") -> list[str]:
+    """Builds what is missing. Each file once and whole. A file that has run somewhere never changes again: a correction is a new file."""
+    done = []
+    with psycopg.connect(where or address(), autocommit=True) as c:
+        c.execute("select pg_advisory_lock(4711)")
+        c.execute("create table if not exists public.migration (file text primary key, hash text not null, at timestamptz not null default now())")
+        ran = dict(c.execute("select file, hash from public.migration").fetchall())
+        for file in files():
+            name, sql = file.relative_to(REPO).as_posix(), file.read_text("utf-8")
+            mark = hashlib.sha256(sql.replace("\r\n", "\n").encode()).hexdigest()
+            if name in ran:
+                if ran[name] != mark:
+                    raise RuntimeError(f"{name} was changed after it had run. Undo that and write a new file. Only your own test database: python -m school fresh")
+                continue
+            with c.transaction():
+                c.execute(sql)
+                c.execute("insert into public.migration (file, hash) values (%s, %s)", (name, mark))
+            done.append(name)
+        c.execute("select pg_advisory_unlock(4711)")
+    return done

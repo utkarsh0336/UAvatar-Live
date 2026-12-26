@@ -1,0 +1,12 @@
+{
+  "session.started": {"who": "module 2", "fields": {"mode": "online, weak or offline"}},
+  "session.state": {"who": "module 2", "fields": {"from": "the state before", "to": "running, paused, taken_over or ended", "by": "teacher, avatar or line"}},
+  "session.mode": {"who": "module 9", "fields": {"from": "online, weak or offline", "to": "online, weak or offline"}},
+  "student.joined": {"who": "module 2", "fields": {"way": "code, qr, seat, login or teacher"}},
+  "student.left": {"who": "module 2", "fields": {}},
+  "hand.raised": {"who": "modules 2 and 10", "fields": {"seen_by": "student or camera", "sure": "0 to 1"}},
+  "question.asked": {"who": "module 2", "fields": {"way": "voice, text or picture", "text": "what was understood", "answered": "yes, not_sure or passed_on"}},
+  "answer.given": {"who": "module 5", "fields": {"question": "id in learning.question", "topic": "code of the topic", "right": "true, false or null while nobody has marked it", "points": "number", "of": "number", "way": "voice, text, picture or paper"}},
+  "homework.done": {"who": "module 5", "fields": {"homework": "id in learning.homework", "minutes": "number"}},
+  "topic.level": {"who": "module 6", "fields": {"topic": "code of the topic", "level": "0 to 1", "from": "number of answers"}}
+}

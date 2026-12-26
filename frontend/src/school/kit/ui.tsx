@@ -1,0 +1,172 @@
+import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { Icon, type IconName } from "../../components/Icon";
+import type { Refused } from "./api";
+import { useTexts } from "./texts";
+
+export { Dialog } from "../../components/Dialog";
+export { Icon };
+
+/** The buttons of the website: primary once on a page, secondary for the rest, ghost inside tables, danger for what cannot be undone. */
+export function Button({ kind = "secondary", icon, small, children, className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "ghost" | "danger"; icon?: IconName; small?: boolean }) {
+  return (
+    <button type="button" {...rest} className={`uav-btn uav-btn--${kind} ${small ? "ks-btn--small" : ""} ${className}`}>
+      {icon && <Icon name={icon} size={18} />}
+      {children}
+    </button>
+  );
+}
+
+interface Around {
+  label: string;
+  hint?: string;
+  error?: string;
+  optional?: boolean;
+}
+function Field({ label, hint, error, optional, id, children }: Around & { id: string; children: ReactNode }) {
+  const { t } = useTexts();
+  return (
+    <div className="uav-field">
+      <label className="uav-field__label" htmlFor={id}>
+        {label} {optional && <span className="uav-field__optional">({t("kit.optional")})</span>}
+      </label>
+      {children}
+      {hint && <p id={`${id}-hint`} className="uav-field__hint">{hint}</p>}
+      {error && <p id={`${id}-error`} className="uav-field__error" role="alert">{error}</p>}
+    </div>
+  );
+}
+const about = (id: string, a: Around) => ({ id, "aria-invalid": !!a.error, "aria-describedby": [a.hint && `${id}-hint`, a.error && `${id}-error`].filter(Boolean).join(" ") || undefined });
+
+export function TextInput({ label, hint, error, optional, ...rest }: Around & InputHTMLAttributes<HTMLInputElement>) {
+  const id = useId(), a = { label, hint, error, optional };
+  return (
+    <Field {...a} id={id}>
+      <input dir="auto" {...rest} {...about(id, a)} className="uav-input" required={!optional} />
+    </Field>
+  );
+}
+export function Select({ label, hint, error, optional, options, ...rest }: Around & { options: { value: string; label: string }[] } & SelectHTMLAttributes<HTMLSelectElement>) {
+  const id = useId(), a = { label, hint, error, optional };
+  return (
+    <Field {...a} id={id}>
+      <select {...rest} {...about(id, a)} className="uav-input uav-select-input">
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+export function Check({ label, ...rest }: { label: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <label className="ks-check">
+      <input type="checkbox" {...rest} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+const SIGN: Record<string, IconName> = { good: "check", warning: "alert", bad: "alert", info: "info" };
+/** A state is never only a colour: it always has its word, and here a sign too. */
+export function Pill({ kind = "info", children }: { kind?: "good" | "warning" | "bad" | "info"; children: ReactNode }) {
+  return (
+    <span className={`ks-pill ks-pill--${kind}`}>
+      <Icon name={SIGN[kind]} size={14} />
+      {children}
+    </span>
+  );
+}
+export function Notice({ kind = "info", title, children }: { kind?: "good" | "warning" | "bad" | "info"; title?: string; children?: ReactNode }) {
+  return (
+    <div className={`ks-notice ks-notice--${kind}`} role={kind === "bad" ? "alert" : "status"}>
+      <Icon name={SIGN[kind]} size={20} />
+      <div>
+        {title && <b>{title}</b>}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** What the service said when it said no, in the language of the user, with "Try again" if there is a way to try. */
+export function Wrong({ error, again }: { error?: Refused; again?: () => void }) {
+  const { t } = useTexts();
+  if (!error) return null;
+  const own = `problem.${error.problem.code}`, say = t(own);
+  return (
+    <Notice kind="bad" title={say === own ? error.problem.say : say}>
+      {error.problem.do && say === own && <p>{error.problem.do}</p>}
+      {again && <Button small onClick={again}>{t("kit.again")}</Button>}
+    </Notice>
+  );
+}
+export function Busy() {
+  const { t } = useTexts();
+  return <p className="ks-busy" role="status">{t("kit.loading")}</p>;
+}
+export function Empty({ title, children }: { title?: string; children?: ReactNode }) {
+  const { t } = useTexts();
+  return (
+    <div className="ks-empty">
+      <b>{title ?? t("kit.nothing")}</b>
+      {children}
+    </div>
+  );
+}
+export function PageHead({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
+  return (
+    <div className="ks-head">
+      <div>
+        <h1>{title}</h1>
+        {text && <p>{text}</p>}
+      </div>
+      {children && <div className="ks-head__do">{children}</div>}
+    </div>
+  );
+}
+export function Card({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section className="ks-card">
+      {title && <h2>{title}</h2>}
+      {children}
+    </section>
+  );
+}
+
+export interface Column<T> {
+  title: string;
+  cell: (row: T) => ReactNode;
+  /** Numbers stand at the end of their cell, in every direction of writing. */
+  number?: boolean;
+}
+/** On a phone each row becomes a card with the titles beside the values. */
+export function Table<T>({ title, columns, rows, rowKey }: { title: string; columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string }) {
+  if (!rows.length) return <Empty />;
+  return (
+    <table className="ks-table">
+      <caption className="ks-hidden">{title}</caption>
+      <thead>
+        <tr>
+          {columns.map((c) => (
+            <th key={c.title} scope="col" className={c.number ? "ks-number" : ""}>
+              {c.title}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={rowKey(row)}>
+            {columns.map((c) => (
+              <td key={c.title} data-title={c.title} className={c.number ? "ks-number" : ""}>
+                {c.cell(row)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

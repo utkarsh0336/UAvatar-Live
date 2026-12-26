@@ -1,0 +1,45 @@
+import { useSyncExternalStore } from "react";
+import { LANGUAGES, text, type Language, type Texts, type Values } from "./texts-core";
+
+/** Every module brings its own texts: modules/<name>/texts/en.json, he.json and ar.json. Every key begins with the name of the module. */
+const files = { ...import.meta.glob<Texts>("./texts/*.json", { eager: true, import: "default" }), ...import.meta.glob<Texts>("../modules/*/texts/*.json", { eager: true, import: "default" }) };
+const all = Object.fromEntries(LANGUAGES.map((l) => [l.code, {}])) as Record<Language, Texts>;
+for (const [file, texts] of Object.entries(files)) Object.assign(all[file.match(/(\w+)\.json$/)![1] as Language], texts);
+
+const KEPT = "uav-school-language";
+const known = (code: string | null | undefined): code is Language => LANGUAGES.some((l) => l.code === code);
+function first(): Language {
+  try {
+    const kept = localStorage.getItem(KEPT);
+    if (known(kept)) return kept;
+  } catch {
+    // a browser that keeps nothing
+  }
+  const wanted = navigator.language.slice(0, 2);
+  return known(wanted) ? wanted : "en";
+}
+let language = first();
+const listeners = new Set<() => void>();
+function show() {
+  const { code, dir } = LANGUAGES.find((l) => l.code === language)!;
+  document.documentElement.lang = code;
+  document.documentElement.dir = dir;
+}
+show();
+
+export function setLanguage(code: Language) {
+  language = code;
+  try {
+    localStorage.setItem(KEPT, code);
+  } catch {
+    // then it holds until the page is closed
+  }
+  show();
+  listeners.forEach((l) => l());
+}
+
+/** `const { t, language } = useTexts();  t("quizzes.left", { n: 3 })` */
+export function useTexts() {
+  const now = useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => language);
+  return { language: now, t: (key: string, values?: Values) => text(all, now, key, values), date: (at: string | Date, form: Intl.DateTimeFormatOptions = { dateStyle: "medium" }) => new Intl.DateTimeFormat(now, form).format(new Date(at)) };
+}

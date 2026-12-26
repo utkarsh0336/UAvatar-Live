@@ -2,6 +2,7 @@
 
 This folder is the common memory of the desktop and the laptop. Claude reads this file first in every session, on both devices, and goes on by itself with "Next step".
 What was done on which day stands in one file for each day: [2026-12-26.md](2026-12-26.md) is the newest, [before-2026-12-25.md](before-2026-12-25.md) holds everything before it.
+**Does the name of this folder begin with M and two digits (`.claude/worktrees/M05-quizzes`)?** Then stop here: the session works for one module of the school platform, and [docs/school/START.md](../docs/school/START.md) is its start.
 The owner's plan for the work of now is the PDF [Avatar_Trainer_backend_prompts_English.pdf](Avatar_Trainer_backend_prompts_English.pdf). The same 18 prompts as text, one file each: [prompts](../docs/avatar-trainer/prompts/README.md).
 
 **Aapke liye (simple Hindi):**
@@ -60,7 +61,7 @@ Is repo (UAvatar-Live) par aage ka kaam karo. Desktop ne 26 December 2026 ko sab
 4. Commit and push. Look at GitHub's `main` to prove that everything arrived. Then "Handed over" may say yes.
 5. Private files that the other device needs are never in git: name each one and where the owner has to copy it.
 
-Only one device works at a time. Never both.
+Only one device works at a time. Never both. (Several sessions on that one device are fine: the modules of the school platform.)
 
 ## Everything so far
 
@@ -73,11 +74,13 @@ Only one device works at a time. Never both.
 | Sofia | 3D avatar on the first page: 215 recorded lines, chosen by fixed rules, no language model | live | [STATUS](../docs/STATUS.md) |
 | Education prototype | Nancy teaches at a chalkboard | a prototype, not part of the website | [README](../education/README.md) |
 | **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompts 1 to 9, 11 and 12 of 18 are done, 10 is ready in code: seven of its twelve clips are final, five wait for the owner's look. The whole way works in the browser. Pictures, poses, the first clips and the voice are real now; the live face is ready, but live it needs a larger card | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md), [the owner's PDF](Avatar_Trainer_backend_prompts_English.pdf) |
+| **School platform** | sixteen modules after the owner's requirements PDF: classes, people, knowledge, quizzes, reports, languages, offline and more. The Avatar Trainer is module 1 | **being built now** by one Claude Code session for each module, side by side on one PC, each in its own worktree (`.claude/worktrees/M05-quizzes`). The common foundation is there. `school\open` shows how far each one is | [plan](../docs/school/PLAN.md) |
 | Work of 23 December on the desktop | sales, education and training as modules, classroom, 20 avatars | set aside, not on GitHub: local branch `backup/studio-classroom-2026-12-23` on the desktop. It clashes with the new website. Do not merge it unless the owner asks | |
 
 ## What the owner has decided
 
 - **GitHub:** the repository is public, and that is fine for the owner (25 December 2026). So nothing private may ever go in. Only `main`. No other branches there, never a forced push. Both devices pull before the work and push after it.
+- **Sixteen modules** (26 December 2026): one Claude Code session for each, side by side on the PC that has the turn: from the night of 26 December on the laptop, from 28 December on the desktop. The aim is 20 January 2027. This log, "Now" and "Next step" are only for module 1, the Avatar Trainer. The others keep their status in `docs/school/status`. Only Claude Code, no other AI.
 - **Avatar Trainer:** when a prompt is completely done, the next one starts without asking (25 December 2026). The desktop stopped after prompt 4; from prompt 5 on the owner goes on from the laptop. Prompts 14 to 17 still need the owner's yes, with a place and a limit.
 - **Clips that are not final** are made better later, on a free cloud GPU (26 December 2026). The seven final ones are never made again.
 - **Money:** free first. No rented GPU, no paid service, no new account without the owner's yes to exactly that run, with a limit in rupees. The desktop's own RTX 3050 may be used.

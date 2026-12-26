@@ -1,0 +1,15 @@
+{
+  "pattern.title": "Notices",
+  "pattern.about": "An example page. It shows how a module is built.",
+  "pattern.practice": "Only in practice mode",
+  "pattern.new": "New notice",
+  "pattern.class": "Class",
+  "pattern.text": "Text",
+  "pattern.hint": "One or two sentences. Every student of the class reads it.",
+  "pattern.writer": "Written by",
+  "pattern.at": "Date",
+  "pattern.do": "Action",
+  "problem.no_class": "This class does not exist.",
+  "problem.no_student": "This student does not exist.",
+  "problem.no_notice": "This notice does not exist any more."
+}
