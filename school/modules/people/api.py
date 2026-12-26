@@ -130,12 +130,21 @@ def where_from(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
-def wait(c: psycopg.Connection, login: str, address: str) -> int:
-    """Seconds until the next try. After 5 wrong tries for one name: 30 seconds, then twice as long each time, at most 15 minutes. After 100 wrong tries from one address in
-    15 minutes (a whole school can sit behind one address): 15 minutes. A right try starts the count again."""
-    row = c.execute("""with since as (select coalesce(max(at), '-infinity') as at from people.attempt where login = %(login)s and ok)
+def login_key(text: str) -> str:
+    """One key for every spelling of a name: an ID in any form ("s ceng w8t1", "S--CENG-W8T1"), an e-mail in any case."""
+    return guard.keyed("login", ids.tidy(text) or text.strip().lower())
+
+
+def wait(c: psycopg.Connection, login: str, address: str, found: list[Account] = ()) -> int:
+    """Seconds until the next try. After 5 wrong tries for one person: 30 seconds, then twice as long each time, at most 15 minutes. After 100 wrong tries from one address in
+    15 minutes (a whole school can sit behind one address): 15 minutes. A right try starts the count again. The tries for a person count together, whether he was
+    named by his ID in any spelling or by his e-mail (`found`: everybody whom the typed name names)."""
+    keys = sorted({login} | {login_key(k) for a in found for k in (a.uid, a.email) if k})
+    row = c.execute("""with mine as (select at, ok from people.attempt where login = any(%(keys)s) or (person_id = any(%(people)s::uuid[]) and step <> 'factor')),
+                            since as (select coalesce(max(at), '-infinity') as at from mine where ok)
                        select count(*) as wrong, extract(epoch from max(a.at) + make_interval(secs => least(30 * 2 ^ greatest(count(*) - 5, 0), 900)) - now()) as left_over
-                       from people.attempt a, since where a.login = %(login)s and not a.ok and a.at > greatest(since.at, now() - interval '15 minutes')""", {"login": login}).fetchone()
+                       from mine a, since where not a.ok and a.at > greatest(since.at, now() - interval '15 minutes')""",
+                    {"keys": keys, "people": [a.id for a in found]}).fetchone()
     if row["wrong"] >= 5 and row["left_over"] > 0:
         return int(row["left_over"]) + 1
     row = c.execute("""select count(*) as wrong, extract(epoch from min(at) + interval '15 minutes' - now()) as left_over from people.attempt
@@ -150,10 +159,23 @@ def note(login: str, address: str, step: str, ok: bool, who: Account | None = No
         c.execute("insert into people.attempt (address, login, person_id, school_id, step, ok) values (%s, %s, %s, %s, %s, %s)",
                   (address, login, who.id if who else None, (who.school_id or None) if who else None, step, ok))
     if who and log:
-        me = who.person(1)
-        with db.school(me) if who.school_id else db.platform() as c:  # UAvatar's own people: core.platform_audit
-            for what in log:
-                events.audit(c, me, what, who.uid, step=step, address=address)
+        logged(who.person(1), log, who.uid, step=step, address=address)
+
+
+def logged(me: Person, what: str | tuple[str, ...], whom: str, **detail) -> None:
+    """Into the audit log of the school (PDF 9.5), or for UAvatar's own people into core.platform_audit."""
+    with db.school(me) if me.school_id else db.platform() as c:
+        for one in (what,) if isinstance(what, str) else what:
+            events.audit(c, me, one, whom, **detail)
+
+
+def about(a: Account) -> tuple[str, ...]:
+    """What a password may not be made of: the person's names, e-mail and ID, and the name of his school."""
+    if not a.school_id:
+        return a.about
+    with db.school_by_id(a.school_id) as c:  # the id comes from our own database
+        row = c.execute("select name from core.school where id = %s", (a.school_id,)).fetchone()
+    return a.about + ((row["name"],) if row else ())
 
 
 def slowed(seconds: int) -> Refused:
@@ -239,11 +261,12 @@ def ways() -> Ways:
 
 @router.post("/sign-in", openapi_extra=OPEN)
 def sign_in(typed: SignIn, request: Request, answer: Response) -> Step:
-    address, login = where_from(request), guard.keyed("login", typed.login.strip().lower())
+    address, login = where_from(request), login_key(typed.login)
     with db.door() as c:
-        if seconds := wait(c, login, address):
+        named = accounts(c, typed.login)
+        if seconds := wait(c, login, address, named):
             raise slowed(seconds)
-        found = [a for a in accounts(c, typed.login) if a.secret.get("password")]
+        found = [a for a in named if a.secret.get("password")]
     right = None
     for a in found or [None]:  # the same work when nobody has this name
         if guard.check_password(typed.password, a.secret["password"] if a else "") and not right:
@@ -303,12 +326,14 @@ def enrol(typed: Code, request: Request, answer: Response) -> Step:
         login = guard.keyed("factor", a.id)
         if seconds := wait(c, login, address):
             raise slowed(seconds)
-        s = c.execute(f"select factor from {a.table} where {a.key} = %s", (a.id,)).fetchone()
-        step = guard.check_code(guard.unseal(s["factor"], a.id), typed.code, 0) if s and s["factor"] else 0
+        s = c.execute(f"select factor, factor_on, factor_step from {a.table} where {a.key} = %s for update", (a.id,)).fetchone()
+        if not s or not s["factor"] or s["factor_on"]:  # meanwhile set up in another window: this step is old
+            raise Refused(401, "This sign-in took too long. Please begin again.", code="sign_in_again")
+        step = guard.check_code(guard.unseal(s["factor"], a.id), typed.code, s["factor_step"] or 0)
         if step:
             c.execute(f"update {a.table} set factor_on = true, factor_step = %s, signed_in_at = now() where {a.key} = %s", (step, a.id))
             made = spare_codes(c, a)
-            c.execute("delete from people.session where token = %s", (token,))
+            c.execute("delete from people.session where person_id = %s and step in ('enrol', 'factor')", (a.id,))  # every other unfinished sign-in begins again
             session(c, a, "in", 2, address, answer)
     note(login, address, "factor", bool(step), a, *(["people.factor_on", "people.signed_in"] if step else ["people.sign_in_failed"]))
     if not step:
@@ -319,14 +344,15 @@ def enrol(typed: Code, request: Request, answer: Response) -> Step:
 @router.post("/start", openapi_extra=OPEN)
 def start(typed: Start, request: Request, answer: Response) -> Step:
     """The first time, or after a new card: the start code from the office and a password of one's own. It works once."""
-    address, login = where_from(request), guard.keyed("login", typed.login.strip().lower())
+    address, login = where_from(request), login_key(typed.login)
     code = guard.tidy_code(typed.code)
     with db.door() as c:
-        if seconds := wait(c, login, address):
+        named = accounts(c, typed.login)
+        if seconds := wait(c, login, address, named):
             raise slowed(seconds)
-        found = [a for a in accounts(c, typed.login) if a.secret.get("start_code") and datetime.fromisoformat(a.secret["start_until"]) > datetime.now().astimezone()]
+        found = [a for a in named if a.secret.get("start_code") and datetime.fromisoformat(a.secret["start_until"]) > datetime.now().astimezone()]
         right = next((a for a in found if guard.keyed("start", a.id, code) == a.secret["start_code"]), None)
-        problem = right and guard.password_problem(typed.password, *right.about)
+    problem = right and guard.password_problem(typed.password, *about(right))
     if not right:
         note(login, address, "start", False, found[0] if len(found) == 1 else None, "people.sign_in_failed")
         raise Refused(401, "The name or the start code is not right.", "Check both. A start code works once and for 14 days; the office of your school gives you a new one.", code="wrong_start")
@@ -399,16 +425,14 @@ def password(typed: NewPassword, request: Request, answer: Response, me: Person 
     if not guard.check_password(typed.old, a.secret["password"]):
         note(login, address, "password", False, a, "people.sign_in_failed")
         raise Refused(401, "The old password is not right.", code="wrong_password")
-    if problem := guard.password_problem(typed.new, *a.about):
+    if problem := guard.password_problem(typed.new, *about(a)):
         raise Refused(422, "This password is not safe enough.", code=problem)
     with db.door() as c:
         c.execute(f"update {a.table} set password = %s, password_at = now() where {a.key} = %s", (guard.hash_password(typed.new), a.id))
         c.execute("delete from people.session where person_id = %s", (a.id,))
         if request.cookies.get(cookie()):  # signed in with a cookie, not a practice stand-in: this device stays in
             session(c, a, "in", me.factors, address, answer)
-    if a.school_id:
-        with db.school(me) as c:
-            events.audit(c, me, "people.password_changed", a.uid)
+    logged(me, "people.password_changed", a.uid)
 
 
 @router.post("/sign-out-everywhere", status_code=204)
@@ -416,9 +440,7 @@ def everywhere(answer: Response, me: Person = need(*EVERYONE)) -> None:
     with db.door() as c:
         c.execute("delete from people.session where person_id = %s", (me.id,))
     answer.delete_cookie(cookie(), path="/", httponly=True, samesite="strict", secure=not practice())
-    if me.school_id:
-        with db.school(me) as c:
-            events.audit(c, me, "people.signed_out_everywhere", me.uid)
+    logged(me, "people.signed_out_everywhere", me.uid)
 
 
 class Spare(BaseModel):
@@ -438,9 +460,7 @@ def new_spare_codes(typed: Code, request: Request, me: Person = need(*EVERYONE))
     note(login, address, "factor", ok, a, *([] if ok else ["people.sign_in_failed"]))
     if not ok:
         raise Refused(401, "This code is not right.", "Type the six digits that your phone app shows now.", code="wrong_code")
-    if a.school_id:
-        with db.school(me) as c:
-            events.audit(c, me, "people.spare_codes_made", a.uid)
+    logged(me, "people.spare_codes_made", a.uid)
     return Spare(spare=made)
 
 

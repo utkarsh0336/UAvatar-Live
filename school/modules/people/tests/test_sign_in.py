@@ -277,3 +277,83 @@ def test_no_password_and_no_code_is_ever_written_down(client, as_):
 
 def test_the_page_knows_the_way():
     assert fresh().get("/people/ways").json() == {"practice": True, "shortest": 12, "factor_for": ["platform_admin", "school_admin", "teacher"]}
+
+
+WRONG = "a wrong guess, again"
+
+
+def test_every_spelling_of_an_id_counts_for_the_same_person(client, as_):
+    made = card(client, as_, "student2@bergen")
+    first_time(fresh(), made["uid"], made["code"])
+    plain = made["uid"].replace("-", "")  # as SCENGW8T1
+    for typed in (plain, f"{plain[0]} {plain[1:5]} {plain[5:]}", f"{plain[0]}--{plain[1:5]}-{plain[5:]}", f"{plain[0]}  {plain[1:5]}  {plain[5:]}".lower(), made["login"].upper()):
+        assert fresh().post("/people/sign-in", json={"login": typed, "password": WRONG}).status_code == 401
+    for typed in (made["uid"], made["login"], plain):
+        assert fresh().post("/people/sign-in", json={"login": typed, "password": GOOD}).status_code == 429, typed
+
+
+def test_the_e_mail_and_the_id_of_a_teacher_count_together(client, as_):
+    made = card(client, as_, "teacher@bergen")
+    first_time(fresh(), made["login"], made["code"])
+    for typed in [made["login"]] * 3 + [made["uid"]] * 2:
+        assert fresh().post("/people/sign-in", json={"login": typed, "password": WRONG}).status_code == 401
+    for typed in (made["login"], made["uid"].lower()):
+        assert fresh().post("/people/sign-in", json={"login": typed, "password": GOOD}).status_code == 429, typed
+
+
+def test_a_caller_cannot_choose_the_address_that_is_counted(monkeypatch):
+    from urllib.error import HTTPError
+    from urllib.request import Request as Asking, urlopen
+
+    from school.settings import serving
+    from school.tests.test_serving import served
+    monkeypatch.delenv("SCHOOL_PROXY", raising=False)
+    monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+    login = f"nobody-{uuid.uuid4().hex[:8]}@nowhere.example"
+    with served(application(), **serving()) as base:
+        asking = Asking(base + "/people/sign-in", data=json.dumps({"login": login, "password": WRONG}).encode(),
+                        headers={"Content-Type": "application/json", "X-Forwarded-For": "203.0.113.9"}, method="POST")
+        with pytest.raises(HTTPError) as said:
+            urlopen(asking, timeout=10)
+        assert said.value.code == 401
+    with db.door() as c:
+        assert [r["address"] for r in c.execute("select address from people.attempt where login = %s", (api.login_key(login),)).fetchall()] == ["127.0.0.1"]
+
+
+def test_a_code_counts_once_also_when_the_factor_is_set_up(client, as_):
+    made = card(client, as_, "teacher2@haifa")
+    first = fresh()
+    assert first_time(first, made["login"], made["code"]).json()["next"] == "enrol"
+    second = fresh()
+    step = second.post("/people/sign-in", json={"login": made["login"], "password": GOOD}).json()
+    assert step["next"] == "enrol"
+    code = code_now(step["key"])
+    assert second.post("/people/enrol", json={"code": code}).json()["next"] == "done"
+    again = first.post("/people/enrol", json={"code": code})
+    assert again.status_code == 401 and first.get("/me").status_code == 401, "the older window cannot use the same code"
+    with db.door() as c:
+        assert c.execute("select count(*) as n from people.session where person_id = %s and step <> 'in'", (made["id"],)).fetchone()["n"] == 0
+
+
+def test_the_changes_of_uavatars_admin_are_in_the_platforms_log():
+    line = platform("keeper@uavatar.example", "Keeper Practice")
+    code = line.split("start code ")[1].split()[0]
+    me = fresh()
+    step = first_time(me, "keeper@uavatar.example", code).json()
+    assert me.post("/people/enrol", json={"code": code_now(step["key"])}).json()["next"] == "done"
+    person = signed_in(Request({"type": "http", "headers": [(b"cookie", f"{api.cookie()}={me.cookies.get(api.cookie())}".encode())]}))
+    assert me.post("/people/spare-codes", json={"code": code_now(step["key"], 1)}).status_code == 200
+    assert me.post("/people/password", json={"old": GOOD, "new": "seven green kites over the harbour"}).status_code == 204
+    assert me.post("/people/sign-out-everywhere").status_code == 204
+    with db.platform() as c:
+        done = {r["what"] for r in c.execute("select what from core.platform_audit where person_id = %s", (person.id,)).fetchall()}
+    assert done >= {"people.spare_codes_made", "people.password_changed", "people.signed_out_everywhere"}
+
+
+def test_a_password_may_not_be_the_name_of_the_school(client, as_):
+    made = card(client, as_, "teacher@haifa")
+    said = first_time(fresh(), made["login"], made["code"], "Haifa Practice School")
+    assert said.status_code == 422 and said.json()["code"] == "password_personal"
+    assert first_time(fresh(), made["login"], made["code"]).status_code == 200, "the start code is still good after a refused password"
+    changed = client.post("/people/password", json={"old": GOOD, "new": "haifa practice school 2026"}, headers=as_("teacher@haifa"))
+    assert changed.status_code == 422 and changed.json()["code"] == "password_personal"
