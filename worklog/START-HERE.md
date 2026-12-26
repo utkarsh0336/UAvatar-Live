@@ -11,30 +11,31 @@ The owner's plan for the work of now is the PDF [Avatar_Trainer_backend_prompts_
 3. Device badalna ho to likho: **device change**. Claude test karega, aaj ki file likhega, push karega aur batayega ki koi file haath se copy karni hai ya nahi.
 4. Ek time par sirf ek device. "device change" ka jawab aane ke baad hi doosra device chalao.
 
-**Laptop par pehli baar** (sirf ek baar; uske baad "start" kaafi hai). Pehle `avatar-trainer-kit (1).zip` (43 MB) laptop ke Downloads mein rakho, phir yeh message Claude ko do:
+**Laptop par yeh message Claude ko do** (sirf ek baar, 26 December 2026 ke handoff ke liye; uske baad **start** kaafi hai). Pehle `eitan-laptop.zip` laptop ke Downloads mein rakho:
 
 ```text
-Is repo (UAvatar-Live) par aage ka kaam karo. Desktop par Avatar Trainer ke prompt 1 se 4 poore ho chuke hain aur GitHub par hain. Ab is laptop par prompt 5 se khud aage badho.
+Is repo (UAvatar-Live) par aage ka kaam karo. Desktop ne 26 December 2026 ko sab kuch GitHub par daal diya hai. Ab kaam sirf is laptop par chalega.
 
-1. Pehle "git status", phir "git pull --rebase origin main". Is laptop par koi aisa change mile jo kisi log mein nahi likha hai, to usse chhedne se pehle mujhse poochho.
-2. worklog/START-HERE.md padho aur uska "Start" karo. Phir docs/avatar-trainer mein RULES.md, STATUS.md aur PLAN.md padho.
-3. Kit (avatar-trainer-kit (1).zip) Downloads mein hai. Ek baar setup chalao: powershell -ExecutionPolicy Bypass -File trainer\setup.ps1
-   Phir saare tests: python -m trainer test (agar laptop par Python nahi hai, to "python" ki jagah wahi command lo jo setup ke ant mein dikhe). Sab pass hone chahiye, tabhi aage badho.
-4. docs/avatar-trainer/prompts/05.md ka kaam poora karo: "Done when" ki har line sach mein try karo, saare tests chalao, aur jo bane usse khud dekho.
-5. Prompt poora hone par: commit, git pull --rebase, main par push, GitHub ke checks green, phir STATUS.md aur worklog update. Uske baad agla prompt khud shuru karo: 5, 6, 7. Ek time par ek hi prompt.
-6. Prompt 7 ke baad ruk jao aur mujhe batao: 8 se 12 desktop par honge. 14 se 17 mere haan aur rupaye ki limit ke bina kabhi shuru mat karo.
-7. Kharcha 0 rupaye: koi cloud GPU, paid service ya naya account nahi. Photo, awaaz, key ya private file git mein kabhi nahi. Live website ko mat chhedo.
-8. Mujhe chhote, simple Hinglish mein jawab do, time IST mein. Har prompt ke baad batao: kya ban gaya, main kaise dekhu, kya test hua, kya nahi hua.
+1. Pehle "git status", phir "git pull --rebase origin main". Koi aisa change mile jo kisi log mein nahi likha hai, to usse chhedne se pehle mujhse poochho.
+2. worklog/START-HERE.md padho aur uska "Start" karo. Phir worklog/2026-12-26.md (aakhri hissa "Hand-over"), aur docs/avatar-trainer mein RULES.md, STATUS.md aur PLAN.md.
+3. Eitan ki private zip (eitan-laptop.zip) Downloads mein hai. Uska README.txt padho aur waise hi rakho. Purana "avatars\eitan" folder delete mat karo, alag rakh do. Zip na mile to mujhe batao aur bina uske aage badho.
+4. Saare tests chalao: python -m trainer test. Sab pass hone chahiye, tabhi aage badho.
+5. Zip ka demo\index.html kholo aur mujhe yeh paanch clips dikhao: board ki taraf mudna, class ki taraf mudna, side hatna, point karna, sawaal poochhna. Main har ek ke liye "final" ya "final nahi" bolunga. Jawab STATUS.md mein prompt 10 ki table mein likho. Jo saat clips final hain, unhe dobara kabhi mat banao. Jo final nahi hai, woh baad mein free cloud GPU par banegi. Is laptop par koi clip mat banao.
+6. Phir docs/avatar-trainer/prompts/13.md poora karo (AMD, Modal aur RunPod: ready, par use nahi). Koi machine kiraye par mat lo, koi account ya key mat banao, kharcha 0 rupaye. "Done when" ki har line sach mein try karo. Saath mein yeh bhi: haath se banayi hui machine wali jagah (amd) NVIDIA card ke saath bhi chale, taaki baad mein koi bhi free cloud GPU (jaise AceCloud) lag sake.
+7. Prompt 13 ke baad ruk jao. Estimate ki table dikhao (har jagah kitne ghante, kitne rupaye) aur batao kaunsi jagah lena chahiye. Prompt 14 se 17 meri haan, jagah aur rupaye ki limit ke bina kabhi shuru mat karo.
+8. Har poore step ke baad: tests, commit, git pull --rebase, main par push, GitHub ke checks green, phir STATUS.md aur worklog update.
+9. Repo public hai: photo, awaaz, clip, key ya private file git mein kabhi nahi. Live website ko mat chhedo.
+10. Mujhe chhote, simple Hinglish mein jawab do, time IST mein. Prompt ke baad batao: kya bana, main kaise dekhu, kya test hua, kya nahi hua.
 ```
 
 ## Now
 
 | | |
 |---|---|
-| **Turn** | free since the evening of 26 December 2026: the laptop may go on |
-| **Handed over** | yes, all code is on GitHub. The desktop may still make clips at night: that changes only its private folder, nothing in git |
-| **Next step** | Avatar Trainer, **prompt 13 of 18**, only when the owner says so: [AMD, Modal and RunPod, ready but not used](../docs/avatar-trainer/prompts/13.md), after the [rules](../docs/avatar-trainer/RULES.md) and the [status](../docs/avatar-trainer/STATUS.md) of the module. The desktop stopped after 12. Still open from prompt 10, only on the desktop: the clips that the owner has to accept (table in STATUS.md of the module). Prompts 14 to 17 only with the owner's yes and a limit in rupees |
-| **Waits for the owner** | nothing for prompts 6 and 7. The six pictures of the cards, see "Only on one device" |
+| **Turn** | the laptop, since the evening of 26 December 2026 |
+| **Handed over** | yes, on 26 December 2026: all code is on GitHub. The desktop makes nothing more by itself |
+| **Next step** | On the laptop. **1.** The owner looks at the five clips of prompt 10 that are not final yet (`to_board_1`, `to_class_1`, `step_aside`, `point_2`, `ask_1`), on the page in the private zip, see “Only on one device”. The answers go into the table of prompt 10 in the [status](../docs/avatar-trainer/STATUS.md) of the module; when all twelve are accepted, prompt 10 is done. What is not final is made better later on a free cloud GPU, not on the laptop. **2.** Then Avatar Trainer, **prompt 13 of 18**: [AMD, Modal and RunPod, ready but not used](../docs/avatar-trainer/prompts/13.md), after the [rules](../docs/avatar-trainer/RULES.md). The owner starts it with the message above. After 13: stop, show the estimate, wait. Prompts 14 to 17 only with the owner's yes, a place and a limit in rupees |
+| **Waits for the owner** | the look at the five clips above. The six pictures of the cards, see “Only on one device” |
 
 ## Routine
 
@@ -71,13 +72,14 @@ Only one device works at a time. Never both.
 | Nancy, live video call | FlashTalk-14B on eight rented GPUs was fast enough in a test on 22 December | not live; every run needs the owner's yes and a limit | [plan](../docs/FLASHTALK_LIVE_PLAN.md) |
 | Sofia | 3D avatar on the first page: 215 recorded lines, chosen by fixed rules, no language model | live | [STATUS](../docs/STATUS.md) |
 | Education prototype | Nancy teaches at a chalkboard | a prototype, not part of the website | [README](../education/README.md) |
-| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompts 1 to 9, 11 and 12 of 18 are done, 10 is ready in code and its clips wait for the owner. The whole way works in the browser. Pictures, poses, the first clips and the voice are real now; the live face is ready, but live it needs a larger card | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md), [the owner's PDF](Avatar_Trainer_backend_prompts_English.pdf) |
+| **Avatar Trainer** | photos in, a teacher at a smart board out | **being built now**: prompts 1 to 9, 11 and 12 of 18 are done, 10 is ready in code: seven of its twelve clips are final, five wait for the owner's look. The whole way works in the browser. Pictures, poses, the first clips and the voice are real now; the live face is ready, but live it needs a larger card | [STATUS](../docs/avatar-trainer/STATUS.md), [prompts](../docs/avatar-trainer/prompts/README.md), [the owner's PDF](Avatar_Trainer_backend_prompts_English.pdf) |
 | Work of 23 December on the desktop | sales, education and training as modules, classroom, 20 avatars | set aside, not on GitHub: local branch `backup/studio-classroom-2026-12-23` on the desktop. It clashes with the new website. Do not merge it unless the owner asks | |
 
 ## What the owner has decided
 
 - **GitHub:** the repository is public, and that is fine for the owner (25 December 2026). So nothing private may ever go in. Only `main`. No other branches there, never a forced push. Both devices pull before the work and push after it.
 - **Avatar Trainer:** when a prompt is completely done, the next one starts without asking (25 December 2026). The desktop stopped after prompt 4; from prompt 5 on the owner goes on from the laptop. Prompts 14 to 17 still need the owner's yes, with a place and a limit.
+- **Clips that are not final** are made better later, on a free cloud GPU (26 December 2026). The seven final ones are never made again.
 - **Money:** free first. No rented GPU, no paid service, no new account without the owner's yes to exactly that run, with a limit in rupees. The desktop's own RTX 3050 may be used.
 - **Answers to the owner:** simple Hindi in Roman letters, short. Times in IST. Show pictures and demos where there are any.
 - **Avatars:** they have to look like a real person: natural, never generated or robotic, and the face must never change. An AI-made teacher is never called a real person. No job labels: any avatar can do anything.
@@ -93,7 +95,7 @@ Only one device works at a time. Never both.
 | Laptop | six pictures of the cards in `frontend/public/local-media/`: `noa.jpg`, `eitan.jpg`, `riya.jpg`, `daniel.jpg`, `meera.jpg`, `kabir.jpg` | the cards on the desktop show letters until they are copied |
 | Laptop | key and script for the deploy of the website | a new deploy |
 | Desktop | RTX 3050: prompts 8 to 12 and 18 of the Avatar Trainer | real work on a GPU |
-| Desktop | the finished pictures, poses, clips and voice of the avatar Eitan, in the private folder of the module (`avatars/eitan`), and the page to look at them | the teacher with real movements on the laptop. Everything else (code, tests, prompt 13) works without them. The owner copies that folder by hand, never through git |
+| Desktop | the avatar Eitan (pictures, poses, twelve clips, voice, the lesson) and the page to look at the clips, all in one file: `eitan-laptop.zip` (83 MB), in the private folder of the module | the owner carries it over by hand, never through git. A README in it says where it goes: `eitan` into `avatars` of the private folder of the module, after the old `eitan` there has been put aside; `demo/index.html` opens in any browser. Everything else (code, tests, prompt 13) works without it |
 | Desktop | sales library, router model and GPU speech of Nancy, outside the repository | Nancy at full speed on this PC; the live site does not need them |
 | Both, by hand | the newest `avatar-trainer-kit*.zip` in Downloads; `.env` files | the private files of the Avatar Trainer, unpacked by its setup command; keys never go into git or into the chat |
 
