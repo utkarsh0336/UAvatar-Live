@@ -147,3 +147,16 @@ def test_files_limits(client, as_):
     assert client.post("/languages/files", files=many[:1]).status_code == 401
     other = client.post("/languages/files", headers=as_("student1@haifa") | {"Origin": "https://elsewhere.example"}, files=many[:1])
     assert other.status_code == 403, "another website cannot send files here"
+
+
+def test_what_module_7_holds_about_a_person(client, as_, clean):
+    from school.modules.languages.offers import export_person
+    student = by_email("student1@haifa.example")
+    with db.school(student) as c:
+        assert export_person(c, student.id) == {}
+    client.put("/languages/mine", headers=as_("student1@haifa"), json={"language": "ar"})
+    with db.school(student) as c:
+        held = export_person(c, student.id)
+    assert held["language"] == "ar" and held["chosen_at"]
+    with db.school(by_email("teacher@bergen.example")) as c:
+        assert export_person(c, student.id) == {}, "another school sees nothing of him"

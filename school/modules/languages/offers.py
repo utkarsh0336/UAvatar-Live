@@ -13,3 +13,9 @@ def of(c: psycopg.Connection, person_id: object) -> str:
     row = c.execute("""select (select language from languages.choice where person_id = p.id) as chosen, p.language as own, s.language as school
                        from core.person p join core.school s on s.id = p.school_id where p.id = %s""", (person_id,)).fetchone()
     return next((v for v in (row or {}).values() if v in THREE), "en")
+
+
+def export_person(c: psycopg.Connection, person_id: object) -> dict:
+    """Everything module 7 holds about a person: the language he chose, and when."""
+    row = c.execute("select language, at from languages.choice where person_id = %s", (person_id,)).fetchone()
+    return {"language": row["language"], "chosen_at": row["at"].isoformat()} if row else {}

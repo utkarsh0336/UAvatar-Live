@@ -72,7 +72,7 @@ function Mine({ me }: { me: Me }) {
     tell(t(said));
     setSaid(undefined);
   }, [said, t]);
-  const now = picked ?? mine?.language ?? language;
+  const now = picked ?? (mine?.chosen ? mine.language : language); // not chosen yet: what the page shows now
   const save = async () => {
     setBusy(true);
     setWrong(undefined);

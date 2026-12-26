@@ -208,8 +208,8 @@ export function BarChart({ title, rows, label, value }: { title: string; rows: B
         </table>
       ) : (
         <div className="ks-chart__plot">
-          {rows.map((r) => (
-            <div key={r.label} className="ks-chart__row">
+          {rows.map((r, i) => (
+            <div key={`${r.label}${i}`} className="ks-chart__row">
               <span className="ks-chart__label">{r.label}</span>
               <span className="ks-chart__track">
                 {ticks.slice(1).map((k) => <i key={k} className="ks-chart__grid" style={{ insetInlineStart: at(k) }} aria-hidden="true" />)}
