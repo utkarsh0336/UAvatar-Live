@@ -14,7 +14,7 @@
     judge c good|bad     what the judges said: e begins only after "c good"
     talk [port]          the page "Talk with Eitan" for our admin on http://127.0.0.1:8797: price, what is left, one button (step e)
     fetch <run>          everything of a run onto this PC, with a check that every file opens
-    clean wan|all        deletes the whole Wan model from the Volume (after step d), or both Volumes (at the end)
+    clean practice|wan|all  deletes what the stand-ins made (after the practice), the whole Wan model (after step d), or both Volumes (at the end)
     setup                makes envs/modal
 """
 from __future__ import annotations
@@ -91,6 +91,8 @@ def plan() -> dict:
             "storage_a_day": {"whole_models_140_gib": round(cloud.storage_dollars(140, r, 1), 2), "without_wan_22_gib": round(cloud.storage_dollars(22, r, 1), 2)},
             "month_wall": cloud.MONTH, "practice_wall": cloud.PRACTICE}
     rows = "\n".join(f"| {s} | {e['what']} | {e['seconds']} | {e['dollars']:.2f} | {e['wall']:.2f} | {e['longest_s']} |" for s, e in expected.items())
+    book = cloud.ledger()
+    done = "\n".join(f"| {p.get('began', '')} | {p.get('what', '')} | {p.get('seconds', '')} | {p.get('dollars', 0):.3f} | {p.get('nothing_runs')} |" for p in book["practice"])
     (cloud.folder() / "plan.md").write_text(f"""# Prompt 14 on Modal: seconds and dollars (private, never in git)
 
 From Modal's prices of {cloud.datetime.now():%Y-%m-%d %H:%M}: {hourly:.3f} dollars an hour for one RTX-PRO-6000 with 4 cores and 48 GiB (the most it may take),
@@ -102,6 +104,14 @@ A step may use {cloud.SHARE:.0%} of its wall for work; the rest pays starting an
 {rows}
 
 Stored: all models about {said['storage_a_day']['whole_models_140_gib']} dollars a day, without Wan about {said['storage_a_day']['without_wan_22_gib']}: `python -m trainer gpu clean wan` after d.
+
+## Functions without a GPU so far (each one: stopped and proven afterwards)
+
+| Began | What | Seconds of the driver | Dollars (counted high) | Nothing runs afterwards |
+|---|---|---|---|---|
+{done}
+
+Counted together: {sum(p.get('dollars', 0) for p in book['practice']):.3f} of {cloud.PRACTICE:.2f} dollars for practice. Steps with a GPU so far: {book['steps'] or 'none'}.
 """, "utf-8")
     return said
 
@@ -154,6 +164,18 @@ def main(words: list[str]) -> int:
     return 0
 
 
+PRACTICE_RUNS = ("practice-clips", "practice-measure", "practice-live")
+
+
+def _listing(path: str) -> list[dict]:
+    import json
+
+    try:
+        return json.loads(cloud.cli("volume", "ls", "uavatar-work", path, "--json", seconds=120) or "[]")
+    except (ValueError, cloud.Refused):
+        return []
+
+
 def clean(what: str) -> dict:
     """Stored gigabytes cost every day: the Wan model after step d, everything at the end of December."""
     if what == "wan":
@@ -161,11 +183,24 @@ def clean(what: str) -> dict:
 
         cloud.cli("volume", "rm", "-r", "uavatar-models", f"/{MODELS['clips-full'].folder}", seconds=600)
         return {"deleted": f"uavatar-models/{MODELS['clips-full'].folder}"}
+    if what == "practice":  # what the stand-ins made is never a clip: it goes when the check is done, here and on Modal
+        import shutil
+
+        gone = []
+        for run in PRACTICE_RUNS:
+            if any(e.get("filename", "").strip("/") == f"runs/{run}" for e in _listing("/runs")):
+                cloud.cli("volume", "rm", "-r", "uavatar-work", f"/runs/{run}", seconds=600)
+                gone.append(f"uavatar-work/runs/{run}")
+            here = cloud.folder() / "runs" / run
+            if here.is_dir():
+                shutil.rmtree(here)
+                gone.append(str(here))
+        return {"deleted": gone}
     if what == "all":
         for name in ("uavatar-models", "uavatar-work"):
             cloud.cli("volume", "delete", name, "--yes", seconds=600)
         return {"deleted": ["uavatar-models", "uavatar-work"]}
-    raise cloud.Refused("clean wan | clean all")
+    raise cloud.Refused("clean practice | clean wan | clean all")
 
 
 if __name__ == "__main__":

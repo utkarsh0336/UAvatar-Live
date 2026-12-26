@@ -117,7 +117,7 @@ class Clips:
         clip = (np.clip(made, 0, 1) * 255).round().astype(np.uint8)
         if STAND_IN:  # random numbers cannot be cut out: what goes on is the first picture fading into the last, so that the rest of the way runs. Never a clip.
             ends = [np.asarray(e, dtype=np.float32) for e in (first, last)]
-            clip = np.stack([(ends[0] * (1 - t) + ends[1] * t).round().astype(np.uint8) for t in np.linspace(0, 1, m["frames"])])
+            clip = np.stack([(ends[0] * (1 - t) + ends[1] * t).round().astype(np.uint8) for t in np.linspace(0, 1, 5)])  # 5 pictures: the finishing on a processor is slow
         np.save(m["to"], whole(clip, size, window))
         gb = torch.cuda.max_memory_reserved() / 2**30 if CARD == "cuda" else 0
         return {"seconds": round(time.monotonic() - began, 1), "memory_gb": round(gb, 2), "spent": {"load": self.load, "steps": int(m.get("steps", STEPS))}}
