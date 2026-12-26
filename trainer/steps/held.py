@@ -127,6 +127,22 @@ def _top(held: np.ndarray, before: float | None) -> np.ndarray:
     return np.array([(left + right) / 2 + np.clip((before or 0) - (left + right) / 2, -free, free), ys.min() + 3.0])
 
 
+def _threads(rgb: np.ndarray) -> np.ndarray:
+    """Narrow light upright lines, longer than a button is high: what the video model leaves of the stylus."""
+    light = cv2.morphologyEx(rgb.min(2), cv2.MORPH_TOPHAT, np.ones((1, 9), np.uint8))
+    return cv2.morphologyEx(cv2.morphologyEx(light, cv2.MORPH_DILATE, np.ones((1, 3), np.uint8)), cv2.MORPH_OPEN, np.ones((12, 1), np.uint8))
+
+
+def _at_threads(layer: np.ndarray, place: np.ndarray) -> np.ndarray:
+    """Do such threads stand right above this place, they show better than the hand where the stylus was."""
+    x, y = place.round().astype(int)
+    row = np.median(_threads(layer[..., :3])[y - 19:y - 3, x - 7:x + 8], axis=0) - 4.0
+    if row.max() < 10:
+        return place
+    much = np.clip(row, 0, None)
+    return np.array([x + float((much * np.arange(-7, 8)).sum() / much.sum()), place[1]])
+
+
 def places(layers: np.ndarray, middle: int) -> tuple[dict[int, Place], Line, Line]:
     """Where the stylus belongs in each picture between the last whole one at the beginning and `middle`, and the two whole ones. Nothing if it is never lost."""
     hands = _hands(layers, middle)
@@ -166,6 +182,8 @@ def places(layers: np.ndarray, middle: int) -> tuple[dict[int, Place], Line, Lin
             if np.linalg.norm(seen - place) > 9:
                 raise Lost("hand and stylus do not fit together")
             place = (place + seen) / 2
+        else:
+            place = _at_threads(layers[i], place)
         out[i], before = Place(place, angle, length, i >= grown, lines[i] if i >= grown else None), float(place[0])
     for i in range(grown - 1, begin, -1):  # where a part of the line is seen already, the hand has opened
         found, place = lines[i], out[i]
@@ -201,6 +219,9 @@ def _without_rests(rgb: np.ndarray, p: Place) -> np.ndarray:
     skin = cv2.GaussianBlur(calm, (0, 0), 1)
     bristles = near & narrow & ((now - calm).max(2) > 14) & (now.mean(2) > calm.mean(2) - 6) & (skin[..., 0] - skin[..., 2] < 35)
     bristles |= near & (narrow | (y > p.out[1])) & (now.min(2) - calm.min(2) > 14)
+    threads = _threads(rgb)
+    seam = cv2.dilate(cv2.morphologyEx(threads, cv2.MORPH_OPEN, np.ones((30, 1), np.uint8)), np.ones((1, 5), np.uint8)) > 4  # a seam of the shirt goes on, a thread ends
+    bristles |= (np.abs(x - p.out[0]) < 16) & (y < p.out[1]) & (y > p.out[1] - 24) & (threads > 9) & ~seam
     if p.old is not None:
         way = _way(p.old.angle)
         along, beside = (x - p.old.tip[0]) * way[0] + (y - p.old.tip[1]) * way[1], (x - p.old.tip[0]) * way[1] - (y - p.old.tip[1]) * way[0]
