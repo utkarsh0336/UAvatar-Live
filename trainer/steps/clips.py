@@ -21,7 +21,7 @@ from . import look_back
 from .finish import finish
 
 RAW = "raw.mkv"
-ROOM, BESIDE = 0.05, {"talk": 0.22, "ask": 0.22, "point": 1, "swipe": 1}  # so much stays free around him, and to the right of him for his arm (else 0.13), as shares of the side
+ROOM, BESIDE = 0.05, {"talk": 0.22, "ask": 1, "point": 1, "swipe": 1}  # so much stays free around him, and to the right of him for his arm (else 0.13), as shares of the side
 
 TOGETHER = "The {person} brings both hands together in front of the belly, close to the body. The right hand holds the white stylus. The feet stay. "
 
