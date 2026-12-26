@@ -456,6 +456,8 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         </p>
       </header>
       <div className="tc-frame" ref={frame} style={{ ["--tc-ratio" as string]: geometry.stage.size[0] / geometry.stage.size[1] }}>
+        {/* on the picture itself, so that it is in view the whole time, also in a call when the page has moved the title away, and in full screen */}
+        <span className="tc-ai-tag">{talk.t(avatar.person === "ai" ? "aiTag" : "avatarTag")}</span>
         <canvas ref={canvas} width={geometry.stage.size[0]} height={geometry.stage.size[1]} aria-label={talk.t("teaches", { name: avatar.name })} role="img" />
         {/* each caption in the direction of its own language (his English stays left to right on a Hebrew page), maths whole and left to right */}
         <p className="tc-caption" dir="auto" aria-live="polite">{keepMath((shown.ask.active ? shown.ask.caption : shown.say) ?? "")}</p>

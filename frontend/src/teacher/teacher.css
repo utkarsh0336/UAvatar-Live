@@ -37,6 +37,19 @@
   max-width: calc((100dvh - 170px) * var(--tc-ratio, 1.7778));
   margin-inline: auto;
 }
+.tc-ai-tag {
+  position: absolute;
+  top: 10px;
+  inset-inline-start: 10px;
+  z-index: 2;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: clamp(0.72rem, 1.2vw, 0.9rem);
+  font-weight: 600;
+  pointer-events: none;
+}
 .tc-frame canvas {
   display: block;
   width: 100%;
