@@ -182,7 +182,7 @@ class OneJob(Folder):
     def test_real_work_comes_later_and_says_so(self):
         folder = self.job()
         job = Job.model_validate_json((folder / "job.json").read_bytes())
-        write(folder / "job.json", job.model_copy(update={"place": "desktop"}).model_dump_json().encode())
+        write(folder / "job.json", job.model_copy(update={"place": "desktop", "kind": "look.train"}).model_dump_json().encode())
         with unittest.mock.patch("traceback.print_exc"):
             self.assertIn("comes with a later prompt", run(folder).error)
 

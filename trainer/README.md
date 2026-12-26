@@ -45,10 +45,10 @@ themselves. Without it the pages are the preview. A build (`npm run build`) is f
 
 ## The graphics card of this PC
 
-The place "This PC" makes real pictures, poses and movements on an NVIDIA card with 8 GB, and costs only electricity. It needs one command, once:
+The place "This PC" makes real pictures, poses, movements and the voice on an NVIDIA card with 8 GB, and costs only electricity. It needs one command, once:
 
 ```text
-python -m trainer.store get pictures clips-draft cutout between tip
+python -m trainer.store get pictures clips-draft cutout between tip voice
 ```
 
 | What | Which model | To load |
@@ -56,6 +56,7 @@ python -m trainer.store get pictures clips-draft cutout between tip
 | missing sides, poses | FLUX.2 [klein] 4B, Apache 2.0 | 16 GB |
 | movements | Wan2.2 I2V A14B in 4 bit, with the four-step add-on of LightX2V, Apache 2.0 | 26 GB |
 | finishing a clip | BiRefNet (MIT), RIFE 4.25 (MIT), SAM 2.1 small (Apache 2.0) | 0.7 GB |
+| the voice | VoxCPM2, Apache 2.0 | 5 GB |
 
 Each group has a Python of its own, about 3 GB. Free on the disk have to be 20 GB more than that.
 
@@ -82,11 +83,11 @@ Each group has a Python of its own, about 3 GB. Free on the disk have to be 20 G
 | `steps` | the work itself, one function for each kind of job. `practice.py` makes the stand-ins, `pictures.py` the missing sides of a person, `poses.py` the eight poses with the geometry in `figure.py`, `clips.py` the movements between two poses, `finish.py` what makes a clip of them: colours, cut-out, 25 pictures a second, the tip of the stylus, the head. The files `*_program.py` hold the large models and run in Pythons of their own |
 | `store.py`, `tools.py` | the large models of this device; the programs that hold them, one at a time |
 | `run_job.py` | does one job in one folder, the same way on every place |
-| `live` | the live lesson. `rules.py` and `chooser.py` choose the movements, `session.py` sends the plan, `talk.py` leads through a question, `knowledge.py` is the one door for contents ([KNOWLEDGE.md](../docs/avatar-trainer/KNOWLEDGE.md)), `sums.py` checks every sum, `speech.py` speaks and hears |
+| `live` | the live lesson. `rules.py` and `chooser.py` choose the movements, `session.py` sends the plan, `talk.py` leads through a question, `knowledge.py` is the one door for contents ([KNOWLEDGE.md](../docs/avatar-trainer/KNOWLEDGE.md)), `sums.py` checks every sum, `speech.py` speaks and hears, `spoken.py` writes names, signs and units as they are spoken (`data/spoken.json`: add your names there) |
 | `video.py` | writes and reads clips |
 | `checks` | what is checked in a photo and in a clip; `joins.py` compares the end of each clip with the beginning of the next |
 | `files.py` | writes a file under another name first and then renames it: a file that is there is complete |
-| `voice_models.py` | loads the voice and the ear |
+| `voice_models.py` | loads the stand-in voice and the ear |
 | `prepare.py`, `setup.ps1`, `setup.sh` | make a new device ready |
 | `tests` | tests without GPU, internet or private files |
 

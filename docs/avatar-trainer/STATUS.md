@@ -2,7 +2,7 @@
 
 Read this first in every session. Keep it short: facts, not stories. Newest on top.
 
-**Next prompt:** 11, on the desktop. On 26 December 2026 the owner asked for 9 to 12 on the same day, with helpers that work side by side. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop did 5, 6 and 7. Now the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12. Prompts 14 to 17 never start without the owner's yes and a limit in rupees.
+**Next prompt:** 12, on the desktop. On 26 December 2026 the owner asked for 9 to 12 on the same day, with helpers that work side by side. The owner decided on 25 December 2026: the desktop stops after prompt 4. The laptop did 5, 6 and 7. Now the desktop is needed: 8 to 12 want its GPU, and 13 wants the numbers measured in 9 to 12. Prompts 14 to 17 never start without the owner's yes and a limit in rupees.
 
 | Prompt | State | Tried on | Evidence |
 |---|---|---|---|
@@ -16,7 +16,7 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 | 8 Questions: listen, answer, go on | **done** | desktop, GitHub | `verify-questions.mjs` in Chrome with the real voice, ear and language model: 20 of 20 questions right or honestly “not sure”, each time on at the same stroke; a spoken question, “Not yet” up to the human teacher, two questions at once. With the stand-in behind an address the same, without another change. Values below; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51897637749) green on Windows and Linux |
 | 9 The desktop's own GPU: pictures and poses | **done** | desktop | From Eitan's front photo alone five other sides that pass every check; all eight poses pass: where he faces the class the head differs by 0.24 % in size and 0.5 px in place at most. A pose takes 2 to 3.5 min for four tries, with 5.6 GB. Every picture looked at enlarged, beside the real photos. `verify-trainer.mjs` 105 of 105 checks in Chrome. Values below; [checks on GitHub](https://github.com/utkarsh0336/UAvatar-Live/actions/runs/51926752632) green on Windows and Linux |
 | 10 Movements: from two pictures to a finished clip | **code ready, clips wait for the owner** | desktop | not done yet: the owner has to look at the twelve clips of `first_test` and accept them. Six are good and in use, six are being made again. Seventeen tries so far: six good, seven refused by the owner, two by my own eyes, two turns that a check or my eye did not trust. A clip of 81 pictures takes 8.3 to 11.3 minutes in the model and 2 to 3 more for finishing, with 6.26 GB at most. Joins in the sample lesson with eight real clips and still pictures for the refused ones: 44, none left out, the largest 0.66 of the usual change from picture to picture (1.0 allowed); a leap of 12 pixels put in on purpose was found at all 44. The code, its tests and the player are complete. Values below |
-| 11 The voice | open, desktop | | |
+| 11 The voice | **done** | desktop | the owner let Claude choose one of the four voices: “calm”. The 20 test sentences are understood completely, each at its first try (95 % wanted); the whole sample lesson is spoken in this voice, 23 of 23 parts at their stroke. After a question the ready sentence comes in 0.009 s at most, but the first word of the answer itself takes 6.2 s in the middle and 13.5 s at most: too slow on this card, a number for the rented GPU. Values below |
 | 12 Face and lips | open, desktop | | |
 | 13 AMD, Modal and RunPod, ready but not used | open | | |
 | 14 First test on a rented GPU | needs my yes | | |
@@ -221,13 +221,40 @@ A spoken question (a sound file stood for the microphone): first word 0.02 s aft
 - **How the twelve were made:** by the code of the service on a copy of the avatar, one after the other. The owner asked for prompts 9 to 12 on one day, so the raw clip was made on the card while the clip before it was finished on the processor; in the product one job does both.
 - **Not tried:** a woman, other clothes, the 68 other movements; at the time of the push no clip had been made with the new pictures of the middle; the wiping of the shoulder was made a little narrower after the approved poses, its start pictures look the same; the finger that is followed in `point_*` in a real clip (only in drawn pictures); `back_*` and `point_*` at the other three heights; “same face” against more than one other person; how fast the page draws with real clips on the owner's screen; the long way of the night, all clips one after the other in the service itself.
 
+## Prompt 11: the voice (desktop, 26 December 2026)
+
+| What | Result |
+|---|---|
+| The four voices | calm 116 Hz, british 132 Hz, lively 188 Hz, soft 98 Hz; every word understood; 2.1 to 2.6 s of work for 3.6 to 4.5 s of sound |
+| 20 test sentences in “calm” | 100 % of the words understood, each at its first try (95 % wanted); 52.5 s of sound in 33.5 s |
+| The whole sample lesson in “calm” | 42 sentences with the ready ones and the prepared answers: 119.9 s of sound in 76.1 s; no word missing, no second try |
+| Every part at the right moment | 23 parts of 6 lines on the board: each begins with its stroke and is understood when it is played alone |
+| Loading | 6.5 s from the memory of Windows, up to 118 s from the disk of a busy PC |
+| Memory of the card | 5.73 GB at most in jobs, 6.06 GB in the training of the add-on |
+| The ready sentence (“Let me see.”) after a question, 20 times | 0.002 s in the middle, 0.009 s at most (1.5 s allowed) |
+| Text of the answer | 1.67 s in the middle, 3.51 s at most |
+| **First word of the answer itself, in his own voice** | **6.2 s in the middle, 13.5 s at most: too slow on this card.** With the stand-in voice in prompt 8 it was 1.96 and 2.87 s |
+| Answer sentences that took more than 8 s | 4 of 48; the stand-in spoke them, so the voice changes inside these answers |
+| Memory of the card in a live lesson, both models | 7.92 of 8.0 GB at most |
+
+- **The model:** VoxCPM2, 5.0 GB, Apache 2.0 (page, package and code read on that day), `python -m trainer.store get voice`. The page asks for "about 8 GB"; it needs 5.3 GB here, 5.5 GB when it follows a voice, and 3.6 GB in its smaller form for the live lesson (the language part in 8 bit).
+- **Faster than the sound:** the loop of the model is recorded once as one piece of work for the card. For the same seed it gives exactly the numbers of the maker's loop (difference 0.0), and one second of sound takes 0.6 s; before that 2.5 to 3 s.
+- **The four voices** say the same sentences, are equally loud (−18 dB) and have silent pauses. The owner asked Claude to take the one that suits Eitan best (26 December 2026): "calm", a warm man's voice of middle height (116 Hz), 3.3 words a second. One click takes another one.
+- **Every sentence is heard before it counts:** faster-whisper writes down what it hears, and a sentence with a missing word is made again, three times at most. What was made once is kept; text, voice and tone are the key.
+- **Names, numbers and units** are spelled out for the voice by `trainer/data/spoken.json`: of twelve spellings of his name, “Eight-ahn” is nearest to ay-TAHN, measured against sounds made from phonemes. Only an ear can say whether it is good enough.
+- **In the lesson:** all its sentences, the prepared answers and the sentences that always come are made and checked before it starts. Only the sentences of a new answer are made live. Too slow, no room on the card or a word missing: Kokoro speaks this one sentence, a stand-in with another voice.
+- **First word:** a ready sentence from the store covers the first moment, then the class waits about 6 s for the answer. The full card is probably a reason, that is not proven. It is measured again on the rented GPU (prompt 14). `LIVE_GB` is 3.2 now, was 3.6: beside the answer model only 3.4 GB are free, and the voice was measured with less.
+- **The add-on for the voice** (voice.read, voice.train): the 135 sentences, the list of sounds, the configuration and the choice of the best state are ready. Tried with four steps: 29 s, at most 6.06 GB, and the loss of the sentences kept back went from 0.9008 to 0.8953. So the full add-on fits on this PC, about 18 minutes; it is only worth it if the test stays at 100 % and an ear hears no difference.
+- **Not tried:** the full add-on; other languages than English; an ear of a person for all sounds. Changed in `trainer/data`: `voice.json` has a fixed “seed” for each voice, no old value was changed; `spoken.json` is new.
+
 ## Money
 
-Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small models of the checks (69 MB, MIT and Apache 2.0), Python 3.12 (22 MB) where it is missing, for prompt 9 FLUX.2 [klein] 4B (16.0 GB, Apache 2.0), and for prompt 10 Wan2.2 I2V A14B in 4 bit with its add-ons (25.9 GB, Apache 2.0), BiRefNet (0.44 GB, MIT), RIFE 4.25 (23 MB, MIT) and SAM 2.1 small (0.18 GB, Apache 2.0); each group has about 3 GB of Python packages.
+Spent so far: 0 rupees. Loaded for free: Python packages (180 MB), the small models of the checks (69 MB, MIT and Apache 2.0), Python 3.12 (22 MB) where it is missing, for prompt 9 FLUX.2 [klein] 4B (16.0 GB, Apache 2.0), and for prompt 10 Wan2.2 I2V A14B in 4 bit with its add-ons (25.9 GB, Apache 2.0), BiRefNet (0.44 GB, MIT), RIFE 4.25 (23 MB, MIT) and SAM 2.1 small (0.18 GB, Apache 2.0); each group has about 3 GB of Python packages; for prompt 11 VoxCPM2 (5.0 GB, Apache 2.0).
 `imageio-ffmpeg` is BSD-2-Clause. The ffmpeg inside is GPL: it runs only as a program of its own and is never copied into this repository. Before the module goes to other people as one package, look at this again.
 
 ## Sessions
 
+- 26 December 2026, desktop: prompt 11. The voice with VoxCPM2 on the desktop's own card. Found on the way and repaired: two words of lines on the board were cut in the middle, because the ear is up to 0.6 s wrong at the beginning of a word; the answer model stayed on the processor for half an hour after a job (19 to 25 s for an answer). The stand-in voice was heard by the ear although nobody uses the times of its words: without it a sentence takes 1.19 s instead of 2.36 s in the middle.
 - 26 December 2026, desktop: prompt 10. Movements with Wan2.2 I2V on the desktop's own card. Found on the way and repaired: a double hand and a half transparent shirt in fast pictures; a hand that was green for one picture; a wall with a wrong green at the edge of the window; he stopped dead at the end of a clip; tiny jerks of somebody who only breathes. After a power cut a clip now goes on at its last finished step.
 - 26 December 2026, desktop: prompt 9, pictures and poses. Found on the way and repaired: an avatar.json from an older version gave a 500 at the check; the page of a real run said “Practice mode”; an ear counted as an eye in the enlarged pictures; hair in the green light had black stairs at its edge.
 - 26 December 2026, desktop: prompt 8, questions.

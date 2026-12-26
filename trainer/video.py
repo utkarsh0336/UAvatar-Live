@@ -1,4 +1,5 @@
-"""Clips as files: H.264 in an MP4, which every browser plays. ffmpeg does it as a program of its own; the package imageio-ffmpeg brings it along."""
+"""Clips as files: H.264 in an MP4, which every browser plays, and sounds of any kind as numbers. ffmpeg does it as a program of its own; the package imageio-ffmpeg
+brings it along."""
 from __future__ import annotations
 
 import os
@@ -46,3 +47,12 @@ def read_clip(file: Path, every: int = 1) -> Iterator[np.ndarray]:
             number += 1
     finally:
         film.release()
+
+
+def read_sound(file: Path, rate: int) -> np.ndarray:
+    """One channel, `rate` values a second, between -1 and 1."""
+    done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", str(file), "-f", "f32le", "-ac", "1", "-ar", str(rate), "-"], capture_output=True,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if done.returncode or not done.stdout:
+        raise RuntimeError(f"The sound {file.name} cannot be read.")
+    return np.frombuffer(done.stdout, "<f4")

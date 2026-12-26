@@ -24,12 +24,13 @@ from ..checks import photos as look_at
 from ..checks import problem, seeing
 from ..contract import (Approve, Avatar, Consent, Cost, Delete, Event, Export, ForTeacher, GoOnWith, Lesson, Look, MovePhoto, Part, Phase, Photo, Picture, Place, Problem, Result,
                         Short, StartCheck, Stopped, Train, Upload, Verdict)
-from ..files import move, write
+from ..files import gone, move, write
 from ..gpu import PLACES
 from ..jobs import ledger
-from ..jobs.plan import plan
+from ..jobs.plan import home, plan
 from ..live import knowledge, session, talk, timeline
-from ..live.speech import Speech
+from ..live.sentences import folder_of, print_of
+from ..live.speech import Own, Speech, own_voice
 from ..names import LESSON, NOT_YET, PICTURES, TIMELINE, TRACK
 from ..settings import settings
 from ..steps.finish import stylus
@@ -45,6 +46,7 @@ MOST_PHOTOS = len(PICTURES)
 NO_PLACE = "There is no such place for a photo."
 ASKED = "you asked for it"  # why something is made again when I gave no reason
 FOR_TEACHER = "for-the-teacher.jsonl"
+REST = 60  # seconds after the last lesson: then its voice leaves the graphics card
 SENTENCES = 20  # so many of the last ones a new page gets
 FOR_EVER = {"Cache-Control": "private, max-age=31536000, immutable"}  # a new version always has a new path
 
@@ -60,7 +62,7 @@ class Service:
         self.looks: dict[tuple[str, str], Look] = {}  # avatar, photo: what the networks saw. A photo never changes, so this is never old
 
         self.speech, self.contents = Speech(), knowledge.knowledge()
-        self.warm: threading.Thread | None = None
+        self.warm, self.lessons, self.warming = False, 0, threading.Lock()
 
     def close(self) -> None:
         self.speech.close()
@@ -117,7 +119,10 @@ class Service:
                 raise Refused(409, "This is not the name of the avatar. Type it exactly, then everything of it is deleted.")
             if id in self.runs.runs:
                 self.stop(id)  # nothing may work any more for an avatar that is gone
+            spoken = {folder_of(print_of(f)) for f in (self.store.avatars / id / "voices").rglob("*.*") if f.is_file()}  # what its voices have said
             self.store.delete(id)
+            for folder in spoken:
+                gone(folder)
 
     # --- photos ---
     def photos(self, id: str, files: list[UploadFile], place: str) -> list[Upload]:
@@ -456,7 +461,9 @@ class Service:
                 raise Refused(409, f"{bad.name}: {bad.problem}. Take another photo or leave it out.", "photos", "Change the photos")
         elif not to.example and any(r.practice for r in (*a.pictures, *(v for v in a.voices if v.id == a.voice and to.can("voice.read")))):
             raise Refused(409, "The pictures and the voice are only stand-ins from practice mode. First start the check on a real place.", "check", "Start the check")
-        if (open_ := plan(a, phase, to.id, failed=True)) and not any(to.can(job.kind) for job in open_):
+        open_ = plan(a, phase, to.id, failed=True)
+        never = {f"{home(job)[0]}/{job.item}" for job in open_ if not to.can(job.kind)}
+        if open_ and not any(to.can(job.kind) and never.isdisjoint(job.needs) for job in open_):
             raise Refused(409, f"{to.name} cannot make what is still open. {NOT_YET}", "places", "Choose another place")
         if to.needs_limit:
             if limit_inr is None:
@@ -488,16 +495,25 @@ class Service:
             left = {place: self.runs.at_work(place) for place in before}
         return [Stopped(place=place, stopped=many - left[place], left=left[place], say=f"{PLACES[place].name}: no machine is at work any more.") for place, many in before.items()]
 
-    def _warm(self, not_sure: str) -> None:
-        """With the first lesson the voice, the ear and the language model are loaded and the fixed sentences are made, while he begins to teach."""
-        if self.warm is None:
-            def work() -> None:
-                talk.prepare(self.speech, not_sure)
-                self.speech.hear(bytes(32000))
-                if isinstance(self.contents, knowledge.Local):
+    def _warm(self, speech: Speech, lesson: Lesson) -> None:
+        """While he begins to teach, the voice, the ear and the language model are loaded, and the sentences that always come are laid ready."""
+        def work() -> None:
+            talk.prepare(speech, lesson.when_not_sure.say, lesson.mood)  # most of them are in the store
+            with self.warming:
+                if not self.warm:
+                    speech.hear(bytes(32000))
+                if isinstance(self.contents, knowledge.Local) and (not self.warm or self.contents.stands_aside()):
                     self.contents.warm()
-            self.warm = threading.Thread(target=work, daemon=True)
-            self.warm.start()
+                self.warm = True
+                if self.lessons:  # it is not over already
+                    speech.warm()  # after the language model: when there is not room for both, the answer itself comes first
+        threading.Thread(target=work, daemon=True).start()
+
+    def _voice(self, a: Avatar, lesson: Lesson, folder: Path) -> Own | None:
+        """The voice that I chose, with its add-on. A stand-in from practice mode is none."""
+        voice, addon = next((v for v in a.voices if v.id == a.voice and v.file and not v.practice), None), next((r for r in a.others if r.id == "voice_addon" and r.file), None)
+        return own_voice(self.store.file(a.id, voice.file) if voice else None, self.store.file(a.id, addon.file) if addon else None, folder / "spoken",
+                         [a.name, lesson.teacher, *(q.student for q in lesson.questions)])
 
     def _pass_on(self, id: str, lesson: str, question: str, step: str, why: str) -> None:
         """One line for the human teacher: the words and the place, no name and no sound."""
@@ -525,9 +541,17 @@ class Service:
             file = self.store.file(id, made.file)
             lesson = Lesson.model_validate_json(await run_in_threadpool(file.read_bytes))
             lesson_session = await run_in_threadpool(session.Session, lesson, made.file.rsplit("/", 1)[0] + "/" if "/" in made.file else "")
-            self._warm(lesson.when_not_sure.say)
-            await session.run(functools.partial(_hears, socket), functools.partial(_says, socket), lesson_session, lambda send: talk.Talk(
-                lesson_session, self.contents, self.speech, send, functools.partial(self._pass_on, id, lesson.id)))
+            speech = self.speech.of(await run_in_threadpool(self._voice, a, lesson, file.parent))
+            self.lessons += 1
+            try:
+                self._warm(speech, lesson)
+                await session.run(functools.partial(_hears, socket), functools.partial(_says, socket), lesson_session, lambda send: talk.Talk(
+                    lesson_session, self.contents, speech, send, functools.partial(self._pass_on, id, lesson.id)))
+            finally:
+                self.lessons -= 1
+                later = threading.Timer(REST, lambda: self.lessons or self.speech.rest())
+                later.daemon = True
+                later.start()
             await socket.close()
         except Refused as no:
             await socket.close(1008, no.problem.say)

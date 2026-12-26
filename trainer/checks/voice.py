@@ -12,39 +12,30 @@ from functools import cache
 from pathlib import Path
 
 from ..contract import Check
+from ..lists import load
+from ..live.spoken import written_out
 from ..settings import big
 from . import limit, result
 
 MODEL = "whisper-base.en"  # a CTranslate2 folder in the private folder of models, as https://huggingface.co/Systran/faster-whisper-base.en gives it
-ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
-TENS = "- - twenty thirty forty fifty sixty seventy eighty ninety".split()
-SIGNS = {"+": "plus", "−": "minus", "=": "equals", "×": "times", "·": "times", "÷": "divided by", "%": "percent"}
 
 
-def number(n: int) -> str:
-    """Up to 999,999 in words: the hearing writes “20” where the voice says “twenty”."""
-    if n < 20:
-        return ONES[n]
-    if n < 100:
-        return TENS[n // 10] + (f" {ONES[n % 10]}" if n % 10 else "")
-    big, name = (100, "hundred") if n < 1000 else (1000, "thousand")
-    return f"{number(n // big)} {name}" + (f" {number(n % big)}" if n % big else "")
-
-
-def words(text: str) -> list[str]:
-    """Small letters, without signs of a sentence; figures and signs of a sum become words, and “3x” becomes “three x”."""
-    text = re.sub(r"(?<=\d),(?=\d{3})", "", text.lower().replace("’", "'"))
-    text = re.sub(r"(?<=\d)\.(?=\d)", " point ", text)
-    text = re.sub(r"\d+", lambda m: f" {number(int(m[0]))} " if len(m[0]) < 7 else f" {m[0]} ", text)
-    for sign, word in SIGNS.items():
-        text = text.replace(sign, f" {word} ")
+def words(text: str, years: bool = True) -> list[str]:
+    """Small letters, without signs of a sentence; figures, signs and units become words as the voice speaks them. “meters” is the same word as “metres”, “I'm” as “I am”."""
+    same = load("spoken")["same_word"]
+    text = re.sub(r"[a-z]+(?:'[a-z]+)?", lambda m: same.get(m[0], m[0]), written_out(text, years).lower())
     return re.findall(r"[a-z0-9']+", text)
 
 
 def missing(said: str, heard: str, names: Iterable[str] = ()) -> list[str]:
     """The words that did not come back in the same order. A live sentence with one of them is made again before it is played (prompt 11).
-    A name (`names`) may be written in another way, but something has to be heard in its place."""
-    mine, back, names = words(said), words(heard), {n.lower() for n in names}
+    A name (`names`) may be written in another way, but something has to be heard in its place. “1500” may be a year or a number, “8.15” a time or a number: what fits counts."""
+    mine, names = words(said), {n.lower() for n in names}
+    as_time = re.sub(r"\b(\d{1,2})\.([0-5]\d)\b", r"\1:\2", heard)
+    return min((_gone(mine, words(*way), names) for way in ((heard, True), (heard, False), (as_time, True))), key=len)
+
+
+def _gone(mine: list[str], back: list[str], names: set[str]) -> list[str]:
     out = []
     for what, a, b, c, d in SequenceMatcher(None, mine, back, autojunk=False).get_opcodes():
         if what in ("replace", "delete"):

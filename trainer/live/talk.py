@@ -14,24 +14,18 @@ from dataclasses import dataclass
 from ..contract.models import Answer, At, Clear, FromServer, LiveProblem, Problem, Question, React, SideNote, Sound, Status, View
 from . import knowledge as contents
 from . import rules
+from .sentences import ALWAYS, ANOTHER_WAY, CLEAR, GO_ON, NOT_HEARD, READY, TO_THE_TEACHER, tone_of
 from .session import Session
 from .speech import MOST_SOUND, Speech, Spoken
 
-READY = ("Let me see.", "One moment, please.", "Let me think about that.", "Let us look at that together.")  # no praise: nothing is checked yet
-CLEAR = "Is it clear now?"
-GO_ON = "Then let us go on."
-ANOTHER_WAY = "Then let me say it in another way."
-TO_THE_TEACHER = "Then I will pass your question on to your teacher."
-NOT_HEARD = "I could not hear a question. Please ask again, or type it."
-ALWAYS = (*READY, CLEAR, GO_ON, ANOTHER_WAY, TO_THE_TEACHER, NOT_HEARD)  # made before the lesson, so they come at once
 ANOTHER_WAYS = 2
 WAIT_FOR_CLEAR = 12.0  # after his last word: nobody says anything, so he goes on
 MOST_WAITING = 10
 
 
-def prepare(speech: Speech, not_sure: str) -> None:
+def prepare(speech: Speech, not_sure: str, mood: str = "cheerful") -> None:
     for text in (*ALWAYS, not_sure):
-        speech.keep(text)
+        speech.keep(text, tone_of(text, mood=mood))
 
 
 @dataclass
@@ -136,8 +130,9 @@ class Talk:
                 if not reply.sure:
                     self.pass_on(text, w.at.step, reply.kind if reply.kind != "about the lesson" else "not sure")
                     return await self.say(w.id, fixed)
+                own = True  # as soon as the stand-in had to speak, it speaks the rest of this answer: the voice does not change to and fro
                 for i, sentence in enumerate(sentences):
-                    await self.say(w.id, sentence)
+                    own = not (await self.say(w.id, sentence, own)).stand_in
                     if i == 0 and reply.side_note:
                         await self.tell(SideNote(type="side_note", question=w.id, text=reply.side_note, at=self.session.second_of(w.at)))
                 if await self._clear(w.id):
@@ -197,9 +192,10 @@ class Talk:
         for what, id, why in cues:
             await self.tell(React(type="react", what=what, id=id, why=why))
 
-    async def say(self, question: str, text: str, tone: str = "calm") -> None:
-        spoken: Spoken = await asyncio.to_thread(self.speech.speak, text, tone)
+    async def say(self, question: str, text: str, own: bool = True) -> Spoken:
+        spoken: Spoken = await asyncio.to_thread(self.speech.speak, text, tone_of(text, mood=self.session.lesson.mood), own)
         self.said += 1
         self.lasts += spoken.seconds
         words = [{"word": w, "at": a, "seconds": s} for w, a, s in spoken.words]
         await self.send(Sound(type="sound", id=f"{question}-{self.said}", at=0, seconds=spoken.seconds, words=words, question=question, text=text, silent=not spoken.sound), spoken.sound)
+        return spoken

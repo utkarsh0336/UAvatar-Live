@@ -30,6 +30,7 @@ TOOLS = {
     "pictures": Tool(("pictures",), "trainer/steps/pictures_program.py", 6.0, ("picture.make", "pose.make")),
     "clips": Tool(("clips-draft",), "trainer/steps/clips_program.py", 6.5, ("clip.make",)),  # the most that was measured: 6.26
     "finish": Tool(("cutout", "between", "tip"), "trainer/steps/finish_program.py", 4.0, small=True),
+    "voxcpm": Tool(("voice",), "trainer/steps/voice_program.py", 5.8, ("voice.make", "voice.read", "voice.train", "voice.prove", "lesson.make")),
 }
 
 
@@ -92,7 +93,7 @@ class Hand:
         except (OSError, ValueError):
             pass
         self.put_down()  # it is ending, perhaps not quite yet: the next question gets a new one
-        raise Ended("The program that works on the graphics card ended. The window in which the service runs shows why")
+        raise Ended("The program that did this work ended. The window in which the service runs shows why")
 
     def put_down(self) -> None:
         """Ends the tools, also in the middle of their work. The memory of the card is free after that."""

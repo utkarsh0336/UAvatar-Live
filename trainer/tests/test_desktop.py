@@ -23,7 +23,7 @@ from ..files import write
 from ..gpu import desktop
 from ..gpu.base import Order
 from ..gpu.desktop import Desktop, is_night
-from ..jobs.plan import plan, until_good
+from ..jobs.plan import SECONDS, plan, until_good
 from ..lists import load
 from ..live import knowledge
 from ..names import NOT_YET
@@ -48,8 +48,8 @@ class Page(http.server.BaseHTTPRequestHandler):
         if path == "/api/models/some/model/revision/v1":
             return self.say(json.dumps({"siblings": [{"rfilename": n, "size": len(b), "blobId": hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest()} | (
                 {"lfs": {"sha256": hashlib.sha256(b).hexdigest()}} if len(b) > 1000 else {}) for n, b in self.files.items()]}).encode())
-        whole = self.files[path.removeprefix("/some/model/resolve/v1/")]
-        begin = int(re.search(r"\d+", self.headers.get("Range", "0"))[0])
+        begin, *end = (int(n) for n in re.findall(r"\d+", self.headers.get("Range", "0")))
+        whole = self.files[path.removeprefix("/some/model/resolve/v1/")][:end[0] + 1 if end else None]
         self.send_response(206 if begin else 200)
         self.send_header("Content-Length", str(len(whole) - begin))
         self.end_headers()
@@ -101,6 +101,16 @@ class TheStore(Folder):
         for text, right in ((words.replace("\n", "\r\n"), True), (words, True), (words + "one-more==1.0\n", False)):
             mark.write_bytes(text.encode())
             self.assertIs(store._packages_there("pictures"), right)
+
+    def test_a_large_file_comes_in_pieces_and_goes_on_after_a_break(self):
+        whole, folder = Page.files["model/large.bin"], self.data / "models/Some-Model/model"
+        folder.mkdir(parents=True)
+        (folder / "large.bin.part").write_bytes(whole[:1000])  # from an earlier version of this command
+        step = -(-(len(whole) - 1000) // store.PIECES)
+        (folder / "large.bin.part-1000-2").write_bytes(whole[1000 + 2 * step:1000 + 2 * step + 77])
+        with mock.patch.object(store, "LARGE", 5000):
+            self.assertEqual(store.main(["get", "pictures"]), 0)
+        self.assertEqual(((folder / "large.bin").read_bytes() == whole, [p.name for p in folder.iterdir()]), (True, ["large.bin"]))
 
     def test_another_licence_than_before_loads_nothing(self):
         Page.licence = "non-commercial"
@@ -295,7 +305,7 @@ class TheDesktop(Folder):
         self.assertEqual((machine.state, place.look()[0].state), ("free", "free"))
 
     def test_what_it_can_do(self):
-        self.assertEqual([Desktop.can(kind) for kind in ("picture.make", "pose.make", "clip.make", "look.train")], [True, True, True, False])
+        self.assertEqual([kind for kind in SECONDS if not Desktop.can(kind)], ["look.train", "face.film"])
 
 
 # --- the plan at a real place ---
@@ -317,7 +327,7 @@ class ThePlanAtARealPlace(unittest.TestCase):
         self.assertEqual({id: list(job.inputs) for id, job in jobs.items() if id in ("ready", "aside", "write4")}, {
             "ready": ["board_explaining", "front"], "aside": ["body_front", "front", "light"], "write4": ["base", "front", "low_arm", "light"]})
         self.assertTrue(all(job.settings["person"] == "woman" for job in jobs.values()))
-        self.assertEqual({job.minutes for job in plan(a, "training", "desktop") if not Desktop.can(job.kind)}, {0})
+        self.assertEqual({(Desktop.can(job.kind), job.minutes > 0) for job in plan(a, "training", "desktop")}, {(True, True), (False, False)})
 
 
 # --- the geometry ---

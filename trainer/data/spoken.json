@@ -1,0 +1,29 @@
+{
+ "about": "How signs, numbers, units and names are spoken. Everything is written out in words before the voice gets it, and what the ear writes down is compared in the same way. A name stands here as it should sound; add names as you need them.",
+ "names": {"Eitan": "Eight-ahn"},
+ "signs": {
+  "²": " squared", "³": " cubed", "√": " the square root of ", "π": " pi ",
+  "−": " minus ", "+": " plus ", "±": " plus or minus ", "=": " equals ", "≠": " is not equal to ", "≈": " is about ",
+  "×": " times ", "·": " times ", "*": " times ", "÷": " divided by ",
+  "≤": " is at most ", "≥": " is at least ", "<": " is less than ", ">": " is greater than ",
+  "%": " percent", "‰": " per thousand", "°": " degrees", "∠": " angle ", "△": " triangle ", "∞": " infinity ", "&": " and ", "→": " leads to "
+ },
+ "units": {
+  "mm": ["millimetre", "millimetres"], "cm": ["centimetre", "centimetres"], "m": ["metre", "metres"], "km": ["kilometre", "kilometres"],
+  "mg": ["milligram", "milligrams"], "g": ["gram", "grams"], "kg": ["kilogram", "kilograms"], "t": ["ton", "tons"],
+  "ml": ["millilitre", "millilitres"], "l": ["litre", "litres"], "L": ["litre", "litres"],
+  "s": ["second", "seconds"], "min": ["minute", "minutes"], "h": ["hour", "hours"],
+  "°C": ["degree Celsius", "degrees Celsius"], "°F": ["degree Fahrenheit", "degrees Fahrenheit"],
+  "N": ["newton", "newtons"], "J": ["joule", "joules"], "W": ["watt", "watts"], "V": ["volt", "volts"], "A": ["ampere", "amperes"], "Hz": ["hertz", "hertz"]
+ },
+ "money": {"$": ["dollar", "dollars"], "€": ["euro", "euros"], "£": ["pound", "pounds"], "₹": ["rupee", "rupees"], "₪": ["shekel", "shekels"]},
+ "short_forms": {"e.g.": "for example", "i.e.": "that is", "etc.": "and so on", "Mr.": "Mister", "Mrs.": "Missis", "Dr.": "Doctor", "vs.": "against", "approx.": "about", "No.": "number"},
+ "same_word": {
+  "meter": "metre", "meters": "metres", "kilometer": "kilometre", "kilometers": "kilometres", "centimeter": "centimetre", "centimeters": "centimetres",
+  "millimeter": "millimetre", "millimeters": "millimetres", "liter": "litre", "liters": "litres", "color": "colour", "colors": "colours", "center": "centre", "gray": "grey",
+  "i'm": "i am", "i've": "i have", "i'll": "i will", "you're": "you are", "you've": "you have", "you'll": "you will", "we're": "we are", "we've": "we have", "we'll": "we will",
+  "they're": "they are", "it's": "it is", "that's": "that is", "there's": "there is", "here's": "here is", "what's": "what is", "let's": "let us",
+  "don't": "do not", "doesn't": "does not", "didn't": "did not", "isn't": "is not", "aren't": "are not", "can't": "can not", "cannot": "can not", "won't": "will not",
+  "okay": "ok", "alright": "all right", "metres": "metres", "grownup": "grown up", "cancelled": "canceled"
+ }
+}

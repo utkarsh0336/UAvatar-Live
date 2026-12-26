@@ -10,11 +10,12 @@
  "sample_sentence": "Hello, class. I'm Eitan. Let us find the value of x.",
  "say_name_like": "Eitan: ay-TAHN",
  "voices": [
-  {"id": "calm", "name": "Calm", "description": "A man of about thirty-five with a warm, calm and clear voice, speaking slowly like a patient teacher, American English"},
-  {"id": "british", "name": "British", "description": "A man of about thirty-five with a clear, friendly voice, speaking at a relaxed pace, British English"},
-  {"id": "lively", "name": "Lively", "description": "A man of about thirty with a bright, lively and encouraging voice, speaking clearly, American English"},
-  {"id": "soft", "name": "Soft", "description": "A man of about forty with a soft, low and gentle voice, speaking slowly and very clearly, American English"}
+  {"id": "calm", "seed": 3, "name": "Calm", "description": "A man of about thirty-five with a warm, calm and clear voice, speaking slowly like a patient teacher, American English"},
+  {"id": "british", "seed": 5, "name": "British", "description": "A man of about thirty-five with a clear, friendly voice, speaking at a relaxed pace, British English"},
+  {"id": "lively", "seed": 5, "name": "Lively", "description": "A man of about thirty with a bright, lively and encouraging voice, speaking clearly, American English"},
+  {"id": "soft", "seed": 2, "name": "Soft", "description": "A man of about forty with a soft, low and gentle voice, speaking slowly and very clearly, American English"}
  ],
+ "seed_is": "The first try begins with this number, so everybody hears the same four voices. For another voice from the same words, choose “once more”.",
  "if_i_describe_a_voice": "My own words replace the description of the first voice; the other three stay near it.",
  "style_for_tone": {
   "calm": "calm and clear",

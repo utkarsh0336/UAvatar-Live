@@ -1,25 +1,34 @@
 """The voice and the ear of the live lesson: `speak(text, tone)` gives the sound and the time of each word, `hear(sound)` gives the text.
 
-Now Kokoro speaks, a stand-in with the voice of the sample lesson; prompt 11 puts VoxCPM2 behind the same call. Both run in a program of their own
-(speech_program.py). Where it is not installed there is no sound: the answers are read as text, and a typed question works everywhere.
+An avatar speaks with its own voice (VoxCPM2, steps/voice_program.py). What was made before the lesson lies in the store and comes at once; an answer is made while he
+teaches, and heard before it is played. No room on the graphics card, too slow, or a word is missing: Kokoro speaks this sentence, a stand-in. Kokoro and the ear for
+questions run in speech_program.py. Where nothing is installed there is no sound: the answers are read as text, and a typed question works everywhere.
 """
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import os
-import re
 import subprocess
 import threading
+import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import store
 from ..settings import REPO, big
+from ..tools import TOOLS, card_is_taken, taken
+from .sentences import TRIES, Kept, make, style
+from .spoken import spoken
 
 STAND_IN = "am_michael"  # the voice of the sounds of the sample lesson
 SPEED = {"calm": 0.95, "numbers": 0.9, "question": 1.0, "praise": 1.03, "serious": 0.92, "lead": 1.0}
-SIGNS = (("−", " minus "), ("+", " plus "), ("=", " equals "), ("×", " times "), ("·", " times "), ("÷", " divided by "))
 MOST_SOUND = 30 * 32000  # half a minute
+MOST_KEPT = 40  # sentences of the stand-in that one lesson keeps, about 10 MB
+PATIENCE = 8.0  # seconds for one sentence of an answer. Then Kokoro speaks it
+LIVE_GB = 3.2  # what the own voice took of the graphics card in a lesson (its smaller form, measured beside the answer model, which left 3.4 free)
 
 
 @dataclass(frozen=True)
@@ -27,13 +36,17 @@ class Spoken:
     sound: bytes  # WAV; empty: there is no voice here, only the text
     seconds: float
     words: tuple[tuple[str, float, float], ...]
+    stand_in: bool = False  # not the own voice
 
 
-def speakable(text: str) -> str:
-    """Signs as words: “3x + 5” is spoken as “3 x plus 5”."""
-    for sign, word in SIGNS:
-        text = text.replace(sign, word)
-    return re.sub(r"\s+", " ", re.sub(r"(?<=\d)(?=[a-z]\b)", " ", text)).strip()
+@dataclass(frozen=True)
+class Own:
+    """The voice of one avatar: the sound that I chose, its add-on, and what is made already."""
+
+    like: str
+    addon: str
+    kept: Kept
+    names: tuple[str, ...] = ()
 
 
 def _without_voice(text: str) -> Spoken:
@@ -46,10 +59,18 @@ def _without_voice(text: str) -> Spoken:
 
 class Speech:
     def __init__(self) -> None:
-        # Two programs: he can hear one question while the answer to another is being spoken.
+        # Three programs: he can hear one question while the answer to another is being spoken.
         self._programs: dict[str, subprocess.Popen] = {}
-        self._locks = {"speak": threading.Lock(), "hear": threading.Lock()}
-        self._made: dict[tuple[str, str], Spoken] = {}
+        self._locks = {"speak": threading.Lock(), "hear": threading.Lock(), "own": threading.Lock()}
+        self._made: dict[tuple[str, str], Spoken] = {}  # laid ready before the first question, in the voice that was there
+        self._stood_in: dict[tuple[str, str], Spoken] = {}  # what the stand-in said in this lesson. What the own voice said lies in its store
+        self.own: Own | None = None
+
+    def of(self, own: Own | None) -> Speech:
+        """The same programs, with the voice of this avatar."""
+        speech = copy.copy(self)
+        speech.own, speech._made, speech._stood_in = own, {}, {}
+        return speech
 
     @staticmethod
     def python() -> Path:
@@ -58,29 +79,84 @@ class Speech:
     def there(self) -> bool:
         return os.environ.get("TRAINER_SPEECH", "") != "off" and self.python().is_file() and (big("models/kokoro") / "kokoro-v1.0.onnx").is_file()
 
+    def _works(self, kind: str) -> bool:
+        return (p := self._programs.get(kind)) is not None and p.poll() is None
+
     def _ask(self, kind: str, question: dict) -> dict:
         with self._locks[kind]:
-            p = self._programs.get(kind)
-            if p is None or p.poll() is not None:
-                p = self._programs[kind] = subprocess.Popen([self.python(), "-X", "utf8", REPO / "trainer/live/speech_program.py", big("models"), STAND_IN],
-                                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8")
-                if p.stdout.readline().strip() != "ready":
-                    raise OSError("The program for the voice did not start.")
+            if not self._works(kind):
+                self._start(kind)
+            p = self._programs[kind]
             p.stdin.write(json.dumps(question) + "\n")
             p.stdin.flush()
             return json.loads(p.stdout.readline() or '{"problem": "ended"}')
 
-    def speak(self, text: str, tone: str = "calm") -> Spoken:
-        """Sentences that come again and again are made once."""
-        if (text, tone) in self._made:
-            return self._made[text, tone]
+    def _start(self, kind: str) -> None:
+        tool = TOOLS["voxcpm"]
+        command = [store.python("voxcpm"), "-X", "utf8", REPO / tool.program, store.folder(tool.models[0]), "small"] if kind == "own" else [
+            self.python(), "-X", "utf8", REPO / "trainer/live/speech_program.py", big("models"), STAND_IN]
+        p = subprocess.Popen(command, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8")
+        if "ready" not in p.stdout.readline():
+            p.kill()
+            raise OSError("The program for the voice did not start.")
+        self._programs[kind] = p
+
+    def warm(self) -> str:
+        """Loads the own voice, before the first answer needs it. Says why not."""
+        if self.own is None or os.environ.get("TRAINER_SPEECH", "") == "off":
+            return "There is no own voice."
+        with self._locks["own"]:
+            if self._works("own"):
+                return ""
+            if not store.there(TOOLS["voxcpm"].models[0]):
+                return "The model of the voice is not on this device."
+            if card_is_taken():
+                return "A job works on the graphics card."
+            if why := taken(LIVE_GB):
+                return why
+            try:
+                self._start("own")
+            except OSError as e:
+                return str(e)
+            return ""
+
+    def rest(self) -> None:
+        """No lesson is held any more: the graphics card is free for other work."""
+        with self._locks["own"]:
+            if p := self._programs.pop("own", None):
+                p.kill()
+                p.wait()
+
+    def speak(self, text: str, tone: str = "calm", own: bool = True) -> Spoken:
+        """Sentences that come again and again are made once. Not `own`: the stand-in, also where the own voice could speak."""
+        return own and (self._made.get((text, tone)) or self._own(text, tone)) or self._stand_in(text, tone) or _without_voice(text)
+
+    def _own(self, text: str, tone: str) -> Spoken | None:
+        if self.own is None:
+            return None
+        made, until = self.own.kept.get(text, tone), time.monotonic() + PATIENCE
+        if made is None and self._works("own"):
+            try:
+                made = make(lambda q: self._ask("own", q | {"within": until - time.monotonic()}), text, about=style(tone), like=self.own.like, addon=self.own.addon,
+                            names=self.own.names, tries=TRIES)
+            except (OSError, ValueError, KeyError):  # it ended, or it says that the time is over
+                return None
+            self.own.kept.put(text, tone, made)
+        return Spoken(made.sound, made.seconds, made.words) if made and not made.missing else None
+
+    def _stand_in(self, text: str, tone: str) -> Spoken | None:
+        if done := self._stood_in.get((text, tone)):
+            return done
         try:
-            out = self._ask("speak", {"speak": speakable(text), "speed": SPEED.get(tone, 1.0)}) if self.there() else {}
+            out = self._ask("speak", {"speak": spoken(text), "speed": SPEED.get(tone, 1.0), "shown": text}) if self.there() else {}
         except (OSError, ValueError):
             out = {}
         if "wav" not in out:
-            return _without_voice(text)
-        return Spoken(base64.b64decode(out["wav"]), out["seconds"], tuple(tuple(w) for w in out["words"]))
+            return None
+        made = self._stood_in[text, tone] = Spoken(base64.b64decode(out["wav"]), out["seconds"], tuple(tuple(w) for w in out["words"]), stand_in=True)
+        if len(self._stood_in) > MOST_KEPT:
+            self._stood_in.pop(next(iter(self._stood_in)))
+        return made
 
     def keep(self, text: str, tone: str = "calm") -> None:
         self._made[text, tone] = self.speak(text, tone)
@@ -97,4 +173,16 @@ class Speech:
     def close(self) -> None:
         for p in self._programs.values():
             p.stdin.close()
-        self._programs = {}
+        self._programs.clear()
+
+
+def names(*some: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(filter(None, some)))
+
+
+def own_voice(like: Path | None, addon: Path | None, made: Path | None, called: Iterable[str]) -> Own | None:
+    """`made`: the folder with the sentences that came with the lesson."""
+    if like is None or not like.is_file():
+        return None
+    addon = addon if addon and addon.is_file() and addon.suffix == ".safetensors" else ""
+    return Own(str(like), str(addon), Kept(like, addon, made), names(*called))

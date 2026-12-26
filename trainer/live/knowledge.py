@@ -19,11 +19,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..contract import Lesson
 from ..lists import load
 from ..settings import settings
-from ..tools import card_is_taken
+from ..tools import card_is_taken, taken
 from . import sums
 
 MOST_SENTENCES, MOST_WORDS, MOST_QUESTION = 4, 24, 500
 OLLAMA = "http://127.0.0.1:11434"
+CARD_GB = 3.4  # what the language model takes of the graphics card
 
 
 class Form(BaseModel):
@@ -71,8 +72,8 @@ class NoAnswer(Exception):
     """The knowledge cannot be reached, or what came back cannot be used."""
 
 
-def _post(address: str, body: dict, seconds: float) -> dict:
-    request = urllib.request.Request(address, json.dumps(body).encode(), {"Content-Type": "application/json"})
+def _post(address: str, body: dict | None, seconds: float) -> dict:
+    request = urllib.request.Request(address, json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=seconds) as r:
             return json.loads(r.read(1 << 20))
@@ -147,8 +148,20 @@ class Local:
         except NoAnswer:
             pass  # there is no language model on this PC
 
+    def stands_aside(self) -> bool:
+        """It was loaded while a job had the graphics card, and would stay on the processor for half an hour, many times slower, although the card has room for it again."""
+        if card_is_taken():
+            return False
+        try:
+            aside = any(m["name"] == self.model and not m["size_vram"] for m in _post(f"{self.address}/api/ps", None, 5)["models"])
+        except (NoAnswer, KeyError, TypeError):
+            return False
+        return aside and not taken(CARD_GB)
+
     def warm(self) -> None:
         """Loads the language model, and lets it read the rules once."""
+        if self.stands_aside():
+            self.leave_the_card()
         try:
             self.ask(Asked(question="What is x?", place=Place(lesson="", title="", step="")))
         except NoAnswer:

@@ -9,11 +9,12 @@ from PIL import Image
 from ..checks import photos
 from ..checks.clips import GREEN
 from ..contract import Check, Closer, Job
-from . import clips, pictures, poses, practice
+from . import clips, pictures, poses, practice, voice
 
 type Work = Callable[[Job, Path, Path], tuple[dict[str, str], list[Check]]]
 
-REAL: dict[str, Work] = {"picture.make": pictures.make, "pose.make": poses.make, "clip.make": clips.make}
+REAL: dict[str, Work] = {"picture.make": pictures.make, "pose.make": poses.make, "clip.make": clips.make, "voice.make": voice.make, "voice.read": voice.read,
+                         "voice.train": voice.train, "voice.prove": voice.prove, "lesson.make": voice.lesson}
 
 
 def closer(file: Path) -> list[Closer]:

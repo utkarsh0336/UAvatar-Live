@@ -1,32 +1,32 @@
 """Listens and speaks, in the Python that has faster-whisper and Kokoro (envs/speech), never in the service. One JSON line in, one out:
 
-    {"speak": "Good question.", "speed": 1.0}     → {"wav": base64, "seconds": 1.2, "words": [["Good", 0.0, 0.3], ...]}
+    {"speak": "Three x plus five.", "speed": 1.0, "shown": "3x + 5."}     → {"wav": base64, "seconds": 1.2, "words": [["3x", 0.0, 0.3], ...]}
     {"hear": base64 of 16 bit, 16,000 a second, "hint": "words of the lesson"}   → {"text": "What does three x mean?"}
 
 Nothing is written to a disk: the speech of students is not stored. Taken over from backend/uav_backend/speech.py: English, int8, a second and larger
-model hears again what the first is unsure of, and the hint is only used for longer questions.
+model hears again what the first is unsure of, and the hint is only used for longer questions. Kokoro speaks when an answer is waited for, so nobody hears it
+first (that was half of the time). The times of its words are estimated: each gets its share by its length.
 """
 from __future__ import annotations
 
 import base64
-import io
 import json
-import re
 import sys
-import wave
 from pathlib import Path
 
 import numpy as np
 
-RATE = 24000
+sys.path[0] = str(Path(__file__).resolve().parents[2])  # the folder of the repository instead of the one of this file
+from trainer.live.ear import Ear  # noqa: E402
+from trainer.live.sound import even, times, wav, without_pauses  # noqa: E402
+
 UNSURE, HOPELESS = -0.4, -1.0
 
 
 def main(models: Path, voice: str) -> None:
-    from faster_whisper import WhisperModel
     from kokoro_onnx import Kokoro
-    small = WhisperModel(str(models / "whisper-base.en"), device="cpu", compute_type="int8", cpu_threads=8)
-    larger = WhisperModel(str(models / "whisper-small.en"), device="cpu", compute_type="int8", cpu_threads=8) if (models / "whisper-small.en/model.bin").is_file() else None
+    ear = Ear(models)
+    small, larger = ear.models[0], ear.models[1] if len(ear.models) > 1 else None
     kokoro = Kokoro(str(models / "kokoro/kokoro-v1.0.onnx"), str(models / "kokoro/voices-v1.0.bin"))
 
     def heard(model, sound: np.ndarray, hint: str) -> tuple[str, float]:
@@ -45,32 +45,18 @@ def main(models: Path, voice: str) -> None:
             text, sure = max((text, sure), heard(larger, sound, hint), key=lambda t: t[1])
         return {"text": text if sure > HOPELESS else ""}
 
-    def speak(text: str, speed: float) -> dict:
+    def speak(text: str, speed: float, shown: str) -> dict:
         sound, rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
-        loud = np.flatnonzero(np.abs(sound) > 0.01)
-        if len(loud):  # without the silence before and after
-            sound = sound[max(0, loud[0] - rate // 50):loud[-1] + rate // 10]
-        out = io.BytesIO()
-        with wave.open(out, "wb") as w:
-            w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate)
-            w.writeframes((np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes())
+        sound = even(np.asarray(sound, np.float32).reshape(-1), rate)
         seconds = len(sound) / rate
-        # Kokoro does not tell the time of a word: each gets its share by its length, a little more at the end of a clause.
-        words = text.split()
-        share = [len(re.sub(r"\W", "", w)) + 1.5 + 3 * bool(re.search(r"[,.;:?!]$", w)) for w in words]
-        at, times = 0.0, []
-        for w, s in zip(words, share):
-            long = seconds * s / sum(share)
-            times.append([w, round(at, 3), round(long, 3)])
-            at += long
-        return {"wav": base64.b64encode(out.getvalue()).decode(), "seconds": round(seconds, 3), "words": times}
+        return {"wav": base64.b64encode(wav(sound, rate)).decode(), "seconds": round(seconds, 3), "words": without_pauses(times(shown or text, [], seconds), sound, rate)}
 
-    speak("Hello.", 1.0), hear(np.zeros(16000, "<i2").tobytes(), "")
+    speak("Hello.", 1.0, ""), hear(np.zeros(16000, "<i2").tobytes(), "")
     print("ready", flush=True)
     for line in sys.stdin:
         try:
             m = json.loads(line)
-            out = speak(m["speak"], float(m.get("speed", 1))) if "speak" in m else hear(base64.b64decode(m["hear"]), m.get("hint", ""))
+            out = speak(m["speak"], float(m.get("speed", 1)), m.get("shown", "")) if "speak" in m else hear(base64.b64decode(m["hear"]), m.get("hint", ""))
         except Exception as e:  # one bad line must not end the lesson
             out = {"problem": type(e).__name__}
         print(json.dumps(out), flush=True)

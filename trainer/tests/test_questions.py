@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import unittest
+from unittest import mock
 
 from ..contract import Lesson
 from ..lists import load
@@ -101,13 +102,14 @@ class NoSpeech:
     """Says nothing, hears what the test wants."""
 
     def __init__(self, hears="") -> None:
-        self.hears = hears
+        self.hears, self.fails, self.asked = hears, "", []
 
     def there(self):
         return True
 
-    def speak(self, text, tone="calm"):
-        return Spoken(b"RIFF", 0.01, ((text.split()[0], 0.0, 0.01),))
+    def speak(self, text, tone="calm", own=True):
+        self.asked.append((text, own))
+        return Spoken(b"RIFF", 0.01, ((text.split()[0], 0.0, 0.01),), stand_in=not own or text == self.fails)
 
     def hear(self, sound, hint=""):
         return self.hears
@@ -124,6 +126,25 @@ class TheAddress(Folder):
                     self.assertEqual(knowledge.knowledge().address, address)
                 else:
                     self.assertRaises(Wrong, settings)
+
+
+class TheLanguageModel(unittest.TestCase):
+    def test_it_goes_back_to_the_card(self):
+        """Ollama keeps one copy for half an hour. Loaded while a job had the card, it would stay on the processor for all that time."""
+        for on_the_card, a_job, room, goes in ((0, False, "", True), (0, True, "", False), (0, False, "Another program takes the graphics card.", False), (3 << 30, False, "", False)):
+            asked = []
+
+            def post(address, body, seconds):
+                asked.append(address.rsplit("/", 1)[-1])
+                return {"models": [{"name": "qwen3.5:4b", "size_vram": on_the_card}]} if body is None else {"message": {"content": "{}"}}
+            with (self.subTest(on_the_card=on_the_card, a_job=a_job, room=room), mock.patch.object(knowledge, "_post", post),
+                  mock.patch.object(knowledge, "card_is_taken", return_value=a_job), mock.patch.object(knowledge, "taken", return_value=room)):
+                self.assertEqual(knowledge.Local().stands_aside(), goes)
+                asked.clear()
+                knowledge.Local().warm()
+                self.assertEqual(("generate" in asked, asked[-1]), (goes, "chat"))
+        with mock.patch.object(knowledge, "_post", side_effect=knowledge.NoAnswer("there is none")), mock.patch.object(knowledge, "card_is_taken", return_value=False):
+            self.assertFalse(knowledge.Local().stands_aside())
 
 
 class InTheLesson(unittest.IsolatedAsyncioTestCase):
@@ -179,6 +200,21 @@ class InTheLesson(unittest.IsolatedAsyncioTestCase):
         got = await self.until(self.TEACHES)
         self.assertEqual([m["text"] for m in got if m["type"] == "sound" and m["question"]], [talk.GO_ON])
         self.assertEqual(self.passed_on, [])
+
+    async def test_one_answer_keeps_its_voice(self):
+        some = ["It is a scale.", "Both sides are level.", "So it stays level."]
+        await self.begin(reply(*some))
+        self.speech.fails = some[1]  # the own voice is too slow here
+        self.question()
+        await self.until(self.CLEAR)
+        self.tell(type="clear", question="q1", clear=True)
+        await self.until(self.TEACHES)
+        self.assertEqual([own for text, own in self.speech.asked if text in some], [True, True, False], "the stand-in speaks the rest")
+        self.assertIn((talk.CLEAR, True), self.speech.asked)
+        self.speech.asked, self.speech.fails = [], ""
+        self.question(id="q2")
+        await self.until(self.CLEAR)
+        self.assertEqual([own for _, own in self.speech.asked], [True] * 5, "the next answer begins with the own voice")
 
     async def test_not_clear_twice_and_then_the_teacher(self):
         await self.begin(RIGHT)

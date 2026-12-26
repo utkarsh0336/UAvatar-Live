@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -61,6 +62,7 @@ MODELS = {  # by the id in trainer/data/models.json
     "between": Model("RIFE-4.25", "mlx-community/RIFE-4.25", "6b650eaa5664aab280119511fe944861491aa15e", ("config.json", "model.safetensors"), "mit", "finish", 3.0),
     "tip": Model("SAM-2.1-small", "facebook/sam2.1-hiera-small", "ee5bba1d82bb8749febdf90f45e84b687142ba03",
                  ("config.json", "model.safetensors", "preprocessor_config.json", "processor_config.json", "video_preprocessor_config.json"), "apache-2.0", "finish", 3.0),
+    "voice": Model("VoxCPM2", "openbmb/VoxCPM2", "7936080b41163874f38610f46f438e2c0757f9fd", ("*.json", "*.py", "model.safetensors", "audiovae.pth"), "apache-2.0", "voxcpm", 3.0),
 }
 
 
@@ -149,6 +151,8 @@ def _piece(address: str, file: Path, begin: int, end: int) -> None:
         try:
             ask = urllib.request.Request(address, headers={"Range": f"bytes={begin + have}-{end - 1}"})
             with urllib.request.urlopen(ask, timeout=60) as r, open(file, "ab" if r.status == 206 else "wb") as f:
+                if r.status != 206 and begin:
+                    raise OSError("This page does not give parts of a file.")
                 shutil.copyfileobj(r, f, 1 << 20)
         except STOPPED:
             if last:
@@ -172,6 +176,8 @@ def environment(name: str, say: str) -> None:
     if not python(name).is_file():
         venv.create(big(f"envs/{name}"), with_pip=True)
     subprocess.run([python(name), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", wanted], check=True)
+    if alone := re.findall(r"^# alone: (\S+)$", wanted.read_text("utf-8"), re.M):  # packages that ask for much more than what is used of them
+        subprocess.run([python(name), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-deps", *alone], check=True)
     (big(f"envs/{name}") / "packages.txt").write_bytes(wanted.read_bytes())
 
 

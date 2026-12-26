@@ -17,9 +17,10 @@ from ..names import OTHERS, PICTURES
 SECONDS = {"picture.make": 40, "voice.make": 60, "look.train": 3600, "pose.make": 60, "voice.read": 600, "clip.make": 115, "voice.train": 1500, "voice.prove": 300,
            "face.film": 120, "lesson.make": 300}
 MEMORY_GB = {"look.train": 12, "voice.train": 16, "face.film": 24}  # all others 8
-# The same on an RTX 3050. Pictures and poses: measured in prompt 9, with four tries. Clips: prompt 10, one try with making, masks and finishing, 310 seconds for 17 pictures
-# and 740 for 81, about the average over all 96. What is not in here it cannot do yet.
-ON_DESKTOP = {"picture.make": 130, "pose.make": 130, "clip.make": 620}
+# The same on an RTX 3050, with loading, checking and saving. Pictures and poses: prompt 9, with four tries. Clips: prompt 10, one try with making, masks and finishing,
+# 310 seconds for 17 pictures and 740 for 81, about the average over all 96. The voice: prompt 11 (1.7 s for one sentence and about 1 s to hear it; the training
+# calculated from four steps). What is not in here it cannot do yet.
+ON_DESKTOP = {"picture.make": 130, "pose.make": 130, "clip.make": 620, "voice.make": 45, "voice.read": 400, "voice.train": 500, "voice.prove": 90, "lesson.make": 180}
 GUESS = {"clip.make": 4}  # so many tries until one is good; all others one
 MOST_TRIES = {"clip.make": load("checks")["tries"]["clip"]}  # then it is given up; all others 4
 # Where a pose begins at a real place (steps/poses.py): the photos that show nearly this pose, with a straight head. The other poses begin with "write2".
@@ -94,7 +95,7 @@ def _checking(a: Avatar, place: PlaceId) -> Iterator[Row]:
         end = texts["end_for_board_pictures" if p["id"].startswith("board") else "end"]
         yield "check", "picture.make", made[p["id"]], needs, files, {"text": f"{texts['start']} {p['text']} {end}".format(person=a.look)}
     for v in a.voices:
-        yield "check", "voice.make", v, [], {}, {"about": v.about, "say": v.says}
+        yield "check", "voice.make", v, [], {}, {"about": v.about, "say": v.says, "names": [a.name]}
 
 
 def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
@@ -102,6 +103,7 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
     moves, faces, texts = load("movements"), load("expressions"), load("poses")
     pictures, poses, other = ({r.id: r for r in some} for some in (a.pictures, a.poses, a.others))
     clips, words = {m.id: m for m in a.movements}, moves["words"][a.look]
+    voice = next((v.file for v in a.voices if v.id == a.voice), "")  # the one that I chose: all the others follow its sound
 
     def clip(step: str, r: Result, start: str, end: str, frames: int, text: str) -> Row:
         return step, "clip.make", r, [f"poses/{p}" for p in dict.fromkeys((start, end))], {"first": poses[start].file, "last": poses[end].file, "front": pictures["head_front"].file}, {
@@ -123,7 +125,7 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
                     files["low_arm"] = pictures["body_135_right"].file
                 needs, files["light"] = ["poses/ready"] + ([] if begins else ["poses/write2"]), poses["ready"].file
         yield "look", "pose.make", poses[p["id"]], needs, files, {"text": p["text"].format(person=a.look), "background": texts["background"], "person": a.look}
-    yield "voice", "voice.read", other["voice_text"], [], {"voice": next((v.file for v in a.voices if v.id == a.voice), "")}, {}
+    yield "voice", "voice.read", other["voice_text"], [], {"voice": voice}, {}
     for m in movements_in_order():
         row = clip("movements", clips[m["id"]], m["from"], m["to"], m["frames"], f"{m['text'].format(**words)} {moves['add_to_every_text']}")
         if m.get("there_and_back"):  # the video model would have to invent the middle, a face or a hand that points: steps/look_back.py makes a picture of it from a photo
@@ -134,11 +136,11 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
                 row[4]["looking"] = photo
             row[5].update(there_and_back=True, person=a.look, point=m["height"] if points else 0)
         yield row
-    yield "voice", "voice.train", other["voice_addon"], ["others/voice_text"], {"sound": other["voice_text"].file}, {}
-    yield "voice", "voice.prove", other["voice_test"], ["others/voice_addon"], {"addon": other["voice_addon"].file}, {}
+    yield "voice", "voice.train", other["voice_addon"], ["others/voice_text"], {"voice": voice, "sound": other["voice_text"].file}, {}
+    yield "voice", "voice.prove", other["voice_test"], ["others/voice_addon"], {"voice": voice, "addon": other["voice_addon"].file}, {}
     for e, r in zip(faces["expressions"], a.expressions):
         yield clip("face", r, "face", "face", 81, f"{e['text'].format(**words)} {faces['add_to_every_text']}")
     yield "face", "face.film", other["lips"], ["others/voice_addon", "poses/face"], {"addon": other["voice_addon"].file, "first": poses["face"].file, "last": poses["face"].file}, {
         "frames": 81, "frames_per_second": moves["frames_per_second"]}
     everything = [f"{name}/{r.id}" for name in LISTS["training"] for r in getattr(a, name) if r.id != "lesson"]
-    yield "teach", "lesson.make", other["lesson"], everything, {"addon": other["voice_addon"].file}, {}
+    yield "teach", "lesson.make", other["lesson"], everything, {"voice": voice, "addon": other["voice_addon"].file}, {}

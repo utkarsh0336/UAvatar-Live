@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .settings import REPO, data
 
-NAMES = ("checks", "choice_rules", "costs", "expressions", "models", "movements", "picture_texts", "poses", "sample_lesson", "voice")
+NAMES = ("checks", "choice_rules", "costs", "expressions", "models", "movements", "picture_texts", "poses", "sample_lesson", "spoken", "voice")
 
 
 class WrongList(ValueError):
