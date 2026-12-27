@@ -82,6 +82,46 @@ def test_the_trustee_and_the_platform_see_totals_only(client, as_):
     assert "Noam" not in json.dumps(platform) and "Dana Levi" not in json.dumps(platform)
 
 
+@pytest.fixture
+def twice():
+    """For one test: Noam (student1) also sits in 8B, and a class 9S of grade 9 has one student, student12."""
+    from school import db
+    with db.pool().connection() as c:
+        school = c.execute("select id from core.school where name = 'Haifa Practice School'").fetchone()["id"]
+        b = c.execute("select id, year_id from core.class where school_id = %s and name = '8B'", (school,)).fetchone()
+        noam, lone = (c.execute("select id from core.person where lower(email) = %s", (f"{who}@haifa.example",)).fetchone()["id"] for who in ("student1", "student12"))
+        small = c.execute("insert into core.class (school_id, year_id, grade, name) values (%s, %s, 9, '9S') returning id", (school, b["year_id"])).fetchone()["id"]
+        c.execute("insert into core.class_student (class_id, person_id, school_id) values (%s, %s, %s), (%s, %s, %s)", (b["id"], noam, school, small, lone, school))
+    yield
+    with db.pool().connection() as c:
+        c.execute("delete from core.class where id = %s", (small,))
+        c.execute("delete from core.class_student where class_id = %s and person_id = %s", (b["id"], noam))
+
+
+def test_people_in_two_classes_are_counted_once_and_small_groups_stay_hidden(client, as_, twice):
+    parent = start(client, as_, "parent@haifa")
+    assert numbers(parent)["children"]["n"] == 1 and [r["name"] for r in parent["tables"][0]["rows"]] == ["Noam"]
+    assert numbers(parent)["came"]["n"] == 1, "the one lesson of 8A, counted once"
+    assert parent["tables"][0]["rows"][0]["class_name"] == "8A, 8B"
+    assert numbers(start(client, as_, "teacher@haifa"))["my_students"]["n"] == 12, "12 different students, though Noam sits in two classes"
+    trustee = start(client, as_, "trustee@haifa")
+    assert [g["grade"] for g in trustee["tables"][0]["rows"]] == [8] and trustee["hidden"] == 1, "grade 9 has one student: its numbers would be his"
+    assert numbers(trustee)["students"]["n"] == 12
+
+
+def test_a_trustee_of_a_tiny_school_sees_no_percentages(client, as_, monkeypatch):
+    monkeypatch.setattr(api, "SMALLEST", 100)
+    trustee = start(client, as_, "trustee@haifa")
+    assert numbers(trustee)["attendance"]["of"] == 0 and numbers(trustee)["right"]["of"] == 0 and trustee["tables"][0]["rows"] == [] and trustee["hidden"] == 1
+
+
+def test_steps_lead_to_real_pages_or_say_which_module_brings_them(client, as_):
+    office = {s["key"]: s for s in start(client, as_, "admin@haifa")["steps"]}
+    assert office["people"]["path"] == "/people/accounts", "the sign-in of the people of the school, not my own"
+    parent = {s["key"]: s for s in start(client, as_, "parent@haifa")["steps"]}
+    assert parent["agree"]["path"] == "/people/agreements" and parent["agree"]["module"] == 3, "no page yet: the start page says it comes with module 3"
+
+
 def test_the_status_words():
     assert api.read_status("Now: not started\n\n## Tasks\n\n- [ ] 5.1 a\n- [ ] 5.2 b\n\n## Waits for\n\nNothing.\n") == ("building", 0, 2)
     assert api.read_status("## Tasks\n\n- [x] 5.1 a\n- [ ] 5.2 b\n\n## Waits for\n\nNothing.\n\n## For the owner\n\nA.\n") == ("works", 1, 2)
@@ -100,7 +140,8 @@ def test_sixteen_cards_with_the_word_of_their_status(client, as_):
         state, done, total = api.read_status(file.read_text("utf-8"))
         assert (card["done"], card["total"]) == (done, total)
         assert card["state"] == (state if card["there"] else "building"), card["number"]
-    assert cards[0]["state"] in ("works", "building") and cards[0]["total"] == 18
+    assert cards[0]["total"] == 18
+    assert cards[0]["state"] == ("works" if cards[0]["done"] == 18 else "practice" if cards[0]["done"] else "building"), "module 1 by the same rule as all others"
 
 
 def test_the_show_has_ten_steps_and_only_in_practice(client, as_, monkeypatch):
@@ -108,6 +149,9 @@ def test_the_show_has_ten_steps_and_only_in_practice(client, as_, monkeypatch):
     assert [s["n"] for s in steps] == list(range(1, 11))
     assert all(link["person"].endswith(("@cedar", "@uavatar")) for s in steps for link in s["links"])
     assert any(link["path"] == "/home/modules" for link in steps[-1]["links"])
+    join = next(s for s in steps if s["key"] == "join")["links"]
+    assert {link["path"] for link in join if link["person"].startswith("student")} == {"/classroom/lessons"}, "a student opens the student's classroom"
+    assert [link["module"] for link in next(s for s in steps if s["key"] == "class")["links"]] == [18], "module 3 adds neither a class nor a student"
     monkeypatch.setenv("SCHOOL_LIVE", "1")  # on a server nobody can stand in for another person, so there is no show
     with pytest.raises(Refused):
         api.show(me=None)
@@ -221,3 +265,14 @@ def test_a_new_database_gets_cedar_hill_by_itself_and_its_numbers_add_up(tmp_pat
     cedar = next(r for r in platform["tables"][0]["rows"] if r["name"] == "Cedar Hill Practice School")
     assert cedar["students"] == 160 and cedar["built_here"] and numbers(platform)["schools"]["n"] == 3
     assert numbers(found["haifa_principal"])["students"]["n"] == 12, "Haifa stays as it is"
+
+
+def test_the_three_weeks_are_whole_days_of_the_school():
+    """The window starts at midnight of the school, 21 days before today: a number never changes with the hour of the day, and Cedar Hill's 15 days are inside."""
+    from school import db
+    with db.pool().connection() as c:
+        school = c.execute("select id from core.school where name = 'Haifa Practice School'").fetchone()["id"]
+    with db.school_by_id(school) as c:
+        row = c.execute(f"""select (({api.SINCE}) at time zone 'Asia/Jerusalem')::time as clock,
+                                   (now() at time zone 'Asia/Jerusalem')::date - (({api.SINCE}) at time zone 'Asia/Jerusalem')::date as days""").fetchone()
+    assert str(row["clock"]) == "00:00:00" and row["days"] == 21

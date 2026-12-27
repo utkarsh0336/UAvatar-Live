@@ -1,5 +1,5 @@
 import { standIn, useCall } from "../../kit/api";
-import type { Me } from "../../kit/pages";
+import { PAGES, type Me } from "../../kit/pages";
 import { go, link, useAddress } from "../../kit/router";
 import { setLanguage, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
@@ -21,6 +21,8 @@ interface ShowStep {
 
 const KEPT = "uav-home-show-step";
 /** Who a stand-in is, in words: principal@cedar, teacher4@cedar, student1@cedar, platform@uavatar. */
+const ROLES: Record<string, Me["roles"]> = { platform: ["platform_admin"], admin: ["school_admin"], principal: ["school_admin"], teacher: ["teacher"], student: ["student"],
+  parent: ["guardian"], trustee: ["guardian"] };
 const role = (person: string) => (person.startsWith("platform@") ? "platform" : person.split("@")[0].replace(/\d+$/, ""));
 
 /** 17.4: the show in ten steps. Each step opens the pages of its modules as the person it needs; a step whose module is not on main says so and is filled in later. */
@@ -87,8 +89,9 @@ export function Show({ me }: { me: Me }) {
 
 function ShowLinkView({ item, me }: { item: ShowLink; me: Me }) {
   const { t } = useTexts();
-  const everybody = { ...me, roles: ["student", "teacher", "school_admin", "guardian", "platform_admin"] as Me["roles"] };
-  const page = item.state === "building" ? null : pageFor(item.path, everybody);
+  const as = { ...me, roles: ROLES[role(item.person)] ?? [] };
+  // The page the step names, exactly: step 3 shows that a teacher is refused there. Only a page that is not there is looked for among the pages of that person.
+  const page = item.state === "building" ? null : (PAGES.find((p) => p.path === item.path) ?? pageFor(item.path, as));
   const who = t(`home.person.${role(item.person)}`);
   const name = item.module > 16 ? t(`home.part.${item.module}`) : t(`home.m.${item.module}.title`);
   const open = () => {

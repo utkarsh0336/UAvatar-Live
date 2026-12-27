@@ -250,5 +250,6 @@
   "home.clip.play": "Play: {name}",
   "home.clip.pause": "Stop: {name}",
   "home.modules.for_others": "Its pages are for {person}",
-  "home.show_all": "Show all {n}"
+  "home.show_all": "Show all {n}",
+  "home.small_hidden": "Grades with fewer than 10 students are left out ({n}), so that no child can be recognised."
 }

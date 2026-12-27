@@ -36,7 +36,9 @@ from school.settings import REPO, practice
 from . import practice as cedar
 
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
-WEEKS = "21 days"  # "the last three weeks" on every page
+# "The last three weeks" on every page: today and the 21 whole days before it in the school's own time zone, so a number never changes with the hour.
+SINCE = "(select (date_trunc('day', now() at time zone z.time_zone) - interval '21 days') at time zone z.time_zone from core.school z where z.id = core.this_school())"
+SMALLEST = 10  # a group of fewer students is not shown to the trustee: its numbers would be those of a child
 log = logging.getLogger("school.home")
 
 
@@ -96,6 +98,7 @@ class Start(BaseModel):
     next: Lesson | None  # the next one after today, when today has none left
     steps: list[Step]
     tables: list[Table]
+    hidden: int = 0  # groups left out because they are smaller than SMALLEST (the trustee)
     may_use: bool = True  # a student: may he use the AI himself (rights.students_may_use)
 
 
@@ -128,7 +131,7 @@ def _classes(c, classes: list[str], teacher: str | None = None) -> list[dict]:
     """Each class with its lessons with the AI teacher in the last three weeks: how many students came of those who could, and how many answers were right of
     those that were marked. All counts stay in the rows, so that the totals of a page are the sums of its rows."""
     rows = c.execute(f"""
-        with s as (select id, class_id from core.session where state = 'ended' and started_at > now() - interval '{WEEKS}' and class_id = any(%(classes)s::uuid[])
+        with s as (select id, class_id from core.session where state = 'ended' and started_at >= {SINCE} and class_id = any(%(classes)s::uuid[])
                    and (%(teacher)s::uuid is null or teacher_id = %(teacher)s::uuid)),
              came as (select s.class_id, count(distinct (e.session_id, e.person_id)) as n from core.event e join s on s.id = e.session_id where e.kind = 'student.joined' group by 1),
              answers as (select s.class_id, count(*) filter (where jsonb_typeof(e.data->'right') = 'boolean') as marked, count(*) filter (where e.data->'right' = 'true'::jsonb) as right_n
@@ -198,7 +201,7 @@ def _topics(c, students: list[str], sessions_of: str | None = None) -> list[dict
     rows = c.execute(f"""select e.data->>'topic' as topic, count(*) filter (where jsonb_typeof(e.data->'right') = 'boolean') as marked,
                                 count(*) filter (where e.data->'right' = 'true'::jsonb) as right_n
                          from core.event e left join core.session s on s.id = e.session_id
-                         where e.kind = 'answer.given' and e.at > now() - interval '{WEEKS}' and e.person_id = any(%(students)s::uuid[])
+                         where e.kind = 'answer.given' and e.at >= {SINCE} and e.person_id = any(%(students)s::uuid[])
                            and (%(teacher)s::uuid is null or s.teacher_id = %(teacher)s::uuid) group by 1 order by 1""", {"students": students, "teacher": sessions_of}).fetchall()
     return [r | {"right": _percent(r["right_n"], r["marked"])} for r in rows if r["topic"]]
 
@@ -206,12 +209,13 @@ def _topics(c, students: list[str], sessions_of: str | None = None) -> list[dict
 def _teacher(c, me: Person, page: Start, school: dict) -> None:
     mine = sorted(rights.classes(c, me))
     rows = _classes(c, mine, me.id)
-    total = _sum(rows, "students", "sessions", "came", "expected", "right_n", "marked")
+    total = _sum(rows, "sessions", "came", "expected", "right_n", "marked")
     mark = _to_mark(c, me)
     waiting = c.execute("""select count(*) as n from core.lesson l where l.state in ('draft', 'checked')
                            and exists (select from core.teaches t join core.class k on k.id = t.class_id where t.person_id = %s and t.subject_id = l.subject_id and k.grade = l.grade)""",
                         (me.id,)).fetchone()["n"]
-    page.numbers = [Number(key="my_classes", n=len(rows)), Number(key="my_students", n=total["students"]), Number(key="lessons_3w", n=total["sessions"]),
+    students = sorted(rights.students(c, me))
+    page.numbers = [Number(key="my_classes", n=len(rows)), Number(key="my_students", n=len(students)), Number(key="lessons_3w", n=total["sessions"]),
                     Number(key="attendance", n=_percent(total["came"], total["expected"]) or 0, of=total["expected"]),
                     Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0, of=total["marked"]), Number(key="to_mark", n=mark)]
     _lessons_of(page, c, school, "t.person_id = %(me)s", {"me": me.id})
@@ -220,7 +224,7 @@ def _teacher(c, me: Person, page: Start, school: dict) -> None:
                               Step(key="approve", path="/lessons", module=21, n=waiting) if waiting else None,
                               Step(key="reports", path="/reports", module=6), Step(key="meet", path="/home/teacher", module=17),
                               Step(key="studio", path="/studio", module=19)) if s]
-    page.tables = [Table(kind="classes", rows=rows), Table(kind="topics", rows=_topics(c, sorted(rights.students(c, me)), me.id))]
+    page.tables = [Table(kind="classes", rows=rows), Table(kind="topics", rows=_topics(c, students, me.id))]
 
 
 def _student(c, me: Person, page: Start, school: dict) -> None:
@@ -228,12 +232,12 @@ def _student(c, me: Person, page: Start, school: dict) -> None:
     rows = _classes(c, mine)
     held = sum(r["sessions"] for r in rows)
     came = c.execute(f"""select count(distinct e.session_id) as n from core.event e join core.session s on s.id = e.session_id
-                         where e.kind = 'student.joined' and e.person_id = %s and s.state = 'ended' and s.started_at > now() - interval '{WEEKS}'""", (me.id,)).fetchone()["n"]
+                         where e.kind = 'student.joined' and e.person_id = %s and s.state = 'ended' and s.started_at >= {SINCE}""", (me.id,)).fetchone()["n"]
     mine_now = c.execute(f"""select count(*) filter (where kind = 'question.asked') as asked,
                                     count(*) filter (where kind = 'answer.given' and jsonb_typeof(data->'right') = 'boolean') as marked,
                                     count(*) filter (where kind = 'answer.given' and data->'right' = 'true'::jsonb) as right_n,
                                     count(*) filter (where kind = 'answer.given' and jsonb_typeof(data->'right') = 'null') as waiting
-                             from core.event where person_id = %s and at > now() - interval '{WEEKS}'""", (me.id,)).fetchone()
+                             from core.event where person_id = %s and at >= {SINCE}""", (me.id,)).fetchone()
     page.numbers = [Number(key="came", n=came, of=held), Number(key="asked", n=mine_now["asked"]),
                     Number(key="my_right", n=_percent(mine_now["right_n"], mine_now["marked"]) or 0, of=mine_now["marked"]), Number(key="waiting", n=mine_now["waiting"])]
     page.may_use = any(rights.students_may_use(c, k) for k in mine)
@@ -244,24 +248,27 @@ def _student(c, me: Person, page: Start, school: dict) -> None:
 
 
 def _parent(c, me: Person, page: Start, school: dict) -> None:
+    """One row for each child, also when a child is in two classes: the lessons of all its classes, each counted once."""
     children = sorted(rights.students(c, me))
-    rows = c.execute(f"""select p.id, p.shown_name as name, k.id as class_id, k.name as class_name,
-               (select count(*) from core.session s where s.class_id = k.id and s.state = 'ended' and s.started_at > now() - interval '{WEEKS}') as held,
+    rows = c.execute(f"""with mine as (select x.person_id, x.class_id from core.class_student x where x.person_id = any(%(children)s::uuid[]))
+        select p.id, p.shown_name as name,
+               (select string_agg(k.name, ', ' order by k.grade, k.name) from mine m join core.class k on k.id = m.class_id where m.person_id = p.id) as class_name,
+               (select count(*) from core.session s where s.class_id in (select m.class_id from mine m where m.person_id = p.id) and s.state = 'ended' and s.started_at >= {SINCE}) as held,
                (select count(distinct e.session_id) from core.event e join core.session s on s.id = e.session_id
-                 where e.kind = 'student.joined' and e.person_id = p.id and s.state = 'ended' and s.started_at > now() - interval '{WEEKS}') as came,
-               (select count(*) from core.event e where e.person_id = p.id and e.kind = 'answer.given' and jsonb_typeof(e.data->'right') = 'boolean' and e.at > now() - interval '{WEEKS}') as marked,
-               (select count(*) from core.event e where e.person_id = p.id and e.kind = 'answer.given' and e.data->'right' = 'true'::jsonb and e.at > now() - interval '{WEEKS}') as right_n,
-               (select count(*) from core.event e where e.person_id = p.id and e.kind = 'question.asked' and e.at > now() - interval '{WEEKS}') as asked
-        from core.person p left join core.class_student x on x.person_id = p.id left join core.class k on k.id = x.class_id
-        where p.id = any(%s::uuid[]) order by p.shown_name""", (children,)).fetchall()
+                 where e.kind = 'student.joined' and e.person_id = p.id and s.state = 'ended' and s.started_at >= {SINCE}) as came,
+               (select count(*) from core.event e where e.person_id = p.id and e.kind = 'answer.given' and jsonb_typeof(e.data->'right') = 'boolean' and e.at >= {SINCE}) as marked,
+               (select count(*) from core.event e where e.person_id = p.id and e.kind = 'answer.given' and e.data->'right' = 'true'::jsonb and e.at >= {SINCE}) as right_n,
+               (select count(*) from core.event e where e.person_id = p.id and e.kind = 'question.asked' and e.at >= {SINCE}) as asked
+        from core.person p where p.id = any(%(children)s::uuid[]) order by p.shown_name""", {"children": children}).fetchall()
     for r in rows:
-        r["id"], r["class_id"], r["attendance"], r["right"] = str(r["id"]), str(r["class_id"] or ""), _percent(r["came"], r["held"]), _percent(r["right_n"], r["marked"])
+        r["id"], r["class_name"], r["attendance"], r["right"] = str(r["id"]), r["class_name"] or "", _percent(r["came"], r["held"]), _percent(r["right_n"], r["marked"])
     total = _sum(rows, "held", "came", "right_n", "marked")
     page.numbers = [Number(key="children", n=len(rows)), Number(key="came", n=total["came"], of=total["held"]),
                     Number(key="their_right", n=_percent(total["right_n"], total["marked"]) or 0, of=total["marked"])]
-    classes = sorted({r["class_id"] for r in rows if r["class_id"]})
+    classes = sorted({str(r["class_id"]) for r in c.execute("select class_id from core.class_student where person_id = any(%s::uuid[])", (children,)).fetchall()})
     _lessons_of(page, c, school, "t.class_id = any(%(classes)s::uuid[])", {"classes": classes})
-    page.steps = [Step(key="child_reports", path="/reports", module=6), Step(key="agree", path="/people", module=3), Step(key="meet", path="/home/teacher", module=17)]
+    # Agreements for a child are task 3.5 of module 3, not yet on main: the step says so and opens nothing.
+    page.steps = [Step(key="child_reports", path="/reports", module=6), Step(key="agree", path="/people/agreements", module=3), Step(key="meet", path="/home/teacher", module=17)]
     page.tables = [Table(kind="children", rows=rows)]
 
 
@@ -288,7 +295,7 @@ def _office(c, me: Person, page: Start, school: dict) -> None:
     page.steps = [s for s in (Step(key="devices", path="/machines", module=15, n=away) if away else None,
                               Step(key="without_class", path="/masters", module=18, n=n["without_class"]) if n["without_class"] else None,
                               Step(key="without_charge", path="/masters", module=18, n=n["without_charge"]) if n["without_charge"] else None,
-                              Step(key="add", path="/masters", module=18), Step(key="timetable", path="/masters", module=18), Step(key="people", path="/people", module=3),
+                              Step(key="add", path="/masters", module=18), Step(key="timetable", path="/masters", module=18), Step(key="people", path="/people/accounts", module=3),
                               Step(key="licences", path="/licences", module=12), Step(key="studio", path="/studio", module=19)) if s]
     devices = c.execute("""select k.id, d.name, d.last_seen > now() - interval '1 day' and not d.blocked as seen, d.last_seen from core.device d
                            left join core.session s on s.device_id = d.id left join core.class k on k.id = s.class_id group by k.id, d.id order by d.name""").fetchall()
@@ -307,34 +314,41 @@ def _principal(c, me: Person, page: Start, school: dict) -> None:
                     Number(key="lessons_3w", n=total["sessions"]), Number(key="attendance", n=_percent(total["came"], total["expected"]) or 0, of=total["expected"]),
                     Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0, of=total["marked"])]
     _period(page, c, school)
-    subjects = c.execute(f"""with s as (select id, subject_id from core.session where state = 'ended' and started_at > now() - interval '{WEEKS}')
+    subjects = c.execute(f"""with s as (select id, subject_id from core.session where state = 'ended' and started_at >= {SINCE})
         select j.name, (select count(*) from s where s.subject_id = j.id) as sessions,
                count(*) filter (where jsonb_typeof(e.data->'right') = 'boolean') as marked, count(*) filter (where e.data->'right' = 'true'::jsonb) as right_n
         from core.subject j left join s on s.subject_id = j.id left join core.event e on e.session_id = s.id and e.kind = 'answer.given' group by j.id order by j.name""").fetchall()
-    page.steps = [Step(key="school_reports", path="/reports", module=6), Step(key="people", path="/people", module=3), Step(key="safety", path="/safety", module=14),
+    page.steps = [Step(key="school_reports", path="/reports", module=6), Step(key="people", path="/people/accounts", module=3), Step(key="safety", path="/safety", module=14),
                   Step(key="licences", path="/licences", module=12), Step(key="meet", path="/home/teacher", module=17)]
     page.tables = [Table(kind="classes", rows=rows), Table(kind="subjects", rows=[r | {"right": _percent(r["right_n"], r["marked"])} for r in subjects])]
 
 
 def _trustee(c, me: Person, page: Start, school: dict) -> None:
-    """Totals only: no name of a child, a teacher or a class, as the trustee sees nobody (school/rights.py)."""
+    """Totals only: no name of a child, a teacher or a class, as the trustee sees nobody (school/rights.py). A grade with fewer than SMALLEST students is left out,
+    and so are the percentages of a school that small, because they would be the numbers of one or two children."""
     n = _school_numbers(c)
     every = [str(r["id"]) for r in c.execute("select id from core.class").fetchall()]
     rows = _classes(c, every)
+    size = {r["grade"]: r["n"] for r in c.execute("""select k.grade, count(distinct x.person_id) as n from core.class k join core.class_student x on x.class_id = k.id
+                                                     group by k.grade""").fetchall()}
     grades: dict[int, dict] = {}
     for r in rows:
-        g = grades.setdefault(r["grade"], {"grade": r["grade"], "classes": 0, "students": 0, "sessions": 0, "came": 0, "expected": 0, "right_n": 0, "marked": 0})
+        g = grades.setdefault(r["grade"], {"grade": r["grade"], "classes": 0, "students": size.get(r["grade"], 0), "sessions": 0, "came": 0, "expected": 0, "right_n": 0, "marked": 0})
         g["classes"] += 1
-        for k in ("students", "sessions", "came", "expected", "right_n", "marked"):
+        for k in ("sessions", "came", "expected", "right_n", "marked"):
             g[k] += r[k]
     for g in grades.values():
         g["attendance"], g["right"] = _percent(g["came"], g["expected"]), _percent(g["right_n"], g["marked"])
+    shown = [g for g in sorted(grades.values(), key=lambda g: g["grade"]) if g["students"] >= SMALLEST]
+    page.hidden = len(grades) - len(shown)
     total = _sum(rows, "sessions", "came", "expected", "right_n", "marked")
+    big = n["students"] >= SMALLEST
     page.numbers = [Number(key="students", n=n["students"]), Number(key="classes", n=n["classes"]), Number(key="teachers", n=n["teachers"]),
-                    Number(key="lessons_3w", n=total["sessions"]), Number(key="attendance", n=_percent(total["came"], total["expected"]) or 0, of=total["expected"]),
-                    Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0, of=total["marked"])]
+                    Number(key="lessons_3w", n=total["sessions"]),
+                    Number(key="attendance", n=_percent(total["came"], total["expected"]) or 0 if big else 0, of=total["expected"] if big else 0),
+                    Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0 if big else 0, of=total["marked"] if big else 0)]
     page.steps = [Step(key="school_reports", path="/reports", module=6), Step(key="meet", path="/home/teacher", module=17)]
-    page.tables = [Table(kind="grades", rows=sorted(grades.values(), key=lambda g: g["grade"]))]
+    page.tables = [Table(kind="grades", rows=shown)]
 
 
 def _platform(me: Person) -> Start:
@@ -346,7 +360,7 @@ def _platform(me: Person) -> Start:
     for s in schools:
         with db.school_by_id(s["id"]) as c:
             n = _school_numbers(c)
-            used = c.execute(f"""select count(*) filter (where started_at > now() - interval '{WEEKS}') as sessions,
+            used = c.execute(f"""select count(*) filter (where started_at >= {SINCE}) as sessions,
                                         count(*) filter (where started_at > now() - interval '7 days') as week, max(started_at) as last
                                  from core.session where state = 'ended'""").fetchone()
             practice_school = c.execute("select key from home.practice").fetchone()
@@ -379,7 +393,7 @@ class Card(Part):
 
 # number, the folders of its service and pages, the beginnings of its pages, the parts with numbers of their own
 CARDS: list[tuple[int, list[str], list[str], list[int]]] = [
-    (1, ["trainer"], ["/home/teacher"], [19, 20]), (2, ["classroom"], ["/classroom"], []), (3, ["people"], ["/people"], [18]), (4, ["knowledge"], ["/knowledge"], [21]),
+    (1, ["trainer"], ["/home/teacher"], [19, 20]), (2, ["classroom"], ["/classroom"], []), (3, ["people"], ["/people/accounts", "/people/schools", "/people/mine"], [18]), (4, ["knowledge"], ["/knowledge"], [21]),
     (5, ["learning"], ["/learning"], []), (6, ["reports"], ["/reports"], []), (7, ["languages"], ["/languages"], []), (8, ["access"], ["/access"], []),
     (9, ["box"], ["/box"], []), (10, ["camera"], ["/camera"], []), (11, ["links"], ["/links"], []), (12, ["licences"], ["/licences"], []),
     (13, ["professions"], ["/professions"], []), (14, ["safety"], ["/safety"], []), (15, ["machines"], ["/machines"], []), (16, ["acceptance"], ["/acceptance"], [])]
@@ -413,7 +427,8 @@ def _trainer_status() -> tuple[str, int, int]:
     text = file.read_text("utf-8") if file.is_file() else ""
     prompts = re.findall(r"^\| (\d+) [^|]*\|([^|]*)\|", text, re.M)[:18]
     done = sum("done" in state and "not done" not in state for _, state in prompts)
-    return ("works" if done else "building"), done, len(prompts)
+    waits = re.search(r"wait", " ".join(state for _, state in prompts), re.I)
+    return ("works" if prompts and done == len(prompts) and not waits else "practice" if done else "building"), done, len(prompts)
 
 
 def _part(number: int, folders: list[str], paths: list[str]) -> Part:
@@ -450,10 +465,10 @@ class ShowStep(BaseModel):
 SHOW = [("today", [(17, "/home/start", "principal"), (17, "/home/start", "teacher"), (17, "/home/start", "student1"), (17, "/home/start", "parent"), (17, "/home/start", "admin")]),
         ("avatar", [(19, "/studio", "teacher")]),
         ("knowledge", [(4, "/knowledge", "platform@uavatar"), (4, "/knowledge", "teacher")]),
-        ("class", [(18, "/masters", "admin"), (3, "/people", "admin")]),
+        ("class", [(18, "/masters", "admin")]),  # adding a class and a student is module 18 (masters); module 3's pages are for sign-in
         ("lesson", [(21, "/lessons", "teacher")]),
         ("start", [(1, "/home/teacher", "teacher"), (2, "/classroom", "teacher")]),
-        ("join", [(2, "/classroom", "student1"), (20, "/classroom", "student1")]),
+        ("join", [(2, "/classroom/lessons", "student1"), (20, "/classroom/lessons", "student1")]),
         ("results", [(5, "/learning", "teacher"), (6, "/reports", "teacher"), (17, "/home/start", "trustee")]),
         ("languages", [(7, "/languages", "principal"), (8, "/access", "student1"), (9, "/box", "teacher")]),
         ("platform", [(12, "/licences", "platform@uavatar"), (11, "/links", "platform@uavatar"), (10, "/camera", "teacher"), (14, "/safety", "platform@uavatar"),

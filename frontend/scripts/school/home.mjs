@@ -108,6 +108,25 @@ for (const [screen, viewport] of Object.entries(SCREENS)) {
     await page.waitForLoadState("load");
     const after = await look(page, `show, opened as a teacher, ${language}, ${screen}`, seen, viewport.width);
     if (!/Michal Avrahami/.test(after.h1)) wrong(`show, open as a teacher, ${language}`, `the page says "${after.h1}"`);
+    if (screen === "computer" && language === "en") {
+      // Review round 1: every "Open as" leads to a page that person may see, and no step promises a page that is not there.
+      await as("principal@cedar", "/home/show?step=7");
+      await page.locator(".ho-show-link button").first().click();
+      await page.waitForLoadState("load");
+      await look(page, `show 7, opened as a student, ${language}, ${screen}`, seen, viewport.width);
+      if (!(await page.evaluate(() => location.hash)).startsWith("#/classroom/lessons")) wrong("show 7", `opens ${await page.evaluate(() => location.hash)}`);
+      if (/do not have the right/.test(await page.locator("body").innerText())) wrong("show 7", "says: you do not have the right for this page");
+      await as("platform@uavatar", "/home/modules");
+      await page.locator('article[aria-labelledby="ho-mod-2"] button').click();
+      await page.waitForLoadState("load");
+      await look(page, `card 2, opened by UAvatar's admin as a teacher, ${language}, ${screen}`, seen, viewport.width);
+      if ((await page.evaluate(() => sessionStorage.getItem("uav-school-stand-in"))) !== "teacher@cedar") wrong("card 2", "is not opened as teacher@cedar");
+      if (/do not have the right/.test(await page.locator("body").innerText())) wrong("card 2", "says: you do not have the right for this page");
+      await as("parent@cedar", "/");
+      await look(page, `start, parent@cedar again, ${language}, ${screen}`, seen, viewport.width);
+      const promised = await page.locator('a[href*="/people/"]').count();
+      if (promised) wrong("start, parent@cedar", "a step opens a page of module 3 that is not for agreements");
+    }
     await context.close();
   }
 }

@@ -250,5 +250,6 @@
   "home.clip.play": "להפעיל: {name}",
   "home.clip.pause": "לעצור: {name}",
   "home.modules.for_others": "הדפים שלו פתוחים עבור {person}",
-  "home.show_all": "להציג את כל {n}"
+  "home.show_all": "להציג את כל {n}",
+  "home.small_hidden": "שכבות עם פחות מ-10 תלמידים אינן מוצגות ({n}), כדי שלא יהיה אפשר לזהות אף ילד."
 }

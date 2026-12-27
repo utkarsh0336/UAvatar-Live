@@ -250,5 +250,6 @@
   "home.clip.play": "تشغيل: {name}",
   "home.clip.pause": "إيقاف: {name}",
   "home.modules.for_others": "صفحاتها مفتوحة أمام {person}",
-  "home.show_all": "عرض الكل ({n})"
+  "home.show_all": "عرض الكل ({n})",
+  "home.small_hidden": "لا تظهر الطبقات التي فيها أقل من 10 طلاب ({n})، حتى لا يمكن التعرّف على أي طفل."
 }

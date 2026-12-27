@@ -57,7 +57,7 @@ export function Modules({ me }: { me: Me }) {
 
 function ModuleView({ card, me }: { card: ModuleCard; me: Me }) {
   const { t } = useTexts();
-  const opens = card.state === "building" ? [] : card.paths.map((p) => pageFor(p, me)).filter((p) => !!p);
+  const opens = card.state === "building" ? [] : card.paths.map((p) => pageFor(p, me)).filter((p) => !!p).slice(0, 1); // the page of this person, the first that fits
   const lesson = card.number === 1 && LESSON && card.parts.find((p) => p.number === 20)?.there;
   return (
     <article className={`ho-mod ho-mod--${card.state}`} aria-labelledby={`ho-mod-${card.number}`}>
@@ -109,7 +109,8 @@ function ForOthers({ card, me }: { card: ModuleCard; me: Me }) {
   const page = card.state === "building" ? null : card.paths.map((p) => pageFor(p, { ...me, roles: EVERYBODY })).find((p) => !!p);
   const role = page?.roles.find((r) => STAND_IN[r]);
   if (!page || !role) return <span className="ho-quiet">{t(card.state === "building" ? "home.modules.not_yet" : "home.modules.no_page")}</span>;
-  const [name, key] = STAND_IN[role], person = t(`home.person.${key}`), school = standIn.get().split("@")[1];
+  const [name, key] = STAND_IN[role], person = t(`home.person.${key}`), here = standIn.get().split("@")[1];
+  const school = here === "uavatar" ? "cedar" : here; // UAvatar's admin has no school: the school of the show, Cedar Hill
   if (!school) return <span className="ho-quiet">{t("home.modules.for_others", { person })}</span>;
   const open = () => {
     standIn.set(`${name}@${role === "platform_admin" ? "uavatar" : school}`);

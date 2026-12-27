@@ -40,6 +40,7 @@ interface StartPage {
   next: Lesson | null;
   steps: Step[];
   tables: { kind: string; rows: Row[] }[];
+  hidden?: number; // groups left out for the trustee because they are too small
   may_use: boolean;
 }
 
@@ -98,6 +99,7 @@ export function Start({ me }: { me: Me }) {
       </dl>
 
       {data.who === "trustee" && <Notice title={t("home.trustee_only")} />}
+      {!!data.hidden && <Notice title={t("home.small_hidden", { n: data.hidden })} />}
       {data.who === "student" && !data.may_use && <Notice kind="warning" title={t("home.not_yet")} />}
 
       <div className="ho-two">
