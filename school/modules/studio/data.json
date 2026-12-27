@@ -18,7 +18,7 @@
       "group": "teacher_media",
       "where": "this_pc_files",
       "keep": "with_avatar",
-      "what": {"en": "A copy of the signed consent form, so that UAvatar can check it before a training on a rented machine (module 19).", "he": "עותק של טופס ההסכמה החתום, כדי ש-UAvatar תוכל לבדוק אותו לפני אימון במכונה שכורה (מודול 19).", "ar": "نسخة من نموذج الموافقة الموقّع، لتتمكّن UAvatar من التحقق منه قبل التدريب على جهاز مستأجر (الوحدة 19)."},
+      "what": {"en": "A copy of the signed consent form, so that UAvatar can check it before a training on a rented machine.", "he": "עותק של טופס ההסכמה החתום, כדי ש-UAvatar תוכל לבדוק אותו לפני אימון במכונה שכורה.", "ar": "نسخة من نموذج الموافقة الموقّع، لتتمكّن UAvatar من التحقق منه قبل التدريب على جهاز مستأجر."},
       "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."}
     }
   }

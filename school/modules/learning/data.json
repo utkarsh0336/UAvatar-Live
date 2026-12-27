@@ -33,12 +33,12 @@
     "learning.attempt": {
       "what": {"en": "Who took a quiz, and when", "he": "מי ניגש לבוחן ומתי", "ar": "من أدّى الاختبار ومتى"},
       "group": "marks", "where": "this_pc", "keep": "with_lesson",
-      "columns": {"id": "key", "school_id": "key", "quiz_id": "key", "person_id": "key", "started_at": "time", "until": "time", "sent_at": "time", "changed_at": "time"}
+      "columns": {"id": "key", "school_id": "key", "quiz_id": "key", "person_id": "key", "started_at": "time", "until": "time", "sent_at": "time", "free": "setting", "changed_at": "time"}
     },
     "learning.answer": {
       "what": {"en": "Answers", "he": "תשובות", "ar": "الإجابات"},
       "group": "marks", "where": "this_pc", "keep": "with_lesson",
-      "columns": {"id": "key", "school_id": "key", "quiz_id": "key", "question_id": "key", "person_id": "key", "session_id": "key", "way": "setting", "late": "setting", "given": "learning", "at": "time", "changed_at": "time", "made_after": "time"}
+      "columns": {"id": "key", "school_id": "key", "quiz_id": "key", "question_id": "key", "person_id": "key", "session_id": "key", "way": "setting", "late": "setting", "more_time": "setting", "given": "learning", "at": "time", "changed_at": "time", "made_after": "time"}
     },
     "learning.mark": {
       "what": {"en": "Marks", "he": "ציונים", "ar": "العلامات"},
@@ -51,7 +51,7 @@
       "group": "marks",
       "where": "browser",
       "keep": "technical",
-      "what": {"en": "The answers of a quiz that are being written, or that wait for the line to come back (module 5).", "he": "תשובות של בוחן שנכתבות עכשיו, או שמחכות לחזרת החיבור (מודול 5).", "ar": "إجابات اختبار تُكتب الآن أو تنتظر عودة الاتصال (الوحدة 5)."},
+      "what": {"en": "The answers of a quiz that are being written, or that wait for the line to come back.", "he": "תשובות של בוחן שנכתבות עכשיו, או שמחכות לחזרת החיבור.", "ar": "إجابات اختبار تُكتب الآن أو تنتظر عودة الاتصال."},
       "self": {"en": "They stay in that browser until its data is cleared: the page does not delete them by itself yet.", "he": "הן נשארות בדפדפן עד שמנקים את הנתונים שלו: הדף עדיין לא מוחק אותן בעצמו.", "ar": "تبقى في ذلك المتصفح حتى تُمسح بياناته: الصفحة لا تحذفها بنفسها بعد."}
     }
   }

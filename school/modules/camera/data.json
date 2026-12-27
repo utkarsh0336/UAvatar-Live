@@ -18,7 +18,7 @@
       "group": "lessons",
       "where": "memory",
       "keep": "technical",
-      "what": {"en": "The pictures of the classroom camera, while hands are counted (module 10). No face is recognised.", "he": "תמונות מצלמת הכיתה בזמן ספירת ידיים (מודול 10). לא מזוהים פנים.", "ar": "صور كاميرا الصف أثناء عدّ الأيدي (الوحدة 10). لا يُتعرَّف على أي وجه."},
+      "what": {"en": "The pictures of the classroom camera, while hands are counted. No face is recognised.", "he": "תמונות מצלמת הכיתה בזמן ספירת ידיים. לא מזוהים פנים.", "ar": "صور كاميرا الصف أثناء عدّ الأيدي. لا يُتعرَّف على أي وجه."},
       "self": {"en": "They never leave the browser of the class's computer and are never written down.", "he": "הן לעולם לא יוצאות מהדפדפן של מחשב הכיתה ולא נשמרות.", "ar": "لا تغادر متصفح حاسوب الصف أبدًا ولا تُحفظ."}
     }
   }

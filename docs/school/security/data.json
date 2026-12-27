@@ -9,7 +9,7 @@
     "school_record": {"en": "Class, seat and timetable", "he": "כיתה, מקום ומערכת שעות", "ar": "الصف والمقعد والجدول"},
     "learning": {"en": "Answers and progress", "he": "תשובות והתקדמות", "ar": "الإجابات والتقدم"},
     "content": {"en": "Text that somebody wrote", "he": "טקסט שמישהו כתב", "ar": "نص كتبه شخص ما"},
-    "secret_hash": {"en": "Password or code, only as a hash or encrypted", "he": "סיסמה או קוד, רק כגיבוב או מוצפן", "ar": "كلمة مرور أو رمز، مُجزّأ أو مشفّر فقط"},
+    "secret_hash": {"en": "Password or code, only in a form that nobody can read back", "he": "סיסמה או קוד, רק בצורה שאי אפשר לקרוא חזרה", "ar": "كلمة مرور أو رمز، فقط بشكل لا يستطيع أحد قراءته"},
     "network": {"en": "Network address of a device", "he": "כתובת רשת של מכשיר", "ar": "عنوان شبكة الجهاز"},
     "time": {"en": "Date and time", "he": "תאריך ושעה", "ar": "التاريخ والوقت"},
     "setting": {"en": "Setting or state", "he": "הגדרה או מצב", "ar": "إعداد أو حالة"},
@@ -19,8 +19,8 @@
   },
   "where": {
     "this_pc": {"en": "In the school's database on this computer (later the school's own server). Nothing at a vendor.", "he": "במסד הנתונים של בית הספר במחשב הזה (בהמשך בשרת של בית הספר). כלום אצל ספק.", "ar": "في قاعدة بيانات المدرسة على هذا الحاسوب (لاحقًا على خادم المدرسة). لا شيء لدى أي مزوّد."},
-    "this_pc_files": {"en": "In the private data folder of this computer, outside the program and never in git.", "he": "בתיקיית הנתונים הפרטית של המחשב הזה, מחוץ לתוכנה ולעולם לא ב-git.", "ar": "في مجلد البيانات الخاص على هذا الحاسوب، خارج البرنامج وليس في git أبدًا."},
-    "gpu_run": {"en": "On this computer; copied to a rented GPU only for one training with the owner's yes, and deleted there with the machine.", "he": "במחשב הזה; מועתק ל-GPU שכור רק לאימון אחד באישור הבעלים, ונמחק שם יחד עם המכונה.", "ar": "على هذا الحاسوب؛ يُنسخ إلى GPU مستأجر لتدريب واحد فقط بموافقة المالك، ويُحذف هناك مع الجهاز."},
+    "this_pc_files": {"en": "In the private data folder of this computer, outside the program. It is never published.", "he": "בתיקיית הנתונים הפרטית של המחשב הזה, מחוץ לתוכנה. היא אף פעם לא מתפרסמת.", "ar": "في مجلد البيانات الخاص على هذا الحاسوب، خارج البرنامج. لا يُنشر أبدًا."},
+    "gpu_run": {"en": "On this computer; copied to a rented computer only for one training, with the owner's yes, and deleted there when the training is over.", "he": "במחשב הזה; מועתק למחשב שכור רק לאימון אחד, באישור הבעלים, ונמחק שם כשהאימון מסתיים.", "ar": "على هذا الحاسوب؛ يُنسخ إلى حاسوب مستأجر لتدريب واحد فقط، بموافقة المالك، ويُحذف هناك عند انتهاء التدريب."},
     "memory": {"en": "Only in the working memory while it is used, never written down.", "he": "רק בזיכרון העבודה בזמן השימוש, לעולם לא נשמר.", "ar": "في ذاكرة العمل فقط أثناء الاستخدام، ولا يُحفظ أبدًا."},
     "browser": {"en": "In the browser of the person, on his own device.", "he": "בדפדפן של האדם, במכשיר שלו.", "ar": "في متصفح الشخص، على جهازه."}
   },
@@ -123,7 +123,7 @@
     },
     "with_person": {
       "days": null,
-      "name": {"en": "Goes with the person", "he": "נמחק עם האדם", "ar": "يُحذف مع الشخص"},
+      "name": {"en": "Goes with the person", "he": "נמחק יחד עם האדם", "ar": "يُحذف مع الشخص"},
       "note": {"en": "Deleted in the same moment as the person.", "he": "נמחק באותו רגע שבו האדם נמחק.", "ar": "يُحذف في اللحظة نفسها التي يُحذف فيها الشخص."}
     },
     "with_lesson": {
@@ -173,25 +173,25 @@
     "sign_in": {
       "title": {"en": "Signing in", "he": "כניסה למערכת", "ar": "تسجيل الدخول"},
       "whose": {"en": "Everybody who signs in, and UAvatar's own people.", "he": "כל מי שנכנס למערכת, ואנשי UAvatar עצמם.", "ar": "كل من يسجّل الدخول، وموظفو UAvatar أنفسهم."},
-      "why": {"en": "So that only the right person gets in, staff with a second factor, and guessing is slowed down (PDF 9.1).", "he": "כדי שרק האדם הנכון ייכנס, הצוות עם אימות נוסף, וניחושים יואטו (PDF 9.1).", "ar": "حتى يدخل الشخص الصحيح فقط، والطاقم بعامل تحقق ثانٍ، ويُبطأ التخمين (PDF 9.1)."},
-      "who": {"en": "Nobody reads a password: only a hash is kept. The office sees whether somebody can sign in. Only the sign-in itself reads the rest.", "he": "אף אחד לא קורא סיסמה: נשמר רק גיבוב. המזכירות רואה אם מישהו יכול להיכנס. רק מנגנון הכניסה קורא את השאר.", "ar": "لا أحد يقرأ كلمة المرور: يُحفظ تجزيئها فقط. ترى الإدارة إن كان شخص ما يستطيع الدخول. آلية الدخول وحدها تقرأ الباقي."}
+      "why": {"en": "So that only the right person gets in, staff with a second factor, and guessing is slowed down.", "he": "כדי שרק האדם הנכון ייכנס, הצוות עם אימות נוסף, וניחושים יואטו.", "ar": "حتى يدخل الشخص الصحيح فقط، والطاقم بعامل تحقق ثانٍ، ويُبطأ التخمين."},
+      "who": {"en": "Nobody can read a password, not even UAvatar. The office sees whether somebody can sign in. Only the sign-in itself reads the rest.", "he": "אף אחד לא יכול לקרוא סיסמה, גם לא UAvatar. המזכירות רואה אם מישהו יכול להיכנס. רק מנגנון הכניסה קורא את השאר.", "ar": "لا أحد يستطيع قراءة كلمة المرور، ولا حتى UAvatar. ترى الإدارة إن كان شخص ما يستطيع الدخول. آلية الدخول وحدها تقرأ الباقي."}
     },
     "lessons": {
       "title": {"en": "Lessons and what happened in class", "he": "שיעורים ומה שקרה בכיתה", "ar": "الدروس وما حدث في الصف"},
       "whose": {"en": "Students and teachers of the class.", "he": "תלמידי הכיתה ומוריה.", "ar": "طلاب الصف ومعلّموه."},
-      "why": {"en": "To give the lesson with the AI teacher, answer questions, and show progress to the teacher (PDF 7, 8). No sound and no picture of a class is kept.", "he": "כדי להעביר את השיעור עם המורה הבינה המלאכותית, לענות על שאלות ולהראות למורה התקדמות (PDF 7, 8). לא נשמרים קול או תמונה של כיתה.", "ar": "لإعطاء الدرس مع المعلّم الذكاء الاصطناعي، والإجابة عن الأسئلة، وإظهار التقدّم للمعلّم (PDF 7، 8). لا يُحفظ صوت أو صورة للصف."},
+      "why": {"en": "To give the lesson with the AI teacher, answer questions, and show progress to the teacher. No sound and no picture of a class is kept.", "he": "כדי להעביר את השיעור עם המורה הדיגיטלי, לענות על שאלות ולהראות למורה התקדמות. לא נשמרים קול או תמונה של כיתה.", "ar": "لإعطاء الدرس مع المعلم الذكي، والإجابة عن الأسئلة، وإظهار التقدّم للمعلّم. لا يُحفظ صوت أو صورة للصف."},
       "who": {"en": "The teacher of the class and the office; a student only his own questions and answers; a parent those of his child.", "he": "מורה הכיתה והמזכירות; תלמיד רק את השאלות והתשובות שלו; הורה את אלה של ילדו.", "ar": "معلّم الصف والإدارة؛ والطالب أسئلته وإجاباته فقط؛ وولي الأمر ما يخص طفله."}
     },
     "log": {
       "title": {"en": "Audit log", "he": "יומן ביקורת", "ar": "سجل التدقيق"},
       "whose": {"en": "Everybody who signs in or changes rights, settings or data.", "he": "כל מי שנכנס או משנה הרשאות, הגדרות או נתונים.", "ar": "كل من يسجّل الدخول أو يغيّر الصلاحيات أو الإعدادات أو البيانات."},
-      "why": {"en": "To see later who did what with rights and data: sign-ins, changes, exports, deletions (PDF 9.5).", "he": "כדי לראות אחר כך מי עשה מה עם הרשאות ונתונים: כניסות, שינויים, ייצוא, מחיקות (PDF 9.5).", "ar": "لمعرفة من فعل ماذا بالصلاحيات والبيانات لاحقًا: الدخول والتغييرات والتصدير والحذف (PDF 9.5)."},
+      "why": {"en": "To see later who did what with rights and data: sign-ins, changes, exports, deletions.", "he": "כדי לראות אחר כך מי עשה מה עם הרשאות ונתונים: כניסות, שינויים, ייצוא, מחיקות.", "ar": "لمعرفة من فعل ماذا بالصلاحيات والبيانات لاحقًا: الدخول والتغييرات والتصدير والحذف."},
       "who": {"en": "The office of the school sees the log of its own school. UAvatar's admin, with a second factor, sees only UAvatar's own log. Nobody can change a line, and nobody finds the words of an answer or a voice in it.", "he": "מזכירות בית הספר רואה את היומן של בית הספר שלה. מנהל UAvatar, עם אימות נוסף, רואה רק את היומן של UAvatar עצמה. אף אחד לא יכול לשנות שורה, ואף אחד לא מוצא בו מילים של תשובה או קול.", "ar": "ترى إدارة المدرسة سجل مدرستها. ويرى مشرف UAvatar، بعامل تحقق ثانٍ، سجل UAvatar نفسها فقط. لا أحد يستطيع تغيير سطر، ولا يجد أحد فيه كلمات إجابة أو صوتًا."}
     },
     "knowledge": {
       "title": {"en": "Books and what the avatar knows", "he": "ספרים ומה שהאווטר יודע", "ar": "الكتب وما يعرفه الأفاتار"},
       "whose": {"en": "Publishers and UAvatar; a proposal also names the teacher who handed it in.", "he": "הוצאות ספרים ו-UAvatar; הצעה מציינת גם את המורה שהגיש אותה.", "ar": "الناشرون وUAvatar؛ ويذكر الاقتراح أيضًا المعلّم الذي قدّمه."},
-      "why": {"en": "So that the AI avatar teaches only from approved books (PDF 4.2).", "he": "כדי שאווטר הבינה המלאכותית ילמד רק מספרים מאושרים (PDF 4.2).", "ar": "حتى يدرّس أفاتار الذكاء الاصطناعي من الكتب المعتمدة فقط (PDF 4.2)."},
+      "why": {"en": "So that the AI avatar teaches only from approved books.", "he": "כדי שהמורה הדיגיטלי ילמד רק מספרים מאושרים.", "ar": "حتى يدرّس أفاتار الذكاء الاصطناعي من الكتب المعتمدة فقط."},
       "who": {"en": "UAvatar's knowledge admin. A school reads only approved books of the sets of its avatar; a proposal only its own school.", "he": "מנהל הידע של UAvatar. בית ספר קורא רק ספרים מאושרים של הסטים של האווטר שלו; הצעה רק בית הספר שלה.", "ar": "مشرف المعرفة في UAvatar. تقرأ المدرسة الكتب المعتمدة لمجموعات أفاتارها فقط؛ والاقتراح مدرسته فقط."}
     },
     "technical": {
@@ -201,27 +201,27 @@
       "who": {"en": "Only the program itself.", "he": "רק התוכנה עצמה.", "ar": "البرنامج نفسه فقط."}
     },
     "teacher_media": {
-      "title": {"en": "Pictures and voice of the AI teacher", "he": "תמונות וקול של המורה הבינה המלאכותית", "ar": "صور وصوت المعلّم الذكاء الاصطناعي"},
-      "whose": {"en": "The adult who gave his pictures and voice for an AI teacher, with a signed consent form. Never a child.", "he": "המבוגר שנתן את תמונותיו וקולו למורה בינה מלאכותית, עם טופס הסכמה חתום. לעולם לא ילד.", "ar": "البالغ الذي قدّم صوره وصوته لمعلّم ذكاء اصطناعي، مع نموذج موافقة موقّع. ليس طفلًا أبدًا."},
-      "why": {"en": "To make the AI teacher look and speak like a filmed person (module 1).", "he": "כדי שהמורה הבינה המלאכותית ייראה וידבר כמו אדם מצולם (מודול 1).", "ar": "ليبدو المعلّم الذكاء الاصطناعي ويتحدث كشخص مصوَّر (الوحدة 1)."},
-      "who": {"en": "Only the person who made the avatar, and the program of module 1.", "he": "רק האדם שיצר את האווטר, והתוכנה של מודול 1.", "ar": "الشخص الذي أنشأ الأفاتار فقط، وبرنامج الوحدة 1."}
+      "title": {"en": "Pictures and voice of the AI teacher", "he": "תמונות וקול של המורה הדיגיטלי", "ar": "صور وصوت المعلم الذكي"},
+      "whose": {"en": "The adult who gave his pictures and voice for an AI teacher, with a signed consent form. Never a child.", "he": "המבוגר שנתן את תמונותיו וקולו למורה דיגיטלי, עם טופס הסכמה חתום. לעולם לא ילד.", "ar": "البالغ الذي قدّم صوره وصوته لمعلم ذكي، مع نموذج موافقة موقّع. ليس طفلًا أبدًا."},
+      "why": {"en": "To make the AI teacher look and speak like a filmed person.", "he": "כדי שהמורה הדיגיטלי ייראה וידבר כמו אדם מצולם.", "ar": "ليبدو المعلم الذكي ويتحدث كشخص مصوَّر."},
+      "who": {"en": "Only the person who made the avatar, and the program that makes avatars.", "he": "רק האדם שיצר את האווטר, והתוכנה שיוצרת אווטרים.", "ar": "الشخص الذي أنشأ الأفاتار فقط، والبرنامج الذي يصنع الأفاتارات."}
     },
     "live_voice": {
-      "title": {"en": "What students say to the AI teacher", "he": "מה שתלמידים אומרים למורה הבינה המלאכותית", "ar": "ما يقوله الطلاب للمعلّم الذكاء الاصطناعي"},
-      "whose": {"en": "Students and teachers who speak to the AI teacher.", "he": "תלמידים ומורים שמדברים עם המורה הבינה המלאכותית.", "ar": "الطلاب والمعلّمون الذين يتحدثون إلى المعلّم الذكاء الاصطناعي."},
+      "title": {"en": "What students say to the AI teacher", "he": "מה שתלמידים אומרים למורה הדיגיטלי", "ar": "ما يقوله الطلاب للمعلم الذكي"},
+      "whose": {"en": "Students and teachers who speak to the AI teacher.", "he": "תלמידים ומורים שמדברים עם המורה הדיגיטלי.", "ar": "الطلاب والمعلّمون الذين يتحدثون إلى المعلم الذكي."},
       "why": {"en": "To understand a spoken question. Only the understood text of a question is kept, never the sound.", "he": "כדי להבין שאלה מדוברת. נשמר רק הטקסט שהובן, לעולם לא הקול.", "ar": "لفهم سؤال منطوق. يُحفظ النص المفهوم فقط، وليس الصوت أبدًا."},
       "who": {"en": "Nobody: the sound is turned into text in the working memory and then forgotten.", "he": "אף אחד: הקול הופך לטקסט בזיכרון העבודה ואז נשכח.", "ar": "لا أحد: يتحوّل الصوت إلى نص في ذاكرة العمل ثم يُنسى."}
     },
     "marks": {
       "title": {"en": "Quizzes, answers and marks", "he": "בחנים, תשובות וציונים", "ar": "الاختبارات والإجابات والعلامات"},
       "whose": {"en": "The students of the school.", "he": "תלמידי בית הספר.", "ar": "طلاب المدرسة."},
-      "why": {"en": "So that a student can practise, a teacher can give marks, and progress can be seen (PDF 8).", "he": "כדי שתלמיד יוכל לתרגל, מורה יוכל לתת ציונים, ואפשר יהיה לראות התקדמות (PDF 8).", "ar": "ليتمكّن الطالب من التدرّب، والمعلّم من إعطاء العلامات، ولتظهر مواضع التقدّم (PDF 8)."},
+      "why": {"en": "So that a student can practise, a teacher can give marks, and progress can be seen.", "he": "כדי שתלמיד יוכל לתרגל, מורה יוכל לתת ציונים, ואפשר יהיה לראות התקדמות.", "ar": "ليتمكّن الطالب من التدرّب، والمعلّم من إعطاء العلامات، ولتظهر مواضع التقدّم."},
       "who": {"en": "The teachers of the class and the office. A student his own, and his marks only after the teacher gave them out. A parent those of his child. The trustee only totals.", "he": "מורי הכיתה והמזכירות. תלמיד את שלו, ואת הציונים רק אחרי שהמורה פרסם אותם. הורה את אלה של ילדו. הנאמן רק סיכומים.", "ar": "معلّمو الصف والإدارة. والطالب ما يخصّه، وعلاماته فقط بعد أن ينشرها المعلّم. وولي الأمر ما يخص طفله. وعضو مجلس الأمناء المجاميع فقط."}
     },
     "material": {
       "title": {"en": "Lessons, topics and questions", "he": "שיעורים, נושאים ושאלות", "ar": "الدروس والمواضيع والأسئلة"},
       "whose": {"en": "The school; each piece also names the teacher who made it.", "he": "בית הספר; לכל פריט רשום גם המורה שהכין אותו.", "ar": "المدرسة؛ ويُذكر مع كل مادة المعلّم الذي أعدّها."},
-      "why": {"en": "The material of the lessons: what the AI teacher shows and says, and what a quiz asks.", "he": "חומר השיעורים: מה המורה הבינה המלאכותית מראה ואומר, ומה בוחן שואל.", "ar": "مادة الدروس: ما يعرضه المعلّم الذكاء الاصطناعي ويقوله، وما يسأله الاختبار."},
+      "why": {"en": "The material of the lessons: what the AI teacher shows and says, and what a quiz asks.", "he": "חומר השיעורים: מה המורה הדיגיטלי מראה ואומר, ומה בוחן שואל.", "ar": "مادة الدروس: ما يعرضه المعلم الذكي ويقوله، وما يسأله الاختبار."},
       "who": {"en": "The teachers and the office of the school. Students see it in the lesson or the quiz.", "he": "מורי בית הספר והמזכירות. תלמידים רואים אותו בשיעור או בבוחן.", "ar": "معلّمو المدرسة والإدارة. ويراه الطلاب في الدرس أو الاختبار."}
     },
     "money": {
@@ -288,7 +288,7 @@
       "columns": {"id": "key", "school_id": "key", "class_id": "key", "subject_id": "key", "person_id": "key", "weekday": "school_record", "starts": "school_record", "minutes": "school_record", "changed_at": "time"}
     },
     "core.avatar": {
-      "what": {"en": "AI teachers", "he": "מורים מבוססי בינה מלאכותית", "ar": "المعلّمون بالذكاء الاصطناعي"},
+      "what": {"en": "AI teachers", "he": "מורים דיגיטליים", "ar": "المعلمون الأذكياء"},
       "group": "school", "where": "this_pc", "keep": "while_customer",
       "columns": {"id": "key", "uid": "id_number", "school_id": "key", "name": "name", "trainer_id": "key", "languages": "setting", "active": "setting", "changed_at": "time", "made_by": "key"}
     },
@@ -449,33 +449,33 @@
       "group": "knowledge",
       "where": "this_pc_files",
       "keep": "licence",
-      "what": {"en": "The uploaded books and papers, named by their hash (module 4).", "he": "הספרים והמסמכים שהועלו, בשם לפי הגיבוב שלהם (מודול 4).", "ar": "الكتب والمستندات المرفوعة، مسمّاة بتجزيئها (الوحدة 4)."}
+      "what": {"en": "The uploaded books and papers.", "he": "הספרים והמסמכים שהועלו.", "ar": "الكتب والمستندات المرفوعة."}
     },
     "sign_in_key": {
       "group": "sign_in",
       "where": "this_pc_files",
       "keep": "technical",
-      "what": {"en": "The key that encrypts the codes of the phone apps; on a server it lies in the key store (module 3).", "he": "המפתח שמצפין את קודי אפליקציות הטלפון; בשרת הוא בכספת המפתחות (מודול 3).", "ar": "المفتاح الذي يشفّر رموز تطبيقات الهاتف؛ على الخادم يكون في مخزن المفاتيح (الوحدة 3)."}
+      "what": {"en": "The key that encrypts the codes of the phone apps; on a server it lies in the key store.", "he": "המפתח שמצפין את קודי אפליקציות הטלפון; בשרת הוא בכספת המפתחות.", "ar": "المفتاح الذي يشفّر رموز تطبيقات الهاتف؛ على الخادم يكون في مخزن المفاتيح."}
     },
     "teacher_pictures": {
       "group": "teacher_media",
       "where": "gpu_run",
       "keep": "with_avatar",
-      "what": {"en": "Pictures, clips, voice and the signed consent form of the person behind an AI teacher (module 1).", "he": "תמונות, קטעים, קול וטופס ההסכמה החתום של האדם שמאחורי מורה בינה מלאכותית (מודול 1).", "ar": "صور ومقاطع وصوت ونموذج الموافقة الموقّع للشخص الذي يقف وراء المعلّم الذكاء الاصطناعي (الوحدة 1)."},
+      "what": {"en": "Pictures, clips, voice and the signed consent form of the person behind an AI teacher.", "he": "תמונות, קטעים, קול וטופס ההסכמה החתום של האדם שמאחורי מורה דיגיטלי.", "ar": "صور ومقاطع وصوت ونموذج الموافقة الموقّع للشخص الذي يقف وراء المعلم الذكي."},
       "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."}
     },
     "spoken_questions": {
       "group": "live_voice",
       "where": "memory",
       "keep": "technical",
-      "what": {"en": "The sound of a spoken question or of a live talk with the AI teacher (modules 2 and 20).", "he": "הקול של שאלה מדוברת או של שיחה חיה עם המורה הבינה המלאכותית (מודולים 2 ו-20).", "ar": "صوت سؤال منطوق أو حديث مباشر مع المعلّم الذكاء الاصطناعي (الوحدتان 2 و20)."},
+      "what": {"en": "The sound of a spoken question or of a live talk with the AI teacher.", "he": "הקול של שאלה מדוברת או של שיחה חיה עם המורה הדיגיטלי.", "ar": "صوت سؤال منطوق أو حديث مباشر مع المعلم الذكي."},
       "self": {"en": "Forgotten as soon as it is understood. It is never written to a disk.", "he": "נשכח מיד לאחר שהובן. לעולם לא נכתב לדיסק.", "ar": "يُنسى فور فهمه. ولا يُكتب على القرص أبدًا."}
     },
     "sign_in_cookie": {
       "group": "sign_in",
       "where": "browser",
       "keep": "sign_in_session",
-      "what": {"en": "A random number that says that somebody has signed in; the service keeps only its hash.", "he": "מספר אקראי שאומר שמישהו נכנס; השירות שומר רק את הגיבוב שלו.", "ar": "رقم عشوائي يدلّ على أن شخصًا ما سجّل الدخول؛ يحفظ الخادم تجزيئه فقط."},
+      "what": {"en": "A random number that says that somebody has signed in; the program itself cannot read it back.", "he": "מספר אקראי שאומר שמישהו נכנס; גם התוכנה עצמה לא יכולה לקרוא אותו חזרה.", "ar": "رقم عشوائي يدلّ على أن شخصًا ما سجّل الدخول؛ حتى البرنامج نفسه لا يستطيع قراءته."},
       "self": {"en": "The browser deletes it at sign-out, at the latest after 12 hours.", "he": "הדפדפן מוחק אותו ביציאה, לכל המאוחר אחרי 12 שעות.", "ar": "يحذفه المتصفح عند تسجيل الخروج، بعد 12 ساعة على الأكثر."}
     }
   }
