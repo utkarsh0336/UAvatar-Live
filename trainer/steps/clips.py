@@ -136,6 +136,24 @@ def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
     return said
 
 
+def middle_first(job: Job, given: Path) -> bool:
+    """The picture of the middle that a clip needs, made before any clip: then the picture model is loaded once for all of them and the video model once after it
+    (step b of prompt 14: one run, the model loaded only once). It becomes an input of the job, "middle", as film() and _two_halves() take it."""
+    s = job.settings
+    if "middle" in job.inputs or "turn" in job.inputs or not (s.get("half_way") or s.get("there_and_back")):
+        return False
+    files, room = {name: given / file for name, file in job.inputs.items() if file}, given.parent / "middle"
+    room.mkdir(exist_ok=True)
+    if s.get("half_way"):
+        ready = files["last" if "backwards" in next(m for m in load("movements")["movements"] if m["id"] == job.item) else "first"]
+        made = look_back.make_half(ready, files["writing"], files["half"], files["front"], str(s.get("person", "person")), s["seed"], room)
+    else:
+        made = look_back.make(files["first"], files.get("looking"), files.get("half"), files["front"], str(s.get("person", "person")), s["seed"], room, s.get("point", 0))
+    shutil.copyfile(made, given / "middle.png")
+    job.inputs["middle"] = "middle.png"
+    return True
+
+
 def _two_halves(job: Job, given: Path, to: Path) -> dict:
     """A turn between the front and the back: the video model makes it in two halves, and both know a picture of the person half turned (look_back.py). The hand and the stylus are
     whole in it, so they stay whole on the way."""
