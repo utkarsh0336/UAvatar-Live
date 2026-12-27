@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -13,7 +14,7 @@ import pytest
 
 from school.modules.home import api
 from school.problems import Refused
-from school.settings import REPO
+from school.settings import REPO, home
 
 PEOPLE = {"admin@haifa": "office", "principal@haifa": "principal", "teacher@haifa": "teacher", "teacher2@haifa": "teacher", "student1@haifa": "student",
           "parent@haifa": "parent", "trustee@haifa": "trustee", "platform@uavatar": "platform"}
@@ -277,9 +278,15 @@ def test_the_teacher_comes_through_the_service_of_module_1(client, as_, folder, 
 
 
 # ---------------------------------------------------------------- the third practice school
-def test_a_new_database_gets_cedar_hill_by_itself_and_its_numbers_add_up(tmp_path):
-    env = os.environ | {"UAVATAR_SCHOOL_DATA": str(tmp_path), "PYTHONIOENCODING": "utf-8"}
-    run = subprocess.run([sys.executable, "-m", "school.modules.home.tests.cedar_check"], cwd=REPO, env=env, capture_output=True, text=True, encoding="utf-8", timeout=300)
+def test_a_new_database_gets_cedar_hill_by_itself_and_its_numbers_add_up():
+    # Not in pytest's own temporary folder: on GitHub's Windows runner initdb runs with a restricted token and cannot walk into it ("File exists").
+    folder = home() / f"cedar-check-{os.getpid()}"
+    shutil.rmtree(folder, ignore_errors=True)
+    env = os.environ | {"UAVATAR_SCHOOL_DATA": str(folder), "PYTHONIOENCODING": "utf-8"}
+    try:
+        run = subprocess.run([sys.executable, "-m", "school.modules.home.tests.cedar_check"], cwd=REPO, env=env, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
     line = next((x for x in run.stdout.splitlines() if x.startswith("CEDAR ")), None)
     assert line, run.stdout[-2000:] + run.stderr[-4000:]
     found = json.loads(line[6:])
