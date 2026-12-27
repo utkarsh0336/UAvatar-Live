@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 
 from trainer import store
 from trainer.gpu import cloud, prompt14, speaking as run
-from trainer.steps import speaking, speaking_program as program
+from trainer.steps import clips, speaking, speaking_program as program
 from trainer.video import read_sound
 
 RATES = {"gpu": 3.39, "cpu": 0.0473, "memory": 0.008, "storage": 0.09}
@@ -146,7 +146,7 @@ class TheWallAndTheOrder(unittest.TestCase):
         sent, a = [], (types.SimpleNamespace(poses=[]), Path("avatar"))
         with mock.patch.object(cloud, "walls", return_value=walls), mock.patch.object(cloud, "ledger", return_value=book), mock.patch.object(cloud, "gpu_step", return_value={}) as card, \
                 mock.patch.object(cloud, "rates", return_value=RATES), mock.patch.object(prompt14, "avatar", return_value=a), \
-                mock.patch.object(run, "try_pieces", return_value=[{"size": [416, 720], "samples": 160000}]) as made, \
+                mock.patch.object(run, "try_pieces", return_value=[{"id": "x", "size": [416, 720], "samples": 160000}]) as made, \
                 mock.patch.object(prompt14, "upload_jobs", side_effect=lambda r, _: sent.append(r)):
             run.step(lambda _: None, first_look=True)
         return card.call_args, made.called, sent
@@ -221,6 +221,25 @@ class InTheContainer(InAFolder):
         self.assertIn("ended with 7", said["problem"])
         self.assertIn("Something ended here", said["problem"])
         self.assertIn("one", said["pieces"])
+
+    def test_the_films_of_a_lesson_are_cut_out_beside_the_filming(self) -> None:
+        """With the real second program: it ends by itself when no film comes any more, and what it did stands in measured.json."""
+        root = self.folder / "run"
+        (root / "jobs").mkdir(parents=True)
+        wall = np.zeros((64, 64, 3), np.uint8) + np.uint8([0, 177, 64])
+        wall[10:, 16:48] = (120, 150, 200)
+        Image.fromarray(wall).save(root / "jobs/p.png")
+        (root / "done/one").mkdir(parents=True)
+        clips.keep_raw(root / "done/one/raw.mkv", np.repeat(wall[None], 6, axis=0), 25)
+        (root / "done/one/result.json").write_text(json.dumps({"id": "one", "pictures": 6}), "utf-8")
+        said: dict = {}
+        for piece in ({"id": "one"}, {"id": "one", "film": "s01", "picture": "p.png", "size": [64, 64]}):  # a first look is only looked at: nothing to cut out
+            (root / "jobs/pieces.json").write_text(json.dumps([piece]), "utf-8")
+            self.assertEqual(said, {})
+            with run._cutting(root, [], 60, lambda _: None, said, lambda: None):
+                pass
+        self.assertEqual(said["one"]["cut"]["pictures"], 6)
+        self.assertTrue((root / "done/one/cut/clip.mp4").is_file())
 
     def test_without_the_model_it_says_what_to_do(self) -> None:
         self.assertIn("gpu fill speaking", self.go(there=False)[0]["problem"])

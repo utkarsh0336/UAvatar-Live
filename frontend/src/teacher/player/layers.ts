@@ -124,6 +124,21 @@ export class Clip implements Teacher {
     if (Math.abs(late) > 0.15 && !v.seeking) v.currentTime = seconds;
     if (v.paused && !v.ended) void v.play().catch(() => undefined); // at its end it stays: to play it would begin again
   }
+  /** For a film with a sound: this second now. A little late or early comes back quickly; for more than that it goes there. */
+  follow(seconds: number) {
+    const v = this.video, late = seconds - v.currentTime;
+    if (v.seeking) return;
+    if (Math.abs(late) > 0.35) v.currentTime = seconds;
+    v.playbackRate = 1 + Math.max(-0.3, Math.min(0.4, 5 * late));
+    if (v.paused && !v.ended) void v.play().catch(() => undefined);
+  }
+  /** For a film in which he only waits: it goes on where it stands. Gives its second. */
+  goOn(): number {
+    const v = this.video;
+    v.playbackRate = 1;
+    if (v.paused && !v.ended) void v.play().catch(() => undefined);
+    return v.currentTime;
+  }
   pause() {
     this.video.pause();
   }
@@ -144,6 +159,10 @@ export class Clip implements Teacher {
   state() {
     const v = this.video;
     return { ready: v.readyState, seeking: v.seeking, at: v.currentTime, shown: this.shown, size: [v.videoWidth, v.videoHeight], cut: [this.cut.width, this.cut.height], error: v.error?.code ?? null };
+  }
+  /** It has found this place, or nearly: a jump to another one takes a moment. */
+  near(seconds: number) {
+    return !this.video.seeking && this.video.readyState >= 2 && Math.abs(this.video.currentTime - seconds) < 0.3;
   }
   settled(seconds: number) {
     const v = this.video;

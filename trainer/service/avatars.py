@@ -31,7 +31,7 @@ from ..jobs.plan import home, plan
 from ..live import faces, head, knowledge, session, talk, timeline
 from ..live.sentences import folder_of, print_of
 from ..live.speech import Own, Speech, own_voice
-from ..names import LESSON, NOT_YET, PICTURES, TIMELINE, TRACK
+from ..names import LESSON, NOT_YET, PICTURES, SPEAKING, TIMELINE, TRACK
 from ..settings import settings
 from ..steps.finish import stylus
 from . import states, transfer
@@ -261,6 +261,8 @@ class Service:
         made = timeline.teacher({r.id: r.file for r in a.poses if r.file}, cutouts, a.example, lambda f: _top(self.store.file(id, f)),
                                 lambda f: _size(self.store.file(id, f)), lambda f: _tip(self.store.file(id, f)), {r.id for r in a.poses if r.file and not r.practice})
         head.on_poses(made["poses"], lambda f: self.store.file(id, f))
+        films = lesson.with_name(SPEAKING)  # his speaking films, if this lesson has any (steps/speaking_lesson.py)
+        made |= {"films": json.loads(films.read_text("utf-8"))} if films.is_file() else {}
         body = json.dumps({"cues": [c.model_dump(mode="json") for c in cues], "length": timeline.length(cues)} | made, ensure_ascii=False).encode()
         return StreamingResponse(iter([body]), 200, {"Cache-Control": "no-store", "Content-Length": str(len(body))}, "application/json")
 
