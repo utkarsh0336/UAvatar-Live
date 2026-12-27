@@ -5,6 +5,7 @@
  *
  *   node scripts/school/safety.mjs                everything
  *   node scripts/school/safety.mjs C:\pictures    the same, with a picture of every step
+ *   LOOK_ONLY=1 node scripts/school/safety.mjs    in an app that others use too: it changes no number and deletes nothing
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -39,6 +40,7 @@ const step = async (page, name, work) => {
   }
   if (OUT) await page.screenshot({ path: join(OUT, `${String(steps).padStart(2, "0")}_${name.replace(/[^\w]+/g, "_")}.png`), fullPage: true });
 };
+const LOOK_ONLY = !!process.env.LOOK_ONLY;
 const need = (yes, say) => { if (!yes) throw new Error(say); };
 
 const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: process.env.CI ? ["--no-sandbox"] : [] });
@@ -57,8 +59,10 @@ const office = await as("admin@bergen");
 await step(office, "office sees what is unusual", async () => {
   await office.goto(`${BASE}#/safety`);
   await office.getByText("7 wrong sign-ins on one day").waitFor();
-  await office.getByText(/calls were refused: no right/).first().waitFor();
-  await office.getByText(/The log is whole/).waitFor();
+  await office.getByText(/times a page was opened that is not for this person/).first().waitFor();
+  await office.getByText(/Mostly harmless: somebody forgot it. Ask the person./).first().waitFor();
+  need(!/GET \//.test(await office.locator("main").innerText()), "the office sees raw addresses");
+  await office.getByText(/No line in between is missing or changed, and the newest line is there/).waitFor();
 });
 await step(office, "office sees the lines of it", async () => {
   await office.locator("li", { hasText: "wrong sign-ins" }).getByRole("button", { name: "Show these lines" }).click();
@@ -74,8 +78,8 @@ await step(office, "office searches and saves the file", async () => {
   need(/^audit-log-school-.*\.csv$/.test(file.suggestedFilename()), file.suggestedFilename());
   await office.getByText("The file was saved").waitFor();
 });
-await step(office, "office changes a number of days", async () => {
-  await office.getByRole("tab", { name: "How long data stays" }).click();
+await office.getByRole("tab", { name: "How long data stays" }).click();
+if (!LOOK_ONLY) await step(office, "office changes a number of days", async () => {
   const rule = office.locator(".sf-rule", { hasText: "Who joined a lesson" });
   await rule.getByLabel("Days").fill("400");
   await rule.getByRole("button", { name: "Save" }).click();
@@ -87,21 +91,35 @@ await step(office, "office looks what would go", async () => {
   await office.getByRole("button", { name: "Look what would go" }).click();
   await office.getByText(/entries would go. Nothing is deleted yet/).waitFor();
   await office.locator("td", { hasText: "Lessons held" }).first().waitFor();
+  await office.locator(".sf-people", { hasText: "Alon Practice" }).waitFor();
 });
 await step(office, "office is asked once more", async () => {
   await office.getByRole("button", { name: /Delete these/ }).click();
   await office.getByRole("dialog").getByText("This cannot be undone").waitFor();
+  if (LOOK_ONLY) await office.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
 });
-await step(office, "office says yes and it is gone", async () => {
+if (!LOOK_ONLY) await step(office, "office says yes and it is gone", async () => {
   await office.getByRole("button", { name: "Yes, delete them" }).click();
   await office.getByText("It stands in the audit log.").waitFor();
   await office.getByRole("button", { name: "Look what would go" }).click();
   await office.getByText("Nothing is over its time.").waitFor();
 });
-await step(office, "the log says so", async () => {
+if (!LOOK_ONLY) await step(office, "the log says so", async () => {
   await office.getByRole("tab", { name: "What happened" }).click();
   await office.locator(".sf-lines tbody").getByText("Old data deleted").first().waitFor();
 });
+
+for (const [language, whole, size] of [["he", "נבדק עכשיו", { width: 1366, height: 768 }], ["ar", "تم الفحص الآن", { width: 390, height: 844 }]]) {
+  const page = await as("admin@haifa", size, language);
+  await step(page, `the log in words, ${language}`, async () => {
+    await page.goto(`${BASE}#/safety`);
+    await page.getByText(whole).waitFor();
+    await page.locator(".sf-lines tbody tr").first().waitFor();
+    const said = await page.locator(".sf-lines tbody").innerText();
+    const code = said.match(/\b(people|masters|safety|camera|student|report|session)[._ ][a-z_ ]+|\b(true|false|null)\b/);
+    need(!code, `a code of the program: ${code?.[0]}`);
+  });
+}
 
 const uavatar = await as("platform@uavatar");
 await step(uavatar, "UAvatar sees its own log", async () => {
