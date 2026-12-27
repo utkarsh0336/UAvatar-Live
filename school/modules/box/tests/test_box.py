@@ -77,8 +77,12 @@ def test_two_tabs_at_the_same_moment_store_it_once(client, as_):
     assert sum(one["id"] in s["saved"] for s in said) == 1
 
 
-def test_the_first_answer_to_a_question_counts(client, as_):
-    first, second = item("student3@haifa", "box-3", 1), item("student3@haifa", "box-3", 2)
+def test_the_first_answer_to_a_question_counts_in_a_lesson_and_outside_it_may_be_tried_again(client, as_):
+    tries = [item("student3@haifa", "box-3", 1), item("student3@haifa", "box-3", 2)]
+    said = send(client, as_, "student3@haifa", tries).json()
+    assert said["saved"] == [t["id"] for t in tries], "outside a lesson each try is kept"
+    running = lesson()
+    first, second = item("student3@haifa", "box-3", 1, session=running), item("student3@haifa", "box-3", 2, session=running)
     said = send(client, as_, "student3@haifa", [first, second]).json()
     assert said["saved"] == [first["id"]] and said["refused"] == [{"id": second["id"], "code": "answered"}]
 
