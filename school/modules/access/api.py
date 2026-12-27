@@ -58,6 +58,7 @@ class Settings(BaseModel):
 
 
 class Mine(BaseModel):
+    uid: str = Field(description="Whose settings these are: on a shared computer a page may still be open that belongs to somebody else")
     settings: Settings
     saved: bool = Field(description="False: nothing chosen yet, these are the standard settings")
     kept: Literal["account", "browser"] = Field(description="browser: a person of UAvatar itself, who belongs to no school; the page keeps the choice")
@@ -76,16 +77,23 @@ class Student(BaseModel):
     saved: bool
 
 
+def _his(me: Person, who: str) -> None:
+    """The page says for whom it changes something (his U Avatar ID). On a shared computer an old page may still be open when the next one signs in:
+    what the first chose there must never be written for the second."""
+    if who and who != me.uid:
+        raise Refused(409, "Another person is signed in on this device now.", "Load the page again.", code="other_person")
+
+
 def _mine(c, me: Person) -> Mine:
     row = c.execute(f"select {COLUMNS} from access.setting where person_id = %s", (me.id,)).fetchone()
-    return Mine(settings=Settings(**shaped(row)), saved=bool(row), kept="account")
+    return Mine(uid=me.uid, settings=Settings(**shaped(row)), saved=bool(row), kept="account")
 
 
 @router.get("/mine")
 def mine(me: Person = need(*EVERYONE)) -> Mine:
     """Everybody may ask, so that the button never meets a "no"."""
     if not me.school_id:
-        return Mine(settings=Settings(), saved=False, kept="browser")
+        return Mine(uid=me.uid, settings=Settings(), saved=False, kept="browser")
     with db.school(me) as c:
         return _mine(c, me)
 
@@ -94,9 +102,10 @@ CAPTIONS = {"on": "captions", "size": "caption_size", "colour": "caption_colour"
 
 
 @router.patch("/mine")
-def choose(new: Settings, me: Person = need(*IN_A_SCHOOL)) -> Mine:
+def choose(new: Settings, who: str = "", me: Person = need(*IN_A_SCHOOL)) -> Mine:
     """Only what he changed is sent and only that is written: a device that was open for a long time never puts its old choices over his newer ones.
     What was never chosen has the standard. `{"captions": {"size": 1.5}}` changes only the size of the captions."""
+    _his(me, who)
     sent = new.model_dump(exclude_unset=True)
     row = {CAPTIONS[k]: v for k, v in sent.pop("captions", {}).items()} | sent  # more_time None is a choice too: no time limit
     with db.school(me) as c:
@@ -108,8 +117,9 @@ def choose(new: Settings, me: Person = need(*IN_A_SCHOOL)) -> Mine:
 
 
 @router.delete("/mine")
-def standard(me: Person = need(*IN_A_SCHOOL)) -> Mine:
+def standard(who: str = "", me: Person = need(*IN_A_SCHOOL)) -> Mine:
     """Back to the standard settings: his row is deleted, nothing of it stays."""
+    _his(me, who)
     with db.school(me) as c:
         if c.execute("delete from access.setting where person_id = %s", (me.id,)).rowcount:
             events.audit(c, me, "access.standard", str(me.id))

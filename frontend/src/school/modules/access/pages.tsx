@@ -6,7 +6,7 @@ import { useTexts } from "../../kit/texts";
 import { Busy, Card, Empty, Icon, Notice, PageHead, Pill, Select, Table, Wrong } from "../../kit/ui";
 import { Captions } from "./offers";
 import { Panel, percent } from "./Panel";
-import { useAccess, type Settings } from "./store";
+import { same, STANDARD, useAccess, type Settings } from "./store";
 import "./access.css";
 
 /** Module 8: accessibility (PDF A1). The button in the header opens the same choices; this page adds a preview, and for teachers the help in their classes. */
@@ -115,7 +115,7 @@ function Students() {
           {group && !rows && !wrong && <Busy />}
           {rows && (
             <>
-              <p className="ac-note" role="status">{t("access.students.count", { n: rows.filter((r) => r.saved).length })}</p>
+              <p className="ac-note" role="status">{t("access.students.count", { n: rows.filter((r) => !same(r.settings, STANDARD)).length })}</p>
               <Table title={t("access.students.title")} rows={rows} rowKey={(r) => r.id} columns={[
                 { title: t("access.students.name"), cell: (r) => <b>{r.name}</b> },
                 { title: t("access.part.captions"), cell: (r) => said.captions(r.settings) },

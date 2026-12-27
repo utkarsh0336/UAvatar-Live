@@ -1,8 +1,7 @@
-import { useId, useState, type ReactNode } from "react";
-import { Refused } from "../../kit/api";
+import { useId, type ReactNode } from "react";
 import { useTexts } from "../../kit/texts";
-import { Button, Check, tell, Wrong } from "../../kit/ui";
-import { change, SIZES, standard, STANDARD, same, TIMES, useAccess, type Captions, type Settings } from "./store";
+import { Button, Check, Icon } from "../../kit/ui";
+import { change, SIZES, standard, TIMES, useAccess, type Captions, type Part } from "./store";
 
 /** 125 % in the way of the language of the page. */
 export const percent = (n: number, language: string) => new Intl.NumberFormat(language, { style: "percent" }).format(n);
@@ -31,14 +30,13 @@ function Choice<T extends string | number | null>({ legend, value, options, set,
  */
 export function Panel({ close, page, student }: { close?: () => void; page?: boolean; student?: boolean }) {
   const { t, language } = useTexts();
-  const { settings: s, kept, saved, sending } = useAccess();
-  const [wrong, setWrong] = useState<Refused>();
+  const { settings: s, standing, chosen } = useAccess();
   const id = useId();
   const said = { saved: t("access.saved"), failed: t("access.not_saved") };
-  const set = (part: Partial<Settings>) => change({ ...s, ...part }, said);
-  const caption = (part: Partial<Captions>) => set({ captions: { ...s.captions, ...part } });
+  const set = (part: Part) => change(part, said); // only what he changed
+  const caption = (captions: Partial<Captions>) => set({ captions });
+  const waits = standing === "not_saved" || standing === "not_there";
   const sizes = SIZES.map((n) => ({ value: n, label: <span className="ac-size" style={{ fontSize: `${0.8 + (n - 1) * 0.6}em` }}>{percent(n, language)}</span> }));
-  const back = () => standard().then(() => tell(t("access.back_done")), setWrong);
   return (
     <div className="ac-panel">
       <section className="ac-part" aria-labelledby={`${id}-text`}>
@@ -73,12 +71,15 @@ export function Panel({ close, page, student }: { close?: () => void; page?: boo
       <section className="ac-part" aria-labelledby={`${id}-simple`}>
         <h2 id={`${id}-simple`}>{t("access.part.simple")}</h2>
         <Check label={t("access.simple")} checked={s.simple} onChange={(e) => set({ simple: e.target.checked })} />
+        <p className="ac-note">{t("access.simple.about")}</p>
       </section>
 
-      <p className="ac-kept" role="status">{sending ? t("access.sending") : kept === "account" ? t(student ? "access.kept.student" : "access.kept.account") : t("access.kept.device")}</p>
-      <Wrong error={wrong} />
+      <p className={`ac-kept${waits ? " ac-kept--waits" : ""}`} role="status">
+        {waits && <Icon name="alert" size={18} />}
+        {t(standing === "kept" && student ? "access.standing.kept_student" : `access.standing.${standing}`)}
+      </p>
       <div className="ac-panel__end">
-        <Button onClick={() => void back()} disabled={same(s, STANDARD) && !saved}>{t("access.back")}</Button>
+        <Button onClick={() => standard({ ...said, saved: t("access.back_done") })} disabled={!chosen}>{t("access.back")}</Button>
         {!page && <a className="uav-btn uav-btn--ghost" href="#/access" onClick={close}>{t("access.more")}</a>}
         {close && <Button kind="primary" onClick={close}>{t("access.done")}</Button>}
       </div>

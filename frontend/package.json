@@ -8,7 +8,7 @@
     "build": "tsc --noEmit -p . && vite build",
     "build:school": "tsc --noEmit -p . && vite build --mode school",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --test src/teacher/teacher.test.ts src/school/kit/kit.test.ts",
+    "test": "node --test src/teacher/teacher.test.ts src/school/kit/kit.test.ts src/school/modules/access/access.test.ts",
     "verify:school": "node scripts/verify-school.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "link-media": "node scripts/link-media.mjs",

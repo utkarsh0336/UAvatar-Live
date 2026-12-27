@@ -122,6 +122,11 @@ export function Play({ params }: { params: Record<string, string> }) {
     const i = setInterval(() => setTick(Date.now()), 1000);
     return () => clearInterval(i);
   }, []);
+  // more time chosen while the quiz runs (module 8): the service has it now, so the clock is asked for again
+  useEffect(() => {
+    window.addEventListener("uav-access-saved", again);
+    return () => window.removeEventListener("uav-access-saved", again);
+  }, [again]);
   // the newest question that the teacher showed comes into view by itself
   const shown = data?.items.length ?? 0;
   useEffect(() => void (q?.place === "class" && shown && setAt(shown - 1)), [q?.place, shown]);

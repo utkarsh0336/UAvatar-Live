@@ -189,6 +189,11 @@ test("More time (module 8): a message stays as much longer as the person chose, 
   open.tell("Saved.");
   t.mock.timers.tick(10 ** 7);
   assert.equal(open.now().length, 1, "no time limit: it waits for the close button");
+  open.tell("Saved.");
+  open.tell("It did not work.", "bad");
+  open.tell("Saved.");
+  assert.deepEqual(open.now().map((m) => m.text), ["It did not work.", "Saved."], "the same message never stands there twice, the newest is the last");
+  open.close(open.now()[0].id);
   open.close(open.now()[0].id);
   assert.deepEqual(open.now(), []);
 });

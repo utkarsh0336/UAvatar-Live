@@ -50,7 +50,7 @@ def test_everybody_asks_and_gets_the_standard_at_first(client, as_, clean):
 def test_a_student_chooses_and_it_follows_him(client, as_, clean):
     saved = client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
     assert saved.status_code == 200, saved.text
-    assert saved.json() == {"settings": CHOSEN, "saved": True, "kept": "account"}
+    assert saved.json() == {"uid": person("student3@haifa").uid, "settings": CHOSEN, "saved": True, "kept": "account"}
     assert client.get("/access/mine", headers=as_("student3@haifa")).json()["settings"] == CHOSEN, "another device asks the service: the same help"
     again = client.patch("/access/mine", headers=as_("student3@haifa"), json={"more_time": None, "text_size": 2})
     assert again.json()["settings"]["more_time"] is None and again.json()["settings"]["text_size"] == 2, "a second choice replaces the first; None: no time limit"
@@ -67,7 +67,7 @@ def test_only_what_he_changed_is_written(client, as_, clean):
     """A phone that was open since yesterday changes one thing: it never puts its old choices over the newer ones of another device."""
     me = as_("student4@haifa")
     answer = client.patch("/access/mine", headers=me, json={"contrast": True})
-    assert answer.status_code == 200 and answer.json() == {"settings": {**offers.STANDARD, "contrast": True}, "saved": True, "kept": "account"}
+    assert answer.status_code == 200 and answer.json()["settings"] == {**offers.STANDARD, "contrast": True} and answer.json()["saved"] is True
     client.patch("/access/mine", headers=me, json={"text_size": 2, "more_time": None, "captions": {"colour": "yellow", "size": 2}})  # the laptop, now
     old = client.patch("/access/mine", headers=me, json={"captions": {"size": 1.25}}).json()["settings"]  # the phone, still open
     assert old == {**offers.STANDARD, "contrast": True, "text_size": 2, "more_time": None, "captions": {**offers.STANDARD["captions"], "colour": "yellow", "size": 1.25}}
@@ -78,13 +78,26 @@ def test_only_what_he_changed_is_written(client, as_, clean):
 
 def test_nothing_changed_makes_no_row(client, as_, clean):
     for nothing in ({}, {"captions": {}}):
-        assert client.patch("/access/mine", headers=as_("student4@haifa"), json=nothing).json() == {"settings": offers.STANDARD, "saved": False, "kept": "account"}
+        answer = client.patch("/access/mine", headers=as_("student4@haifa"), json=nothing).json()
+        assert answer["settings"] == offers.STANDARD and answer["saved"] is False
+
+
+def test_an_old_page_of_another_person_writes_nothing(client, as_, clean):
+    """Yusuf's page is still open when the next one signs in on that computer: what Yusuf chose there is not written for him, and not deleted for him."""
+    yusuf, other = person("student3@haifa"), person("student4@haifa")
+    client.patch("/access/mine", headers=as_("student4@haifa"), json={"simple": True})
+    for answer in (client.patch(f"/access/mine?who={yusuf.uid}", headers=as_("student4@haifa"), json={"contrast": True}),
+                   client.delete(f"/access/mine?who={yusuf.uid}", headers=as_("student4@haifa"))):
+        assert (answer.status_code, answer.json()["code"]) == (409, "other_person")
+    now = client.get("/access/mine", headers=as_("student4@haifa")).json()
+    assert now["uid"] == other.uid and now["settings"] == {**offers.STANDARD, "simple": True}
+    assert client.patch(f"/access/mine?who={other.uid}", headers=as_("student4@haifa"), json={"contrast": True}).status_code == 200
 
 
 def test_back_to_the_standard(client, as_, clean):
     client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
     back = client.delete("/access/mine", headers=as_("student3@haifa"))
-    assert back.status_code == 200 and back.json() == {"settings": offers.STANDARD, "saved": False, "kept": "account"}
+    assert back.status_code == 200 and back.json()["settings"] == offers.STANDARD and back.json()["saved"] is False
     me = person("student3@haifa")
     with db.school(me) as c:
         assert c.execute("select count(*) as n from access.setting where person_id = %s", (me.id,)).fetchone()["n"] == 0, "nothing of it stays"

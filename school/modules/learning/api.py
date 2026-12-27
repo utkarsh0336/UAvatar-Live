@@ -626,7 +626,12 @@ def more_time(c: psycopg.Connection, me: Person) -> float | None:
 
 
 def attempt(c: psycopg.Connection, me: Person, quiz: dict) -> dict | None:
-    return c.execute("select started_at, until, sent_at from learning.attempt where quiz_id = %s and person_id = %s", (str(quiz["id"]), me.id)).fetchone()
+    """His turn. More time chosen after he began (module 8) counts at once: his clock only ever gets longer, and it goes away when he chose no limit."""
+    turn = c.execute("select started_at, until, sent_at from learning.attempt where quiz_id = %s and person_id = %s", (str(quiz["id"]), me.id)).fetchone()
+    if turn and turn["until"] and quiz["minutes"] and not turn["sent_at"]:
+        factor = more_time(c, me)
+        turn["until"] = None if factor is None else max(turn["until"], turn["started_at"] + timedelta(minutes=quiz["minutes"] * factor))
+    return turn
 
 
 def mine(c: psycopg.Connection, me: Person, quiz: dict) -> Mine:
