@@ -1,0 +1,120 @@
+/**
+ * The first seconds of the sample lesson as a film, drawn picture by picture with the real player: what a class sees, without a graphics card and as often as needed.
+ *
+ *   REAL=<data folder> node scripts/film-teacher.mjs <film.mp4> [seconds, 24]      Eitan as he is in that folder (a copy is made, the folder stays as it is)
+ *   PRACTICE=1 takes also practice films and drawn clips: only to look at the way, never to show
+ *   FROM=60 begins at that second of the lesson. PICTURES=1 writes only one picture for each second beside the film, no film
+ *
+ * 1920 x 1080, 25 pictures a second, with the lesson's own sounds at the seconds at which they are heard, and a quiet room under them (-62 dB), as a recording has it. The page
+ * itself says on the picture that he is an AI teacher; the film shows only the picture under that label, so say it where the film is shown.
+ */
+import { spawn, execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { chromium } from "playwright-core";
+
+const { TRAINER_PORT = "8806", TRAINER_PAGE = "5191", REAL, PRACTICE, PICTURES } = process.env;
+const OUT = process.argv[2] && resolve(process.argv[2]), FROM = Number(process.env.FROM ?? 0), LONG = Number(process.argv[3] ?? 24), RATE = 25;
+if (!OUT || !REAL || !(LONG > 0)) {
+  console.error("REAL=<data folder> node scripts/film-teacher.mjs <film.mp4> [seconds]");
+  process.exit(2);
+}
+mkdirSync(dirname(OUT), { recursive: true });
+const BASE = `http://127.0.0.1:${TRAINER_PAGE}/`, repo = new URL("../..", import.meta.url), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const ask = (exe, ...words) => execFileSync(exe, words, { cwd: repo, encoding: "utf-8" }).trim();
+const ffmpeg = ask(ask("python", "-c", "from trainer import prepare; print(prepare.python())"), "-c", "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())");
+const site = spawn("python", ["-m", "trainer", "try", REAL], { cwd: repo, stdio: ["pipe", "ignore", "inherit"], env: { ...process.env, TRAINER_PORT, TRAINER_PAGE, TRAINER_UNTIL_CLOSED: "1" } });
+const room = mkdtempSync(join(tmpdir(), "film-teacher-"));
+let browser, failed = "";
+
+/** A quiet room: more deep than high. */
+function quiet(file, seconds) {
+  const rate = 48000, n = Math.round(seconds * rate), loud = 10 ** (-62 / 20), x = new Float32Array(n);
+  let low = 0, sum = 0;
+  for (let i = 0; i < n; i++) sum += (x[i] = low += (Math.random() * 2 - 1 - low) * 0.12) ** 2;
+  const data = Buffer.alloc(44 + 2 * n), k = (loud / Math.sqrt(sum / n)) * 32767;
+  data.write("RIFF", 0); data.writeUInt32LE(36 + 2 * n, 4); data.write("WAVEfmt ", 8); data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(rate, 24); data.writeUInt32LE(2 * rate, 28); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write("data", 36); data.writeUInt32LE(2 * n, 40);
+  for (let i = 0; i < n; i++) data.writeInt16LE(Math.round(x[i] * k), 44 + 2 * i);
+  writeFileSync(file, data);
+}
+
+try {
+  for (let i = 0; !(await fetch(`${BASE}trainer/avatars`).then((r) => r.ok).catch(() => false)); i++) {
+    if (i > 240 || site.exitCode !== null) throw new Error("The try-out did not start. Try it by hand: python -m trainer try <data folder>");
+    await wait(250);
+  }
+  browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--disable-gpu", "--enable-unsafe-swiftshader"] });
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage(), errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(`${BASE}#teacher/eitan${PRACTICE ? "/clips" : ""}`);
+  await page.waitForFunction(() => window.__lesson && window.__teacher, null, { timeout: 60000 });
+  await page.evaluate(async () => { await __lesson.ready(); await __lesson.learn(); __lesson.exactly(true); await __lesson.filmsReady(); });
+  const { cues, length, films, stretches } = await page.evaluate(() => ({ cues: __lesson.cues, length: __lesson.length, films: __lesson.films.films.length,
+    stretches: __lesson.films.stretches.map((s) => `${s.film.id} ${s.from.toFixed(1)}–${s.until.toFixed(1)} ${s.near ? "near" : "at the board"}${s.film.practice ? " (practice)" : ""}`) }));
+  const until = Math.min(length, FROM + LONG), many = Math.round((until - FROM) * RATE);
+  console.log(films ? `his films: ${stretches.join(", ")}` : "no speaking films in this lesson: he is shown as the live lesson shows him, without the live face");
+
+  /** The canvas at this second, when everything in it has been found. */
+  const picture = (t) => page.evaluate(async (t) => {
+    const until = performance.now() + 8000, frame = () => new Promise((r) => requestAnimationFrame(r));
+    await __lesson.loaded(t);
+    __lesson.go(t, false);
+    do await frame(); while ((Math.abs(__teacher.t - t) > 1e-6 || !__lesson.found(t)) && performance.now() < until);
+    await frame(); // the picture that was found is on the canvas now
+    await frame();
+    return [document.querySelector(".tc-frame canvas").toDataURL("image/jpeg", 0.96), __teacher.camera || "as before", performance.now() < until];
+  }, t);
+
+  let late = 0, cuts = [], was = "";
+  const parts = (n, [data, camera, found]) => {
+    if (!found) late++;
+    if (camera !== was) cuts.push(`${(FROM + n / RATE).toFixed(2)} s ${camera}`);
+    was = camera;
+    return Buffer.from(data.slice(data.indexOf(",") + 1), "base64");
+  };
+  if (PICTURES) {
+    for (let n = 0; n < many; n += RATE) writeFileSync(OUT.replace(/\.mp4$/, `-${String(Math.round(FROM + n / RATE)).padStart(3, "0")}.jpg`), parts(n, await picture(FROM + n / RATE)));
+  } else {
+    // The sounds: each sentence where the timeline has it.
+    const avatar = await (await fetch(`${BASE}trainer/avatars/eitan`)).json(), at = avatar.others.find((r) => r.id === "lesson").file, folder = at.replace(/[^/]+$/, "");
+    const lesson = await (await fetch(`${BASE}trainer/avatars/eitan/files/${at}`)).json(), sounds = [];
+    for (const c of cues.filter((c) => c.what === "say" && c.at < until && c.at + c.seconds > FROM)) {
+      const step = lesson.steps.find((s) => s.id === c.step), file = join(room, `${c.step}.wav`);
+      if (!step?.audio) continue;
+      writeFileSync(file, Buffer.from(await (await fetch(`${BASE}trainer/avatars/eitan/files/${folder}${step.audio}`)).arrayBuffer()));
+      sounds.push({ file, at: c.at - FROM });
+    }
+    quiet(join(room, "room.wav"), until - FROM);
+    const cut = (s, i) => `[${i + 2}:a]aresample=48000,aformat=channel_layouts=mono${s.at < 0 ? `,atrim=start=${-s.at},asetpts=PTS-STARTPTS` : `,adelay=${Math.round(s.at * 1000)}`}[s${i}]`;
+    const mix = `[1:a]anull[r];${sounds.map((s, i) => `${cut(s, i)};`).join("")}[r]${sounds.map((_, i) => `[s${i}]`).join("")}amix=inputs=${sounds.length + 1}:normalize=0:duration=first[a]`;
+    const film = spawn(ffmpeg, ["-v", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-r", String(RATE), "-i", "-", "-i", join(room, "room.wav"), ...sounds.flatMap((s) => ["-i", s.file]),
+      "-filter_complex", `[0:v]scale=1920:1080:flags=lanczos:in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p[v];${mix}`, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium", "-crf", "16",
+      "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-c:a", "aac", "-b:a", "192k", "-t", String(many / RATE), "-movflags", "+faststart", OUT], { stdio: ["pipe", "ignore", "pipe"] });
+    let said = "";
+    film.stderr.on("data", (d) => (said += d));
+    film.stdin.on("error", () => undefined); // ffmpeg gave up: its own words say why
+    const over = new Promise((r) => film.on("close", r));
+    for (let n = 0; n < many && film.exitCode === null; n++) {
+      if (!film.stdin.write(parts(n, await picture(FROM + n / RATE)))) await Promise.race([new Promise((r) => film.stdin.once("drain", r)), over]);
+      if (n % (5 * RATE) === 0) console.log(`${(n / RATE).toFixed(0)} of ${(many / RATE).toFixed(0)} s are drawn`);
+    }
+    film.stdin.end();
+    if (await over) throw new Error(`The film could not be written: ${said.trim().split("\n").pop()}`);
+  }
+  console.log(`the camera: ${cuts.join(", ")}`);
+  if (late) failed = `${late} pictures were not found within 8 seconds: the film is not right there`;
+  if (errors.length) failed ||= `the page says: ${errors[0]}`;
+  if (!failed) console.log(`${PICTURES ? "The pictures are" : "The film is"} ready: ${OUT}`);
+} catch (e) {
+  failed = e.message;
+} finally {
+  await browser?.close().catch(() => undefined);
+  site.stdin.end();
+  await Promise.race([new Promise((r) => site.on("exit", r)), wait(15000)]);
+  if (site.exitCode === null) site.kill();
+  rmSync(room, { recursive: true, force: true });
+}
+if (failed) console.error(failed);
+process.exit(failed ? 1 : 0);

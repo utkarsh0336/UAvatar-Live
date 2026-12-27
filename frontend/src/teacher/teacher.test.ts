@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import "./player/face.test.ts";
+import "./player/room.test.ts";
+import "./player/speaking.test.ts";
 import { counted, inkAt, lay, pageAt, penAt, type Lesson } from "./board/board.ts";
 import { arrow, axes, besideText, line, numberLine, rectangle, round, triangle } from "./board/drawings.ts";
 import { SIGNS } from "./board/signs.ts";

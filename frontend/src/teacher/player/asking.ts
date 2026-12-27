@@ -6,6 +6,7 @@ import type { components } from "../../studio/contract";
 import type { View } from "./scene.ts";
 import type { At, Live } from "./live.ts";
 import { Microphone } from "./microphone.ts";
+import { fadeOut } from "./room.ts";
 
 type FromServer = components["schemas"]["FromServer"];
 type Sentence = { what: "sound"; id: string; text: string; seconds: number; sound: ArrayBuffer | null; answer: boolean };
@@ -30,7 +31,10 @@ export class Asking {
   /** The mood that the rules chose for this moment, and since when (performance.now()). */
   mood: { id: string; since: number } | null = null;
   /** The sentence that he speaks now: its id, and the second in it, from the sound itself. After its end it counts on, until the next one begins. */
-  voice: { id: string; seconds: () => number } | null = null;
+  voice: { id: string; seconds: () => number; text: string; lasts: number } | null = null;
+  /** So many seconds he is quiet between these two sentences (their words), as in the film in which he says both. Teacher.tsx sets it. */
+  rest: (before: string, next: string) => number = () => 0;
+  private said = { text: "", ended: 0 };
   /** performance.now() of what counts: pressed or sent, asked, the first sound, the first sound of the answer. For the measurements. */
   times: Record<"stopped" | "asked" | "first" | "answer", number> = { stopped: 0, asked: 0, first: 0, answer: 0 };
   private next: Next[] = [];
@@ -167,7 +171,13 @@ export class Asking {
   private go() {
     this.playing = null;
     for (let n = this.next.shift(); n; n = this.next.shift()) {
-      if (n.what === "sound") return this.play(n);
+      if (n.what === "sound") {
+        const { text, ended } = this.said, one = n, wait = text && n.sound ? this.rest(text, n.text) * 1000 - (performance.now() - ended) : 0;
+        if (wait < 30) return this.play(n);
+        let timer = window.setTimeout(() => this.play(one), wait);
+        this.playing = { stop: () => clearTimeout(timer), hold: (on) => { clearTimeout(timer); if (!on) timer = window.setTimeout(() => this.play(one), wait); } };
+        return;
+      }
       if (n.what === "view") Object.assign(this, { view: n.view, note: "", clear: false });
       else if (n.what === "note") Object.assign(this, { note: n.text, view: "board" });
       else if (n.what === "clear") this.clear = true;
@@ -191,14 +201,19 @@ export class Asking {
     }
     const url = URL.createObjectURL(new Blob([s.sound], { type: "audio/wav" })), a = new Audio(url);
     let over = false, ended = 0;
-    this.voice = { id: s.id, seconds: () => (ended ? s.seconds + (performance.now() - ended) / 1000 : a.currentTime) };
+    this.voice = { id: s.id, text: s.text, lasts: s.seconds, seconds: () => (ended ? s.seconds + (performance.now() - ended) / 1000 : a.currentTime) };
     this.mood = null; // he speaks again: calm
     const end = (next: boolean) => {
       if (over) return;
       over = true;
       ended = performance.now();
-      a.pause();
-      URL.revokeObjectURL(url);
+      const silent = () => {
+        a.pause();
+        URL.revokeObjectURL(url);
+      };
+      if (next || a.paused) silent();
+      else fadeOut(a, silent); // interrupted: no word is cut hard
+      this.said = { text: next ? s.text : "", ended };
       if (next) this.go();
     };
     a.onplaying = begins;
