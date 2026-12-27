@@ -11,6 +11,8 @@ import { keeper, type Mine, type Part, type Settings } from "./help";
  *   data-contrast                         high contrast in the colours of the website
  *   data-simple                           simple mode: simpler words where a module gives them, fewer things, larger buttons, no movement
  *   data-more-time="1.5" | "2" | "none"   more time: the kit's messages stay longer; other modules may read it, the service has access.time_for
+ *   data-captions="off" | "large"         no captions; or captions of 150 % and more: a small stage writes them under his picture, not over it
+ *   data-captions-place="top"             captions above, also while he says nothing
  *   data-speech="0.85" | "0.7"            slower speech, for a page that plays his voice
  * and, each time the service has taken a change, the event "uav-access-saved" on window (a quiz that runs asks for its clock again).
  * How it is kept, and that it never reaches the next person on the same computer: help.ts.
@@ -25,6 +27,8 @@ function show(s: Settings) {
   set("contrast", s.contrast ? "" : null);
   set("simple", s.simple ? "" : null);
   set("moreTime", s.more_time === 1 ? null : s.more_time === null ? "none" : String(s.more_time));
+  set("captions", !s.captions.on ? "off" : s.captions.size >= 1.5 ? "large" : null);
+  set("captionsPlace", s.captions.place === "top" ? "top" : null);
   set("speech", s.speech === 1 ? null : String(s.speech));
   setSimpleWords(s.simple);
 }

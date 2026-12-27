@@ -19,7 +19,7 @@
   "home.n_of": "{n} من {of}",
   "home.of.places": "عدد المقاعد في الحصص: {of}",
   "home.of.answers": "عدد الإجابات المصحّحة: {of}",
-  "home.of.answers.simple": "من {of} إجابات",
+  "home.of.answers.simple": "من أصل {of}",
   "home.n.my_classes": "صفوفي",
   "home.n.my_students": "طلابي",
   "home.n.lessons_3w": "حصص مع المعلّم بالذكاء الاصطناعي، آخر 3 أسابيع",

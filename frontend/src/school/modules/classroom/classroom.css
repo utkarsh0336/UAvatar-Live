@@ -11,9 +11,9 @@
 .cl-stage { position: relative; margin: 0; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--uav-r-lg); overflow: hidden; background: #1b1e23; box-shadow: var(--uav-shadow-card); }
 .cl-stage canvas { display: block; width: 100%; height: 100%; }
 .cl-stage--empty { display: grid; place-items: center; color: #fff; }
-.cl-chip { position: absolute; top: 2.5%; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--uav-r-pill); background: rgba(17, 24, 39, 0.72); color: #fff; font-size: clamp(0.7rem, 1.1vw, 1rem); font-weight: var(--uav-fw-semibold); backdrop-filter: blur(6px); }
-.cl-chip--start { inset-inline-start: 2%; }
-.cl-chip--end { inset-inline-end: 2%; }
+/* two labels in one row that breaks: "AI teacher" is never covered by what he does now, whatever the size of the text */
+.cl-chips { position: absolute; top: 2.5%; inset-inline: 2%; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px; pointer-events: none; }
+.cl-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--uav-r-pill); background: rgba(17, 24, 39, 0.72); color: #fff; font-size: clamp(0.7rem, 1.1vw, 1rem); font-weight: var(--uav-fw-semibold); backdrop-filter: blur(6px); }
 .cl-chip--running { background: rgba(21, 128, 61, 0.85); }
 .cl-chip--listen { background: var(--uav-violet-700); box-shadow: var(--uav-glow); animation: cl-pulse 1.2s var(--uav-ease) infinite alternate; }
 .cl-chip--paused, .cl-chip--taken_over { background: rgba(146, 64, 14, 0.9); }

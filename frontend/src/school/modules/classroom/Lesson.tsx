@@ -227,12 +227,13 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
   return (
     <figure className={`cl-stage ${small ? "cl-stage--small" : ""}`} lang={script.language} dir={script.direction}>
       <canvas ref={canvas} width={STAGE.width} height={STAGE.height} role="img" aria-label={t("classroom.stage", { name })} />
-      <span className="cl-chip cl-chip--start" dir={dir} lang={language}><Icon name="sparkle" size={16} />{t("classroom.ai_teacher", { name })}</span>
-      <span className={`cl-chip cl-chip--end cl-chip--${lesson.listening ? "listen" : lesson.state}`} role="status" lang={language} dir={dir}>
-        <Icon name={lesson.listening ? "mic" : lesson.state === "running" ? "voice" : lesson.state === "taken_over" ? "user" : "pause"} size={16} />
-        {status}
-        {lesson.muted && <> · {t("classroom.status.muted")}</>}
-      </span>
+      <div className="cl-chips">
+        <span className="cl-chip" dir={dir} lang={language}><Icon name="sparkle" size={16} />{t("classroom.ai_teacher", { name })}</span>
+        <span className={`cl-chip cl-chip--${lesson.listening ? "listen" : lesson.state}`} role="status" lang={language} dir={dir}>
+          <Icon name={lesson.listening ? "mic" : lesson.state === "running" ? "voice" : lesson.state === "taken_over" ? "user" : "pause"} size={16} />
+          <span>{status}{lesson.muted && <> · {t("classroom.status.muted")}</>}</span>
+        </span>
+      </div>
       {lesson.state === "taken_over" && <p className="cl-banner" lang={language} dir={dir}>{t("classroom.banner.taken_over")}</p>}
       {lesson.line === "lost" && <p className="cl-banner cl-banner--line" lang={language} dir={dir}>{t("classroom.banner.line")}</p>}
       {lesson.answer?.a.practice && shown.kind === "answer" && <p className="cl-tag" lang={language} dir={dir}>{t("classroom.practice.title")} {t(`classroom.practice.${lesson.answer.a.practice}`)}</p>}

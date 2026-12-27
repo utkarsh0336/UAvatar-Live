@@ -63,9 +63,11 @@
 @media (max-width: 1100px) { .ac-page { grid-template-columns: 1fr; } }
 
 /* ---------- Captions, as each person set them. Three classes beat the classroom's own `.cl-caption > *`, whatever comes first. ---------- */
-.ac-caption.ac-caption.ac-caption { display: inline; max-width: 100%; margin: 0; padding: 0.3em 0.8em; border-radius: var(--uav-r-md); font-size: calc(clamp(0.95rem, 2vw, 2.2rem) * var(--ac-size, 1));
+.ac-caption.ac-caption.ac-caption { display: inline; max-width: 100%; margin: 0; padding: 0.3em 0.8em; border-radius: var(--uav-r-md); 
+  /* the larger one of the two choices, text or captions: both at 200 % are twice the size, not four times */
+  font-size: max(clamp(0.95rem, 2vw, 2.2rem), calc(clamp(15.2px, 2vw, 35.2px) * var(--ac-size, 1)));
   line-height: 1.35; text-align: center; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.cl-stage--small .ac-caption.ac-caption.ac-caption, .ac-stage .ac-caption.ac-caption.ac-caption { font-size: calc(clamp(0.85rem, 1.6vw, 1.1rem) * var(--ac-size, 1)); }
+.cl-stage--small .ac-caption.ac-caption.ac-caption, .ac-stage .ac-caption.ac-caption.ac-caption { font-size: max(clamp(0.85rem, 1.6vw, 1.1rem), calc(clamp(13.6px, 1.6vw, 17.6px) * var(--ac-size, 1))); }
 .ac-caption--light, .ac-caption.ac-caption--light.ac-caption { background: rgba(0, 0, 0, 0.82); color: #fff; }      /* 16:1 */
 .ac-caption--yellow, .ac-caption.ac-caption--yellow.ac-caption { background: #000; color: #ffe14d; }              /* 16:1 */
 .ac-caption--dark, .ac-caption.ac-caption--dark.ac-caption { background: #fff; color: var(--uav-ink); }            /* 17:1 */
@@ -74,6 +76,16 @@
 .ac-caption__who { font-weight: var(--uav-fw-semibold); }
 /* the place: the box of the classroom follows the caption inside it */
 .cl-caption:has(> .ac-caption[data-place="top"]) { bottom: auto; top: 12%; }
+.cl-stage--small .cl-caption:has(> .ac-caption[data-place="top"]) { top: calc(2.5% + 2rem); }
+/* Large words on a small stage: the labels stand above his picture and the caption under it (or above, as chosen), so that they cover neither him nor the board.
+   The room of the caption is always there: the page does not jump when he speaks. */
+html:is([data-text-size="1.5"], [data-text-size="2"], [data-captions="large"]) .cl-stage--small { display: flex; flex-direction: column; aspect-ratio: auto; }
+html:is([data-text-size="1.5"], [data-text-size="2"], [data-captions="large"]) .cl-stage--small .cl-chips { position: static; order: 0; padding: var(--uav-s-2); }
+html:is([data-text-size="1.5"], [data-text-size="2"], [data-captions="large"]) .cl-stage--small canvas { order: 2; height: auto; aspect-ratio: 16 / 9; }
+html:is([data-text-size="1.5"], [data-text-size="2"], [data-captions="large"]) .cl-stage--small .cl-caption { position: static; order: 3; align-items: center; min-height: 7.2rem; padding: var(--uav-s-2) var(--uav-s-3); }
+html[data-captions="large"]:not([data-text-size="1.5"], [data-text-size="2"]) .cl-stage--small .cl-caption { min-height: 10rem; }
+html[data-captions-place="top"][data-captions-place] .cl-stage--small .cl-caption { order: 1; }
+html[data-captions="off"] .cl-stage--small .cl-caption { display: none; }
 
 /* ---------- Text size: everything is in rem, so the whole page grows with it ---------- */
 html[data-text-size="1.25"] { font-size: 125%; }
