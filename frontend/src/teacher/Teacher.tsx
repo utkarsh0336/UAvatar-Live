@@ -16,7 +16,7 @@ import { Live, type At } from "./player/live.ts";
 import { CloseUp, closeAt, moodAt, type Speaks } from "./player/closeup.ts";
 import { LiveFace, type Spoken } from "./player/face.ts";
 import { headOf, OnBody } from "./player/onbody.ts";
-import { Behind, BOARD, Change, choose, played, prepareFilms, restBetween, sentenceOf, through, type Choice, type Sentence, type SpeakingFilm } from "./player/speaking.ts";
+import { Behind, BOARD, Change, choose, chosen, prepareFilms, restBetween, SAME, sentenceOf, through, type Choice, type Sentence, type Speaking, type SpeakingFilm } from "./player/speaking.ts";
 import { fit, prepare, saidAll, sceneAt, shows, standIn, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
 import "./teacher.css";
 
@@ -32,7 +32,7 @@ interface Loaded {
   avatar: Avatar;
   lesson: Lesson;
   /** The stage and the poses (timeline.json); the cues come from the live session. */
-  geometry: Geometry & { films?: SpeakingFilm[] };
+  geometry: Geometry & { films?: Speaking };
   folder: string;
   /** What of it is only practice, for the label. */
   practice: { still: boolean; voice: boolean };
@@ -157,7 +157,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   const sounds = useMemo(() => new Map(lesson.steps.filter((s) => s.audio).map((s) => [s.id, Object.assign(new Audio(), { preload: "none", src: file(avatar.id, folder + s.audio) })])), [lesson, avatar.id, folder]);
   const voice = useRef<HTMLAudioElement | null>(null);
   // His speaking films (player/speaking.ts). Without them everything below that has to do with them does nothing.
-  const spokenFilms = useMemo(() => (base.films ?? []).filter((f) => played(f, clips)), [base.films, clips]);
+  const { films: spokenFilms, wide } = useMemo(() => chosen(base.films, clips), [base.films, clips]);
   // The plan of the session where it is there already, behind it the timeline of the lesson: so the camera is chosen from the beginning.
   const films = useMemo(() => {
     const until = cues.length ? line.current?.until ?? 0 : 0;
@@ -275,12 +275,14 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     if (!spoken || !asking.active) return spoken;
     if (saying.current.voice !== spoken.id) saying.current = { voice: spoken.id, is: sentenceOf(spokenFilms, asking.voice?.text ?? "", saying.current.is?.id) };
     const { is } = saying.current;
-    return is && Math.abs(is.seconds - (asking.voice?.lasts ?? 0)) < 0.1 ? { id: is.id, seconds: spoken.seconds } : null; // the same sound that he was filmed with
+    return is && Math.abs(is.seconds - (asking.voice?.lasts ?? 0)) < SAME ? { id: is.id, seconds: spoken.seconds } : null; // the same sound that he was filmed with
   };
 
   /** Each film is fetched whole, a little before it is needed. */
   const loadFilms = (t: number) => {
     const near = new Set(films.stretches.filter((s) => s.from < t + 8 && s.until > t).map((s) => s.film));
+    // Beside a sentence of the near camera also the film in which camera 1 saw it: the button "Board" shows it at once.
+    for (const f of wide) if (!near.has(f) && [...near].some((n) => n.near && n.sentences.some((s) => f.sentences.some((x) => x.id === s.id)))) filmClip(f);
     for (const f of spokenFilms) if (f.what !== "speak" || near.has(f) || ((t > 1 || asking.active) && !films.stretches.some((s) => s.film === f))) filmClip(f);
     // It runs already when the camera goes over to it: a video that begins to play needs a moment.
     const next = clock.current.playing && films.stretches.find((s) => s.from > t && s.from - t < RUNS_IN);
@@ -289,7 +291,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   /** What is not seen stands still: a film of waiting where it is, the one of this moment too, every other at its beginning. */
   const restFilms = (seen: SpeakingFilm | null, now: SpeakingFilm | null) => {
     const next = films.stretches.find((s) => s.from > clock.current.t && s.from - clock.current.t < RUNS_IN)?.film;
-    for (const f of spokenFilms) {
+    for (const f of new Set([...spokenFilms, ...wide])) {
       const clip = filmClips.current.get(f.id);
       if (!clip || f === seen || (f === next && clock.current.playing)) continue;
       if (f === now || (f.what !== "speak" && clip.state().at < f.seconds - 0.4)) clip.pause();
@@ -388,7 +390,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       if (sound && c.playing && !c.waiting) {
         const inside = t - scene.say!.at, over = saidAll(inside, sound);
         if (!over && (sound.paused || playing !== sound)) {
-          sound.currentTime = inside;
+          if (inside > 0.12 || sound.currentTime > 0) sound.currentTime = inside; // at its beginning it stands already: to look for the place would only make it late
           void sound.play().catch(() => undefined);
         } else if (!over && Math.abs(sound.currentTime - inside) > 0.12) {
           c.from = scene.say!.at + sound.currentTime;
@@ -417,9 +419,10 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       const spoken = spokenAt(t), live = face.see(spoken), mood = moodClip(t, !!spoken && !live);
       const stage = geometry.stage.size;
       if (spokenFilms.length) loadFilms(t);
-      const choice = choose(films, {
-        t, playing: exact.current || (c.playing && !c.waiting), spoken: inFilms(spoken), asks: asking.active ? { board: !!asking.note && !noteRead } : null, button: lookAt !== null ? "board" : view, own,
-      });
+      const known = inFilms(spoken), choice = choose(films, {
+        t, playing: exact.current || (c.playing && !c.waiting), spoken: known, talks: !!spoken && !known, away: !films.stretches.some((s) => s.from <= t && t <= s.until) && (scene.pose !== "ready" || !!scene.movement),
+        asks: asking.active ? { board: !!asking.note && !noteRead } : null, button: lookAt !== null ? "board" : view, own,
+      }, wide);
       const second = exact.current ? t : performance.now() / 1000;
       const him = choice && choice.camera !== "alone" ? filmed(choice, c.playing) : null;
       waiting.current = !!him && choice!.second === null;
@@ -428,10 +431,9 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       if (spokenFilms.length) restFilms(him?.film ?? null, films.stretches.find((s) => s.from <= t && t <= s.until)?.film ?? null);
       if (choice && noted.current.text !== asking.note) noted.current = { text: asking.note, since: performance.now(), note: layNote(asking.note, board.pages[page], t, geometry.stage) };
       if (choice?.camera === "near" && him) {
-        const [W, H] = [stage[0], stage[1]], camera = choice.film?.camera ?? spokenFilms[0].camera, since = Math.min(choice.since, t), then = lookAt ?? pageAt(board, since);
-        if (!him.film?.room) behind.draw(ctx, camera, 3, `${then} ${counted(board, since)}`, (on) => drawBoard(on, room, geometry.stage, board, then, since, [], [0, 0]));
+        const [W] = stage, camera = choice.film?.camera ?? spokenFilms[0].camera, since = Math.min(choice.since, t), then = lookAt ?? pageAt(board, since);
+        behind.draw(ctx, camera, 3, `${then} ${counted(board, since)}`, (on) => drawBoard(on, room, geometry.stage, board, then, since, [], [0, 0]));
         const one = { ...him.seen, frame: through(camera, W, him.seen.frame), who: inFilm ? him.seen.who : onBody.put(him.seen.who, headOf(him.seen.who, geometry.poses.ready?.head), live) };
-        if (him.film?.room) one.frame = [0, (H - (one.frame[3] * W) / one.frame[2]) / 2, W, (one.frame[3] * W) / one.frame[2]];
         change.draw(ctx, [one], him.key, "near", true, second);
       } else if (choice?.camera === "alone") {
         const { note, since } = noted.current, [left, top, wide] = BOARD, k = stage[0] / wide;
@@ -465,7 +467,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     };
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [geometry, board, moments, room, poses, sounds, lesson, view, lookAt, asking, speaks, face, onBody, closeUp, films, spokenFilms, change, behind]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [geometry, board, moments, room, poses, sounds, lesson, view, lookAt, asking, speaks, face, onBody, closeUp, films, spokenFilms, wide, change, behind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => face.dispose(), [face]);
   useEffect(() => () => {
@@ -480,7 +482,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   const go = (t: number, playing = clock.current.playing) => {
     const was = clock.current.playing;
     Object.assign(clock.current, { t, from: t, since: performance.now(), playing, waiting: false });
-    if (!playing) for (const s of sounds.values()) s.pause();
+    for (const s of sounds.values()) s.pause(); // also when it goes on: the sound of this sentence would pull the clock back to where it was
     setLookAt(null);
     if (was && !playing) line.current?.send({ type: "pause", at: strokeAt(board, t) ?? { step: sceneAt(geometry, board, moments, t).step, part: 0, stroke: 0 } });
     if (!was && playing) line.current?.send({ type: "go_on" });
@@ -523,7 +525,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     exactly: (on: boolean) => void (exact.current = on),
     /** What is in his films at this second has been found and cut out. */
     found: (t: number) => {
-      const choice = choose(films, { t, playing: true, spoken: null, asks: null, button: view, own: "board" }), film = choice?.film, m = sceneAt(geometry, board, moments, t).movement;
+      const choice = choose(films, { t, playing: true, spoken: null, talks: false, away: false, asks: null, button: view, own: "board" }, wide), film = choice?.film, m = sceneAt(geometry, board, moments, t).movement;
       if (film) return filmClip(film).settled(choice.second ?? t % Math.max(1, film.seconds - 1));
       return choice ? true : (m?.pieces ?? []).every((p) => { const c = clipFor(m!.id, p.from); return !c || c.settled(p.into); });
     },

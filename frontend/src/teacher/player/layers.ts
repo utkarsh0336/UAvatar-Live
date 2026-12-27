@@ -129,7 +129,7 @@ export class Clip implements Teacher {
     const v = this.video, late = seconds - v.currentTime;
     if (v.seeking) return;
     if (Math.abs(late) > 0.35) v.currentTime = seconds;
-    v.playbackRate = 1 + Math.max(-0.3, Math.min(0.4, 5 * late));
+    v.playbackRate = 1 + (late < 0 ? Math.max(-0.9, 12 * late) : Math.min(0.4, 6 * late)); // the sound of a sentence begins a moment late: he almost holds still until it is there
     if (v.paused && !v.ended) void v.play().catch(() => undefined);
   }
   /** For a film in which he only waits: it goes on where it stands. Gives its second. */
