@@ -155,7 +155,11 @@ function JoinByQr({ params }: { params: Record<string, string> }) {
 
 function Screen({ params }: { params: Record<string, string> }) {
   const { t } = useTexts();
-  const lesson = useLesson(params.id, "board");
+  // a question of a quiz in class (module 5) comes with kind "quiz" to the board too: shown over the stage, never with its answer
+  const [quiz, setQuiz] = useState<Record<string, unknown> | null | undefined>(undefined);
+  const lesson = useLesson(params.id, "board", (m) => void (m.kind === "quiz" && setQuiz((m.data.question as Record<string, unknown>) ?? null)));
+  // the question shown before this screen opened comes with the first load; the live line brings only what comes after
+  useEffect(() => void call<{ question: Record<string, unknown> | null }>("GET", `/learning/lessons/${params.id}/now`).then((r) => setQuiz((q) => (q === undefined ? r.question : q)), () => undefined), [params.id]);
   const [asking, setAsking] = useState(false);
   const [qr, setQr] = useState("");
   const [showCode, setShowCode] = useState(true);
@@ -184,7 +188,10 @@ function Screen({ params }: { params: Record<string, string> }) {
   return (
     <div className="cl-screen">
       <h1 className="ks-hidden">{s ? `${s.lesson_title} · ${s.class_name}` : t("classroom.screen")}</h1>
-      <div className="cl-screen__stage"><Stage lesson={lesson} sound /></div>
+      <div className={`cl-screen__stage ${quiz ? "cl-screen__stage--quiz" : ""}`}>
+        <Stage lesson={lesson} sound quiz={!!quiz} />
+        {quiz && <div className="cl-screen__quiz"><Offered name="learning.Board" question={quiz} /></div>}
+      </div>
       {s && (
         <div className="cl-screen__bar">
           {showCode && s.state !== "ended" && (
@@ -309,7 +316,7 @@ function StudentClass({ params }: { params: Record<string, string> }) {
   const [hand, setHand] = useState(false);
   const [mine, setMine] = useState<Asked[]>([]);
   const [answer, setAnswer] = useState<{ asked: string; text: string; sure: boolean; practice: string } | null>(null);
-  const [quiz, setQuiz] = useState<unknown>(null);
+  const [quiz, setQuiz] = useState<unknown>(undefined);
   const [sound, setSound] = useState(false);
   const [wrong, setWrong] = useState<Refused>();
   const load = useCallback(() => void call<Asked[]>("GET", `/classroom/sessions/${params.id}/my-questions`).then(setMine, () => undefined), [params.id]);
@@ -323,6 +330,8 @@ function StudentClass({ params }: { params: Record<string, string> }) {
       setAnswer({ asked: a.asked, text: a.parts.map((p) => p.text).join(" "), sure: a.sure, practice: a.practice ?? "" });
     }
   });
+  // the question of a quiz in class shown before this page opened comes with the first load (module 5)
+  useEffect(() => void call<{ question: unknown }>("GET", `/learning/lessons/${params.id}/now`).then((r) => setQuiz((q: unknown) => (q === undefined ? r.question : q)), () => undefined), [params.id]);
   useEffect(load, [load]);
   const s = lesson.session;
   if (lesson.error) return <><PageHead title={t("classroom.title")} /><Refusal error={lesson.error} again={lesson.again} back="/classroom/lessons" /></>;
@@ -345,6 +354,11 @@ function StudentClass({ params }: { params: Record<string, string> }) {
         <Button kind={hand ? "primary" : "secondary"} icon="hand" aria-pressed={hand} onClick={() => void raise()}>{hand ? t("classroom.hand_down") : t("classroom.hand_up")}</Button>
       </PageHead>
       {s.state === "ended" && <Notice kind="info" title={t("classroom.over")} />}
+      {quiz != null && (
+        <Card title={t("classroom.quiz")}>
+          <Offered name="learning.Question" question={quiz} onAnswer={() => setQuiz(null)} otherwise={<p>{t("classroom.quiz_later")}</p>} />
+        </Card>
+      )}
       <div className="cl-student">
         <div className="cl-student__board">
           <Stage lesson={lesson} sound={sound} small />
@@ -360,11 +374,6 @@ function StudentClass({ params }: { params: Record<string, string> }) {
               <p className="cl-muted" dir="auto">{answer.asked}</p>
               <p className="cl-answer" dir="auto">{answer.text}</p>
               {answer.practice && <p className="cl-practice">{t("classroom.practice.title")} {t(`classroom.practice.${answer.practice}`)}</p>}
-            </Card>
-          )}
-          {quiz !== null && (
-            <Card title={t("classroom.quiz")}>
-              <Offered name="learning.Question" question={quiz} onAnswer={() => setQuiz(null)} otherwise={<p>{t("classroom.quiz_later")}</p>} />
             </Card>
           )}
           {mine.length > 0 && (

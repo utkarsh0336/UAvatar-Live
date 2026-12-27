@@ -43,8 +43,10 @@
   .rp-made { display: block; margin: 0; font-size: 10pt; color: #000; }
   html, body, .ks-card, .rp-stat { background: #fff !important; box-shadow: none !important; }
   .ks-card, .rp-stat { border-color: #999; }
-  .ks-card { break-inside: auto; padding: 4mm; }
-  .ks-card > h2 { break-after: avoid; }
+  /* a frame that a page breaks leaves half frames and stray corners: on paper a card has no frame, only a line under its title */
+  .ks-main .ks-card { break-inside: auto; padding: 0; border: 0; border-radius: 0; }
+  .ks-card > h2 { break-after: avoid; border-block-end: 0.3mm solid #999; padding-block-end: 1mm; }
+  .ks-card:has(.ks-chart) { break-inside: avoid; } /* a chart never leaves its title alone at the end of a page */
   .rp-stat { break-inside: avoid; padding: 2mm 3mm; }
   .rp-stats { grid-template-columns: repeat(auto-fit, minmax(30mm, 1fr)); gap: 2mm; }
   .rp-stat b { color: #000; font-size: 16pt; }
