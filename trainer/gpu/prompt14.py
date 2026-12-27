@@ -60,6 +60,58 @@ def twelve() -> list[str]:
 CHANGEABLE = ("both_ways", "back_text")  # settings that a --changes file may set for a clip: the way back made too, instead of the way there backwards
 
 
+KEEP = (" Calm friendly face, the lips are closed. Keep the face, the hair, the beard, the clothes, the feet and the place and the size of the {person} exactly as in the first"
+        " picture. The background stays one single completely flat green colour without any shadow. Photo of a real camera, sharp, natural skin with fine pores.")
+MIDDLES = {  # d: the picture of the middle of a clip that begins and ends in the same pose, and the photos of the avatar that help the picture model. step_aside goes from
+    # "ready" to "aside": its middle would be its end, so it has none
+    "talk_open": ("The {person} of the first picture opens both hands in front of the body at the height of the waist, palms up, the five fingers of each hand apart and clearly"
+                  " visible; the right hand still holds the one thin white stylus between the thumb and the fingers." + KEEP, ("board_explaining",)),
+    "ask_1": ("The {person} of the first picture moves the left hand a little out to the side at the height of the waist, open, palm up, as if inviting somebody to answer, the five"
+              " fingers apart and clear, the elbow close to the body, the eyebrows a little raised. The right hand with the one thin white stylus stays as it is." + KEEP, ("board_explaining",)),
+    "listen_3": ("The {person} of the first picture listens: the head is tilted a little and lowered in a nod, the shoulders are a little lower. The hands stay exactly as they are,"
+                 " with the one thin white stylus." + KEEP, ("head_listening", "board_listening")),
+}
+SEEDS = (1, 2, 3, 4, 5, 6)
+
+
+def middle_jobs(a: Avatar, folder: Path, ids: list[str], run: str = "d-pictures") -> Path:
+    """d --pictures: for each clip one job that makes a picture of its middle with each seed, from the pose in which it begins and ends; nothing is refused, all are kept."""
+    if strange := [i for i in ids if i not in MIDDLES]:
+        raise cloud.Refused(f"No picture of the middle is planned for {', '.join(strange)}: only for {', '.join(MIDDLES)}.")
+    rows = {r.id: (inputs, settings) for step, kind, r, needs, inputs, settings in plan._training(a, "modal") if kind == "clip.make" and step == "movements"}
+    root = cloud.folder() / "runs" / run / "jobs"
+    shutil.rmtree(root, ignore_errors=True)
+    for n, id in enumerate(ids, 1):
+        inputs, settings = rows[id]
+        text, photos = MIDDLES[id]
+        files = {"first": folder / inputs["first"], "front": folder / inputs["front"]} | {p: folder / "photos" / f"{p}.png" for p in photos}
+        files = {k: v for k, v in files.items() if v.is_file()}
+        if not {"first", "front"} <= set(files):
+            raise cloud.Refused(f"The pose or the front photo of {id} is missing.")
+        to = root / f"{n:02d}-{id}"
+        (to / "in").mkdir(parents=True)
+        for name, file in files.items():
+            shutil.copyfile(file, to / "in" / f"{name}{file.suffix}")
+        job = Job(id=f"{a.id}.middles.{id}.{run}", avatar=a.id, place="modal", kind="pose.make", step="movements", item=id, name=f"The middle of {id}", attempt=1, needs=[],
+                  inputs={name: f"{name}{file.suffix}" for name, file in files.items()},
+                  settings={"candidates": True, "text": text, "photos": [p for p in photos if p in files], "seeds": list(SEEDS), "person": settings.get("person", "person")},
+                  memory_gb=24, minutes=round(len(SEEDS) * 20 / 60, 2))
+        (to / "job.json").write_text(job.model_dump_json(indent=1), "utf-8")
+    return root
+
+
+def with_middle(wanted: dict, settings: dict, into: Path) -> dict:
+    """A middle chosen by the owner (--changes "middle": file): it goes into the job as middle.png, and the clip makes its way there and its way back through it."""
+    if not wanted.get("middle"):
+        return {}
+    source = Path(wanted["middle"])
+    if not source.is_file():
+        raise cloud.Refused(f"The picture of the middle is not there: {source}")
+    shutil.copyfile(source, into / "middle.png")
+    settings |= {"there_and_back": True, "both_ways": True}
+    return {"middle": "middle.png"}
+
+
 def changed(settings: dict, wanted: dict) -> dict:
     """The settings of a clip with what a --changes file wants: a sentence (ended as the plan ends every sentence), a seed, and only the settings of CHANGEABLE."""
     rest, settings = load("movements")["add_to_every_text"], dict(settings)  # camera, wall, light, closed mouth, the last picture
@@ -108,6 +160,10 @@ def clip_jobs(a: Avatar, folder: Path, ids: list[str], run: str, changes: dict |
                 raise cloud.Refused(f"A file for the clip {id} is missing: {name}.")
             job.inputs[name] = f"{name}{source.suffix}"
             shutil.copyfile(source, to / "in" / job.inputs[name])
+        if extra := with_middle(wanted, job.settings, to / "in"):
+            job.inputs |= extra
+            for name in ("looking", "half", "writing", "turn"):  # the chosen picture is the middle: nothing else makes one
+                job.inputs.pop(name, None)
         (to / "job.json").write_text(job.model_dump_json(indent=1), "utf-8")
         if later:
             (to / "needs.json").write_text(json.dumps(later), "utf-8")
@@ -336,7 +392,7 @@ def send_back(reasons: dict[str, str]) -> dict:
 
 
 def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | None = None, changes: dict | None = None, minutes: float = 10,
-         command: list[str] | None = None, compiled: bool = False, clip_only: bool = False) -> list[dict]:
+         command: list[str] | None = None, compiled: bool = False, clip_only: bool = False, pictures: list[str] | None = None) -> list[dict]:
     """One step of the lead session. Each piece runs in its wall and ends with everything stopped and the proof."""
     a, folder = avatar()
     if name == "a":  # each kind once and very short: the picture model (a middle), the whole video model, the finishing; then in ONE live container the face, two answers, a short film and the bridge
@@ -361,6 +417,15 @@ def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | Non
     if name == "d":
         book = cloud.ledger()
         rounds = sum(s["step"] == "d" for s in book["steps"] if s["word"] == "jobs")
+        if pictures:  # one short run of the picture model with its own wall inside d; not one of the two rounds
+            if why := cloud.in_order(book, "d", "pictures"):
+                raise cloud.Refused(why)
+            most = cloud.walls()["STEPS"].get("d_pictures")
+            if not most:
+                raise cloud.Refused("The wall of d's pictures (steps.d_pictures) is not in the private walls file: nothing starts without it.")
+            middle_jobs(a, folder, pictures)
+            upload_jobs("d-pictures", shown)
+            return [cloud.gpu_step("d", "pictures", {"run": "d-pictures"}, shown, dollars=most)]
         if not clips:
             raise cloud.Refused("Step d needs the clips that the judges sent back: --clips wait_1,ask_1")
         if clips == ["film"]:  # after the new tries are fetched, judged and chosen: the film again, if one of its clips was made again
