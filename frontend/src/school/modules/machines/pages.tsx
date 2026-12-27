@@ -95,6 +95,13 @@ function StatePill({ state }: { state: StateWord }) {
   return <Pill kind={KIND[state]}>{t(`machines.state.${state}`)}</Pill>;
 }
 
+const PLACE_KIND: Record<string, "good" | "warning" | "info"> = { running: "warning", connected: "good", not_connected: "info" };
+/** A place for GPUs says honestly: not connected, connected or running. Running costs money, so it is never green. */
+function PlacePill({ place }: { place: string }) {
+  const { t } = useTexts();
+  return <Pill kind={PLACE_KIND[place] ?? "info"}>{t(`machines.place_state.${place}`)}</Pill>;
+}
+
 function Servers() {
   const { t } = useTexts();
   const when = useWhen();
@@ -245,7 +252,8 @@ function Gpus({ state, busy, look }: { state: State; busy: boolean; look: () => 
         {gpu.map((x) => (
           <Card key={x.what} title={t(`machines.what.${x.what}`)}>
             <div className="mc-place__top">
-              <StatePill state={x.state} />
+              <PlacePill place={String(x.numbers.place ?? "not_connected")} />
+              {(x.state === "down" || x.state === "slow") && <StatePill state={x.state} />}
               <span className="mc-quiet">{t("machines.col.since")}: {when(x.since)}</span>
             </div>
             <p className="mc-quiet">{t(`machines.gpu.about.${x.what}`)}</p>
@@ -416,6 +424,7 @@ function AlarmList({ turn, changed }: { turn: number; changed: () => void }) {
   const read = (a: Alarm) => call("POST", `/machines/alarms/${a.id}/read`).then(() => (again(), changed()), setWrong);
   return (
     <div className="mc-panel">
+      <p>{t("machines.alarm.what")}</p>
       <p className="mc-quiet">{t("machines.alarm.kept")}</p>
       <Check label={t("machines.alarm.only_open")} checked={open} onChange={(e) => (setOpen(e.currentTarget.checked), setPage(1))} />
       <Wrong error={wrong ?? error} again={() => (setWrong(undefined), again())} />

@@ -40,6 +40,8 @@ def fresh(database, monkeypatch, tmp_path):
     with db.pool().connection() as c:
         c.execute("delete from machines.alarm; delete from machines.state; delete from machines.day")
     monkeypatch.setenv("MACHINES_MODAL_FOLDER", str(tmp_path / "modal"))
+    monkeypatch.setenv("UAVATAR_TRAINER_DATA", str(tmp_path / "trainer"))  # never the private folder of module 1 on this PC
+    monkeypatch.setenv("UAVATAR_TRAINER_BIG", str(tmp_path / "big"))
     monkeypatch.delenv("TRAINER_MODAL_WALLS", raising=False)
     monkeypatch.setenv("MACHINES_PROOF", json.dumps([sys.executable, "-c", "import sys; sys.exit('a real proof in a test')"]))
     monkeypatch.setattr(look, "everything", lambda proof=None: seen())
@@ -142,6 +144,43 @@ def test_the_real_checks_run_on_this_pc_and_only_look(monkeypatch):
     assert found["acecloud"].state == "not_set_up" and found["acecloud"].why == "waits_owner"
     assert found["modal"].state == "not_set_up"  # no ledger in the folder of the test
     assert 0 < found["memory"].numbers["free_share"] <= 1 and found["disk"].numbers["free_gb"] > 0
+
+
+def test_the_voice_and_the_ear_of_module_1_only_when_they_are_there(tmp_path):
+    assert look.voice().state == "not_set_up" and look.voice().why == "no_voice"
+    assert look.ear().state == "not_set_up" and look.ear().why == "no_ear"
+    for name in ("envs/speech/Scripts/python.exe", "envs/speech/bin/python", "models/kokoro/kokoro-v1.0.onnx", "models/whisper-base.en/model.bin"):
+        (tmp_path / "big" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "big" / name).write_bytes(b"")
+    assert (look.voice().state, look.voice().why) == ("works", "installed")
+    assert (look.ear().state, look.ear().numbers) == ("works", {"models": 1})
+
+
+def test_every_place_for_gpus_says_not_connected_connected_or_running(tmp_path):
+    place = lambda s: s.numbers["place"]
+    assert [place(f(None)) for f in (look.runpod, look.amd, look.acecloud)] == ["not_connected"] * 3
+    assert look.acecloud().why == "waits_owner" and look.runpod().why == "runpod_not_connected"
+    assert place(look.modal()) == "not_connected"
+    (tmp_path / "trainer" / "rented").mkdir(parents=True)
+    (tmp_path / "trainer" / "rented" / "byhand.json").write_text(json.dumps({"amd": {"host": "203.0.113.7", "user": "root", "port": 22}}), "utf-8")
+    amd = look.amd()
+    assert (amd.state, amd.why, place(amd)) == ("works", "address_given", "connected")
+    assert "203.0.113.7" not in json.dumps(amd.numbers), "never an address"
+    assert place(look.acecloud()) == "not_connected"
+    book(tmp_path / "modal", [1.0], 50.0)
+    assert place(look.modal()) == "connected"
+    assert place(look.modal(places={"modal": {"id": "modal", "ready": True, "running": 1}})) == "running"
+    assert place(look.runpod({"runpod": {"running": 2}})) == "running"
+    began = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
+    book(tmp_path / "modal", [1.0], 50.0, {"id": "c", "step": "c", "dollars": 2.0, "reserved": 2.0, "open": True, "began": began, "deadline_s": 900})
+    assert place(look.modal()) == "running"
+
+
+def test_the_places_learn_from_module_1_what_is_at_work(monkeypatch):
+    monkeypatch.setattr(look, "trainer", lambda: look.Seen("trainer", "module1", "works", "", {"places": [{"id": "amd", "ready": True, "running": 1}]}))
+    monkeypatch.setattr(look, "CHECKS", tuple(look.trainer if c.__name__ == "trainer" else c for c in look.CHECKS))
+    found = {s.what: s for s in LOOK()}
+    assert found["amd"].numbers["place"] == "running" and found["acecloud"].numbers["place"] == "not_connected"
 
 
 def test_a_check_that_breaks_is_one_red_line(monkeypatch):
