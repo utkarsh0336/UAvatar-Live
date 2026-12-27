@@ -72,6 +72,8 @@
   "home.step.safety": "Look through the safety log",
   "home.step.knowledge": "Knowledge admin: what each avatar knows",
   "home.step.machines": "Servers and GPUs",
+  "home.step.alarms.one": "One alarm waits for you",
+  "home.step.alarms.other": "{n} alarms wait for you",
   "home.step.modules": "All modules",
   "home.step.show": "Start the show",
   "home.table.classes": "Classes, last 3 weeks",

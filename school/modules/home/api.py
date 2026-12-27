@@ -375,6 +375,7 @@ def _platform(me: Person) -> Start:
     with db.platform() as c:
         schools = c.execute("select id, uid, name, country, state, created_at from core.school order by name").fetchall()
         clock = c.execute("select current_date as today, to_char(now(), 'HH24:MI') as clock").fetchone()
+        alarms = offers.ask("machines.alarms", c, me, stand_in=0)  # how many wait for him; without one nothing of it stands here
     rows = []
     for s in schools:
         with db.school_by_id(s["id"]) as c:
@@ -393,6 +394,8 @@ def _platform(me: Person) -> Start:
                         Step(key="machines", path="/machines", module=15), Step(key="safety", path="/safety", module=14), Step(key="modules", path="/home/modules", module=17),
                         Step(key="show", path="/home/show", module=17)],
                  tables=[Table(kind="schools", rows=rows)])
+    if alarms:  # then the way to the servers comes first, with the number
+        page.steps = [Step(key="alarms", path="/machines", module=15, n=alarms), *(s for s in page.steps if s.path != "/machines")]
     return page
 
 

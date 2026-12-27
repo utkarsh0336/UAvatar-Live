@@ -1,0 +1,36 @@
+/* The page "Servers and GPUs" in the look of the website: calm cards, large numbers, the states always with their word. Only values of theme.css; only inline-start and inline-end. */
+.mc-head { display: grid; gap: var(--uav-s-2); }
+.mc-quiet { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.mc-head > .mc-quiet { display: flex; flex-wrap: wrap; gap: var(--uav-s-1) var(--uav-s-3); }
+.mc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--uav-s-3); }
+.mc-stat { display: grid; gap: var(--uav-s-1); padding: var(--uav-s-4) var(--uav-s-5); background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); box-shadow: var(--uav-shadow-card); }
+.mc-stat b { font-size: var(--uav-fs-2xl); line-height: 1; color: var(--uav-violet-700); font-variant-numeric: tabular-nums; }
+.mc-stat span { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.mc-stat--warning { border-color: var(--uav-warning-ink); }
+.mc-stat--warning b { color: var(--uav-warning-ink); }
+.mc-stat--bad { border-color: var(--uav-danger); }
+.mc-stat--bad b { color: var(--uav-danger-ink); }
+.mc-panel { display: grid; gap: var(--uav-s-5); align-content: start; padding-block-start: var(--uav-s-4); }
+.mc-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--uav-s-4); align-items: start; }
+.mc-places .ks-card { box-shadow: var(--uav-shadow-card); align-content: start; }
+.mc-place__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2) var(--uav-s-3); }
+.mc-do { color: var(--uav-ink-2); font-weight: var(--uav-fw-medium); }
+.mc-means { display: inline; }
+.mc-list { list-style: none; padding: 0; display: grid; gap: var(--uav-s-2); }
+.mc-list li { display: flex; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-3) var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); background: var(--uav-bg); }
+.mc-state { display: inline-grid; gap: var(--uav-s-1); justify-items: start; }
+.mc-money { display: flex; flex-wrap: wrap; gap: var(--uav-s-6); margin: 0; }
+.mc-money div { display: grid; gap: var(--uav-s-1); }
+.mc-money dt, .mc-parts dt { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.mc-money dd, .mc-parts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.mc-money dd { font-size: var(--uav-fs-3xl); font-weight: var(--uav-fw-semibold); line-height: 1.1; color: var(--uav-violet-800); }
+.mc-parts { display: grid; gap: var(--uav-s-2); margin: 0; max-width: 34rem; }
+.mc-parts div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--uav-s-1) var(--uav-s-4); padding-block-end: var(--uav-s-2); border-block-end: 1px solid var(--uav-border); }
+.mc-alarms { list-style: none; padding: 0; display: grid; gap: var(--uav-s-3); }
+.mc-alarm { display: grid; gap: var(--uav-s-2); padding: var(--uav-s-4) var(--uav-s-5); background: var(--uav-surface); border: 1px solid var(--uav-border); border-inline-start: 4px solid var(--uav-violet-600); border-radius: var(--uav-r-lg); box-shadow: var(--uav-shadow-card); }
+.mc-alarm--done { border-inline-start-color: var(--uav-border-strong); box-shadow: none; }
+.mc-alarm__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2) var(--uav-s-3); }
+.mc-alarm__top h3 { font-size: var(--uav-fs-md); font-weight: var(--uav-fw-semibold); }
+.mc-alarm blockquote { margin: 0; padding: var(--uav-s-2) var(--uav-s-3); border-inline-start: 3px solid var(--uav-violet-300); background: var(--uav-violet-50); border-radius: var(--uav-r-sm); color: var(--uav-ink-2); }
+.mc-actions { display: flex; flex-wrap: wrap; gap: var(--uav-s-2); }
+.mc-panel .ks-table td { vertical-align: top; }

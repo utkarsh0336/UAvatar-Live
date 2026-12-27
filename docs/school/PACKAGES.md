@@ -18,3 +18,4 @@ One line for each package that we chose ourselves. What they bring along stands 
 | pypdf | 7.4.2 | BSD-3-Clause, pure Python, no other package; released 19 December 2026 | module 4: the text of PDF files, page by page |
 | sympy | 1.14.0 | BSD-3-Clause; needs mpmath; the same version as trainer/requirements.txt | module 4: sums in an answer are checked and worked out; module 21: every sum of a lesson |
 | mpmath | 1.3.0 | BSD-3-Clause, pure Python | needed by sympy |
+| psutil | 7.2.2, already in requirements.txt (it comes with pixeltable-pgserver); no new package | BSD-3-Clause | module 15: memory, processor and disk of this PC, only read |
