@@ -140,7 +140,8 @@ async function keepPages() {
   try {
     await navigator.serviceWorker.register(new URL("school-sw.js", window.location.href), { scope: at });
     const loaded = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
-    const keep = loaded.filter((r) => ["script", "link", "css", "other"].includes(r.initiatorType) && new URL(r.name).origin === window.location.origin && /\.(m?js|tsx?|css|json|woff2)(\?|$)/.test(r.name)).map((r) => r.name);
+    const program = (r: PerformanceResourceTiming) => ["script", "link", "css", "other"].includes(r.initiatorType) && new URL(r.name).origin === window.location.origin && !/^\/(school-api|trainer|api)\//.test(new URL(r.name).pathname);
+    const keep = loaded.filter(program).map((r) => r.name);
     (await navigator.serviceWorker.ready).active?.postMessage({ keep: [at, ...keep] });
   } catch {
     // a browser that does not allow it: the answers are safe, only a reload without a line shows the page of the browser

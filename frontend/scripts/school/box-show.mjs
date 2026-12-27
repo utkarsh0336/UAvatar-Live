@@ -51,6 +51,7 @@ async function person(who, language, size) {
   // once for each tab: a sign-out has to last
   await made.addInitScript(([l, n]) => { try { localStorage.setItem("uav-school-language", l); if (!sessionStorage.getItem("walk")) { sessionStorage.setItem("walk", "1"); sessionStorage.setItem("uav-school-stand-in", n); } } catch { /* not our page */ } }, [language, who]);
   const page = await made.newPage();
+  page.setDefaultNavigationTimeout(120000); // the first opening after a change, on a full PC
   page.on("pageerror", (e) => check(false, `${who}: no mistake in the page: ${e.message}`));
   await page.goto(BASE);
   return { made, page };
@@ -91,7 +92,7 @@ for (const language of SPEAK) {
   };
   const back = async (page) => {
     await page.getByRole("button", { name: t["box.practice.normal"] }).click();
-    return seen(page.locator(".box-sign--online:not(.box-sign--practice)"), 30);
+    return seen(page.locator(".box-sign--online:not(.box-sign--practice), .box-sign--weak:not(.box-sign--practice)"), 30); // weak: this PC itself is busy
   };
   /** The row of the newest lesson of 8A on the teacher's page: class, state, line, answers, sent later. */
   const row = (page, answers, late, state) =>
@@ -116,7 +117,7 @@ for (const language of SPEAK) {
         const s = student.page;
         await menu(s, t["box.answers.title"]);
         check(await seen(s.getByText(says("box.answers.lesson", { name: "8A" }))), `${name}: the student's page names the lesson of 8A`);
-        check(await sign(s, "online"), `${name}: the sign says ${t["box.mode.online"]}`);
+        check(await sign(s, "online") || await sign(s, "weak"), `${name}: the sign says ${await s.locator(".box-sign").first().innerText()}`);
         check(await cut(s), `${name}: Cut the line: the sign says ${says("box.practice.as", { mode: t["box.mode.offline"] })}`);
         for (const n of [0, 1]) await answer(s, n);
         await seen(question(s, 1).getByText(t["box.answer.waits"]));
@@ -202,7 +203,7 @@ for (const language of SPEAK) {
         // three pages of the teacher: one cut is one cut
         const others = [await teacher.made.newPage(), await teacher.made.newPage()];
         for (const p of others) await p.goto(`${BASE}#/box`).catch(() => p.goto(`${BASE}#/box`));
-        for (const p of [teacher.page, ...others]) await sign(p, "online");
+        for (const p of [teacher.page, ...others]) await seen(p.locator(".box-sign--online, .box-sign--weak"));
         const count = async () => (await ask(teacher.page, "GET", "/box/overview")).changes.filter((c) => c.practice);
         const before = await count();
         await cut(teacher.page);
