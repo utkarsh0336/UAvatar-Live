@@ -5,6 +5,7 @@ the sides of the picture: "head_45_left" looks to the left edge.
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -19,7 +20,7 @@ from ..names import MAYBE_NO_FACE
 from . import limit, result, seeing
 
 pi_heif.register_heif_opener()  # the photos of an iPhone. pi-heif only reads, and brings no GPL part
-Image.MAX_IMAGE_PIXELS = 100_000_000
+MOST_PIXELS = Image.MAX_IMAGE_PIXELS = 100_000_000  # width × height of one photo; the school's studio refuses the same (school/modules/studio/files.py)
 KINDS = ("JPEG", "MPO", "PNG", "WEBP", "HEIF")  # MPO: a JPEG of many phones, with a second picture behind the first
 FACES = seeing.FACES
 SRGB = ImageCms.createProfile("sRGB")
@@ -42,11 +43,28 @@ VIEWS: dict[str, set[str]] = {
 }
 
 
+def too_many_pixels(file: Path | BinaryIO) -> str | None:
+    """From the header alone, before a single pixel is decoded: the size of a picture that has more pixels than MOST_PIXELS, else None."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)  # between once and twice the limit Pillow only warns: refused here all the same
+            with Image.open(file) as picture:
+                w, h = picture.size
+        return f"{w:,} × {h:,}" if w * h > MOST_PIXELS else None
+    except Image.DecompressionBombError:  # more than twice the limit: Pillow refuses at once
+        return f"more than {2 * MOST_PIXELS / 1_000_000:,.0f} million pixels"
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, EOFError):
+        return None
+    finally:
+        if hasattr(file, "seek"):
+            file.seek(0)
+
+
 def open_photo(file: Path | BinaryIO) -> Image.Image | None:
     """The upright picture in sRGB, in its full size, without the notes that a phone writes into its files (place, time, device). None: it is no picture."""
     try:
         picture = Image.open(file)
-        if picture.format not in KINDS:
+        if picture.format not in KINDS or picture.width * picture.height > MOST_PIXELS:  # from the header: never decoded
             return None
         profile = picture.info.get("icc_profile")
         picture = ImageOps.exif_transpose(picture)
@@ -183,12 +201,13 @@ def check(picture: Image.Image, place: str, front: np.ndarray | None = None, see
     side, least = max(picture.size), limit("photo", "size").min
     light, range_ = ImageStat.Stat(picture.convert("L")).mean[0], limit("photo", "light")
     found, hands = seen.faces, None if seen.hands is None else len(seen.hands)
+    nobody = not place and found == 0 and not seen.body and not hands  # nobody knows the place, and there is no face, no body and no hand: no person at all
     checks = [
         result("photo", "size", side >= least, side, "" if side >= least else f"Too small: {side:,} pixels"),
         result("photo", "light", range_.min <= light <= range_.max, light, "Too dark" if light < range_.min else "Too bright" if light > range_.max else ""),
-        result("photo", "one person", None if found is None else fewest <= found <= 1, found,
+        result("photo", "one person", None if found is None else fewest <= found <= 1 and not nobody, found,
                "Not checked: the face finder is missing on this device" if found is None
-               else "No face found" if found < fewest else f"{found} people in the picture" if found > 1 else ""),
+               else "No person found" if nobody else "No face found" if found < fewest else f"{found} people in the picture" if found > 1 else ""),
         _side(seen, place),
         result("picture", "hands", None if hands is None else hands <= limit("picture", "hands").max, hands,
                "Not checked: the hand finder is missing on this device" if hands is None
@@ -198,6 +217,18 @@ def check(picture: Image.Image, place: str, front: np.ndarray | None = None, see
     if same := same_face(mine, bool(seen.face), seen.view, place, front):
         checks.append(same)
     return checks
+
+
+def sharp(picture: Image.Image) -> Check:
+    """Only for an uploaded photo: a strongly blurred one teaches the models a blurred face."""
+    grey = picture.convert("L")
+    grey.thumbnail((768, 768))
+    a = np.asarray(grey, dtype=np.float32)
+    value = float((a[1:-1, 1:-1] * -4 + a[:-2, 1:-1] + a[2:, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:]).var())
+    if float(a.std()) < 3:  # one colour from edge to edge: there is nothing whose sharpness could be judged (the plain pictures of the tests)
+        return result("photo", "sharp", None, value, "Not checked: the picture has no detail")
+    least = limit("photo", "sharp").min
+    return result("photo", "sharp", value >= least, value, "" if value >= least else "Too blurred")
 
 
 def _side(seen: Seen, place: str) -> Check:
