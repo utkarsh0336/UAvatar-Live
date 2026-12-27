@@ -5,15 +5,17 @@ nobody knows and that is new after each start: the address itself is written now
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ipaddress
+import logging
 import math
 import secrets
 import threading
 import time
 from collections import deque
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from uuid import UUID
 
 import psycopg
@@ -78,9 +80,32 @@ def _place(address: str) -> Iterator[None]:
         raise
 
 
+def clear() -> int:
+    """Deletes the rows that are older than KEEP_DAYS; how many they were."""
+    with db.visitor() as c:
+        return c.execute("delete from professions.visit where started_at < now() - make_interval(days => %s)", (KEEP_DAYS,)).rowcount
+
+
+@asynccontextmanager
+async def keeping(_):
+    """At the start of the service and then every hour: what the page promises ("after 8 days this is deleted") does not wait for the next visitor. A mistake here never stops the service."""
+    async def work() -> None:
+        while True:
+            try:
+                await asyncio.to_thread(clear)
+            except Exception:
+                logging.getLogger("school.professions").exception("professions: the old demo classes could not be deleted")
+            await asyncio.sleep(HOUR)
+
+    task = asyncio.create_task(work())
+    yield
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
+
+
 def begin(address: str, language: str) -> dict:
     with _place(address), db.visitor() as c:
-        c.execute("delete from professions.visit where started_at < now() - make_interval(days => %s)", (KEEP_DAYS,))
         full = c.execute("""select extract(epoch from started_at + interval '1 hour' - now())::float as wait from professions.visit
                             where started_at > now() - interval '1 hour' order by started_at desc offset %s limit 1""", (MOST_VISITS_AN_HOUR - 1,)).fetchone()
         if full:  # the place is free when the oldest of the last MOST_VISITS_AN_HOUR is an hour old

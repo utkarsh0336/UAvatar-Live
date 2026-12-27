@@ -99,7 +99,7 @@
   "professions.demo.left": "Questions left: {count}",
   "professions.demo.voice.practice": "Practice voice: a small free voice model speaks until the teacher's own voice is ready.",
   "professions.demo.voice.none": "On this computer the lesson has no sound: read the captions.",
-  "professions.demo.private": "This demo class keeps no names and no words you type: only how far you came and how many questions you asked. After {days} days that is deleted too.",
+  "professions.demo.private": "This demo class keeps no name, no address and no word you type. It keeps the language, when the class began and ended, how far you came and how many questions you asked. After {days} days this is deleted.",
   "professions.demo.done": "Well done! The lesson is over.",
   "professions.demo.new": "Start a new demo class",
   "problem.no_visit": "This demo class has ended. Start a new one.",

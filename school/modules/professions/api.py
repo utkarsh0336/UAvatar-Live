@@ -18,7 +18,7 @@ from school.problems import Refused
 from . import demo, visits
 from .words import SAY
 
-router = APIRouter()
+router = APIRouter(lifespan=visits.keeping)
 
 # Open calls (school/tests/test_core.py): a demo class has no sign-in and no school data; they read only the sample lesson and write only totals.
 OPEN = {"x-open": True}
