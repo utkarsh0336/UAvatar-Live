@@ -11,8 +11,8 @@ interface Seen {
   hands: number | null;
 }
 
-/** Does a camera count in this lesson? Asked when the page opens, when a message of the kind "camera" comes (`turn` counts them), and again and again:
- * so the sign also goes when the browser that counted is simply gone. */
+/** Does a camera count in this lesson? Asked when the page opens, when a message of the kind "camera" comes (`turn` counts them), and again and again while it counts:
+ * so the sign also goes when the browser that counted is simply gone. While none counts, once a minute, in case a message was lost. */
 function useSeen(session: string, turn: unknown, every: number) {
   const [seen, setSeen] = useState<Seen>();
   const on = !!seen?.on;
@@ -20,7 +20,7 @@ function useSeen(session: string, turn: unknown, every: number) {
     let here = true;
     const look = () => void call<Seen>("GET", `/camera/sessions/${session}`).then((s) => here && setSeen(s), () => undefined);
     look();
-    const i = setInterval(look, on ? every : 20_000);
+    const i = setInterval(look, on ? every : 60_000);
     return () => ((here = false), clearInterval(i));
   }, [session, turn, on, every]);
   return seen;

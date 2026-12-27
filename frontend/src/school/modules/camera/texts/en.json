@@ -102,7 +102,7 @@
   "camera.q.who": "Who can see what?",
   "camera.a.who": "The picture: only whoever sits at the teacher's computer, if the teacher shows it there. The two numbers: the teachers of the class. That a camera is counting: everybody in the lesson.",
   "camera.q.how_long": "How long is it kept?",
-  "camera.a.how_long": "A picture: until it is counted, or while it is shown, until the next one. The two numbers: at most 20 seconds after the last count. The log of the school keeps who switched the camera on or off, when and why, and when it counted.",
+  "camera.a.how_long": "A picture: until it is counted, or while it is shown, until the next one. The two numbers: about 20 seconds after the last count, then they are forgotten. The log of the school keeps who switched the camera on or off, when and why, and when it counted.",
   "camera.q.deleted": "How is it deleted?",
   "camera.a.deleted": "Pictures and numbers are only in memory and vanish by themselves, so there is nothing to delete. The log holds no picture and none of the two numbers.",
   "camera.q.others": "Does anything go to other companies?",

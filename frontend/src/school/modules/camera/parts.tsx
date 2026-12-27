@@ -175,7 +175,7 @@ function useCount(canvas: RefObject<HTMLCanvasElement | null>, shown: RefObject<
   return { now, ended, start, stop: useCallback(() => stop.current?.("stopped"), []) };
 }
 
-/** Start and stop for the classes for which the school said yes. */
+/** Start and stop for the classes for which the school said yes. It stays on the page when the last yes is taken back, so that the teacher reads why the camera went off. */
 export function CountNow({ groups, changed, running }: { groups: Group[]; changed: () => void; running: (on: boolean) => void }) {
   const { t } = useTexts();
   const canvas = useRef<HTMLCanvasElement>(null), shown = useRef(false);
@@ -184,6 +184,7 @@ export function CountNow({ groups, changed, running }: { groups: Group[]; change
   const group = groups.find((g) => g.id === chosen) ?? groups.find((g) => g.lesson) ?? groups[0];
   const counts = now.step !== "off";
   useEffect(() => running(counts), [counts, running]);
+  if (!group && !counts) return ended && ended !== "stopped" ? <Wrong error={ended} /> : null;
   return (
     <Card title={t("camera.count.title")}>
       {ended === "stopped" ? <Notice kind="good" title={t("camera.stopped")} /> : <Wrong error={ended} />}

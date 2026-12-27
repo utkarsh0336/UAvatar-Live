@@ -36,7 +36,7 @@ function Camera() {
           <p>{mine.some((g) => g.on) ? t("camera.off.no_yes") : t("camera.off.school", { names: data.office.join(", ") })}</p>
         </Notice>
       )}
-      {data?.models_ready && ready.length > 0 && <CountNow groups={ready} changed={changed} running={setCounts} />}
+      {data?.models_ready && mine.length > 0 && <CountNow groups={ready} changed={changed} running={setCounts} />}
       {data && <Classes data={data} changed={changed} />}
       <TryIt disabled={counts || data?.models_ready === false} />
       {data?.may_switch && <Log key={turn} />}
