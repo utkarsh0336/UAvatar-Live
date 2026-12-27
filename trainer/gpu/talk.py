@@ -19,7 +19,7 @@ from ..settings import REPO
 from . import cloud, prompt14
 
 TEXTS = {
-    "en": {"title": "Talk with Eitan", "name": "Eitan", "ai": "AI teacher", "photo": "Eitan, an AI teacher made from photos of a real person, with his consent",
+    "en": {"title": "Talk with Eitan", "name": "Eitan", "ai": "AI teacher", "photo": "Eitan, an AI teacher. He is made by AI, not a real person",
            "price": "Price an hour for the graphics card (GPU) on Modal", "credit": "Paid from Modal's free monthly credit, not from your money.",
            "spent": "Used of the free credit this month", "left": "Left of this month's limit", "most": "This talk costs at most",
            "start": "Start", "stop": "End now", "open": "Open the lesson", "ends": "Ends by itself after 20 minutes, or when this page is closed.",
@@ -37,7 +37,7 @@ TEXTS = {
            "starting_p": "Starting the practice on Modal's processors (no graphics card). This can take a minute.",
            "banner": "Practice: no graphics card is rented. A drawn stand-in takes Eitan's place; it runs on Modal's processors and costs a few cents of the practice budget, "
                      "so no price is shown here."},
-    "he": {"title": "לדבר עם איתן", "name": "איתן", "ai": "מורה AI", "photo": "איתן, מורה AI שנעשה מתמונות של אדם אמיתי, בהסכמתו",
+    "he": {"title": "לדבר עם איתן", "name": "איתן", "ai": "מורה AI", "photo": "איתן, מורה AI. הוא נוצר בבינה מלאכותית, לא אדם אמיתי",
            "price": "מחיר לשעה של כרטיס המסך (GPU) ב-Modal", "credit": "משולם מהקרדיט החודשי החינמי של Modal, לא מהכסף שלך.",
            "spent": "נוצל מהקרדיט החינמי החודש", "left": "נשאר מהגבול של החודש", "most": "השיחה הזאת עולה לכל היותר",
            "start": "להתחיל", "stop": "לסיים עכשיו", "open": "לפתוח את השיעור", "ends": "מסתיים מעצמו אחרי 20 דקות, או כשהדף הזה נסגר.",
@@ -54,7 +54,7 @@ TEXTS = {
            "title_p": "לדבר עם איתן: תרגול", "pill_p": "תרגול", "ready_p": "התרגול מוכן: דמות מצוירת, לא איתן",
            "starting_p": "התרגול מתחיל על המעבדים של Modal (בלי כרטיס מסך). זה יכול לקחת דקה.",
            "banner": "תרגול: לא נשכר כרטיס מסך. דמות מצוירת במקום איתן; זה רץ על המעבדים של Modal ועולה כמה סנטים מתקציב התרגול, ולכן לא מוצג כאן מחיר."},
-    "ar": {"title": "تحدّث مع إيتان", "name": "إيتان", "ai": "معلّم بالذكاء الاصطناعي", "photo": "إيتان، معلّم بالذكاء الاصطناعي صُنع من صور شخص حقيقي بموافقته",
+    "ar": {"title": "تحدّث مع إيتان", "name": "إيتان", "ai": "معلّم بالذكاء الاصطناعي", "photo": "إيتان، معلّم بالذكاء الاصطناعي. صُنع بالذكاء الاصطناعي، وليس شخصًا حقيقيًا",
            "price": "سعر الساعة لبطاقة الرسوميات (GPU) على Modal", "credit": "يُدفع من الرصيد الشهري المجاني لدى Modal، وليس من مالك.",
            "spent": "المستخدم من الرصيد المجاني هذا الشهر", "left": "المتبقي من حدّ هذا الشهر", "most": "تكلّف هذه المحادثة على الأكثر",
            "start": "ابدأ", "stop": "أنهِ الآن", "open": "افتح الدرس", "ends": "ينتهي تلقائيًا بعد 20 دقيقة، أو عند إغلاق هذه الصفحة.",
