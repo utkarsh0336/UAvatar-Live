@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-os.environ |= {"HF_HUB_OFFLINE": "1", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "TOKENIZERS_PARALLELISM": "false"}
+os.environ |= {"HF_HUB_OFFLINE": "1", "USE_HUB_KERNELS": "NO", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "TOKENIZERS_PARALLELISM": "false"}  # transformers 5 would fetch a layer of the reader of the text from the internet (step a, Modal, 27 December)
 import numpy as np
 import torch
 from PIL import Image
