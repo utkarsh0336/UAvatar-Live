@@ -514,10 +514,10 @@ class Row(BaseModel):
 @router.get("/accounts")
 def office(me: Person = need("school_admin")) -> list[Row]:
     with db.school(me) as c:
-        rows = c.execute("""select p.id, p.uid, p.shown_name as name, p.kind, array_agg(r.role order by r.role) as roles, coalesce(p.email, p.uid) as login,
+        rows = c.execute("""select p.id, p.uid, coalesce(nullif(trim(p.given_name || ' ' || p.family_name), ''), p.shown_name) as name, p.kind, array_agg(r.role order by r.role) as roles, coalesce(p.email, p.uid) as login,
                                    s.password_at is not null as password, coalesce(s.factor_on, false) as factor_on, case when s.start_until > now() then s.start_until end as start_until, s.signed_in_at
                             from core.person p join core.role r on r.person_id = p.id left join people.secret s on s.person_id = p.id
-                            where p.left_on is null group by p.id, s.id order by p.kind desc, p.shown_name""").fetchall()
+                            where p.left_on is null group by p.id, s.id order by p.kind desc, p.given_name, p.family_name""").fetchall()
     return [Row(**r, factor_needed=bool(set(r["roles"]) & FACTOR_ROLES) or r["kind"] == "staff") for r in rows]
 
 

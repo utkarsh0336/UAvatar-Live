@@ -61,7 +61,7 @@ export interface Script {
   still: Record<"listen" | "wait" | "aside", { clip: string; pose: string }>;
   not_sure: { say: string; audio: string };
   own_lesson: boolean;
-  teacher: { name: string; ai: boolean; kind: string; clips: Record<string, string>; poses: Record<string, string>; practice: string[] };
+  teacher: { name: string; ai: boolean; kind: string; clips: Record<string, string>; poses: Record<string, string>; tips?: Record<string, [number, number]>; practice: string[] };
 }
 export interface Said {
   text: string;

@@ -452,7 +452,7 @@ def lesson_script(id: UUID, me: Person = need("teacher", "school_admin", "studen
     look = made["look"]
     practice = [w for w, on in (("clock", row["teacher"] == "practice"), ("voice", not look["own_voice"]), ("lips", True), ("pictures", not look["found"])) if on]
     return {k: v for k, v in made.items() if k not in ("look", "questions")} | {
-        "teacher": {"name": row["avatar_name"] or look["name"], "ai": True, "kind": row["teacher"], "clips": look["clips"], "poses": look["poses"], "practice": practice}}
+        "teacher": {"name": row["avatar_name"] or look["name"], "ai": True, "kind": row["teacher"], "clips": look["clips"], "poses": look["poses"], "tips": look.get("tips", {}), "practice": practice}}
 
 
 @router.get("/sessions/{id}/teacher/{path:path}")

@@ -5,7 +5,7 @@ import { useTexts } from "../../kit/texts";
 import { moreTime } from "../../kit/parts";
 import { Icon } from "../../kit/ui";
 import { clockNow, fileOf, isHushed, sing, stepAt, unhush, useChannel, voice as newVoice, type Answer, type Clock, type Message, type Script, type Session, type State } from "./live";
-import { boardAt, Clip, drawBoard, drawTitle, lookFor, room, STAGE, Still, type Figure } from "./stage";
+import { boardAt, Clip, drawBoard, drawTitle, lookFor, penAt, room, STAGE, Still, type Figure } from "./stage";
 
 /** Everything a screen knows about the running lesson, from the service and from its channel. One channel per page. */
 export interface Lesson {
@@ -119,19 +119,24 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
   useEffect(() => {
     if (!script || !canvas.current) return;
     const ctx = canvas.current.getContext("2d")!;
-    let frame = 0, last: Figure | null = null, now: Figure | null = null, changed = 0;
+    let frame = 0, last: Figure | null = null, now: Figure | null = null, changed = 0, before = performance.now(), place: [number, number] = [0, 0], left: [number, number] = [0, 0];
     const tick = () => {
       const l = lessonRef.current, m = momentOf(l, performance.now());
       if (m) {
-        const look = lookFor(script, m.step, m.kind === "lesson" ? "lesson" : m.kind);
+        const look = lookFor(script, m.step, m.kind === "lesson" ? "lesson" : m.kind, m.kind === "lesson" ? penAt(ctx, script, m.step, m.at.t) : null);
+        // He goes along with his pen, and back to his place when the line is written: quickly to the letter, calmly on the way back.
+        const time = performance.now(), to = look.at ?? [0, 0], k0 = 1 - Math.exp(-(time - before) / (look.at ? 70 : 260));
+        before = time;
         const f = figure(look.clip, look.pose);
         if (f !== now) {
           last?.pause();
           last = now;
+          left = place;
           now = f;
           now?.reset();
           changed = performance.now();
         }
+        place = [place[0] + (to[0] - place[0]) * k0, place[1] + (to[1] - place[1]) * k0];
         const moving = (l.state === "running" || m.kind === "listen") && !isHushed();
         if (moving) now?.play();
         else now?.pause();
@@ -139,8 +144,8 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
         drawBoard(ctx, boardAt(script, m.at.t), script.direction === "rtl");
         if (l.state === "planned") drawTitle(ctx, script.title, script.direction === "rtl");
         const k = Math.min(1, (performance.now() - changed) / 280);
-        if (last && k < 1) last.draw(ctx, 1 - k);
-        now?.draw(ctx, l.state === "taken_over" ? 0.55 : k < 1 && last ? k : 1);
+        if (last && k < 1) last.draw(ctx, 1 - k, left);
+        now?.draw(ctx, l.state === "taken_over" ? 0.55 : k < 1 && last ? k : 1, place);
         // The voice of the lesson follows the clock.
         const step = m.kind === "lesson" ? m.step : null, audio = voice.current;
         if (!m.answering) {

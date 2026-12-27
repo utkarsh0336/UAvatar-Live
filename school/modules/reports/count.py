@@ -67,6 +67,15 @@ def answers(c: psycopg.Connection, people: list[str], since: date | None = None,
                            and (%(until)s::date is null or (e.at at time zone %(zone)s)::date <= %(until)s::date)
                          order by {once}, e.at desc, e.id desc""",
                      {"zone": zone(c), "people": people, "since": since, "until": until}).fetchall()
+    # An answer that names no subject belongs to the subject whose answers ask about the same topic, if there is only one: not to a list "without a subject"
+    # that repeats topics which stand under Mathematics again.
+    known: dict[str, set] = {}
+    for r in rows:
+        if r["topic"] and r["subject"]:
+            known.setdefault(r["topic"], set()).add(r["subject"])
+    for r in rows:
+        if not r["subject"] and len(known.get(r["topic"], ())) == 1:
+            r["subject"] = next(iter(known[r["topic"]]))
     return given_out(c, people, rows)
 
 
@@ -192,7 +201,7 @@ def topics_of_class(rows: list[dict], names: dict[str, str], subject_names: dict
 
 
 def held(c: psycopg.Connection, classes: list[str], since: date | None = None, until: date | None = None) -> list[dict]:
-    """The lessons that took place in these classes: begun, so ended or still running."""
+    """The lessons that took place in these classes: begun, so ended or still running. A class belongs to one school year: what is older is not a lesson of it."""
     if not classes:
         return []
     found = c.execute("""select s.id::text as id, s.class_id::text as class, s.subject_id::text as subject, s.teacher_id::text as teacher, k.name as class_name,
@@ -200,8 +209,9 @@ def held(c: psycopg.Connection, classes: list[str], since: date | None = None, u
                                to_char(s.started_at at time zone %(zone)s, 'HH24:MI') as starts,
                                coalesce(p.shown_name, '') as teacher_name
                         from core.session s join core.class k on k.id = s.class_id join core.subject j on j.id = s.subject_id
-                        left join core.lesson l on l.id = s.lesson_id left join core.person p on p.id = s.teacher_id
+                        left join core.lesson l on l.id = s.lesson_id left join core.person p on p.id = s.teacher_id left join core.year y on y.id = k.year_id
                         where s.class_id = any(%(classes)s::uuid[]) and s.started_at is not null
+                          and (y.starts_on is null or (s.started_at at time zone %(zone)s)::date >= y.starts_on)
                           and (%(since)s::date is null or (s.started_at at time zone %(zone)s)::date >= %(since)s::date)
                           and (%(until)s::date is null or (s.started_at at time zone %(zone)s)::date <= %(until)s::date)
                         order by s.started_at""", {"zone": zone(c), "classes": classes, "since": since, "until": until}).fetchall()

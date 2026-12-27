@@ -48,6 +48,7 @@ def trainer_url() -> str:
 
 
 _alive: dict[str, tuple[float, bool]] = {}
+_tips: dict[str, tuple[float, dict]] = {}
 
 
 def alive() -> bool:
@@ -122,6 +123,21 @@ class Media:
                 return None
         return None
 
+    def tips(self, lesson: str) -> dict:
+        """Where the point of his pen is in each of his writing poses, on the stage: module 1 has measured it in the pictures. {}: the pages take what poses.json asks for."""
+        key, now = f"{self.id} {lesson}", time.monotonic()
+        if key in _tips and now - _tips[key][0] < 600:
+            return _tips[key][1]
+        found: dict = {}
+        if lesson and alive():
+            try:
+                poses = httpx.get(f"{trainer_url()}/avatars/{self.id}/files/{lesson.rsplit('/', 1)[0]}/timeline.json", timeout=2).json().get("poses", {})
+                found = {name: p["tip"] for name, p in poses.items() if name.startswith("write") and p.get("tip") and p.get("frame") == [0, -40, 960, 960]}
+            except (httpx.HTTPError, ValueError, KeyError, AttributeError):
+                found = {}
+            _tips[key] = (now, found)
+        return found
+
     def look(self) -> dict:
         """His clips and poses that may be shown, and what of him is only practice."""
         avatar = self.avatar() or {}
@@ -130,6 +146,7 @@ class Media:
         voice = next((r for r in avatar.get("others", []) if r.get("id") == "voice"), {})
         lesson = next((r for r in avatar.get("others", []) if r.get("id") == "lesson" and r.get("state") == "done" and r.get("file")), None)
         return {"name": avatar.get("name", ""), "ai": avatar.get("person", "ai") == "ai", "clips": clips, "poses": poses, "lesson": lesson["file"] if lesson else "",
+                "tips": self.tips(lesson["file"] if lesson else ""),
                 "own_voice": voice.get("state") == "done", "found": bool(avatar)}
 
 
