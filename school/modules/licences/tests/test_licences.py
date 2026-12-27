@@ -5,6 +5,9 @@ Every test begins and ends without any licence: the practice schools of the othe
 """
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
 import psycopg
@@ -15,7 +18,6 @@ from school.modules.licences import offers, rules
 from school.people import by_email
 
 ADMIN = "platform@uavatar"
-TODAY = date.today()
 
 
 def clean() -> None:
@@ -32,6 +34,44 @@ def nothing_left():
 
 def school_id(name: str) -> str:
     return by_email(f"admin@{name}.example").school_id
+
+
+def day(name: str) -> date:
+    """The day of the school, in its own time zone: the licence counts by it."""
+    with db.school_by_id(school_id(name)) as c:
+        return rules.today(c, school_id(name))
+
+
+def office_day() -> date:
+    """UAvatar's own day (the database): the day of an invoice and of its payment."""
+    with db.platform() as c:
+        return c.execute("select current_date as d").fetchone()["d"]
+
+
+@pytest.fixture
+def zone():
+    """zone("bergen", "Pacific/Kiritimati"): another time zone for a practice school, put back afterwards."""
+    was: dict[str, str] = {}
+
+    def put(name: str, to: str) -> None:
+        with db.pool().connection() as c:
+            was.setdefault(name, c.execute("select time_zone from core.school where id = %s", (school_id(name),)).fetchone()["time_zone"])
+            c.execute("update core.school set time_zone = %s where id = %s", (to, school_id(name)))
+    yield put
+    with db.pool().connection() as c:
+        for name, to in was.items():
+            c.execute("update core.school set time_zone = %s where id = %s", (to, school_id(name)))
+
+
+def at_once(n: int, send) -> list:
+    """n requests in the same moment, as a double click or two admins."""
+    start = threading.Barrier(n)
+
+    def one(_):
+        start.wait()
+        return send()
+    with ThreadPoolExecutor(n) as pool:
+        return list(pool.map(one, range(n)))
 
 
 def plan(client, as_, code="T1", functions=("quizzes", "reports", "camera"), hours=None, price="0") -> dict:
@@ -62,6 +102,7 @@ def new_lesson(client, as_, who="teacher@bergen"):
 def test_an_expired_licence_closes_new_classes_never_old_data(client, as_):
     """Done when of 12.1."""
     p = plan(client, as_)
+    TODAY = day("bergen")
     old = licence(client, as_, "bergen", p["id"], TODAY - timedelta(days=365), TODAY - timedelta(days=1))
     assert old["state"] == "ended" and date.fromisoformat(old["open_until"]) > TODAY
 
@@ -92,12 +133,14 @@ def test_an_expired_licence_closes_new_classes_never_old_data(client, as_):
 
 def test_a_licence_that_has_not_begun_allows_nothing(client, as_):
     p = plan(client, as_)
+    TODAY = day("haifa")
     later = licence(client, as_, "haifa", p["id"], TODAY + timedelta(days=5), TODAY + timedelta(days=100))
     assert later["state"] == "future" and not allows("haifa", "session")
 
 
 def test_seats_and_hours_are_limits(client, as_):
     p = plan(client, as_, hours=1)
+    TODAY = day("haifa")
     made = licence(client, as_, "haifa", p["id"], TODAY - timedelta(days=10), TODAY + timedelta(days=100), seats=12)
     assert not allows("haifa", "student"), "12 students on 12 seats: no thirteenth"
     client.patch(f"/licences/licences/{made['id']}", headers=as_(ADMIN), json={"seats": 13})
@@ -106,7 +149,7 @@ def test_seats_and_hours_are_limits(client, as_):
     with pytest.raises(ZeroDivisionError), db.school(haifa) as c:  # a lesson of 70 minutes this month, put back afterwards
         old = c.execute("select class_id, subject_id from core.session limit 1").fetchone()
         assert rules.allows(c, haifa.school_id, "session") or rules.minutes_this_month(c, haifa.school_id) >= 60
-        c.execute("insert into core.session (school_id, class_id, subject_id, state, started_at, ended_at) values (%s, %s, %s, 'ended', now() - interval '70 minutes', now())",
+        c.execute("insert into core.session (school_id, class_id, subject_id, state, started_at, ended_at) values (%s, %s, %s, 'ended', now(), now() + interval '70 minutes')",
                   (haifa.school_id, old["class_id"], old["subject_id"]))
         assert rules.minutes_this_month(c, haifa.school_id) >= 70
         assert not rules.allows(c, haifa.school_id, "session"), "the hours of the plan are used up"
@@ -115,6 +158,7 @@ def test_seats_and_hours_are_limits(client, as_):
 
 def test_licences_of_one_school_never_overlap(client, as_):
     p = plan(client, as_)
+    TODAY = day("haifa")
     licence(client, as_, "haifa", p["id"], TODAY - timedelta(days=10), TODAY + timedelta(days=100))
     twice = client.post("/licences/licences", headers=as_(ADMIN), json={"school_id": school_id("haifa"), "plan_id": p["id"], "starts_on": str(TODAY + timedelta(days=50)),
                                                                          "ends_on": str(TODAY + timedelta(days=400)), "seats": 30})
@@ -138,6 +182,7 @@ def test_plans(client, as_):
 
 def test_invoice_numbers_follow_without_a_gap(client, as_):
     p = plan(client, as_, price="2.50")
+    TODAY = office_day()
     made = licence(client, as_, "haifa", p["id"], TODAY - timedelta(days=10), TODAY + timedelta(days=300), seats=30)
     send = lambda **more: client.post("/licences/invoices", headers=as_(ADMIN), json={"licence_id": made["id"], "period_from": "2027-01-01", "period_to": "2027-03-31"} | more)
     first = send(extra=[{"text": "Practice amount, not a price", "amount": "100.00"}])
@@ -147,7 +192,7 @@ def test_invoice_numbers_follow_without_a_gap(client, as_):
     assert one["lines"][0]["kind"] == "plan" and one["lines"][0]["months"] == 3 and one["practice"] and one["state"] == "open"
     assert send(period_to="2026-12-01").status_code == 422, "a refused invoice takes no number"
     assert client.post("/licences/invoices", headers=as_(ADMIN), json={"licence_id": str(p["id"]), "period_from": "2027-01-01", "period_to": "2027-01-31"}).status_code == 404
-    two = send().json()
+    two = send(period_from="2027-04-01", period_to="2027-06-30").json()
     year, n = one["number"].split("-")
     assert two["number"] == f"{year}-{int(n) + 1:04d}"
 
@@ -170,6 +215,7 @@ def test_invoice_numbers_follow_without_a_gap(client, as_):
 def test_two_schools_run_side_by_side(client, as_):
     """Done when of 12.2: each school with its own licence, use and switches; a change for one never reaches the other."""
     a, b = plan(client, as_, "T1", ("quizzes", "camera")), plan(client, as_, "T2", ("quizzes",))
+    TODAY = day("haifa")
     licence(client, as_, "haifa", a["id"], TODAY - timedelta(days=30), TODAY + timedelta(days=300), seats=40)
     licence(client, as_, "bergen", b["id"], TODAY - timedelta(days=30), TODAY + timedelta(days=10), seats=20)
     assert not allows("haifa", "camera") and not allows("haifa", "quizzes"), "everything is off until somebody switches it on"
@@ -208,6 +254,7 @@ def test_two_schools_run_side_by_side(client, as_):
 
 def test_nobody_else_gets_in(client, as_):
     p = plan(client, as_)
+    TODAY = day("haifa")
     calls = [("GET", "/licences/overview", None), ("GET", "/licences/plans", None), ("GET", "/licences/invoices", None), ("GET", "/licences/log", None),
              ("GET", f"/licences/schools/{school_id('haifa')}", None), ("POST", "/licences/plans", {"code": "X", "name": "x", "price": "0"}),
              ("PUT", f"/licences/plans/{p['id']}", {"code": "X", "name": "x", "price": "0"}),
@@ -230,6 +277,7 @@ def test_nobody_else_gets_in(client, as_):
 
 def test_a_school_reads_only_its_own(client, as_):
     a, b = plan(client, as_, "T1"), plan(client, as_, "T2")
+    TODAY = day("haifa")
     licence(client, as_, "haifa", a["id"], TODAY - timedelta(days=1), TODAY + timedelta(days=9))
     licence(client, as_, "bergen", b["id"], TODAY - timedelta(days=1), TODAY + timedelta(days=9))
     with db.school(by_email("admin@haifa.example")) as c:
@@ -263,3 +311,137 @@ def test_the_practice_data(client, as_):
     bills = client.get("/licences/invoices", headers=as_(ADMIN)).json()
     assert len(bills) == 3 and all(b["practice"] and b["currency"] == "XTS" and b["lines"][-1]["text"] == practice.PRACTICE_LINE for b in bills)
     assert allows("haifa", "camera") and not allows("bergen", "camera") and not allows("haifa", "knowledge_office")
+
+
+# ---- review round 1
+
+def test_two_licences_in_the_same_moment_make_one(client, as_):
+    """A double click on "Save", or two admins: one licence, the others are refused. Also when somebody writes the table directly."""
+    p = plan(client, as_)
+    TODAY = day("haifa")
+    body = {"school_id": school_id("haifa"), "plan_id": p["id"], "starts_on": str(TODAY), "ends_on": str(TODAY + timedelta(days=90)), "seats": 30}
+    answers = at_once(4, lambda: client.post("/licences/licences", headers=as_(ADMIN), json=body))
+    assert sorted(a.status_code for a in answers) == [201, 409, 409, 409], [a.text for a in answers]
+    assert {a.json()["code"] for a in answers if a.status_code == 409} == {"overlap"}
+
+    def second() -> str:
+        try:
+            with db.platform() as two:
+                two.execute("insert into licences.licence (school_id, plan_id, starts_on, ends_on, seats) values (%s, %s, %s, %s, 5)", (school_id("bergen"), p["id"], TODAY, TODAY + timedelta(days=9)))
+            return "saved"
+        except psycopg.errors.ExclusionViolation:
+            return "refused"
+    pool = ThreadPoolExecutor(1)
+    with db.platform() as one:
+        one.execute("insert into licences.licence (school_id, plan_id, starts_on, ends_on, seats) values (%s, %s, %s, %s, 5)", (school_id("bergen"), p["id"], TODAY - timedelta(days=5), TODAY + timedelta(days=5)))
+        later = pool.submit(second)
+        time.sleep(0.5)
+        assert not later.done(), "the second waits for the first"
+    assert later.result(timeout=20) == "refused"
+    pool.shutdown()
+    with db.platform() as c:
+        assert c.execute("select count(*) as n from licences.licence").fetchone()["n"] == 2
+
+
+def test_the_day_of_a_licence_is_the_day_of_the_school(client, as_, zone):
+    """Kiritimati (UTC+14) and Pago Pago (UTC-11) never have the same date, wherever the database is."""
+    p = plan(client, as_)
+    zone("bergen", "Pacific/Pago_Pago")
+    last = day("bergen")
+    old = licence(client, as_, "bergen", p["id"], last - timedelta(days=30), last)
+    assert old["state"] == "ending" and allows("bergen", "session"), "its last day, by its own clock"
+    zone("bergen", "Pacific/Kiritimati")
+    later = day("bergen")
+    assert later > last and not allows("bergen", "session")
+    assert client.get("/licences/mine", headers=as_("admin@bergen")).json()["licence"]["state"] == "ended"
+    new = licence(client, as_, "bergen", p["id"], later, later + timedelta(days=100))
+    assert new["state"] == "active" and allows("bergen", "session"), "begun today in Kiritimati"
+    ended = client.patch(f"/licences/licences/{new['id']}", headers=as_(ADMIN), json={"end_today": True}).json()
+    assert ended["ended_on"] == str(later), "the end today is today of the school"
+
+
+def test_other_seats_never_open_a_licence_that_was_ended_by_hand(client, as_):
+    a, b = plan(client, as_, "T1"), plan(client, as_, "T2")
+    TODAY = day("bergen")
+    before = max([e["n"] for e in client.get("/licences/log", headers=as_(ADMIN)).json()] or [0])
+    made = licence(client, as_, "bergen", a["id"], TODAY - timedelta(days=30), TODAY + timedelta(days=60))
+    change = lambda **body: client.patch(f"/licences/licences/{made['id']}", headers=as_(ADMIN), json=body)
+    assert change(end_today=True).json()["ended_on"] == str(TODAY)
+    for body in ({"seats": 20}, {"seats": 21, "plan_id": b["id"]}, {"seats": 22, "ends_on": str(TODAY)}):
+        after = change(**body)
+        assert after.status_code == 200 and after.json()["ended_on"] == str(TODAY) and after.json()["ends_on"] == str(TODAY + timedelta(days=60)), (body, after.text)
+    assert change(end_today=True, ends_on=str(TODAY + timedelta(days=5))).status_code == 422
+    reopened = change(ends_on=str(TODAY + timedelta(days=90))).json()
+    assert reopened["ended_on"] is None and reopened["state"] == "active"
+    log = [e for e in client.get("/licences/log", headers=as_(ADMIN)).json() if e["what"].startswith("licence.") and e["n"] > before]
+    ends = [(e["what"], e["detail"].get("end_was"), e["detail"]["end"]) for e in log if "end_was" in e["detail"]]
+    assert ends == [("licence.changed", str(TODAY), str(TODAY + timedelta(days=90))), ("licence.ended", str(TODAY + timedelta(days=60)), str(TODAY))], "every change of the end"
+    assert next(e for e in log if e["detail"].get("seats_was") == 20)["detail"]["plan_was"] == "T1"
+
+
+def test_one_invoice_per_licence_and_time(client, as_):
+    p = plan(client, as_, price="1.00")
+    TODAY = day("haifa")
+    made = licence(client, as_, "haifa", p["id"], TODAY - timedelta(days=200), TODAY - timedelta(days=1), seats=10)  # ended: it can still be invoiced
+    body = {"licence_id": made["id"], "period_from": "2026-01-01", "period_to": "2026-03-31"}
+    answers = at_once(3, lambda: client.post("/licences/invoices", headers=as_(ADMIN), json=body))
+    assert sorted(a.status_code for a in answers) == [201, 409, 409], [a.text for a in answers]
+    assert {a.json()["code"] for a in answers if a.status_code == 409} == {"invoice_exists"}
+    first = next(a.json() for a in answers if a.status_code == 201)
+    year, n = first["number"].split("-")
+    nxt = client.post("/licences/invoices", headers=as_(ADMIN), json=body | {"period_from": "2026-04-01", "period_to": "2026-04-30"}).json()
+    assert nxt["number"] == f"{year}-{int(n) + 1:04d}", "the refused ones took no number"
+
+    big = plan(client, as_, "T9", price="9999999999.99")
+    huge = licence(client, as_, "bergen", big["id"], TODAY, TODAY + timedelta(days=30), seats=1000)
+    too = client.post("/licences/invoices", headers=as_(ADMIN), json={"licence_id": huge["id"], "period_from": str(TODAY), "period_to": str(TODAY)})
+    assert too.status_code == 422 and too.json()["code"] == "too_large"
+
+
+def test_paid_is_paid_and_its_day_can_be_corrected(client, as_):
+    p = plan(client, as_)
+    TODAY, office = day("haifa"), office_day()
+    made = licence(client, as_, "haifa", p["id"], TODAY - timedelta(days=10), TODAY + timedelta(days=100))
+    bill = client.post("/licences/invoices", headers=as_(ADMIN), json={"licence_id": made["id"], "period_from": str(TODAY), "period_to": str(TODAY)}).json()
+    url = f"/licences/invoices/{bill['id']}/paid"
+    for wrong in (office + timedelta(days=1), date(1999, 1, 1)):
+        refused = client.post(url, headers=as_(ADMIN), json={"paid_on": str(wrong)})
+        assert refused.status_code == 422 and refused.json()["code"] == "wrong_paid_on", wrong
+    assert client.put(url, headers=as_(ADMIN), json={"paid_on": str(office)}).json()["code"] == "not_paid"
+    assert client.post(url, headers=as_(ADMIN), json={"paid_on": str(office)}).status_code == 200
+    assert client.post(url, headers=as_(ADMIN), json={"paid_on": str(office)}).json()["code"] == "paid_already"
+    corrected = client.put(url, headers=as_(ADMIN), json={"paid_on": str(office), "note": "corrected"})
+    assert corrected.status_code == 200 and corrected.json()["paid_note"] == "corrected"
+    assert any(e["what"] == "invoice.paid_corrected" for e in client.get("/licences/log", headers=as_(ADMIN)).json())
+    with pytest.raises(psycopg.errors.CheckViolation), db.platform() as c:
+        c.execute("update licences.invoice set paid_on = null where id = %s", (bill["id"],))
+
+
+def test_the_office_switch_stays_off_in_the_database_too():
+    with pytest.raises(psycopg.errors.CheckViolation), db.platform() as c:
+        c.execute("insert into licences.switch (school_id, key, is_on) values (%s, 'knowledge_office', true)", (school_id("haifa"),))
+    assert not allows("haifa", "knowledge_office")
+
+
+def test_a_lesson_planned_before_the_end_cannot_start_after_it(client, as_, monkeypatch, tmp_path):
+    """The licence is asked again before each start (module 2), not only when the lesson was planned."""
+    monkeypatch.setenv("CLASSROOM_TEACHER", "practice")
+    monkeypatch.setenv("UAVATAR_TRAINER_DATA", str(tmp_path))
+    monkeypatch.setenv("TRAINER_URL", "http://127.0.0.1:9")
+    p = plan(client, as_)
+    TODAY = day("bergen")
+    made = licence(client, as_, "bergen", p["id"], TODAY - timedelta(days=30), TODAY + timedelta(days=30))
+    planned = new_lesson(client, as_)
+    assert planned.status_code == 201, planned.text
+    try:
+        client.patch(f"/licences/licences/{made['id']}", headers=as_(ADMIN), json={"ends_on": str(TODAY - timedelta(days=1))})
+        started = client.post(f"/classroom/sessions/{planned.json()['id']}/do", headers=as_("teacher@bergen"), json={"what": "start"})
+        assert started.status_code == 403 and started.json()["code"] == "no_licence", started.text
+    finally:
+        with db.pool().connection() as c:
+            c.execute("delete from core.session where id = %s", (planned.json()["id"],))
+
+
+def test_the_pages_say_that_the_days_of_old_data_are_a_stand_in(client, as_):
+    assert client.get("/licences/overview", headers=as_(ADMIN)).json()["keep_days_decided"] is False, "module 14 is not there yet: the owner decides"
+    assert client.get("/licences/overview", headers=as_(ADMIN)).json()["switches"] == len(rules.SWITCHES)

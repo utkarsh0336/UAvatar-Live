@@ -29,6 +29,7 @@ Key = Literal["quizzes", "reports", "offline", "assistant", "camera", "api", "kn
 PlanFunction = Literal["quizzes", "reports", "offline", "assistant", "camera", "api"]
 Money = Decimal
 LOGGED = ("licence.%", "plan.%", "switch.%", "invoice.%")
+TOP = Decimal("999999999999.99")  # the largest total of one invoice that the table keeps
 
 
 def admin(me: Person = Depends(signed_in)) -> Person:
@@ -162,6 +163,7 @@ class OneSchool(BaseModel):
     switches: list[Switch]
     invoices: list[Invoice]
     keep_days: int
+    keep_days_decided: bool
 
 
 class Extra(BaseModel):
@@ -198,6 +200,8 @@ class Overview(BaseModel):
     schools: list[School]
     practice: bool
     keep_days: int
+    keep_days_decided: bool  # False: keep_days is the stand-in, until the owner decides
+    switches: int  # how many switches a school has
 
 
 class Mine(BaseModel):
@@ -209,6 +213,7 @@ class Mine(BaseModel):
     invoices: list[Invoice]
     practice: bool
     keep_days: int
+    keep_days_decided: bool
 
 
 # ---- reading
@@ -239,8 +244,7 @@ def _switches(c: psycopg.Connection, school_id: object, found: dict | None) -> l
 
 
 def _overview(c: psycopg.Connection, only: object = None) -> list[School]:
-    month = c.execute("select date_trunc('month', now()) as m").fetchone()["m"]
-    use = {str(r["school_id"]): r for r in c.execute("select * from licences.usage(%s)", (month,)).fetchall()}
+    use = {str(r["school_id"]): r for r in c.execute("select * from licences.usage()").fetchall()}  # this month of each school, in its own time zone
     on = {str(r["school_id"]): r["n"] for r in c.execute("select school_id, count(*) as n from licences.switch where is_on group by school_id").fetchall()}
     unpaid = {str(r["school_id"]): r["n"] for r in c.execute("select school_id, count(*) as n from licences.invoice where paid_on is null group by school_id").fetchall()}
     rows = c.execute("select id, uid, name, country, state from core.school where %s::uuid is null or id = %s order by name", (only, only)).fetchall()
@@ -258,7 +262,7 @@ def _overview(c: psycopg.Connection, only: object = None) -> list[School]:
 def overview(me: Person = Depends(admin)) -> Overview:
     """All schools with their licence, use this month, health and switches. Counts only: never a name of a student."""
     with db.platform() as c:
-        return Overview(schools=_overview(c), practice=practice(), keep_days=rules.keep_days())
+        return Overview(schools=_overview(c), practice=practice(), keep_days=rules.keep_days(), keep_days_decided=rules.keep_days_decided(), switches=len(rules.SWITCHES))
 
 
 @router.get("/schools/{id}")
@@ -270,13 +274,14 @@ def one_school(id: UUID, me: Person = Depends(admin)) -> OneSchool:
         months = c.execute("select * from licences.months(%s, 6)", (str(id),)).fetchall()
         invoices = c.execute(f"{INVOICE} where i.school_id = %s order by i.year desc, i.n desc", (str(id),)).fetchall()
         return OneSchool(school=school, licences=[_licence(r) for r in licences], months=months, switches=_switches(c, id, rules.licence(c, id)), invoices=invoices,
-                         keep_days=rules.keep_days())
+                         keep_days=rules.keep_days(), keep_days_decided=rules.keep_days_decided())
 
 
 # ---- plans
 
 PLANS = """select p.id, p.code, p.name, p.price, p.currency, p.functions, p.hours_month, p.active,
-                  (select count(distinct l.school_id) from licences.licence l where l.plan_id = p.id and current_date <= coalesce(l.ended_on, l.ends_on))::int as schools
+                  (select count(distinct l.school_id) from licences.licence l join core.school s on s.id = l.school_id
+                   where l.plan_id = p.id and (now() at time zone s.time_zone)::date <= coalesce(l.ended_on, l.ends_on))::int as schools
            from licences.plan p"""
 
 
@@ -316,11 +321,13 @@ def change_plan(id: UUID, new: PlanIn, me: Person = Depends(admin)) -> Plan:
 
 # ---- licences
 
-def _overlaps(c: psycopg.Connection, school_id: object, starts_on: date, ends_on: date, other_than: object = None) -> None:
-    if c.execute("""select 1 from licences.licence where school_id = %s and (%s::uuid is null or id <> %s)
-                    and daterange(starts_on, coalesce(ended_on, ends_on), '[]') && daterange(%s, %s, '[]')""",
-                 (str(school_id), other_than, other_than, starts_on, ends_on)).fetchone():
-        raise Refused(409, "This school has another licence in this time.", "Change the dates, or change the other licence.", code="overlap")
+def _no_twin(c: psycopg.Connection, sql: str, values: tuple) -> dict | None:
+    """The database decides in the end: two requests in the same moment (a double click) wait for each other there, and the second one is refused."""
+    try:
+        with c.transaction():
+            return c.execute(sql, values).fetchone()
+    except psycopg.errors.ExclusionViolation:
+        raise Refused(409, "This school has another licence in this time.", "Change the dates, or change the other licence.", code="overlap") from None
 
 
 def _active_plan(c: psycopg.Connection, plan_id: object) -> dict:
@@ -337,37 +344,49 @@ def new_licence(new: LicenceIn, me: Person = Depends(admin)) -> Licence:
     with db.platform() as c:
         school = _school(c, new.school_id)
         plan = _active_plan(c, new.plan_id)
-        _overlaps(c, new.school_id, new.starts_on, new.ends_on)
-        row = c.execute("insert into licences.licence (school_id, plan_id, starts_on, ends_on, seats, note, made_by) values (%s, %s, %s, %s, %s, %s, %s) returning id",
-                        (str(new.school_id), str(new.plan_id), new.starts_on, new.ends_on, new.seats, new.note, me.id)).fetchone()
+        row = _no_twin(c, "insert into licences.licence (school_id, plan_id, starts_on, ends_on, seats, note, made_by) values (%s, %s, %s, %s, %s, %s, %s) returning id",
+                       (str(new.school_id), str(new.plan_id), new.starts_on, new.ends_on, new.seats, new.note, me.id))
         events.audit(c, me, "licence.made", str(new.school_id), school=school["name"], plan=plan["code"], starts_on=str(new.starts_on), ends_on=str(new.ends_on), seats=new.seats)
         return _licence(c.execute(f"{rules.LICENCE} where l.id = %s", (row["id"],)).fetchone())
 
 
 @router.patch("/licences/{id}")
 def change_licence(id: UUID, change: LicenceChange, me: Person = Depends(admin)) -> Licence:
-    """A longer or shorter time, other seats, another plan, or the end today. A licence that ended early opens again with a new end date."""
+    """Only what is sent changes: other seats or another plan never touch the end. A new end date (other than the end it has now) sets the end,
+    and opens again a licence that was ended by hand. The end today closes it from tomorrow, in the school's own time zone. Every change is in the log, with what it was."""
+    if change.end_today and change.ends_on:
+        raise Refused(422, "Either a new end or the end today, not both.", code="wrong_dates")
     with db.platform() as c:
         now = c.execute(f"{rules.LICENCE} where l.id = %s", (str(id),)).fetchone()
         if not now:
             raise Refused(404, "There is no such licence.", code="no_licence_found")
         school = _school(c, now["school_id"])
-        plan_id, ends_on, ended_on, seats = now["plan_id"], now["ends_on"], now["ended_on"], change.seats or now["seats"]
+        end_was = now["ended_on"] or now["ends_on"]
+        plan_id, plan_code, ends_on, ended_on, seats = now["plan_id"], now["plan_code"], now["ends_on"], now["ended_on"], now["seats"]
+        was: dict[str, Any] = {}
         if change.plan_id and str(change.plan_id) != str(now["plan_id"]):
-            plan_id = _active_plan(c, change.plan_id)["id"]
-        if change.ends_on:
+            plan = _active_plan(c, change.plan_id)
+            plan_id, plan_code, was["plan_was"] = plan["id"], plan["code"], now["plan_code"]
+        if change.seats and change.seats != now["seats"]:
+            seats, was["seats_was"] = change.seats, now["seats"]
+        if change.ends_on and change.ends_on != end_was:
             if change.ends_on < now["starts_on"]:
                 raise Refused(422, "The end comes before the beginning.", code="wrong_dates")
-            ends_on, ended_on = change.ends_on, None
-            _overlaps(c, now["school_id"], now["starts_on"], ends_on, str(id))
+            ends_on, ended_on, was["end_was"] = change.ends_on, None, str(end_was)
+            if now["ended_on"]:
+                was["reopened"] = True
         if change.end_today:
             if not now["now_"]:
                 raise Refused(409, "Only a licence that runs today can end today.", code="not_running")
             ended_on = max(now["today"], now["starts_on"])
-        c.execute("update licences.licence set plan_id = %s, ends_on = %s, ended_on = %s, seats = %s, changed_at = clock_timestamp() where id = %s",
-                  (str(plan_id), ends_on, ended_on, seats, str(id)))
-        events.audit(c, me, "licence.ended" if change.end_today else "licence.changed", str(now["school_id"]), school=school["name"], ends_on=str(ends_on),
-                     ended_on=str(ended_on) if ended_on else None, seats=seats, plan=str(plan_id))
+            if ended_on != end_was:
+                was["end_was"] = str(end_was)
+        if not was and not change.end_today:
+            return _licence(now)  # nothing to change: nothing in the log
+        _no_twin(c, "update licences.licence set plan_id = %s, ends_on = %s, ended_on = %s, seats = %s, changed_at = clock_timestamp() where id = %s returning id",
+                 (str(plan_id), ends_on, ended_on, seats, str(id)))
+        events.audit(c, me, "licence.ended" if change.end_today else "licence.changed", str(now["school_id"]), school=school["name"], plan=plan_code, seats=seats,
+                     end=str(ended_on or ends_on), ended_by_hand=ended_on is not None, **was)
         return _licence(c.execute(f"{rules.LICENCE} where l.id = %s", (str(id),)).fetchone())
 
 
@@ -404,7 +423,8 @@ def invoices(me: Person = Depends(admin)) -> list[Invoice]:
 
 @router.post("/invoices", status_code=201)
 def new_invoice(new: InvoiceIn, me: Person = Depends(admin)) -> Invoice:
-    """One line for the plan (seats times months times its price), and up to five lines written by hand. The number comes in the same transaction: no gap."""
+    """One line for the plan (seats times months times its price), and up to five lines written by hand. The number comes in the same transaction: no gap.
+    One invoice per licence and time, also for a licence that has ended or not begun yet."""
     if new.period_to < new.period_from:
         raise Refused(422, "The end comes before the beginning.", code="wrong_dates")
     with db.platform() as c:
@@ -419,28 +439,55 @@ def new_invoice(new: InvoiceIn, me: Person = Depends(admin)) -> Invoice:
         lines = [Line(kind="plan", plan=f"{found['code']} {found['name']}", seats=found["seats"], months=months, unit=found["price"], amount=plan_amount)]
         lines += [Line(kind="extra", text=e.text, amount=e.amount) for e in new.extra]
         total = sum((line.amount for line in lines), Decimal("0"))
+        if total > TOP:
+            raise Refused(422, "This amount is too large for one invoice.", "Fewer months or seats on one invoice, or a smaller price.", code="too_large")
         year = c.execute("select extract(year from current_date)::int as y").fetchone()["y"]
         n = c.execute("""insert into licences.counter (year, last) values (%s, 1) on conflict (year) do update set last = licences.counter.last + 1 returning last""",
                       (year,)).fetchone()["last"]
-        row = c.execute("""insert into licences.invoice (number, year, n, school_id, licence_id, period_from, period_to, currency, lines, total, practice, made_by)
-                           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
-                        (f"{year}-{n:04d}", year, n, found["school_id"], found["id"], new.period_from, new.period_to, found["currency"],
-                         Jsonb([line.model_dump(mode="json") for line in lines]), total, practice(), me.id)).fetchone()
+        try:
+            with c.transaction():
+                row = c.execute("""insert into licences.invoice (number, year, n, school_id, licence_id, period_from, period_to, currency, lines, total, practice, made_by)
+                                   values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
+                                (f"{year}-{n:04d}", year, n, found["school_id"], found["id"], new.period_from, new.period_to, found["currency"],
+                                 Jsonb([line.model_dump(mode="json") for line in lines]), total, practice(), me.id)).fetchone()
+        except psycopg.errors.UniqueViolation:
+            # a second click on "Issue": the whole transaction goes back, with the number it took, so the numbers stay without a gap
+            raise Refused(409, "This licence has an invoice for this time already.", "Open that invoice, or choose another time.", code="invoice_exists") from None
         events.audit(c, me, "invoice.issued", str(found["school_id"]), number=f"{year}-{n:04d}", total=str(total), currency=found["currency"])
         return c.execute(f"{INVOICE} where i.id = %s", (row["id"],)).fetchone()
+
+
+def _paid_on(c: psycopg.Connection, id: UUID, paid_on: date) -> dict:
+    """The day of payment lies between the day of the invoice and today (UAvatar's own day: the money comes to UAvatar)."""
+    row = c.execute("select number, school_id, issued_on, paid_on, current_date as today from licences.invoice where id = %s", (str(id),)).fetchone()
+    if not row:
+        raise Refused(404, "There is no such invoice.", code="no_invoice")
+    if not row["issued_on"] <= paid_on <= row["today"]:
+        raise Refused(422, "The day of payment lies between the day of the invoice and today.", code="wrong_paid_on")
+    return row
 
 
 @router.post("/invoices/{id}/paid")
 def paid(id: UUID, done: Paid, me: Person = Depends(admin)) -> Invoice:
     """Marked by hand: there is no payment company."""
     with db.platform() as c:
-        row = c.execute("update licences.invoice set paid_on = %s, paid_note = %s, marked_by = %s where id = %s and paid_on is null returning number, school_id",
-                        (done.paid_on, done.note, me.id, str(id))).fetchone()
-        if not row:
-            if c.execute("select 1 from licences.invoice where id = %s", (str(id),)).fetchone():
-                raise Refused(409, "This invoice is marked as paid already.", code="paid_already")
-            raise Refused(404, "There is no such invoice.", code="no_invoice")
-        events.audit(c, me, "invoice.paid", str(row["school_id"]), number=row["number"], paid_on=str(done.paid_on))
+        found = _paid_on(c, id, done.paid_on)
+        if found["paid_on"] or not c.execute("update licences.invoice set paid_on = %s, paid_note = %s, marked_by = %s where id = %s and paid_on is null returning id",
+                                             (done.paid_on, done.note, me.id, str(id))).fetchone():
+            raise Refused(409, "This invoice is marked as paid already.", "Correct the day of payment instead.", code="paid_already")
+        events.audit(c, me, "invoice.paid", str(found["school_id"]), number=found["number"], paid_on=str(done.paid_on))
+        return c.execute(f"{INVOICE} where i.id = %s", (str(id),)).fetchone()
+
+
+@router.put("/invoices/{id}/paid")
+def paid_corrected(id: UUID, done: Paid, me: Person = Depends(admin)) -> Invoice:
+    """A wrong day of payment, corrected, with the day it was in the log. A paid invoice stays paid (the database refuses to take the mark away)."""
+    with db.platform() as c:
+        found = _paid_on(c, id, done.paid_on)
+        if not found["paid_on"]:
+            raise Refused(409, "This invoice is not marked as paid yet.", code="not_paid")
+        c.execute("update licences.invoice set paid_on = %s, paid_note = %s, marked_by = %s where id = %s", (done.paid_on, done.note, me.id, str(id)))
+        events.audit(c, me, "invoice.paid_corrected", str(found["school_id"]), number=found["number"], paid_on=str(done.paid_on), paid_was=str(found["paid_on"]))
         return c.execute(f"{INVOICE} where i.id = %s", (str(id),)).fetchone()
 
 
@@ -479,4 +526,4 @@ def mine(me: Person = need("school_admin")) -> Mine:
         school = c.execute("select name from core.school where id = %s", (me.school_id,)).fetchone()["name"]
         return Mine(school=school, licence=_licence(found), students=rules.students(c, me.school_id), minutes=rules.minutes_this_month(c, me.school_id),
                     switches=_switches(c, me.school_id, found), invoices=c.execute(f"{INVOICE} order by i.year desc, i.n desc").fetchall(),
-                    practice=practice(), keep_days=rules.keep_days())
+                    practice=practice(), keep_days=rules.keep_days(), keep_days_decided=rules.keep_days_decided())

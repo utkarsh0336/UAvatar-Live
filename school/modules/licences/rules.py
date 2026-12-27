@@ -42,9 +42,17 @@ WHATS = ("session", "student", *SWITCHES)
 ENDING_DAYS = 30  # "ends soon" this many days before the end
 
 
+KEEP_DAYS_STAND_IN = 365
+
+
 def keep_days() -> int:
     """How long old data stays open after a licence has ended: the owner decides it (module 14 keeps the number). Until then its stand-in."""
-    return int(ask("safety.keep_days", "licence_ended", stand_in=365))
+    return int(ask("safety.keep_days", "licence_ended", stand_in=KEEP_DAYS_STAND_IN))
+
+
+def keep_days_decided() -> bool:
+    """False as long as the number is the stand-in: the pages then say so, and never show 365 days as a fact."""
+    return ask("safety.keep_days", "licence_ended", stand_in=None) is not None
 
 
 def state_of(starts_on: date | None, ends_on: date | None, ended_on: date | None, today: date) -> str:
@@ -63,16 +71,25 @@ def open_until(ends_on: date, ended_on: date | None) -> date:
     return (ended_on or ends_on) + timedelta(days=keep_days())
 
 
+# "Today" is the day of the school, in its own time zone: a licence that ends on 26 December runs in New York until midnight in New York, wherever the database is.
 LICENCE = """select l.id, l.school_id, l.plan_id, p.code as plan_code, p.name as plan_name, p.functions, p.hours_month, l.starts_on, l.ends_on, l.ended_on, l.seats, l.note,
-                    current_date as today, (l.starts_on <= current_date and current_date <= coalesce(l.ended_on, l.ends_on)) as now_
-             from licences.licence l join licences.plan p on p.id = l.plan_id"""
+                    d.today, (l.starts_on <= d.today and d.today <= coalesce(l.ended_on, l.ends_on)) as now_
+             from licences.licence l join licences.plan p on p.id = l.plan_id join core.school s on s.id = l.school_id
+             cross join lateral (select (now() at time zone s.time_zone)::date as today) d"""
+# The first moment of this month of the school, as a point in time.
+MONTH_START = "date_trunc('month', now() at time zone s.time_zone) at time zone s.time_zone"
 
 
 def licence(c: psycopg.Connection, school_id: object) -> dict[str, Any] | None:
     """The licence that counts today: the current one, otherwise the newest that has begun, otherwise the next one."""
     return c.execute(f"""{LICENCE} where l.school_id = %s
-                         order by (l.starts_on <= current_date and current_date <= coalesce(l.ended_on, l.ends_on)) desc, (l.starts_on <= current_date) desc, l.starts_on desc limit 1""",
+                         order by (l.starts_on <= d.today and d.today <= coalesce(l.ended_on, l.ends_on)) desc, (l.starts_on <= d.today) desc, l.starts_on desc limit 1""",
                      (str(school_id),)).fetchone()
+
+
+def today(c: psycopg.Connection, school_id: object) -> Any:
+    """The day of the school, in its own time zone."""
+    return c.execute("select (now() at time zone s.time_zone)::date as d from core.school s where s.id = %s", (str(school_id),)).fetchone()["d"]
 
 
 def switched(c: psycopg.Connection, school_id: object, key: str) -> bool:
@@ -88,8 +105,9 @@ def students(c: psycopg.Connection, school_id: object) -> int:
 
 
 def minutes_this_month(c: psycopg.Connection, school_id: object) -> int:
-    return c.execute("""select coalesce(round(sum(extract(epoch from (coalesce(ended_at, least(now(), started_at + interval '4 hours')) - started_at)) / 60)), 0)::int as n
-                        from core.session where school_id = %s and started_at >= date_trunc('month', now())""", (str(school_id),)).fetchone()["n"]
+    """Minutes of lessons with the avatar in this month of the school (its own time zone)."""
+    return c.execute(f"""select coalesce(round(sum(extract(epoch from (coalesce(x.ended_at, least(now(), x.started_at + interval '4 hours')) - x.started_at)) / 60)), 0)::int as n
+                         from core.session x join core.school s on s.id = x.school_id where x.school_id = %s and x.started_at >= {MONTH_START}""", (str(school_id),)).fetchone()["n"]
 
 
 def allows(c: psycopg.Connection, school_id: object, what: str) -> bool:

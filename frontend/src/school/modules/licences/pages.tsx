@@ -106,6 +106,8 @@ interface Overview {
   schools: School[];
   practice: boolean;
   keep_days: number;
+  keep_days_decided: boolean;
+  switches: number;
 }
 interface OneSchool {
   school: School;
@@ -114,6 +116,7 @@ interface OneSchool {
   switches: Switch[];
   invoices: Invoice[];
   keep_days: number;
+  keep_days_decided: boolean;
 }
 interface Mine {
   school: string;
@@ -124,6 +127,7 @@ interface Mine {
   invoices: Invoice[];
   practice: boolean;
   keep_days: number;
+  keep_days_decided: boolean;
 }
 
 const FUNCTIONS = ["quizzes", "reports", "offline", "assistant", "camera", "api"];
@@ -162,15 +166,28 @@ function Period({ from, to }: { from: string; to: string }) {
 }
 
 /** The form of a plan: new, or a change of one that exists. */
+/** While a form sends, its button is busy: a second click sends nothing. */
+function useSending() {
+  const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState<Refused>();
+  const sending = (work: Promise<unknown>, ok: () => void) => {
+    if (busy) return;
+    setBusy(true);
+    setWrong(undefined);
+    work.then(() => (setBusy(false), ok()), (error: Refused) => (setBusy(false), setWrong(error)));
+  };
+  return { busy, wrong, sending };
+}
+
 function PlanForm({ plan, done, cancel }: { plan?: Plan; done: () => void; cancel: () => void }) {
   const { t } = useTexts();
-  const [wrong, setWrong] = useState<Refused>();
+  const { busy, wrong, sending } = useSending();
   const send = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const hours = String(form.get("hours_month") ?? "").trim();
     const body = { code: String(form.get("code")).trim().toUpperCase(), name: form.get("name"), price: String(form.get("price")).replace(",", "."), currency: String(form.get("currency")).trim().toUpperCase(), functions: form.getAll("functions"), hours_month: hours ? Number(hours) : null, active: form.get("active") === "on" };
-    (plan ? call("PUT", `/licences/plans/${plan.id}`, body) : call("POST", "/licences/plans", body)).then(() => (tell(t("kit.saved")), done()), setWrong);
+    sending(plan ? call("PUT", `/licences/plans/${plan.id}`, body) : call("POST", "/licences/plans", body), () => (tell(t("kit.saved")), done()));
   };
   return (
     <form className="ks-form" onSubmit={send}>
@@ -186,7 +203,7 @@ function PlanForm({ plan, done, cancel }: { plan?: Plan; done: () => void; cance
       <Check name="active" defaultChecked={plan?.active ?? true} label={t("licences.plan.active")} />
       <Wrong error={wrong} />
       <div className="ks-row">
-        <Button kind="primary" type="submit">{t("kit.save")}</Button>
+        <Button kind="primary" type="submit" busy={busy}>{t("kit.save")}</Button>
         <Button onClick={cancel}>{t("kit.cancel")}</Button>
       </div>
     </form>
@@ -232,21 +249,22 @@ function Plans({ changed }: { changed: () => void }) {
 
 function PaidForm({ invoice, done, cancel }: { invoice: Invoice; done: () => void; cancel: () => void }) {
   const { t } = useTexts();
-  const [wrong, setWrong] = useState<Refused>();
+  const { busy, wrong, sending } = useSending();
   const today = new Date().toISOString().slice(0, 10);
+  const correct = invoice.state === "paid";
   const send = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    call("POST", `/licences/invoices/${invoice.id}/paid`, { paid_on: form.get("paid_on"), note: form.get("note") }).then(() => (tell(t("kit.saved")), done()), setWrong);
+    sending(call(correct ? "PUT" : "POST", `/licences/invoices/${invoice.id}/paid`, { paid_on: form.get("paid_on"), note: form.get("note") }), () => (tell(t("kit.saved")), done()));
   };
   return (
     <form className="ks-form" onSubmit={send}>
-      <p>{t("licences.invoice.paid_about")}</p>
-      <TextInput label={t("licences.invoice.paid_on")} name="paid_on" type="date" defaultValue={today} max={today} data-first />
-      <TextInput label={t("licences.invoice.paid_note")} name="note" maxLength={200} optional hint={t("licences.invoice.paid_note_hint")} />
+      <p>{t(correct ? "licences.invoice.correct_about" : "licences.invoice.paid_about")}</p>
+      <TextInput label={t("licences.invoice.paid_on")} name="paid_on" type="date" defaultValue={invoice.paid_on ?? today} min={invoice.issued_on} max={today} hint={t("licences.invoice.paid_on_hint")} data-first />
+      <TextInput label={t("licences.invoice.paid_note")} name="note" maxLength={200} defaultValue={invoice.paid_note} optional hint={t("licences.invoice.paid_note_hint")} />
       <Wrong error={wrong} />
       <div className="ks-row">
-        <Button kind="primary" type="submit">{t("licences.invoice.mark_paid")}</Button>
+        <Button kind="primary" type="submit" busy={busy}>{t(correct ? "licences.invoice.correct" : "licences.invoice.mark_paid")}</Button>
         <Button onClick={cancel}>{t("kit.cancel")}</Button>
       </div>
     </form>
@@ -277,13 +295,13 @@ function Invoices({ rows, admin, changed, school = true }: { rows: Invoice[]; ad
             cell: (i) => (
               <span className="lc-actions">
                 <a className="uav-btn uav-btn--ghost ks-btn--small" href={link(`/licences/invoice/${i.id}`)}>{t("licences.invoice.show")}</a>
-                {admin && i.state === "open" && <Button kind="ghost" small onClick={() => setPaying(i)}>{t("licences.invoice.mark_paid")}</Button>}
+                {admin && <Button kind="ghost" small onClick={() => setPaying(i)}>{t(i.state === "open" ? "licences.invoice.mark_paid" : "licences.invoice.correct")}</Button>}
               </span>
             ),
           },
         ]}
       />
-      <Dialog open={!!paying} title={t("licences.invoice.mark_paid_title", { number: paying?.number ?? "" })} onClose={() => setPaying(undefined)}>
+      <Dialog open={!!paying} title={t(paying?.state === "paid" ? "licences.invoice.correct_title" : "licences.invoice.mark_paid_title", { number: paying?.number ?? "" })} onClose={() => setPaying(undefined)}>
         {paying && <PaidForm key={paying.id} invoice={paying} done={() => (setPaying(undefined), changed?.())} cancel={() => setPaying(undefined)} />}
       </Dialog>
     </>
@@ -302,8 +320,18 @@ function Log() {
   const { data, error, again } = useCall<Logged[]>("/licences/log");
   if (!data) return error ? <Wrong error={error} again={again} /> : <Busy />;
   if (!data.length) return <Empty title={t("licences.log.none")} />;
+  const day = (v: unknown) => date(String(v));
   const detail = (d: Record<string, unknown>) =>
-    [d.key && t(`licences.switch.${d.key}`), d.plan && !String(d.plan).includes("-") && `${t("licences.plan.one")} ${d.plan}`, d.number && `${t("licences.invoice.one")} ${d.number}`, d.seats && t("licences.seats_n", { n: Number(d.seats) }), d.code]
+    [
+      d.key && t(`licences.switch.${d.key}`),
+      d.plan_was ? t("licences.log.plan_moved", { from: ltr(String(d.plan_was)), to: ltr(String(d.plan)) }) : d.plan && !String(d.plan).includes("-") && `${t("licences.plan.one")} ${d.plan}`,
+      d.number && `${t("licences.invoice.one")} ${d.number}`,
+      d.seats_was ? t("licences.log.seats_moved", { from: Number(d.seats_was), to: Number(d.seats) }) : d.seats && t("licences.seats_n", { n: Number(d.seats) }),
+      d.end_was ? t("licences.log.end_moved", { from: day(d.end_was), to: day(d.end) }) : d.starts_on && d.ends_on && `${day(d.starts_on)} – ${day(d.ends_on)}`,
+      d.reopened && t("licences.log.reopened"),
+      d.paid_was ? t("licences.log.paid_moved", { from: day(d.paid_was), to: day(d.paid_on) }) : d.paid_on && t("licences.invoice.paid_at", { date: day(d.paid_on) }),
+      d.code,
+    ]
       .filter(Boolean)
       .join(" · ");
   return (
@@ -322,7 +350,7 @@ function Log() {
   );
 }
 
-function Schools({ rows }: { rows: School[] }) {
+function Schools({ rows, switches }: { rows: School[]; switches: number }) {
   const { t, date } = useTexts();
   if (!rows.length) return <Empty />;
   return (
@@ -337,7 +365,7 @@ function Schools({ rows }: { rows: School[] }) {
         { title: t("licences.seats"), cell: (s) => <span className="lc-number">{s.licence ? t("licences.of", { a: s.usage.students, b: s.licence.seats }) : s.usage.students}</span>, number: true },
         { title: t("licences.lessons_month"), cell: (s) => s.usage.sessions, number: true },
         { title: t("licences.health"), cell: (s) => <Pill kind={HEALTH_KIND[s.health] ?? "info"}>{t(`licences.health.${s.health}`)}</Pill> },
-        { title: t("licences.switched_on"), cell: (s) => <span className="lc-number">{t("licences.of", { a: s.switches_on, b: 7 })}</span>, number: true },
+        { title: t("licences.switched_on"), cell: (s) => <span className="lc-number">{t("licences.of", { a: s.switches_on, b: switches })}</span>, number: true },
         { title: t("licences.do"), cell: (s) => <a className="uav-btn uav-btn--ghost ks-btn--small" href={link(`/licences/school/${s.id}`)}>{t("licences.open")}</a> },
       ]}
     />
@@ -375,7 +403,7 @@ function Platform() {
             at={tab}
             onAt={setTab}
             tabs={[
-              { id: "schools", label: t("licences.tab.schools"), panel: <Schools rows={schools} /> },
+              { id: "schools", label: t("licences.tab.schools"), panel: <Schools rows={schools} switches={data.switches} /> },
               { id: "plans", label: t("licences.tab.plans"), panel: tab === "plans" && <Plans changed={again} /> },
               { id: "invoices", label: t("licences.tab.invoices"), panel: tab === "invoices" && <AllInvoices changed={again} /> },
               { id: "log", label: t("licences.tab.log"), panel: tab === "log" && <Log /> },
@@ -390,27 +418,34 @@ function Platform() {
 function LicenceForm({ school, licence, done, cancel }: { school: string; licence?: Licence; done: () => void; cancel: () => void }) {
   const { t } = useTexts();
   const { data: plans } = useCall<Plan[]>("/licences/plans");
-  const [wrong, setWrong] = useState<Refused>();
+  const { busy, wrong, sending } = useSending();
   if (!plans) return <Busy />;
   const active = plans.filter((p) => p.active || p.id === licence?.plan_id);
   if (!active.length) return <Notice kind="warning" title={t("licences.licence.no_plans")} />;
   const send = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = Object.fromEntries(new FormData(e.currentTarget));
-    const body = licence ? { plan_id: form.plan_id, ends_on: form.ends_on, seats: Number(form.seats) } : { ...form, school_id: school, seats: Number(form.seats) };
-    (licence ? call("PATCH", `/licences/licences/${licence.id}`, body) : call("POST", "/licences/licences", body)).then(() => (tell(t("kit.saved")), done()), setWrong);
+    if (!licence) return sending(call("POST", "/licences/licences", { ...form, school_id: school, seats: Number(form.seats) }), () => (tell(t("kit.saved")), done()));
+    // only what was changed: other seats never touch the end, and an end that stays as it is does not open a licence that was ended by hand
+    const body = {
+      ...(form.plan_id !== licence.plan_id && { plan_id: form.plan_id }),
+      ...(form.ends_on !== (licence.ended_on ?? licence.ends_on) && { ends_on: form.ends_on }),
+      ...(Number(form.seats) !== licence.seats && { seats: Number(form.seats) }),
+    };
+    if (!Object.keys(body).length) return done();
+    sending(call("PATCH", `/licences/licences/${licence.id}`, body), () => (tell(t("kit.saved")), done()));
   };
   const today = new Date().toISOString().slice(0, 10);
   return (
     <form className="ks-form" onSubmit={send}>
       <Select label={t("licences.plan.one")} name="plan_id" defaultValue={licence?.plan_id} options={active.map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` }))} data-first />
       {!licence && <TextInput label={t("licences.licence.from")} name="starts_on" type="date" defaultValue={today} />}
-      <TextInput label={t("licences.licence.until")} name="ends_on" type="date" defaultValue={licence?.ends_on} hint={licence?.ended_on ? t("licences.licence.reopen_hint") : undefined} />
+      <TextInput label={t("licences.licence.until")} name="ends_on" type="date" defaultValue={licence ? licence.ended_on ?? licence.ends_on : undefined} hint={licence?.ended_on ? t("licences.licence.reopen_hint") : undefined} />
       <TextInput label={t("licences.seats")} name="seats" type="number" min={1} max={1000000} defaultValue={licence?.seats ?? 30} hint={t("licences.licence.seats_hint")} />
       {!licence && <TextInput label={t("licences.licence.note")} name="note" maxLength={300} optional />}
       <Wrong error={wrong} />
       <div className="ks-row">
-        <Button kind="primary" type="submit">{t("kit.save")}</Button>
+        <Button kind="primary" type="submit" busy={busy}>{t("kit.save")}</Button>
         <Button onClick={cancel}>{t("kit.cancel")}</Button>
       </div>
     </form>
@@ -419,13 +454,13 @@ function LicenceForm({ school, licence, done, cancel }: { school: string; licenc
 
 function InvoiceForm({ licence, done, cancel }: { licence: Licence; done: () => void; cancel: () => void }) {
   const { t } = useTexts();
-  const [wrong, setWrong] = useState<Refused>();
+  const { busy, wrong, sending } = useSending();
   const send = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const text = String(form.get("text") ?? "").trim(), amount = String(form.get("amount") ?? "").trim().replace(",", ".");
     const body = { licence_id: licence.id, period_from: form.get("period_from"), period_to: form.get("period_to"), extra: text && amount ? [{ text, amount }] : [] };
-    call("POST", "/licences/invoices", body).then(() => (tell(t("licences.invoice.issued_told")), done()), setWrong);
+    sending(call("POST", "/licences/invoices", body), () => (tell(t("licences.invoice.issued_told")), done()));
   };
   return (
     <form className="ks-form" onSubmit={send}>
@@ -436,7 +471,7 @@ function InvoiceForm({ licence, done, cancel }: { licence: Licence; done: () => 
       <TextInput label={t("licences.invoice.extra_amount")} name="amount" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" optional />
       <Wrong error={wrong} />
       <div className="ks-row">
-        <Button kind="primary" type="submit">{t("licences.invoice.issue")}</Button>
+        <Button kind="primary" type="submit" busy={busy}>{t("licences.invoice.issue")}</Button>
         <Button onClick={cancel}>{t("kit.cancel")}</Button>
       </div>
     </form>
@@ -475,7 +510,8 @@ function Switches({ rows, school, changed }: { rows: Switch[]; school?: string; 
   );
 }
 
-function Facts({ licence, keep }: { licence: Licence; keep: number }) {
+/** How long old data stays open: the owner decides it. Until then the page says that its number is the practice stand-in, never a fact. */
+function Facts({ licence, keep, decided }: { licence: Licence; keep: number; decided: boolean }) {
   const { t, date } = useTexts();
   return (
     <dl className="lc-facts">
@@ -492,7 +528,7 @@ function Facts({ licence, keep }: { licence: Licence; keep: number }) {
       {licence.state === "ended" && (
         <>
           <dt>{t("licences.licence.open_until")}</dt>
-          <dd>{t("licences.licence.open_until_text", { date: date(licence.open_until), n: keep })}</dd>
+          <dd>{t(decided ? "licences.licence.open_until_text" : "licences.licence.open_until_stand_in", { date: date(licence.open_until), n: keep })}</dd>
         </>
       )}
     </dl>
@@ -518,7 +554,7 @@ function OneSchoolPage({ params }: { params: Record<string, string> }) {
       <div className="lc-head">
         <a className="lc-back" href={link("/licences")}><Icon name="compass" size={18} />{t("licences.back")}</a>
         <PageHead title={school.name} text={t("licences.school_about", { uid: school.uid, country: school.country })}>
-          {running && <Button kind="primary" icon="plus" onClick={() => setOpen("invoice")}>{t("licences.invoice.new")}</Button>}
+          {now && <Button kind="primary" icon="plus" onClick={() => setOpen("invoice")}>{t("licences.invoice.new")}</Button>}
         </PageHead>
       </div>
       <div className="lc-stats" role="list">
@@ -532,7 +568,7 @@ function OneSchoolPage({ params }: { params: Record<string, string> }) {
       <Wrong error={wrong} />
       <div className="lc-two">
         <Card title={t("licences.licence.title")}>
-          {now ? <Facts licence={now} keep={data.keep_days} /> : <Notice kind="warning" title={t("licences.licence.none")}>{t("licences.licence.none_text")}</Notice>}
+          {now ? <Facts licence={now} keep={data.keep_days} decided={data.keep_days_decided} /> : <Notice kind="warning" title={t("licences.licence.none")}>{t("licences.licence.none_text")}</Notice>}
           {now && now.state === "ended" && <Notice kind="bad" title={t("licences.licence.ended_title")}>{t("licences.licence.ended_text")}</Notice>}
           {now && now.state === "ending" && <Notice kind="warning" title={t("licences.licence.ending_title")}>{t("licences.licence.ending_text")}</Notice>}
           <div className="lc-actions">
@@ -572,7 +608,7 @@ function OneSchoolPage({ params }: { params: Record<string, string> }) {
         {(open === "new" || open === "change") && <LicenceForm key={open} school={school.id} licence={open === "change" ? now ?? undefined : undefined} done={done} cancel={close} />}
       </Dialog>
       <Dialog open={open === "end"} title={t("licences.licence.end_title")} onClose={close}>
-        <p>{t("licences.licence.end_text", { n: data.keep_days })}</p>
+        <p>{t(data.keep_days_decided ? "licences.licence.end_text" : "licences.licence.end_text_stand_in", { n: data.keep_days })}</p>
         <div className="ks-row">
           <Button kind="danger" onClick={end}>{t("licences.licence.end")}</Button>
           <Button onClick={close} data-first>{t("kit.cancel")}</Button>
@@ -590,13 +626,15 @@ function InvoicePage({ params, me }: { params: Record<string, string>; me: Me })
   const { t, date } = useTexts();
   const money = useMoney();
   const { data, error, again } = useCall<Invoice>(`/licences/invoices/${params.id}`);
-  const back = me.roles.includes("platform_admin") ? "/licences" : "/licences/mine";
-  if (!data) return error ? (<><a className="lc-back" href={link(back)}><Icon name="compass" size={18} />{t("licences.back")}</a><Wrong error={error} again={again} /></>) : <Busy />;
+  const platform = me.roles.includes("platform_admin");
+  const back = platform ? "/licences" : "/licences/mine";
+  const backText = t(platform ? "licences.back" : "licences.back_mine");
+  if (!data) return error ? (<><a className="lc-back" href={link(back)}><Icon name="compass" size={18} />{backText}</a><Wrong error={error} again={again} /></>) : <Busy />;
   const line = (l: Line) => (l.kind === "plan" ? t("licences.invoice.plan_line", { plan: ltr(l.plan), seats: l.seats, months: l.months }) : l.text);
   return (
     <>
       <div className="lc-head lc-noprint">
-        <a className="lc-back" href={link(me.roles.includes("platform_admin") ? `/licences/school/${data.school_id}` : back)}><Icon name="compass" size={18} />{t("licences.back")}</a>
+        <a className="lc-back" href={link(platform ? `/licences/school/${data.school_id}` : back)}><Icon name="compass" size={18} />{t(platform ? "licences.back_school" : "licences.back_mine", { school: data.school })}</a>
         <PageHead title={t("licences.invoice.title", { number: data.number })} text={t("licences.invoice.print_about")}>
           <Button kind="primary" onClick={() => window.print()}>{t("licences.invoice.print")}</Button>
         </PageHead>
@@ -635,7 +673,7 @@ function InvoicePage({ params, me }: { params: Record<string, string>; me: Me })
             <span className="lc-number">{money(data.total, data.currency)}</span>
           </div>
           {data.paid_note && <p className="lc-muted" dir="auto">{data.paid_note}</p>}
-          <p className="lc-muted">{t("licences.invoice.no_company")}</p>
+          <p className="lc-muted">{t(data.paid_on && !data.practice ? "licences.invoice.no_company" : "licences.invoice.numbers")}</p>
         </div>
       </Card>
     </>
@@ -658,7 +696,7 @@ function MyLicence() {
       {l?.state === "ending" && <Notice kind="warning" title={t("licences.licence.ending_title")}>{t("licences.mine.ending_text")}</Notice>}
       <div className="lc-two">
         <Card title={t("licences.licence.title")}>
-          {l ? <Facts licence={l} keep={data.keep_days} /> : <Notice title={t("licences.mine.none")}>{t("licences.mine.none_text")}</Notice>}
+          {l ? <Facts licence={l} keep={data.keep_days} decided={data.keep_days_decided} /> : <Notice title={t("licences.mine.none")}>{t("licences.mine.none_text")}</Notice>}
         </Card>
         <Card title={t("licences.mine.use")}>
           {l ? <Progress label={t("licences.seats")} value={data.students} max={l.seats} hint={t("licences.mine.seats_used", { a: data.students, b: l.seats })} /> : <p>{t("licences.mine.students", { n: data.students })}</p>}
