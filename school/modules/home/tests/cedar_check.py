@@ -28,6 +28,8 @@ def main() -> int:
         pass
     with db.pool().connection() as c:
         found["schools_after_second_start"] = c.execute("select count(*) as n from core.school").fetchone()["n"]
+    from school.modules.people.api import practising  # module 3's sign-in page lists Cedar Hill's people too
+    found["sign_in"] = [p.stand_in for p in practising() if p.stand_in.endswith("@cedar")]
     db.close()
     print("CEDAR " + json.dumps(found, default=str))
     return 0
