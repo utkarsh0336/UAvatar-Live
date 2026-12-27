@@ -184,7 +184,8 @@ function Class({ lesson }: { lesson: Lesson }) {
     setSaid((l) => [...l, { who: "you", text }]);
     try {
       const id = await visitId();
-      const a = await call<Answer>("POST", `/professions/demo/visits/${id}/ask`, { text, language });
+      const a = await call<Answer>("POST", `/professions/demo/visits/${id}/ask`, { text, language, at: now.current.at });
+      if (a.kind === "care") now.current.going = false; // the lesson does not go on over this answer
       const words = a.sentences.join(" ");
       setSaid((l) => [...l, { who: "teacher", text: words, language: a.language }]);
       setLeft(a.left);

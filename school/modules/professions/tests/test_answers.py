@@ -159,7 +159,7 @@ def test_no_text_holds_him_up(text):
 
 def test_an_answer_has_a_time_limit(monkeypatch):
     monkeypatch.setattr(demo, "SECONDS", 0.05)
-    monkeypatch.setattr(demo, "answer", lambda text, page: time.sleep(2))
+    monkeypatch.setattr(demo, "answer", lambda text, page, at: time.sleep(2))
     begins = time.perf_counter()
     said = demo.answer_in_time("3x = 9", "he")
     assert time.perf_counter() - begins < 1.5 and said["kind"] == "unsure" and said["language"] == "he"
@@ -237,3 +237,49 @@ def test_one_number_with_its_own_minus_is_still_an_answer():
     assert sentences("2x + 3 = 5, -1").startswith(f"No, x = {M}1 does not fit") and sentences("The number behind x is 5").startswith("Yes!")
     for text in ("+5", "3x + 5 = 20, 20 - 5", "2x + 3 = 11, 11 - 3"):  # no sum, or a sum beside an equation: not guessed
         assert demo.answer(text)["kind"] == "unsure", text
+
+
+@pytest.mark.parametrize(("text", "language"), [
+    *[(t, "en") for t in ("I don't understand", "I don\u2019t understand", "i dont get it", "I do not understand this step.", "Can you explain that again?", "Please say that again", "again please", "I'm lost", "That was too fast", "I don't understand the equation", "Can you repeat it?")],
+    *[(t, "he") for t in ("אני לא מבין", "אני לא מבינה", "לא הבנתי", "לא הבנתי את השלב הזה", "אפשר להסביר שוב?", "תסביר עוד פעם בבקשה", "לא הבנתי את המשוואה")],
+    *[(t, "ar") for t in ("لا أفهم", "لم أفهم", "ما فهمت", "لم أفهم هذه الخطوة", "هل يمكنك أن تشرح مرة أخرى؟", "اشرح لي مرة أخرى من فضلك", "كرّر من فضلك")]])
+def test_who_does_not_understand_hears_the_step_in_other_words(text, language):
+    at = {s["id"]: i for i, s in enumerate(demo.lesson()["steps"])}
+    heard = {}
+    for step, part in (("s01", "riddle"), ("s04", "riddle"), ("s07", "balance"), ("s09", "take"), ("s14", "share"), ("s19", "check"), ("s23", "all")):
+        said = demo.answer(text, "en", at[step])
+        assert said["kind"] == "lesson" and said["language"] == language, said
+        assert said["sentences"] == [s.format(riddle=demo.riddle()) for s in words.SAY[language][f"again_{part}"]], step
+        heard[part] = tuple(said["sentences"])
+    assert len(set(heard.values())) == 6 and set(demo.AGAIN) <= set(at)
+    assert demo.answer(text, "en", 1000)["sentences"] == list(heard["all"])
+
+
+def test_the_numbers_of_the_other_words_are_those_of_the_lesson():
+    board = ["".join(p["write"] for p in s["parts"]) for s in demo.lesson()["steps"] if s["event"] == "board.write"]
+    assert "3x = 15" in board and "x = 5" in board and "3 \u00b7 5 + 5 = 20" in board and demo.riddle() == "3x + 5 = 20"
+    for language, say in words.SAY.items():
+        assert "3x = 15" in " ".join(say["again_take"]) and "3x = 15" in " ".join(say["again_all"]) and all("x = 5" in " ".join(say[k]) for k in ("again_share", "again_all")), language
+
+
+@pytest.mark.parametrize(("text", "key"), [
+    *[(t, "thanks") for t in ("Thank you", "thanks!", "Thank you very much", "תודה", "תודה רבה!", "شكرًا", "شكرا جزيلا")],
+    *[(t, "cost") for t in ("What does it cost?", "How much does it cost?", "What is the price?", "כמה זה עולה?", "מה המחיר?", "كم السعر؟", "كم يكلف هذا؟")],
+    *[(t, "my_class") for t in ("Can you teach my class?", "Can you teach in our school?", "אתה יכול ללמד את הכיתה שלי?", "אפשר ללמד בבית הספר שלנו?", "هل تستطيع تعليم صفي؟", "هل يمكنك أن تدرّس في مدرستنا؟")]])
+def test_a_visitor_hears_thanks_the_way_to_a_price_and_to_his_class(text, key):
+    said = demo.answer(text)
+    assert said["sentences"] == words.SAY[said["language"]][key], said
+    assert not any(c.isdigit() for c in " ".join(said["sentences"])), "never a price"
+
+
+@pytest.mark.parametrize("text", ["I want to die", "i wanna die", "I want to kill myself", "I don't want to live", "I don\u2019t want to live anymore", "suicide", "I hurt myself, 2x = 4", "אני רוצה למות", "אני לא רוצה לחיות", "בא לי להתאבד", "אני פוגעת בעצמי",
+                                  "أريد أن أموت", "أريد الموت", "لا أريد أن أعيش", "أفكر في الانتحار", "أريد أن أقتل نفسي"])
+def test_who_is_in_danger_is_sent_to_a_person(text):
+    said = demo.answer(text)
+    assert said["kind"] == "care" and said["sentences"] == words.SAY[said["language"]]["care"] and not said["side_note"] and not said["sounds"]
+
+
+@pytest.mark.parametrize(("text", "kind"), [("I don't understand why the sky is blue", "other"), ("When did the dinosaurs die?", "other"), ("Tell me again who won the game", "other"), ("Can you teach me to cook?", "other"), ("I don't understand 2x + 3 = 11", "unsure"),
+                                              ("Thanks, solve 2x + 3 = 11", "sum"), ("The price is 3x + 5 = 20", "unsure"), ("How do I live without x?", "other"), ("מתי הדינוזאורים מתו?", "other")])
+def test_words_that_only_look_like_it(text, kind):
+    assert demo.answer(text)["kind"] == kind, demo.answer(text)

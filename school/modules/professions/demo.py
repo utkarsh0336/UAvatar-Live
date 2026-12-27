@@ -111,12 +111,25 @@ def _sum(found: sums.Look, language: str) -> dict:
     return _said("sum", language, out, note)
 
 
-def answer(text: str, page: str = "en") -> dict:
+# From which step on he explains which part, when somebody does not understand. The steps are those of the sample lesson.
+AGAIN = {"s01": "again_riddle", "s06": "again_balance", "s08": "again_take", "s12": "again_share", "s17": "again_check", "s21": "again_all"}
+
+
+def _again(at: int) -> str:
+    part = "again_riddle"
+    for step in lesson()["steps"][:at + 1]:
+        part = AGAIN.get(step["id"], part)
+    return part
+
+
+def answer(text: str, page: str = "en", at: int = 0) -> dict:
     """{"kind", "language", "sentences", "side_note", "sounds"}: only from the sample lesson, or a sum that was surely understood and worked out. `page`: the language
-    of the page, for a question without words. sounds are the prepared ones of the lesson, in the practice voice, when there are some."""
+    of the page, for a question without words. `at`: the step of the lesson that he is at, for "I don't understand". sounds are the prepared ones of the lesson, in the practice voice, when there are some."""
     text = text[:MOST_LETTERS]
     language = words.language_of(text, page)
     own = lambda kind, key: _said(kind, language, [line.format(riddle=riddle()) for line in SAY[language][key]])
+    if words.needs_a_person(text):
+        return own("care", "care")
     if words.asks_who(text):
         return own("ai", "ai")
     if words.is_hello(text) and not words.looks_like_a_sum(text):
@@ -129,6 +142,14 @@ def answer(text: str, page: str = "en") -> dict:
         if found.kind == "meaning" and found.equation == "3x" and language == "en":
             return _prepared("q1")
         return _sum(found, language)
+    if words.not_clear(text):
+        return own("lesson", _again(at))
+    if words.thanks(text):
+        return own("hello", "thanks")
+    if words.asks_my_class(text):
+        return own("about", "my_class")
+    if words.asks_cost(text):
+        return own("about", "cost")
     if words.asks_both_sides(text):
         return _prepared("q2") if language == "en" else own("lesson", "both")
     if words.asks_x(text):
@@ -140,9 +161,9 @@ def answer(text: str, page: str = "en") -> dict:
     return _prepared("q3") if language == "en" else own("other", "other")
 
 
-def answer_in_time(text: str, page: str = "en") -> dict:
+def answer_in_time(text: str, page: str = "en", at: int = 0) -> dict:
     """answer(), in a thread of its own and with a time limit: what takes longer is said to be not understood, and the service never waits for it."""
-    work = _workers.submit(answer, text, page)
+    work = _workers.submit(answer, text, page, at)
     try:
         return work.result(timeout=SECONDS)
     except TimeoutError:

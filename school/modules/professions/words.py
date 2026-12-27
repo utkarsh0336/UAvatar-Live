@@ -29,6 +29,16 @@ SAY: dict[str, dict[str, list[str]]] = {
         "value": ["The answer: {equation} = {value}."], "put": ["When {claim}, then {equation} is {value}."],
         "meaning": ["{equation} means {n} times {x}."], "sum_of": ["It is {many}."], "letter": ["I write {x} for {arabic}."],
         "every_word": ["every number fits"], "none_word": ["no number fits"],
+        "care": ["I am an AI and cannot help with this, but a person can.", "Please tell an adult you trust now.", "If there is danger, call the emergency number."],
+        "thanks": ["You are welcome!", "You can ask me more about the riddle, or write an equation of your own."],
+        "cost": ["I do not know any prices.", "The people of UAvatar can answer this, not I. This demo class is free."],
+        "my_class": ["In a school I teach together with the human teacher, who can stop me at any time.", "The page Education shows what works today."],
+        "again_riddle": ["Gladly, in other words.", "Think of a number. Multiply it by three and add five: you get twenty.", "On the board this is {riddle}, and x is the name of that number."],
+        "again_balance": ["Gladly, in other words.", "The equals sign says that both sides are worth the same, like a scale in balance.", "If we change only one side, the scale tips. So we do the same on both sides."],
+        "again_take": ["Gladly, in other words.", "3x and 5 more are 20, so 3x alone is 5 less than 20.", "That is why we take away 5 on both sides, and 3x = 15 is left."],
+        "again_share": ["Gladly, in other words.", "3x means three equal parts, and together they are 15.", "One of them is 15 divided by 3, so x = 5."],
+        "again_check": ["Gladly, in other words.", "We test our answer and put 5 in the place of x.", "3 times 5 is 15, and 5 more are 20. The riddle says the same, so 5 is right."],
+        "again_all": ["Gladly, the whole way once more.", "We begin with {riddle} and take away 5 on both sides, so 3x = 15.", "Then we divide both sides by 3, so x = 5."],
         "tries": ["What does 3x mean?", "Why do we do it on both sides?", "Solve 2x + 3 = 11", "2x + 3 = 11, x = 5", "Are you a real person?"],
     },
     "he": {
@@ -54,6 +64,16 @@ SAY: dict[str, dict[str, list[str]]] = {
         "value": ["התשובה: {equation} = {value}."], "put": ["כאשר {claim}, הערך של {equation} הוא {value}."],
         "meaning": ["הפירוש של {equation} הוא {n} כפול {x}."], "sum_of": ["כלומר {many}."], "letter": ["אני כותב {x} במקום {arabic}."],
         "every_word": ["כל מספר מתאים"], "none_word": ["אף מספר לא מתאים"],
+        "care": ["אני בינה מלאכותית ולא יכול לעזור בזה, אבל אדם יכול.", "בבקשה ספרו עכשיו למבוגר שאתם סומכים עליו.", "אם יש סכנה, התקשרו למספר החירום."],
+        "thanks": ["בשמחה!", "אפשר לשאול אותי עוד על החידה, או לכתוב משוואה משלכם."],
+        "cost": ["אני לא יודע מחירים.", "על זה יכולים לענות האנשים של UAvatar, לא אני. שיעור ההדגמה הזה חינם."],
+        "my_class": ["בבית הספר אני מלמד יחד עם המורה האנושי, והוא יכול לעצור אותי בכל רגע.", "בעמוד חינוך רואים מה כבר עובד היום."],
+        "again_riddle": ["בשמחה, במילים אחרות.", "חשבו על מספר. כפלו אותו בשלוש והוסיפו חמש: יוצא עשרים.", "על הלוח זה {riddle}, והשם של המספר הזה הוא x."],
+        "again_balance": ["בשמחה, במילים אחרות.", "סימן השוויון אומר ששני האגפים שווים, כמו מאזניים מאוזנים.", "אם משנים רק צד אחד, המאזניים נוטים. לכן עושים את אותו הדבר בשני הצדדים."],
+        "again_take": ["בשמחה, במילים אחרות.", "3x ועוד 5 הם 20, ולכן 3x לבד קטן ב-5 מ-20.", "לכן מחסרים 5 משני האגפים, ונשאר 3x = 15."],
+        "again_share": ["בשמחה, במילים אחרות.", "3x הם שלושה חלקים שווים, וביחד הם 15.", "חלק אחד הוא 15 חלקי 3, ולכן x = 5."],
+        "again_check": ["בשמחה, במילים אחרות.", "בודקים את התשובה ומציבים 5 במקום x.", "3 כפול 5 הם 15, ועוד 5 הם 20. זה מה שכתוב בחידה, ולכן 5 נכון."],
+        "again_all": ["בשמחה, כל הדרך פעם נוספת.", "מתחילים מ-{riddle} ומחסרים 5 משני האגפים, ולכן 3x = 15.", "אחר כך מחלקים את שני האגפים ב-3, ולכן x = 5."],
         "tries": ["מה הפירוש של 3x?", "למה עושים את זה בשני הצדדים?", "פתרו 2x + 3 = 11", "2x + 3 = 11, x = 5", "האם אתה אדם אמיתי?"],
     },
     "ar": {
@@ -79,6 +99,16 @@ SAY: dict[str, dict[str, list[str]]] = {
         "value": ["الإجابة: {equation} = {value}."], "put": ["عندما {claim} تكون قيمة {equation} هي {value}."],
         "meaning": ["معنى {equation} هو {n} ضرب {x}."], "sum_of": ["أي {many}."], "letter": ["أكتب {x} بدلًا من {arabic}."],
         "every_word": ["كل عدد يصلح"], "none_word": ["لا يوجد عدد يصلح"],
+        "care": ["أنا ذكاء اصطناعي ولا أستطيع المساعدة في هذا، لكن إنسانًا يستطيع.", "أخبر الآن شخصًا بالغًا تثق به من فضلك.", "وإذا كان هناك خطر، اتصل برقم الطوارئ."],
+        "thanks": ["على الرحب والسعة!", "يمكنك أن تسألني المزيد عن اللغز، أو أن تكتب معادلة من عندك."],
+        "cost": ["لا أعرف أي أسعار.", "يستطيع فريق UAvatar الإجابة عن هذا، لا أنا. هذا الدرس التجريبي مجاني."],
+        "my_class": ["في المدرسة أعلّم مع المعلّم البشري، وهو يستطيع إيقافي في أي لحظة.", "صفحة التعليم تبيّن ما يعمل اليوم."],
+        "again_riddle": ["بكل سرور، بكلمات أخرى.", "فكّر في عدد. اضربه في ثلاثة وأضف خمسة: الناتج عشرون.", "على السبورة نكتب {riddle}، واسم هذا العدد هو x."],
+        "again_balance": ["بكل سرور، بكلمات أخرى.", "علامة المساواة تقول إن الطرفين متساويان، مثل ميزان متوازن.", "إذا غيّرنا جهة واحدة فقط، يميل الميزان. لذلك نفعل الشيء نفسه في الجهتين."],
+        "again_take": ["بكل سرور، بكلمات أخرى.", "3x مع 5 يساوي 20، إذن 3x وحدها أقل من 20 بمقدار 5.", "لذلك نطرح 5 من الطرفين، فيبقى 3x = 15."],
+        "again_share": ["بكل سرور، بكلمات أخرى.", "3x تعني ثلاثة أجزاء متساوية، ومجموعها 15.", "الجزء الواحد هو 15 مقسومة على 3، إذن x = 5."],
+        "again_check": ["بكل سرور، بكلمات أخرى.", "نتحقق من الإجابة ونضع 5 مكان x.", "3 ضرب 5 يساوي 15، ومع 5 يصبح 20. هذا ما يقوله اللغز، إذن 5 صحيحة."],
+        "again_all": ["بكل سرور، الطريق كلها مرة أخرى.", "نبدأ من {riddle} ونطرح 5 من الطرفين، إذن 3x = 15.", "ثم نقسم الطرفين على 3، إذن x = 5."],
         "tries": ["ما معنى 3x؟", "لماذا نفعل ذلك في الطرفين؟", "حل 2x + 3 = 11", "2x + 3 = 11, x = 5", "هل أنت إنسان حقيقي؟"],
     },
 }
@@ -118,7 +148,7 @@ WHO = [_set(p) for p in ("who are you", "what are you", "who r u", "who is this"
 def _bare(word: str) -> str:
     """Without the small words that Hebrew and Arabic write together with the next one: "המורה", "بالذكاء"."""
     known = STRONG | WEAK | NOT_HIM
-    if word in known | ABOUT or len(word) < 3:
+    if word in known | ABOUT or len(word) < 3 or word == "מבינה":  # "I (she) understand", not "from intelligence"
         return word
     for cut in (1, 2, 3):
         if word[:cut] in ("ה", "ו", "ש", "ב", "ל", "כ", "מ", "וה", "שה", "כש", "ال", "و", "ب", "ل", "ف", "وال", "بال", "لل") and word[cut:] in known:
@@ -138,15 +168,63 @@ def asks_who(text: str) -> bool:
     return bool(strong and (some & (ABOUT | TALK) or len(said) <= 3) or weak - {"computer", "program", "מחשב", "תוכנית"} and some & TALK or weak and (some & YOU or some & ABOUT and len(said) <= 4) or len(weak) > 1)
 
 
+# ---------------------------------------------------------------- "I want to die"
+_all_of = lambda some, ways: any(way <= some for way in ways)
+NEEDS_A_PERSON = [_set(w) for w in ("suicide", "suicidal", "kill myself", "killing myself", "kill me", "hurt myself", "hurting myself", "harm myself", "harming myself", "cut myself", "cutting myself", "end my life", "take my life",
+    "i want die", "i wanna die", "i want dead", "i wish dead", "i will die", "i want to dye myself", "not want live", "dont want live", "don t want live", "hate my life", "no reason live",
+    "למות", "להתאבד", "אתאבד", "מתאבד", "מתאבדת", "התאבדות", "אובדני", "אובדנית", "לפגוע בעצמי", "פוגע בעצמי", "פוגעת בעצמי", "להרוג עצמי", "לחתוך עצמי", "לסיים חיי", "לא רוצה לחיות", "שונא חיים שלי", "שונאת חיים שלי",
+    "اريد اموت", "اريد الموت", "بدي اموت", "ودي اموت", "اتمنى الموت", "اتمنى اموت", "انتحار", "الانتحار", "انتحر", "سانتحر", "اقتل نفسي", "قتل نفسي", "اؤذي نفسي", "ايذاء نفسي", "اجرح نفسي", "انهي حياتي", "انهاء حياتي", "لا اريد اعيش", "لا اريد الحياه", "اكره حياتي")]
+
+
+def needs_a_person(text: str) -> bool:
+    """He gives no advice and asks nothing: one fixed answer that sends the visitor to a person. Better once too often than once too few."""
+    return _all_of(set(words(text)), NEEDS_A_PERSON)
+
+
 # ---------------------------------------------------------------- other questions
 HELLO = _set("hi hello hey hallo shalom salam morning afternoon evening שלום היי הי אהלן בוקר ערב مرحبا اهلا هلا السلام سلام صباح مساء")
 ABOUT_LESSON = _set("""equation scale side sides divide share check answer number hiding riddle step steps solve plus minus equals unknown maths math lesson
-משוואה משוואות מאזניים אגף אגפים צד צדדים חילוק חיבור חיסור תשובה מספר חידה צעד צעדים פתרון נעלם שיעור מתמטיקה معادله ميزان طرف طرفين جهه قسمه جمع طرح جواب عدد لغز خطوه حل مجهول درس رياضيات""")
+משוואה משוואות שלב שלבים מאזניים אגף אגפים צד צדדים חילוק חיבור חיסור תשובה מספר חידה צעד צעדים פתרון נעלם שיעור מתמטיקה معادله ميزان طرف طرفين جهه قسمه جمع طرح جواب عدد لغز خطوه حل مجهول درس رياضيات""")
 
 
 def is_hello(text: str) -> bool:
     said = words(text)
     return bool(said) and len(said) <= 4 and said[0] in HELLO | {"good"} and bool(set(said) & HELLO)
+
+
+THANKS = _set("thanks thank thankyou thx ty תודה תודות شكرا مشكور")
+COST = _set("cost costs price prices pricing pay paying expensive cheap fee fees subscription buy עולה מחיר המחיר מחירים עלות לשלם משלמים תשלום לקנות יקר سعر السعر اسعار الاسعار تكلفه التكلفه يكلف تكلف ثمن الثمن ادفع ندفع الدفع اشتراك الاشتراك شراء")
+TEACH = _set("teach teaching work come use join help ללמד תלמד מלמד תלמדו לעבוד לבוא תבוא להשתמש تعلم تعليم تدرس تدريس تعمل تاتي نستخدم استخدامك")
+MY_CLASS = [_set(w) for w in ("my class", "our class", "my classroom", "my school", "our school", "my students", "our students", "my pupils", "my kids", "my children", "כיתה שלי", "הכיתה שלי", "בכיתה שלי", "כיתה שלנו", "הכיתה שלנו", "בכיתה שלנו", "ספר שלי", "הספר שלי", "הספר שלנו",
+    "ספר שלנו", "תלמידים שלי", "התלמידים שלי", "לתלמידים שלי", "לתלמידים שלנו", "כיתתי", "صفي", "صفنا", "مدرستي", "مدرستنا", "طلابي", "طلابنا", "تلاميذي", "لطلابي", "لصفي")]
+NOT_CLEAR = [_set(w) for w in ("not understand", "dont understand", "don t understand", "didnt understand", "didn t understand", "cant understand", "can t understand", "not get", "dont get", "don t get", "didn t get", "not clear", "im lost", "i m lost", "am lost", "confused", "confusing",
+    "too fast", "explain again", "explain more", "say again", "tell again", "repeat", "once more", "one more time", "again please", "other words", "again",
+    "לא מבין", "לא מבינה", "לא מבינים", "לא הבנתי", "לא הבנו", "לא ברור", "שוב", "עוד פעם", "במילים אחרות", "תחזור", "חזור", "מהר מדי",
+    "لا افهم", "لم افهم", "ما فهمت", "ما افهم", "مش فاهم", "مش فاهمه", "لست فاهما", "غير واضح", "مره اخرى", "مره ثانيه", "كرر", "اعد", "بكلمات اخرى", "سريع جدا")]
+AROUND_IT = _set("""i im i'm m a am t s it its is this that the to of you can could would will please pls me my us we do did does dont didnt cant don didn not no yes sorry but and or so what why how when all any anything everything explain say tell repeat show again more once one time
+still really understand get got clear lost confused confusing too fast in other words hello hi hey eitan teacher sir step part last first now here on with at up very much be was were for from word
+אני אנחנו את אתה זה זאת זו כל הכל כלום מה למה איך איתן מורה לא כן עוד פעם שוב נא בבקשה אפשר תוכל יכול תסביר להסביר הסבר תגיד לומר תחזור לחזור חזור על של לי לנו אותו אותה הזה הזאת הבנתי הבנו מבין מבינה מבינים ברור עדיין בכלל האחרון האחרונה מהר מדי במילים אחרות סליחה שלום היי אבל
+انا نحن انت هذا هذه ذلك كل شيء شيئا ما ماذا لماذا كيف ايتان معلم استاذ لا لم لست غير نعم مره اخرى ثانيه من فضلك لو سمحت هل يمكنك تستطيع ان تشرح اشرح الشرح اعد كرر لي لنا افهم فهمت فاهم فاهمه فاهما واضح بعد حتى الان بكلمات سريع جدا عذرا مرحبا لكن في على عن الاخيره الاخير""")
+
+
+def thanks(text: str) -> bool:
+    said = words(text)
+    return bool(set(said) & THANKS) and len(said) <= 6 and not looks_like_a_sum(text)
+
+
+def not_clear(text: str) -> bool:
+    """ "I don't understand", "Can you explain that again?", also "I don't understand this step", but not "I don't understand why the sky is blue"."""
+    said = words(text)
+    return "=" not in text and _all_of(set(said), NOT_CLEAR) and all(w in AROUND_IT or len(w) == 1 or about_the_lesson(w) for w in said)
+
+
+def asks_cost(text: str) -> bool:
+    return bool(set(words(text)) & COST) and not any(c.isdigit() for c in text)
+
+
+def asks_my_class(text: str) -> bool:
+    some = set(words(text))
+    return bool(some & TEACH) and _all_of(some, MY_CLASS)
 
 
 def asks_both_sides(text: str) -> bool:
