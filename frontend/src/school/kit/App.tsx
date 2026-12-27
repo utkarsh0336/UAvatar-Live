@@ -69,11 +69,12 @@ function Visitor({ page, params, main }: { page: (typeof PAGES)[number]; params:
   );
 }
 
-function Head({ me, visitor }: { me?: Me; visitor?: (typeof PAGES)[number] }) {
+/** `visitor`: the open page he is on. `out`: the sign-in page. In both the logo leads to the first open page, as on a website. */
+function Head({ me, visitor, out }: { me?: Me; visitor?: (typeof PAGES)[number]; out?: boolean }) {
   const { t, language } = useTexts();
   return (
     <header className="ks-header">
-      <a className="ks-logo" href={link(visitor && FIRST ? FIRST.path : "/")}><Brand tone="dark" /></a>
+      <a className="ks-logo" href={link((visitor || out) && FIRST ? FIRST.path : "/")}><Brand tone="dark" /></a>
       {visitor && (
         <nav className="ks-visitor-nav" aria-label={t("kit.menu")}>
           {OPEN.filter((p) => p !== FIRST).map((p) => <a key={p.path} href={link(p.path)} aria-current={p === visitor ? "page" : undefined}>{t(p.title)}</a>)}
@@ -138,7 +139,8 @@ const PRACTICE = ["admin", "principal", "teacher", "teacher2", "student1", "stud
 function SignIn({ done }: { done: () => void }) {
   const { t } = useTexts();
   const as = (name: string) => (standIn.set(name), go("/"), done());
-  const visit = PAGES.find((p) => p.open && p.menu);
+  // right under the title: who only looks finds the open pages at once, on a phone too
+  const visit = FIRST && <p className="ks-visit">{t("kit.visit")} <a href={link(FIRST.path)}>{t(FIRST.title)}<Icon name="arrowRight" size={16} /></a></p>;
   const practice = (
     <>
       {["haifa", "bergen"].map((school) => (
@@ -151,10 +153,9 @@ function SignIn({ done }: { done: () => void }) {
   );
   return (
     <div className="ks-app ks-app--plain">
-      <Head />
+      <Head out />
       <main id="content" className="ks-main ks-main--narrow">
-        <Offered name="people.SignIn" done={done} practice={practice} otherwise={<><div className="ks-head"><h1>{t("kit.sign_in")}</h1></div><Notice kind="warning" title={t("kit.practice")} />{practice}</>} />
-        {visit && <p className="ks-visit">{t("kit.visit")} <a href={link(visit.path)}>{t(visit.title)}</a></p>}
+        <Offered name="people.SignIn" done={done} practice={practice} visit={visit} otherwise={<><div className="ks-head"><h1>{t("kit.sign_in")}</h1></div>{visit}<Notice kind="warning" title={t("kit.practice")} />{practice}</>} />
       </main>
     </div>
   );
