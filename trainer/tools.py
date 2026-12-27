@@ -32,6 +32,8 @@ TOOLS = {
     "finish": Tool(("cutout", "between", "tip"), "trainer/steps/finish_program.py", 4.0, small=True),
     "voxcpm": Tool(("voice",), "trainer/steps/voice_program.py", 5.8, ("voice.make", "voice.read", "voice.train", "voice.prove", "lesson.make")),
 }
+if os.environ.get("TRAINER_CLIPS") == "full":  # a large rented card (Modal): the whole model in 16 bit, 20 steps with guidance. The owner's decision of 27 December 2026
+    TOOLS["clips"] = Tool(("clips-full",), "trainer/steps/clips_full_program.py", 80.0, ("clip.make",))
 
 
 class Ended(Exception):

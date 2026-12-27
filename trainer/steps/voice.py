@@ -70,7 +70,7 @@ def train(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]
     with zipfile.ZipFile(given / job.inputs["sound"]) as z:
         z.extractall(reading)
     done = ask({"train": str(reading), "to": str(out / ADDON), "styles": styles, "rounds": job.settings.get("rounds", ROUNDS), "batch": job.settings.get("batch", BATCH),
-                "most": job.settings.get("most", 0)})
+                "most": job.settings.get("most", 0), "exact": job.settings.get("exact", 0)})
     states = []
     for state, about in zip(done["states"], done["history"][1:]):
         made = [sentence(ask, text, about=style("calm"), like=_file(job, given, "voice"), addon=state, names=STUDENTS, tries=1, seed=7 + n) for n, text in enumerate(done["kept_back"])]
