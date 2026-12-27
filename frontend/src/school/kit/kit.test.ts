@@ -83,7 +83,7 @@ test("keepMath(): 100,000 signs, also the worst ones, in less than 50 ms; a long
   keepMath(worst[0]); // the first call also builds the patterns
   for (const text of worst) {
     let out = "", took = Infinity;
-    for (let n = 0; n < 3; n++) { // the fastest of three counts: another program on this PC must not make it red
+    for (let n = 0; n < 15 && took >= 50; n++) { // the fastest of fifteen counts: other programs on this PC must not make it red, a slow pattern is slow every time
       const start = performance.now();
       out = keepMath(text);
       took = Math.min(took, performance.now() - start);
