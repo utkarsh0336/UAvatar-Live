@@ -8,6 +8,7 @@
     python -m trainer practice   shows one practice run in this window, about a minute
     python -m trainer voice      loads the voice and the ear for questions in the live lesson, 1.3 GB, once: for the desktop
     python -m trainer lips       `lips <recording of the page>` measures how far the lips are from the voice
+    python -m trainer gpu        the rented card of Modal for prompt 14: `gpu plan`, `gpu step a`, `gpu proof`; all words: `gpu help`
     python -m trainer.store      the large free models: list, get, check. `get pictures` is what the graphics card of this PC needs for pictures and poses
     python -m trainer contract   writes openapi.json, the examples and the types of the pages again, after a change in trainer/contract
 
@@ -115,7 +116,7 @@ def tests(exe: Path, more: list[str]) -> int:
 
 
 def main() -> None:
-    in_window = {"practice": ["-m", "trainer.service.practice_run"], "contract": ["-m", "trainer.contract"], "voice": ["-m", "trainer.voice_models"], "index": ["-m", "trainer.service", "index"], "lips": ["-m", "trainer.checks.lips"]}
+    in_window = {"practice": ["-m", "trainer.service.practice_run"], "contract": ["-m", "trainer.contract"], "voice": ["-m", "trainer.voice_models"], "index": ["-m", "trainer.service", "index"], "lips": ["-m", "trainer.checks.lips"], "gpu": ["-m", "trainer.gpu"]}
     sys.stdout.reconfigure(errors="replace")  # a window that cannot show ₹ or an accent gets a sign in its place, not a crash
     word = sys.argv[1] if len(sys.argv) > 1 else ""
     if word not in ("", "try", "test", *in_window):
