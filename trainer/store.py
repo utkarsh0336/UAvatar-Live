@@ -62,6 +62,9 @@ MODELS = {  # by the id in trainer/data/models.json
         Model("", "lightx2v/Wan2.2-Distill-Loras", "57adea585d1d21085e2dfc91ce3c7b646cdd9345", ("wan2.2_i2v_A14b_*_noise_lora_rank64_lightx2v_4step_1022.safetensors",), "apache-2.0"),
         Model("", "Wan-AI/Wan2.2-I2V-A14B-Diffusers", "596658fd9ca6b7b71d5057529bbf319ecbc61d74", ("vae/*", "tokenizer/*", "transformer/config.json", "text_encoder/config.json"), "apache-2.0"),
         Model("", "city96/umt5-xxl-encoder-gguf", "b535255bee98c2b0a59ea7c0ae2dcd0c6657b3b7", ("umt5-xxl-encoder-Q6_K.gguf",), "apache-2.0"))),
+    # The whole model, in 32 bit as its makers give it (117.5 GB): only for a large rented card, in the Volume of Modal. steps/clips_full_program.py says how
+    "clips-full": Model("Wan2.2-I2V-A14B-full", "Wan-AI/Wan2.2-I2V-A14B-Diffusers", "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+                        ("transformer/*", "transformer_2/*", "text_encoder/*", "tokenizer/*", "vae/*", "scheduler/*", "model_index.json"), "apache-2.0", "clips", 3.0),
     # The three small ones that finish a clip share one Python and one program (steps/finish_program.py)
     "cutout": Model("BiRefNet", "ZhengPeng7/BiRefNet", "ee8863f3d5a45cee9a24359528309b5b8b8ced06",
                     ("BiRefNet_config.py", "birefnet.py", "config.json", "model.safetensors"), "mit", "finish", 3.0),
