@@ -351,6 +351,9 @@ def do(id: UUID, what: Do, me: Person = need("teacher")) -> Session:
         avatar = teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan")
         sid, act = str(row["id"]), what.what
         if act == "start":
+            # module 12: asked again before each start, not only when planning: the licence may have ended, or the hours of the month be used up, since then
+            if not ask("licences.allows", c, me.school_id, "session", stand_in=True):
+                raise Refused(403, "The licence of the school does not allow a lesson with the avatar now.", "Ask the administrator of your school.", code="no_licence")
             row = change(c, me, row, "running")
             later = (avatar.start, sid, row["body"] or {}, 0.0)
         elif act == "stop":
