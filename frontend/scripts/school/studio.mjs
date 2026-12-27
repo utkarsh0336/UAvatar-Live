@@ -96,6 +96,7 @@ try {
   ok("four voices to choose from", (await page.locator(".sd-voices .sd-choice").count()) === 4);
   ok("the voices say that they are English for now", await page.getByText("The voices speak English for now").isVisible());
   await page.waitForFunction(() => [...document.querySelectorAll(".sd-voices audio")].every((a) => a.src.startsWith("blob:")), null, { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelectorAll(".sd-voices .sd-play button").length === 4, null, { timeout: 20000 }).catch(() => undefined);
   const players = await page.evaluate(() => [...document.querySelectorAll(".sd-voices .sd-choice")].map((c) => c.querySelector(".sd-play button")?.getBoundingClientRect().width ?? 0));
   ok(`every voice has its own play button (${players.map(Math.round).join(", ")} px)`, players.length === 4 && players.every((w) => w >= 40));
   const speedSet = await page.evaluate(async () => {
@@ -121,8 +122,8 @@ try {
   await page.getByText("Waiting for UAvatar's yes").first().waitFor({ timeout: 15000 });
   const owner = await open("platform@uavatar");
   await go(owner, "/studio/queue");
-  const asked = owner.locator(".ks-card, section", { hasText: NAME }).first();
-  await owner.waitForFunction(() => [...document.querySelectorAll(".sd-gallery img")].length >= 8, null, { timeout: 30000 }).catch(() => undefined);
+  const asked = owner.locator("section.ks-card", { hasText: NAME }).first();
+  await asked.locator(".sd-gallery img").nth(7).waitFor({ timeout: 30000 }).catch(() => undefined);
   ok("UAvatar's admin sees every picture of the request", (await asked.locator(".sd-gallery img").count()) === 8);
   const yes = asked.getByRole("button", { name: "Yes", exact: true });
   ok("no yes before the admin looked", await yes.isDisabled());
@@ -134,7 +135,7 @@ try {
   await page.reload();
   await page.getByText("UAvatar said yes after looking at the pictures.").waitFor({ timeout: 15000 }).then(() => ok("the maker reads what the yes really means", true), () => ok("the maker reads what the yes really means", false));
   await page.getByRole("button", { name: "Start the practice training" }).click();
-  await page.getByText("The avatar is being trained").waitFor({ timeout: 20000 });
+  await page.getByText("Practice training: the stand-ins are being made").waitFor({ timeout: 20000 });
   await shot(page, "6-training-en");
   await page.getByRole("heading", { name: "Look and listen", exact: true }).waitFor({ timeout: 240000 });
   await page.waitForTimeout(1500);

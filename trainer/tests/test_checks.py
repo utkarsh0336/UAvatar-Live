@@ -73,8 +73,9 @@ def seen(degrees: float | None, sure=1.0, frame="head", faces=1) -> photos.Seen:
 class Photos(unittest.TestCase):
     def test_a_blurred_photo_and_one_without_a_person(self):
         from PIL import ImageFilter
-        rng = np.random.default_rng(7)
-        sharp = Image.fromarray(rng.integers(0, 255, (1200, 1200, 3), dtype=np.uint8))
+        sharp = grey(1200, 1200, 128)
+        for i in range(12):  # shapes with sharp edges, as a face and its background have
+            ImageDraw.Draw(sharp).ellipse((60 + 80 * i, 100 + 60 * i, 400 + 60 * i, 500 + 50 * i), fill=(30 + 18 * i,) * 3)
         self.assertTrue(photos.sharp(sharp).ok)
         self.assertEqual(photos.sharp(sharp.filter(ImageFilter.GaussianBlur(12))).say, "Too blurred")
         self.assertIsNone(photos.sharp(grey(1200, 1200, 128)).ok)  # one colour: nothing to judge, and it stops nothing

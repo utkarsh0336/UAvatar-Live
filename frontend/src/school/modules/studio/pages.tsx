@@ -688,7 +688,7 @@ function Ready({ a }: StepProps) {
     <>
       <Card title={t(a.practice ? "studio.ready.title_practice" : "studio.ready.title")}>
         <p className="sd-lead">{t("studio.ready.about")}</p>
-        {a.practice && <Notice title={t("studio.ready.practice")}>{t("studio.real.needs")}</Notice>}
+        {a.practice && <Notice title={t("studio.ready.practice")}><p>{t("studio.real.needs")}</p><p>{t("studio.ready.now")}</p></Notice>}
         <HearIt a={a} />
       </Card>
       <Results a={a} />
