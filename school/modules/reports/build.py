@@ -76,6 +76,7 @@ def mine(c: psycopg.Connection, me: Person) -> dict:
     subjects = c.execute("""select distinct j.id::text as id, j.name from core.subject j
                             where exists (select from core.teaches t where t.subject_id = j.id and t.class_id = any(%(ids)s::uuid[]))
                                or exists (select from core.session s where s.subject_id = j.id and s.class_id = any(%(ids)s::uuid[])) order by j.name""", {"ids": classes}).fetchall()
+    subjects = [{**j, "name": count.subject_name(j["name"])} for j in subjects]
     students: list[dict] = []
     if me.is_a("student", "guardian") and not is_trustee(me):
         own = sorted(rights.students(c, me))
@@ -183,6 +184,7 @@ def subject(c: psycopg.Connection, me: Person, subject_id: str, since: date | No
         groups.append({"id": k, "name": names[k][0], "students": _now_in(members, k), **tally(by_class.get(k, [])), "held": len(lessons),
                        "present": sum(len(seats[s["id"]][1]) for s in lessons), "expected": sum(len(seats[s["id"]][0]) for s in lessons)})
     topic_names = count.topic_names(c, {subject_id})
+    row = {**row, "name": count.subject_name(row["name"])}
     return {"practice": practice(), "rules": RULES, "period": stamp(c, since, until), "subject": row, "totals": {**tally(rows), "held": len(found)},
             "classes": groups, "topics": count.topics_of_class(rows, topic_names, {subject_id: row["name"]}), "weeks": count.weeks(rows)}
 

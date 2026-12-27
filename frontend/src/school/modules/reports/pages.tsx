@@ -95,10 +95,11 @@ function useDay() {
 
 /** The time of a report: everything, the last four weeks, or the last week. */
 function usePeriod() {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   const [period, setPeriod] = useState("all");
   const since = period === "all" ? "" : new Date(Date.now() - (period === "4w" ? 28 : 7) * 86400000).toISOString().slice(0, 10);
-  return { period, setPeriod, query: since ? `since=${since}` : "", label: t(`reports.period.${period}`) };
+  // the language too: the service names subjects and topics in the language of the page, as module 5 does
+  return { period, setPeriod, query: `${since ? `since=${since}&` : ""}language=${language}`, label: t(`reports.period.${period}`) };
 }
 
 /** On paper: what the report covers, on which level, and when it was made, at the clock of the school. The file for Excel says the same in its first lines. */
@@ -246,9 +247,9 @@ function Lessons({ lessons, own, home, alone }: { lessons: Lesson[]; own?: boole
     <Card title={t("reports.lessons")}>
       <p className="uav-muted">{t("reports.lessons_about")}</p>
       <Table title={t("reports.lessons")} rows={rows} rowKey={(x) => x.id} columns={[
-        { title: t("reports.date"), cell: (x) => (x.say ? "–" : date(x.day)) },
+        { title: t("reports.date"), cell: (x) => (x.say ? <strong>{x.say}</strong> : date(x.day)) },
         { title: t("reports.subject"), cell: (x) => (x.say ? "–" : <span dir="auto">{x.subject}</span>) },
-        { title: t("reports.lesson"), cell: (x) => (x.say ? <strong>{x.say}</strong> : <span dir="auto">{x.lesson || "–"}</span>) },
+        { title: t("reports.lesson"), cell: (x) => (x.say ? "–" : <span dir="auto">{x.lesson || "–"}</span>) },
         own
           ? { title: t("reports.there"), cell: (x) => (x.say ? "–" : x.present ? <Pill kind="good">{t("reports.yes")}</Pill> : <Pill kind="warning">{t("reports.no")}</Pill>) }
           : { title: t("reports.present"), cell: (x) => (x.say ? "–" : t("reports.of", { a: n(Number(x.present)), b: n(x.enrolled ?? 0) })), number: true },
@@ -279,8 +280,8 @@ function Loading({ error, again }: { error?: Refused; again: () => void }) {
 
 /** The start of "Reports": a student sees his own report at once; everybody else chooses. */
 function Start({ me }: { me: Me }) {
-  const { t } = useTexts();
-  const { data, error, again } = useCall<Mine>("/reports/mine");
+  const { t, language } = useTexts();
+  const { data, error, again } = useCall<Mine>(`/reports/mine?language=${language}`);
   if (!data) return <><PageHead title={t("reports.title")} /><Loading error={error} again={again} /></>;
   if (me.roles.includes("student") && data.students.length === 1) return <StudentReport id={data.students[0].id} />;
   const cards: { href: string; title: string; text: string; icon: "user" | "layout" | "compass" | "shield" | "check" | "chat" }[] = [
@@ -626,7 +627,7 @@ interface DayData {
 
 /** The report of the day (UTemplates): the teacher, the class in charge, the principal, the trustee. Each level adds up the one below. */
 function DayReport({ me }: { me: Me }) {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   const date = useDay();
   const { n, pct } = useNumbers();
   const query = new URLSearchParams(window.location.hash.split("?")[1]);
@@ -634,7 +635,7 @@ function DayReport({ me }: { me: Me }) {
   const [level, setLevel] = useState<Level>((query.get("level") as Level) || fallback);
   const [on, setOn] = useState(query.get("on") ?? "");
   const allowed = me.roles.some((r) => r === "teacher" || r === "school_admin") || me.positions.includes("trustee");
-  const { data, error, again } = useCall<DayData>(allowed ? `/reports/day?level=${level}${on ? `&on=${on}` : ""}` : "");
+  const { data, error, again } = useCall<DayData>(allowed ? `/reports/day?level=${level}${on ? `&on=${on}` : ""}&language=${language}` : "");
   const topic = useTopic();
   if (!allowed) return <NoRight title={t("reports.day_title")} />;
   const body = (d: DayData): ReactNode => {
@@ -705,12 +706,12 @@ const UP: Record<Level, string> = { teacher: "reports.send.teacher", class: "rep
 let toldAt = 0; // one message "sent" at a time, also when the button is pressed twice
 
 function Send({ data, done }: { data: DayData; done: () => void }) {
-  const { t, date } = useTexts();
+  const { t, date, language } = useTexts();
   const [wrong, setWrong] = useState<Refused>();
   const [note, setNote] = useState(data.sent.mine?.note ?? "");
   const at = (x: string) => date(x, { dateStyle: "short", timeStyle: "short", timeZone: data.period.zone }); // the clock of the school
   const send = () =>
-    call("POST", "/reports/day/send", { on: data.day, level: data.level, note }).then(() => {
+    call("POST", `/reports/day/send?language=${language}`, { on: data.day, level: data.level, note }).then(() => {
       if (Date.now() - toldAt > 6000) tell(t("reports.sent"));
       toldAt = Date.now();
       done();

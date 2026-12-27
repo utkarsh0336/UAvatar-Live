@@ -92,7 +92,7 @@ def sheets(kind: str, report: dict, language: str, who: str = "") -> tuple[str, 
                                   *[[sub["name"], named(x), x["answers"], x["right"], x["wrong"], x["waiting"], _pct(x["level"]), w[x["word"]]] for sub in report["subjects"] for x in sub["topics"]]]))
         out.append((w["lessons"], [[w["date"], w["subject_"], w["lesson"], w["there"], w["answers"], w["right"], w["wrong"]],
                                    *[[_day(x["day"]), x["subject"], x["lesson"], w["yes"] if x["present"] else w["no"], x["answers"], x["right"], x["wrong"]] for x in report["lessons"]],
-                                   *[["", "", w[key], "", x["answers"], x["right"], x["wrong"]] for key, x in (("at_home", report["home"]), ("own_practice", report["own"])) if x["answers"]]]))
+                                   *[[w[key], "", "", "", x["answers"], x["right"], x["wrong"]] for key, x in (("at_home", report["home"]), ("own_practice", report["own"])) if x["answers"]]]))
         name = s["name"]
     elif kind == "class":
         k = report["class"]
@@ -175,4 +175,4 @@ def _lessons(w: dict, lessons: list[dict], home: dict) -> tuple[str, list[list]]
     """The lessons of a class, and under them one line for the quizzes at home: together they are the total of the summary."""
     return (w["lessons"], [[w["date"], w["subject_"], w["lesson"], w["teacher"], w["present"], w["enrolled"], w["answers"], w["right"], w["wrong"]],
                            *[[_day(x["day"]), x["subject"], x["lesson"], x["teacher"], x["present"], x["enrolled"], x["answers"], x["right"], x["wrong"]] for x in lessons],
-                           *([["", "", w["at_home"], "", "", "", home["answers"], home["right"], home["wrong"]]] if home["answers"] else [])])
+                           *([[w["at_home"], "", "", "", "", "", home["answers"], home["right"], home["wrong"]]] if home["answers"] else [])])

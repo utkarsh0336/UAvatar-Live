@@ -106,8 +106,13 @@ def test_the_numbers_of_a_report_equal_the_stored_answers(client, as_, made, hai
     group = a_class(client, as_, "teacher@haifa", "8A")
     report = client.get(f"/reports/class/{group}", headers=as_("teacher@haifa")).json()
     with db.school(haifa) as c:  # the second way: straight from the events, without count.py; the class of the lesson, or outside a lesson the one the answer names
-        mine_ = """select count(*) as answers, count(*) filter (where e.data->>'right' = 'true') as right, count(*) filter (where e.data->>'right' = 'false') as wrong
+        # an answer to a quiz: right or wrong only by the mark the teacher gave out (released), its newest; otherwise the right of the event
+        mine_ = """select count(*) as answers, count(*) filter (where g.right) as right, count(*) filter (where not g.right) as wrong
                    from core.event e left join core.session s on s.id = e.session_id
+                   left join lateral (select case when e.data ? 'quiz' then (
+                       select coalesce(m.correct, m.points >= m.out_of) from learning.answer a join learning.quiz z on z.id = a.quiz_id join learning.mark m on m.answer_id = a.id
+                       where z.released_at is not null and a.quiz_id::text = e.data->>'quiz' and a.question_id::text = e.data->>'question' and a.person_id = e.person_id
+                       order by m.at desc limit 1) else (e.data->>'right')::boolean end as right) g on true
                    where e.kind = 'answer.given' and coalesce(s.class_id::text, e.data->>'class') = %(k)s::text
                      and e.person_id in (select person_id from core.class_student where class_id = %(k)s::uuid)"""
         direct = c.execute(mine_, {"k": group}).fetchone()

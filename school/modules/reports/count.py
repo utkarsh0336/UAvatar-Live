@@ -14,7 +14,10 @@ Counting everything again from zero gives the same numbers: nothing here is kept
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, timedelta
+from typing import Iterator
 
 import psycopg
 
@@ -44,14 +47,17 @@ def zone(c: psycopg.Connection) -> str:
 def answers(c: psycopg.Connection, people: list[str], since: date | None = None, until: date | None = None) -> list[dict]:
     """Every answer of these students, once: the last one of each question in each lesson (outside a lesson: in each quiz, or else each day).
     Subject and class come from the lesson; an answer outside a lesson (a quiz at home) names them itself (module 5), and one without a class
-    (practice a student does for himself) has class None: it counts only in the student's own report."""
+    (practice a student does for himself) has class None: it counts only in the student's own report.
+    An answer to a quiz of module 5 is right or wrong only by the mark the teacher gave out (learning.marks: his word, also a later correction);
+    until the marks of its quiz are given out it counts as answered and waiting, in every report."""
     if not people:
         return []
     once = "e.person_id, coalesce(e.session_id::text, e.data->>'quiz', ((e.at at time zone %(zone)s)::date)::text), coalesce(e.data->>'question', e.id::text)"
-    return c.execute(f"""select distinct on ({once}) e.id::text as id, e.person_id::text as person, e.session_id::text as session, e.at,
+    rows = c.execute(f"""select distinct on ({once}) e.id::text as id, e.person_id::text as person, e.session_id::text as session, e.at,
                                 (e.at at time zone %(zone)s)::date as day, coalesce(e.data->>'topic', '') as topic,
                                 case e.data->>'right' when 'true' then true when 'false' then false end as right,
-                                coalesce(s.subject_id::text, e.data->>'subject') as subject, coalesce(s.class_id::text, e.data->>'class') as class
+                                coalesce(s.subject_id::text, e.data->>'subject') as subject, coalesce(s.class_id::text, e.data->>'class') as class,
+                                e.data->>'quiz' as quiz, e.data->>'question' as question
                          from core.event e left join core.session s on s.id = e.session_id join core.person p on p.id = e.person_id
                          where e.kind = 'answer.given' and e.person_id = any(%(people)s::uuid[])
                            and (p.left_on is null or (e.at at time zone %(zone)s)::date < p.left_on)
@@ -59,6 +65,18 @@ def answers(c: psycopg.Connection, people: list[str], since: date | None = None,
                            and (%(until)s::date is null or (e.at at time zone %(zone)s)::date <= %(until)s::date)
                          order by {once}, e.at desc, e.id desc""",
                      {"zone": zone(c), "people": people, "since": since, "until": until}).fetchall()
+    return given_out(c, people, rows)
+
+
+def given_out(c: psycopg.Connection, people: list[str], rows: list[dict]) -> list[dict]:
+    """The mark of an answer to a quiz: the one the teacher gave out, or none yet (waiting). Answers without a quiz keep the right of their event."""
+    if not any(r["quiz"] for r in rows):
+        return rows
+    marks = {(m["person"], m["quiz"], m["question"]): m["right"] for m in offers.ask("learning.marks", c, people, stand_in=[]) or []}
+    for r in rows:
+        if r["quiz"]:
+            r["right"] = marks.get((r["person"], r["quiz"], r["question"]))
+    return rows
 
 
 def tally(rows: list[dict]) -> dict:
@@ -108,11 +126,31 @@ def weeks(rows: list[dict]) -> list[dict]:
     return [{"week": w.isoformat(), **tally(by[w]), "students": len({r["person"] for r in by[w]})} for w in sorted(by)]
 
 
+# The language of the page (or of the file for Excel) that asked for a report: the names of subjects and topics are said in it, as on the pages of module 5.
+LANGUAGE: ContextVar[str] = ContextVar("reports_language", default="en")
+SUBJECT_NAMES = {"Mathematics": {"he": "מתמטיקה", "ar": "الرياضيات"}, "Science": {"he": "מדעים", "ar": "العلوم"},
+                 "English": {"he": "אנגלית", "ar": "الإنجليزية"}, "History": {"he": "היסטוריה", "ar": "التاريخ"}}  # the same as learning.subject.* of module 5
+
+
+@contextmanager
+def speaking(language: str) -> Iterator[None]:
+    """with count.speaking("he"): the report built inside names its subjects and topics in Hebrew."""
+    token = LANGUAGE.set(language)
+    try:
+        yield
+    finally:
+        LANGUAGE.reset(token)
+
+
+def subject_name(name: str) -> str:
+    return SUBJECT_NAMES.get(name, {}).get(LANGUAGE.get(), name)
+
+
 def topic_names(c: psycopg.Connection, subjects: set[str | None]) -> dict[str, str]:
-    """The names of the topics from module 5, or those of the practice lesson until it is there."""
+    """The names of the topics from module 5 in the language of the page, or those of the practice lesson until it is there."""
     names = {t["code"]: t["name"] for t in PRACTICE_TOPICS}
     for subject in sorted(s for s in subjects if s):
-        for t in offers.ask("learning.topics", c, subject, stand_in=PRACTICE_TOPICS) or []:
+        for t in offers.ask("learning.topics", c, subject, language=LANGUAGE.get(), stand_in=PRACTICE_TOPICS) or []:
             names[t["code"]] = t["name"]
     return names
 
@@ -128,7 +166,7 @@ def named(code: str, names: dict[str, str]) -> str:
 
 
 def subjects(c: psycopg.Connection) -> dict[str, str]:
-    return {str(r["id"]): r["name"] for r in c.execute("select id, name from core.subject").fetchall()}
+    return {str(r["id"]): subject_name(r["name"]) for r in c.execute("select id, name from core.subject").fetchall()}
 
 
 def topics_of_class(rows: list[dict], names: dict[str, str], subject_names: dict[str, str]) -> list[dict]:
@@ -155,7 +193,7 @@ def held(c: psycopg.Connection, classes: list[str], since: date | None = None, u
     """The lessons that took place in these classes: begun, so ended or still running."""
     if not classes:
         return []
-    return c.execute("""select s.id::text as id, s.class_id::text as class, s.subject_id::text as subject, s.teacher_id::text as teacher, k.name as class_name,
+    found = c.execute("""select s.id::text as id, s.class_id::text as class, s.subject_id::text as subject, s.teacher_id::text as teacher, k.name as class_name,
                                j.name as subject_name, coalesce(l.title, '') as lesson, s.started_at, s.ended_at, (s.started_at at time zone %(zone)s)::date as day,
                                to_char(s.started_at at time zone %(zone)s, 'HH24:MI') as starts,
                                coalesce(p.shown_name, '') as teacher_name
@@ -165,6 +203,7 @@ def held(c: psycopg.Connection, classes: list[str], since: date | None = None, u
                           and (%(since)s::date is null or (s.started_at at time zone %(zone)s)::date >= %(since)s::date)
                           and (%(until)s::date is null or (s.started_at at time zone %(zone)s)::date <= %(until)s::date)
                         order by s.started_at""", {"zone": zone(c), "classes": classes, "since": since, "until": until}).fetchall()
+    return [{**s, "subject_name": subject_name(s["subject_name"])} for s in found]
 
 
 def members(c: psycopg.Connection, classes: list[str]) -> list[dict]:
