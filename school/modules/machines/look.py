@@ -1,11 +1,19 @@
 """What is looked at, and how. Every check only looks: it never starts, stops or changes a machine, a container, a volume, a tunnel or a paid service.
 
-Each thing gets one plain state: works, slow, down or not_set_up; `why` is a fixed word, the page has its text and what to do.
-Groups: school (its service, pages, database, the knowledge door), module1 (the service of the avatar), gpu (the places for GPUs), pc (this PC).
+Each thing gets one plain state; `why` is a fixed word, the page has its text and what to do. One rule for all of them:
+
+    works, slow    only when the thing itself was asked just now and answered; `answered` is the time of that answer
+    down           it was asked and did not answer, or something is wrong that somebody has to see
+    off            it is normally not running on this PC (the service of module 1). Only one that was on and fell is "down": watch.py knows what was before
+    not_checked    nobody asked it: it is only installed, only entered in a list, or cannot be asked now. Never "works"
+    not_set_up     it is not there
+
+Groups: school (its service, pages, database, the knowledge door), module1 (the service of the avatar), gpu (the places for GPUs), money (the ledger), pc (this PC).
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import socket
@@ -19,11 +27,14 @@ from urllib.parse import urlsplit
 
 import httpx
 import psutil
+import psycopg
 
 from school import db
 from school.app import names
+from school.offers import ask
 from school.settings import data, page, practice
 
+from . import modal as rented
 from . import money
 
 STARTED = datetime.now(UTC)  # when this service began: "since" of the school's own service
@@ -31,15 +42,18 @@ SLOW_DATABASE_MS, SLOW_ANSWER_MS = 500, 1500
 MEMORY_LOW, MEMORY_VERY_LOW = 0.12, 0.06  # of all memory still available
 DISK_LOW, DISK_VERY_LOW = (0.10, 10.0), (0.03, 2.0)  # share free, and GB free
 BUSY = 90.0  # percent of the processor
+STARTING = 60  # seconds that the pages may take to start beside this service
+MODEL_LEAST = 1_000_000  # bytes: a model smaller than that is a broken file
 
 
 @dataclass
 class Seen:
     what: str
     group: str
-    state: str  # works, slow, down, not_set_up
+    state: str  # works, slow, down, off, not_checked, not_set_up
     why: str = ""
     numbers: dict = field(default_factory=dict)
+    answered: datetime | None = None  # when it really answered; everything() fills it in for what was asked in this look
 
 
 def _ms(since: float) -> int:
@@ -54,6 +68,11 @@ def _open(host: str, port: int, seconds: float = 0.5) -> bool:
         return False
 
 
+def _twice(ask_it, wait: float = 0.7):
+    """One lost answer on a full PC is no outage: asked again once before it counts."""
+    return ask_it() or (time.sleep(wait), ask_it())[1]
+
+
 # --- the school ---------------------------------------------------------------------------------------------------------------------------------
 def school() -> Seen:
     """It answers, or this would not run."""
@@ -61,45 +80,82 @@ def school() -> Seen:
 
 
 def pages() -> Seen:
-    if address := os.environ.get("SCHOOL_PAGES_URL", ""):
+    address = os.environ.get("SCHOOL_PAGES_URL", "") or (f"http://127.0.0.1:{page()}/school.html" if practice() else "")
+    if not address:
+        return Seen("pages", "school", "not_set_up", "no_pages_address")
+    took = 0
+
+    def answers() -> bool:
+        nonlocal took
         began = time.monotonic()
         try:
-            ok = httpx.get(address, timeout=3).status_code < 400
+            return httpx.get(address, timeout=3, follow_redirects=True).status_code < 400
         except httpx.HTTPError:
-            ok = False
-        ms = _ms(began)
-        return Seen("pages", "school", ("slow" if ms > SLOW_ANSWER_MS else "works") if ok else "down", "" if ok else "no_answer", {"ms": ms})
-    if not practice():
-        return Seen("pages", "school", "not_set_up", "no_pages_address")
-    began = time.monotonic()
-    ok = _open("127.0.0.1", page())
-    return Seen("pages", "school", "works" if ok else "down", "" if ok else "pages_off", {"ms": _ms(began)})
+            return False
+        finally:
+            took = _ms(began)
+    if _twice(answers):
+        return Seen("pages", "school", "slow" if took > SLOW_ANSWER_MS else "works", "slow_answer" if took > SLOW_ANSWER_MS else "", {"ms": took})
+    if (datetime.now(UTC) - STARTED).total_seconds() < STARTING:  # they start beside this service and need a little longer
+        return Seen("pages", "school", "not_checked", "starting")
+    return Seen("pages", "school", "down", "pages_off" if practice() else "no_answer", {"ms": took})
+
+
+def database_there(seconds: float = 1.0) -> bool:
+    """Whether anybody listens at the address of the database: a thousandth of a second, while a call to a database that is gone waits half a minute."""
+    try:
+        where = psycopg.conninfo.conninfo_to_dict(db.address())
+        host, port = str(where.get("host") or "127.0.0.1").split(",")[0], int(str(where.get("port") or 5432).split(",")[0])
+        if host.startswith("/"):
+            line = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            line.settimeout(seconds)
+            with line:
+                line.connect(f"{host}/.s.PGSQL.{port}")
+        else:
+            socket.create_connection((host, port), timeout=seconds).close()
+        return True
+    except Exception:  # noqa: BLE001 - whatever it is: nobody reaches it
+        return False
 
 
 def database() -> Seen:
-    began = time.monotonic()
-    try:
-        with db.platform() as c:
-            c.execute("select 1")
-    except Exception:  # noqa: BLE001 - whatever it is, the database does not answer
-        return Seen("database", "school", "down", "no_answer")
-    ms = _ms(began)
-    return Seen("database", "school", "slow" if ms > SLOW_DATABASE_MS else "works", "slow_answer" if ms > SLOW_DATABASE_MS else "", {"ms": ms})
+    """A line of its own, not one of the pool: that one waits half a minute for a database that is gone."""
+    took = 0
+
+    def answers() -> bool:
+        nonlocal took
+        if not database_there():
+            return False
+        try:
+            with psycopg.connect(db.address(), connect_timeout=5) as c:
+                began = time.monotonic()
+                c.execute("select 1")
+                took = _ms(began)
+                return True
+        except psycopg.Error:
+            return False
+    if not _twice(answers):
+        return Seen("database", "school", "down", "database_gone")
+    return Seen("database", "school", "slow" if took > SLOW_DATABASE_MS else "works", "slow_answer" if took > SLOW_DATABASE_MS else "", {"ms": took})
 
 
 def knowledge() -> Seen:
-    """The door through which the avatar gets its lessons and answers (module 4, docs/avatar-trainer/KNOWLEDGE.md)."""
+    """The door through which the avatar gets its lessons and answers (module 4, docs/avatar-trainer/KNOWLEDGE.md): a real search in the approved books,
+    as a question of the avatar makes it. It only reads, and it calls no model."""
     if "knowledge" not in names():
         return Seen("knowledge", "school", "not_set_up", "no_module")
+    if not database_there():
+        return Seen("knowledge", "school", "not_checked", "no_database")
     began = time.monotonic()
     try:
-        with db.platform() as c:
-            there = c.execute("select exists (select from pg_tables where schemaname = 'knowledge' and tablename = 'book') as there").fetchone()["there"]
+        with db.school_by_id("") as c:
+            found = ask("knowledge.search", c, "What is an equation?", None, None, "en", n=1, stand_in=None)
     except Exception:  # noqa: BLE001
+        found = None
+    if found is None:
         return Seen("knowledge", "school", "down", "no_answer")
-    if not there:
-        return Seen("knowledge", "school", "down", "no_tables")
-    return Seen("knowledge", "school", "works", "", {"ms": _ms(began), "module1_asks_it": _module1_asks_the_door()})
+    ms = _ms(began)
+    return Seen("knowledge", "school", "slow" if ms > SLOW_ANSWER_MS else "works", "slow_answer" if ms > SLOW_ANSWER_MS else "", {"ms": ms, "module1_asks_it": _module1_asks_the_door()})
 
 
 def _module1_asks_the_door() -> bool:
@@ -118,83 +174,98 @@ def trainer_url() -> str:
 
 
 def trainer() -> Seen:
-    """The service of module 1 on this PC: its list of places, which only reads (GET /places)."""
+    """The service of module 1 on this PC: its list of places, which only reads (GET /places). Not running is normal here: "off"; watch.py makes "down" of it
+    when it was on before."""
     if not os.environ.get("TRAINER_URL") and not money.trainer_data().is_dir():
         return Seen("trainer", "module1", "not_set_up", "no_module1")
     url = trainer_url()
     part = urlsplit(url)
-    if not _open(part.hostname or "127.0.0.1", part.port or 80):
-        return Seen("trainer", "module1", "down", "trainer_off")
-    began = time.monotonic()
-    try:
-        answer = httpx.get(f"{url}/places", timeout=3)
-        places = answer.json() if answer.status_code == 200 else None
-    except (httpx.HTTPError, ValueError):
-        places = None
-    ms = _ms(began)
-    if not isinstance(places, list):
+    if not _twice(lambda: _open(part.hostname or "127.0.0.1", part.port or 80)):
+        return Seen("trainer", "module1", "off", "trainer_off")
+    places, ms = None, 0
+
+    def answers() -> bool:
+        nonlocal places, ms
+        began = time.monotonic()
+        try:
+            answer = httpx.get(f"{url}/places", timeout=3)
+            places = answer.json() if answer.status_code == 200 else None
+        except (httpx.HTTPError, ValueError):
+            places = None
+        ms = _ms(began)
+        return isinstance(places, list)
+    if not _twice(answers):
         return Seen("trainer", "module1", "down", "no_answer", {"ms": ms})
     shown = [{"id": str(p.get("id", "")), "ready": bool(p.get("ready")), "running": int(p.get("running") or 0)} for p in places if isinstance(p, dict)]  # no prices
     return Seen("trainer", "module1", "slow" if ms > SLOW_ANSWER_MS else "works", "slow_answer" if ms > SLOW_ANSWER_MS else "", {"ms": ms, "places": shown})
 
 
-def big() -> Path:
-    """Where module 1 keeps its models and Python environments (trainer/settings.py: big)."""
-    if here := os.environ.get("UAVATAR_TRAINER_BIG"):
-        return Path(here)
-    own = money.trainer_data()
-    return Path.home() / "UAvatar-trainer" if "onedrive" in str(own).lower() else own
+def _whole(file: Path, least: int = 1) -> bool:
+    try:
+        return file.is_file() and file.stat().st_size >= least
+    except OSError:
+        return False
 
 
-def _speech_python() -> Path:
-    return big() / "envs/speech" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+def _speech(what: str, models: list[Path], missing: str) -> Seen:
+    """The voice and the ear of the live lesson start with a lesson, never from here, so nobody asks them: "not checked", never "works"."""
+    python = money.big() / "envs/speech" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    there = [m for m in models if m.exists()]
+    if not python.exists() or not there:
+        return Seen(what, "module1", "not_set_up", missing)
+    if not _whole(python) or not (whole := [m for m in there if _whole(m, MODEL_LEAST)]):
+        return Seen(what, "module1", "not_set_up", "files_broken")
+    return Seen(what, "module1", "not_checked", "installed", {"models": len(whole)})
 
 
 def voice() -> Seen:
-    """The voice of the live lesson on this PC's processor (Kokoro, trainer/live/speech.py): only whether it is there. It starts with a lesson, never from here."""
-    if not _speech_python().is_file() or not (big() / "models/kokoro/kokoro-v1.0.onnx").is_file():
-        return Seen("voice", "module1", "not_set_up", "no_voice")
-    return Seen("voice", "module1", "works", "installed")
+    """Kokoro, trainer/live/speech.py."""
+    return _speech("voice", [money.big() / "models/kokoro/kokoro-v1.0.onnx"], "no_voice")
 
 
 def ear() -> Seen:
-    """The ear for spoken questions (faster-whisper, trainer/live/speech_program.py): only whether it is there."""
-    models = [n for n in ("whisper-base.en", "whisper-small.en") if (big() / "models" / n / "model.bin").is_file()]
-    if not _speech_python().is_file() or not models:
-        return Seen("ear", "module1", "not_set_up", "no_ear")
-    return Seen("ear", "module1", "works", "installed", {"models": len(models)})
+    """faster-whisper, trainer/live/speech_program.py."""
+    return _speech("ear", [money.big() / "models" / n / "model.bin" for n in ("whisper-base.en", "whisper-small.en")], "no_ear")
 
 
 # --- the places for GPUs ------------------------------------------------------------------------------------------------------------------------
-# Each place says honestly: not connected, connected or running (numbers["place"]). Nothing here starts, stops or reaches a machine:
-# Modal is read from module 1's ledger on this PC, the places by hand from the list of addresses that the owner gave, and "running" also from
+# Each place says honestly in numbers["place"]: not_connected; set_up (entered on this PC, nobody asked it a short while ago); connected (it was asked and
+# answered); running; may_run (something may still run and cost money). Nothing here starts, stops or reaches a machine: Modal is known from module 1's ledger on
+# this PC and from the last real look at Modal's lists (modal.py), the places by hand from the list of addresses that the owner gave, and "running" also from
 # module 1's own list of places when its service answers.
 def _at_work(places: dict | None, place: str) -> int:
     return int((places or {}).get(place, {}).get("running") or 0)
 
 
-def modal(proof: dict | None = None, now: datetime | None = None, places: dict | None = None) -> Seen:
-    """Modal, as module 1's ledger on this PC sees it, and the last proof of Modal's own lists (after a run, or "check now")."""
-    if not money.folder().is_dir():
-        return Seen("modal", "gpu", "not_set_up", "no_modal", {"place": "not_connected"})
-    book = money.ledger()
-    if book is None:
-        return Seen("modal", "gpu", "not_set_up", "no_ledger", {"place": "not_connected"})
-    going = money.runs(book, now)
-    # a practice proof or one that failed says nothing about Modal
-    proofs = [p for p in (proof, money.last_proof(book)) if p and p.get("nothing_runs") is not None and not p.get("practice")]
-    newest = max(proofs, key=lambda p: str(p.get("at", "")), default=None)
-    running = bool(going) or _at_work(places, "modal") > 0
-    numbers = {"running": len(going), "over": sum(r["over"] for r in going), "runs": going, "proof": newest, "place": "running" if running else "connected"}
-    if numbers["over"]:
-        return Seen("modal", "gpu", "slow", "run_too_long", numbers)
-    if newest and newest["nothing_runs"] is False and not going:
-        return Seen("modal", "gpu", "down", "something_runs", numbers | {"place": "running"})
-    return Seen("modal", "gpu", "works", "run_at_work" if running else "", numbers)
+def modal(places: dict | None = None, now: datetime | None = None) -> Seen:
+    """Modal: "works" only a short while after its own lists answered that nothing unexpected runs. "Something may still run" stays until a real look clears it."""
+    known = rented.facts(now)
+    look = known.answered
+    numbers = {"runs": known.runs, "looked": look, "place": "set_up"}
+    at = datetime.fromisoformat(look["at"]).astimezone() if look else None
+    if known.may_run:
+        return Seen("modal", "gpu", "down", known.may_run["why"], numbers | {"place": "may_run", "since": known.may_run["since"]}, at)
+    if known.ledger == "none" and not look:
+        return Seen("modal", "gpu", "not_set_up", "no_ledger" if money.folder().is_dir() else "no_modal", {"place": "not_connected"})
+    if known.runs or _at_work(places, "modal"):
+        return Seen("modal", "gpu", "not_checked", "run_at_work", numbers | {"place": "running"}, at)
+    if rented.lately(look, now):
+        return Seen("modal", "gpu", "works", "nothing_runs", numbers | {"place": "connected"}, at)
+    return Seen("modal", "gpu", "not_checked", "modal_not_asked", numbers, at)
+
+
+def ledger() -> Seen:
+    """Module 1's book of its rented runs. One that cannot be read hides open runs and money: that is an alarm of its own."""
+    state, book = money.ledger()
+    if state == "none":
+        return Seen("ledger", "money", "not_set_up", "no_ledger")
+    if state == "ok" and money.money(False)["why"] == "ledger_broken":
+        state = "broken"  # it is read, but module 1's own functions cannot count it
+    return Seen("ledger", "money", "down", "ledger_broken") if state == "broken" else Seen("ledger", "money", "works", "ledger_read")
 
 
 def _by_hand(place: str, places: dict | None) -> Seen:
-    """AMD and AceCloud: machines that the owner makes by hand in a portal (trainer/gpu/byhand.py). Connected: he gave its address to module 1.
+    """AMD and AceCloud: machines that the owner makes by hand in a portal (trainer/gpu/byhand.py). Set up: he gave its address to module 1.
     Only the names of the places are read from that private list, never an address."""
     try:
         given = place in json.loads((money.trainer_data() / "rented/byhand.json").read_text("utf-8"))
@@ -203,7 +274,7 @@ def _by_hand(place: str, places: dict | None) -> Seen:
     if _at_work(places, place):
         return Seen(place, "gpu", "works", "run_at_work", {"place": "running"})
     if given:
-        return Seen(place, "gpu", "works", "address_given", {"place": "connected"})
+        return Seen(place, "gpu", "not_checked", "address_given", {"place": "set_up"})
     return Seen(place, "gpu", "not_set_up", "waits_owner", {"place": "not_connected"})
 
 
@@ -222,13 +293,25 @@ def runpod(places: dict | None = None) -> Seen:
     return Seen("runpod", "gpu", "not_set_up", "runpod_not_connected", {"place": "not_connected"})
 
 
+RENTED = ("modal", "runpod", "amd", "acecloud")
+
+
+def practice_rented(look: dict | None) -> list[Seen]:
+    """The rented places and the ledger as a stand-in sees them: invented, and none of the owner's runs, looks or addresses. `look`: his own practice look."""
+    at = datetime.fromisoformat(look["at"]).astimezone() if look else None
+    first = Seen("modal", "gpu", "works", "nothing_runs", {"place": "connected", "runs": [], "looked": look}, at) if rented.lately(look) else \
+        Seen("modal", "gpu", "not_checked", "modal_not_asked", {"place": "set_up", "runs": [], "looked": look}, at)
+    rest = [Seen(p, "gpu", "not_set_up", why, {"place": "not_connected"}) for p, why in (("runpod", "runpod_not_connected"), ("amd", "waits_owner"), ("acecloud", "waits_owner"))]
+    return [first, *rest, Seen("ledger", "money", "not_checked", "practice_ledger")]
+
+
 def graphics() -> Seen:
     """The graphics card of this PC (the desktop's RTX 3050 belongs to module 1): only looked at with nvidia-smi."""
     smi = shutil.which("nvidia-smi")
     if not smi:
         return Seen("graphics", "gpu", "not_set_up", "no_card", {"place": "not_connected"})
     try:
-        said = subprocess.run([smi, "--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5,
+        said = subprocess.run([smi, "--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip().splitlines()[0]
         name, busy, used, total = (s.strip() for s in said.split(","))
         numbers = {"name": name[:60], "percent": float(busy), "used_gb": round(float(used) / 1024, 1), "total_gb": round(float(total) / 1024, 1), "place": "connected"}
@@ -250,7 +333,8 @@ def memory() -> Seen:
 
 def processor() -> Seen:
     busy = psutil.cpu_percent(interval=0.3)
-    numbers = {"percent": round(busy, 1), "cores": psutil.cpu_count() or 1}
+    threads = psutil.cpu_count() or 1
+    numbers = {"percent": round(busy, 1), "cores": psutil.cpu_count(logical=False) or threads, "threads": threads}
     return Seen("processor", "pc", "slow" if busy >= BUSY else "works", "processor_busy" if busy >= BUSY else "", numbers)
 
 
@@ -267,21 +351,23 @@ def disk() -> Seen:
     return Seen("disk", "pc", "slow" if low else "works", "disk_low" if low else "", numbers)
 
 
-CHECKS = (school, pages, database, knowledge, trainer, voice, ear, modal, runpod, amd, acecloud, graphics, memory, processor, disk)
+CHECKS = (school, pages, database, knowledge, trainer, voice, ear, modal, runpod, amd, acecloud, graphics, ledger, memory, processor, disk)
 GROUP = {"school": "school", "pages": "school", "database": "school", "knowledge": "school", "trainer": "module1", "voice": "module1", "ear": "module1",
-         "modal": "gpu", "runpod": "gpu", "amd": "gpu", "acecloud": "gpu", "graphics": "gpu", "memory": "pc", "processor": "pc", "disk": "pc"}
-PLACES = (runpod, amd, acecloud)
+         "modal": "gpu", "runpod": "gpu", "amd": "gpu", "acecloud": "gpu", "graphics": "gpu", "ledger": "money", "memory": "pc", "processor": "pc", "disk": "pc"}
 
 
-def everything(proof: dict | None = None) -> list[Seen]:
+def everything() -> list[Seen]:
     """All checks, one after the other; a check that fails itself says so and never stops the others. The places learn from module 1's list what is at work."""
     seen, places = [], {}
     for check in CHECKS:
         try:
-            found = check(proof, places=places) if check is modal else check(places) if check in PLACES else check()
+            found = check(places) if check.__name__ in RENTED else check()
         except Exception:  # noqa: BLE001 - one broken check is one red line, not a broken page
+            logging.getLogger("school").exception("machines: the check %s failed", check.__name__)
             found = Seen(check.__name__, GROUP[check.__name__], "down", "check_failed")
         if found.what == "trainer":
             places = {p["id"]: p for p in found.numbers.get("places", [])}
+        if found.state in ("works", "slow") and found.answered is None:
+            found.answered = datetime.now(UTC)
         seen.append(found)
     return seen
