@@ -324,5 +324,19 @@
   "studio.form.line.sign": "My signature",
   "studio.form.line.maker": "Name of the person who makes the avatar",
   "studio.form.foot": "Keep a copy for yourself. The maker adds a photo or scan of the signed form in the studio.",
-  "studio.pictures.unchecked_here": "Not fully checked on this computer"
+  "studio.pictures.unchecked_here": "Not fully checked on this computer",
+  "studio.example.title": "The example of the app",
+  "studio.example.pill": "Example",
+  "studio.example.about": "An adult made by AI: the example that everybody who makes avatars may see. Its pictures are also the practice pictures for a new avatar.",
+  "studio.example.moves": "{passed} of {made} movements passed.",
+  "studio.example.moves_again": "{passed} of {made} movements passed, the others are being made again.",
+  "studio.example.later": "Movements that come with a later training: {n}.",
+  "studio.example.own": "Make your own avatar",
+  "studio.example.photos": "The pictures it was made from",
+  "studio.example.passed": "Movements that passed",
+  "studio.train.title_practice": "Practice training: the stand-ins are being made",
+  "studio.ready.title_practice": "Your avatar is ready (practice)",
+  "studio.ready.practice": "Trained in practice: the movements, the face and the voice are stand-ins.",
+  "studio.real.needs": "A real training cannot start on this PC: it needs a rented GPU and UAvatar's yes.",
+  "studio.real.now": "What you can do now: the practice training, here and free, and ask for a real training; UAvatar's answer then stands on this page."
 }

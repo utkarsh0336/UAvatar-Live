@@ -327,5 +327,19 @@
   "studio.form.line.sign": "החתימה שלי",
   "studio.form.line.maker": "שם מי שיוצר את האווטאר",
   "studio.form.foot": "שמרו עותק לעצמכם. מי שיוצר את האווטאר מוסיף צילום או סריקה של הטופס החתום בסטודיו.",
-  "studio.pictures.unchecked_here": "לא נבדקה עד הסוף במחשב הזה"
+  "studio.pictures.unchecked_here": "לא נבדקה עד הסוף במחשב הזה",
+  "studio.example.title": "הדוגמה של האפליקציה",
+  "studio.example.pill": "דוגמה",
+  "studio.example.about": "מבוגר שנוצר בבינה מלאכותית: הדוגמה שכל מי שיוצר אווטארים רשאי לראות. התמונות שלו הן גם תמונות התרגול לאווטאר חדש.",
+  "studio.example.moves": "{passed} מתוך {made} תנועות עברו.",
+  "studio.example.moves_again": "{passed} מתוך {made} תנועות עברו, האחרות נוצרות מחדש.",
+  "studio.example.later": "תנועות שיגיעו באימון מאוחר יותר: {n}.",
+  "studio.example.own": "ליצור אווטאר משלכם",
+  "studio.example.photos": "התמונות שמהן הוא נוצר",
+  "studio.example.passed": "תנועות שעברו",
+  "studio.train.title_practice": "אימון תרגול: ממלאי המקום נוצרים",
+  "studio.ready.title_practice": "האווטאר שלכם מוכן (תרגול)",
+  "studio.ready.practice": "אומן בתרגול: התנועות, הפנים והקול הם ממלאי מקום.",
+  "studio.real.needs": "אימון אמיתי לא יכול להתחיל במחשב הזה: הוא צריך GPU שכור ואת האישור של UAvatar.",
+  "studio.real.now": "מה שאפשר לעשות עכשיו: אימון תרגול, כאן ובחינם, ולבקש אימון אמיתי; התשובה של UAvatar תופיע אז בדף הזה."
 }

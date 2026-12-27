@@ -4,7 +4,7 @@ import type { Me, Page, Role } from "../../kit/pages";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, TextInput, Wrong } from "../../kit/ui";
-import { fileOf, forget, RUNNING, useAvatar, useFile, type Detail, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
+import { fileOf, forget, RUNNING, useAvatar, useFile, type Detail, type Example, type From, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
 import "./studio.css";
 
 /** The studio (module 19): every adult makes avatars from pictures and sees only his own. Module 1 makes them; these pages talk only to the school's service. */
@@ -20,8 +20,8 @@ const PARTS = ["look", "movements", "expressions", "voice", "writing", "question
 const own = (t: (key: string) => string, key: string, otherwise: string) => (t(key) === key ? otherwise : t(key));
 const pillOf = (s: State): "good" | "warning" | "bad" | "info" => (s === "ready" ? "good" : s === "failed" ? "bad" : s === "stopped" || s === "first_yes" || s === "second_yes" ? "warning" : "info");
 
-function Face({ avatar, path, alt, big }: { avatar: string; path: string; alt: string; big?: boolean }) {
-  const url = useFile(avatar, path);
+function Face({ avatar, path, alt, big, from }: { avatar: string; path: string; alt: string; big?: boolean; from?: From }) {
+  const url = useFile(avatar, path, from);
   return <div className={`sd-face ${big ? "sd-face--big" : ""}`}>{url ? <img src={url} alt={alt} /> : <Icon name="user" size={big ? 48 : 36} />}</div>;
 }
 
@@ -37,6 +37,7 @@ function Bar({ percent, label }: { percent: number; label: string }) {
 function List({ me }: { me: Me }) {
   const { t } = useTexts();
   const { data, error, again } = useCall<Shelf>("/studio/avatars");
+  const sample = useCall<Example>("/studio/example");
   const running = data?.avatars.some((a) => RUNNING.includes(a.state));
   useEffect(() => {
     if (!running) return;
@@ -84,6 +85,19 @@ function List({ me }: { me: Me }) {
             </a>
           </div>
           <p className="sd-note"><Icon name="shield" size={16} />{t("studio.only_you", { name: me.name })}</p>
+        </section>
+      )}
+      {sample.data && (
+        <section className="sd-section" aria-labelledby="sd-example">
+          <h2 id="sd-example">{t("studio.example.title")}</h2>
+          <a className="sd-card sd-card--example" href={link("/studio/example")}>
+            <Face avatar={sample.data.id} path={sample.data.face} alt={t("studio.face_of", { name: sample.data.name })} from="example" />
+            <div>
+              <b dir="auto">{sample.data.name}</b>
+              <div className="ks-row"><Pill>{t("kit.ai")}</Pill><Pill kind="info">{t("studio.example.pill")}</Pill></div>
+              <span className="sd-small">{moves(t, sample.data)}</span>
+            </div>
+          </a>
         </section>
       )}
     </>
@@ -204,6 +218,66 @@ function Speed({ value, onChange, onDone }: { value: number; onChange: (n: numbe
       <input id={id} type="range" min={0.7} max={1.3} step={0.05} value={value} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={() => onDone?.(value)} onKeyUp={() => onDone?.(value)} aria-describedby={`${id}-hint`} />
       <p id={`${id}-hint`} className="uav-field__hint">{t("studio.speed.hint")}</p>
     </div>
+  );
+}
+
+/* ---------- The example of the app ---------- */
+type Words = (key: string, values?: Record<string, string | number>) => string;
+/** Never "failed": how many movements passed, and that the others are being made again. */
+const moves = (t: Words, e: Example) => (e.again ? t("studio.example.moves_again", { passed: e.passed, made: e.made }) : t("studio.example.moves", { passed: e.passed, made: e.made }));
+
+function ExamplePage() {
+  const { t } = useTexts();
+  const { data: e, error, again } = useCall<Example>("/studio/example");
+  return (
+    <>
+      <a className="sd-back" href={link("/studio")}><Icon name="arrowLeft" size={16} />{t("studio.title")}</a>
+      {!e ? (
+        <>
+          <PageHead title={t("studio.example.title")} />
+          {error ? <Wrong error={error} again={again} /> : <Busy />}
+        </>
+      ) : (
+        <>
+          <header className="sd-top">
+            <Face avatar={e.id} path={e.face} alt={t("studio.face_of", { name: e.name })} big from="example" />
+            <div>
+              <h1 dir="auto">{e.name}</h1>
+              <div className="ks-row"><Pill>{t("kit.ai")}</Pill><Pill kind="info">{t("studio.example.pill")}</Pill></div>
+            </div>
+          </header>
+          <Card title={t("studio.example.title")}>
+            <p className="sd-lead">{t("studio.example.about")}</p>
+            <Notice kind={e.again ? "warning" : "info"} title={moves(t, e)}>{e.made < e.movements ? t("studio.example.later", { n: e.movements - e.made }) : null}</Notice>
+            {e.sound && (
+              <div className="sd-hear">
+                <Icon name="voice" size={22} />
+                <div><b>{t("studio.hear")}</b></div>
+                <Hear avatar={e.id} path={e.sound} speed={1} from="example" />
+                <p className="sd-small sd-hear__note">{t("studio.voice.english")}</p>
+              </div>
+            )}
+            <div className="ks-row">
+              <a className="uav-btn uav-btn--primary" href={link("/studio/new")}><Icon name="plus" size={18} />{t("studio.example.own")}</a>
+            </div>
+          </Card>
+          {e.photos.length > 0 && (
+            <Card title={t("studio.example.photos")}>
+              <ul className="sd-gallery">
+                {e.photos.map((p) => <li key={p.id}><figure><Face avatar={e.id} path={p.file} alt={t(`studio.place.${p.place}`)} from="example" /><figcaption>{t(`studio.place.${p.place}`)}</figcaption></figure></li>)}
+              </ul>
+            </Card>
+          )}
+          {e.clips.length > 0 && (
+            <Card title={t("studio.example.passed")}>
+              <ul className="sd-clips">
+                {e.clips.map((m) => <li key={m.id}><Clip avatar={e.id} item={m} label={own(t, `studio.clip.${m.id}`, m.name)} from="example" /></li>)}
+              </ul>
+            </Card>
+          )}
+        </>
+      )}
+    </>
   );
 }
 
@@ -409,7 +483,7 @@ function Working({ a, busy, act }: StepProps) {
   const { language } = useTexts();
   const left = a.seconds_left ? Math.max(1, Math.round(a.seconds_left / 60)) : 0;
   return (
-    <Card title={t(a.state === "checking" ? "studio.check.title" : "studio.train.title")}>
+    <Card title={t(a.state === "checking" ? "studio.check.title" : a.practice ? "studio.train.title_practice" : "studio.train.title")}>
       <p className="sd-lead">{t(a.state === "checking" ? "studio.check.about" : "studio.train.about")}</p>
       <div className="sd-work" role="status">
         <b className="sd-big">{new Intl.NumberFormat(language, { style: "percent" }).format(a.percent / 100)}</b>
@@ -434,9 +508,9 @@ function Stopped({ a, busy, act }: Omit<StepProps, "set">) {
   );
 }
 
-function Hear({ avatar, path, speed, name }: { avatar: string; path: string; speed: number; name?: string }) {
+function Hear({ avatar, path, speed, name, from }: { avatar: string; path: string; speed: number; name?: string; from?: From }) {
   const { t } = useTexts();
-  const url = useFile(avatar, path), sound = useRef<HTMLAudioElement>(null);
+  const url = useFile(avatar, path, from), sound = useRef<HTMLAudioElement>(null);
   const [on, setOn] = useState(false);
   useEffect(() => {
     if (sound.current) sound.current.playbackRate = speed;
@@ -502,6 +576,7 @@ function Train({ a, busy, act }: StepProps) {
   return (
     <>
       <Card title={t("studio.train.choose")}>
+        <Notice title={t("studio.real.needs")}>{t("studio.real.now")}</Notice>
         <div className="sd-ways">
           <div className="sd-way">
             <Icon name="sparkle" size={24} />
@@ -534,8 +609,8 @@ function Train({ a, busy, act }: StepProps) {
   );
 }
 
-function Clip({ avatar, item, label }: { avatar: string; item: Made; label: string }) {
-  const url = useFile(avatar, item.file);
+function Clip({ avatar, item, label, from }: { avatar: string; item: Made; label: string; from?: From }) {
+  const url = useFile(avatar, item.file, from);
   return (
     <figure className="sd-clip">
       <div className="sd-clip__frame">{url ? <video src={url} muted loop playsInline autoPlay aria-label={label} /> : <Icon name="play" size={28} />}</div>
@@ -611,8 +686,9 @@ function Ready({ a }: StepProps) {
   const { t } = useTexts();
   return (
     <>
-      <Card title={t("studio.ready.title")}>
+      <Card title={t(a.practice ? "studio.ready.title_practice" : "studio.ready.title")}>
         <p className="sd-lead">{t("studio.ready.about")}</p>
+        {a.practice && <Notice title={t("studio.ready.practice")}>{t("studio.real.needs")}</Notice>}
         <HearIt a={a} />
       </Card>
       <Results a={a} />
@@ -834,6 +910,7 @@ function Queue() {
 export const pages: Page[] = [
   { path: "/studio", title: "studio.title", roles: MAKERS, menu: { order: 190, icon: "sparkle" }, view: List },
   { path: "/studio/new", title: "studio.new.title", roles: MAKERS, view: New },
+  { path: "/studio/example", title: "studio.example.title", roles: MAKERS, view: ExamplePage },
   { path: "/studio/consent-form", title: "studio.form.title", roles: MAKERS, bare: true, view: ConsentForm },
   { path: "/studio/avatar/:id", title: "studio.one.title", roles: MAKERS, view: One },
   { path: "/studio/queue", title: "studio.queue.title", roles: ["platform_admin"], menu: { order: 191, icon: "shield" }, view: Queue },

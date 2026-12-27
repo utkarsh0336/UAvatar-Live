@@ -336,5 +336,19 @@
   "studio.form.line.sign": "توقيعي",
   "studio.form.line.maker": "اسم من يصنع الأفاتار",
   "studio.form.foot": "احتفظ بنسخة لنفسك. يضيف صانع الأفاتار صورة أو مسحًا للنموذج الموقّع في الاستوديو.",
-  "studio.pictures.unchecked_here": "لم تُفحص بالكامل على هذا الحاسوب"
+  "studio.pictures.unchecked_here": "لم تُفحص بالكامل على هذا الحاسوب",
+  "studio.example.title": "مثال التطبيق",
+  "studio.example.pill": "مثال",
+  "studio.example.about": "بالغ صُنع بالذكاء الاصطناعي: المثال الذي يحق لكل من يصنع أفاتارات أن يراه. صوره هي أيضًا الصور التجريبية لأفاتار جديد.",
+  "studio.example.moves": "نجحت {passed} من {made} حركات.",
+  "studio.example.moves_again": "نجحت {passed} من {made} حركات، والباقي يُصنع من جديد.",
+  "studio.example.later": "حركات تأتي مع تدريب لاحق: {n}.",
+  "studio.example.own": "اصنع أفاتارك الخاص",
+  "studio.example.photos": "الصور التي صُنع منها",
+  "studio.example.passed": "حركات نجحت",
+  "studio.train.title_practice": "تدريب تجريبي: تُصنع البدائل المؤقتة",
+  "studio.ready.title_practice": "أفاتارك جاهز (تجريبي)",
+  "studio.ready.practice": "دُرّب تجريبيًا: الحركات والوجه والصوت بدائل مؤقتة.",
+  "studio.real.needs": "لا يمكن أن يبدأ تدريب حقيقي على هذا الحاسوب: يحتاج إلى GPU مستأجر وموافقة UAvatar.",
+  "studio.real.now": "ما يمكنك فعله الآن: التدريب التجريبي، هنا ومجانًا، وطلب تدريب حقيقي؛ ثم يظهر رد UAvatar في هذه الصفحة."
 }

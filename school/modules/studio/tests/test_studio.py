@@ -319,3 +319,21 @@ def test_the_maker_says_what_a_photo_shows(client, as_, make, stand_in):
     assert client.patch(f"/studio/avatars/{a['id']}/photos/{photo['id']}", headers=me, json={"place": "somewhere"}).status_code == 422
     moved = client.patch(f"/studio/avatars/{a['id']}/photos/{photo['id']}", headers=me, json={"place": "head_front"})
     assert moved.status_code == 200 and moved.json()["photos"][-1]["place"] == "head_front"
+
+
+def test_the_example_everybody_may_see_never_says_failed(client, as_, stand_in, monkeypatch):
+    sample = stand_in.kept["eitan"]
+    moves = [{"id": "wait_1", "group": "Waiting", "state": "done", "file": "clips/wait_1.mp4"}] + \
+            [{"id": f"talk_{i}", "group": "Talking", "state": "waiting", "word": "again", "file": f"clips/talk_{i}.mp4"} for i in range(11)] + \
+            [{"id": f"write_{i}", "group": "Writing", "state": "failed", "problem": "This place cannot do it yet."} for i in range(68)]
+    monkeypatch.setitem(sample, "movements", moves)
+    monkeypatch.setitem(sample, "state", "failed")
+    for who in ("teacher@haifa", "admin@haifa", "parent@haifa", "teacher@bergen"):
+        e = client.get("/studio/example", headers=as_(who))
+        assert e.status_code == 200, who
+        assert {k: e.json()[k] for k in ("movements", "made", "passed", "again")} == {"movements": 80, "made": 12, "passed": 1, "again": 11}
+        assert "failed" not in e.text.lower()
+    assert client.get("/studio/example", headers=as_("student1@haifa")).status_code == 403
+    me = as_("teacher@haifa")
+    assert client.get("/studio/example/files/photos/head_front.png", headers=me).status_code == 200
+    assert client.get("/studio/example/files/consent/form.pdf", headers=me).status_code == 404, "never the signed form"

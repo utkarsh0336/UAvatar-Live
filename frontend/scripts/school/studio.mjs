@@ -64,10 +64,10 @@ try {
   const bad = ["blurred.jpg", "no_face.jpg", "two_faces.jpg", "small.jpg", "not_a_picture.jpg"].map((f) => join(PICS, f)).filter((f) => PICS && existsSync(f));
   if (bad.length === 5) {
     await page.locator(".ks-drop input[type=file]").setInputFiles(bad);
-    await page.waitForFunction(() => document.querySelectorAll(".sd-photos li").length >= 4, null, { timeout: 60000 });
+    await page.waitForFunction(() => document.querySelectorAll(".sd-photos li").length >= 3, null, { timeout: 60000 });
     await page.waitForTimeout(500);
-    ok("bad pictures: four stored, every one red, none good", (await page.locator(".sd-photos li[data-state=bad]").count()) === 4 && !(await page.locator(".sd-photos li[data-state=good]").count()));
-    ok("bad pictures: only what was not stored is 'not taken'", await page.getByText("1 picture was not taken").isVisible().catch(() => false) || (await page.locator(".ks-notice .sd-list li").count()) === 1);
+    ok("bad pictures: three stored (blurred, nobody, two people), every one red, none good", (await page.locator(".sd-photos li[data-state=bad]").count()) === 3 && !(await page.locator(".sd-photos li[data-state=good]").count()));
+    ok("bad pictures: only what was not stored is 'not taken' (too small, not a picture)", await page.getByText("2 pictures were not taken").isVisible() && (await page.locator(".ks-notice .sd-list li").count()) === 2);
     ok("bad pictures: blurred and without a person say so", await page.getByText("Too blurred").first().isVisible() && await page.getByText("No person can be seen").first().isVisible());
     ok("bad pictures: a blurred front picture never opens the check", await page.getByRole("button", { name: "Check and make four voices" }).isDisabled());
     await shot(page, "3a-bad-pictures-en");

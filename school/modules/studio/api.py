@@ -25,12 +25,12 @@ from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import practice
 
-from . import files as kept, trainer, words
+from . import files as kept, show, trainer, words
 
 CONSENT_MB = 25  # the door: the signed form, 25 MiB; the call itself takes kept.MOST_BYTES (25,000,000 bytes, as module 1)
 PHOTOS_MB = 300  # pictures in one call, all together (module 1: 25 MB for one photo); the pages say it before sending
 
-router = APIRouter()
+router = APIRouter(lifespan=show.start)
 
 PLACES_ALL = ("head_front", "head_neutral", "head_speaking", "head_listening", "head_looking_up", "head_45_left", "head_45_right", "head_90_left", "head_90_right",
               "head_135_left", "head_135_right", "head_back", "body_front", "body_45_left", "body_45_right", "body_90_left", "body_90_right", "body_135_left",
@@ -603,6 +603,53 @@ def file(id: UUID, path: str, me: Person = maker(), range: Annotated[str, Header
     with db.school(me) as c:
         row = _row(c, me, id)
     status, headers, pieces = trainer.door().file(row["trainer_id"], path, range)
+    return StreamingResponse(pieces, status_code=status, headers={k: v for k, v in headers.items() if k.lower() != "content-type"} | {"Cache-Control": "private, no-store"},
+                             media_type=headers.get("content-type", "application/octet-stream"))
+
+
+# --- The example of the app: module 1's Eitan, an adult made by AI. Everybody who may make avatars sees him ---
+class Example(BaseModel):
+    id: str
+    name: str
+    face: str
+    photos: list[Seen]
+    pictures: list[Made]
+    clips: list[Made]
+    sound: str
+    movements: int
+    """All movements that the avatar will have."""
+    made: int
+    """Movements with a clip: they passed, or they are being made again."""
+    passed: int
+    again: int
+
+
+def _sample(t: trainer.Trainer) -> dict:
+    sample = next((a for a in t.avatars() if a.get("example")), None)
+    if not sample:
+        raise Refused(404, "There is no example avatar on this PC.", code="no_sample")
+    return t.avatar(sample["id"])
+
+
+@router.get("/example")
+def example(me: Person = maker()) -> Example:
+    """Never "failed": module 1 marks the example failed while some of its clips are made again; the page says how many movements passed and how many are made again."""
+    a = _sample(trainer.door())
+    moves = a.get("movements", [])
+    made = [m for m in moves if m.get("file")]
+    passed = sum(m.get("state", "done") == "done" for m in made)
+    voice = next((v for v in a.get("voices", []) if v["id"] == a.get("voice")), None)
+    return Example(id=a["id"], name=a.get("name", a["id"]), face=a.get("face", ""), photos=[Seen(id=p["id"], place=p.get("place", ""), file=p["file"]) for p in a.get("photos", []) if p.get("place") in PLACES],
+                   pictures=_made(a.get("pictures", []))[:12], clips=_made(_one_of_each(moves)), sound=(voice or {}).get("file", ""), movements=len(moves), made=len(made),
+                   passed=passed, again=len(made) - passed)
+
+
+@router.get("/example/files/{path:path}", response_class=StreamingResponse)
+def example_file(path: str, me: Person = maker(), range: Annotated[str, Header()] = "") -> StreamingResponse:
+    if not FILES.match(path) or ".." in path:
+        raise Refused(404, "This file does not exist.", code="no_file")
+    t = trainer.door()
+    status, headers, pieces = t.file(_sample(t)["id"], path, range)
     return StreamingResponse(pieces, status_code=status, headers={k: v for k, v in headers.items() if k.lower() != "content-type"} | {"Cache-Control": "private, no-store"},
                              media_type=headers.get("content-type", "application/octet-stream"))
 
