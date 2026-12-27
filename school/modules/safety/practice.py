@@ -91,8 +91,7 @@ def _uavatar(me: Person) -> bool:
             return False
         for what, target, detail in OWN:
             events.audit(c, me, what, target, practice="yes", **detail)
-        for hours, call, n in ((26, "GET /reports/day", 9), (26, "GET /masters/people", 5)):
-            c.execute("insert into safety.platform_refused (person_id, hour, call, n, practice) values (%s, date_trunc('hour', %s::timestamptz), %s, %s, true)", (me.id, now - timedelta(hours=hours), call, n))
+        # No invented refused calls here, as the schools have them: UAvatar has one practice person, the one who shows the app, and the log would name him.
         events.audit(c, me, "safety.practice_made", "", practice="yes")
     with db.door() as c:
         for i in range(34):  # somebody tries names from one address; the names are only a keyed hash, as always
