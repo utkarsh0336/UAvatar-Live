@@ -130,8 +130,8 @@ try {
     check((await page.locator("[data-shell=powershell] pre").first().innerText()).includes("PASTE-YOUR-KEY-HERE"), "without a key the example says where it goes");
     known = await page.evaluate(async (key) => {
       const ask = async (path) => (await fetch(`/school-api/links/v1${path}`, { credentials: "omit", headers: { Authorization: `Bearer ${key}` } })).json();
-      const [student] = await ask(`/classes/${(await ask("/classes"))[0].id}/students`);
-      return { school: (await ask("/school")).id, given: student.given_name, family: student.family_name };
+      const classes = await ask("/classes"), students = await ask(`/classes/${classes[0].id}/students`);
+      return { school: (await ask("/school")).id, given: students[0].given_name, family: students[0].family_name, classes, students };
     }, secret);
     await page.locator("input[name=your-key]").fill(secret);
     const examples = await page.locator(".lk-call").evaluateAll((calls) => calls.map((c) => ({ call: c.querySelector("h2 code").textContent, shells: [...c.querySelectorAll("[data-shell]")].map((s) => [s.dataset.shell, s.querySelector("pre").textContent]) })));
@@ -204,6 +204,40 @@ try {
     await office.page.getByText("The school already has this list exactly").waitFor({ timeout: 30000 });
     check(true, "the same list again: nothing to do and nothing to ask");
     await office.context.close();
+  }
+
+  // 2b. A list that changes something of every kind: the preview says it name by name, in three languages, on a laptop and on a phone. Nothing is saved.
+  {
+    const [a, b] = known.classes, [one, two, three] = known.students, year = a.year;
+    const rows = (...lines) => lines.map((l) => l.join(",")).join("\r\n") + "\r\n";
+    const list = join(OUT || tmpdir(), "everything.zip"), faulty = join(OUT || tmpdir(), "faulty.zip");
+    const parts = {
+      "manifest.csv": rows(["propertyName", "value"], ["oneroster.version", "1.2"]),
+      "academicSessions.csv": rows(["sourcedId", "title", "type", "startDate", "endDate"], ["y1", year, "schoolYear", "2026-09-01", "2027-06-30"]),
+      "orgs.csv": rows(["sourcedId", "name", "type"], [known.school, "Cedar Hill", "school"]),
+      "classes.csv": rows(["sourcedId", "title", "grades", "termSourcedIds"], [a.id, `${a.name} new`, a.grade, "y1"], [b.id, b.name, b.grade, "y1"], ["flow-class", "12Z", "12", "y1"]),
+      "users.csv": rows(["sourcedId", "givenName", "familyName", "email", "enabledUser"], [one.id, one.given_name, "Changed", "changed@example.org", ""], [two.id, two.given_name, two.family_name, "", ""],
+        [three.id, three.given_name, three.family_name, "", "false"], ["flow-1", "נועה", "כהן-לוי", "noa@example.org", ""], ["flow-2", "يوسف", "حداد", "", ""], ["flow-3", "Off", "There", "", "false"]),
+      "roles.csv": rows(["userSourcedId", "role"], ...[one.id, two.id, three.id, "flow-1", "flow-2", "flow-3"].map((id) => [id, "student"])),
+      "enrollments.csv": rows(["classSourcedId", "userSourcedId", "role", "beginDate", "endDate"], [a.id, one.id, "student", "", ""], [a.id, two.id, "student", "2026-09-01", "2026-10-15"], [b.id, two.id, "student", "2026-10-15", ""],
+        [a.id, three.id, "student", "", ""], ["flow-class", "flow-1", "student", "", ""], ["flow-class", "flow-2", "student", "", ""]),
+    };
+    writeFileSync(list, zipOf(parts));
+    writeFileSync(faulty, zipOf({ ...parts, "classes.csv": rows(["sourcedId", "title", "grades", "termSourcedIds"], [a.id, b.name, "99", "y1"], [b.id, b.name, b.grade, "y7"]) }));
+    for (const [language, viewport, screen] of [["en", LAPTOP, "laptop"], ["he", LAPTOP, "laptop"], ["ar", PHONE, "phone"], ["en", PHONE, "phone"]]) {
+      const { page, context } = await open("admin@cedar", language, "/links/lists", viewport);
+      await page.locator("input[type=file]").setInputFiles(list);
+      await page.locator(".lk-counts").waitFor({ timeout: 30000 });
+      await page.locator(".lk-more").evaluateAll((all) => all.forEach((d) => (d.open = true)));
+      const said = await page.locator("main").innerText();
+      check([`${a.name} new`, "12Z", "changed@example.org", "Changed", "כהן-לוי", "حداد", "Off There"].every((x) => said.includes(x)), `${language}, ${screen}: every change stands there by name, from and to`);
+      check(!(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth > 1)), `${language}, ${screen}: the preview is not wider than the screen`);
+      await picture(page, `5d-everything-${language}-${screen}`);
+      await page.locator("input[type=file]").setInputFiles(faulty);
+      await page.locator(".ks-notice--bad").first().waitFor({ timeout: 30000 });
+      await picture(page, `5e-faults-${language}-${screen}`);
+      await context.close();
+    }
   }
 
   // 3. Phone, Arabic: the start page, the description and Google and Microsoft.
