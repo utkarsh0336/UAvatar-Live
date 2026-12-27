@@ -16,5 +16,5 @@ One line for each package that we chose ourselves. What they bring along stands 
 | openpyxl (with et-xmlfile) | 3.1.5 (2.0.0) | MIT (MIT); pure Python, last release 8 June 2024 | module 18: the Excel template, the export, and a whole school from one Excel file |
 | Rubik, Hebrew and Arabic letters (from @fontsource-variable/rubik, two files copied, no package installed) | 6.0.0, of 25 December 2026; font by the Rubik Project Authors | SIL Open Font License 1.1: may be bundled and sold with software, not sold alone; licence beside the files | the letters of Hebrew and Arabic in the school pages, also without internet: `frontend/src/school/kit/fonts`, licence `fonts/OFL.txt` |
 | pypdf | 7.4.2 | BSD-3-Clause, pure Python, no other package; released 19 December 2026 | module 4: the text of PDF files, page by page |
-| sympy | 1.14.0 | BSD-3-Clause; needs mpmath; the same version as trainer/requirements.txt | module 4: sums in an answer are checked and worked out |
+| sympy | 1.14.0 | BSD-3-Clause; needs mpmath; the same version as trainer/requirements.txt | module 4: sums in an answer are checked and worked out; module 21: every sum of a lesson |
 | mpmath | 1.3.0 | BSD-3-Clause, pure Python | needed by sympy |
