@@ -25,7 +25,7 @@ from school.settings import data, page, practice
 from . import money
 
 STARTED = datetime.now(UTC)  # when this service began: "since" of the school's own service
-SLOW_DATABASE_MS, SLOW_ANSWER_MS = 300, 1500
+SLOW_DATABASE_MS, SLOW_ANSWER_MS = 500, 1500
 MEMORY_LOW, MEMORY_VERY_LOW = 0.12, 0.06  # of all memory still available
 DISK_LOW, DISK_VERY_LOW = (0.10, 10.0), (0.03, 2.0)  # share free, and GB free
 BUSY = 90.0  # percent of the processor
