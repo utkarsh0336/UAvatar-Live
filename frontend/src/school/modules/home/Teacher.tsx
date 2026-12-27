@@ -185,7 +185,7 @@ function Picture({ picture, name, caption, note }: { picture: MediaFile; name: s
   return (
     <figure className="ho-clip">
       <span className="ho-clip__frame">
-        {url ? <img src={url} alt={t("home.teacher.picture_alt", { name, what })} loading="lazy" /> : <span className="ho-board__wait" aria-hidden="true" />}
+        {url ? <img src={url} alt={t("home.teacher.picture_alt", { name, what })} /> : <span className="ho-board__wait" aria-hidden="true" />}
       </span>
       <figcaption>
         {what}
