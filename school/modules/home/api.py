@@ -533,11 +533,18 @@ def _avatar(trainer_id: str) -> tuple[str, dict]:
     return source, found
 
 
+def accepted(clip: dict) -> bool:
+    """A clip of module 1 that is shown: finished, passed and taken by the owner ("good"), never refused, never a practice drawing. What does not pass is not shown."""
+    return clip.get("state") == "done" and clip.get("word") == "good" and not clip.get("refused") and not clip.get("practice") and bool(clip.get("file"))
+
+
 def _files(a: dict) -> set[str]:
-    """Only what the avatar lists as its pictures, poses, clips and voices may be passed on: never the signed form, never a path of one's own."""
+    """Only what the avatar lists as its pictures, poses, accepted clips and voices may be passed on: never the signed form, never a path of one's own."""
     out = set()
     for group in ("pictures", "poses", "movements", "voices"):
         for item in a.get(group) or []:
+            if group == "movements" and not accepted(item):
+                continue
             out |= {f for f in (item.get("file"), item.get("preview")) if f and not f.lower().startswith("consent")}
     return out
 
@@ -561,8 +568,9 @@ def teacher(me: Person = need(*EVERYONE)) -> Teacher:
     voices = pick("voices")
     voice = next((v for v in voices if v.id == a.get("voice")), voices[0] if voices else None)
     says = next((x.get("says", "") for x in a.get("voices") or [] if voice and x.get("id") == voice.id), "")
-    return Teacher(trainer_id=trainer_id, name=a.get("name") or trainer_id, about=a.get("about") or "", source=source, face=a.get("face") or "",
-                   pictures=pick("pictures"), clips=pick("movements"), voice=voice, says=says)
+    clips = [c for c in pick("movements") if accepted(next(x for x in a["movements"] if x.get("id") == c.id))]
+    return Teacher(trainer_id=trainer_id, name=a.get("name") or "", about=a.get("about") or "", source=source, face=a.get("face") or "",
+                   pictures=pick("pictures"), clips=clips, voice=voice, says=says)
 
 
 @router.get("/teacher/file")

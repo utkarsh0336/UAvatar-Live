@@ -22,7 +22,7 @@ from school import db, events
 from school.people import by_email
 from school.settings import REPO
 
-KEY, NAME, COUNTRY, LANGUAGE, ZONE = "cedar", "Cedar Hill Practice School", "IL", "he", "Asia/Jerusalem"
+KEY, NAME, COUNTRY, LANGUAGE, ZONE = "cedar", "Cedar Hill", "IL", "he", "Asia/Jerusalem"
 CLASSES = ["8A", "8B", "7A", "7B", "9A", "9B", "10A", "10B"]  # 20 students each, in this order: student1 to student20 in 8A
 PER_CLASS = 20
 SUBJECTS = [("maths", "Mathematics"), ("science", "Science"), ("english", "English"), ("history", "History")]
@@ -122,7 +122,7 @@ def _school(c, school: str) -> dict:
     devices = {}
     for n, name in enumerate(CLASSES):
         last = seen - (timedelta(days=2, hours=3) if name == "9B" else timedelta(minutes=3 + n))  # one classroom computer has not been seen for two days
-        devices[name] = one("insert into core.device (school_id, name, kind, last_seen) values (%s, %s, 'classroom', %s)", school, f"Room {101 + n} ({name})", last)
+        devices[name] = one("insert into core.device (school_id, name, kind, last_seen) values (%s, %s, 'classroom', %s)", school, f"{101 + n} · {name}", last)
 
     body = json.loads((REPO / "trainer/data/sample_lesson.json").read_text("utf-8"))
     lessons = {}

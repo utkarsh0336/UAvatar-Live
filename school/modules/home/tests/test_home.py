@@ -161,8 +161,11 @@ def test_the_show_has_ten_steps_and_only_in_practice(client, as_, monkeypatch):
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 100
 AVATAR = {"id": "eitan", "name": "Eitan", "about": "AI-made, not a real person.", "face": "photos/head_front.png", "voice": "calm",
           "pictures": [{"id": "head_front", "name": "Front", "file": "photos/head_front.png"}],
-          "movements": [{"id": "talk_open", "name": "Talking", "file": "clips/talk_open/try-01/clip.mp4", "preview": "clips/talk_open/try-01/clip.webp", "seconds": 3.2},
-                        {"id": "practice", "name": "Drawn", "file": "clips/x/clip.mp4", "practice": True}],
+          "movements": [{"id": "talk_open", "name": "Talking", "file": "clips/talk_open/try-01/clip.mp4", "preview": "clips/talk_open/try-01/clip.webp", "seconds": 3.2,
+                         "state": "done", "word": "good"},
+                        {"id": "practice", "name": "Drawn", "file": "clips/x/clip.mp4", "practice": True, "state": "done", "word": "good"},
+                        {"id": "to_board_1", "name": "Turning", "file": "clips/to_board_1/try-04/clip.mp4", "state": "done", "word": ""},
+                        {"id": "point_2", "name": "Pointing", "file": "clips/point_2/try-06/clip.mp4", "state": "done", "word": "good", "refused": 1}],
           "voices": [{"id": "calm", "name": "Calm", "file": "voices/calm/voice.wav", "says": "Hello, class."}],
           "consent": {"file": "consent/form-1.pdf"}}
 
@@ -184,7 +187,7 @@ def folder(tmp_path, monkeypatch):
 def test_the_teacher_comes_from_the_folder_when_the_service_is_away(client, as_, folder):
     t = client.get("/home/teacher", headers=as_("student1@haifa")).json()
     assert (t["name"], t["source"], t["trainer_id"]) == ("Eitan", "folder", "eitan")
-    assert [c["id"] for c in t["clips"]] == ["talk_open"], "a practice clip is never shown"
+    assert [c["id"] for c in t["clips"]] == ["talk_open"], "a practice clip, one the owner has not taken and one refused are never shown"
     assert t["voice"]["file"] == "voices/calm/voice.wav" and t["says"] == "Hello, class."
     got = client.get("/home/teacher/file", params={"path": "photos/head_front.png"}, headers=as_("parent@haifa"))
     assert got.status_code == 200 and got.content == PNG and got.headers["content-type"] == "image/png"
@@ -193,7 +196,8 @@ def test_the_teacher_comes_from_the_folder_when_the_service_is_away(client, as_,
 
 
 def test_no_file_outside_the_list(client, as_, folder):
-    for path in ("consent/form-1.pdf", "avatar.json", "../eitan/avatar.json", "photos/../avatar.json", "photos/other.png"):
+    for path in ("consent/form-1.pdf", "avatar.json", "../eitan/avatar.json", "photos/../avatar.json", "photos/other.png",
+                 "clips/to_board_1/try-04/clip.mp4", "clips/point_2/try-06/clip.mp4"):
         assert client.get("/home/teacher/file", params={"path": path}, headers=as_("teacher@haifa")).status_code == 404, path
     assert client.get("/home/teacher/file", params={"path": "photos/head_front.png"}).status_code == 401
 
@@ -262,9 +266,10 @@ def test_a_new_database_gets_cedar_hill_by_itself_and_its_numbers_add_up(tmp_pat
     assert any(s["key"] == "mark" for s in teacher["steps"])
     assert numbers(found["parent"])["children"]["n"] == 1 and numbers(found["student1"])["came"]["of"] == 15
     platform = found["platform"]
-    cedar = next(r for r in platform["tables"][0]["rows"] if r["name"] == "Cedar Hill Practice School")
+    cedar = next(r for r in platform["tables"][0]["rows"] if r["name"] == "Cedar Hill")
     assert cedar["students"] == 160 and cedar["built_here"] and numbers(platform)["schools"]["n"] == 3
     assert numbers(found["haifa_principal"])["students"]["n"] == 12, "Haifa stays as it is"
+    assert {"principal@cedar", "admin@cedar", "teacher@cedar", "student1@cedar", "parent@cedar", "trustee@cedar"} <= set(found["sign_in"]), "on the sign-in page"
 
 
 def test_the_three_weeks_are_whole_days_of_the_school():
