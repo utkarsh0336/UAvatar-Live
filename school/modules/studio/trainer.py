@@ -67,10 +67,19 @@ def door() -> Trainer:
     return StandIn.one() if where == "stand-in" else Http(where)
 
 
+def away(no: Refused) -> bool:
+    """Module 1 does not run (503), or its service made a mistake (502): nothing about the avatar. A page that only opens then says so and shows what the school knows."""
+    return no.status >= 500
+
+
 def said(status: int, problem: dict) -> Refused:
     say = str(problem.get("say") or f"The avatar trainer answers {status}.")
     code = "too_large" if status == 413 else next((c for pattern, c in KNOWN if re.search(pattern, say, re.I)), BY_STATUS.get(status, "trainer_refused"))
     return Refused(status if 400 <= status < 500 else 502, say, code=code)
+
+
+def _nobody() -> Refused:
+    return Refused(503, "The avatar trainer (module 1) does not answer.", "Start it with python -m trainer. Then try again.", code="no_trainer")
 
 
 class Http:
@@ -80,19 +89,24 @@ class Http:
 
     def __init__(self, where: str) -> None:
         self.where = where
+        # On the same PC a service that runs takes the line at once. Windows tries a port where nobody listens for two seconds: a page would wait that long to say so.
+        self.patience = httpx.Timeout(60, connect=0.5 if httpx.URL(where).host in ("127.0.0.1", "localhost", "::1") else 3)
 
     def _call(self, method: str, path: str, **send: Any) -> Any:
         try:
-            with httpx.Client(base_url=self.where, timeout=httpx.Timeout(60, connect=3)) as c:
+            with httpx.Client(base_url=self.where, timeout=self.patience) as c:
                 answer = c.request(method, path, **send)
         except httpx.HTTPError:
-            raise Refused(503, "The avatar trainer (module 1) does not answer.", "Start it with python -m trainer. Then try again.", code="no_trainer") from None
+            raise _nobody() from None
         if answer.status_code >= 400:
             try:
                 raise said(answer.status_code, answer.json())
             except ValueError:
                 raise said(answer.status_code, {}) from None
-        return None if answer.status_code == 204 else answer.json()
+        try:
+            return None if answer.status_code == 204 else answer.json()
+        except ValueError:  # another program has the port: it is not module 1
+            raise _nobody() from None
 
     def avatars(self) -> list[dict]:
         return self._call("GET", "/avatars")
@@ -123,12 +137,12 @@ class Http:
         return self._call("POST", f"/avatars/{id}/{what}", json=body)
 
     def file(self, id: str, path: str, range: str = "") -> tuple[int, dict[str, str], Iterator[bytes]]:
-        client = httpx.Client(base_url=self.where, timeout=httpx.Timeout(60, connect=3))
+        client = httpx.Client(base_url=self.where, timeout=self.patience)
         try:
             answer = client.send(client.build_request("GET", f"/avatars/{id}/files/{path}", headers={"Range": range} if range else {}), stream=True)
         except httpx.HTTPError:
             client.close()
-            raise Refused(503, "The avatar trainer (module 1) does not answer.", "Start it with python -m trainer. Then try again.", code="no_trainer") from None
+            raise _nobody() from None
         if answer.status_code >= 400:
             answer.read()
             client.close()

@@ -71,7 +71,7 @@ for (const [screen, viewport] of Object.entries(SCREENS)) {
     await context.addInitScript((l) => localStorage.setItem("uav-school-language", l), language);
     const page = await context.newPage(), seen = [];
     page.on("pageerror", (e) => seen.push(e.message));
-    page.on("console", (m) => m.type() === "error" && !/401/.test(m.text()) && seen.push(m.text()));
+    page.on("console", (m) => m.type() === "error" && !/401/.test(m.text()) && seen.push([m.text(), m.location()?.url].filter(Boolean).join("  "))); // with the address: which call was refused
     await page.goto(BASE);
     if (!only) await look(page, `sign in, ${language}, ${screen}`, seen, viewport.width);
     seen.length = 0;
