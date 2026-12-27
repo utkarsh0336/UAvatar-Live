@@ -798,6 +798,13 @@ class Steps(unittest.TestCase):
                 prompt14.step("d", lambda _: None, pictures=["talk_open", "ask_1"])
                 self.assertRaisesRegex(prompt14.cloud.Refused, "needs the clips", prompt14.step, "d", lambda _: None)  # as before
         self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("d", "pictures", {"run": "d-pictures"}), {"dollars": 2.0}))
+        book["steps"].append({"step": "d", "word": "pictures", "dollars": 0.2, "open": False})
+        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "middle_jobs"), mock.patch.object(prompt14, "upload_jobs"), \
+                mock.patch.object(prompt14.cloud, "ledger", return_value=book), mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0, "d_pictures": 2.0}}), \
+                mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as again:
+            prompt14.step("d", lambda _: None, pictures=["up_2"])
+        self.assertEqual(again.call_args.args[2], {"run": "d-pictures2"})  # the first candidates stay where they are
+        book["steps"].pop()
         jobs.assert_called_once()
         book["steps"].append({"step": "d", "word": "pictures", "dollars": 0.5, "open": False})
         self.assertEqual(cloud.in_order(book, "d", "jobs"), "")

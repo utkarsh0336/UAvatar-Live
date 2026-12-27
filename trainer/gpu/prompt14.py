@@ -449,9 +449,11 @@ def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | Non
             most = cloud.walls()["STEPS"].get("d_pictures")
             if not most:
                 raise cloud.Refused("The wall of d's pictures (steps.d_pictures) is not in the private walls file: nothing starts without it.")
-            middle_jobs(a, folder, pictures)
-            upload_jobs("d-pictures", shown)
-            return [cloud.gpu_step("d", "pictures", {"run": "d-pictures"}, shown, dollars=most)]
+            n = sum(s["step"] == "d" and s["word"] == "pictures" for s in book["steps"])
+            run = "d-pictures" if not n else f"d-pictures{n + 1}"  # a new folder each time: the candidates chosen before stay where --changes names them
+            middle_jobs(a, folder, pictures, run)
+            upload_jobs(run, shown)
+            return [cloud.gpu_step("d", "pictures", {"run": run}, shown, dollars=most)]
         if not clips:
             raise cloud.Refused("Step d needs the clips that the judges sent back: --clips wait_1,ask_1")
         if clips == ["film"]:  # after the new tries are fetched, judged and chosen: the film again, if one of its clips was made again
