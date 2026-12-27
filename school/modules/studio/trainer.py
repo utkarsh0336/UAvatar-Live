@@ -56,7 +56,7 @@ def door() -> Trainer:
 
 def said(status: int, problem: dict) -> Refused:
     say = str(problem.get("say") or f"The avatar trainer answers {status}.")
-    code = next((c for pattern, c in KNOWN if re.search(pattern, say, re.I)), "")
+    code = "too_large" if status == 413 else next((c for pattern, c in KNOWN if re.search(pattern, say, re.I)), "")
     return Refused(status if 400 <= status < 500 else 502, say, code=code)
 
 

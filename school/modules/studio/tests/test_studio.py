@@ -10,7 +10,26 @@ from school import db
 from school.modules.studio import offers, trainer
 from school.problems import Refused
 
-PDF = ("form.pdf", io.BytesIO(b"%PDF-1.4 signed"), "application/pdf")
+def pdf(pages: int = 1) -> bytes:
+    from pypdf import PdfWriter
+    w = PdfWriter()
+    for _ in range(pages):
+        w.add_blank_page(595, 842)
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
+
+
+def PDF() -> tuple:  # a fresh one for every call: a stream is read once
+    return ("form.pdf", io.BytesIO(pdf()), "application/pdf")
+
+
+def png(width: int, height: int) -> bytes:
+    """Only the header of a PNG: enough to say its size, nothing to decode."""
+    import struct
+    import zlib
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr))
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +119,12 @@ def test_never_a_child_and_a_real_person_only_with_the_signed_form(client, as_, 
     assert child.status_code == 422 and child.json()["code"] == "not_adult"
     unsigned = client.post("/studio/avatars", headers=me, data={"name": "X", "language": "en", "person": "real", "adult": "true"})
     assert unsigned.status_code == 422 and unsigned.json()["code"] == "no_consent"
-    a = make(person="real", consent=PDF, rented="true")
+    for fake in (b"%PDF-1.4 nothing signed here", b"just words", png(20, 20)):
+        no = client.post("/studio/avatars", headers=me, data={"name": "X", "language": "en", "person": "real", "adult": "true"}, files={"consent": ("form.pdf", io.BytesIO(fake), "application/pdf")})
+        assert no.status_code == 422 and no.json()["code"] == "no_form", fake
+    big = client.post("/studio/avatars", headers=me, data={"name": "X", "language": "en", "person": "real", "adult": "true"}, files={"consent": ("form.pdf", io.BytesIO(b"%PDF-" + b"0" * 25_000_000), "application/pdf")})
+    assert big.status_code == 413 and big.json()["code"] == "too_large"
+    a = make(person="real", consent=PDF(), rented="true")
     assert a["consent_at"] and a["rented"]
     trainer_id = next(k for k, v in stand_in.kept.items() if v["name"] == "Ms Rivka" and v["person"] == "real")
     assert trainer_id in stand_in.consent
@@ -123,6 +147,7 @@ def test_the_maker_corrects_name_language_and_speed(client, as_, make, haifa):
 
 def test_a_rented_gpu_waits_for_the_yes_of_uavatar(client, as_, make):
     me, a = as_("teacher@haifa"), make()
+    client.post(f"/studio/avatars/{a['id']}/photos", headers=me, files=[("files", (f"{n}.png", io.BytesIO(png(800, 800)), "image/png")) for n in ("head_front", "head_back")])
     b = client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "modal"}).json()
     assert b["waiting"] and b["request"]["state"] == "waiting"
     assert client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "modal"}).json()["code"] == "request_waiting"
@@ -131,13 +156,94 @@ def test_a_rented_gpu_waits_for_the_yes_of_uavatar(client, as_, make):
         assert client.get("/studio/queue", headers=as_(who)).status_code == 403
     waiting = [q for q in client.get("/studio/queue", headers=as_("platform@uavatar")).json() if q["avatar"] == "Ms Rivka"]
     assert len(waiting) == 1 and waiting[0]["person"] == "Dana Levi" and waiting[0]["school"] == "Haifa Practice School"
-    said = client.post(f"/studio/queue/{waiting[0]['id']}", headers=as_("platform@uavatar"), json={"yes": False, "say": "Not this month."})
-    assert said.status_code == 200
-    b = client.get(f"/studio/avatars/{a['id']}", headers=me).json()
-    assert b["request"]["state"] == "no" and b["request"]["answer"] == "Not this month." and not b["waiting"]
+    assert waiting[0]["who"] == "ai" and not waiting[0]["form"] and len(waiting[0]["photos"]) == 2, "the admin sees what the maker declared, and every picture"
+    photo = waiting[0]["photos"][0]["file"]
+    assert client.get(f"/studio/queue/{waiting[0]['id']}/files/{photo}", headers=as_("platform@uavatar")).status_code == 200
+    for who, path in (("teacher@haifa", photo), ("admin@haifa", photo), ("platform@uavatar", "voices/calm/try-01/voice.wav"), ("platform@uavatar", "photos/../consent/form.pdf")):
+        assert client.get(f"/studio/queue/{waiting[0]['id']}/files/{path}", headers=as_(who)).status_code in (403, 404), (who, path)
+    unchecked = client.post(f"/studio/queue/{waiting[0]['id']}", headers=as_("platform@uavatar"), json={"yes": True})
+    assert unchecked.status_code == 422 and unchecked.json()["code"] == "not_checked", "a yes needs the admin's look at every picture"
+    client.request("DELETE", f"/studio/avatars/{a['id']}/request", headers=me)
     client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "amd"})
     assert client.request("DELETE", f"/studio/avatars/{a['id']}/request", headers=me).json()["request"]["state"] == "withdrawn"
     assert client.request("DELETE", f"/studio/avatars/{a['id']}/request", headers=me).json()["code"] == "no_request"
+    client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "modal"})
+    asked = next(q for q in client.get("/studio/queue", headers=as_("platform@uavatar")).json() if q["avatar"] == "Ms Rivka")
+    said = client.post(f"/studio/queue/{asked['id']}", headers=as_("platform@uavatar"), json={"yes": True, "checked": True, "say": "Fine."})
+    assert said.status_code == 200
+    assert client.get(f"/studio/avatars/{a['id']}", headers=me).json()["request"]["state"] == "yes"
+
+
+def test_a_no_of_uavatar_deletes_everything(client, as_, make, stand_in):
+    me, a = as_("teacher@haifa"), make(person="real", consent=PDF(), rented="true")
+    trainer_id = next(k for k, v in stand_in.kept.items() if v["name"] == "Ms Rivka")
+    client.post(f"/studio/avatars/{a['id']}/photos", headers=me, files=[("files", ("a.png", io.BytesIO(png(800, 800)), "image/png"))])
+    client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "modal"})
+    asked = next(q for q in client.get("/studio/queue", headers=as_("platform@uavatar")).json() if q["avatar"] == "Ms Rivka")
+    assert asked["who"] == "real" and asked["form"] and asked["consent_at"]
+    form = client.get(f"/studio/queue/{asked['id']}/files/form", headers=as_("platform@uavatar"))
+    assert form.status_code == 200 and form.content[:5] == b"%PDF-", "the admin reads the signed form beside the pictures"
+    said = client.post(f"/studio/queue/{asked['id']}", headers=as_("platform@uavatar"), json={"yes": False, "say": "A child on picture 1."})
+    assert said.status_code == 200
+    assert client.get(f"/studio/avatars/{a['id']}", headers=me).status_code == 404 and trainer_id not in stand_in.kept and trainer_id not in stand_in.consent
+    assert client.get(f"/studio/queue/{asked['id']}/files/form", headers=as_("platform@uavatar")).status_code == 404
+
+
+def test_uavatar_deletes_an_avatar_when_the_person_withdraws(client, as_, make, haifa, stand_in):
+    a = make()
+    admin = as_("platform@uavatar")
+    one = next(x for x in client.get("/studio/everyone", headers=admin).json() if x["id"] == a["id"])
+    assert one["maker"] == "Dana Levi" and one["school"] == "Haifa Practice School"
+    for who in ("teacher@haifa", "admin@haifa", "principal@haifa"):
+        assert client.get("/studio/everyone", headers=as_(who)).status_code == 403
+    assert client.request("DELETE", f"/studio/everyone/{a['id']}", headers=admin, json={"name": "Someone"}).json()["code"] == "wrong_name"
+    assert client.request("DELETE", f"/studio/everyone/{a['id']}", headers=admin, json={"name": "Ms Rivka", "say": "She asked by e-mail."}).status_code == 204
+    assert client.get(f"/studio/avatars/{a['id']}", headers=as_("teacher@haifa")).status_code == 404
+    with db.school(haifa) as c:
+        assert c.execute("select detail from core.audit where what = 'consent.withdrawn' and target = %s", (a["id"],)).fetchone()["detail"]["by"] == "uavatar"
+
+
+def test_a_picture_bomb_never_goes_on(client, as_, make, stand_in):
+    me, a = as_("teacher@haifa"), make()
+    trainer_id = next(k for k, v in stand_in.kept.items() if v["name"] == "Ms Rivka")
+    before = len(stand_in.kept[trainer_id]["photos"])
+    sent = client.post(f"/studio/avatars/{a['id']}/photos", headers=me, files=[("files", ("bomb.png", io.BytesIO(png(12000, 12000)), "image/png")),
+                                                                            ("files", ("fine.png", io.BytesIO(png(4000, 3000)), "image/png"))]).json()
+    assert [u["code"] for u in sent] == ["too_many_pixels", ""] and not sent[0]["ok"] and "12000" in sent[0]["problem"]
+    assert len(stand_in.kept[trainer_id]["photos"]) == before + 1, "only the fitting picture went on to module 1"
+    large = client.post(f"/studio/avatars/{a['id']}/photos", headers=me, files=[("files", ("large.png", io.BytesIO(png(100, 100) + b"0" * 25_000_000), "image/png"))]).json()
+    assert large[0]["code"] == "too_large"
+
+
+def test_lessons_that_the_knowledge_admin_attaches(client, as_, make, monkeypatch):
+    from school.modules.knowledge import offers as knowledge
+    me, admin, a = as_("teacher@haifa"), as_("platform@uavatar"), make()
+    key = next(x["avatar"] for x in client.get("/knowledge/admin/avatars", headers=admin).json() if x["name"] == "Ms Rivka")
+    sets = client.get("/knowledge/admin/sets", headers=admin).json()
+    if maths := next((x for x in sets if "Maths" in x["name"]), None):  # with the practice books of module 4
+        assert client.post(f"/knowledge/admin/avatars/{key}/sets", headers=admin, json={"set_id": maths["id"]}).status_code == 200
+    else:  # without them: what module 4 gives for an attached set, as CONTRACTS.md says, with its version as a number
+        maths = {"id": "0", "name": "Maths class 8 (practice)", "subject": "Maths", "grade": 8, "language": "en", "version": 3, "books": [{"id": "1", "title": "Algebra", "pages": 12}]}
+        monkeypatch.setattr(knowledge, "sets", lambda c, avatar_id: [maths])
+    seen = client.get(f"/studio/avatars/{a['id']}", headers=me)
+    assert seen.status_code == 200 and [x["name"] for x in seen.json()["lessons"]] == [maths["name"]], seen.text
+    assert client.patch(f"/studio/avatars/{a['id']}", headers=me, json={"speed": 0.9}).status_code == 200
+    asked = []
+    if not hasattr(knowledge, "forget_avatar"):  # module 4's part; until it is there, the studio asks for it
+        monkeypatch.setattr(knowledge, "forget_avatar", lambda avatar: asked.append(avatar) or 1, raising=False)
+    assert client.request("DELETE", f"/studio/avatars/{a['id']}", headers=me, json={"name": "Ms Rivka"}).status_code == 204
+    if asked:
+        assert asked == [key]
+    else:
+        assert not [x for x in client.get("/knowledge/admin/avatars", headers=admin).json() if x["avatar"] == key and x["sets"]]
+
+
+def test_the_words_about_the_voice_only_before_the_check(client, as_, make):
+    me, a = as_("teacher@haifa"), make()
+    client.post(f"/studio/avatars/{a['id']}/practice-photos", headers=me)
+    client.post(f"/studio/avatars/{a['id']}/check", headers=me)
+    late = client.patch(f"/studio/avatars/{a['id']}", headers=me, json={"voice_words": "louder"})
+    assert late.status_code == 409 and late.json()["code"] == "voice_fixed"
 
 
 def test_what_the_studio_offers(client, as_, make, haifa):

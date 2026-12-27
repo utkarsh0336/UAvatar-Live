@@ -7,6 +7,7 @@ A training on a rented GPU costs money: it waits as a request for the yes of UAv
 from __future__ import annotations
 
 import io
+import json
 import re
 from datetime import datetime
 from typing import Annotated, Literal
@@ -15,7 +16,7 @@ from uuid import UUID
 import psycopg
 from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from school import db, events, rights
 from school.limits import takes_files
@@ -24,9 +25,9 @@ from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import practice
 
-from . import trainer
+from . import files as kept, trainer
 
-CONSENT_MB = 25  # the signed form: module 1 takes 25 MB at most
+CONSENT_MB = 25  # the door: the signed form, 25 MiB; the call itself takes kept.MOST_BYTES (25,000,000 bytes, as module 1)
 PHOTOS_MB = 300  # pictures in one call, all together (module 1: 25 MB for one photo); the pages say it before sending
 
 router = APIRouter()
@@ -86,11 +87,12 @@ class Part(BaseModel):
 
 class Lessons(BaseModel):
     """A set of books that the knowledge admin attached (module 4)."""
+    model_config = ConfigDict(extra="ignore")
     name: str
-    subject: str = ""
+    subject: str | None = ""
     grade: int | None = None
-    language: str = ""
-    version: str = ""
+    language: str | None = ""
+    version: int | str | None = None
 
 
 class Request(BaseModel):
@@ -153,6 +155,7 @@ class Upload(BaseModel):
     file: str
     ok: bool
     problem: str
+    code: str = ""  # the studio's own refusals: too_large, too_many_pixels; the pages say them in the language of the person
 
 
 # --- what comes in ---
@@ -183,7 +186,15 @@ class Ask(BaseModel):
 
 class Answer(BaseModel):
     yes: bool
+    checked: bool = False
+    """For a yes: the admin looked at every picture and the form: an adult on every picture, never a child; the form fits the person (or the person is truly made by AI)."""
     say: str = Field("", max_length=300)
+
+
+class Seen(BaseModel):
+    id: str
+    place: str
+    file: str
 
 
 class Queued(BaseModel):
@@ -191,8 +202,32 @@ class Queued(BaseModel):
     school: str
     avatar: str
     person: str
+    """The maker, who asked."""
     place: str
     asked_at: datetime
+    who: Literal["ai", "real"] = "ai"
+    """What the maker declared: a person made by AI, or a real person with the signed form. Always also: an adult."""
+    consent_at: datetime | None = None
+    rented: bool = False
+    form: bool = False
+    photos: list[Seen] = []
+
+
+class Everyone(BaseModel):
+    id: UUID
+    school: str
+    avatar: str
+    maker: str
+    who: Literal["ai", "real"]
+    state: str
+    made_at: datetime
+
+
+class Erase(BaseModel):
+    name: str = Field(max_length=40)
+    """Typed by UAvatar's admin, as the maker types it."""
+    why: Literal["consent_withdrawn", "delete"] = "consent_withdrawn"
+    say: str = Field("", max_length=300)
 
 
 # --- helpers ---
@@ -231,7 +266,12 @@ def _mine(row: dict, a: dict | None, waiting: bool) -> Mine:
 def _detail(c: psycopg.Connection, row: dict, a: dict, t: trainer.Trainer) -> Detail:
     _sync(c, row, a)
     request = c.execute("select id, place, state, asked_at, answer from studio.request where studio_id = %s order by asked_at desc limit 1", (row["id"],)).fetchone()
-    lessons = ask("knowledge.sets", c, str(row["avatar_id"]), stand_in=[])
+    lessons = []
+    for s in ask("knowledge.sets", c, str(row["avatar_id"]), stand_in=[]) or []:
+        try:
+            lessons.append(Lessons(**s))
+        except (ValidationError, TypeError):  # a set that this page cannot show is left out; the page itself stays
+            continue
     voice = next((v for v in a.get("voices", []) if v["id"] == a.get("voice")), None)
     progress = a.get("progress") or {}
     return Detail(
@@ -242,7 +282,7 @@ def _detail(c: psycopg.Connection, row: dict, a: dict, t: trainer.Trainer) -> De
         pictures=_made(a.get("pictures", [])), poses=_made(a.get("poses", [])), clips=_made(_one_of_each(a.get("movements", []))), expressions=_made(a.get("expressions", []))[:16],
         voices=[Voice(id=v["id"], name=v.get("name", v["id"]), about=v.get("about", ""), says=v.get("says", ""), file=v["file"], practice=v.get("practice", False)) for v in a.get("voices", []) if v.get("file") and v.get("state") == "done"],
         sound=(voice or {}).get("file", ""), parts=[Part(id=p["id"], word=p.get("word", ""), state=p.get("state", "")) for p in a.get("parts", []) if p.get("at") == "second"],
-        lessons=[Lessons(**s) for s in lessons], request=Request(**request) if request else None, stand_in=t.practice)
+        lessons=lessons, request=Request(**request) if request else None, stand_in=t.practice)
 
 
 def _show(me: Person, id: UUID, t: trainer.Trainer | None = None) -> Detail:
@@ -293,8 +333,15 @@ def create(name: Annotated[str, Form(min_length=1, max_length=20)], language: An
         raise Refused(422, "Pictures of a real person need the signed consent form.", "Add the form, signed by this person.", code="no_consent")
     if not name.strip():
         raise Refused(422, "Please enter a name.", code="no_name")
+    form = None
+    if person == "real" and consent:
+        if kept.size(consent.file) > kept.MOST_BYTES:
+            raise Refused(413, "The signed form is too large: 25 MB at most.", code="too_large")
+        form = consent.file.read()
+        if not kept.a_form(form):
+            raise Refused(422, "This is not a signed form: a PDF with at least one page, or a readable picture of the form.", "Add the form, signed by this person.", code="no_form")
     t = trainer.door()
-    made = t.create(name.strip(), person, look, voice_words.strip(), rented and person == "real", (consent.filename, consent.file, consent.content_type or "application/pdf") if person == "real" and consent else None)
+    made = t.create(name.strip(), person, look, voice_words.strip(), rented and person == "real", (consent.filename, io.BytesIO(form), kept.kind(form)) if form else None)
     try:
         with db.school(me) as c:
             core = c.execute("insert into core.avatar (school_id, name, trainer_id, languages, active) values (%s, %s, %s, %s, false) returning id",
@@ -305,8 +352,12 @@ def create(name: Annotated[str, Form(min_length=1, max_length=20)], language: An
             events.audit(c, me, "avatar.made", str(row["id"]), person=person)
             if person == "real":
                 events.audit(c, me, "consent.given", str(row["id"]), rented=rented)
+            if form:
+                kept.keep(row["id"], form)  # UAvatar's admin sees it beside the pictures before a yes for a rented training
     except Exception:
         t.delete(made["id"], made["name"])  # nothing of it stays behind in module 1
+        if "row" in locals():
+            kept.forget(row["id"])
         raise
     return _show(me, row["id"], t)
 
@@ -325,6 +376,8 @@ def change(id: UUID, new: Change, me: Person = maker()) -> Detail:
     there = {k: v.strip() for k, v in (("name", new.name), ("voice_words", new.voice_words)) if v is not None}
     if there.get("name") == "":
         raise Refused(422, "Please enter a name.", code="no_name")
+    if "voice_words" in there and row["state"] != "draft":
+        raise Refused(409, "The words about the voice can be changed only before the check: the four voices are made from them.", code="voice_fixed")
     if there:
         t.change(row["trainer_id"], **there)
     with db.school(me) as c:
@@ -335,6 +388,27 @@ def change(id: UUID, new: Change, me: Person = maker()) -> Detail:
     return _show(me, id, t)
 
 
+def _erase(row: dict, t: trainer.Trainer) -> None:
+    """Everything of it: in module 1 the photos, the signed form, every picture, voice and clip; here its rows and the copy of the form; the sets attached to it (module 4)."""
+    try:
+        t.delete(row["trainer_id"], t.avatar(row["trainer_id"])["name"])
+    except Refused as e:
+        if e.status != 404:  # 404: module 1 has nothing of it any more
+            raise
+    with db.school_by_id(row["school_id"]) as c:
+        c.execute("delete from studio.avatar where id = %s", (row["id"],))
+        try:
+            with c.transaction():
+                c.execute("delete from core.avatar where id = %s", (row["avatar_id"],))
+        except psycopg.errors.ForeignKeyViolation:  # another module still points to it: it stays, without a name, and can never be used
+            c.execute("update core.avatar set active = false, name = '-' where id = %s", (row["avatar_id"],))
+    kept.forget(row["id"])
+    try:
+        ask("knowledge.forget_avatar", row["trainer_id"], stand_in=0)  # module 4 takes away the sets attached to it
+    except Refused:  # not there yet on a server: the deletion here and in module 1 does not wait for it
+        pass
+
+
 @router.delete("/avatars/{id}", status_code=204)
 def delete(id: UUID, gone: Gone, me: Person = maker()) -> None:
     """Everything of it goes: in module 1 the photos, the signed form, every picture, voice and clip; here its rows. With the name typed by the maker."""
@@ -343,19 +417,8 @@ def delete(id: UUID, gone: Gone, me: Person = maker()) -> None:
         row = _row(c, me, id)
     if gone.name.strip() != row["name"]:
         raise Refused(409, "This is not the name of the avatar. Type it exactly, then everything of it is deleted.", code="wrong_name")
-    try:
-        t.delete(row["trainer_id"], t.avatar(row["trainer_id"])["name"])
-    except Refused as e:
-        if e.status != 404:  # 404: module 1 has nothing of it any more
-            raise
+    _erase(row, t)
     with db.school(me) as c:
-        _row(c, me, id)
-        c.execute("delete from studio.avatar where id = %s", (id,))
-        try:
-            with c.transaction():
-                c.execute("delete from core.avatar where id = %s", (row["avatar_id"],))
-        except psycopg.errors.ForeignKeyViolation:  # another module still points to it: it stays, without a name, and can never be used
-            c.execute("update core.avatar set active = false, name = '-' where id = %s", (row["avatar_id"],))
         events.audit(c, me, "consent.withdrawn" if gone.why == "consent_withdrawn" else "avatar.deleted", str(id), person=row["person"])
 
 
@@ -368,8 +431,23 @@ def photos(id: UUID, files: Annotated[list[UploadFile], File()], me: Person = ma
     t = trainer.door()
     with db.school(me) as c:
         row = _row(c, me, id)
-    came = t.photos(row["trainer_id"], [(f.filename or "photo.jpg", f.file, f.content_type or "image/jpeg") for f in files])
-    return [Upload(file=u["file"], ok=bool(u.get("photo")) and not (u["photo"] or {}).get("problem"), problem=u.get("problem") or (u.get("photo") or {}).get("problem", "")) for u in came]
+    refused: dict[int, Upload] = {}
+    for i, f in enumerate(files):
+        name = f.filename or "photo.jpg"
+        if kept.size(f.file) > kept.MOST_BYTES:
+            refused[i] = Upload(file=name, ok=False, problem="Too large: a photo may have 25 MB.", code="too_large")
+        elif big := kept.too_many_pixels(f.file):
+            refused[i] = Upload(file=name, ok=False, problem=f"Too many pixels: {big[0]} × {big[1]}. A photo may have 100 million (for example 10,000 × 10,000).", code="too_many_pixels")
+    sent = [f for i, f in enumerate(files) if i not in refused]
+    came = iter(t.photos(row["trainer_id"], [(f.filename or "photo.jpg", f.file, f.content_type or "image/jpeg") for f in sent]) if sent else [])
+    answer = []
+    for i in range(len(files)):
+        if i in refused:
+            answer.append(refused[i])
+            continue
+        u = next(came)
+        answer.append(Upload(file=u["file"], ok=bool(u.get("photo")) and not (u["photo"] or {}).get("problem"), problem=u.get("problem") or (u.get("photo") or {}).get("problem", "")))
+    return answer
 
 
 @router.post("/avatars/{id}/practice-photos")
@@ -488,34 +566,117 @@ def file(id: UUID, path: str, me: Person = maker(), range: Annotated[str, Header
                              media_type=headers.get("content-type", "application/octet-stream"))
 
 
-# --- UAvatar's admin: the requests for a rented GPU ---
+# --- UAvatar's admin: the requests for a rented GPU, and an avatar that must go ---
 def _schools() -> list[dict]:
     with db.platform() as c:
         return c.execute("select id, name from core.school order by name").fetchall()
 
 
-@router.get("/queue")
-def queue(me: Person = need("platform_admin")) -> list[Queued]:
-    """What waits for a yes, from all schools. Only the name of the avatar and of its maker, nothing else of the school."""
+def _audit(c: psycopg.Connection, school_id: object, me: Person, what: str, target: str, **detail: object) -> None:
+    """The log of that school, written by UAvatar's admin, who belongs to no school."""
+    c.execute("insert into core.audit (school_id, person_id, what, target, detail, n, before_hash, hash) values (%s, %s, %s, %s, %s::jsonb, 0, '', '')",
+              (school_id, me.id, what, target, json.dumps(detail)))
+
+
+WAITING = """select r.id, r.school_id, r.studio_id, a.name as avatar, p.shown_name as person, r.place, r.asked_at, a.person as who, a.consent_at, a.rented, a.trainer_id
+             from studio.request r join studio.avatar a on a.id = r.studio_id join core.person p on p.id = r.asked_by where r.state = 'waiting'"""
+
+
+def _waiting(id: UUID | None = None) -> list[tuple[dict, str]]:
     found = []
     for school in _schools():
         with db.school_by_id(school["id"]) as c:
-            found += [Queued(**r, school=school["name"]) for r in c.execute("""select r.id, a.name as avatar, p.shown_name as person, r.place, r.asked_at from studio.request r
-                join studio.avatar a on a.id = r.studio_id join core.person p on p.id = r.asked_by where r.state = 'waiting' order by r.asked_at""").fetchall()]
+            found += [(r, school["name"]) for r in c.execute(WAITING + (" and r.id = %s" if id else "") + " order by r.asked_at", (id,) if id else ()).fetchall()]
     return found
+
+
+def _queued(r: dict, school: str, t: trainer.Trainer) -> Queued:
+    try:
+        photos = [Seen(id=p["id"], place=p.get("place", ""), file=p["file"]) for p in t.avatar(r["trainer_id"]).get("photos", [])]
+    except Refused:
+        photos = []
+    return Queued(id=r["id"], school=school, avatar=r["avatar"], person=r["person"], place=r["place"], asked_at=r["asked_at"], who=r["who"], consent_at=r["consent_at"],
+                  rented=r["rented"], form=kept.form(r["studio_id"]) is not None, photos=photos)
+
+
+@router.get("/queue")
+def queue(me: Person = need("platform_admin")) -> list[Queued]:
+    """What waits for a yes, from all schools: the name of the avatar and of its maker, what the maker declared, and the pictures and the signed form to look at."""
+    t = trainer.door()
+    return [_queued(r, school, t) for r, school in _waiting()]
+
+
+@router.get("/queue/{id}/files/{path:path}", response_class=StreamingResponse)
+def queue_file(id: UUID, path: str, me: Person = need("platform_admin"), range: Annotated[str, Header()] = "") -> StreamingResponse:
+    """A photo, or the signed form, of an avatar whose request waits: only for UAvatar's admin, only while it waits."""
+    found = _waiting(id)
+    if not found or not (path == "form" or (path.startswith("photos/") and FILES.match(path) and ".." not in path)):
+        raise Refused(404, "This file does not exist.", code="no_file")
+    r = found[0][0]
+    if path == "form":
+        form = kept.form(r["studio_id"])
+        if form is None:
+            raise Refused(404, "This file does not exist.", code="no_file")
+        return StreamingResponse(iter([form]), media_type=kept.kind(form), headers={"Cache-Control": "private, no-store", "Content-Disposition": "inline"})
+    status, headers, pieces = trainer.door().file(r["trainer_id"], path, range)
+    return StreamingResponse(pieces, status_code=status, headers={k: v for k, v in headers.items() if k.lower() != "content-type"} | {"Cache-Control": "private, no-store"},
+                             media_type=headers.get("content-type", "application/octet-stream"))
 
 
 @router.post("/queue/{id}")
 def answer(id: UUID, said: Answer, me: Person = need("platform_admin")) -> Queued:
-    """The admin's yes or no. A yes is noted; the run itself starts with the rented places of module 1 (its prompts 13 and 14), never from here without its limit."""
+    """The admin's yes or no. A yes needs the admin's look at every picture and the form; it is noted, and the run itself is started later by UAvatar with the rented places
+    of module 1 (its prompts 13 to 15), never from here. A no deletes everything of the avatar: what may not be trained may not be kept either."""
+    found = _waiting(id)
+    if not found:
+        raise Refused(404, "No such request is waiting.", code="no_request")
+    if said.yes and not said.checked:
+        raise Refused(422, "Look at every picture and the form first: an adult on every picture, never a child; the form fits the person.", code="not_checked")
+    r, school = found[0]
+    t = trainer.door()
+    queued = _queued(r, school, t)
+    with db.school_by_id(r["school_id"]) as c:
+        c.execute("update studio.request set state = %s, answer = %s, answered_at = now() where id = %s", ("yes" if said.yes else "no", said.say.strip(), id))
+        _audit(c, r["school_id"], me, "training.answered", str(id), yes=said.yes, checked=said.checked)
+    if not said.yes:
+        row = _by_id(r["school_id"], r["studio_id"])
+        _erase(row, t)
+        with db.school_by_id(r["school_id"]) as c:
+            _audit(c, r["school_id"], me, "avatar.deleted", str(r["studio_id"]), person=r["who"], by="uavatar", why="training refused")
+    return queued
+
+
+def _by_id(school_id: object, studio_id: object) -> dict:
+    with db.school_by_id(school_id) as c:
+        row = c.execute("select * from studio.avatar where id = %s", (studio_id,)).fetchone()
+    if not row:
+        raise Refused(404, "There is no such avatar.", code="no_avatar")
+    return row
+
+
+@router.get("/everyone")
+def everyone(me: Person = need("platform_admin")) -> list[Everyone]:
+    """Every avatar made in the studio, of every school: only its name, its maker and its state. For a person who withdraws the consent and asks UAvatar."""
+    found = []
     for school in _schools():
         with db.school_by_id(school["id"]) as c:
-            row = c.execute("""select r.id, a.name as avatar, p.shown_name as person, r.place, r.asked_at, r.school_id from studio.request r join studio.avatar a on a.id = r.studio_id
-                               join core.person p on p.id = r.asked_by where r.id = %s and r.state = 'waiting'""", (id,)).fetchone()
-            if row:
-                c.execute("update studio.request set state = %s, answer = %s, answered_at = now() where id = %s", ("yes" if said.yes else "no", said.say.strip(), id))
-                c.execute("insert into core.audit (school_id, person_id, what, target, detail, n, before_hash, hash) values (%s, %s, 'training.answered', %s, jsonb_build_object('yes', %s::boolean), 0, '', '')",
-                          (row["school_id"], me.id, str(id), said.yes))
-                return Queued(**{k: v for k, v in row.items() if k != "school_id"}, school=school["name"])
-    raise Refused(404, "No such request is waiting.", code="no_request")
+            found += [Everyone(**r, school=school["name"]) for r in c.execute("""select a.id, a.name as avatar, p.shown_name as maker, a.person as who, a.state, a.created_at as made_at
+                      from studio.avatar a join core.person p on p.id = a.maker_id order by a.created_at""").fetchall()]
+    return found
 
+
+@router.delete("/everyone/{id}", status_code=204)
+def erase(id: UUID, gone: Erase, me: Person = need("platform_admin")) -> None:
+    """UAvatar's admin deletes an avatar of any school with all its files, when the person in the pictures withdraws the consent. With the name typed; written into that school's log."""
+    for school in _schools():
+        with db.school_by_id(school["id"]) as c:
+            row = c.execute("select * from studio.avatar where id = %s", (id,)).fetchone()
+        if row:
+            break
+    else:
+        raise Refused(404, "There is no such avatar.", code="no_avatar")
+    if gone.name.strip() != row["name"]:
+        raise Refused(409, "This is not the name of the avatar. Type it exactly, then everything of it is deleted.", code="wrong_name")
+    _erase(row, trainer.door())
+    with db.school_by_id(row["school_id"]) as c:
+        _audit(c, row["school_id"], me, "consent.withdrawn" if gone.why == "consent_withdrawn" else "avatar.deleted", str(id), person=row["person"], by="uavatar", say=gone.say.strip())
