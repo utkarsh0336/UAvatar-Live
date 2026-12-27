@@ -77,7 +77,7 @@ function WorthALook({ show }: { show: (f: Filter) => void }) {
                   {u.who ? <bdi>{u.who}</bdi> : u.address ? <bdi dir="ltr">{u.address}</bdi> : t("safety.log.system")} · {day(u.day)}
                   {u.what && !HEAVY.has(u.kind) && <> · {what(u.what)}</>}
                 </span>
-                {u.calls.length > 0 && <small className="sf-look__calls">{t("safety.look.calls")} {u.calls.map((c) => <bdi key={c} dir="ltr" className="sf-mono">{c}</bdi>)}</small>}
+                {u.calls.length > 0 && <small className="sf-look__calls">{t("safety.look.calls")} {u.calls.map((c) => <bdi key={c} dir="ltr" className="sf-mono">{c.replace(/\{[^}]*\}/g, "…")}</bdi>)}</small>}
               </div>
               <div className="sf-look__do">
                 <Pill kind={HEAVY.has(u.kind) ? "bad" : "warning"}>{t(HEAVY.has(u.kind) ? "safety.look.check" : "safety.look.read")}</Pill>
@@ -331,7 +331,7 @@ function WhatWeStore({ me }: { me: Me }) {
           <h2 id={`sf-${g.id}-title`}>{pick(g.title)}</h2>
           <dl className="sf-facts">
             <div><dt>{t("safety.map.whose")}</dt><dd>{pick(g.whose)}</dd></div>
-            <div><dt>{t("safety.map.why")}</dt><dd>{pick(g.why)}</dd></div>
+            <div><dt>{t("safety.map.why")}</dt><dd>{pick(g.why).replace(/\s*\(PDF[^)]*\)/g, "")}</dd></div>
             <div><dt>{t("safety.map.who")}</dt><dd>{pick(g.who)}</dd></div>
             {g.tables.length > 0 && <div><dt>{t("safety.map.how_long")}</dt><dd>{[...new Set(g.tables.map(stays))].join(" · ")}</dd></div>}
           </dl>
