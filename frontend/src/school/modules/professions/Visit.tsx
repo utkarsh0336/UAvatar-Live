@@ -3,7 +3,8 @@ import { useCall } from "../../kit/api";
 import type { Me } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Icon, Notice, Wrong } from "../../kit/ui";
+import type { Language } from "../../kit/texts-core";
+import { Icon, keepMath, Notice, Wrong } from "../../kit/ui";
 import type { IconName } from "../../../components/Icon";
 
 /** What the service says about the demo class (school/modules/professions/api.py). */
@@ -21,7 +22,10 @@ export interface Lesson {
   language: string;
   minutes: number;
   steps: Step[];
-  tries: string[];
+  tries: Record<Language, string[]>;
+  most_letters: number;
+  most_questions: number;
+  keep_days: number;
   voice: "practice" | "none";
   pictures: string[];
 }
@@ -45,24 +49,26 @@ const AREAS: { name: Name; icon: IconName; features: IconName[] }[] = [
   { name: "professional", icon: "user", features: ["chat", "user", "info", "sparkle"] },
 ];
 
-/** The look of the website: grid lines, the violet glow, the eyebrow, the big heading. */
-function Hero({ eyebrow, title, lead, children, side }: { eyebrow: string; title: string; lead: string; children: ReactNode; side?: ReactNode }) {
+/** The look of the website: grid lines, the violet glow, the eyebrow, the big heading with its violet words, the small line under the buttons. */
+function Hero({ eyebrow, title, bright, lead, children, side }: { eyebrow: string; title: string; bright?: string; lead: string; children: ReactNode; side?: ReactNode }) {
+  const { t } = useTexts();
   return (
     <section className={`pr-hero${side ? "" : " pr-hero--plain"}`}>
       <div className="pr-hero__lines" aria-hidden="true" />
       <div className="pr-hero__glow" aria-hidden="true" />
       <div className="pr-hero__text">
         <p className="pr-eyebrow">{eyebrow}</p>
-        <h1 className="pr-display">{title}</h1>
+        <h1 className="pr-display">{title}{bright && <> <em>{bright}</em></>}</h1>
         <p className="pr-lead">{lead}</p>
         <div className="pr-hero__do">{children}</div>
+        <p className="pr-print">{t("professions.print")}</p>
       </div>
       {side && <div className="pr-hero__side">{side}</div>}
     </section>
   );
 }
 
-/** The AI teacher as on the cards of the website: his real face, a chip that says AI, his name on a shade. */
+/** The AI teacher as on the cards of the website: his face, made by a computer, a chip that says AI, his name on a shade. */
 export function Portrait({ lesson }: { lesson?: Lesson }) {
   const { t } = useTexts();
   if (!lesson) return <div className="pr-portrait pr-portrait--wait" />;
@@ -94,12 +100,13 @@ function Next({ me, primary = true }: { me: Me; primary?: boolean }) {
 }
 
 export function Overview({ me }: { me: Me }) {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   const numbers = useCall<Numbers>("/professions/numbers"), lesson = useCall<Lesson>("/professions/demo");
-  const facts: [string, number | undefined][] = [["week", numbers.data?.week], ["questions", numbers.data?.questions], ["steps", numbers.data?.steps], ["languages", 3]];
+  // every one of them comes from the service
+  const facts: [string, number | undefined][] = [["week", numbers.data?.week], ["finished", numbers.data?.finished], ["questions", numbers.data?.questions], ["steps", numbers.data?.steps]];
   return (
     <div className="pr">
-      <Hero eyebrow={t("professions.eyebrow")} title={t("professions.hero.title")} lead={t("professions.hero.lead")} side={<Portrait lesson={lesson.data} />}>
+      <Hero eyebrow={t("professions.eyebrow")} title={t("professions.hero.title")} bright={t("professions.hero.bright")} lead={t("professions.hero.lead")} side={<Portrait lesson={lesson.data} />}>
         <Next me={me} />
       </Hero>
       <Wrong error={numbers.error ?? lesson.error} again={() => (numbers.again(), lesson.again())} />
@@ -109,13 +116,16 @@ export function Overview({ me }: { me: Me }) {
           {facts.map(([key, n], i) => (
             <div key={key} style={{ "--i": i } as CSSProperties}>
               <dt>{t(`professions.facts.${key}`)}</dt>
-              <dd>{n === undefined ? "–" : new Intl.NumberFormat().format(n)}</dd>
+              <dd>{n === undefined ? "–" : new Intl.NumberFormat(language).format(n)}</dd>
             </div>
           ))}
         </dl>
       </section>
       <section className="pr-section" aria-labelledby="pr-areas">
-        <h2 id="pr-areas" className="pr-h2">{t("professions.areas")}</h2>
+        <div className="pr-head pr-head--center">
+          <p className="pr-eyebrow">{t("professions.areas.eyebrow")}</p>
+          <h2 id="pr-areas" className="pr-h2">{t("professions.areas")}</h2>
+        </div>
         <ul className="pr-areas">
           {AREAS.map((a, i) => (
             <li key={a.name} style={{ "--i": i } as CSSProperties}>
@@ -129,29 +139,65 @@ export function Overview({ me }: { me: Me }) {
           ))}
         </ul>
       </section>
+      <How />
       <Notice kind="info" title={t("professions.note")}><p>{t("professions.note.text")}</p></Notice>
     </div>
+  );
+}
+
+/** The dark part of the website, for the demo class: three steps, and two answers as he gives them (school/modules/professions/tests/test_answers.py compares them). */
+function How() {
+  const { t } = useTexts();
+  return (
+    <section className="pr-dark" aria-labelledby="pr-how">
+      <div className="pr-head">
+        <p className="pr-eyebrow">{t("professions.demo.title")}</p>
+        <h2 id="pr-how" className="pr-h2">{t("professions.how")}</h2>
+        <ol className="pr-steps">
+          {["1", "2", "3"].map((n) => <li key={n}><p><strong>{t(`professions.how.${n}`)}</strong> {keepMath(t(`professions.how.${n}.text`))}</p></li>)}
+        </ol>
+        <div className="pr-hero__do"><a className="uav-btn uav-btn--primary" href={link("/professions/demo")}>{t("professions.try")}<Icon name="arrowRight" size={18} /></a></div>
+      </div>
+      <dl className="pr-script">
+        {["1", "2"].map((n) => (
+          <div key={n}>
+            <dt className="pr-script__you">{t("professions.demo.you")}</dt>
+            <dd dir="auto">{keepMath(t(`professions.how.q${n}`))}</dd>
+            <dt>{t("professions.demo.teacher", { name: t("professions.how.name") })}</dt>
+            <dd dir="auto">{keepMath(t(`professions.how.a${n}`))}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
 export function Area({ name, me }: { name: Name; me: Me }) {
   const { t } = useTexts();
   const area = AREAS.find((a) => a.name === name)!;
+  const lesson = useCall<Lesson>(name === "education" ? "/professions/demo" : "");
   return (
     <div className="pr">
-      <Hero eyebrow={t("professions.eyebrow")} title={t(`professions.${name}.title`)} lead={t(`professions.${name}.lead`)}>
+      <Hero eyebrow={t("professions.eyebrow")} title={t(`professions.${name}.title`)} lead={t(`professions.${name}.lead`)} side={name === "education" ? <Portrait lesson={lesson.data} /> : undefined}>
         <Next me={me} />
       </Hero>
-      <ul className="pr-features">
-        {area.features.map((icon, i) => (
-          <li key={i} className="pr-feature" style={{ "--i": i } as CSSProperties}>
-            <span className="pr-icon"><Icon name={icon} size={22} /></span>
-            <h2>{t(`professions.${name}.f${i + 1}`)}</h2>
-            <p>{t(`professions.${name}.f${i + 1}.text`)}</p>
-          </li>
-        ))}
-      </ul>
-      {name !== "education" && <Notice kind={name === "sales" ? "info" : "warning"} title={t(`professions.${name}.now`)}><p>{t(`professions.${name}.now.text`)}</p></Notice>}
+      <Wrong error={lesson.error} again={lesson.again} />
+      <Notice kind={name === "professional" ? "warning" : "info"} title={t(`professions.${name}.now`)}><p>{t(`professions.${name}.now.text`)}</p></Notice>
+      <section className="pr-section" aria-labelledby="pr-features">
+        <div className="pr-head">
+          <p className="pr-eyebrow">{t(`professions.${name}.title`)}</p>
+          <h2 id="pr-features" className="pr-h2">{t(`professions.${name}.features`)}</h2>
+        </div>
+        <ul className="pr-features">
+          {area.features.map((icon, i) => (
+            <li key={i} className="pr-feature">
+              <span className="pr-icon"><Icon name={icon} size={20} /></span>
+              <h3>{t(`professions.${name}.f${i + 1}`)}</h3>
+              <p>{t(`professions.${name}.f${i + 1}.text`)}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
       <nav className="pr-others" aria-label={t("professions.areas")}>
         {AREAS.filter((a) => a.name !== name).map((a) => (
           <a key={a.name} className="pr-other" href={link(`/professions/${a.name}`)}><Icon name={a.icon} size={20} />{t(`professions.${a.name}.title`)}<Icon name="arrowRight" size={16} /></a>
