@@ -59,17 +59,40 @@ def _answers_ready(seconds: float = 60) -> subprocess.Popen | None:
     return None
 
 
+LOAD_SECONDS = 300  # the answer model's first load from the Volume: the door of the lesson waits only 30 s for an answer, and in step a the first one came too late
+
+
+def warm(model: str, address: str = "http://127.0.0.1:11434") -> dict:
+    """The answer model loaded before the first question, as a lesson does before it begins: how long it took, and whether it sits on the card or only on the processor."""
+    began, out = time.perf_counter(), {}
+    try:
+        request = urllib.request.Request(f"{address}/api/generate", json.dumps({"model": model, "keep_alive": "30m"}).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=LOAD_SECONDS) as r:
+            r.read(1 << 16)
+        with urllib.request.urlopen(f"{address}/api/ps", timeout=10) as r:
+            on = [m for m in json.loads(r.read(1 << 20)).get("models", []) if m.get("name") == model or m.get("model") == model]
+        out["on_card"] = bool(on and on[0].get("size_vram"))
+    except (OSError, ValueError) as e:
+        out["problem"] = f"{type(e).__name__}: {e}"[:200]
+    return {"load": round(time.perf_counter() - began, 1)} | out
+
+
 def answers(folder: Path, said: dict) -> None:
     from ..contract import Avatar
-    from ..live.knowledge import Asked, Local, Place
+    from ..live.knowledge import Asked, Local, NoAnswer, Place
     from ..steps.face import _own_voice
 
     a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
     local, rows = Local(), []
+    loaded = warm(local.model, local.address)  # the cold load is measured apart; the first word is that of a lesson that has begun
     place = Place(lesson="sample", title="A small riddle", step="s04", said=["Three times a number, plus five, is twenty."], board=["3x + 5 = 20"])
     for question in QUESTIONS[:2] if QUICK else QUESTIONS:
         began = time.perf_counter()
-        reply = local.ask(Asked(question=question, place=place))
+        try:
+            reply = local.ask(Asked(question=question, place=place))
+        except NoAnswer as e:  # one question without an answer does not hide the others
+            rows.append({"question": question, "problem": f"NoAnswer: {e}"[:200], "seconds": round(time.perf_counter() - began, 2)})
+            continue
         text = time.perf_counter() - began
         first = (reply.sentences or ["I am not sure."])[0]
         began = time.perf_counter()
@@ -77,8 +100,8 @@ def answers(folder: Path, said: dict) -> None:
         spoken = time.perf_counter() - began
         rows.append({"question": question, "text": round(text, 2), "voice": round(spoken, 2), "first_word": round(text + spoken, 2), "sure": reply.sure,
                      "first_sentence": first, "own_voice": bool(voice)})
-    words = sorted(r["first_word"] for r in rows)
-    said["answers"] = {"rows": rows, "middle": words[len(words) // 2], "most": words[-1]}
+    words = sorted(r["first_word"] for r in rows if "first_word" in r)
+    said["answers"] = {"model": loaded, "rows": rows} | ({"middle": words[len(words) // 2], "most": words[-1], "answered": len(words)} if words else {"problem": "no question was answered"})
 
 
 def face(folder: Path, root: Path, minutes: float, left: float, said: dict) -> None:
@@ -133,9 +156,25 @@ def film(folder: Path, root: Path, said: dict) -> None:
     picture = next(folder.glob("poses/face/try-*/pose.png"), None) or folder / "photos/board_closeup.png"
     speaking = root / "film-face.mp4"
     said["film"] = {"voice": voice} | faces.film(sounds, picture, speaking)
-    clips = [(id, folder / m.file) for id in FILM_CLIPS for m in a.movements if m.id == id and m.file and (folder / m.file).is_file()]
+    why = {m.id: not_for_the_film(m, folder) for m in a.movements if m.id in FILM_CLIPS}
+    clips = [(id, folder / m.file) for id in FILM_CLIPS for m in a.movements if m.id == id and not why[id]]
     joined(speaking, [file for _, file in clips], data() / "classroom/classroom.png", root / "film-20-seconds.mp4")
     said["film"]["clips"] = {id: str(file.relative_to(folder)) for id, file in clips}  # d makes the film again when one of these is made again
+    said["film"]["left_out"] = {id: w for id, w in why.items() if w} | {id: "not in the avatar" for id in FILM_CLIPS if id not in why}
+
+
+def not_for_the_film(m, folder: Path) -> str:
+    """Why this clip may not be in the film, or "". Only what passed every check and was accepted: by the owner, or chosen after the judges of b (both write the word "good").
+    A try that waits for the owner's look, or that he refused, never shows: to_board_1 try-04 had green strips and was in step a's film."""
+    if not m.file or not (folder / m.file).is_file():
+        return "no file"
+    if m.practice:
+        return "a stand-in of practice"
+    if m.wrong or m.word != "good":
+        return f"not accepted: {m.wrong or m.word or 'waits for the owner'}"
+    if m.state != "done" or any(c.ok is False for c in m.checks):
+        return "a check did not pass"
+    return ""
 
 
 FILM_CLIPS = ("to_board_1", "write2_1")  # prompt 14, 5: he speaks and looks into the camera, then turns to the board and writes
@@ -270,6 +309,10 @@ def serve(left: float) -> None:
     """For a person: the answer model, the face server and the service with Eitan. The live bridge of modal_app.py lets the tunnel of the PC in."""
     _avatar()
     programs = [p for p in [_answers_ready()] if p]
+    if programs and not STAND_IN:
+        from ..live.knowledge import Local
+
+        print(json.dumps({"answer_model": warm(Local().model, Local().address)}), flush=True)  # loaded before the first person asks
     face_server = [store.python("face"), "-X", "utf8", REPO / "trainer/gpu/face_server/server.py", store.folder("live-face"), store.folder("live-face-ear"), "--port", "8803"]
     if STAND_IN:
         face_server = [store.python("face"), "-X", "utf8", REPO / "trainer/gpu/face_server/server.py", "--drawn", "--port", "8803"]

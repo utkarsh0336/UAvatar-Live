@@ -637,6 +637,68 @@ class Steps(unittest.TestCase):
         self.assertAlmostEqual(seconds, 1.4, delta=0.15)
         self.assertGreaterEqual(frames, 33)
 
+    def test_the_film_shows_only_clips_that_passed_and_were_accepted(self) -> None:
+        import tempfile
+
+        from trainer.gpu import live_measure
+
+        def clip(id, **more):
+            return mock.Mock(**({"id": id, "file": f"clips/{id}/try-01/clip.mp4", "practice": False, "wrong": "", "word": "good", "state": "done", "checks": []} | more))
+
+        movements = [clip("to_board_1", word="", file="clips/to_board_1/try-04/clip.mp4"), clip("write2_1")]  # try-04 waits for the owner (he refused it)
+        with tempfile.TemporaryDirectory() as room:
+            folder = Path(room)
+            for m in movements:
+                (folder / m.file).parent.mkdir(parents=True)
+                (folder / m.file).write_bytes(b"x")
+            (folder / "avatar.json").write_text("{}")
+            said, used = {}, []
+            avatar = mock.Mock(movements=movements)
+            with mock.patch("trainer.contract.Avatar.model_validate_json", return_value=avatar), mock.patch("trainer.steps.face.spoken", return_value=([], "his own")), \
+                    mock.patch("trainer.steps.face.film", return_value={"seconds": 1.0}), mock.patch.object(live_measure, "joined", side_effect=lambda s, c, *a: used.extend(c)):
+                live_measure.film(folder, folder, said)
+            self.assertEqual(used, [folder / "clips/write2_1/try-01/clip.mp4"])
+            self.assertEqual(said["film"]["left_out"], {"to_board_1": "not accepted: waits for the owner"})
+            for bad, why in ((dict(wrong="green strips"), "not accepted: green strips"), (dict(practice=True), "a stand-in of practice"),
+                             (dict(checks=[mock.Mock(ok=False)]), "a check did not pass"), (dict(file="clips/none.mp4"), "no file")):
+                self.assertEqual(live_measure.not_for_the_film(clip("write2_1", **bad), folder), why)
+
+    def test_the_answer_model_is_loaded_apart_and_one_late_answer_hides_no_other(self) -> None:
+        import tempfile
+
+        from trainer.gpu import live_measure
+        from trainer.live import knowledge
+
+        reply = mock.Mock(sentences=["Five is taken away first."], sure=True)
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(live_measure, "QUICK", True), \
+                mock.patch.object(live_measure, "warm", return_value={"load": 41.0, "on_card": True}) as warmed, \
+                mock.patch.object(knowledge.Local, "ask", side_effect=[knowledge.NoAnswer("timed out"), reply]), \
+                mock.patch("trainer.contract.Avatar.model_validate_json"), mock.patch("trainer.steps.face._own_voice", return_value=b"RIFF"):
+            (Path(room) / "avatar.json").write_text("{}")
+            said = {}
+            live_measure.answers(Path(room), said)
+        warmed.assert_called_once()
+        a = said["answers"]
+        self.assertEqual((a["model"], a["answered"], a["rows"][0]["problem"]), ({"load": 41.0, "on_card": True}, 1, "NoAnswer: timed out"))
+        self.assertEqual(a["rows"][1]["first_sentence"], "Five is taken away first.")
+
+    def test_warm_waits_long_for_the_first_load_and_says_where_the_model_sits(self) -> None:
+        import io
+
+        from trainer.gpu import live_measure
+
+        waited = []
+
+        def opened(request, timeout):
+            waited.append(timeout)
+            body = b'{"models": [{"name": "qwen3.5:4b", "size_vram": 3400000000}]}' if str(getattr(request, "full_url", request)).endswith("/api/ps") else b"{}"
+            return mock.MagicMock(__enter__=lambda s: io.BytesIO(body), __exit__=lambda *a: False)
+
+        with mock.patch.object(live_measure.urllib.request, "urlopen", side_effect=opened):
+            out = live_measure.warm("qwen3.5:4b")
+        self.assertEqual((waited[0], out["on_card"]), (live_measure.LOAD_SECONDS, True))
+        self.assertGreater(live_measure.LOAD_SECONDS, 30)  # longer than the 30 s that the door of the lesson waits for one answer
+
     def test_f_reads_then_trains_100_steps_in_one_run(self) -> None:
         import tempfile
         from types import SimpleNamespace

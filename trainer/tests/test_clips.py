@@ -325,6 +325,51 @@ class TheOrder(unittest.TestCase):
         with mock.patch.object(figure, "tone", return_value=np.float32((200, 150, 120))):
             self.assertEqual([look_back.as_begun(start, p) for p in (start, bare, moved)], [True, False, False])
 
+    def tries_of_the_middle(self, arms: list[tuple[float, float]]) -> tuple[int, Path, str]:
+        """look_back.make with a picture model that gives these arms (skin, place), everything else good: how often it was asked, its folder, and the error."""
+        asked, error = [], ""
+
+        def ask(what, how):
+            asked.append(how)
+            Image.new("RGB", (1024, 1024), (0, 177, 64)).save(how["to"])
+
+        head = type("Head", (), {"open": 0.0})()
+        figure_ = np.zeros((960, 960, 4), np.uint8)
+        with tempfile.TemporaryDirectory() as folder:
+            room = Path(folder)
+            pose, front = room / "pose.png", room / "front.jpg"
+            front.write_bytes(drawn())
+            Image.new("RGBA", (960, 960), (90, 120, 170, 255)).save(pose)
+            with mock.patch.object(look_back, "stylus", return_value=((777, 339), (924, 394))), mock.patch.object(look_back, "hand_stylus", return_value=((778, 339), (924, 394))), \
+                    mock.patch.object(look_back, "_cut_out", return_value=figure_), mock.patch.object(look_back, "placed", return_value=figure_), \
+                    mock.patch.object(look_back.HAND, "ask", side_effect=ask), mock.patch.object(look_back.photos, "face_print", return_value=np.ones(4)), \
+                    mock.patch.object(look_back.seeing, "same", return_value=0.7), mock.patch.object(look_back, "begun", side_effect=arms), \
+                    mock.patch.multiple(figure, face=mock.DEFAULT, pieces=mock.DEFAULT, cut=mock.DEFAULT, coloured_like=mock.DEFAULT, soft=mock.DEFAULT, clean=mock.DEFAULT,
+                                        on_green=mock.DEFAULT, wider=mock.DEFAULT) as fake:
+                fake["face"].return_value, fake["pieces"].return_value, fake["coloured_like"].return_value = head, (figure_, 0.0), figure_
+                fake["on_green"].return_value = Image.new("RGB", (1024, 1024), (0, 177, 64))
+                try:
+                    look_back.make(pose, front, front, front, "man", 4, room)
+                except ValueError as e:
+                    error = str(e)
+                why = json.loads((room / "why.json").read_text("utf-8"))
+        return len(asked), why, error
+
+    def test_when_no_middle_keeps_the_arm_four_more_are_made_and_each_refusal_is_written(self):
+        bare = [(1.41, 0.76)] * 8
+        count, why, error = self.tries_of_the_middle(bare)
+        self.assertEqual((count, len(why)), (look_back.TRIES + look_back.MORE, 8))
+        self.assertEqual((why[0]["refused"], why[0]["skin"], why[0]["most skin"], why[0]["least place"]), ("arm not as begun", 1.41, look_back.MORE_SKIN, look_back.SAME_PLACE))
+        self.assertIn("8 of 8 arm not as begun (skin 1.41 to 1.41, at most 1.12", error)  # the limits stay those of the owner's look
+        count, why, error = self.tries_of_the_middle([(1.41, 0.76), (1.02, 0.85), (1.5, 0.7), (1.3, 0.78)])
+        self.assertEqual((count, len(why), error), (look_back.TRIES, 3, ""))  # one of the first four keeps the arm: no more
+        count, why, error = self.tries_of_the_middle(bare[:4] + [(1.05, 0.83)] + bare[:3])
+        self.assertEqual((count, error), (8, ""))  # the fifth is good: the clip goes on
+
+    def test_the_text_keeps_the_sleeve(self):
+        for text in (look_back.TEXT, look_back.TURN):
+            self.assertIn("not rolled up", text)
+
     def test_the_finger_and_not_the_bent_ones_below_it(self):
         layer = np.zeros((960, 960, 4), np.uint8)
         layer[300:, 100:400], layer[470:560, 380:914] = 255, 255  # the body, the arm with the bent fingers
