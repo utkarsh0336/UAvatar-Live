@@ -38,12 +38,11 @@ def eitan(who: str = "teacher@haifa") -> str:
         return str(c.execute("select id from core.avatar where trainer_id = 'eitan'").fetchone()["id"])
 
 
-@pytest.fixture
-def attached(client):
-    """UAvatar's knowledge admin (module 4, through its own calls) approves a small book, puts it into a set and attaches the set to Eitan.
-    Afterwards all of it is taken away again."""
+def _give(client, title: str, licence: str, allowed_by: str = "UAvatar") -> dict:
+    """UAvatar's knowledge admin (module 4, through its own calls) approves a small book with its licence, puts it into a set and attaches the
+    set to Eitan."""
     made = client.post("/knowledge/admin/books", headers=ADMIN, content=knowledge_files.pdf(PAGES[8:]),
-                       params={"title": "Numbers (written for the test)", "subject": "maths", "grade": 8, "language": "en", "name": "numbers.pdf"})
+                       params={"title": title, "subject": "maths", "grade": 8, "language": "en", "name": "numbers.pdf"})
     assert made.status_code == 201, made.text
     id = made.json()["id"]
     for _ in range(200):
@@ -51,18 +50,29 @@ def attached(client):
             break
         time.sleep(0.05)
     assert client.post(f"/knowledge/admin/books/{id}/check", headers=ADMIN).status_code == 200
-    ok = client.post(f"/knowledge/admin/books/{id}/approve", headers=ADMIN, json={"licence": "Invented for the tests", "allowed_by": "UAvatar", "sure": True})
+    ok = client.post(f"/knowledge/admin/books/{id}/approve", headers=ADMIN, json={"licence": licence, "allowed_by": allowed_by, "sure": True})
     assert ok.status_code == 200, ok.text
-    s = client.post("/knowledge/admin/sets", headers=ADMIN, json={"name": "Maths class 8 (test)", "subject": "maths", "grade": 8, "language": "en", "version": 1}).json()
+    s = client.post("/knowledge/admin/sets", headers=ADMIN, json={"name": f"Maths class 8 ({title})", "subject": "maths", "grade": 8, "language": "en", "version": 1}).json()
     assert client.post(f"/knowledge/admin/sets/{s['id']}/books", headers=ADMIN, json={"book_id": id}).status_code == 200
     assert client.post("/knowledge/admin/avatars/eitan/sets", headers=ADMIN, json={"set_id": s["id"]}).status_code == 200
-    yield {"set_id": s["id"], "book_id": id}
+    return {"set_id": s["id"], "book_id": id}
+
+
+def _take_away(given: dict) -> None:
     with db.pool().connection() as c:
-        c.execute("delete from knowledge.attached where set_id = %s", (s["id"],))
-        c.execute("delete from knowledge.set_book where set_id = %s", (s["id"],))
-        c.execute("delete from knowledge.kset where id = %s", (s["id"],))
-        c.execute("delete from knowledge.passage where book_id = %s", (id,))
-        c.execute("delete from knowledge.book where id = %s", (id,))
+        c.execute("delete from knowledge.attached where set_id = %s", (given["set_id"],))
+        c.execute("delete from knowledge.set_book where set_id = %s", (given["set_id"],))
+        c.execute("delete from knowledge.kset where id = %s", (given["set_id"],))
+        c.execute("delete from knowledge.passage where book_id = %s", (given["book_id"],))
+        c.execute("delete from knowledge.book where id = %s", (given["book_id"],))
+
+
+@pytest.fixture
+def attached(client):
+    """A small book in a set of Eitan; afterwards all of it is taken away again."""
+    given = _give(client, "Numbers (written for the test)", "Invented for the tests")
+    yield given
+    _take_away(given)
 
 
 @pytest.fixture
@@ -320,3 +330,21 @@ def test_a_withdrawn_lesson_does_not_start_a_class(client, as_, made, attached):
     assert started.status_code == 409 and started.json()["code"] == "lesson_not_approved", started.text
     with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
         c.execute("delete from core.session where id = %s", (planned.json()["id"],))
+
+
+def test_a_lesson_carries_the_licence_of_its_book(client, as_):
+    """A book under CC BY-NC-SA (as Prealgebra 2e in module 4's practice set): the lesson shows that licence, live from module 4, and its source line."""
+    given = _give(client, "Numbers under a licence without business use", "CC BY-NC-SA 4.0 (OpenStax, Prealgebra 2e)", "OpenStax, by its licence")
+    try:
+        new = {"avatar_id": eitan(), "set_id": given["set_id"], "book_id": given["book_id"], "first_page": 1, "last_page": 2, "title": ""}
+        made = client.post("/lessons", headers=as_("teacher@haifa"), json=new)
+        assert made.status_code == 201, made.text
+        shown = client.get(f"/lessons/{made.json()['id']}", headers=as_("teacher@haifa")).json()
+        assert shown["licence"] == "CC BY-NC-SA 4.0 (OpenStax, Prealgebra 2e)" and shown["allowed_by"] == "OpenStax, by its licence"
+        assert shown["source"] == "From “Numbers under a licence without business use”, pages 1–2. Licence: CC BY-NC-SA 4.0 (OpenStax, Prealgebra 2e). Use allowed by: OpenStax, by its licence."
+        board = client.get(f"/lessons/{made.json()['id']}/board", headers=as_("teacher@haifa")).json()
+        assert board["licence"].startswith("CC BY-NC-SA 4.0")
+    finally:
+        with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
+            c.execute("delete from core.lesson where id in (select lesson_id from lessons.made where book_id = %s)", (given["book_id"],))
+        _take_away(given)

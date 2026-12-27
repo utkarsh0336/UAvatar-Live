@@ -46,12 +46,13 @@ def answer(c: psycopg.Connection, question: str, lesson_id: object = None, langu
 
 
 def sets(c: psycopg.Connection, avatar_id: object) -> list[dict]:
-    """The sets attached to that avatar, each with its approved books: for the lesson maker (module 21) and the choice of a teacher."""
+    """The sets attached to that avatar, each with its approved books: for the lesson maker (module 21) and the choice of a teacher. Each book with
+    its licence and who allows its use, as the knowledge admin wrote them when he approved it (module 21 shows them with each lesson)."""
     ids = _sets(c, avatar_id) or []
     if not ids:
         return []
     rows = c.execute("""select k.id, k.name, k.subject, k.grade, k.language, k.version,
-                               coalesce(json_agg(json_build_object('id', b.id, 'title', b.title, 'pages', b.pages) order by b.title) filter (where b.id is not null), '[]') as books
+                               coalesce(json_agg(json_build_object('id', b.id, 'title', b.title, 'pages', b.pages, 'licence', b.licence, 'allowed_by', b.allowed_by) order by b.title) filter (where b.id is not null), '[]') as books
                         from knowledge.kset k left join knowledge.set_book sb on sb.set_id = k.id
                         left join knowledge.book b on b.id = sb.book_id and b.state = 'approved' and (b.owner_school is null or b.owner_school = core.this_school())
                         where k.id = any(%s::uuid[]) group by k.id order by k.name""", (ids,)).fetchall()

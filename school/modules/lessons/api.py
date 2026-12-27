@@ -125,17 +125,23 @@ def _pages(r: dict) -> str:
     return f"{book.printed(r['first_page'])}–{book.printed(r['last_page'])}" if r["book_id"] == book.BOOK["id"] else f"{r['first_page']}–{r['last_page']}"
 
 
-def _here(c: psycopg.Connection, avatar_id: object, kept: dict | None = None) -> set[tuple[str, str]]:
-    """(set, book) of every book that is in a set attached to this avatar now: what UAvatar's knowledge admin decided today."""
+def _here(c: psycopg.Connection, avatar_id: object, kept: dict | None = None) -> dict[tuple[str, str], dict]:
+    """(set, book) -> book (id, title, pages, licence, allowed_by) of every book in a set attached to this avatar now: what UAvatar's knowledge
+    admin decided today."""
     kept = {} if kept is None else kept
     key = str(avatar_id)
     if key not in kept:
-        kept[key] = {(str(s["id"]), str(b["id"])) for s in sources.sets(c, key) for b in s.get("books", [])}
+        kept[key] = {(str(s["id"]), str(b["id"])): b for s in sources.sets(c, key) for b in s.get("books", [])}
     return kept[key]
 
 
+def _book_of(c: psycopg.Connection, r: dict, kept: dict | None = None) -> dict | None:
+    """The book of the lesson as module 4 gives it now; None: it is no longer in a set of the avatar."""
+    return _here(c, r["avatar_id"], kept).get((str(r["set_id"]), str(r["book_id"])))
+
+
 def _book_here(c: psycopg.Connection, r: dict, kept: dict | None = None) -> bool:
-    return (str(r["set_id"]), str(r["book_id"])) in _here(c, r["avatar_id"], kept)
+    return _book_of(c, r, kept) is not None
 
 
 def _maker_kind(r: dict) -> str:
@@ -148,11 +154,11 @@ def _ours(r: dict) -> bool:
     return r["book_id"] == book.BOOK["id"] or str(r["book"]).startswith(book.SECTION_TITLE)
 
 
-def _row(r: dict, here: bool = True) -> dict:
+def _row(r: dict, here: dict | None) -> dict:
     unknown = sum(1 for x in r["checks"] if x["ok"] is None)
     others = [x for x in r["checks"] if x["name"] != "words"]  # "words" waits for a maths teacher, and the page says so on its own
     return {**r, "pages": _pages(r), "passed": len(r["checks"]) == len(checks.NAMES) and all(x["ok"] is not False for x in others), "unknown": unknown,
-            "book_here": here, "maker_kind": _maker_kind(r),
+            "book_here": here is not None, "maker_kind": _maker_kind(r),
             "words_ok": next((x["ok"] for x in r["checks"] if x["name"] == "words"), None) is not False}
 
 
@@ -245,7 +251,7 @@ def lessons(me: Person = need(*STAFF)) -> list[Row]:
     with db.school(me) as c:
         ensure_practice(c, me)
         kept: dict = {}
-        return [_row(r, _book_here(c, r, kept)) for r in c.execute(f"{LIST} order by l.changed_at desc limit 200").fetchall()]
+        return [_row(r, _book_of(c, r, kept)) for r in c.execute(f"{LIST} order by l.changed_at desc limit 200").fetchall()]
 
 
 def _waits(r: dict) -> bool:
@@ -263,17 +269,33 @@ def for_review(me: Person = need("teacher", "school_admin")) -> list[dict]:
                                                                    (select shown_name from core.person where id = person_id) as who
                                                             from lessons.review order by lesson_id, at desc""").fetchall()}
         kept: dict = {}
-        return [_detail(r, _book_here(c, r, kept)) | {"review": said.get(str(r["id"]))} for r in rows]
+        return [_detail(r, _book_of(c, r, kept)) | {"review": said.get(str(r["id"]))} for r in rows]
 
 
-def _detail(r: dict, here: bool = True) -> dict:
+def _detail(r: dict, here: dict | None) -> dict:
+    """`here`: the book as module 4 gives it now (with its licence), None when it was taken away. The licence of this module's own sections
+    of the first edition is that of book.py; module 4 gives the same."""
     ours = _ours(r)
     facts = [{"n": i + 1, "page": book.printed(p) if r["book_id"] == book.BOOK["id"] else p, "quote": q, "steps": [s for s, n in r["links"].items() if n == i]}
              for i, (p, q) in enumerate(r["plan"].get("facts", []))]
-    return {**_row(r, here), "body": r["body"], "goals": r["plan"].get("goals", []), "facts": facts, "checks": r["checks"], "source": r["source"],
+    return {**_row(r, here), "body": r["body"], "goals": r["plan"].get("goals", []), "facts": facts, "checks": r["checks"],
+            "source": r["source"] or _credit(r["book"], _pages(r), here),
             "version": r["version"], "approved_by": r["approved_by"], "approved_at": r["approved_at"], "made_by": r["made_by_name"] or "",
             "book_name": f"{book.BOOK['title']} ({book.BOOK['publisher']}, {book.BOOK['edition']})" if ours else r["book"],
-            "section": r["plan"].get("section", ""), "licence": book.BOOK["licence"] if ours else "", "book_url": book.BOOK["url"] if ours else ""}
+            "section": r["plan"].get("section", ""), "licence": book.BOOK["licence"] if ours else (here or {}).get("licence", ""), "allowed_by": (here or {}).get("allowed_by", ""),
+            "book_url": book.BOOK["url"] if ours else ""}
+
+
+def _credit(title: str, pages: str, b: dict | None) -> str:
+    """The source line of a lesson from a book of module 4, in the language of the book: title, pages, licence and who allows the use."""
+    if not b or not b.get("licence"):
+        return ""
+    return f"From “{title}”, pages {pages}. Licence: {b['licence']}." + (f" Use allowed by: {b['allowed_by']}." if b.get("allowed_by") else "")
+
+
+def _shown(c: psycopg.Connection, id: object) -> dict:
+    r = _one(c, id)
+    return _detail(r, _book_of(c, r))
 
 
 @router.get("/{id}")
@@ -282,7 +304,7 @@ def lesson(id: UUID, me: Person = need(*STAFF)) -> dict:
         r = _one(c, id)
         versions = c.execute("""select n, at, why, (select shown_name from core.person where id = person_id) as who from lessons.version where lesson_id = %s order by n desc limit 20""",
                              (str(id),)).fetchall()
-        return _detail(r, _book_here(c, r)) | {"versions": versions}
+        return _detail(r, _book_of(c, r)) | {"versions": versions}
 
 
 # --- making, changing, approving ---
@@ -320,14 +342,15 @@ def make(new: New, me: Person = need("teacher")) -> dict:
         id = c.execute("insert into core.lesson (school_id, subject_id, grade, language, title, body, state) values (%s, %s, %s, %s, %s, %s, %s) returning id",
                        (me.school_id, subject["id"], int(found.get("grade") or 8), found.get("language", "en"), title, Jsonb(body),
                         "checked" if checks.passed(found_checks) else "draft")).fetchone()["id"]
-        source = book.BOOK["attribution"] if new.book_id == book.BOOK["id"] else ""
+        the_book = next(b for b in found.get("books", []) if str(b["id"]) == new.book_id)
+        source = book.BOOK["attribution"] if new.book_id == book.BOOK["id"] else _credit(passages[0]["book"], f"{new.first_page}–{new.last_page}", the_book)
         c.execute("""insert into lessons.made (school_id, lesson_id, avatar_id, set_id, set_name, book_id, book, first_page, last_page, source, plan, links, checks, maker, practice, made_by)
                      values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                   (me.school_id, id, str(new.avatar_id), str(found["id"]), found["name"], new.book_id, passages[0]["book"], new.first_page, new.last_page, source,
                    Jsonb(plan | {"source": source}), Jsonb(links), Jsonb(found_checks), maker.maker().name, bool(found.get("practice")) or maker.maker().practice, me.id))
         c.execute("insert into lessons.version (school_id, lesson_id, n, body, person_id, why) values (%s, %s, 1, %s, %s, 'made')", (me.school_id, id, Jsonb(body), me.id))
         events.audit(c, me, "lesson.made", str(id), book=new.book_id, pages=f"{new.first_page}-{new.last_page}", set=str(found["id"]))
-        return _detail(_one(c, id))
+        return _shown(c, id)
 
 
 def _title(c: psycopg.Connection, new: New, passages: list[dict]) -> str:
@@ -357,7 +380,7 @@ def change(id: UUID, changed: Changed, me: Person = need("teacher")) -> dict:
                   (Jsonb(plan), Jsonb(links), Jsonb(found), n, str(id)))
         c.execute("insert into lessons.version (school_id, lesson_id, n, body, person_id, why) values (%s, %s, %s, %s, %s, 'changed')", (me.school_id, str(id), n, Jsonb(body), me.id))
         events.audit(c, me, "lesson.changed", str(id), version=n)
-        return _detail(_one(c, id))
+        return _shown(c, id)
 
 
 @router.post("/{id}/approve")
@@ -375,7 +398,7 @@ def approve(id: UUID, me: Person = need("teacher")) -> dict:
             raise Refused(409, "Some sentences are not in the book: a maths teacher looks at them first.", code="needs_maths_teacher")
         c.execute("update core.lesson set state = 'approved', approved_by = %s, approved_at = now() where id = %s", (me.id, str(id)))
         events.audit(c, me, "lesson.approved", str(id), version=r["version"])
-        return _detail(_one(c, id))
+        return _shown(c, id)
 
 
 @router.post("/{id}/withdraw")
@@ -384,7 +407,7 @@ def withdraw(id: UUID, me: Person = need("teacher")) -> dict:
         _one(c, id)
         c.execute("update core.lesson set state = 'withdrawn', approved_by = null, approved_at = null where id = %s", (str(id),))
         events.audit(c, me, "lesson.withdrawn", str(id))
-        return _detail(_one(c, id))
+        return _shown(c, id)
 
 
 @router.post("/{id}/review", status_code=201)
@@ -408,7 +431,7 @@ def review(id: UUID, said: Verdict, me: Person = need("teacher")) -> dict:
             c.execute("update lessons.made set reviewed = 'no' where lesson_id = %s", (str(id),))
             c.execute("update core.lesson set state = case when state = 'approved' then 'checked' else state end, approved_by = null, approved_at = null where id = %s", (str(id),))
         events.audit(c, me, "lesson.reviewed", str(id), verdict=said.verdict, version=r["version"])
-        return _detail(_one(c, id))
+        return _shown(c, id)
 
 
 # --- the board ---
@@ -420,14 +443,14 @@ def board(id: UUID, me: Person = need(*STAFF)) -> dict:
     with db.school(me) as c:
         r = _one(c, id)
         avatar = c.execute("select trainer_id, name from core.avatar where id = %s", (str(r["avatar_id"]),)).fetchone()
-        here = _book_here(c, r)
+        here = _book_of(c, r)
     lesson = Lesson.model_validate(r["body"])
     cues = timeline.plan(lesson)
     found, why = teacher.stage(avatar["trainer_id"])
     d = _detail(r, here)
     return {"lesson": r["body"], "cues": [x.model_dump(mode="json") for x in cues], "length": timeline.length(cues), "avatar": str(r["avatar_id"]),
             "avatar_name": avatar["name"], "stage": (found or {}).get("stage") or checks.stage(), "teacher": found, "why": why, "state": r["state"],
-            "book_here": here, "book_name": d["book_name"], "section": d["section"], "pages": d["pages"], "licence": d["licence"], "book_url": d["book_url"],
+            "book_here": here is not None, "book_name": d["book_name"], "section": d["section"], "pages": d["pages"], "licence": d["licence"], "book_url": d["book_url"],
             "language": r["language"]}
 
 
