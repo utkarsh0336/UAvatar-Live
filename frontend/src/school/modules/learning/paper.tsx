@@ -4,7 +4,7 @@ import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { text as say, type Language, type Values } from "../../kit/texts-core";
 import { Busy, Button, keepMath, PageHead, Wrong } from "../../kit/ui";
-import { Picture, RightAnswer, type Item } from "./parts";
+import { Listed, number, Picture, RightAnswer, Said, subjectName, type Item } from "./parts";
 import type { PaperRow } from "./teacher";
 
 /**
@@ -46,7 +46,7 @@ export function PaperPage({ params }: { params: Record<string, string> }) {
           <div>
             <p className="ln-sheet__school">{p.school}</p>
             <h2>{keepMath(p.title)}</h2>
-            <p>{p.subject} · {answers ? s("learning.sheet.answers", { v: version }) : s("learning.sheet.version", { v: version })} · {s("learning.sheet.total", { n: p.marks })}</p>
+            <p>{subjectName(s, p.subject)} · {answers ? s("learning.sheet.answers", { v: version }) : s("learning.sheet.version", { v: version })} · {s("learning.sheet.total", { n: p.marks })}</p>
           </div>
           {!answers && (
             <dl className="ln-sheet__who">
@@ -59,8 +59,8 @@ export function PaperPage({ params }: { params: Record<string, string> }) {
         <ol className="ln-sheet__list">
           {order.map((i, k) => (
             <li key={i.id} className="ln-sheet__q">
-              <p className="ln-sheet__text"><b>{k + 1}.</b> <span>{keepMath(i.text)}</span> <span className="ln-sheet__marks">({s("learning.sheet.marks", { n: i.marks })})</span></p>
-              {answers ? <div className="ln-sheet__key"><RightAnswer item={i} lang={lang} /></div> : <Space item={i} s={s} />}
+              <p className="ln-sheet__text"><b className="ln-sheet__n">{number(k + 1, lang)}.</b> <Said text={i.text} lang={lang} /> <span className="ln-sheet__marks">({s("learning.sheet.marks", { n: i.marks })})</span></p>
+              {answers ? <div className="ln-sheet__key"><RightAnswer item={i} lang={lang} say={s} side={DIR[lang]} /></div> : <Space item={i} s={s} lang={lang} />}
             </li>
           ))}
         </ol>
@@ -70,15 +70,15 @@ export function PaperPage({ params }: { params: Record<string, string> }) {
   );
 }
 
-function Space({ item, s }: { item: Item; s: (k: string, v?: Values) => string }) {
+function Space({ item, s, lang }: { item: Item; s: (k: string, v?: Values) => string; lang: Language }) {
   const options = item.body.options ?? [];
-  if (item.kind === "one" || item.kind === "many") return <ol className="ln-sheet__options" type="a">{options.map((o, i) => <li key={i}><span className="ln-box" aria-hidden="true" />{keepMath(o)}</li>)}</ol>;
+  if (item.kind === "one" || item.kind === "many") return <Listed className="ln-sheet__options" items={options} lang={lang} language={lang} marks="a" lead={<span className="ln-box" aria-hidden="true" />} />;
   if (item.kind === "picture") return <div className="ln-sheet__pics">{options.map((o) => <figure key={o}><Picture name={o} size={84} /><figcaption><span className="ln-box" aria-hidden="true" />{s(`learning.picture.${o}`)}</figcaption></figure>)}</div>;
   if (item.kind === "match") {
     return (
       <div className="ln-sheet__match">
-        <ol>{(item.body.left ?? []).map((l, i) => <li key={i}>{keepMath(l)} <span className="ln-line ln-line--short" /></li>)}</ol>
-        <ol type="a">{(item.body.right ?? []).map((r, i) => <li key={i}>{keepMath(r)}</li>)}</ol>
+        <Listed items={item.body.left ?? []} lang={lang} language={lang} after={() => <span className="ln-line ln-line--short" />} />
+        <Listed items={item.body.right ?? []} lang={lang} language={lang} marks="a" />
       </div>
     );
   }

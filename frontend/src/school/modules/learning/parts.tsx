@@ -63,13 +63,46 @@ export interface Marked {
 
 /** The name of a topic in the language of the page, else in English. */
 export const named = (names: Names | undefined, language: string) => (names ? names[language] || names.en || "" : "");
+/** Letters of options in the language of the page: a b c, א ב ג, أ ب ج. */
+const LETTERS: Record<string, string[]> = { en: [..."abcdefghij"], he: [..."אבגדהוזחטי"], ar: ["أ", "ب", "ج", "د", "هـ", "و", "ز", "ح", "ط", "ي"] };
+export const letter = (i: number, language: string) => (LETTERS[language] ?? LETTERS.en)[i] ?? String(i + 1);
+/** The name of a subject in the language of the page (the service gives the school's own name, "Mathematics"). */
+export const subjectName = (t: (key: string) => string, name: string) => (t(`learning.subject.${name}`) === `learning.subject.${name}` ? name : t(`learning.subject.${name}`));
+
+/**
+ * A numbered or lettered list of options or pairs: the number or letter comes first in reading order, in the language of the page (or of the paper),
+ * apart from the text, so that it never sticks to a formula. `marks`: "n" 1 2 3, "a" a b c / א ב ג / أ ب ج.
+ */
+export function Listed({ items, lang, language, marks = "n", className = "", lead, after }: { items: string[]; lang: string; language: string; marks?: "n" | "a"; className?: string; lead?: ReactNode; after?: (i: number) => ReactNode }) {
+  return (
+    <ol className={`ln-listed ${className}`} dir={sideOf(language)}>
+      {items.map((o, i) => (
+        <li key={i}>
+          <span className="ln-listed__mark">{marks === "a" ? letter(i, language) : number(i + 1, language)}</span>
+          {lead}
+          <Said text={o} lang={lang} />
+          {after?.(i)}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** Numbers of the page: 1.5 → "1.5", "١٫٥" */
 export const number = (n: number, language: string) => new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(n);
+
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+/** The direction of a text of a question: right to left only with Hebrew or Arabic letters in it; "-3" or "4(x + 6) = 30" alone is left to right. */
+export const dirOf = (text: string) => (RIGHT_TO_LEFT.test(text) ? "rtl" : "ltr");
+/** The same for a plain string (an option of a drop-down, a title): every piece of mathematics left to right, in every browser (embedding marks). */
+export const plain = (text: string) => (RIGHT_TO_LEFT.test(text) ? keepMath(text) : `\u202A${text}\u202C`).replace(/\u2066/g, "\u202A").replace(/\u2069/g, "\u202C");
+/** The side of a language. */
+export const sideOf = (language: string) => (language === "he" || language === "ar" ? "rtl" : "ltr");
 
 /** Mathematics and words of a question, in its own language and direction. Every formula stays whole and left to right. */
 export function Said({ text, lang, as = "span" }: { text: string; lang?: string; as?: "span" | "p" | "b" }) {
   const Tag = as;
-  return <Tag dir="auto" lang={lang}>{keepMath(text)}</Tag>;
+  return <Tag dir={dirOf(text)} lang={lang}>{keepMath(text)}</Tag>;
 }
 
 // --- pictures: drawn here, never a photo ---------------------------------------------------------------------------------------------------------------------
@@ -225,7 +258,7 @@ export function Question({ item, lang, given, onGiven, locked, way, onWay, of }:
             <select id={`${id}-m${i}`} className="uav-input uav-select-input" value={pairs[i]} disabled={locked}
               onChange={(e) => (onWay?.("text"), onGiven({ pairs: pairs.map((p, j) => (j === i ? Number(e.target.value) : p)) }))}>
               <option value={-1}>{t("learning.play.choose")}</option>
-              {right.map((r, j) => <option key={j} value={j}>{keepMath(r)}</option>)}
+              {right.map((r, j) => <option key={j} value={j}>{plain(r)}</option>)}
             </select>
           </div>
         ))}
@@ -237,26 +270,29 @@ export function Question({ item, lang, given, onGiven, locked, way, onWay, of }:
       {head}
       <p className="ln-q__text"><Said text={item.text} lang={lang} /></p>
       {answer}
-      <p className="ln-muted ln-q__topic">{named(item.topic, language)} · {t(`learning.level.${item.level}`)}</p>
+      <p className="ln-muted ln-q__topic">{[named(item.topic, language), item.level ? t(`learning.level.${item.level}`) : ""].filter(Boolean).join(" · ")}</p>
     </div>
   );
 }
 
 // --- an answer, read out as text -------------------------------------------------------------------------------------------------------------------------------
 
-/** What a student answered, readable: the option, the number, the text (with the places that the rubric found), the pairs. */
-export function Answered({ item, given, found, lang }: { item: Item; given: Given; found?: Marked["why"]["found"]; lang: string }) {
-  const { t } = useTexts();
+/** What a student answered, readable: the option, the number, the text (with the places that the rubric found), the pairs.
+ * `say`: the words of the paper or page (a paper speaks its own language); `side`: its direction. */
+export function Answered({ item, given, found, lang, say, side }: { item: Item; given: Given; found?: Marked["why"]["found"]; lang: string; say?: (key: string) => string; side?: "ltr" | "rtl" }) {
+  const { t, language } = useTexts();
+  const words = say ?? t;
+  const dir = side ?? sideOf(language);
   const options = item.body.options ?? [];
-  const option = (i: number) => (item.kind === "picture" ? t(`learning.picture.${options[i]}`) : keepMath(options[i] ?? "?"));
-  if (item.kind === "one" || item.kind === "picture") return <span dir="auto" lang={lang}>{option(given.choice ?? -1)}</span>;
-  if (item.kind === "many") return <span dir="auto" lang={lang}>{(given.choices ?? []).map(option).join(" · ")}</span>;
+  const option = (i: number) => (item.kind === "picture" ? <span key={i}>{words(`learning.picture.${options[i]}`)}</span> : <Said key={i} text={options[i] ?? "?"} lang={lang} />);
+  if (item.kind === "one" || item.kind === "picture") return <span dir={dir}>{option(given.choice ?? -1)}</span>;
+  if (item.kind === "many") return <span dir={dir} className="ln-answered-many">{(given.choices ?? []).map(option)}</span>;
   if (item.kind === "number") return <bdi dir="ltr" className="ks-formula">{given.value}</bdi>;
   if (item.kind === "match") {
     const right = item.body.right ?? [];
     return (
-      <ul className="ln-pairs" dir="auto" lang={lang}>
-        {(item.body.left ?? []).map((l, i) => <li key={i}>{keepMath(l)} → {keepMath(right[given.pairs?.[i] ?? -1] ?? "?")}</li>)}
+      <ul className="ln-pairs" dir={dir}>
+        {(item.body.left ?? []).map((l, i) => <li key={i}><Said text={l} lang={lang} /> <span aria-hidden="true">{dir === "rtl" ? "←" : "→"}</span> <Said text={right[given.pairs?.[i] ?? -1] ?? "?"} lang={lang} /></li>)}
       </ul>
     );
   }
@@ -269,30 +305,31 @@ export function Answered({ item, given, found, lang }: { item: Item; given: Give
     at = f.at[1];
   }
   pieces.push(text.slice(at));
-  return <span dir="auto" lang={lang}>{pieces}</span>;
+  return <span dir={dirOf(text)} lang={lang}>{pieces}</span>;
 }
 
 /** The right answer of a question, readable. */
-export function RightAnswer({ item, lang }: { item: Item; lang: string }) {
+export function RightAnswer({ item, lang, say, side }: { item: Item; lang: string; say?: (key: string) => string; side?: "ltr" | "rtl" }) {
+  const { language } = useTexts();
   const key = item.key ?? {};
-  if (item.kind === "text") return <ul className="ln-pairs" dir="auto" lang={lang}>{(key.ideas ?? []).map((i, n) => <li key={n}>{keepMath(i.says)}</li>)}</ul>;
+  if (item.kind === "text") return <ul className="ln-pairs" dir={side ?? sideOf(language)}>{(key.ideas ?? []).map((i, n) => <li key={n}><Said text={i.says} lang={lang} /></li>)}</ul>;
   const given: Given = item.kind === "many" ? { choices: key.right as number[] } : item.kind === "match" ? { pairs: key.pairs } : item.kind === "number" ? { value: key.value } : { choice: key.right as number };
-  return <Answered item={item} given={given} lang={lang} />;
+  return <Answered item={item} given={given} lang={lang} say={say} side={side} />;
 }
 
 /** The question for the big screen of a class: big, without its key, and how many have answered it if that is known. */
 export function Board({ question, answers, students }: { question: Sent; answers?: number; students?: number }) {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   return (
     <section className="ln-board" aria-live="polite">
       <p className="ln-board__n">{t("learning.play.n_of", { n: question.n, of: question.of })}</p>
       <Said as="p" text={question.text} lang={question.language} />
-      {(question.kind === "one" || question.kind === "many") && <ol className="ln-board__options">{(question.body.options ?? []).map((o, i) => <li key={i}><Said text={o} lang={question.language} /></li>)}</ol>}
+      {(question.kind === "one" || question.kind === "many") && <Listed className="ln-board__options" items={question.body.options ?? []} lang={question.language} language={language} />}
       {question.kind === "picture" && <div className="ln-pics">{(question.body.options ?? []).map((o) => <figure key={o}><Picture name={o} size={110} /><figcaption>{t(`learning.picture.${o}`)}</figcaption></figure>)}</div>}
       {question.kind === "match" && (
         <div className="ln-board__match">
-          <ol>{(question.body.left ?? []).map((l, i) => <li key={i}><Said text={l} lang={question.language} /></li>)}</ol>
-          <ol type="a">{(question.body.right ?? []).map((r, i) => <li key={i}><Said text={r} lang={question.language} /></li>)}</ol>
+          <Listed items={question.body.left ?? []} lang={question.language} language={language} />
+          <Listed items={question.body.right ?? []} lang={question.language} language={language} marks="a" />
         </div>
       )}
       {answers !== undefined && students !== undefined && <p className="ln-board__count">{t("learning.class.answers", { n: answers, of: students })}</p>}

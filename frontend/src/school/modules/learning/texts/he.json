@@ -154,7 +154,8 @@
   "learning.bank.ideas": "הרעיונות של תשובה טובה",
   "learning.bank.ideas_hint": "רעיון אחד בכל שורה: מה הוא אומר, נקודתיים, ואז המילים שמראות אותו, עם פסיקים. כל רעיון שווה נקודה אחת.",
   "learning.bank.pairs": "זוגות",
-  "learning.bank.pairs_hint": "זוג אחד בכל שורה: שמאל = ימין",
+  "learning.bank.pairs_hint": "זוג אחד בכל שורה, עם חץ בין שני הצדדים: 2x = 6 → x = 3. בלי חץ, = אחד ביניהם: 7 + 5 = 12.",
+  "learning.bank.pair_unclear": "השורה {n} לא ברורה: „{line}”. איפה נגמר הצד הראשון?",
   "learning.bank.marks": "נקודות",
   "learning.bank.source_hint": "ספר ועמוד, כדי שאחרים יוכלו לבדוק.",
   "learning.bank.draft_note": "השאלה נשמרת כטיוטה. אשרו אותה לפני השימוש.",
@@ -185,7 +186,9 @@
   "learning.paper.print_hint": "רק הדף מודפס, בגודל A4. כדי לשמור כ־PDF, בחרו „שמירה כ־PDF” בחלון ההדפסה.",
   "learning.sheet.version": "גרסה {v}",
   "learning.sheet.answers": "תשובות, גרסה {v}",
-  "learning.sheet.total": "סך הכול {n} נקודות",
+  "learning.sheet.total.one": "סך הכול נקודה אחת",
+  "learning.sheet.total.two": "סך הכול שתי נקודות",
+  "learning.sheet.total.other": "סך הכול {n} נקודות",
   "learning.sheet.marks.one": "נקודה אחת",
   "learning.sheet.marks.two": "שתי נקודות",
   "learning.sheet.marks.other": "{n} נקודות",
@@ -207,7 +210,9 @@
 
   "learning.play.title": "בוחן",
   "learning.play.before": "לפני שמתחילים",
-  "learning.play.time": "יש לכם {n} דקות מהרגע שתתחילו.",
+  "learning.play.time.one": "יש לכם דקה אחת מהרגע שתתחילו.",
+  "learning.play.time.two": "יש לכם שתי דקות מהרגע שתתחילו.",
+  "learning.play.time.other": "יש לכם {n} דקות מהרגע שתתחילו.",
   "learning.play.more_time": "כולל הזמן הנוסף שלכם.",
   "learning.play.no_marks_yet": "תראו את הציונים אחרי שהמורה יעבור על התשובות שלכם.",
   "learning.play.n": "שאלה {n}",
@@ -312,5 +317,10 @@
   "learning.play.refused.other": "{n} תשובות לא התקבלו. הן עדיין במכשיר הזה: הראו את הדף הזה למורה.",
   "problem.answer_id": "אי אפשר לשמור את התשובה הזאת. טענו את הדף מחדש וענו שוב.",
   "problem.no_answers": "אין לך תשובות בבוחן הזה.",
-  "problem.calculated_unseen": "חלק מהציונים שחושבו לא הוצגו לכם. עברו עליהם ואז תנו את הציונים."
+  "problem.calculated_unseen": "חלק מהציונים שחושבו לא הוצגו לכם. עברו עליהם ואז תנו את הציונים.",
+
+  "learning.subject.Mathematics": "מתמטיקה",
+  "learning.subject.Science": "מדעים",
+  "learning.subject.English": "אנגלית",
+  "learning.subject.History": "היסטוריה"
 }

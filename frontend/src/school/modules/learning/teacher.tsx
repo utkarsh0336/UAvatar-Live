@@ -3,7 +3,11 @@ import { call, Refused, useCall } from "../../kit/api";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, keepMath, Notice, PageHead, Pager, Pill, Select, Table, Tabs, TextInput, Wrong, pageCount, pageOf, tell } from "../../kit/ui";
-import { Answered, Board, clock, named, number, PICTURES, Picture, RightAnswer, Said, type Given, type Item, type Kind, type Marked, type Names } from "./parts";
+import { Answered, Board, clock, named, number, PICTURES, Picture, RightAnswer, Said, subjectName, type Given, type Item, type Kind, type Marked, type Names } from "./parts";
+
+/** Only a teacher makes, opens, marks and gives: the school office sees the same pages without these buttons (the service refuses them anyway). */
+type Me = { roles: string[] };
+const teaches = (me: Me) => me.roles.includes("teacher");
 
 /** The pages of the teacher: quizzes, one quiz (questions, in class, marks), the question bank and question papers. */
 export interface Topic {
@@ -78,14 +82,14 @@ export function QuizState({ q }: { q: QuizRow }) {
 
 // --- quizzes --------------------------------------------------------------------------------------------------------------------------------------------------
 
-export function Quizzes() {
+export function Quizzes({ me }: { me: Me }) {
   const { t, date } = useTexts();
   const { data, error, again } = useCall<QuizRow[]>("/learning/quizzes");
   const [making, setMaking] = useState(false);
   return (
     <>
       <PageHead title={t("learning.title")} text={t("learning.about")}>
-        <Button kind="primary" icon="plus" onClick={() => setMaking(true)}>{t("learning.new_quiz")}</Button>
+        {teaches(me) && <Button kind="primary" icon="plus" onClick={() => setMaking(true)}>{t("learning.new_quiz")}</Button>}
       </PageHead>
       <Notice title={t("learning.practice")} />
       <Wrong error={error} again={again} />
@@ -107,8 +111,8 @@ export function Quizzes() {
           />
         </Card>
       )}
-      <Dialog open={making} title={t("learning.new_quiz")} onClose={() => setMaking(false)}>
-        {making && <NewQuiz cancel={() => setMaking(false)} />}
+      <Dialog open={making && teaches(me)} title={t("learning.new_quiz")} onClose={() => setMaking(false)}>
+        {making && teaches(me) && <NewQuiz cancel={() => setMaking(false)} />}
       </Dialog>
     </>
   );
@@ -119,7 +123,7 @@ function TopicChecks({ topics, chosen, setChosen }: { topics: Topic[]; chosen: s
   return (
     <fieldset className="ln-checks">
       <legend className="uav-field__label">{t("learning.topics")}</legend>
-      {topics.map((p) => <Check key={p.id} label={`${named(p.names, language)} · ${p.subject}`} checked={chosen.includes(p.id)} onChange={() => setChosen(chosen.includes(p.id) ? chosen.filter((c) => c !== p.id) : [...chosen, p.id])} />)}
+      {topics.map((p) => <Check key={p.id} label={`${named(p.names, language)} · ${subjectName(t, p.subject)}`} checked={chosen.includes(p.id)} onChange={() => setChosen(chosen.includes(p.id) ? chosen.filter((c) => c !== p.id) : [...chosen, p.id])} />)}
     </fieldset>
   );
 }
@@ -178,7 +182,7 @@ function NewQuiz({ cancel }: { cancel: () => void }) {
 
 // --- one quiz -------------------------------------------------------------------------------------------------------------------------------------------------
 
-export function Quiz({ params }: { params: Record<string, string> }) {
+export function Quiz({ params, me }: { params: Record<string, string>; me: Me }) {
   const { t, date } = useTexts();
   const { data: q, error, again } = useCall<QuizOut>(`/learning/quizzes/${params.id}`);
   const [wrong, setWrong] = useState<Refused>();
@@ -201,16 +205,16 @@ export function Quiz({ params }: { params: Record<string, string> }) {
   const remove = () => call("DELETE", `/learning/quizzes/${q.id}`).then(() => (window.location.hash = "/learning"), setWrong);
   const tabs = [
     { id: "questions" as const, label: t("learning.tab.questions"), panel: <Questions q={q} /> },
-    ...(q.place === "class" && q.state !== "ready" ? [{ id: "class" as const, label: t("learning.tab.class"), panel: <InClass q={q} act={act} busy={busy} /> }] : []),
-    ...(q.state !== "ready" ? [{ id: "marks" as const, label: t("learning.tab.marks"), panel: <MarksPanel q={q} changed={again} /> }] : []),
+    ...(q.place === "class" && q.state !== "ready" ? [{ id: "class" as const, label: t("learning.tab.class"), panel: <InClass q={q} act={act} busy={busy} teacher={teaches(me)} /> }] : []),
+    ...(q.state !== "ready" ? [{ id: "marks" as const, label: t("learning.tab.marks"), panel: <MarksPanel q={q} changed={again} teacher={teaches(me)} /> }] : []),
   ];
   return (
     <>
       <PageHead title={q.title} text={`${q.class_name} · ${t(`learning.place.${q.place}`)} · ${t("learning.questions_n", { n: q.questions })} · ${t("learning.marks_n", { n: q.marks })}`}>
-        {q.state === "ready" && <Button kind="primary" icon="play" disabled={busy} onClick={() => act("open")}>{t(q.place === "class" ? "learning.do.open_class" : "learning.do.open_home")}</Button>}
-        {q.state === "ready" && <Button kind="danger" onClick={remove}>{t("kit.delete")}</Button>}
-        {q.state === "open" && <Button kind={q.place === "class" ? "secondary" : "primary"} disabled={busy} onClick={() => act("close")}>{t("learning.do.close")}</Button>}
-        {q.state === "closed" && !q.released_at && <Button kind="primary" icon="check" onClick={() => (setWrong(undefined), setReleasing(true))}>{t("learning.do.release")}</Button>}
+        {teaches(me) && q.state === "ready" && <Button kind="primary" icon="play" disabled={busy} onClick={() => act("open")}>{t(q.place === "class" ? "learning.do.open_class" : "learning.do.open_home")}</Button>}
+        {teaches(me) && q.state === "ready" && <Button kind="danger" onClick={remove}>{t("kit.delete")}</Button>}
+        {teaches(me) && q.state === "open" && <Button kind={q.place === "class" ? "secondary" : "primary"} disabled={busy} onClick={() => act("close")}>{t("learning.do.close")}</Button>}
+        {teaches(me) && q.state === "closed" && !q.released_at && <Button kind="primary" icon="check" onClick={() => (setWrong(undefined), setReleasing(true))}>{t("learning.do.release")}</Button>}
       </PageHead>
       <div className="ln-facts">
         <QuizState q={q} />
@@ -220,11 +224,11 @@ export function Quiz({ params }: { params: Record<string, string> }) {
         {q.released_at && <span>{t("learning.released_on", { date: date(q.released_at) })}</span>}
       </div>
       {q.practice && <Notice title={t("learning.practice")} />}
-      {q.state === "closed" && !q.released_at && <Notice kind="info" title={t("learning.yes_first")} />}
+      {teaches(me) && q.state === "closed" && !q.released_at && <Notice kind="info" title={t("learning.yes_first")} />}
       <Wrong error={wrong} />
       <Tabs label={t("learning.quiz.one")} tabs={tabs} at={tabs.some((x) => x.id === tab) ? tab : "questions"} onAt={setTab} />
-      <Dialog open={releasing} title={t("learning.release.title")} onClose={() => setReleasing(false)}>
-        {releasing && <Release q={q} done={() => (setReleasing(false), again(), tell(t("learning.done.release")))} />}
+      <Dialog open={releasing && teaches(me)} title={t("learning.release.title")} onClose={() => setReleasing(false)}>
+        {releasing && teaches(me) && <Release q={q} done={() => (setReleasing(false), again(), tell(t("learning.done.release")))} />}
       </Dialog>
     </>
   );
@@ -253,14 +257,14 @@ function Questions({ q }: { q: QuizOut }) {
 }
 
 /** In class: the question that the class sees now, large enough for the big screen, and the buttons to go on. */
-function InClass({ q, act, busy }: { q: QuizOut; act: (what: string, more?: Record<string, unknown>) => void; busy: boolean }) {
+function InClass({ q, act, busy, teacher }: { q: QuizOut; act: (what: string, more?: Record<string, unknown>) => void; busy: boolean; teacher: boolean }) {
   const { t, language } = useTexts();
   const { data } = useCall<Choices>("/learning/choices");
   const now = q.items.find((i) => i.n === q.shown);
   const lessons = (data?.lessons ?? []).filter((l) => l.class_id === q.class_id);
   return (
     <div className="ln-panel">
-      {q.state === "open" && (
+      {teacher && q.state === "open" && (
         <div className="ks-row">
           <Button kind="primary" icon="arrowRight" className="ln-next" disabled={busy || q.shown >= q.questions} onClick={() => act("next")}>{t("learning.do.next")}</Button>
           {q.items.map((i) => <Button key={i.id} small kind={i.n === q.shown ? "primary" : "ghost"} aria-pressed={i.n === q.shown} aria-label={t("learning.play.n", { n: i.n })} onClick={() => act("show", { n: i.n })}>{number(i.n, language)}</Button>)}
@@ -268,7 +272,7 @@ function InClass({ q, act, busy }: { q: QuizOut; act: (what: string, more?: Reco
       )}
       {q.session_id ? <Notice kind="good" title={t("learning.class.sent")} /> : (
         <Notice kind="info" title={t("learning.class.no_lesson")}>
-          {lessons.length > 0 && q.state === "open" && <div className="ks-row">{lessons.map((l) => <Button key={l.id} small onClick={() => act("show", { n: q.shown || 1, session_id: l.id })}>{t("learning.class.send_to", { title: l.title || l.class_name })}</Button>)}</div>}
+          {teacher && lessons.length > 0 && q.state === "open" && <div className="ks-row">{lessons.map((l) => <Button key={l.id} small onClick={() => act("show", { n: q.shown || 1, session_id: l.id })}>{t("learning.class.send_to", { title: l.title || l.class_name })}</Button>)}</div>}
         </Notice>
       )}
       {q.state === "open" && <p><a className="ln-link" href={link(`/learning/board/${q.id}`)} target="_blank" rel="noopener">{t("learning.class.big_screen")}</a></p>}
@@ -283,7 +287,7 @@ export function MarkPill({ m }: { m: Marked }) {
   return <Pill kind={HOW_KIND[m.how]}>{t(`learning.how.${m.how}`)}</Pill>;
 }
 
-function MarksPanel({ q, changed }: { q: QuizOut; changed: () => void }) {
+function MarksPanel({ q, changed, teacher }: { q: QuizOut; changed: () => void; teacher: boolean }) {
   const { t, language, date } = useTexts();
   const { data, error, again } = useCall<Marks>(`/learning/quizzes/${q.id}/marks`);
   const [only, setOnly] = useState(true);
@@ -310,7 +314,7 @@ function MarksPanel({ q, changed }: { q: QuizOut; changed: () => void }) {
           ]}
         />
       </Card>
-      {q.state === "open" && <Notice kind="info" title={t("learning.marks.close_first")} />}
+      {teacher && q.state === "open" && <Notice kind="info" title={t("learning.marks.close_first")} />}
       <Card title={t("learning.marks.answers")}>
         <Check label={t("learning.marks.only_waiting")} checked={only} onChange={(e) => setOnly(e.target.checked)} />
         <Wrong error={wrong} />
@@ -332,7 +336,7 @@ function MarksPanel({ q, changed }: { q: QuizOut; changed: () => void }) {
                 <MachineSays m={a.mark} />
                 <p><b>{t("learning.n_of", { n: a.mark.points, of: a.mark.out_of })}</b> {a.mark.note && <span dir="auto">· {a.mark.note}</span>}</p>
                 {a.before.length > 0 && <p className="ln-muted">{t("learning.marks.before")}: {a.before.map((b) => `${t("learning.n_of", { n: b.points, of: b.out_of })} (${t(`learning.how.${b.how}`)}${b.by ? `, ${b.by}` : ""}, ${date(b.at)})`).join(" · ")}</p>}
-                {q.state === "closed" && (
+                {teacher && q.state === "closed" && (
                   <div className="ks-row">
                     {!a.mark.final && <Button kind="primary" small icon="check" onClick={() => void yes(a)}>{t("learning.marks.yes", { n: a.mark.points })}</Button>}
                     <Button small onClick={() => setEditing(a)}>{t(a.mark.final ? "learning.marks.correct" : "learning.marks.change")}</Button>
@@ -399,18 +403,19 @@ function Release({ q, done }: { q: QuizOut; done: () => void }) {
       <p>{calculated.length ? t("learning.release.look", { n: calculated.length }) : t("learning.release.none")}</p>
       {calculated.length > 0 && (
         <>
+          <div className="ln-scroll" role="region" aria-label={t("learning.release.calculated")} tabIndex={0}>
           <Table
             title={t("learning.release.calculated")}
             rows={pageOf(calculated, page, 8)}
             rowKey={(a) => a.id}
             columns={[
-              { title: t("learning.marks.name"), cell: (a) => names[a.person_id] },
-              { title: t("learning.release.question"), number: true, cell: (a) => a.n },
+              { title: t("learning.marks.name"), cell: (a) => <span className="ln-cell">{names[a.person_id]}<span className="ln-muted">{t("learning.play.n", { n: a.n })}</span></span> },
               { title: t("learning.release.written"), cell: (a) => <Answered item={items[a.question_id]} given={a.given} lang={q.language} /> },
               { title: t("learning.marks.read_as"), cell: (a) => <bdi dir="ltr" className="ks-formula">{a.mark.why.read || "–"}</bdi> },
-              { title: t("learning.marks.points"), number: true, cell: (a) => t("learning.n_of", { n: a.mark.points, of: a.mark.out_of }) },
+              { title: t("learning.marks.points"), number: true, cell: (a) => <span className="ln-nowrap">{t("learning.n_of", { n: a.mark.points, of: a.mark.out_of })}</span> },
             ]}
           />
+          </div>
           <Pager page={page} pages={pageCount(calculated.length, 8)} onPage={setPage} />
         </>
       )}
@@ -515,6 +520,17 @@ export function Bank({ me }: { me: { roles: string[] } }) {
 
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 /** A new question as a draft. Each kind asks for what it needs; the service checks it again and says plainly what is missing. */
+/** Digits as a teacher may type them: 0-9, Arabic-Indic ٠-٩ and Eastern ۰-۹. */
+const digits = (text: string) => text.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+/** The two sides of a pair. "→" (or "->") stands between them; without it the one "=": "x + 3 = 10 → 7" keeps its equation whole. Undefined: not clear. */
+function sides(line: string): [string, string] | undefined {
+  const arrow = line.split(/\s*(?:→|->|⟶|←)\s*/);
+  if (arrow.length === 2) return arrow[0].trim() && arrow[1].trim() ? [arrow[0].trim(), arrow[1].trim()] : undefined;
+  if (arrow.length > 2) return undefined;
+  const equal = line.split("=");
+  return equal.length === 2 && equal[0].trim() && equal[1].trim() ? [equal[0].trim(), equal[1].trim()] : undefined;
+}
+
 function Write({ topics, done, cancel }: { topics: Topic[]; done: () => void; cancel: () => void }) {
   const { t, language } = useTexts();
   const [kind, setKind] = useState<Kind>("one");
@@ -523,18 +539,23 @@ function Write({ topics, done, cancel }: { topics: Topic[]; done: () => void; ca
   const send = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    const rights = (f.right ?? "").split(/[\s,]+/).filter(Boolean).map((n) => Number(n) - 1);
+    const rights = digits(f.right ?? "").split(/[\s,،;]+/).filter(Boolean).map((n) => Number(n) - 1);
     let body = {}, key = {};
     if (kind === "one" || kind === "many") (body = { options: lines(f.options) }), (key = { right: kind === "many" ? rights : rights[0] });
     if (kind === "picture") (body = { options: pictures }), (key = { right: rights[0] });
     if (kind === "number") key = { value: f.value, ...(f.within ? { within: Number(f.within) } : {}) };
-    if (kind === "text") key = { ideas: lines(f.ideas).map((l) => { const [says, words = ""] = l.split(":"); return { says: says.trim(), words: words.split(",").map((w) => w.trim()).filter(Boolean) }; }) };
+    if (kind === "text") key = { ideas: lines(f.ideas).map((l) => { const [says, words = ""] = l.split(/[:：]/); return { says: says.trim(), words: words.split(/[,،;]/).map((w) => w.trim()).filter(Boolean) }; }) };
     if (kind === "match") {
-      const pairs = lines(f.pairs).map((l) => l.split("=").map((s) => s.trim()));
-      const right = [...pairs.map((p) => p[1] ?? "")].sort();
+      // never lose a part of a pair without a word: a line that is not clear is refused with its number and how to write it
+      const written = lines(f.pairs);
+      const unclear = written.findIndex((l) => !sides(l));
+      if (unclear >= 0) return setWrong(new Refused(400, { say: keepMath(t("learning.bank.pair_unclear", { n: unclear + 1, line: written[unclear] })), do: keepMath(t("learning.bank.pairs_hint")), code: "pair_unclear", field: "pairs" }));
+      const pairs = written.map((l) => sides(l)!);
+      const right = [...pairs.map((p) => p[1])].sort();
       body = { left: pairs.map((p) => p[0]), right };
-      key = { pairs: pairs.map((p) => right.indexOf(p[1] ?? "")) };
+      key = { pairs: pairs.map((p) => right.indexOf(p[1])) };
     }
+    setWrong(undefined);
     call("POST", "/learning/questions", { topic_id: f.topic_id, kind, level: Number(f.level), language: f.language, text: f.text, marks: Number(f.marks || 1), source: f.source, body, key }).then(done, setWrong);
   };
   return (
@@ -581,7 +602,7 @@ function Area({ label, name, hint }: { label: string; name: string; hint: string
     <div className="uav-field">
       <label className="uav-field__label" htmlFor={`ln-${name}`}>{label}</label>
       <textarea id={`ln-${name}`} name={name} className="uav-input ln-area" dir="auto" required aria-describedby={`ln-${name}-hint`} />
-      <p id={`ln-${name}-hint`} className="uav-field__hint">{hint}</p>
+      <p id={`ln-${name}-hint`} className="uav-field__hint">{keepMath(hint)}</p>
     </div>
   );
 }

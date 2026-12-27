@@ -147,7 +147,8 @@
   "learning.bank.ideas": "Ideas of a good answer",
   "learning.bank.ideas_hint": "One idea on each line: what it says, a colon, then the words that show it, with commas. Each idea gives one point.",
   "learning.bank.pairs": "Pairs",
-  "learning.bank.pairs_hint": "One pair on each line: left = right",
+  "learning.bank.pairs_hint": "One pair on each line, with an arrow between its two sides: 2x = 6 → x = 3. Without an arrow, one = between them: 7 + 5 = 12.",
+  "learning.bank.pair_unclear": "Line {n} is not clear: “{line}”. Where does the first side end?",
   "learning.bank.marks": "Marks",
   "learning.bank.source_hint": "Book and page, so that others can check it.",
   "learning.bank.draft_note": "It is saved as a draft. Approve it before you use it.",
@@ -178,7 +179,8 @@
   "learning.paper.print_hint": "Only the sheet is printed, on A4. To save it as PDF, choose “Save as PDF” in the print window.",
   "learning.sheet.version": "Version {v}",
   "learning.sheet.answers": "Answers, version {v}",
-  "learning.sheet.total": "{n} marks in all",
+  "learning.sheet.total.one": "{n} mark in all",
+  "learning.sheet.total.other": "{n} marks in all",
   "learning.sheet.marks.one": "{n} mark",
   "learning.sheet.marks.other": "{n} marks",
   "learning.sheet.name": "Name",
@@ -199,7 +201,8 @@
 
   "learning.play.title": "Quiz",
   "learning.play.before": "Before you start",
-  "learning.play.time": "You have {n} minutes from the moment you start.",
+  "learning.play.time.one": "You have {n} minute from the moment you start.",
+  "learning.play.time.other": "You have {n} minutes from the moment you start.",
   "learning.play.more_time": "This includes your extra time.",
   "learning.play.no_marks_yet": "You see your marks after your teacher has looked at your answers.",
   "learning.play.n": "Question {n}",
@@ -297,5 +300,10 @@
   "learning.play.refused.other": "{n} answers were not taken. They are still on this device: show this page to your teacher.",
   "problem.answer_id": "This answer cannot be saved. Load the page again and answer once more.",
   "problem.no_answers": "You have no answers in this quiz.",
-  "problem.calculated_unseen": "Some calculated marks were not shown to you. Look at them, then give the marks."
+  "problem.calculated_unseen": "Some calculated marks were not shown to you. Look at them, then give the marks.",
+
+  "learning.subject.Mathematics": "Mathematics",
+  "learning.subject.Science": "Science",
+  "learning.subject.English": "English",
+  "learning.subject.History": "History"
 }

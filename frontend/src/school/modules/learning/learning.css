@@ -11,7 +11,7 @@
 .ln-checks--row { flex-direction: row; flex-wrap: wrap; gap: var(--uav-s-2) var(--uav-s-5); }
 .ln-checks legend { margin-block-end: var(--uav-s-2); }
 .ln-pick { display: inline-flex; align-items: center; gap: var(--uav-s-2); }
-.ln-area { min-block-size: 110px; padding-block: var(--uav-s-3); resize: vertical; }
+.ln-area { min-block-size: 110px; padding-block: var(--uav-s-3); resize: vertical; font: inherit; }
 .ln-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2) var(--uav-s-4); color: var(--uav-ink-2); }
 .ln-facts-list { display: grid; gap: var(--uav-s-2); padding-inline-start: var(--uav-s-5); margin-block: 0 var(--uav-s-4); }
 .ln-panel { display: grid; gap: var(--uav-s-5); align-content: start; }
@@ -29,6 +29,11 @@
 .ln-key, .ln-answer { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--uav-s-2); padding: var(--uav-s-2) var(--uav-s-3); border-radius: var(--uav-r-md); background: var(--uav-bg); }
 .ln-answer { background: var(--uav-violet-50); }
 .ln-pairs { margin: 0; padding-inline-start: var(--uav-s-5); }
+.ln-answered-many { display: inline-flex; flex-wrap: wrap; gap: var(--uav-s-1) var(--uav-s-3); }
+/* a numbered or lettered list: the mark first in reading order, apart from the text and never mistaken for a part of it (no full stop: "9 .1" is not 9.1) */
+.ln-listed { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--uav-s-2); }
+.ln-listed li { display: flex; align-items: baseline; gap: var(--uav-s-3); }
+.ln-listed__mark { flex: none; display: inline-grid; place-items: center; min-inline-size: 1.7em; block-size: 1.7em; padding-inline: 0.3em; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 999px; font-size: 0.8em; font-weight: var(--uav-fw-semibold); line-height: 1; }
 .ln-found { background: var(--uav-success-bg); color: inherit; border-radius: 3px; padding-inline: 2px; box-shadow: inset 0 -2px 0 var(--uav-success); }
 .ln-rubric { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--uav-s-1); }
 .ln-pics { display: flex; flex-wrap: wrap; gap: var(--uav-s-4); }
@@ -73,11 +78,11 @@
 .ln-board p { margin: 0; }
 .ln-board > p:nth-child(2) { font-size: var(--uav-fs-3xl); line-height: var(--uav-lh-tight); font-weight: var(--uav-fw-bold); }
 .ln-board__n, .ln-board__count { color: var(--uav-on-violet-muted); font-weight: var(--uav-fw-medium); }
-.ln-board__options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--uav-s-3); margin: 0; padding-inline-start: var(--uav-s-6); font-size: var(--uav-fs-xl); }
+.ln-board__options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--uav-s-3); font-size: var(--uav-fs-xl); }
 .ln-board .ln-picture { stroke: var(--uav-on-violet); }
 .ln-board .ln-picture__fill { fill: var(--uav-violet-400); }
 .ln-board__match { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--uav-s-4); font-size: var(--uav-fs-xl); }
-.ln-board__match ol { margin: 0; padding-inline-start: var(--uav-s-6); display: grid; gap: var(--uav-s-2); }
+
 /* The big screen of a class without a running lesson: only the question. */
 .ln-big { box-sizing: border-box; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; gap: var(--uav-s-5); padding: var(--uav-s-5); background: var(--uav-stage); }
 .ln-big__bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--uav-s-3); color: #fff; }
@@ -103,28 +108,33 @@
 .ln-sheet__who dd { flex: 1; margin: 0; border-block-end: 1px solid var(--uav-ink); min-block-size: 1.2em; }
 .ln-sheet__list { list-style: none; padding: 0; margin: var(--uav-s-5) 0 0; display: grid; gap: var(--uav-s-5); }
 .ln-sheet__q { break-inside: avoid; display: grid; gap: var(--uav-s-2); }
-.ln-sheet__text { margin: 0; }
+.ln-sheet__text { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2mm 3mm; }
+.ln-sheet__n { flex: none; font-weight: var(--uav-fw-bold); min-inline-size: 7mm; }
 .ln-sheet__marks { color: var(--uav-ink-2); white-space: nowrap; }
-.ln-sheet__options { margin: 0; padding-inline-start: 8mm; display: grid; grid-template-columns: repeat(auto-fit, minmax(60mm, 1fr)); gap: 2mm 6mm; }
-.ln-sheet__options li { display: flex; gap: 3mm; align-items: center; }
+.ln-sheet__options { grid-template-columns: repeat(auto-fit, minmax(60mm, 1fr)); gap: 2mm 6mm; padding-inline-start: 8mm; }
+.ln-sheet__options li { align-items: center; }
 .ln-box { display: inline-block; flex: none; inline-size: 4mm; block-size: 4mm; border: 1px solid var(--uav-ink); border-radius: 1mm; margin-inline-end: 2mm; vertical-align: middle; }
 .ln-sheet__pics { display: flex; flex-wrap: wrap; gap: 6mm; }
 .ln-sheet__pics figure { margin: 0; display: grid; justify-items: center; }
 .ln-sheet .ln-picture { stroke: var(--uav-ink); }
 .ln-sheet .ln-picture__fill { fill: var(--uav-bg); }
 .ln-sheet__match { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
-.ln-sheet__match ol { margin: 0; padding-inline-start: 6mm; display: grid; gap: 2mm; }
+.ln-sheet__match .ln-listed { gap: 2mm; }
+.ln-sheet__match .ln-listed li { align-items: center; }
 .ln-sheet__lines { display: grid; gap: 7mm; padding-block-start: 4mm; }
 .ln-line { display: block; border-block-end: 1px solid var(--uav-border-strong); }
 .ln-line--short { display: inline-block; inline-size: 18mm; margin-inline-start: 3mm; }
 .ln-sheet__key { padding-inline-start: 6mm; font-weight: var(--uav-fw-semibold); }
 .ln-sheet__foot { margin-block-start: var(--uav-s-8); padding-block-start: var(--uav-s-3); border-block-start: 1px solid var(--uav-border-strong); color: var(--uav-muted); font-size: 9pt; }
 
-@page { size: A4; margin: 0; }
+/* every printed page keeps its margin (also the second); the sheet itself then adds none, and its foot never stands alone on a last page */
+@page { size: A4; margin: 16mm 15mm; }
 @media print {
-  .ln-print { padding: 0; background: var(--uav-surface); display: block; }
+  .ln-print { padding: 0; background: var(--uav-surface); display: block; min-block-size: 0; }
   .ln-print__bar, .ks-messages { display: none !important; }
-  .ln-sheet { box-shadow: none; border-radius: 0; inline-size: auto; min-block-size: 0; }
+  .ln-sheet { box-shadow: none; border-radius: 0; inline-size: auto; min-block-size: 0; padding: 0; }
+  .ln-sheet__list > li:last-child { break-after: avoid; }
+  .ln-sheet__foot { break-before: avoid; margin-block-start: 6mm; }
 }
 
 @media (max-width: 640px) {

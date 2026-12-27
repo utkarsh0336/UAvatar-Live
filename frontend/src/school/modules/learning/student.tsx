@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, Refused, useCall } from "../../kit/api";
 import { link } from "../../kit/router";
+import { nextTab } from "../../kit/parts";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Dialog, Empty, Notice, PageHead, Pill, Progress, Wrong, tell } from "../../kit/ui";
-import { Answered, named, Question, ready, Said, type Given, type Item, type Marked, type Way } from "./parts";
+import { Answered, named, number, Question, ready, Said, type Given, type Item, type Marked, type Way } from "./parts";
 import type { QuizRow } from "./teacher";
 import { MarkPill } from "./teacher";
 
@@ -207,10 +208,17 @@ export function Play({ params }: { params: Record<string, string> }) {
           </Notice>
         )}
         {q.place === "class" && q.state === "open" && <Notice kind="info" title={t("learning.play.in_class")} />}
-        <nav className="ln-dots" aria-label={t("learning.play.questions")}>
+        {/* one stop for the Tab key: the arrows go from question to question (in the direction of the eye), Home and End to the first and last */}
+        <nav className="ln-dots" aria-label={t("learning.play.questions")} onKeyDown={(e) => {
+          const next = nextTab(at, e.key, data.items.length, getComputedStyle(e.currentTarget).direction === "rtl");
+          if (next === undefined) return;
+          e.preventDefault();
+          setAt(next);
+          (e.currentTarget.querySelectorAll("button")[next] as HTMLButtonElement | undefined)?.focus();
+        }}>
           {data.items.map((i, n) => (
-            <button key={i.id} type="button" className={`ln-dot ${sent(i.id) ? "ln-dot--done" : ""}`} aria-current={n === at ? "step" : undefined} aria-label={`${t("learning.play.n", { n: i.n })}${sent(i.id) ? `, ${t("learning.play.is_saved")}` : ""}`} onClick={() => setAt(n)}>
-              {i.n}
+            <button key={i.id} type="button" tabIndex={n === at ? 0 : -1} className={`ln-dot ${sent(i.id) ? "ln-dot--done" : ""}`} aria-current={n === at ? "step" : undefined} aria-label={`${t("learning.play.n", { n: i.n })}${sent(i.id) ? `, ${t("learning.play.is_saved")}` : ""}`} onClick={() => setAt(n)}>
+              {number(i.n, language)}
             </button>
           ))}
         </nav>
