@@ -308,6 +308,27 @@ test("chosen on the sign-in page and left: after 15 minutes without use it is go
   assert.ok(same(later.on(), STANDARD));
 });
 
+test("signing out while it still says \"Saving\": what he just chose goes first, but a dead line holds nobody up", async (t) => {
+  clocks(t);
+  const world = service(), p = page(world);
+  p.sits("S-1");
+  await pass(t, 10);
+  world.wait = 800;
+  p.change({ contrast: true });
+  let gone = false;
+  void p.leaves().then(() => (gone = true));
+  await pass(t, 500);
+  assert.equal(gone, false);
+  await pass(t, 500);
+  assert.deepEqual([gone, world.rows.get("S-1")!.contrast], [true, true]);
+  world.hangs = true;
+  p.change({ text_size: 2 });
+  gone = false;
+  void p.leaves().then(() => (gone = true));
+  await pass(t, 3200);
+  assert.equal(gone, true);
+});
+
 test("a person of UAvatar itself: this browser keeps it for him, not for the next one", async (t) => {
   clocks(t);
   const world = service(), p = page(world);

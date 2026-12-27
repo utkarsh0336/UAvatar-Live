@@ -50,6 +50,7 @@ const kept = keeper({
   },
 });
 window.addEventListener("online", () => kept.line());
+window.addEventListener("uav-leaving", (e) => (e as CustomEvent<Promise<unknown>[]>).detail.push(kept.leaves()));
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && kept.look());
 for (const sign of ["pointerdown", "keydown"]) window.addEventListener(sign, () => kept.used(), { passive: true });
 

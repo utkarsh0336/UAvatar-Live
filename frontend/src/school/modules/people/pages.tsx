@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { call, Refused, standIn, useCall } from "../../kit/api";
+import { call, leaving, Refused, standIn, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Dialog, Notice, PageHead, Pill, Select, Table, TextInput, Wrong } from "../../kit/ui";
@@ -76,7 +76,7 @@ function MySignIn({ me }: { me: Me }) {
         <Card title={t("people.everywhere")}>
           <p className="uav-muted">{t("people.everywhere_text")}</p>
           <div className="ks-row">
-            <Button kind="danger" onClick={() => call("POST", "/people/sign-out-everywhere").then(() => (standIn.set(""), (window.location.href = "school.html")))}>{t("people.everywhere_go")}</Button>
+            <Button kind="danger" onClick={() => leaving().then(() => call("POST", "/people/sign-out-everywhere")).then(() => (standIn.set(""), (window.location.href = "school.html")))}>{t("people.everywhere_go")}</Button>
           </div>
         </Card>
       )}
@@ -267,7 +267,7 @@ function Signed({ me }: { me: Me }) {
     <>
       <PageHead title={t("people.card_here_title")} />
       <Notice kind="warning" title={t("people.card_here", { name: me.name })}>
-        <Button onClick={() => (standIn.set(""), call("POST", "/people/sign-out").catch(() => undefined).finally(() => window.location.reload()))}>{t("kit.sign_out")}</Button>
+        <Button onClick={() => leaving().then(() => (standIn.set(""), call("POST", "/people/sign-out"))).catch(() => undefined).finally(() => window.location.reload())}>{t("kit.sign_out")}</Button>
       </Notice>
     </>
   );

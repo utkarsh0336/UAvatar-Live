@@ -279,6 +279,11 @@ export function keeper({ call, tab, browser, show, told }: Ways) {
       watch();
       void work();
     },
+    /** He signs out: what he just chose goes first, for a moment. */
+    async leaves(patience = 3000) {
+      void work();
+      for (const end_ = Date.now() + patience; here && open() && Date.now() < end_; ) await new Promise((go) => setTimeout(go, 50));
+    },
     /** The line is back. */
     line: () => void (failed && work()),
     /** The page is looked at again after a while: another device may have chosen something. */

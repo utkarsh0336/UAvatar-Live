@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Brand } from "../../components/Brand";
 import { Icon } from "../../components/Icon";
-import { call, standIn, useCall } from "./api";
+import { call, leaving, standIn, useCall } from "./api";
 import { Offered } from "./offers";
 import { PAGES, type Me } from "./pages";
 import { go, link, match, useAddress } from "./router";
@@ -63,7 +63,7 @@ function Head({ me }: { me?: Me }) {
           {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
         </select>
         {me && <span className="ks-me">{me.name}</span>}
-        {me && <Button kind="ghost" small onClick={() => { standIn.set(""); call("POST", "/people/sign-out").catch(() => undefined).finally(() => (window.location.href = "school.html")); }}>{t("kit.sign_out")}</Button>}
+        {me && <Button kind="ghost" small onClick={() => leaving().then(() => (standIn.set(""), call("POST", "/people/sign-out"))).catch(() => undefined).finally(() => (window.location.href = "school.html"))}>{t("kit.sign_out")}</Button>}
       </div>
     </header>
   );

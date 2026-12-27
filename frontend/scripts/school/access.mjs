@@ -104,7 +104,7 @@ if (part(1)) {
   await dialog.getByRole("radio", { name: "200%" }).first().check();
   check((await html(page)).textSize === "2", "200 % text: at once on the page");
   await dialog.getByRole("checkbox", { name: "High contrast" }).check();
-  await dialog.getByRole("radio", { name: "Double" }).check();
+  await dialog.getByRole("radio", { name: "20 minutes instead of 10" }).check();
   await dialog.getByRole("checkbox", { name: /Fewer things/ }).check();
   const now = await html(page);
   check(now.contrast === "" && now.moreTime === "2" && now.simple === "", `contrast, double time and simple mode on <html>: ${JSON.stringify(now)}`);
@@ -312,7 +312,7 @@ if (part(7)) {
 
   await page.unroute(MINE);
   await page.route(MINE, (route) => route.abort());
-  await page.locator(".ac-panel").getByRole("radio", { name: "Double" }).check();
+  await page.locator(".ac-panel").getByRole("radio", { name: "20 minutes instead of 10" }).check();
   check(await until(page, () => document.querySelector(".ac-kept--waits")?.textContent.includes("Not saved yet")), "no line: it says that it is not saved yet");
   check((await html(page)).moreTime === "2", "and it works on the page all the same");
   await picture(page, "10-not-saved");
@@ -436,11 +436,11 @@ if (part(9)) {
   check(/^(9|10) minutes left/.test(await clock.innerText()), `a quiz of 10 minutes: "${await clock.innerText()}"`);
   await page.locator(".ks-header .ac-button").click();
   const dialog = page.locator("dialog[open]");
-  await dialog.getByRole("radio", { name: "Double" }).check();
+  await dialog.getByRole("radio", { name: "20 minutes instead of 10" }).check();
   check(await until(page, () => /^(19|20) minutes left/.test(document.querySelector(".ln-time")?.innerText ?? "")), `double time while it runs: "${await clock.innerText()}"`);
   await dialog.getByRole("radio", { name: "No time limit" }).check();
   check(await until(page, () => /no time limit/.test(document.querySelector(".ln-time")?.innerText ?? "")), `no limit while it runs: "${await clock.innerText()}"`);
-  await dialog.getByRole("radio", { name: "Slow", exact: true }).check();
+  await dialog.getByRole("radio", { name: "Much slower" }).check();
   await picture(page, "12-quiz-no-limit");
   await dialog.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Read aloud" }).click();
