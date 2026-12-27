@@ -24,7 +24,7 @@
   "camera.hands.other": "{n} hands up",
   "camera.hand_up": "Hand up",
   "camera.uncertain": "A camera can be wrong. Take the numbers as a hint, not as a fact.",
-  "camera.leave": "Leave this page open while it counts: closing it stops the camera.",
+  "camera.leave": "Keep this page in sight while it counts, for example in a window beside the console: closing it stops the camera. Not proven yet: that it goes on counting behind another page.",
   "camera.show": "Show on this screen what the camera sees",
   "camera.picture": "What the camera sees, with a frame around everybody it counts",
   "camera.console": "Open the console of the lesson",

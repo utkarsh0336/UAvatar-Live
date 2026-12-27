@@ -5,7 +5,10 @@
  *
  *   node scripts/school/camera.mjs [folder for pictures]
  *   MEASURE=<folder> node scripts/school/camera.mjs      first measures: counts the pictures of scripts/school/camera/room.py and compares with truth.json
- *   PARTS=measure,flow,behind,pages                            only these parts
+ *   PARTS=measure,flow,behind,pages                      only these parts; without it: flow
+ *   PAGES=en-computer,he-phone                           part "pages": only these; without it all six
+ *
+ * It holds the one browser place of the PC, so it ends by itself after 8 minutes and says at which step it stood. "flow" needs about 6 on a full laptop: one part a visit.
  *
  * IT NEVER OPENS A REAL CAMERA. Chrome gets a camera that is a file: the practice pictures of the page, drawn by a computer. Without that file it does not start.
  */
@@ -21,21 +24,35 @@ const here = dirname(fileURLToPath(import.meta.url)), repo = join(here, "../../.
 const fromFile = () => { try { return Number(Buffer.from(readFileSync(join(repo, ".module")).filter((b) => b !== 0)).toString("latin1").match(/\d{1,2}/)?.[0] ?? 0); } catch { return 0; } };
 const number = Number(basename(repo).match(/^M(\d\d)/)?.[1] ?? fromFile());
 const BASE = process.env.BASE_URL ?? `http://127.0.0.1:${process.env.SCHOOL_PAGE ?? 5300 + number}/school.html`, ORIGIN = new URL(BASE).origin;
-const OUT = process.argv[2] ?? "", PARTS = (process.env.PARTS ?? "measure,flow,behind,pages").split(",");
+const OUT = process.argv[2] ?? "", PARTS = (process.env.PARTS ?? (process.env.MEASURE ? "measure" : "flow")).split(",");
 if (OUT) mkdirSync(OUT, { recursive: true });
 const WORK = mkdtempSync(join(OUT || tmpdir(), "camera-"));
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const PRACTICE = join(repo, "frontend/src/school/modules/camera/practice");
 
+const asked = Date.now();
 for (let said = false; ; said = true) { // one check at a time on a PC, as verify-school.mjs
   const door = createServer().unref();
   if (await new Promise((free) => door.once("error", () => free(false)).listen(5299, "127.0.0.1", () => free(true)))) break;
   if (!said) console.log("Another session is looking at its pages. Waiting ...");
+  if (Date.now() - asked > 3600000) (console.log("FAIL  the place was not free for an hour: nothing was tried"), process.exit(1));
   await new Promise((next) => setTimeout(next, 2000));
 }
 
-let failed = 0;
+let failed = 0, step = "the film for the camera";
+const wall = Math.min(8, Number(process.env.MINUTES) || 8); // it can be made shorter, never longer
+setTimeout(() => {
+  console.log(`FAIL  ended by itself after ${wall} minutes; the last step was: ${step}`);
+  try { rmSync(WORK, { recursive: true, force: true }); } catch { /* the browser still holds the film */ }
+  process.exit(1); // the browser ends with it
+}, wall * 60000);
+/** Playwright gives a script inside a page no time limit of its own. */
+const within = (work, what, ms = 90000) => {
+  let clock;
+  return Promise.race([work, new Promise((_, no) => (clock = setTimeout(() => no(new Error(`no answer in ${ms / 1000} s: ${what}`)), ms)))]).finally(() => clearTimeout(clock));
+};
 const check = (ok, what, more = "") => {
+  step = `after "${what}"`;
   console.log(`${ok ? "PASS" : "FAIL"}  ${what}${ok || more === "" ? "" : `: ${typeof more === "string" ? more : JSON.stringify(more)}`}`);
   if (!ok) failed++;
 };
@@ -46,7 +63,7 @@ async function film() {
   const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: [...plain, "--use-fake-device-for-media-stream"] });
   const page = await browser.newPage(), W = 960, H = 540, frames = [];
   for (const name of ["five", "two"]) {
-    const yuv = await page.evaluate(async ({ data, W, H }) => {
+    const yuv = await within(page.evaluate(async ({ data, W, H }) => {
       const bitmap = await createImageBitmap(await (await fetch(data)).blob()), c = new OffscreenCanvas(W, H).getContext("2d");
       c.imageSmoothingQuality = "high";
       c.drawImage(bitmap, 0, 0, W, H);
@@ -64,7 +81,7 @@ async function film() {
       let s = "";
       for (let i = 0; i < out.length; i += 30000) s += String.fromCharCode(...out.subarray(i, i + 30000));
       return btoa(s);
-    }, { data: `data:image/webp;base64,${readFileSync(join(PRACTICE, `${name}.webp`)).toString("base64")}`, W, H });
+    }, { data: `data:image/webp;base64,${readFileSync(join(PRACTICE, `${name}.webp`)).toString("base64")}`, W, H }), "the film for the camera");
     const one = Buffer.concat([Buffer.from("FRAME\n"), Buffer.from(yuv, "base64")]);
     frames.push(...Array(24).fill(one));
   }
@@ -102,10 +119,10 @@ async function person(name, { language = "en", viewport = { width: 1366, height:
   const page = await context.newPage();
   page.on("pageerror", (e) => mistakes.push(`${name}: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && !/40[139]|422/.test(m.text()) && mistakes.push(`${name}: ${m.text()}`));
-  const api = (method, path, body) => page.evaluate(async ([method, path, body]) => {
+  const api = (method, path, body) => within(page.evaluate(async ([method, path, body]) => {
     const r = await fetch(`/school-api${path}`, { method, headers: { "Content-Type": "application/json", "X-Stand-In": sessionStorage.getItem("uav-school-stand-in") }, body: body && JSON.stringify(body) });
     return { status: r.status, data: await r.json().catch(() => null) };
-  }, [method, path, body]);
+  }, [method, path, body]), `${method} ${path}`);
   const go = async (path) => (await page.goto(`${BASE}#${path}`), await page.reload(), await page.waitForSelector("h1", { state: "attached" }));
   const see = (text, timeout = 30000) => page.getByText(text, { exact: false }).first().waitFor({ timeout }).then(() => true, () => false);
   const gone = (text, timeout = 30000) => page.getByText(text, { exact: false }).first().waitFor({ state: "hidden", timeout }).then(() => true, () => false);
@@ -117,6 +134,7 @@ async function person(name, { language = "en", viewport = { width: 1366, height:
 const part = async (name, work) => {
   if (!PARTS.includes(name)) return;
   console.log(`--- ${name}`);
+  step = `the beginning of "${name}"`;
   await work().catch((e) => check(false, `${name} broke off`, String(e.stack ?? e).slice(0, 600)));
 };
 
@@ -125,13 +143,13 @@ await part("measure", async () => {
   const folder = process.env.MEASURE, truth = JSON.parse(readFileSync(join(folder, "truth.json"), "utf8")), teacher = await person("teacher@haifa");
   const rows = [];
   for (const name of readdirSync(folder).filter((f) => f in truth)) {
-    const seen = await teacher.page.evaluate(async (data) => {
+    const seen = await within(teacher.page.evaluate(async (data) => {
       const { Counter } = await import("/src/school/modules/camera/counter.ts");
       const counter = (window.counter ??= new Counter());
       await counter.opened();
       const picture = await createImageBitmap(await (await fetch(data)).blob()), begun = performance.now(), c = await counter.count(picture);
       return { people: c.people, hands: c.hands, ms: Math.round(performance.now() - begun) };
-    }, `data:image/png;base64,${readFileSync(join(folder, name)).toString("base64")}`);
+    }, `data:image/png;base64,${readFileSync(join(folder, name)).toString("base64")}`), name);
     rows.push({ name, ...truth[name], seen });
     const wrong = seen.people !== truth[name].people || seen.hands !== truth[name].hands;
     console.log(`${wrong ? "WRONG" : "right"}  ${name}: ${truth[name].people} people, ${truth[name].hands} hands; counted ${seen.people} and ${seen.hands}; ${seen.ms} ms`);
@@ -261,8 +279,10 @@ await teacher.see("The camera is counting now", 120000);
 await teacher.page.evaluate(() => (location.hash = "#/camera/sheet"));
 await teacher.see("Eight questions about the picture");
 check(await teacher.page.evaluate(() => window.opened.every((o) => o.tracks.every((t) => t.readyState === "ended"))), "another page: the camera is closed");
-await teacher.page.waitForTimeout(500);
-check((await teacher.api("GET", `/camera/sessions/${lesson.id}`)).data.on === false, "and the service knows it at once");
+let knows = false;
+for (let i = 0; i < 16 && !knows; i++) (knows = (await teacher.api("GET", `/camera/sessions/${lesson.id}`)).data.on === false) || (await teacher.page.waitForTimeout(500));
+const last = (await office.api("GET", "/camera/log")).data[0];
+check(knows && last.what === "stopped" && last.why === "teacher", "and the service knows it from the page, not only when its patience ends", last);
 await teacher.go("/camera");
 await teacher.page.getByRole("button", { name: "Start the camera" }).click();
 await teacher.see("The camera is counting now", 120000);
@@ -284,18 +304,20 @@ await part("behind", async () => {
     const { targetId } = await cdp.send("Target.createTarget", { url, browserContextId }), { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: false });
     return (expression) => new Promise((done) => {
       waiting.set(++last, (r) => done(r?.result?.value));
+      setTimeout(done, 5000); // a page that goes to another address never answers
       void cdp.send("Target.sendMessageToTarget", { sessionId, message: JSON.stringify({ id: last, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }) });
     });
   };
   const until = async (run, expression, seconds) => { for (let i = 0; i < seconds * 2; i++) { if (await run(expression)) return true; await new Promise((next) => setTimeout(next, 500)); } return false; };
   const camera = await tab(BASE);
   await until(camera, `document.readyState === "complete"`, 60);
-  await camera(`sessionStorage.setItem("uav-school-stand-in", "teacher@haifa"); localStorage.setItem("uav-school-language", "en"); location.hash = "#/camera"; location.reload()`);
+  await camera(`sessionStorage.setItem("uav-school-stand-in", "teacher@haifa"); localStorage.setItem("uav-school-language", "en"); location.hash = "#/camera"; setTimeout(() => location.reload(), 100)`);
+  await new Promise((next) => setTimeout(next, 1500));
   const button = `[...document.querySelectorAll("button")].find((b) => b.innerText.includes("Start the camera"))`;
-  await until(camera, `!!${button}`, 60);
+  check(await until(camera, `!!${button}`, 60), "the page is there, with its button", await camera(`document.body.innerText.slice(0, 500)`));
   await camera(`${button}.click()`);
   const says = (people) => `!!document.querySelector(".cam-numbers")?.innerText.includes("${people} people")`;
-  check(await until(camera, says(5), 120), "in front: it counts");
+  if (!(await until(camera, says(5), 120))) return check(false, "in front: it counts", await camera(`document.querySelector("main")?.innerText.slice(0, 500) ?? location.href`)); // then the rest says nothing
   await tab("about:blank");
   check(await until(camera, `document.visibilityState === "hidden"`, 10), "now another tab stands in front of it");
   check(await until(camera, says(2), 60) && await until(camera, says(5), 60) && await until(camera, says(2), 60), "behind the other tab it goes on with new pictures");
@@ -310,13 +332,14 @@ await part("pages", async () => {
     await page.waitForTimeout(300);
     const found = await page.evaluate((width) => ({ wide: document.documentElement.scrollWidth - width, keys: [...new Set(document.body.innerText.match(/\b(camera|problem)(\.[a-z_]+)+\b/g) ?? [])], holes: [...new Set(document.body.innerText.match(/\{\w+\}/g) ?? [])] }), width);
     await page.evaluate(AXE);
-    const { violations } = await page.evaluate(() => window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
+    const { violations } = await within(page.evaluate(() => window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] })), `axe, ${where}`);
     const wrong = [found.wide > 0 && `${found.wide} px too wide`, ...found.keys, ...found.holes, ...violations.map((v) => `${v.id} (${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")})`)].filter(Boolean);
     check(!wrong.length, where, wrong);
     if (OUT) await page.screenshot({ path: join(OUT, `${where.replace(/[^\w]+/g, "_")}.png`), fullPage: true });
   };
   for (const language of ["en", "he", "ar"])
     for (const [screen, viewport] of Object.entries({ computer: { width: 1366, height: 768 }, phone: { width: 390, height: 844 } })) {
+      if (process.env.PAGES && !process.env.PAGES.split(",").includes(`${language}-${screen}`)) continue;
       const t = text[language], here = `${language}, ${screen}`, w = viewport.width;
       const [a, b, c] = [await person("teacher@haifa", { language, viewport }), await person("admin@haifa", { language, viewport }), await person("student1@haifa", { language, viewport })];
       await office.api("PUT", `/camera/classes/${eightA}`, { on: false, why: "" });
@@ -365,9 +388,10 @@ await part("pages", async () => {
   await teacher.api("POST", `/classroom/sessions/${lesson.id}/do`, { what: "end" });
 });
 
+step = "closing the browser";
 check(away.length === 0, "nothing went to another address, from no page and no worker", [...new Set(away)].slice(0, 5));
 check(mistakes.length === 0, "no mistake in the console", mistakes.slice(0, 5));
-await browser.close();
+await within(browser.close(), "closing the browser", 20000).catch(() => {});
 rmSync(WORK, { recursive: true, force: true });
 console.log(failed ? `${failed} faults` : "PASS  all");
 process.exit(failed ? 1 : 0);
