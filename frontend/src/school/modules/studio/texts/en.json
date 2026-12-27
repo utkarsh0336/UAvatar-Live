@@ -1,7 +1,7 @@
 {
   "studio.kicker": "Studio",
   "studio.title": "My avatars",
-  "studio.about": "Make your own AI teacher from pictures: name, language and voice, a check, the training, and your yes. Only you see your avatars.",
+  "studio.about": "Make your own AI teacher from pictures: name, language and voice, a check, the training, and your yes. Nobody else at your school sees your avatars.",
   "studio.new": "New avatar",
   "studio.how": "How it works",
   "studio.how.pictures": "Pictures",
@@ -184,7 +184,7 @@
   "studio.settings": "Settings",
   "studio.saved": "Saved.",
   "studio.privacy": "Privacy",
-  "studio.privacy.only_you": "Only you see this avatar and its pictures.",
+  "studio.privacy.only_you": "Nobody else at your school sees this avatar and its pictures.",
   "studio.privacy.consent": "Signed form since {at}.",
   "studio.privacy.rented": "Rented computers may get the pictures.",
   "studio.privacy.not_rented": "Rented computers may not get the pictures.",
