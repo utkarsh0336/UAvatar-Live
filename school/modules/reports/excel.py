@@ -146,7 +146,7 @@ def sheets(kind: str, report: dict, language: str, who: str = "") -> tuple[str, 
                                  *[[_day(x["week"]), x["answers"], x["right"], x["wrong"], _pct(x["share"])] for x in report["weeks"]]]))
     level = w[f"level.{report['level']}"] if kind == "day" else ""
     period = _period(w, p)
-    made = f"{p['made_local']} ({w['zone']}, {p['zone']})"
+    made = f"{p['made_local']} ({w['zone']}, {p.get('offset') or p['zone']})"
     info = [[w[kind]], [w["about"], name], *([[w["level_"], level]] if level else []), [w["period"], period], [w["made"], made], [w["by"], who],
             *([[w["practice"]]] if report.get("practice") else []), [w["trustee_rule"] if kind == "trustee" or report.get("level") == "trustee" else w["rule"]]]
     stem = " - ".join(x for x in (w[kind], name, level, period, f"{w['made']} {p['made_local'].replace(':', '.')}") if x)

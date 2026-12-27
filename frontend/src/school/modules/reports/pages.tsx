@@ -649,7 +649,7 @@ function DayReport({ me }: { me: Me }) {
             <Table title={t("reports.classes")} rows={d.classes} rowKey={(k) => k.name} columns={[
               { title: t("reports.class"), cell: (k) => k.name },
               { title: t("reports.lessons"), cell: (k) => n(k.lessons ?? 0), number: true },
-              { title: t("reports.present"), cell: (k) => (k.shown === false ? <Pill>{t("reports.hidden", { min: d.rules.smallest_group })}</Pill> : t("reports.of", { a: n(k.present ?? 0), b: n(k.enrolled ?? k.expected ?? 0) })), number: true },
+              { title: t("reports.present"), cell: (k) => (k.shown === false ? <Pill>{t("reports.hidden", { min: d.rules.smallest_group })}</Pill> : <span className="rp-nowrap">{t("reports.of", { a: n(k.present ?? 0), b: n(k.enrolled ?? k.expected ?? 0) })}</span>), number: true },
               { title: t("reports.answers"), cell: (k) => (k.shown === false ? "–" : n(k.answers ?? 0)), number: true },
               { title: t("reports.share"), cell: (k) => (k.shown === false ? "–" : pct(k.share)), number: true },
               ...(d.level !== "trustee" ? [{ title: t("reports.explain_again"), cell: (k: DayData["classes"][number]) => (k.explain_again?.length ? k.explain_again.map((e) => topic(e.code, e.name)).join(", ") : "–") }] : []),
@@ -661,9 +661,9 @@ function DayReport({ me }: { me: Me }) {
             <Table title={t("reports.lessons")} rows={d.lessons} rowKey={(x) => x.id} columns={[
               { title: t("reports.time"), cell: (x) => <span className="rp-nowrap">{t("reports.time_of", { at: x.starts, n: x.minutes })}</span> },
               { title: t("reports.class"), cell: (x) => x.class },
-              { title: t("reports.lesson"), cell: (x) => <span dir="auto">{x.lesson || x.subject}</span> },
+              { title: t("reports.lesson"), cell: (x) => <span dir="auto" className="rp-lesson">{x.lesson || x.subject}</span> },
               ...(d.level !== "teacher" ? [{ title: t("reports.teacher"), cell: (x: NonNullable<DayData["lessons"]>[number]) => <span dir="auto" className="rp-nowrap">{x.teacher}</span> }] : []),
-              { title: t("reports.present"), cell: (x) => t("reports.of", { a: n(x.present), b: n(x.enrolled ?? 0) }), number: true },
+              { title: t("reports.present"), cell: (x) => <span className="rp-nowrap">{t("reports.of", { a: n(x.present), b: n(x.enrolled ?? 0) })}</span>, number: true },
               { title: t("reports.share"), cell: (x) => pct(x.share), number: true },
               { title: t("reports.taking_part"), cell: (x) => n(x.hands + x.questions), number: true },
               { title: t("reports.explain_again"), cell: (x) => (x.explain_again.length ? x.explain_again.map((e) => topic(e.code, e.name)).join(", ") : "–") },

@@ -20,6 +20,7 @@
 .rp-time { font-size: var(--uav-fs-sm); }
 .rp-made { display: none; }
 .rp-nowrap, .rp-left { white-space: nowrap; }
+.rp-lesson { display: inline-block; min-inline-size: 14ch; }
 .rp-names { display: inline-flex; flex-wrap: wrap; column-gap: 0.6ch; }
 .rp-names > span:not(:last-child)::after { content: ","; }
 
@@ -36,6 +37,7 @@
 @media print {
   @page { size: A4; margin: 12mm; }
   .ks-header, .ks-menu, .ks-skip, .ks-messages, .rp-no-print, .ks-chart__switch, .ks-tabs__row { display: none !important; }
+  .rp-time { display: none; } /* the line under the title already says the times are the school's */
   .ks-app { display: block; }
   .ks-main { max-width: none; padding: 0; gap: 4mm; }
   .rp-made { display: block; margin: 0; font-size: 10pt; color: #000; }

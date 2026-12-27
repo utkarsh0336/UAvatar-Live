@@ -7,6 +7,8 @@ person sees. A student who left the school counts for the time he was there (cou
 The trustee sees totals only, and no number of his, nor the difference of any two of them on any two pages or for any two times, stands for fewer than ten
 students. That holds because every number he sees is a sum of whole blocks, and each block stands for at least ten students (or for none):
 - only days that are over (a day still running would change under his eyes, one answer at a time), and only answers given in lessons;
+- a day is kept as it was when a figure of it was first asked for (reports.trustee_day): a late mark, a late answer from a classroom box, a student
+  who joins or leaves a class later counts for the principal and the teacher, never again for the trustee, so the same figure read twice is the same;
 - a block is one lesson with at least ten students there and at least ten who answered (or none);
 - the smaller lessons of a day are put together into one block of that day; if that block is still under ten, the next smallest lesson joins it;
   if all lessons of a day together are still under ten, the day is left out;
@@ -15,10 +17,12 @@ So a period's total minus another period's, the school minus its classes, or the
 """
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from school import rights
 from school.people import Person
@@ -50,8 +54,11 @@ def _now_in(members: list[dict], klass: str | None = None) -> int:
 def stamp(c: psycopg.Connection, since: date | None, until: date | None) -> dict:
     """What a print and a file say about themselves: the time zone of the school, when it was made (also at the school's clock), and the period."""
     zone = count.zone(c)
-    row = c.execute("select now() as at, to_char(now() at time zone %s, 'YYYY-MM-DD HH24:MI') as local", (zone,)).fetchone()
-    return {"zone": zone, "made": row["at"].isoformat(), "made_local": row["local"], "since": since.isoformat() if since else None, "until": until.isoformat() if until else None}
+    row = c.execute("""select now() as at, to_char(now() at time zone %(z)s, 'YYYY-MM-DD HH24:MI') as local,
+                              (extract(epoch from (now() at time zone %(z)s) - (now() at time zone 'UTC')) / 60)::int as gap""", {"z": zone}).fetchone()
+    gap = row["gap"]  # minutes ahead of UTC, from the database: no time zone files needed on this computer
+    offset = f"UTC{'+' if gap >= 0 else '-'}{abs(gap) // 60}" + (f":{abs(gap) % 60:02d}" if gap % 60 else "")
+    return {"zone": zone, "offset": offset, "made": row["at"].isoformat(), "made_local": row["local"], "since": since.isoformat() if since else None, "until": until.isoformat() if until else None}
 
 
 def is_trustee(me: Person) -> bool:
@@ -215,25 +222,38 @@ def last_ended(c: psycopg.Connection) -> date:
 
 def blocks(c: psycopg.Connection, since: date | None, until: date | None) -> list[dict]:
     """The lessons of ended days as the trustee may count them. Each has "alone": a block of its own (True), or part of the block of its day (False).
-    A day whose lessons together stand for fewer than ten students is not in the list at all."""
+    A day whose lessons together stand for fewer than ten students counts nothing. Each day comes as it was kept the first time (see the top of this file)."""
     until = min(until, last_ended(c)) if until else last_ended(c)
     if since and since > until:
         return []
+    window = {"since": since, "until": until}
+    read = "select day, lessons from reports.trustee_day where (%(since)s::date is null or day >= %(since)s::date) and day <= %(until)s::date"
+    kept = {r["day"]: r["lessons"] for r in c.execute(read, window).fetchall()}
     classes = [r["id"] for r in c.execute("select id::text as id from core.class").fetchall()]
-    found = count.held(c, classes, since, until)
+    new = [s for s in count.held(c, classes, since, until) if s["day"] not in kept]
+    if new:
+        for day, items in _count_days(c, classes, new).items():
+            c.execute("insert into reports.trustee_day (school_id, day, lessons) values (core.this_school(), %s, %s) on conflict (school_id, day) do nothing",
+                      (day, Jsonb([_keep(x) for x in items])))
+        kept = {r["day"]: r["lessons"] for r in c.execute(read, window).fetchall()}  # another request may have kept the same day first: its version counts
+    return [_unkeep(x) for day in sorted(kept) for x in kept[day]]
+
+
+def _count_days(c: psycopg.Connection, classes: list[str], found: list[dict]) -> dict[date, list[dict]]:
+    """The blocks of these lessons, day by day, from what is recorded now; a day under ten students gets an empty list."""
     members = count.members(c, classes)
     seats = count.places(found, members, count.present(c, [s["id"] for s in found]))
     ids = {s["id"] for s in found}
     by_session = defaultdict(list)
-    for r in count.answers(c, sorted({m["person"] for m in members}), since, until):
+    for r in count.answers(c, sorted({m["person"] for m in members}), min(s["day"] for s in found)):
         if r["session"] in ids:
             by_session[r["session"]].append(r)
     by_day = defaultdict(list)
     for s in found:
         mine = by_session.get(s["id"], [])
         by_day[s["day"]].append({**s, "places": len(seats[s["id"]][0]), "there": seats[s["id"]][1], "answered": {r["person"] for r in mine}, "rows": mine})
-    out = []
-    for _, items in sorted(by_day.items()):
+    out = {}
+    for day, items in sorted(by_day.items()):
         alone = sorted((x for x in items if _enough(x["there"]) and _enough(x["answered"])), key=lambda x: (len(x["there"] | x["answered"]), x["id"]))
         together = [x for x in items if not (_enough(x["there"]) and _enough(x["answered"]))]
         while together and not (_enough(set().union(*(x["there"] for x in together))) and _enough(set().union(*(x["answered"] for x in together)))):
@@ -241,13 +261,26 @@ def blocks(c: psycopg.Connection, since: date | None, until: date | None) -> lis
                 break
             together.append(alone.pop(0))
         if together and not (_enough(set().union(*(x["there"] for x in together))) and _enough(set().union(*(x["answered"] for x in together)))):
-            continue  # all lessons of this day together are still under ten students: the day is left out
+            out[day] = []  # all lessons of this day together are still under ten students: the day counts nothing
+            continue
         for x in alone:
             x["alone"] = True
         for x in together:
             x["alone"] = False
-        out.extend(alone + together)
+        out[day] = alone + together
     return out
+
+
+def _keep(x: dict) -> dict:
+    """What the trustee's numbers need of one lesson, and no more: counts, and each answer under a one-way token instead of the student's id."""
+    token = lambda person: hashlib.sha256(person.encode()).hexdigest()[:16]  # noqa: E731
+    return {"id": x["id"], "class": x["class"], "subject": x["subject"], "day": x["day"].isoformat(), "alone": x["alone"], "places": x["places"], "present": len(x["there"]),
+            "rows": [{"id": r["id"], "person": token(r["person"]), "topic": r["topic"], "subject": r["subject"], "right": r["right"], "day": r["day"].isoformat(),
+                      "at": r["at"].isoformat()} for r in x["rows"]]}
+
+
+def _unkeep(x: dict) -> dict:
+    return {**x, "day": date.fromisoformat(x["day"]), "rows": [{**r, "day": date.fromisoformat(r["day"]), "at": datetime.fromisoformat(r["at"])} for r in x["rows"]]}
 
 
 def _block(items: list[dict]) -> dict:
@@ -255,7 +288,7 @@ def _block(items: list[dict]) -> dict:
     if not items:
         return {"shown": False}
     t = tally([r for x in items for r in x["rows"]])
-    present, places = sum(len(x["there"]) for x in items), sum(x["places"] for x in items)
+    present, places = sum(x["present"] for x in items), sum(x["places"] for x in items)
     return {"shown": True, "counted": len(items), "answers": t["answers"], "right": t["right"], "wrong": t["wrong"], "share": t["share"],
             "present": present, "expected": places, "attendance": round(present / places, 2) if places else None}
 

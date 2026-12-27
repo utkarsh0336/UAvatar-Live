@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import itertools
 import json
+import uuid
 import zipfile
 from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta
@@ -24,6 +25,7 @@ from school.people import Person, by_email
 def made(haifa):
     """A practice term of four weeks in Haifa: both classes, their timetable, invented answers. Taken away again afterwards, with all its events."""
     begun = datetime.now(UTC)
+    _forget_kept_days(haifa)
     with db.school(haifa) as c:
         ids = term(c, haifa.school_id, weeks=4, seed=6)
     yield ids
@@ -31,7 +33,15 @@ def made(haifa):
         c.execute("delete from core.event where school_id = %s and (session_id = any(%s::uuid[]) or data->>'homework' like %s)", (haifa.school_id, ids, f"{MARK}%"))
         c.execute("delete from core.session where id = any(%s::uuid[])", (ids,))
         c.execute("delete from reports.sent where school_id = %s", (haifa.school_id,))
-        c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table in ('core.event', 'core.session', 'reports.sent')", (haifa.school_id, begun))
+        c.execute("delete from reports.trustee_day where school_id = %s", (haifa.school_id,))
+        c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table in ('core.event', 'core.session', 'reports.sent', 'reports.trustee_day')",
+                  (haifa.school_id, begun))
+
+
+def _forget_kept_days(haifa) -> None:
+    """The trustee's days are kept as first seen: a test that makes lessons on a day starts from a day nobody has seen yet. Its tombstones go at the end."""
+    with db.pool().connection() as c:
+        c.execute("delete from reports.trustee_day where school_id = %s", (haifa.school_id,))
 
 
 def ids_of(client, as_, who: str) -> dict:
@@ -307,6 +317,7 @@ def big_and_small(haifa):
     begun, on = datetime.now(UTC), date.today() - timedelta(days=60)
     teacher = by_email("teacher@haifa.example")
     me = Person(teacher.id, "", "", frozenset({"teacher"}), teacher.school_id)
+    _forget_kept_days(haifa)
     with db.school(haifa) as c:
         year = c.execute("select year_id::text as y from core.class limit 1").fetchone()["y"]
         students = [r["id"] for r in c.execute("select id::text as id from core.person where kind = 'student' and left_on is null order by given_name, id").fetchall()]
@@ -338,7 +349,9 @@ def big_and_small(haifa):
         c.execute("delete from core.session where id = any(%s::uuid[])", (made,))
         c.execute("delete from core.class_student where class_id = any(%s::uuid[])", ([big, small],))
         c.execute("delete from core.class where id = any(%s::uuid[])", ([big, small],))
-        c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table in ('core.event', 'core.session', 'core.class_student', 'core.class')", (haifa.school_id, begun))
+        c.execute("delete from reports.trustee_day where school_id = %s", (haifa.school_id,))
+        c.execute("""delete from core.tombstone where school_id = %s and at >= %s
+                     and of_table in ('core.event', 'core.session', 'core.class_student', 'core.class', 'reports.trustee_day')""", (haifa.school_id, begun))
 
 
 def test_the_trustee_cannot_work_out_a_small_class_or_subject(client, as_, big_and_small, haifa):
@@ -407,6 +420,43 @@ def test_two_periods_of_the_trustee_never_single_out_a_child(client, as_, made, 
                 students_of_day = c.execute("""select count(distinct e.person_id) as n from core.event e join core.session s on s.id = e.session_id
                                                where e.kind in ('answer.given', 'student.joined') and (s.started_at at time zone %s)::date = %s""", (zone, d)).fetchone()["n"]
                 assert students_of_day >= count.SMALLEST_GROUP, (d, rest)
+
+
+def test_a_late_mark_or_a_late_answer_never_changes_what_the_trustee_saw(client, as_, made, haifa):
+    """Way a over time (review round 2): the same figure read twice must not show one child's answer turning from wrong to right. A wrong answer of a past
+    lesson marked again later, and an answer that comes in later from a classroom box: the principal sees both, the trustee's figures of that day stay."""
+    begun = datetime.now(UTC)
+    with db.school(haifa) as c:
+        zone = count.zone(c)
+        wrongs = c.execute("""select distinct on (day) * from (select e.session_id::text as session, e.person_id::text as person, e.at, e.data, (e.at at time zone %s)::date as day
+                              from core.event e where e.kind = 'answer.given' and e.session_id = any(%s::uuid[]) and e.data->>'right' = 'false') x
+                              where day < (now() at time zone %s)::date order by day desc, at""", (zone, made, zone)).fetchall()
+
+    def seen(on: date) -> tuple[dict, dict]:
+        return (client.get(f"/reports/trustee?since={on}&until={on}", headers=as_("trustee@haifa")).json()["totals"],
+                client.get(f"/reports/day?level=trustee&on={on}", headers=as_("trustee@haifa")).json()["totals"])
+
+    def principal(on: date) -> dict:
+        return client.get(f"/reports/day?level=school&on={on}", headers=as_("principal@haifa")).json()["totals"]
+
+    wrong = next(w for w in sorted(wrongs, key=lambda w: w["day"], reverse=True) if seen(w["day"])[0]["shown"])
+    on = wrong["day"]
+    before, school = seen(on), principal(on)
+    teacher = by_email("teacher@haifa.example")
+    me = Person(teacher.id, "", "", frozenset({"teacher"}), teacher.school_id)
+    with db.school(haifa) as c:
+        late = [events.record(c, me, "answer.given", session=wrong["session"], person=wrong["person"], at=(wrong["at"] + timedelta(minutes=1)).isoformat(),
+                              data={**wrong["data"], "right": True, "points": 1}),  # the same question marked again, today, for that day
+                events.record(c, me, "answer.given", session=wrong["session"], person=wrong["person"], at=(wrong["at"] + timedelta(minutes=2)).isoformat(),
+                              id=str(uuid.uuid4()), data={**wrong["data"], "question": "late-from-the-box", "right": False, "points": 0})]
+    try:
+        now = principal(on)
+        assert (now["answers"], now["right"], now["wrong"]) == (school["answers"] + 1, school["right"] + 1, school["wrong"]), "the principal sees both"
+        assert seen(on) == before, "the trustee's figures of that day are the same as when he first saw them"
+    finally:
+        with db.pool().connection() as c:
+            c.execute("delete from core.event where id = any(%s::uuid[])", (late,))
+            c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table = 'core.event'", (haifa.school_id, begun))
 
 
 # --- a report counts exactly what it names ---
