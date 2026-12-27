@@ -22,6 +22,8 @@ router = APIRouter()
 MOST_QUESTIONS = 30  # in one demo class
 MOST_VISITS_AN_HOUR = 600  # for this whole app: open calls must not fill the database
 OPEN_HOURS = 3  # a demo class can be asked and ended this long after it began
+# Open calls (school/tests/test_core.py): a demo class has no sign-in and no school data; they read only the sample lesson and write only totals.
+OPEN = {"x-open": True}
 
 
 class Part(BaseModel):
@@ -92,7 +94,7 @@ def _sound(name: str) -> str:
     return name if demo.sound_file(name) else ""
 
 
-@router.get("/demo")
+@router.get("/demo", openapi_extra=OPEN)
 def lesson() -> Lesson:
     body = demo.lesson()
     steps = [Step(id=s["id"], event=s["event"], say=s.get("say") or "", sound=_sound(s["id"]) if s.get("audio") else "", seconds=s.get("seconds") or 0, line=s.get("line"),
@@ -109,17 +111,17 @@ def _file(path, kind: str) -> Response:
     return Response(path.read_bytes(), 200, {"Cache-Control": "public, max-age=3600"}, kind)
 
 
-@router.get("/demo/sound/{name}")
+@router.get("/demo/sound/{name}", openapi_extra=OPEN)
 def sound(name: str) -> Response:
     return _file(demo.sound_file(name), "audio/mpeg")
 
 
-@router.get("/demo/picture/{name}")
+@router.get("/demo/picture/{name}", openapi_extra=OPEN)
 def picture(name: str) -> Response:
     return _file(demo.picture_file(name), "image/png")
 
 
-@router.post("/demo/visits", status_code=201)
+@router.post("/demo/visits", status_code=201, openapi_extra=OPEN)
 def begin(started: Started) -> Visit:
     with db.platform() as c:
         if c.execute("select count(*) as n from professions.visit where started_at > now() - interval '1 hour'").fetchone()["n"] >= MOST_VISITS_AN_HOUR:
@@ -134,7 +136,7 @@ def _open(c, id: UUID) -> dict:
     return row
 
 
-@router.post("/demo/visits/{id}/ask")
+@router.post("/demo/visits/{id}/ask", openapi_extra=OPEN)
 def ask(id: UUID, asked: Asked) -> Answer:
     with db.platform() as c:
         row = _open(c, id)
@@ -145,14 +147,14 @@ def ask(id: UUID, asked: Asked) -> Answer:
     return Answer(**said | {"sounds": [s for s in said["sounds"] if demo.sound_file(s)]}, left=MOST_QUESTIONS - row["questions"] - 1)
 
 
-@router.post("/demo/visits/{id}/end", status_code=204)
+@router.post("/demo/visits/{id}/end", status_code=204, openapi_extra=OPEN)
 def end(id: UUID, ended: Ended) -> None:
     with db.platform() as c:
         _open(c, id)
         c.execute("update professions.visit set ended_at = coalesce(ended_at, now()), steps = greatest(steps, %s) where id = %s", (min(ended.steps, len(demo.lesson()["steps"])), id))
 
 
-@router.get("/numbers")
+@router.get("/numbers", openapi_extra=OPEN)
 def numbers() -> Numbers:
     """Only totals, for the pages: how often the demo class was tried this week."""
     with db.platform() as c:
