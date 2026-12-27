@@ -213,7 +213,15 @@ test("the letters for Hebrew and Arabic are in the project, with their licence",
   assert.match(css, /--uav-font: "Cal Sans UI", "UAV Hebrew", "UAV Arabic"/);
 });
 
-import { allowed } from "./parts.ts";
+import { allowed, inMenu } from "./parts.ts";
+test("the menu: a page can be open to everybody and still not be offered to a student", () => {
+  const demo = { roles: ["student", "teacher"], open: true, menu: { not: ["student"] } };
+  assert.equal(allowed(demo, { roles: ["student"] }), true, "by address it stays open");
+  assert.equal(inMenu(demo, { roles: ["student"] }), false);
+  assert.equal(inMenu(demo, { roles: ["teacher"] }), true);
+  assert.equal(inMenu({ roles: ["teacher"], menu: {} }, { roles: ["student"] }), false);
+  assert.equal(inMenu({ roles: ["teacher"] }, { roles: ["teacher"] }), false, "no place in the menu");
+});
 test("open pages: a visitor who is not signed in sees only them, a signed-in person sees them and his own", () => {
   const closed = { roles: ["teacher"] }, open = { roles: ["teacher"], open: true };
   assert.equal(allowed(closed), false);

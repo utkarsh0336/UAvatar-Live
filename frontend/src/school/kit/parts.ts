@@ -157,3 +157,6 @@ export function messages(stay = 5000) {
 
 /** Whether a person may see a page (kit/App.tsx). `me` undefined: a visitor who is not signed in, who sees only open pages. */
 export const allowed = (page: { roles: readonly string[]; open?: boolean }, me?: { roles: readonly string[] }) => !!page.open || (!!me && page.roles.some((r) => me.roles.includes(r)));
+/** Whether the menu and the start page offer it to him. `menu.not`: open by address, but not offered to these roles, for example the demo class to a student. */
+export const inMenu = (page: { roles: readonly string[]; open?: boolean; menu?: { not?: readonly string[] } }, me: { roles: readonly string[] }) =>
+  !!page.menu && allowed(page, me) && !page.menu.not?.some((r) => me.roles.includes(r));

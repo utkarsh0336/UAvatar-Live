@@ -3,7 +3,7 @@ import { Brand } from "../../components/Brand";
 import { Icon } from "../../components/Icon";
 import { call, standIn, useCall } from "./api";
 import { Offered } from "./offers";
-import { allowed, PAGES, VISITOR, type Me } from "./pages";
+import { allowed, inMenu, PAGES, VISITOR, type Me } from "./pages";
 import { go, link, match, useAddress } from "./router";
 import { setLanguage, useTexts } from "./texts";
 import { LANGUAGES, type Language } from "./texts-core";
@@ -31,7 +31,7 @@ export function SchoolApp() {
   if (error) return <main className="ks-main"><Wrong error={error} again={() => setTurn((n) => n + 1)} /></main>;
   if (!me) return <main className="ks-main"><Busy /></main>;
 
-  let content = <Start pages={own.filter((p) => p.menu)} me={me} />;
+  let content = <Start pages={own.filter((p) => inMenu(p, me))} me={me} />;
   if (found && !own.includes(found.page)) content = (
       <Notice kind="warning" title={t("kit.no_right")}>
         <a className="uav-btn uav-btn--secondary" href={link("/")}>{t("kit.back_home")}</a>
@@ -45,7 +45,7 @@ export function SchoolApp() {
     <div className="ks-app">
       <a className="ks-skip" href="#content" onClick={(e) => (e.preventDefault(), main.current?.focus())}>{t("kit.to_content")}</a>
       <Head me={me} />
-      <Menu pages={own} address={address} />
+      <Menu pages={own.filter((p) => inMenu(p, me))} address={address} />
       <main id="content" className="ks-main" ref={main} tabIndex={-1}>{content}</main>
       <Messages />
     </div>
