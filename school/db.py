@@ -26,6 +26,9 @@ if TYPE_CHECKING:
     from .people import Person
 
 _lock, _pool, _engine = threading.RLock(), None, None
+# The mark of the first text of a file that lost a line after it had run. 0001_core.sql also made the extension `vector`: no module uses it, and its library in the Linux
+# package ends the whole database on a processor without AVX-512 ("signal 4: Illegal instruction", such as AMD EPYC 7763 at GitHub). A database that has it keeps it.
+FIRST_TEXT = {"school/core/migrations/0001_core.sql": "5424fbc36d4515fd7e178fda460bf59dd288a561faa01ddab6945e0a14c0c4e1"}
 
 
 def address() -> str:
@@ -127,7 +130,7 @@ def migrate(where: str = "") -> list[str]:
             name, sql = file.relative_to(REPO).as_posix(), file.read_text("utf-8")
             mark = hashlib.sha256(sql.replace("\r\n", "\n").encode()).hexdigest()
             if name in ran:
-                if ran[name] != mark:
+                if ran[name] not in (mark, FIRST_TEXT.get(name)):
                     raise RuntimeError(f"{name} was changed after it had run. Undo that and write a new file. Only your own test database: python -m school fresh")
                 continue
             with c.transaction():
