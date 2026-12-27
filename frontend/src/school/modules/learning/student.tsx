@@ -3,7 +3,7 @@ import { call, Refused, useCall } from "../../kit/api";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Dialog, Empty, Notice, PageHead, Pill, Progress, Wrong, tell } from "../../kit/ui";
-import { Answered, named, Question, ready, RightAnswer, Said, type Given, type Item, type Marked, type Way } from "./parts";
+import { Answered, named, Question, ready, Said, type Given, type Item, type Marked, type Way } from "./parts";
 import type { QuizRow } from "./teacher";
 import { MarkPill } from "./teacher";
 
@@ -13,6 +13,7 @@ interface Mine {
   items: Item[];
   answers: Record<string, { given: Given; way: Way }>;
   until: string | null;
+  started_at: string | null;
   more_time: number;
   now: string;
 }
@@ -29,6 +30,15 @@ interface Outgoing {
   question_id: string;
   way: Way;
   given: Given;
+  made_after?: number; // seconds since the start the service gave, when the student saved it
+  language?: string;
+}
+/** An answer that the service did not take: it stays on this device and the page says so, never dropped without a word. */
+interface Refusal {
+  id: string;
+  question_id: string;
+  code: string;
+  say: string;
 }
 
 export function MyQuizzes() {
@@ -37,6 +47,7 @@ export function MyQuizzes() {
   return (
     <>
       <PageHead title={t("learning.mine.title")} text={t("learning.mine.about")} />
+      {data?.some((q) => q.practice) && <Notice title={t("learning.practice")} />}
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
       {data && !data.length && <Empty title={t("learning.mine.none")} />}
@@ -70,11 +81,11 @@ export function MyQuizzes() {
 
 const KEPT = (quiz: string) => `uav-learning-${quiz}`;
 /** What this device keeps of a quiz until the service has it: the answers being written, and the ones not yet sent. A reload loses nothing. */
-function kept(quiz: string): { drafts: Record<string, { given: Given; way: Way }>; outbox: Outgoing[] } {
+function kept(quiz: string): { drafts: Record<string, { given: Given; way: Way }>; outbox: Outgoing[]; refused: Refusal[]; late: string[] } {
   try {
-    return { drafts: {}, outbox: [], ...JSON.parse(localStorage.getItem(KEPT(quiz)) ?? "{}") };
+    return { drafts: {}, outbox: [], refused: [], late: [], ...JSON.parse(localStorage.getItem(KEPT(quiz)) ?? "{}") };
   } catch {
-    return { drafts: {}, outbox: [] };
+    return { drafts: {}, outbox: [], refused: [], late: [] };
   }
 }
 function keep(quiz: string, value: ReturnType<typeof kept>) {
@@ -86,18 +97,20 @@ function keep(quiz: string, value: ReturnType<typeof kept>) {
 }
 
 export function Play({ params }: { params: Record<string, string> }) {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   const { data, error, again } = useCall<Mine>(`/learning/quizzes/${params.id}/play`);
   const [at, setAt] = useState(0);
   const [drafts, setDrafts] = useState(() => kept(params.id).drafts);
   const [waiting, setWaiting] = useState(() => kept(params.id).outbox);
+  const [refused, setRefused] = useState(() => kept(params.id).refused);
+  const [late, setLate] = useState(() => kept(params.id).late);
   const [wrong, setWrong] = useState<Refused>();
   const [handing, setHanding] = useState(false);
   const [tick, setTick] = useState(Date.now());
   const offset = useRef(0);
   const q = data?.quiz;
   useEffect(() => void (data && (offset.current = new Date(data.now).getTime() - Date.now())), [data]);
-  useEffect(() => keep(params.id, { drafts, outbox: waiting }), [params.id, drafts, waiting]);
+  useEffect(() => keep(params.id, { drafts, outbox: waiting, refused, late }), [params.id, drafts, waiting, refused, late]);
   // in class the teacher shows the next question: the page looks every three seconds
   useEffect(() => {
     if (q?.place !== "class" || q.state !== "open") return;
@@ -115,13 +128,15 @@ export function Play({ params }: { params: Record<string, string> }) {
   const flush = useCallback(async (list: Outgoing[]) => {
     for (const one of list) {
       try {
-        await call("POST", `/learning/quizzes/${params.id}/answers`, one);
+        const saved = await call<{ late: boolean }>("POST", `/learning/quizzes/${params.id}/answers`, one);
         setWaiting((w) => w.filter((x) => x.id !== one.id));
+        if (saved?.late) setLate((l) => (l.includes(one.id) ? l : [...l, one.id]));
       } catch (e) {
         const r = e as Refused;
         if (r.status === 0) return; // no line: it stays on this device and goes later
+        // refused: it stays on this device, and the page says which and why, so that the student can show it to the teacher
         setWaiting((w) => w.filter((x) => x.id !== one.id));
-        if (r.problem.code !== "answered") setWrong(r);
+        setRefused((l) => [...l.filter((x) => x.id !== one.id), { id: one.id, question_id: one.question_id, code: r.problem.code ?? "", say: r.problem.say ?? "" }]);
       }
     }
     again();
@@ -143,6 +158,7 @@ export function Play({ params }: { params: Record<string, string> }) {
     return (
       <>
         <PageHead title={q.title} text={q.class_name} />
+        {q.practice && <Notice title={t("learning.practice")} />}
         <Card title={t("learning.play.before")}>
           <ul className="ln-facts-list">
             <li>{t("learning.questions_n", { n: q.questions })}</li>
@@ -162,7 +178,8 @@ export function Play({ params }: { params: Record<string, string> }) {
   const draft = item ? (data.answers[item.id] ?? drafts[item.id] ?? { given: {}, way: "text" as Way }) : null;
   const save = () => {
     if (!item || !draft) return;
-    const one: Outgoing = { id: crypto.randomUUID(), question_id: item.id, way: draft.way, given: draft.given };
+    const since = data.started_at ? (Date.now() + offset.current - new Date(data.started_at).getTime()) / 1000 : undefined;
+    const one: Outgoing = { id: crypto.randomUUID(), question_id: item.id, way: draft.way, given: draft.given, language, made_after: since !== undefined ? Math.max(0, Math.round(since * 10) / 10) : undefined };
     setWaiting((w) => [...w, one]);
     void flush([one]).then(() => {
       tell(t("learning.play.saved"));
@@ -175,6 +192,7 @@ export function Play({ params }: { params: Record<string, string> }) {
       <PageHead title={q.title} text={`${q.class_name} · ${t(`learning.place.${q.place}`)}`}>
         {!closed && q.place === "home" && <Button kind={done === q.questions ? "primary" : "secondary"} icon="check" onClick={() => setHanding(true)}>{t("learning.play.hand_in")}</Button>}
       </PageHead>
+      {q.practice && <Notice title={t("learning.practice")} />}
       <div className="ln-play">
         <Progress label={t("learning.play.answered", { n: done, of: q.questions })} value={done} max={q.questions} />
         {left !== null && !closed && <p className={`ln-time ${left < 120000 ? "ln-time--short" : ""}`} role="timer" aria-live={left < 120000 ? "polite" : "off"}>{t("learning.play.left", { n: Math.max(1, Math.ceil(left / 60000)) })}</p>}
@@ -182,6 +200,12 @@ export function Play({ params }: { params: Record<string, string> }) {
         {q.sent && <Notice kind="good" title={t("learning.play.handed_in")}><p>{t("learning.play.no_marks_yet")}</p><a className="uav-btn uav-btn--secondary" href={link("/learning/mine")}>{t("learning.play.back")}</a></Notice>}
         {q.state === "closed" && !q.sent && <Notice kind="info" title={t("learning.play.closed")} />}
         {waiting.length > 0 && <Notice kind="warning" title={t("learning.play.on_device", { n: waiting.length })} />}
+        {late.length > 0 && <Notice kind="info" title={t("learning.play.late", { n: late.length })} />}
+        {refused.length > 0 && (
+          <Notice kind="warning" title={t("learning.play.refused", { n: refused.length })}>
+            <ul>{refused.map((r) => <li key={r.id}>{t("learning.play.n", { n: data.items.find((i) => i.id === r.question_id)?.n ?? 0 })}: {t(`problem.${r.code}`) === `problem.${r.code}` ? r.say : t(`problem.${r.code}`)}</li>)}</ul>
+          </Notice>
+        )}
         {q.place === "class" && q.state === "open" && <Notice kind="info" title={t("learning.play.in_class")} />}
         <nav className="ln-dots" aria-label={t("learning.play.questions")}>
           {data.items.map((i, n) => (
@@ -226,6 +250,7 @@ export function ResultPage({ params }: { params: Record<string, string> }) {
   return (
     <>
       <PageHead title={q.title} text={t("learning.result.title")} />
+      {q.practice && <Notice title={t("learning.practice")} />}
       <div className="ln-total">
         <span className="ln-score">{t("learning.n_of", { n: data.points, of: data.out_of })}</span>
         <span className="ln-muted">{t("learning.result.by_teacher")}</span>
@@ -242,7 +267,6 @@ export function ResultPage({ params }: { params: Record<string, string> }) {
               </div>
               <Said as="p" text={i.text} lang={q.language} />
               {given && <div className="ln-answer"><span className="ln-muted">{t("learning.result.yours")}</span> <Answered item={i} given={given.given} found={m?.why.found} lang={q.language} /></div>}
-              <div className="ln-key"><span className="ln-muted">{t("learning.key")}</span> <RightAnswer item={i} lang={q.language} /></div>
               {m?.note && <p dir="auto">{t("learning.result.note")}: {m.note}</p>}
             </li>
           );

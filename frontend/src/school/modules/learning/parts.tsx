@@ -21,13 +21,41 @@ export interface Item {
 }
 export type Given = { choice?: number; choices?: number[]; value?: string; text?: string; pairs?: number[] };
 export type Way = "voice" | "text" | "picture";
+export interface Idea {
+  idea: number;
+  says: string;
+  at: [number, number];
+  words: string;
+}
+/** A question as the screens of a class get it (classroom.send, /learning/quizzes/{id}/board): never with its key. */
+export interface Sent {
+  quiz: string;
+  id: string;
+  n: number;
+  of: number;
+  kind: Kind;
+  text: string;
+  body: Item["body"];
+  language: string;
+  marks: number;
+  title?: string;
+}
 export interface Marked {
   points: number;
   out_of: number;
   correct: boolean | null;
-  how: "key" | "sum" | "rubric" | "teacher" | "nobody";
+  how: "key" | "sum" | "rubric" | "teacher" | "nobody" | "late";
   final: boolean;
-  why: { found?: { idea: number; says: string; at: [number, number]; words: string }[]; missing?: number[]; read?: string | false; wanted?: string };
+  why: {
+    found?: Idea[];
+    missing?: number[];
+    turned?: Idea[];
+    read?: string | false;
+    wanted?: string;
+    written?: string;
+    reason?: "two_ways" | "too_big" | "unreadable" | "unsure";
+    late?: { reason: "time" | "closed" | "handed_in"; made: number | null; allowed: number | null; arrived: number | null; suggested: string };
+  };
   note: string;
   by: string | null;
   at: string;
@@ -251,3 +279,26 @@ export function RightAnswer({ item, lang }: { item: Item; lang: string }) {
   const given: Given = item.kind === "many" ? { choices: key.right as number[] } : item.kind === "match" ? { pairs: key.pairs } : item.kind === "number" ? { value: key.value } : { choice: key.right as number };
   return <Answered item={item} given={given} lang={lang} />;
 }
+
+/** The question for the big screen of a class: big, without its key, and how many have answered it if that is known. */
+export function Board({ question, answers, students }: { question: Sent; answers?: number; students?: number }) {
+  const { t } = useTexts();
+  return (
+    <section className="ln-board" aria-live="polite">
+      <p className="ln-board__n">{t("learning.play.n_of", { n: question.n, of: question.of })}</p>
+      <Said as="p" text={question.text} lang={question.language} />
+      {(question.kind === "one" || question.kind === "many") && <ol className="ln-board__options">{(question.body.options ?? []).map((o, i) => <li key={i}><Said text={o} lang={question.language} /></li>)}</ol>}
+      {question.kind === "picture" && <div className="ln-pics">{(question.body.options ?? []).map((o) => <figure key={o}><Picture name={o} size={110} /><figcaption>{t(`learning.picture.${o}`)}</figcaption></figure>)}</div>}
+      {question.kind === "match" && (
+        <div className="ln-board__match">
+          <ol>{(question.body.left ?? []).map((l, i) => <li key={i}><Said text={l} lang={question.language} /></li>)}</ol>
+          <ol type="a">{(question.body.right ?? []).map((r, i) => <li key={i}><Said text={r} lang={question.language} /></li>)}</ol>
+        </div>
+      )}
+      {answers !== undefined && students !== undefined && <p className="ln-board__count">{t("learning.class.answers", { n: answers, of: students })}</p>}
+    </section>
+  );
+}
+
+/** Seconds as minutes and seconds, 4:05. */
+export const clock = (seconds: number | null | undefined) => (seconds == null ? "–" : `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`);

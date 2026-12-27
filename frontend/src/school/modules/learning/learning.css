@@ -76,6 +76,15 @@
 .ln-board__options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--uav-s-3); margin: 0; padding-inline-start: var(--uav-s-6); font-size: var(--uav-fs-xl); }
 .ln-board .ln-picture { stroke: var(--uav-on-violet); }
 .ln-board .ln-picture__fill { fill: var(--uav-violet-400); }
+.ln-board__match { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--uav-s-4); font-size: var(--uav-fs-xl); }
+.ln-board__match ol { margin: 0; padding-inline-start: var(--uav-s-6); display: grid; gap: var(--uav-s-2); }
+/* The big screen of a class without a running lesson: only the question. */
+.ln-big { box-sizing: border-box; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; gap: var(--uav-s-5); padding: var(--uav-s-5); background: var(--uav-stage); }
+.ln-big__bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--uav-s-3); color: #fff; }
+.ln-big__bar h1 { margin: 0; font-size: var(--uav-fs-xl); }
+.ln-big__bar .ln-link { color: #fff; }
+.ln-big .ln-board { align-self: center; width: min(100%, 1200px); margin-inline: auto; }
+.ln-big__none { align-self: center; justify-self: center; margin: 0; color: var(--uav-on-violet-muted); font-size: var(--uav-fs-2xl); }
 
 /* the paper: on the screen a sheet of A4, printed only the sheet */
 .ln-print { min-block-size: 100vh; background: var(--uav-bg); padding: var(--uav-s-5); display: grid; gap: var(--uav-s-5); justify-items: center; align-content: start; }
