@@ -128,5 +128,6 @@
   "problem.too_many_visits.few": "هناك دروس تجريبية كثيرة جدًا في هذه اللحظة. حاول مرة أخرى بعد {n} دقائق.",
   "problem.too_many_visits.many": "هناك دروس تجريبية كثيرة جدًا في هذه اللحظة. حاول مرة أخرى بعد {n} دقيقة.",
   "problem.too_many_visits.other": "هناك دروس تجريبية كثيرة جدًا في هذه اللحظة. حاول مرة أخرى بعد {n} دقيقة.",
-  "professions.print.signed_in": "التجربة مجانية · يمكنك مقاطعته في أي لحظة"
+  "professions.print.signed_in": "التجربة مجانية · يمكنك مقاطعته في أي لحظة",
+  "professions.lesson.equation-1": "إيجاد قيمة x"
 }

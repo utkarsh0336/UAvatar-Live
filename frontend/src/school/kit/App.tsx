@@ -28,7 +28,12 @@ export function SchoolApp() {
 
   if (error?.status === 401 && found?.page.open) return <Visitor page={found.page} params={found.params!} main={main} />;
   if (error?.status === 401) return <SignIn done={() => setTurn((n) => n + 1)} />;
-  if (error) return <main className="ks-main"><Wrong error={error} again={() => setTurn((n) => n + 1)} /></main>;
+  if (error) return ( // the service is away: the page still says whose it is and which one
+    <div className="ks-app ks-app--plain">
+      <Head out />
+      <main className="ks-main ks-main--narrow" ref={main} tabIndex={-1}><div className="ks-head"><h1>{title}</h1></div><Wrong error={error} again={() => setTurn((n) => n + 1)} /></main>
+    </div>
+  );
   if (!me) return <main className="ks-main"><Busy /></main>;
 
   let content = <Start pages={own.filter((p) => inMenu(p, me))} me={me} />;

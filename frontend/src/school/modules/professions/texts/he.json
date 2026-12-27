@@ -122,5 +122,6 @@
   "problem.too_many_visits.one": "יש כרגע יותר מדי שיעורי הדגמה. נסו שוב בעוד דקה.",
   "problem.too_many_visits.two": "יש כרגע יותר מדי שיעורי הדגמה. נסו שוב בעוד שתי דקות.",
   "problem.too_many_visits.other": "יש כרגע יותר מדי שיעורי הדגמה. נסו שוב בעוד {n} דקות.",
-  "professions.print.signed_in": "הניסיון חינם · אפשר לקטוע אותו בכל רגע"
+  "professions.print.signed_in": "הניסיון חינם · אפשר לקטוע אותו בכל רגע",
+  "professions.lesson.equation-1": "מוצאים את הערך של x"
 }

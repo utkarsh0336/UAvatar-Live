@@ -120,5 +120,6 @@
   "problem.too_many_from_you.other": "You began many demo classes in one hour. Try again in {n} minutes.",
   "problem.too_many_visits.one": "Too many demo classes are running at the moment. Try again in one minute.",
   "problem.too_many_visits.other": "Too many demo classes are running at the moment. Try again in {n} minutes.",
-  "professions.print.signed_in": "Free to try · Interrupt him at any time"
+  "professions.print.signed_in": "Free to try · Interrupt him at any time",
+  "professions.lesson.equation-1": "Find the value of x"
 }
