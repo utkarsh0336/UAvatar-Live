@@ -10,7 +10,7 @@ WORDS = {
     "en": {"student": "Report of a student", "class": "Report of a class", "subject": "Report of a subject", "school": "Report of the school",
            "trustee": "Totals for the trustee", "day": "Report of the day", "summary": "Summary", "topics": "Topics", "lessons": "Lessons", "weeks": "Weeks",
            "students": "Students", "classes": "Classes", "subjects": "Subjects", "what": "What", "value": "Number", "name": "Name", "subject_": "Subject",
-           "topic": "Topic", "answers": "Answers", "right": "Right", "wrong": "Wrong", "waiting": "Not marked yet", "share": "Share right (%)", "level": "Level (%)",
+           "topic": "Topic", "answers": "Answers", "right": "Right", "wrong": "Wrong", "waiting": "Waiting for a mark", "paper": "On paper, without a mark here", "share": "Share right (%)", "level": "Level (%)",
            "state": "State", "date": "Date", "lesson": "Lesson", "class_": "Class", "teacher": "Teacher", "present": "Present", "there": "There", "held": "Lessons held",
            "expected": "Places in lessons", "enrolled": "Students in the class", "hands": "Hands raised", "questions": "Questions asked", "homework": "Homework done",
            "week": "Week from", "starts": "Starts", "minutes": "Minutes", "missing": "Not there", "explain": "Needs another explanation", "attendance": "Attendance (%)",
@@ -23,7 +23,7 @@ WORDS = {
     "he": {"student": "דוח תלמיד", "class": "דוח כיתה", "subject": "דוח מקצוע", "school": "דוח בית הספר",
            "trustee": "סיכומים לנאמן בית הספר", "day": "דוח יומי", "summary": "סיכום", "topics": "נושאים", "lessons": "שיעורים", "weeks": "שבועות",
            "students": "תלמידים", "classes": "כיתות", "subjects": "מקצועות", "what": "מה", "value": "מספר", "name": "שם", "subject_": "מקצוע",
-           "topic": "נושא", "answers": "תשובות", "right": "נכונות", "wrong": "שגויות", "waiting": "עוד לא נבדקו", "share": "נכונות (%)", "level": "רמה (%)",
+           "topic": "נושא", "answers": "תשובות", "right": "נכונות", "wrong": "שגויות", "waiting": "מחכות לציון", "paper": "על נייר, בלי ציון כאן", "share": "נכונות (%)", "level": "רמה (%)",
            "state": "מצב", "date": "תאריך", "lesson": "שיעור", "class_": "כיתה", "teacher": "מורה", "present": "נוכחים", "there": "נוכחות", "held": "שיעורים שהתקיימו",
            "expected": "מקומות בשיעורים", "enrolled": "תלמידים בכיתה", "hands": "הצבעות", "questions": "שאלות שנשאלו", "homework": "שיעורי בית שהוגשו",
            "week": "שבוע מתאריך", "starts": "התחלה", "minutes": "דקות", "missing": "לא נכחו", "explain": "צריך הסבר נוסף", "attendance": "נוכחות (%)",
@@ -36,7 +36,7 @@ WORDS = {
     "ar": {"student": "تقرير طالب", "class": "تقرير صف", "subject": "تقرير مادة", "school": "تقرير المدرسة",
            "trustee": "مجاميع لأمين المدرسة", "day": "التقرير اليومي", "summary": "ملخص", "topics": "المواضيع", "lessons": "الدروس", "weeks": "الأسابيع",
            "students": "الطلاب", "classes": "الصفوف", "subjects": "المواد", "what": "ماذا", "value": "العدد", "name": "الاسم", "subject_": "المادة",
-           "topic": "الموضوع", "answers": "الإجابات", "right": "صحيحة", "wrong": "خاطئة", "waiting": "لم تُصحَّح بعد", "share": "الصحيحة (%)", "level": "المستوى (%)",
+           "topic": "الموضوع", "answers": "الإجابات", "right": "صحيحة", "wrong": "خاطئة", "waiting": "تنتظر الدرجة", "paper": "على الورق، بلا درجة هنا", "share": "الصحيحة (%)", "level": "المستوى (%)",
            "state": "الحالة", "date": "التاريخ", "lesson": "الدرس", "class_": "الصف", "teacher": "المعلّم", "present": "الحاضرون", "there": "الحضور", "held": "الدروس المنعقدة",
            "expected": "المقاعد في الدروس", "enrolled": "طلاب الصف", "hands": "رفع اليد", "questions": "الأسئلة المطروحة", "homework": "الواجبات المنجزة",
            "week": "الأسبوع من", "starts": "البداية", "minutes": "الدقائق", "missing": "الغائبون", "explain": "يحتاج إلى شرح إضافي", "attendance": "الحضور (%)",
@@ -86,22 +86,22 @@ def sheets(kind: str, report: dict, language: str, who: str = "") -> tuple[str, 
     if kind == "student":
         s = report["student"]
         out.append((w["summary"], [[w["what"], w["value"]], [w["name"], s["name"]], [w["class_"], s["classes"]], *([[w["left"], _day(s["left_on"])]] if s.get("left_on") else []),
-                                   [w["answers"], t["answers"]], [w["right"], t["right"]], [w["wrong"], t["wrong"]], [w["waiting"], t["waiting"]], [w["share"], _pct(t["share"])],
-                                   [w["held"], t["held"]], [w["present"], t["present"]], [w["hands"], t["hands"]], [w["questions"], t["questions"]], [w["homework"], t["homework"]]]))
-        out.append((w["topics"], [[w["subject_"], w["topic"], w["answers"], w["right"], w["wrong"], w["waiting"], w["level"], w["state"]],
-                                  *[[sub["name"], named(x), x["answers"], x["right"], x["wrong"], x["waiting"], _pct(x["level"]), w[x["word"]]] for sub in report["subjects"] for x in sub["topics"]]]))
+                                   [w["answers"], t["answers"]], [w["right"], t["right"]], [w["wrong"], t["wrong"]], [w["waiting"], t["waiting"]], [w["paper"], t["paper"]], [w["share"], _pct(t["share"])],
+                                   [w["held"], t["held"]], [w["present"], t["present"]], [w["hands"], t["hands"]], [w["questions"], t["questions"]], *([[w["homework"], t["homework"]]] if t["homework"] is not None else [])]))
+        out.append((w["topics"], [[w["subject_"], w["topic"], w["answers"], w["right"], w["wrong"], w["waiting"], w["paper"], w["level"], w["state"]],
+                                  *[[sub["name"], named(x), x["answers"], x["right"], x["wrong"], x["waiting"], x["paper"], _pct(x["level"]), w[x["word"]]] for sub in report["subjects"] for x in sub["topics"]]]))
         out.append((w["lessons"], [[w["date"], w["subject_"], w["lesson"], w["there"], w["answers"], w["right"], w["wrong"]],
                                    *[[_day(x["day"]), x["subject"], x["lesson"], w["yes"] if x["present"] else w["no"], x["answers"], x["right"], x["wrong"]] for x in report["lessons"]],
                                    *[[w[key], "", "", "", x["answers"], x["right"], x["wrong"]] for key, x in (("at_home", report["home"]), ("own_practice", report["own"])) if x["answers"]]]))
         name = s["name"]
     elif kind == "class":
-        k = report["class"]
+        k, given = report["class"], t["homework"] is not None  # homework: only where some was given
         out.append((w["summary"], [[w["what"], w["value"]], [w["class_"], k["name"]], [w["enrolled"], k["students"]], [w["answers"], t["answers"]], [w["right"], t["right"]],
                                    [w["wrong"], t["wrong"]], [w["share"], _pct(t["share"])], [w["held"], t["held"]], [w["present"], t["present"]], [w["expected"], t["expected"]],
-                                   [w["hands"], t["hands"]], [w["questions"], t["questions"]], [w["homework"], t["homework"]]]))
-        out.append((w["students"], [[w["name"], w["present"], w["held"], w["answers"], w["right"], w["wrong"], w["share"], w["hands"], w["questions"], w["homework"], w["sure_n"],
+                                   [w["hands"], t["hands"]], [w["questions"], t["questions"]], *([[w["homework"], t["homework"]]] if given else [])]))
+        out.append((w["students"], [[w["name"], w["present"], w["held"], w["answers"], w["right"], w["wrong"], w["share"], w["hands"], w["questions"], *([w["homework"]] if given else []), w["sure_n"],
                                      w["more_practice_n"], w["left"]],
-                                    *[[x["name"], x["present"], x["held"], x["answers"], x["right"], x["wrong"], _pct(x["share"]), x["hands"], x["questions"], x["homework"], x["sure"],
+                                    *[[x["name"], x["present"], x["held"], x["answers"], x["right"], x["wrong"], _pct(x["share"]), x["hands"], x["questions"], *([x["homework"]] if given else []), x["sure"],
                                        x["more_practice"], _day(x.get("left_on"))] for x in report["students"]]]))
         out.append(_topics(w, report["topics"], named))
         out.append(_lessons(w, report["lessons"], report["home"]))

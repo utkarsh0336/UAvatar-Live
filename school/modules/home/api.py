@@ -136,6 +136,11 @@ def _right(e: str = "e") -> str:
     return offers.ask("learning.right_sql", e, stand_in=f"(case {e}.data->>'right' when 'true' then true when 'false' then false end)")
 
 
+def _waits(e: str = "e") -> str:
+    """Whether an answer without a mark waits for one that a teacher can give in this app, as the reports and the teacher's own number count it."""
+    return offers.ask("learning.waits_sql", e, stand_in=f"(jsonb_typeof({e}.data->'right') = 'null')")
+
+
 def _classes(c, classes: list[str], teacher: str | None = None) -> list[dict]:
     """Each class with its lessons with the AI teacher in the last three weeks: how many students came of those who could, and how many answers were right of
     those that were marked. All counts stay in the rows, so that the totals of a page are the sums of its rows."""
@@ -250,7 +255,7 @@ def _student(c, me: Person, page: Start, school: dict) -> None:
     mine_now = c.execute(f"""select count(*) filter (where e.kind = 'question.asked') as asked,
                                     count(*) filter (where e.kind = 'answer.given' and {_right()} is not null) as marked,
                                     count(*) filter (where e.kind = 'answer.given' and {_right()}) as right_n,
-                                    count(*) filter (where e.kind = 'answer.given' and {_right()} is null) as waiting
+                                    count(*) filter (where e.kind = 'answer.given' and {_waits()}) as waiting
                              from core.event e where e.person_id = %s and e.at >= {SINCE}""", (me.id,)).fetchone()
     page.numbers = [Number(key="came", n=came, of=held), Number(key="asked", n=mine_now["asked"]),
                     Number(key="my_right", n=_percent(mine_now["right_n"], mine_now["marked"]) or 0, of=mine_now["marked"]), Number(key="waiting", n=mine_now["waiting"])]

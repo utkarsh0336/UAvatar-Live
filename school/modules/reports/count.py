@@ -8,6 +8,7 @@ The rules, in the words that a parent reads on the page:
 - The trustee never sees a number that stands for fewer than ten students (build.py says how).
 - A student belongs to a class from the start until the day he left the school (core.person.left_on): his answers, his lessons and his
   place in a lesson count for that time and never after. Who was there in a lesson is only counted among those who belonged to its class then.
+- A lesson counts when it has ended, as on the start pages of module 17: while it runs, neither who is there nor what is answered, raised or asked in it.
 
 Counting everything again from zero gives the same numbers: nothing here is kept, every report is counted from the events when it is asked for.
 """
@@ -66,6 +67,7 @@ def answers(c: psycopg.Connection, people: list[str], since: date | None = None,
                            and (p.left_on is null or (e.at at time zone %(zone)s)::date < p.left_on)
                            and (%(since)s::date is null or (e.at at time zone %(zone)s)::date >= %(since)s::date)
                            and (%(until)s::date is null or (e.at at time zone %(zone)s)::date <= %(until)s::date)
+                           and (s.id is null or s.state = 'ended')
                          order by {once}, e.at desc, e.id desc""",
                      {"zone": zone(c), "people": people, "since": since, "until": until}).fetchall()
     # An answer that names no subject belongs to the subject whose answers ask about the same topic, if there is only one: not to a list "without a subject"
@@ -92,9 +94,11 @@ def given_out(c: psycopg.Connection, people: list[str], rows: list[dict]) -> lis
 
 
 def tally(rows: list[dict]) -> dict:
-    """answers, right, wrong, waiting (not marked yet) and the share of right ones among the marked, or None without one."""
+    """answers, right, wrong, waiting (for the teacher's mark in this app), paper (without a mark, and no page here to give one: a quiz on paper) and the
+    share of right ones among the marked, or None without one. So an answer waits here only if it can also wait on the pages of the teacher (learning.to_mark)."""
     right, wrong = sum(r["right"] is True for r in rows), sum(r["right"] is False for r in rows)
-    return {"answers": len(rows), "right": right, "wrong": wrong, "waiting": len(rows) - right - wrong, "share": round(right / (right + wrong), 2) if right + wrong else None}
+    paper = sum(r["right"] is None and not QUIZ_ID.match(r.get("quiz") or "") for r in rows)
+    return {"answers": len(rows), "right": right, "wrong": wrong, "waiting": len(rows) - right - wrong - paper, "paper": paper, "share": round(right / (right + wrong), 2) if right + wrong else None}
 
 
 def level(rows: list[dict]) -> float | None:
@@ -202,7 +206,7 @@ def topics_of_class(rows: list[dict], names: dict[str, str], subject_names: dict
 
 
 def held(c: psycopg.Connection, classes: list[str], since: date | None = None, until: date | None = None) -> list[dict]:
-    """The lessons that took place in these classes: begun, so ended or still running. A class belongs to one school year: what is older is not a lesson of it."""
+    """The lessons that took place in these classes: begun and ended. One that still runs is not there yet. A class belongs to one school year: what is older is not a lesson of it."""
     if not classes:
         return []
     found = c.execute("""select s.id::text as id, s.class_id::text as class, s.subject_id::text as subject, s.teacher_id::text as teacher, k.name as class_name,
@@ -211,7 +215,7 @@ def held(c: psycopg.Connection, classes: list[str], since: date | None = None, u
                                coalesce(p.shown_name, '') as teacher_name
                         from core.session s join core.class k on k.id = s.class_id join core.subject j on j.id = s.subject_id
                         left join core.lesson l on l.id = s.lesson_id left join core.person p on p.id = s.teacher_id left join core.year y on y.id = k.year_id
-                        where s.class_id = any(%(classes)s::uuid[]) and s.started_at is not null
+                        where s.class_id = any(%(classes)s::uuid[]) and s.started_at is not null and s.state = 'ended'
                           and (y.starts_on is null or (s.started_at at time zone %(zone)s)::date >= y.starts_on)
                           and (%(since)s::date is null or (s.started_at at time zone %(zone)s)::date >= %(since)s::date)
                           and (%(until)s::date is null or (s.started_at at time zone %(zone)s)::date <= %(until)s::date)
@@ -265,7 +269,7 @@ def doings(c: psycopg.Connection, people: list[str], since: date | None = None, 
                         where e.kind in ('hand.raised', 'question.asked', 'homework.done') and e.person_id = any(%(people)s::uuid[])
                           and (%(since)s::date is null or (e.at at time zone %(zone)s)::date >= %(since)s::date)
                           and (%(until)s::date is null or (e.at at time zone %(zone)s)::date <= %(until)s::date)
-                          and (p.left_on is null or (e.at at time zone %(zone)s)::date < p.left_on)
+                          and (p.left_on is null or (e.at at time zone %(zone)s)::date < p.left_on) and (s.id is null or s.state = 'ended')
                           and (%(classes)s::uuid[] is null or s.class_id = any(%(classes)s::uuid[])
                                or (e.kind = 'homework.done' and e.data->>'class' = any(%(classes)s::text[])))
                         group by 1, 2""", {"zone": zone(c), "people": people, "since": since, "until": until, "classes": classes}).fetchall()
@@ -274,6 +278,15 @@ def doings(c: psycopg.Connection, people: list[str], since: date | None = None, 
     for r in rows:
         out[r["person"]][key[r["kind"]]] = r["n"]
     return out
+
+
+def homework_given(c: psycopg.Connection, classes: list[str], since: date | None = None, until: date | None = None) -> bool:
+    """Whether these classes had any homework in this time. Without it a report leaves the number out: "0 done" would say that a child did not do what nobody gave."""
+    return c.execute("""select exists (select from core.event e left join core.session s on s.id = e.session_id where e.kind = 'homework.done'
+                          and (s.class_id = any(%(classes)s::uuid[]) or e.data->>'class' = any(%(classes)s::text[]))
+                          and (%(since)s::date is null or (e.at at time zone %(zone)s)::date >= %(since)s::date)
+                          and (%(until)s::date is null or (e.at at time zone %(zone)s)::date <= %(until)s::date)) as given""",
+                     {"zone": zone(c), "classes": classes, "since": since, "until": until}).fetchone()["given"]
 
 
 def at_home(rows: list[dict]) -> dict:

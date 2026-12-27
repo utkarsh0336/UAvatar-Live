@@ -91,6 +91,42 @@ def test_one_answer_counts_once_also_when_it_comes_twice(haifa):
         c.rollback()
 
 
+def test_a_lesson_counts_when_it_has_ended_and_an_answer_on_paper_waits_for_nobody_here(client, as_, made, haifa):
+    """A lesson that still runs lowers no attendance and brings no answer into a report; when it has ended it counts. An answer on paper without a mark is named
+    as that, never as work of the teacher that no page of his shows. Homework: no number where none was given."""
+    group = a_class(client, as_, "teacher@haifa", "8A")
+    totals = lambda: client.get(f"/reports/class/{group}", headers=as_("teacher@haifa")).json()["totals"]  # noqa: E731
+    before = totals()
+    assert before["homework"] > 0 and before["paper"] == 0
+    with db.school(haifa) as c:
+        student, maths = (c.execute(sql).fetchone()["id"] for sql in ("select person_id::text as id from core.class_student x join core.class k on k.id = x.class_id where k.name = '8A' order by seat limit 1",
+                                                                      "select id::text as id from core.subject where code = 'maths'"))
+        s = str(c.execute("""insert into core.session (school_id, class_id, subject_id, teacher_id, state, planned_at, started_at)
+                             values (%s, %s, %s, %s, 'running', now(), now()) returning id""", (haifa.school_id, group, maths, haifa.id)).fetchone()["id"])
+        made.append(s)  # taken away with the practice term
+        events.record(c, haifa, "student.joined", session=s, person=student, data={"way": "code"})
+        events.record(c, haifa, "answer.given", session=s, person=student, data={"question": f"{MARK}running", "topic": "equations.balance", "right": True, "points": 1, "of": 1, "way": "text"})
+        events.record(c, haifa, "question.asked", session=s, person=student, data={"way": "text", "text": "Practice question", "answered": "yes"})
+    assert totals() == before, "it still runs"
+    with db.school(haifa) as c:
+        c.execute("update core.session set state = 'ended', ended_at = now() where id = %s", (s,))
+    after = totals()
+    assert (after["held"], after["present"], after["answers"], after["questions"]) == tuple(before[k] + 1 for k in ("held", "present", "answers", "questions"))
+    with db.school(haifa) as c:
+        for n in range(2):
+            events.record(c, haifa, "answer.given", person=student, data={"question": f"{MARK}paper-{n}", "topic": "equations.balance", "right": None, "points": None, "of": 1, "way": "paper",
+                                                                          "quiz": "Maths quiz on paper", "class": group, "subject": maths})
+    t = totals()
+    assert (t["paper"], t["waiting"], t["answers"]) == (after["paper"] + 2, after["waiting"], after["answers"] + 2)
+    assert t["answers"] == t["right"] + t["wrong"] + t["waiting"] + t["paper"]
+    own = client.get(f"/reports/student/{student}", headers=as_("teacher@haifa")).json()["totals"]
+    assert own["paper"] == 2
+    long_ago = client.get(f"/reports/class/{group}?until=2020-01-01", headers=as_("teacher@haifa")).json()["totals"]
+    assert long_ago["homework"] is None and long_ago["held"] == 0, "nothing was given then: no number"
+    for path in (f"class?id={group}&until=2020-01-01", f"student?id={student}&until=2020-01-01"):
+        assert client.get(f"/reports/excel/{path}", headers=as_("teacher@haifa")).status_code == 200, "the file for Excel leaves the number out too"
+
+
 def test_the_rule_of_a_level():
     row = lambda n, right: {"at": datetime(2026, 12, 1, tzinfo=UTC) + timedelta(minutes=n), "id": str(n), "right": right}  # noqa: E731
     assert count.level([row(i, True) for i in range(4)]) is None, "fewer than five: too few to say"
