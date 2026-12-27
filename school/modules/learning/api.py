@@ -349,23 +349,26 @@ def show(c: psycopg.Connection, quiz: dict, n: int | None) -> None:
         ask("classroom.send", c, str(quiz["session_id"]), "quiz", {"question": for_class(item, quiz) if item else None}, to=to, stand_in=None)
 
 
-def judged(kind: str, body: dict, key: dict, given: dict, marks: Any, language: str) -> mark.Judged:
-    """The machine's mark. A number or a formula is calculated in a marking process with a hard limit of time and memory (worker.py), so that
-    nothing a student types holds the service; what cannot be calculated in time goes to the teacher."""
+def judged(kind: str, body: dict, key: dict, given: dict, marks: Any, language: str, who: str | None = None) -> mark.Judged:
+    """The machine's mark. A plain number is compared at once; a formula is calculated in a marking process with a hard limit of time and memory
+    (worker.py), with the fair share of the school (who), so that nothing a student types holds the service; what cannot be calculated in time goes
+    to the teacher. Never call it while a connection to the database is held: it may wait for a process."""
     written = str(given.get("value", ""))
     if kind != "number" or mark.plain(written, language)[1]:
         return mark.judge(kind, body, key, given, marks, language)  # what cannot be calculated is said at once, without SymPy
-    done, out = worker.call("judge", kind, body, key, given, marks, language)
+    if quick := mark.quick(key, given, marks, language):
+        return quick
+    done, out = worker.call("judge", kind, body, key, given, marks, language, who=who)
     if done:
         return out
     return mark.Judged(mark.two(0), mark.two(marks), None, "nobody", {"read": False, "reason": "too_big" if out in ("time", "memory") else "unsure", "written": written})
 
 
-def checked(kind: str, body: dict, key: dict) -> str:
+def checked(kind: str, body: dict, key: dict, who: str | None = None) -> str:
     """What is wrong with a new question; a number key is calculated in the marking process as well."""
     if kind != "number":
         return mark.check_question(kind, body, key)
-    done, out = worker.call("check_question", kind, body, key)
+    done, out = worker.call("check_question", kind, body, key, who=who)
     return out if done else "The right answer must be a number or a formula that can be calculated."
 
 
@@ -443,7 +446,7 @@ def questions(topic_id: UUID | None = None, level: int | None = Query(default=No
 
 @router.post("/questions", status_code=201)
 def new_question(new: QuestionIn, me: Person = need("teacher")) -> QuestionOut:
-    if wrong := checked(new.kind, new.body, new.key):
+    if wrong := checked(new.kind, new.body, new.key, who=me.school_id):
         raise Refused(422, wrong, code="bad_question")
     marks = len(new.key.get("ideas") or []) if new.kind == "text" else new.marks  # a rubric: one point for each idea
     with db.school(me) as c:
@@ -640,23 +643,24 @@ def start(id: UUID, me: Person = need("student")) -> Mine:
 def answer(id: UUID, new: AnswerIn, me: Person = need("student")) -> Saved:
     """One answer: a row in learning.answer, the machine's mark and the event answer.given, in one transaction. The same id twice counts once.
     An answer that comes late (made on a device without a line and sent when the line came back, or after the time, the hand-in or the closing) is never
-    dropped: it is kept with when the device says it was made, and the teacher decides on it."""
+    dropped: it is kept with when the device says it was made, and the teacher decides on it.
+    The mark is calculated between two short transactions, never while a connection of the pool is held: a class that sends heavy formulas never
+    keeps another school from the database."""
+    arrived = datetime.now(UTC)  # late or not: when it came, not when it was calculated
     with db.school(me) as c:
-        if same := c.execute("select id, question_id, late from learning.answer where id = %s and person_id = %s", (str(new.id), me.id)).fetchone():
-            return Saved(id=same["id"], question_id=same["question_id"], already=True, late=bool(same["late"]))
-        quiz = a_quiz(c, me, id)
-        item = c.execute("""select q.id, x.n, q.kind, q.body, q.key, q.marks, t.code as topic from learning.quiz_question x join learning.question q on q.id = x.question_id
-                            join learning.topic t on t.id = q.topic_id where x.quiz_id = %s and q.id = %s""", (str(id), str(new.question_id))).fetchone()
-        if not item or (quiz["place"] == "class" and item["n"] > quiz["shown"] and quiz["state"] == "open"):
-            raise Refused(404, "There is no such question in this quiz.", code="no_question")
-        turn = attempt(c, me, quiz)
-        if quiz["place"] == "home" and not turn:
-            raise Refused(409, "Start the quiz first.", code="not_started")
-        now = datetime.now(UTC)
-        late = ("closed" if quiz["state"] != "open" or (quiz["due_at"] and now > quiz["due_at"] + GRACE)
+        found = answerable(c, me, id, new)
+        if isinstance(found, Saved):
+            return found
+        quiz, item, _turn, given = found
+    machine = judged(item["kind"], item["body"], item["key"], given, item["marks"], new.language or quiz["language"], who=me.school_id)
+    with db.school(me) as c:
+        found = answerable(c, me, id, new)  # again: what changed while it was calculated (closed, answered on another device) counts
+        if isinstance(found, Saved):
+            return found
+        quiz, item, turn, given = found
+        late = ("closed" if quiz["state"] != "open" or (quiz["due_at"] and arrived > quiz["due_at"] + GRACE)
                 else "handed_in" if turn and turn["sent_at"]
-                else "time" if turn and turn["until"] and now > turn["until"] + GRACE else None)
-        given = check_given(item["kind"], item["body"], new.given)
+                else "time" if turn and turn["until"] and arrived > turn["until"] + GRACE else None)
         row = c.execute("""insert into learning.answer (id, school_id, quiz_id, question_id, person_id, session_id, way, given, late, made_after)
                            values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict do nothing returning id""",
                         (str(new.id), me.school_id, str(id), str(item["id"]), me.id, quiz["session_id"], new.way, Jsonb(given), late, new.made_after)).fetchone()
@@ -666,18 +670,35 @@ def answer(id: UUID, new: AnswerIn, me: Person = need("student")) -> Saved:
             raise Refused(409, "This answer cannot be saved. Load the page again and answer once more.", code="answer_id")
         if quiz["place"] == "class" and not turn:
             c.execute("insert into learning.attempt (school_id, quiz_id, person_id) values (%s, %s, %s) on conflict do nothing", (me.school_id, str(id), me.id))
-        machine = judged(item["kind"], item["body"], item["key"], given, item["marks"], new.language or quiz["language"])
         if late:
             began = turn["started_at"] if turn else None
             machine = mark.Judged(machine.points, machine.out_of, None, "late", machine.why | {"late": {
                 "reason": late, "made": new.made_after, "suggested": machine.how,
                 "allowed": (turn["until"] - began).total_seconds() if turn and turn["until"] and began else None,
-                "arrived": round((now - began).total_seconds(), 1) if began else None}})
+                "arrived": round((arrived - began).total_seconds(), 1) if began else None}})
         save_mark(c, me, row["id"], machine)
         events.record(c, me, "answer.given", session=str(quiz["session_id"]) if quiz["session_id"] else None, person=me.id,
                       data={"question": str(item["id"]), "topic": item["topic"], "right": machine.correct if machine.final else None, "points": float(machine.points),
                             "of": float(machine.out_of), "way": new.way, "quiz": str(id), "final": machine.final, "late": bool(late)})
         return Saved(id=row["id"], question_id=item["id"], already=False, late=bool(late))
+
+
+def answerable(c: psycopg.Connection, me: Person, id: UUID, new: AnswerIn) -> Saved | tuple[dict, dict, dict | None, dict]:
+    """May this answer be saved? The same id again: Saved with already. Otherwise the quiz, the question, the student's turn and the answer as checked;
+    refused when the question is not shown, the quiz not started, or this question was answered already."""
+    if same := c.execute("select id, question_id, late from learning.answer where id = %s and person_id = %s", (str(new.id), me.id)).fetchone():
+        return Saved(id=same["id"], question_id=same["question_id"], already=True, late=bool(same["late"]))
+    quiz = a_quiz(c, me, id)
+    item = c.execute("""select q.id, x.n, q.kind, q.body, q.key, q.marks, t.code as topic from learning.quiz_question x join learning.question q on q.id = x.question_id
+                        join learning.topic t on t.id = q.topic_id where x.quiz_id = %s and q.id = %s""", (str(id), str(new.question_id))).fetchone()
+    if not item or (quiz["place"] == "class" and item["n"] > quiz["shown"] and quiz["state"] == "open"):
+        raise Refused(404, "There is no such question in this quiz.", code="no_question")
+    turn = attempt(c, me, quiz)
+    if quiz["place"] == "home" and not turn:
+        raise Refused(409, "Start the quiz first.", code="not_started")
+    if c.execute("select 1 from learning.answer where quiz_id = %s and question_id = %s and person_id = %s", (str(id), str(item["id"]), me.id)).fetchone():
+        raise Refused(409, "You have answered this question already.", code="answered")
+    return quiz, item, turn, check_given(item["kind"], item["body"], new.given)
 
 
 class BoardOut(BaseModel):

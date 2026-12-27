@@ -266,6 +266,8 @@ def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
     client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
     assert give(client, as_, quiz, text, given={"text": "I subtract 5 from both sides."}).status_code == 201
     assert give(client, as_, quiz, number, given={"value": number["key"]["value"]}).status_code == 201
+    client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_("student2@haifa"))
+    assert give(client, as_, quiz, number, who="student2@haifa", given={"value": "1 000"}).status_code == 201
     assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T)).json()["code"] == "quiz_state", "close it first"
     assert do(client, as_, quiz, "close").json()["state"] == "closed"
     assert give(client, as_, quiz, number).json()["code"] in ("quiz_closed", "answered")
@@ -287,16 +289,18 @@ def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
     assert (yes["mark"]["how"], yes["mark"]["final"], yes["mark"]["by"]) == ("teacher", True, "Dana Levi") and yes["before"][0]["how"] == "rubric"
     # every calculated mark is shown to the teacher, with the answer as it was written, before the marks go out
     calculated = [a for a in marks["answers"] if a["mark"]["how"] == "sum"]
-    assert [(a["given"]["value"], a["mark"]["why"]["written"]) for a in calculated] == [(number["key"]["value"], number["key"]["value"])]
+    assert sorted((a["given"]["value"], a["mark"]["why"]["written"]) for a in calculated) == sorted([(number["key"]["value"], number["key"]["value"]), ("1 000", "1 000")])
     assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T)).json()["code"] == "calculated_unseen"
     assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T), json={"seen": []}).json()["code"] == "calculated_unseen"
+    # the yes counts only for what was on the screen: the page sends the marks of the pages it showed, one not shown keeps every mark back
+    assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T), json={"seen": [calculated[0]["id"]]}).json()["code"] == "calculated_unseen"
     assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T), json={"seen": [a["id"] for a in calculated]}).json()["released_at"]
     result = client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_(S))
     assert result.json()["points"] == 1 + number["marks"] and result.json()["marks"][text["id"]]["note"] == "Say also: divide by 3."
     # a student never sees a key: not in the questions, not in the reasons of a mark
     assert all(i["key"] is None for i in result.json()["items"]) and "wanted" not in result.text and "ideas" not in result.text and "right" not in json.dumps(result.json()["marks"])
     assert result.json()["marks"][number["id"]]["why"] == {} and set(result.json()["marks"][text["id"]]["why"]) <= {"found"}
-    assert client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_("student2@haifa")).json()["code"] == "no_answers", "only for one's own answers"
+    assert client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_("student3@haifa")).json()["code"] == "no_answers", "only for one's own answers"
     assert client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_("student1@bergen")).status_code == 404
     # a correction after the marks were given: a new row, the old ones stay readable, and the audit log knows it
     fixed = client.post(f"/learning/answers/{suggestion['id']}/mark", headers=as_(T), json={"points": 2, "note": "Both ideas are there."}).json()
@@ -304,7 +308,7 @@ def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
     assert client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_(S)).json()["points"] == 2 + number["marks"]
     with db.school(haifa) as c:
         assert c.execute("select count(*) as n from core.audit where what = 'mark.corrected' and target = %s", (suggestion["id"],)).fetchone()["n"] == 1
-        assert c.execute("select detail from core.audit where what = 'marks.released' and target = %s", (quiz["id"],)).fetchone()["detail"] == {"calculated": 1}
+        assert c.execute("select detail from core.audit where what = 'marks.released' and target = %s", (quiz["id"],)).fetchone()["detail"] == {"calculated": 2}
         assert c.execute("select count(*) as n from core.event where kind = 'answer.marked' and data->>'answer' = %s", (suggestion["id"],)).fetchone()["n"] == 2
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute("update learning.mark set points = 0 where answer_id = %s", (suggestion["id"],))
@@ -404,6 +408,58 @@ def test_a_huge_answer_never_holds_the_service(client, as_, made, topics):
     marks = client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()
     assert len(marks["answers"]) == 7 and all((a["mark"]["how"], a["mark"]["final"]) == ("nobody", False) for a in marks["answers"]), "every one goes to the teacher"
     assert {a["mark"]["why"]["reason"] for a in marks["answers"]} == {"too_big", "unsure"}
+
+
+def test_heavy_formulas_of_one_class_never_hold_another_school(client, as_, made, topics):
+    """Review round 2: 8 students send 7 sums of many letters to a power each, all at once. Another school beside it gets its page under 1 s and its
+    right answer calculated. The formulas are refused by their size before SymPy; the marking processes keep a share for every school; and no answer
+    waits for a marking process while it holds a connection of the database."""
+    heavy = "(" + "+".join("abcdefghijklmnopqrstuvwxyz") + ")^9"
+    assert mark.plain(heavy)[1] == "too_big" and mark.terms("(x+1)^2") == 4 and mark.terms("(a+b)(c+d)") == 4 and not mark.plain("(x+y)^3")[1]
+    numbers = [q for q in client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json() if q["kind"] == "number"][:7]
+    quiz = made(question_ids=[q["id"] for q in numbers])
+    do(client, as_, quiz, "open")
+    theirs = [q for q in client.get("/learning/questions", headers=as_("teacher@bergen"), params={"language": "en", "state": "approved"}).json() if q["kind"] == "number"][:1]
+    other = made(who="teacher@bergen", question_ids=[q["id"] for q in theirs])
+    do(client, as_, other, "open", who="teacher@bergen")
+    client.post(f"/learning/quizzes/{other['id']}/start", headers=as_("student1@bergen"))
+    students = [f"student{n}@haifa" for n in range(1, 9)]
+    for who in students:
+        client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(who))
+    codes: list[int] = []
+    sent = [threading.Thread(target=lambda who=who, q=q: codes.append(give(client, as_, quiz, q, who=who, given={"value": heavy}).status_code)) for who in students for q in numbers]
+    # and a school that keeps both marking processes busy gets its share only: another school still finds one free
+    hog = [threading.Thread(target=worker.call, args=("sleep", 3), kwargs={"seconds": 5, "who": "hog"}) for _ in range(worker.SHARE + worker.WAITING + 3)]
+    for t in sent + hog:
+        t.start()
+    try:
+        time.sleep(0.3)
+        began = time.monotonic()
+        assert client.get("/learning/topics", headers=as_("teacher@bergen")).status_code == 200
+        assert time.monotonic() - began < 1.0, "the page of another school"
+        began = time.monotonic()
+        done, j = worker.call("judge", "number", {}, {"value": "4"}, {"value": "8/2"}, 1, "en", who="bergen")
+        assert done and j.correct is True and time.monotonic() - began < 2.0, "its formula is calculated, not sent to the teacher as busy"
+        assert give(client, as_, other, theirs[0], who="student1@bergen", given={"value": theirs[0]["key"]["value"]}).status_code == 201
+    finally:
+        for t in sent + hog:
+            t.join()
+    assert codes == [201] * len(students) * len(numbers)
+    mine = client.get(f"/learning/quizzes/{other['id']}/marks", headers=as_("teacher@bergen")).json()["answers"]
+    assert [(a["mark"]["how"], a["mark"]["correct"]) for a in mine] == [("sum", True)], "the right answer of the other school is calculated"
+    do(client, as_, quiz, "close")
+    marks = client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()["answers"]
+    assert {(a["mark"]["how"], a["mark"]["why"]["reason"]) for a in marks} == {("nobody", "too_big")}, "every heavy one goes to the teacher"
+
+
+def test_a_plain_number_is_decided_without_the_marking_process():
+    for written, key, right in [("7", "7", True), ("-3", "−3", True), ("x = 7", "7", True), ("1 000", "1000", True), ("2.50", "2.5", True), ("8", "7", False)]:
+        j = mark.quick({"value": key}, {"value": written}, 2)
+        assert j and (j.correct, j.how, j.points) == (right, "sum", 2 if right else 0), written
+    assert mark.quick({"value": "4"}, {"value": "8/2"}, 1) is None, "a fraction is calculated"
+    assert mark.quick({"value": "2", "within": 0.1}, {"value": "2.05"}, 1).correct is True
+    rubric = next(languages["en"][2] for topic, kind, *_, languages in bank.QUESTIONS if kind == "text" and topic == "equations.two_step")
+    assert mark.judge("text", {}, rubric, {"text": "I subtracted 5 from both sides."}, 2).why["found"][0]["words"] == "subtracted 5", "the past tense too"
 
 
 # --- a quiz in class --------------------------------------------------------------------------------------------------------------------------------------------

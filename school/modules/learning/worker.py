@@ -23,6 +23,13 @@ WORKERS = int(os.environ.get("LEARNING_MARK_WORKERS", "2"))
 STARTING = 60.0  # seconds for a new process to load SymPy
 ROOT = Path(__file__).resolve().parents[3]  # the folder that holds school/
 WAIT = 3.0  # seconds that an answer waits for a free marking process before the teacher gets it
+# A fair share: one school holds at most all processes but one, and at most WAITING of its answers wait; the rest go to the teacher at once.
+# So a class that sends heavy formulas never takes the calculation (or the threads of the service) of another school.
+SHARE = max(1, WORKERS - 1)
+WAITING = 6
+# What a marking process gets of the environment: enough to start Python, never the keys and addresses of the service.
+KEEP = ("PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG", "LC_ALL", "PYTHONPATH", "PYTHONHOME",
+        "PYTHONIOENCODING", "PYTHONUTF8", "VIRTUAL_ENV", "LEARNING_MARK_SECONDS", "LEARNING_MARK_MEGABYTES")
 
 
 def _limit_memory(megabytes: int) -> None:
@@ -101,7 +108,7 @@ def serve() -> None:
 
 def _command() -> tuple[list[str], dict[str, str]]:
     """The interpreter of this program. In a Windows venv straight the real one, as multiprocessing does, so that killing it ends the calculation."""
-    exe, env = sys.executable, dict(os.environ)
+    exe, env = sys.executable, {k: v for k, v in os.environ.items() if k.upper() in KEEP}
     base = getattr(sys, "_base_executable", exe)
     if sys.platform == "win32" and base and os.path.normcase(os.path.abspath(base)) != os.path.normcase(os.path.abspath(exe)):
         env["__PYVENV_LAUNCHER__"] = exe
@@ -177,20 +184,42 @@ class _Worker:
 _workers = [_Worker() for _ in range(max(1, WORKERS))]
 
 
-def call(what: str, *args: Any, seconds: float = SECONDS) -> tuple[bool, Any]:
+_held: dict[str, list[int]] = {}  # per school: [processes it holds, answers of it that wait]
+_fair = threading.Lock()
+
+
+def call(what: str, *args: Any, seconds: float = SECONDS, who: str | None = None) -> tuple[bool, Any]:
     """Runs mark.<what>(*args) in a marking process: (True, what it returned) or (False, why not: "time", "memory", "busy", ...). A free process is
-    taken; when all stay busy for WAIT seconds the caller gives up ("busy") and the answer goes to the teacher, so that nobody waits in a queue."""
-    until = time.monotonic() + WAIT
-    while True:
-        for w in _workers:
-            if w.lock.acquire(blocking=False):
-                try:
-                    return w.call(what, args, seconds)
-                finally:
-                    w.lock.release()
-        if time.monotonic() > until:
+    taken; when all stay busy for WAIT seconds the caller gives up ("busy") and the answer goes to the teacher, so that nobody waits in a queue.
+    who: the school; it gets its fair share (SHARE, WAITING) and never the share of another one."""
+    held = None
+    with _fair:
+        held = _held.setdefault(who or "", [0, 0])
+        if who and held[1] >= WAITING:
             return False, "busy"
-        time.sleep(0.02)
+        held[1] += 1
+    try:
+        until = time.monotonic() + WAIT
+        while True:
+            taken = None
+            with _fair:
+                if not who or held[0] < SHARE:
+                    taken = next((w for w in _workers if w.lock.acquire(blocking=False)), None)
+                    if taken:
+                        held[0] += 1
+            if taken:
+                try:
+                    return taken.call(what, args, seconds)
+                finally:
+                    taken.lock.release()
+                    with _fair:
+                        held[0] -= 1
+            if time.monotonic() > until:
+                return False, "busy"
+            time.sleep(0.02)
+    finally:
+        with _fair:
+            held[1] -= 1
 
 
 def stop() -> None:

@@ -24,6 +24,7 @@ SIGNS = {"×": "*", "·": "*", "÷": "/", "−": "-", "–": "-", "：": ":", "�
 MOST = 60  # signs of one number or formula
 MOST_DIGITS = 30  # digits in all
 MOST_POWERS = 3
+MOST_TERMS = 1000  # terms once multiplied out: (x + 1)^2 has 4 at most, (a + b + ... + z)^9 millions
 # One number as it is written: digits with signs between groups. NFKC has made every kind of space (no-break, thin, narrow) a plain one already.
 RUN = re.compile(r"\d+(?:[ ,.٬٫،]\d+)*")
 COMMAS = ",،"
@@ -77,6 +78,41 @@ def number(run: str, language: str = "en") -> str | None:
     return "".join(whole) + (f".{parts[-1]}" if point is not None else "")
 
 
+def terms(text: str) -> int:
+    """How many terms a formula can have at most once it is multiplied out, counted on its signs alone (no SymPy): (x + 1)^2 4, (a+b)(c+d) 4,
+    (a + b + ... + z)^9 26^9. A sum of many letters to a power is cheap to type and expensive to calculate."""
+    at, most = 0, MOST_TERMS * 1000
+
+    def group() -> int:
+        nonlocal at
+        total, now = 0, 1  # a sum of products
+        while at < len(text):
+            sign = text[at]
+            if sign == ")":
+                break
+            at += 1
+            if sign in "+-":
+                total, now = min(total + now, most), 1
+                continue
+            if sign == "(":
+                size = group()
+                at += 1  # its ")"
+            elif sign.isalnum():
+                size = 1
+            else:
+                continue  # * / . and spaces
+            if power := re.match(r"\s*\^\s*(\d)", text[at:]):
+                size, at = min(size ** int(power.group(1)), most), at + power.end()
+            now = min(now * size, most)
+        return min(total + now, most)
+
+    count = group()
+    while at < len(text):  # a ")" too many: what follows counts as well
+        at += 1
+        count = min(count * group(), most)
+    return count
+
+
 def _too_big(text: str) -> str:
     """'' when a formula is small enough to be calculated at once; else why not. Looked at before anything is calculated."""
     if re.search(r"[a-z]{2}|\*\*|\.\d*\.", text):  # one letter at a time, no ** of Python
@@ -99,7 +135,25 @@ def _too_big(text: str) -> str:
                 i -= 1
             if "^" in before[max(i, 0):]:
                 return "too_big"
+    if terms(text) > MOST_TERMS:
+        return "too_big"
     return ""
+
+
+PLAIN_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def quick(key: dict, given: dict, marks: float | Decimal, language: str = "en") -> Judged | None:
+    """A plain number against a plain number ("7", "-3", "2.5", also "1 000" or "x = 7"): decided at once, without SymPy and without the marking process.
+    None: it needs calculating (a fraction, a formula) or it cannot be read; judge() says which."""
+    written = str(given.get("value", ""))
+    text, why = plain(written, language)
+    wanted, why_key = plain(str(key.get("value", "")), "en")
+    if why or why_key or not PLAIN_NUMBER.fullmatch(text.replace(" ", "")) or not PLAIN_NUMBER.fullmatch(wanted.replace(" ", "")):
+        return None
+    value, right, marks = Decimal(text.replace(" ", "")), Decimal(wanted.replace(" ", "")), two(marks)
+    ok = abs(value - right) <= Decimal(str(key.get("within") or 0))
+    return Judged(marks if ok else Decimal("0.00"), marks, ok, "sum", {"read": format(value.normalize(), "f"), "wanted": format(right.normalize(), "f"), "written": written})
 
 
 def plain(text: str, language: str = "en") -> tuple[str, str]:

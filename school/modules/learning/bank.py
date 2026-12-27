@@ -42,7 +42,7 @@ QUESTIONS: list[tuple[str, str, int, int, dict, dict]] = [
         "ar": ("صِل كل معادلة بحلّها.", {"left": ["x + 3 = 10", "x − 2 = 6", "5x = 15"], "right": ["3", "7", "8"]}, {})}),
     ("equations.two_step", "text", 3, 2, {}, {
         "en": ("Explain in one or two sentences how you solve 3x + 5 = 20.", {}, {"ideas": [
-            {"says": "Subtract 5 from both sides", "words": ["subtract 5", "minus 5", "take away 5", "take 5 away", "- 5", "− 5"]},
+            {"says": "Subtract 5 from both sides", "words": ["subtract 5", "subtracted 5", "subtracting 5", "minus 5", "take away 5", "take 5 away", "- 5", "− 5"]},
             {"says": "Divide both sides by 3", "words": ["divide by 3", "divided by 3", "divide both sides by 3", "/ 3", "÷ 3"]}]}),
         "he": ("הסבירו במשפט או שניים איך פותרים 3x + 5 = 20.", {}, {"ideas": [
             {"says": "מחסירים 5 משני האגפים", "words": ["מחסירים 5", "נחסר 5", "מורידים 5", "פחות 5", "- 5", "− 5"]},
