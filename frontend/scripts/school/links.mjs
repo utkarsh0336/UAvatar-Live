@@ -70,7 +70,7 @@ try {
     await row.getByRole("button", { name: "Revoke" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
     await page.locator(".ks-message").waitFor();
-    check((await row.innerText()).includes("Revoked"), "revoked, and the list says so");
+    check(await row.getByText("Revoked").waitFor({ timeout: 5000 }).then(() => true, () => false), "revoked, and the list says so");
     const after = await page.evaluate(async (key) => (await fetch("/school-api/links/v1/classes", { credentials: "omit", headers: { Authorization: `Bearer ${key}` } })).status, secret);
     check(after === 401, "a revoked key reads nothing");
     await picture(page, "3-keys-en");
