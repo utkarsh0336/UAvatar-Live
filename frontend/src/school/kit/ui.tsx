@@ -118,7 +118,7 @@ export function Wrong({ error, again, fields }: { error?: Refused; again?: () =>
   const { t } = useTexts();
   if (!error) return null;
   const label = error.problem.field ? fields?.[error.problem.field] : undefined;
-  const own = error.problem.code === "wrong_input" && label ? "problem.wrong_field" : `problem.${error.problem.code}`, say = t(own, { field: label ?? "" });
+  const own = error.problem.code === "wrong_input" && label ? "problem.wrong_field" : `problem.${error.problem.code}`, say = t(own, { field: label ?? "", ...(error.problem.wait && { n: Math.ceil(error.problem.wait / 60) }) });
   return (
     <Notice kind="bad" title={say === own ? error.problem.say : say}>
       {error.problem.do && say === own && <p>{error.problem.do}</p>}

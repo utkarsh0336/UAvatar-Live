@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Brand } from "../../components/Brand";
 import { Icon } from "../../components/Icon";
 import { call, standIn, useCall } from "./api";
@@ -26,7 +26,7 @@ export function SchoolApp() {
     window.scrollTo(0, 0);
   }, [address, title]);
 
-  if (error?.status === 401 && found?.page.open) return <Visitor page={found.page} params={found.params!} />;
+  if (error?.status === 401 && found?.page.open) return <Visitor page={found.page} params={found.params!} main={main} />;
   if (error?.status === 401) return <SignIn done={() => setTurn((n) => n + 1)} />;
   if (error) return <main className="ks-main"><Wrong error={error} again={() => setTurn((n) => n + 1)} /></main>;
   if (!me) return <main className="ks-main"><Busy /></main>;
@@ -52,23 +52,33 @@ export function SchoolApp() {
   );
 }
 
-/** An open page for a visitor who is not signed in: the header of the plain pages, a way to sign in, and the page. */
-function Visitor({ page, params }: { page: (typeof PAGES)[number]; params: Record<string, string> }) {
-  const { language } = useTexts();
+/** The open pages that lead to each other in the header of a visitor. The first one with a place in the menu is where the logo leads. */
+const OPEN = PAGES.filter((p) => p.open && !p.path.includes(":"));
+const FIRST = OPEN.filter((p) => p.menu).sort((a, b) => a.menu!.order - b.menu!.order)[0];
+
+/** An open page for a visitor who is not signed in: the header of the website with the other open pages, a way to sign in, and the page in the middle of the screen. */
+function Visitor({ page, params, main }: { page: (typeof PAGES)[number]; params: Record<string, string>; main: RefObject<HTMLElement | null> }) {
+  const { t, language } = useTexts();
   return (
-    <div className="ks-app ks-app--plain">
-      <Head visitor />
-      <main id="content" className="ks-main" tabIndex={-1}><page.view params={params} me={{ ...VISITOR, language }} /></main>
+    <div className="ks-app ks-app--plain ks-app--visitor">
+      <a className="ks-skip" href="#content" onClick={(e) => (e.preventDefault(), main.current?.focus())}>{t("kit.to_content")}</a>
+      <Head visitor={page} />
+      <main id="content" className="ks-main" ref={main} tabIndex={-1}><page.view params={params} me={{ ...VISITOR, language }} /></main>
       <Messages />
     </div>
   );
 }
 
-function Head({ me, visitor }: { me?: Me; visitor?: boolean }) {
+function Head({ me, visitor }: { me?: Me; visitor?: (typeof PAGES)[number] }) {
   const { t, language } = useTexts();
   return (
     <header className="ks-header">
-      <a className="ks-logo" href={link("/")}><Brand tone="dark" /></a>
+      <a className="ks-logo" href={link(visitor && FIRST ? FIRST.path : "/")}><Brand tone="dark" /></a>
+      {visitor && (
+        <nav className="ks-visitor-nav" aria-label={t("kit.menu")}>
+          {OPEN.filter((p) => p !== FIRST).map((p) => <a key={p.path} href={link(p.path)} aria-current={p === visitor ? "page" : undefined}>{t(p.title)}</a>)}
+        </nav>
+      )}
       <div className="ks-header__end">
         <select className="ks-language" aria-label={t("kit.language")} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
           {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}

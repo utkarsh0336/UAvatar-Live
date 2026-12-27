@@ -49,6 +49,19 @@
 .ks-notice--warning { background: var(--uav-warning-bg); color: var(--uav-warning-ink); }
 .ks-notice--bad { background: var(--uav-danger-bg); color: var(--uav-danger-ink); }
 .ks-busy { color: var(--uav-muted); }
+/* A visitor sees the page as on the website: in the middle, 72rem wide, the header in line with it. */
+.ks-app--visitor { overflow-x: clip; }
+.ks-app--visitor .ks-main { max-width: calc(72rem + 2 * var(--uav-s-6)); margin-inline: auto; padding-inline: var(--uav-s-6); }
+.ks-app--visitor .ks-header { padding-inline: max(var(--uav-s-6), calc((100% - 72rem) / 2)); }
+.ks-visitor-nav { display: flex; gap: var(--uav-s-1); margin-inline: auto var(--uav-s-2); }
+.ks-visitor-nav a { padding: var(--uav-s-2) var(--uav-s-3); border-radius: var(--uav-r-sm); color: var(--uav-muted); font-size: var(--uav-fs-sm); text-decoration: none; white-space: nowrap; }
+.ks-visitor-nav a:is(:hover, [aria-current]) { color: var(--uav-ink); }
+.ks-visitor-nav a[aria-current] { font-weight: var(--uav-fw-semibold); }
+@media (max-width: 860px) {
+  .ks-visitor-nav { display: none; }  /* there every open page has its links to the others below */
+  .ks-app--visitor .ks-main { padding-inline: var(--uav-s-4); }
+  .ks-app--visitor .ks-header { padding-inline: var(--uav-s-4); }
+}
 .ks-visit { margin-block-start: var(--uav-s-6); color: var(--uav-muted); text-align: center; }
 .ks-visit a { color: var(--uav-violet-700); font-weight: var(--uav-fw-semibold); }
 .ks-empty { display: grid; justify-items: center; gap: var(--uav-s-3); padding: var(--uav-s-12) var(--uav-s-4); border: 1px dashed var(--uav-border-strong); border-radius: var(--uav-r-lg); color: var(--uav-muted); text-align: center; }

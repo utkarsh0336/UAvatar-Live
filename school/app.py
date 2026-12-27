@@ -47,9 +47,10 @@ def application() -> FastAPI:
 
 def _answer(no: Refused) -> JSONResponse:
     body = no.problem.model_dump()
-    if not body["field"]:
-        del body["field"]
-    return JSONResponse(body, no.status)
+    for name in ("field", "wait"):
+        if not body[name]:
+            del body[name]
+    return JSONResponse(body, no.status, {"Retry-After": str(no.problem.wait)} if no.problem.wait else None)
 
 
 BUILT_IN = frozenset(get_args(ErrorType))  # the checks of pydantic itself; their words are for programmers, never for a page

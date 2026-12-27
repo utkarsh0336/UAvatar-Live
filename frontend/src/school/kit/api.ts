@@ -7,6 +7,8 @@ export interface Problem {
   code: string;
   /** Which field of a form it is about, if one (wrong_input and the own checks of a module). */
   field?: string;
+  /** So many seconds until it is worth trying again, where the service knows it: a text may say `{n}` minutes. */
+  wait?: number;
 }
 export class Refused extends Error {
   constructor(
