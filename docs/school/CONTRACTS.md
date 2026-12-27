@@ -18,7 +18,7 @@ Read this once completely. It saves you from building something that is there, a
 | U Avatar IDs | made by the database; `ids.tidy(typed)` reads what a person typed | `school/ids.py` |
 | Something of another module | `ask("licences.allows", c, me.school_id, "session", stand_in=True)` | `school/offers.py` |
 | A part of a page of another module | `<Offered name="access.Captions" … otherwise={…} />` | `frontend/src/school/kit/offers.tsx` |
-| Calls from a page | `useCall<T>("/learning/quizzes")`, `call("POST", …)` | `frontend/src/school/kit/api.ts` |
+| Calls from a page | `useCall<T>("/learning/quizzes")`, `call("POST", …)`; with the address written out there: `school/tests/test_pages.py` reads the source and goes red when the service has no such call or `go()` leads to no page | `frontend/src/school/kit/api.ts` |
 | Texts, dates, numbers | `const { t, date } = useTexts()`; with a number `t("quiz.left", { n })` | `frontend/src/school/kit/texts.ts` |
 | Buttons, fields, tables, dialogs, states | the parts of the kit | `frontend/src/school/kit/ui.tsx` |
 | Tabs, choosing files, progress, long lists, the message after saving, charts, mathematics left to right | `<Tabs>`, `<FileDrop>` with `upload(path, files, { progress })`, `<Progress>`, `<Pager>` with `pageCount`/`pageOf`, `tell(t("kit.saved"))`, `<BarChart>`, `<Formula>`/`ltr()`; all of them at work on the page "Languages", every state on `/languages/parts` | `frontend/src/school/kit/ui.tsx`, `api.ts`; rules of language in `docs/school/GLOSSARY.md` |
