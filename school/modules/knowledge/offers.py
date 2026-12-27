@@ -9,6 +9,8 @@ import uuid
 
 import psycopg
 
+from school.problems import Refused
+
 from . import find
 
 
@@ -78,13 +80,17 @@ def chapter(c: psycopg.Connection, book_id: object, first_page: int | None = Non
 def forget_avatar(c: psycopg.Connection, avatar: str, *, by: str, person_id: object = None, ref: str = "") -> int:
     """Only for the delete of an avatar in the studio (module 19), by its maker or by UAvatar's admin, inside that delete's transaction: every set attached to it
     is detached, and one line goes into the knowledge log ("avatar deleted: its sets detached", who, when). No page and no route of its own calls it.
-    `avatar` is its name in module 1 (knowledge.attached.avatar); `ref` names it in the log without its name. Gives the number of sets detached."""
+    `avatar` is its name in module 1 (knowledge.attached.avatar); `ref` names it in the log without its name. Gives the number of sets detached.
+    It looks for itself: an avatar that any school still has (such as Eitan, or one of another school) keeps its sets, whoever asks. The delete removes the avatar's own
+    row before it asks; one that another module still points to stays there without a name ("-")."""
     key = str(avatar or "").strip().lower()
     if not key:
         return 0
     was = c.execute("select current_setting('role') as role").fetchone()["role"]
     c.execute("select set_config('role', 'school_knowledge', true)")  # only for these lines, inside the caller's transaction; the rights of knowledge.attached stay as they are
     try:
+        if c.execute("select 1 as there from knowledge.all_avatars() where lower(trainer_id) = %s and name <> '-' limit 1", (key,)).fetchone():
+            raise Refused(409, "This avatar is still there: its sets stay attached.", "Only the delete of an avatar takes its sets away.", code="avatar_there")
         gone = c.execute("""delete from knowledge.attached a using knowledge.kset k where a.avatar = %s and k.id = a.set_id returning k.name""", (key,)).fetchall()
         if gone:
             c.execute("insert into core.platform_audit (person_id, what, target, detail, n, before_hash, hash) values (%s, 'knowledge.avatar_deleted', %s, %s::jsonb, 0, '', '')",

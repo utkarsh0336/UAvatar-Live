@@ -1,12 +1,13 @@
 """For the show on a PC: the teacher of the practice school Cedar Hill (teacher@cedar, module 17) finds one own avatar that is finished in practice.
 
-When the service starts on a PC, a thread waits until Cedar Hill, module 1 and the service itself answer, and then makes that avatar once, through the studio's own
+When the service starts on a PC, a thread waits, as long as it takes, until Cedar Hill, module 1 and the service itself answer, and then makes that avatar once, through the studio's own
 calls, as a teacher would with the mouse: an adult made by AI, the example pictures of module 1, the check, a voice, the practice training and the yes. Everything in
 it is a practice stand-in, and the pages say so. STUDIO_SHOW_AVATAR=0 leaves it out; the tests never start it. A mistake here never stops the service.
 """
 from __future__ import annotations
 
 import logging
+import math
 import os
 import sys
 import threading
@@ -36,10 +37,11 @@ def _once() -> None:
         log.exception("studio: the practice avatar for the show could not be made")
 
 
-def make(where: str = "", wait: float = 600) -> str:
-    """The id of the avatar that was made, or "" when the teacher has one already or the school is not there."""
+def make(where: str = "", wait: float = math.inf) -> str:
+    """The id of the avatar that was made, or "" when the teacher has one already. `wait`: at most so many seconds; without it, until module 1 is there, however late
+    somebody starts it (it asks every 10 seconds, after ten minutes every 30)."""
     s = httpx.Client(base_url=where or f"http://127.0.0.1:{port()}/studio", timeout=120, headers={"X-Stand-In": WHO})
-    end = time.monotonic() + wait
+    began = time.monotonic()
     while True:  # the service, module 1 and Cedar Hill come up one after the other
         try:
             shelf = s.get("/avatars")
@@ -47,9 +49,10 @@ def make(where: str = "", wait: float = 600) -> str:
                 break
         except httpx.HTTPError:
             pass
-        if time.monotonic() > end:
+        waited = time.monotonic() - began
+        if waited > wait:
             return ""
-        time.sleep(10)
+        time.sleep(10 if waited < 600 else 30)
     if shelf.json()["avatars"]:
         return ""
     r = s.post("/avatars", data={"name": NAME, "language": "he", "look": "woman", "voice_words": "", "person": "ai", "speed": "1", "adult": "true", "rented": "false"})

@@ -417,3 +417,32 @@ def test_the_example_everybody_may_see_never_says_failed(client, as_, stand_in, 
     me = as_("teacher@haifa")
     assert client.get("/studio/example/files/photos/head_front.png", headers=me).status_code == 200
     assert client.get("/studio/example/files/consent/form.pdf", headers=me).status_code == 404, "never the signed form"
+
+
+def test_the_avatar_of_the_show_is_made_however_late_module_1_starts(client, as_, monkeypatch, nobody):
+    """Before: the school waited ten minutes for module 1 and then never made Ms Michal."""
+    from types import SimpleNamespace
+
+    import httpx
+    from fastapi.testclient import TestClient
+
+    from school.modules.studio import show
+    clock, asked = [0.0], []
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+        asked.append(seconds)
+        if clock[0] > 4000:  # more than an hour after the school somebody starts module 1
+            monkeypatch.setenv("STUDIO_TRAINER", "stand-in")
+
+    nobody()
+    monkeypatch.setattr(show, "WHO", "teacher2@haifa")
+    monkeypatch.setattr(show, "time", SimpleNamespace(sleep=sleep, monotonic=lambda: clock[0]))
+    monkeypatch.setattr(show, "httpx", SimpleNamespace(HTTPError=httpx.HTTPError, Client=lambda base_url, timeout, headers: TestClient(client.app, base_url="http://testserver/studio", headers=headers)))
+    monkeypatch.setattr(trainer.Http, "avatars", lambda self: (_ for _ in ()).throw(trainer._nobody()))  # said at once, without a try of the line each time
+    made = show.make()
+    me = as_("teacher2@haifa")
+    assert made and client.get(f"/studio/avatars/{made}", headers=me).json()["state"] == "ready"
+    assert set(asked) == {10, 30} and asked[-1] == 30, "after ten minutes it asks less often"
+    assert show.make() == "", "only one"
+    assert client.request("DELETE", f"/studio/avatars/{made}", headers=me, json={"name": show.NAME}).status_code == 204
