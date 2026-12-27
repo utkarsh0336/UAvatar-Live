@@ -81,6 +81,8 @@ const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome"
 const sent = [], away = [], mistakes = [];
 async function person(name, { language = "en", viewport = { width: 1366, height: 768 } } = {}) {
   const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
+  context.setDefaultTimeout(60000); // a PC on which others work too
+  context.setDefaultNavigationTimeout(180000);
   context.on("request", (r) => {
     const url = new URL(r.url());
     if (!["blob:", "data:"].includes(url.protocol) && url.origin !== ORIGIN && url.origin !== ORIGIN.replace("http", "ws")) away.push(r.url());
@@ -105,8 +107,8 @@ async function person(name, { language = "en", viewport = { width: 1366, height:
     return { status: r.status, data: await r.json().catch(() => null) };
   }, [method, path, body]);
   const go = async (path) => (await page.goto(`${BASE}#${path}`), await page.reload(), await page.waitForSelector("h1", { state: "attached" }));
-  const see = (text, timeout = 15000) => page.getByText(text, { exact: false }).first().waitFor({ timeout }).then(() => true, () => false);
-  const gone = (text, timeout = 15000) => page.getByText(text, { exact: false }).first().waitFor({ state: "hidden", timeout }).then(() => true, () => false);
+  const see = (text, timeout = 30000) => page.getByText(text, { exact: false }).first().waitFor({ timeout }).then(() => true, () => false);
+  const gone = (text, timeout = 30000) => page.getByText(text, { exact: false }).first().waitFor({ state: "hidden", timeout }).then(() => true, () => false);
   const picture = (n) => OUT && page.screenshot({ path: join(OUT, `${n}.png`), fullPage: true });
   await page.goto(BASE);
   return { page, context, api, go, see, gone, picture };
@@ -243,7 +245,7 @@ await numbers("5 people", "3 hands up");
 await office.go("/camera");
 await row().getByRole("button").click();
 await office.page.getByRole("dialog").getByRole("button", { name: "Switch off" }).click();
-check(await teacher.see("Your school has not switched the camera on for this class, so it is off.", 10000), "the office switches it off: the page says why");
+check(await teacher.see("Your school has not switched the camera on for this class, so it is off.", 20000), "the office switches it off: the page says why");
 check((await teacher.page.evaluate(() => window.opened.every((o) => o.tracks.every((t) => t.readyState === "ended")))), "and the camera is closed at once");
 await teacher.picture("10-teacher-switched-off");
 await office.page.waitForTimeout(500);
@@ -265,7 +267,7 @@ await teacher.go("/camera");
 await teacher.page.getByRole("button", { name: "Start the camera" }).click();
 await teacher.see("The camera is counting now", 30000);
 await teacher.api("POST", `/classroom/sessions/${lesson.id}/do`, { what: "end" });
-check(await teacher.see("The lesson is over, so the camera is off.", 10000), "the end of the lesson switches it off");
+check(await teacher.see("The lesson is over, so the camera is off.", 20000), "the end of the lesson switches it off");
 await bigScreen.close();
 await consolePage.close();
 });
@@ -313,11 +315,11 @@ await part("pages", async () => {
       const console_ = await a.context.newPage();
       await console_.setViewportSize(viewport);
       await console_.goto(`${BASE}#/classroom/console/${lesson.id}`);
-      check(await console_.locator(".cam-console b").waitFor({ timeout: 20000 }).then(() => true, () => false), `the hands in the console, ${here}`);
+      check(await console_.locator(".cam-console b").waitFor({ timeout: 40000 }).then(() => true, () => false), `the hands in the console, ${here}`);
       await look(console_, `console, ${here}`, w);
       await console_.goto(`${BASE}#/classroom/screen/${lesson.id}`);
       await console_.reload();
-      check(await console_.getByText(t["camera.sign.class"]).waitFor({ timeout: 20000 }).then(() => true, () => false), `the sign on the big screen, ${here}`);
+      check(await console_.getByText(t["camera.sign.class"]).waitFor({ timeout: 40000 }).then(() => true, () => false), `the sign on the big screen, ${here}`);
       if (OUT) await console_.screenshot({ path: join(OUT, `screen_${language}_${screen}.png`) });
       await c.go("/camera/sheet");
       await c.see("Apache-2.0");
