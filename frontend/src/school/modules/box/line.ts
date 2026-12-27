@@ -59,7 +59,7 @@ export interface Who {
 const BEAT = 7000; // a page speaks at least so often; the service waits 20 seconds before it calls a device away
 const PAGE = uuid7(), probes: Probe[] = [], pause = new Pause();
 const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("uav-school-box");
-let hold = new Hold("online"), who: Who | undefined, started = false, probing = false, settled = false, count = 0, probed = 0, spoke = 0, next = Infinity, shut = 0; // next: when the first piece may be sent
+let hold = new Hold("online"), who: Who | undefined, started = false, probing = false, settled = false, count = 0, probed = 0, spoke = 0, next = Infinity, shut = 0, bye = false; // next: when the first piece may be sent; bye: this person signs out
 const isStaff = () => !!who?.roles.some((r) => r === "teacher" || r === "school_admin");
 const speaks = () => !!who?.roles.some((r) => r !== "platform_admin");
 
@@ -101,6 +101,7 @@ const alone = (name: string, work: () => Promise<void>) => (navigator.locks ? na
 export function start(me?: Who) {
   if (me?.uid !== who?.uid) {
     who = me;
+    bye = false;
     settled = false;
     spoke = 0;
     pause.good();
@@ -206,7 +207,7 @@ const word = (open: boolean) => ({ device: device(), page: PAGE, mode: state.mod
 
 /** "I am here, and so much still waits on this device." */
 async function say(open = true) {
-  if (!who || !speaks()) return;
+  if (!who || !speaks() || (bye && open)) return;
   spoke = Date.now();
   try {
     await call("POST", "/box/here", word(open), { seconds: 5 });
@@ -226,8 +227,10 @@ function goodbye() {
     body: JSON.stringify(word(false)),
   }).catch(() => undefined);
 }
-/** Before a sign-out: what waits stays on this device, and the teacher hears so. Never longer than a moment. */
+/** Before a sign-out: what waits stays on this device, and the teacher hears so. Nothing is sent any more in this name, also when the sign-out ends a practised cut:
+ * the sign-in page says how many answers wait here, and that has to be true. Never longer than a moment. */
 export async function leaving() {
+  bye = true;
   if (state.practice) end();
   await Promise.race([say(false), new Promise((later) => setTimeout(later, 1500))]);
 }
@@ -248,7 +251,7 @@ async function toItsModule(piece: Kept): Promise<Outcome> {
  * Two pages never send at the same time for long: a page that hangs holds the others up for half a minute at most, and the service keeps each piece once anyway. */
 export async function flush({ now = false, all = false }: { now?: boolean; all?: boolean } = {}): Promise<void> {
   const me = who;
-  if (!me || state.sending || state.practice === "cut" || (!now && !all && (state.mode === "offline" || Date.now() < pause.until))) return;
+  if (!me || bye || state.sending || state.practice === "cut" || (!now && !all && (state.mode === "offline" || Date.now() < pause.until))) return;
   if (!(await kept.all()).some((k) => k.by === me.uid && (all ? !k.refused : isDue(k, Date.now())))) return;
   if (state.sending) return;
   const run = async () => {

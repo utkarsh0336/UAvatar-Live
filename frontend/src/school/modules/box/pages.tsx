@@ -180,6 +180,8 @@ const WORKS: { what: string; in: Record<Mode, ["good" | "warning" | "bad" | "inf
  */
 function Arrived({ data, old, offline }: { data: Overview; old: boolean; offline: boolean }) {
   const { t, date } = useTexts();
+  const [page, setPage] = useState(1);
+  const pages = pageCount(data.devices.length, 4), at = Math.min(page, pages);
   const time = (at: string, exact = false) => {
     const today = new Date(at).toDateString() === new Date().toDateString();
     return date(at, today ? { timeStyle: exact ? "medium" : "short" } : { dateStyle: "short", timeStyle: "short" });
@@ -197,9 +199,12 @@ function Arrived({ data, old, offline }: { data: Overview; old: boolean; offline
         {!data.known ? t("box.sync.unknown", { n: data.away }) : data.waiting ? t("box.sync.waiting", { n: data.waiting }) : data.last ? t("box.sync.all") : t("box.sync.never")}
       </p>
       {data.devices.length > 0 && (
-        <ul className="box-list">
-          {data.devices.map((d, i) => <li key={i} className={d.state === "away" ? "box-list__away" : ""}>{line(d)}</li>)}
-        </ul>
+        <>
+          <ul className="box-list">
+            {pageOf(data.devices, at, 4).map((d, i) => <li key={i} className={d.state === "away" ? "box-list__away" : ""}>{line(d)}</li>)}
+          </ul>
+          <Pager page={at} pages={pages} onPage={setPage} label={t("box.sync.title")} />
+        </>
       )}
       {data.last && (
         <p className="box-muted">

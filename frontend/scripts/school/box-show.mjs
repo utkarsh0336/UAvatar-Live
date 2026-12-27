@@ -161,9 +161,21 @@ for (const language of SPEAK) {
         const s = student.page, lessonLine = s.getByText(says("box.answers.lesson", { name: "8A" }));
         await menu(s, t["box.answers.title"]);
         check(await seen(s.locator(".box-question")) && await lessonLine.count() === 0, `${name}: the student's page is open before the lesson`);
+        // a busy PC: the console's second question for the lesson, asked before the start, is answered three seconds late
+        let asked = 0;
+        const ofLesson = /\/school-api\/classroom\/sessions\/[0-9a-f-]{36}$/;
+        await teacher.page.route(ofLesson, async (r) => {
+          const slow = ++asked === 2, answer = await r.fetch();
+          if (slow) await new Promise((later) => setTimeout(later, 3000));
+          await r.fulfill({ response: answer }).catch(() => undefined);
+        });
         lesson = await prepare(teacher.page);
         await start(teacher.page);
-        check(await seen(lessonLine, 12), `${name}: the lesson starts, and the open page names it by itself`);
+        const named = await seen(lessonLine, 12);
+        await new Promise((later) => setTimeout(later, 3500));
+        check(asked >= 2 && await teacher.page.getByRole("button", { name: t["classroom.do.start"] }).count() === 0, `${name}: the teacher's console says that the lesson runs, also when an older answer comes late`);
+        await teacher.page.unroute(ofLesson);
+        check(named, `${name}: the lesson starts, and the open page names it by itself`);
         await cut(s);
         for (const n of [0, 1]) await answer(s, n);
         await seen(question(s, 1).getByText(t["box.answer.waits"]));
@@ -204,7 +216,7 @@ for (const language of SPEAK) {
         const others = [await teacher.made.newPage(), await teacher.made.newPage()];
         for (const p of others) await p.goto(`${BASE}#/box`).catch(() => p.goto(`${BASE}#/box`));
         for (const p of [teacher.page, ...others]) await seen(p.locator(".box-sign--online, .box-sign--weak"));
-        const count = async () => (await ask(teacher.page, "GET", "/box/overview")).changes.filter((c) => c.practice);
+        const count = async () => (await ask(teacher.page, "GET", "/box/overview")).changes.filter((c) => c.practice); // the newest first
         const before = await count();
         await cut(teacher.page);
         check((await Promise.all(others.map((p) => seen(p.locator(".box-sign--practice.box-sign--offline"), 5)))).every(Boolean), `${name}: three pages of the teacher: all three practise the cut`);
@@ -212,8 +224,8 @@ for (const language of SPEAK) {
         await picture(teacher.page, `${file}-3-teacher-cut`);
         await back(teacher.page);
         await new Promise((later) => setTimeout(later, 3000));
-        const more = (await count()).length - before.length;
-        check(more === 2 || before.length + 2 > 30, `${name}: the change is listed once there and once back, as practice (${more} new)`);
+        const more = (await count()).filter((c) => new Date(c.made_at) > new Date(before[0]?.made_at ?? 0)).length;
+        check(more === 2, `${name}: the change is listed once there and once back, as practice (${more} new)`);
         for (const p of others) await p.close();
         await end(teacher.page, lesson);
 
@@ -232,8 +244,11 @@ for (const language of SPEAK) {
         await s.getByRole("button", { name: t["box.leave.stay"] }).click();
         check(await s.getByRole("dialog").count() === 0 && await question(s, 5).isVisible(), `${name}: Stay signed in: the page is as it was`);
         await s.getByRole("banner").getByRole("button", { name: t["kit.sign_out"] }).click();
+        const at = (await ask(teacher.page, "GET", "/box/overview")).rounds[0]?.at ?? 0;
         await Promise.all([s.waitForEvent("load"), s.getByRole("button", { name: t["box.leave.go"] }).click()]);
         check(await seen(s.getByText(says("box.left", { n: 1 }))), `${name}: the sign-in page says: ${says("box.left", { n: 1 })}`);
+        const sent = (await ask(teacher.page, "GET", "/box/overview")).rounds.filter((r) => new Date(r.at) > new Date(at));
+        check(sent.length === 0, `${name}: nothing was sent in his name in the moment of signing out`);
         check(await s.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("uav-mine-") || k.includes("stand-in")).length) === 0, `${name}: nothing of the person stays in the tab`);
         await picture(s, `${file}-5-left`);
         const as = async (who) => { // another person at the same PC
