@@ -62,14 +62,25 @@ CHANGEABLE = ("both_ways", "back_text")  # settings that a --changes file may se
 
 KEEP = (" Calm friendly face, the lips are closed. Keep the face, the hair, the beard, the clothes, the feet and the place and the size of the {person} exactly as in the first"
         " picture. The background stays one single completely flat green colour without any shadow. Photo of a real camera, sharp, natural skin with fine pores.")
-MIDDLES = {  # d: the picture of the middle of a clip that begins and ends in the same pose, and the photos of the avatar that help the picture model. step_aside goes from
-    # "ready" to "aside": its middle would be its end, so it has none
+MIDDLES = {  # d: the picture of the middle of a clip, the photos of the avatar that help the picture model, and (third) the clip's own pictures that help
     "talk_open": ("The {person} of the first picture opens both hands in front of the body at the height of the waist, palms up, the five fingers of each hand apart and clearly"
                   " visible; the right hand still holds the one thin white stylus between the thumb and the fingers." + KEEP, ("board_explaining",)),
     "ask_1": ("The {person} of the first picture moves the left hand a little out to the side at the height of the waist, open, palm up, as if inviting somebody to answer, the five"
               " fingers apart and clear, the elbow close to the body, the eyebrows a little raised. The right hand with the one thin white stylus stays as it is." + KEEP, ("board_explaining",)),
     "listen_3": ("The {person} of the first picture listens: the head is tilted a little and lowered in a nod, the shoulders are a little lower. The hands stay exactly as they are,"
                  " with the one thin white stylus." + KEEP, ("head_listening", "board_listening")),
+    # the clips that go from one pose to another: the place on the way (first -> middle -> last); the clip's own pictures that help stand third
+    "to_board_1": ("The {person} of the first picture stands half turned to the board on the right: both hands are visible; the right hand holds the one whole thin white stylus"
+                   " at the chest with five clear fingers around it; the left hand hangs down open and clear." + KEEP, (), ("half", "writing", "last")),
+    "up_2": ("The {person} of the first picture holds the right hand with the one thin white stylus half way between the chest and the writing height; the knuckles, the five"
+             " fingers and the whole stylus are clear, the sleeve has its folds." + KEEP, (), ("last",)),
+    "point_2": ("The {person} of the first picture points with the stretched left arm to the right side of the picture at the height of the chin: the index finger is stretched,"
+                " the cuff and the four closed fingers are clear; the right hand with the one thin white stylus rests at the belly. The shirt has no breast pocket, as in the"
+                " first picture." + KEEP, ("board_pointing",), ("looking",)),
+    "back_2": ("The {person} of the first picture writes at the board and looks back a quarter over the right shoulder into the camera: his own face with a clear nose; the tip"
+               " of the one thin white stylus stays at the board; the left hand is out of sight." + KEEP, ("board_looking_back",), ("looking", "half")),
+    "step_aside": ("The {person} of the first picture lowers both hands: they are parted and sinking to the sides, the right hand holds the one thin white stylus, the weight"
+                   " is on one leg." + KEEP, (), ("last",)),
 }
 SEEDS = (1, 2, 3, 4, 5, 6)
 
@@ -83,8 +94,9 @@ def middle_jobs(a: Avatar, folder: Path, ids: list[str], run: str = "d-pictures"
     shutil.rmtree(root, ignore_errors=True)
     for n, id in enumerate(ids, 1):
         inputs, settings = rows[id]
-        text, photos = MIDDLES[id]
-        files = {"first": folder / inputs["first"], "front": folder / inputs["front"]} | {p: folder / "photos" / f"{p}.png" for p in photos}
+        text, photos, own = (*MIDDLES[id], ())[:3]
+        files = {"first": folder / inputs["first"], "front": folder / inputs["front"]} | {p: folder / "photos" / f"{p}.png" for p in photos} \
+            | {k: folder / inputs[k] for k in own if inputs.get(k)}
         files = {k: v for k, v in files.items() if v.is_file()}
         if not {"first", "front"} <= set(files):
             raise cloud.Refused(f"The pose or the front photo of {id} is missing.")
@@ -94,21 +106,22 @@ def middle_jobs(a: Avatar, folder: Path, ids: list[str], run: str = "d-pictures"
             shutil.copyfile(file, to / "in" / f"{name}{file.suffix}")
         job = Job(id=f"{a.id}.middles.{id}.{run}", avatar=a.id, place="modal", kind="pose.make", step="movements", item=id, name=f"The middle of {id}", attempt=1, needs=[],
                   inputs={name: f"{name}{file.suffix}" for name, file in files.items()},
-                  settings={"candidates": True, "text": text, "photos": [p for p in photos if p in files], "seeds": list(SEEDS), "person": settings.get("person", "person")},
+                  settings={"candidates": True, "text": text, "photos": [p for p in (*photos, *own) if p in files], "seeds": list(SEEDS), "person": settings.get("person", "person")},
                   memory_gb=24, minutes=round(len(SEEDS) * 20 / 60, 2))
         (to / "job.json").write_text(job.model_dump_json(indent=1), "utf-8")
     return root
 
 
-def with_middle(wanted: dict, settings: dict, into: Path) -> dict:
-    """A middle chosen by the owner (--changes "middle": file): it goes into the job as middle.png, and the clip makes its way there and its way back through it."""
+def with_middle(wanted: dict, settings: dict, into: Path, same: bool = True) -> dict:
+    """A middle chosen by the owner (--changes "middle": file): it goes into the job as middle.png. `same`: the clip begins and ends in one pose, so it makes its way there
+    and its way back through it; otherwise it is the place on the way, first -> middle -> last (one middle of to_board_1 serves to_class_1, one of up_2 serves down_2)."""
     if not wanted.get("middle"):
         return {}
     source = Path(wanted["middle"])
     if not source.is_file():
         raise cloud.Refused(f"The picture of the middle is not there: {source}")
     shutil.copyfile(source, into / "middle.png")
-    settings |= {"there_and_back": True, "both_ways": True}
+    settings |= {"there_and_back": True, "both_ways": True} if same else {"through_middle": True}
     return {"middle": "middle.png"}
 
 
@@ -160,7 +173,7 @@ def clip_jobs(a: Avatar, folder: Path, ids: list[str], run: str, changes: dict |
                 raise cloud.Refused(f"A file for the clip {id} is missing: {name}.")
             job.inputs[name] = f"{name}{source.suffix}"
             shutil.copyfile(source, to / "in" / job.inputs[name])
-        if extra := with_middle(wanted, job.settings, to / "in"):
+        if extra := with_middle(wanted, job.settings, to / "in", moves[id]["from"] == moves[id]["to"]):
             job.inputs |= extra
             for name in ("looking", "half", "writing", "turn"):  # the chosen picture is the middle: nothing else makes one
                 job.inputs.pop(name, None)
@@ -354,14 +367,21 @@ def choose(words: list[str]) -> dict:
         for f in (done / "out").iterdir():
             if f.is_file() and f.suffix != ".mkv":
                 shutil.copyfile(f, to / f.name)
+        notes = (done / "out" / "notes.txt").read_text("utf-8").strip()[:300] if (done / "out" / "notes.txt").is_file() else ""  # a retouched clip says so
         for m in raw["movements"]:
             if m["id"] == clip:
-                m.update(file=f"clips/{clip}/{to.name}/clip.mp4", state="done", practice=False, tries=len(tries) + 1, word="good", again="", problem="",
+                m.update(file=f"clips/{clip}/{to.name}/clip.mp4", state="done", practice=False, tries=len(tries) + 1, word="good", again=notes, problem="",
                          at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"))
                 if (to / "clip.webp").is_file():
                     m["preview"] = f"clips/{clip}/{to.name}/clip.webp"
         said[clip] = f"{run} as {to.name}"
     (folder / "avatar.json").write_text(json.dumps(raw, indent=1, ensure_ascii=False), "utf-8")
+    if taken := [clip for clip, how in said.items() if how != "old"]:  # the word "good" through the service too: the part takes the clip out of its marked items,
+        from ..contract import Look  # so a later "gpu again" of other clips does not put "again" back on it (talk_open, 27 December)
+
+        service = _service()
+        for clip in taken:
+            service.look(a.id, Look(item=f"movements/{clip}", word="good"))
     book = cloud.ledger()
     book.setdefault("chosen", {}).update(said)
     book["chosen_from_b"] = True  # c may begin: the choice was made from b's tries
@@ -369,19 +389,25 @@ def choose(words: list[str]) -> dict:
     return said
 
 
+def _service():
+    """The trainer's service with only its store: its word on one result works as from the page of module 1, but no run starts and nothing unfinished is thrown away."""
+    from ..service.avatars import Service
+    from ..service.store import Store
+
+    service = Service.__new__(Service)
+    service.store = Store()
+    service.store.build()
+    return service
+
+
 def send_back(reasons: dict[str, str]) -> dict:
     """The owner's rule after the judges: what one of them recognises as made goes back, and what does not pass is not shown. Each clip gets "again" with the judges' reason
     through the trainer's own word on one result (Service.look, as the page of module 1 sends it): it waits for a new try and is no longer "good", so the school pages,
     the film and the lesson leave it out. Its file stays on the disk. Only the store of the service is used: no run starts, nothing unfinished is thrown away."""
     from ..contract import Look
-    from ..service.avatars import Service
-    from ..service.store import Store
 
     a, _ = avatar()
-    service = Service.__new__(Service)
-    service.store = Store()
-    service.store.build()
-    said = {}
+    service, said = _service(), {}
     for clip, why in reasons.items():
         try:
             service.look(a.id, Look(item=f"movements/{clip}", word="again", wrong=why.strip()[:300]))

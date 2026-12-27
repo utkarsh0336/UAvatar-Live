@@ -823,6 +823,58 @@ class Steps(unittest.TestCase):
             self.assertEqual(prompt14.with_middle({}, settings, into), {})
             self.assertRaises(prompt14.cloud.Refused, prompt14.with_middle, {"middle": str(Path(room) / "none.png")}, {}, into)
 
+    def test_middles_are_planned_for_the_clips_of_round_1(self) -> None:
+        from trainer.gpu import prompt14
+
+        self.assertLessEqual({"talk_open", "ask_1", "listen_3", "to_board_1", "up_2", "point_2", "back_2", "step_aside"}, set(prompt14.MIDDLES))
+        self.assertEqual(prompt14.MIDDLES["to_board_1"][2], ("half", "writing", "last"))  # the same pictures as make_half
+        self.assertIn("out of sight", prompt14.MIDDLES["back_2"][0])
+        self.assertIn("no breast pocket", prompt14.MIDDLES["point_2"][0])
+
+    def test_a_middle_between_two_poses_is_the_place_on_the_way(self) -> None:
+        import tempfile
+
+        from trainer.gpu import prompt14
+        from trainer.steps import clips as clips_
+
+        with tempfile.TemporaryDirectory() as room:
+            chosen, into = Path(room) / "2.png", Path(room) / "in"
+            chosen.write_bytes(b"png")
+            into.mkdir()
+            settings = {}
+            prompt14.with_middle({"middle": str(chosen)}, settings, into, same=False)
+        self.assertEqual(settings, {"through_middle": True})  # no there_and_back: first -> middle -> last
+        job = mock.Mock(item="up_2", settings={"through_middle": True, "frames": 17, "seed": 11}, inputs={"first": "first.png", "last": "last.png", "middle": "middle.png"})
+        with mock.patch.object(clips_, "_through", return_value={"seconds": 1}) as through, mock.patch.object(clips_.HAND, "ask") as asked:
+            clips_.film(job, Path("in"), Path("out/raw.npy"))
+        asked.assert_not_called()
+        self.assertEqual(through.call_args.args[:2], ([Path("in/first.png"), Path("in/middle.png"), Path("in/last.png")], 9))
+
+    def test_choose_says_good_through_the_service_so_a_later_again_leaves_it(self) -> None:
+        import tempfile
+
+        from trainer.gpu import prompt14
+
+        with tempfile.TemporaryDirectory() as room:
+            private, folder = Path(room) / "private", Path(room) / "eitan"
+            out = private / "runs/d1-again/came/done/01-talk_open/out"
+            out.mkdir(parents=True)
+            (out / "clip.mp4").write_bytes(b"mp4")
+            (out / "notes.txt").write_text("Retouched: two spots at the tip.")
+            folder.mkdir()
+            (folder / "avatar.json").write_text(json.dumps({"movements": [{"id": "talk_open", "word": "again"}]}))
+            book = {"steps": [{"step": "b", "word": "jobs", "dollars": 1.0, "open": False}], "judged": {"b": "bad"}, "practice": []}
+            (private / "runs/b-twelve/came").mkdir(parents=True)
+            with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(id="eitan"), folder)), mock.patch.object(prompt14.cloud, "folder", return_value=private), \
+                    mock.patch.object(prompt14.cloud, "ledger", return_value=book), mock.patch.object(prompt14.cloud, "_save"), \
+                    mock.patch.object(prompt14.cloud, "ran", return_value=True), mock.patch.object(prompt14, "_service") as service:
+                said = prompt14.choose(["talk_open=d1-again,wait_1=old"])
+            m = json.loads((folder / "avatar.json").read_text())["movements"][0]
+        self.assertEqual(said["wait_1"], "old")
+        looked = service.return_value.look.call_args_list
+        self.assertEqual([(c.args[0], c.args[1].item, c.args[1].word) for c in looked], [("eitan", "movements/talk_open", "good")])
+        self.assertEqual((m["word"], m["again"]), ("good", "Retouched: two spots at the tip."))
+
     def test_the_candidates_of_a_middle_are_all_kept_with_their_measures(self) -> None:
         import tempfile
 
