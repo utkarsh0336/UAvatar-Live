@@ -140,13 +140,16 @@ class Maker(Protocol):
     name: str
     practice: bool
 
-    def plan(self, passages: list[dict], title: str, language: str, id: str) -> dict:
+    def plan(self, passages: list[dict], title: str, language: str, id: str, teacher: str = "Eitan") -> dict:
         """passages: [{"text", "book", "page", "paragraph"}] of one chapter, in the order of the book (knowledge.chapter)."""
         ...
 
 
 SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
-DEFINES = re.compile(r"\b(is called|are called|is a|is the|means|compares|we call)\b", re.I)
+DEFINES = re.compile(r"\b(is called|are called|is a|is the|means|compares|we call|states that)\b", re.I)
+SOLVE = re.compile(r"\bSolve:?\s+([0-9a-z+\-−×·÷=(). ]{5,40}?)\.?\s*(?:\n|$)", re.M)
+TRY = re.compile(r"TRY IT\s*:\s*:\s*[\d.]+\s+([^\n]{8,90})")
+NOT_A_GOAL = re.compile(r"^(If you missed|Be Prepared|BE PREPARED|EXAMPLE|TRY IT)", re.I)
 
 
 def _clean(text: str) -> str:
@@ -157,40 +160,103 @@ def _writable(text: str) -> bool:
     return bool(text) and all(c.isalnum() or c in " +−×÷=·().,:?/%°√π²³" for c in text)
 
 
+def _goals(raw: str) -> list[str]:
+    """The goals that the section names itself ("By the end of this section, you will be able to: ..."), never a hint such as "If you missed..."."""
+    if "able to:" not in raw:
+        return []
+    after = re.split(r"Be Prepared|BE PREPARED", raw.split("able to:", 1)[1], maxsplit=1)[0]
+    return [g.strip() for g in after.split("\n") if 3 <= len(g.split()) <= 12 and not NOT_A_GOAL.match(g.strip()) and not g.strip().endswith("?")][:4]
+
+
+def _number(value) -> str:
+    return str(int(value)).replace("-", "−")
+
+
+def solved(equation: str) -> list[str] | None:
+    """An equation of the book with one unknown, worked out in lines for the board: "x + 7 = 15", "x = 15 − 7", "x = 8". None: not one the
+    practice maker can work out (more than one unknown, not linear, an answer that is not a whole number, a sign the board cannot write)."""
+    import sympy  # noqa: PLC0415 - only when a lesson is made
+
+    from .checks import _term, width  # noqa: PLC0415 - checks imports this file
+
+    text = " ".join(equation.replace("-", "−").split()).rstrip(".")
+    if "=" in text and not re.search(r"[a-z]", text.split("=")[0]):
+        text = " = ".join(side.strip() for side in reversed(text.split("=", 1)))  # the unknown stands on the left
+    letters = set(re.findall(r"[a-z]", text))
+    if text.count("=") != 1 or len(letters) != 1 or not _writable(text) or re.search(r"[a-z]{2}", text):
+        return None
+    left, right = (_term(side.replace("−", "-").replace("×", "*").replace("·", "*").replace("÷", "/")) for side in text.split("="))
+    if not left or not right:
+        return None
+    x = sympy.Symbol(letters.pop())
+    difference = sympy.expand(left[0] - right[0])
+    if not difference.is_polynomial(x) or sympy.degree(difference, x) != 1:
+        return None
+    a, b = difference.coeff(x, 1), -difference.coeff(x, 0)  # a·x = b
+    if not (a.is_integer and b.is_integer) or a == 0 or b % a != 0:
+        return None
+    lines = [text]
+    constant = sympy.expand(left[0]).coeff(x, 0)
+    if a == 1 and constant != 0 and right[0].is_number and sympy.expand(left[0]) == x + constant:
+        lines.append(f"{x} = {_number(right[0])} {'−' if constant > 0 else '+'} {_number(abs(constant))}")  # the same number away from both sides
+    middle = f"{_number(a) if a != -1 else '−'}{x} = {_number(b)}"
+    if a != 1 and middle != text:
+        lines.append(middle)
+    lines.append(f"{x} = {_number(b / a)}")
+    return lines if all(width(line) <= 780 for line in lines) else None
+
+
 class Outline:
-    """The practice maker: no language model. It finds the goals of the section and, for each goal, a sentence of the book that explains it, and a
-    task of the book ("TRY IT") as the check after the step. Each sentence is the book's own, with its page as a fact."""
+    """The practice maker: no language model. It takes the goals that the section names, for each goal a sentence of the book that explains it
+    (with its page, as a fact), an example of the book worked out on the board in lines, and a task of the book ("TRY IT") as the check
+    after the step. Every sentence it says is the book's own, or one of the program's sentences without mathematics, or its reading of the board."""
 
     name = "practice maker without a language model"
     practice = True
 
-    def plan(self, passages: list[dict], title: str, language: str, id: str) -> dict:
+    def plan(self, passages: list[dict], title: str, language: str, id: str, teacher: str = "Eitan") -> dict:
+        from .checks import reading  # noqa: PLC0415 - checks imports this file
+
         if not passages:
             raise ValueError("The chapter has no text.")
         raw = "\n".join(p["text"] for p in passages)
-        goals = []
-        if "able to:" in raw:
-            after = raw.split("able to:", 1)[1].split("Be Prepared", 1)[0]
-            goals = [g.strip() for g in after.split("\n") if 3 <= len(g.split()) <= 12][:4]
-        sentences = [(p["page"], p.get("pdf_page", p["page"]), _clean(s)) for p in passages for s in SENTENCE.split(" ".join(p["text"].split()))]
+        plain = _clean(raw)
+        goals = _goals(raw)
+        sentences = [(p.get("pdf_page", p["page"]), _clean(s)) for p in passages for s in SENTENCE.split(" ".join(p["text"].split()))]
+        explains = [(page, s) for page, s in sentences if DEFINES.search(s) and 6 <= words(s) <= 24 and s.endswith(".") and not NOT_A_GOAL.match(s)
+                    and not re.search(r"\d|=|^(Solution|This|That|Since|It|So)\b", s) and len(re.findall(r"\s[A-Z][a-z]", s)) <= 2]
+        examples = [lines for e in SOLVE.findall(raw) if (lines := solved(e))]
+        tasks = [_clean(t).rstrip(".") for t in TRY.findall(raw) if re.search(r"\d", t) and not t.rstrip().endswith(":")]
         facts: list[list] = []
-        steps: list[list] = [["start", "Hello, class. I'm Eitan."], ["say", f"Today: {title}."]]
+        steps: list[list] = [["start", f"Hello, class. I'm {teacher}, your AI teacher."]]
+        if title and title in plain:
+            steps.append(["say", f"Today we learn: {title.rstrip('.')}."])
         used: set[str] = set()
-        for goal in goals or [title]:
-            keys = {w.lower() for w in re.findall(r"[A-Za-z]{5,}", goal)} - {"simplify", "expressions", "using", "with", "their"}
-            found = next(((page, pdf, s) for page, pdf, s in sentences if s not in used and DEFINES.search(s) and 6 <= words(s) <= 24
-                          and keys & {w.lower() for w in re.findall(r"[A-Za-z]{5,}", s)}), None)
-            steps.append(["say", f"Goal: {goal}." if not goal.endswith(".") else f"Goal: {goal}"])
+        for goal in (goals or [None] * min(3, len(explains))):
+            keys = {w.lower() for w in re.findall(r"[A-Za-z]{5,}", goal or "")} - {"simplify", "expressions", "using", "with", "their", "solve", "equations"}
+            found = next(((page, x) for page, x in explains if x not in used and (not keys or keys & {w.lower() for w in re.findall(r"[A-Za-z]{5,}", x)})), None)
+            found = found or next(((page, x) for page, x in explains if x not in used), None)
+            if goal:
+                steps.append(["say", f"Goal: {goal.rstrip('.')}."])
             if found:
-                used.add(found[2])
-                facts.append([found[1], found[2]])
-                steps.append(["say", found[2], {"fact": len(facts) - 1}])
-            task = next((m for m in re.findall(r"TRY IT\s*:\s*:\s*[\d.]+\s+([^\n]{8,90})", raw) if m not in used and keys & {w.lower() for w in re.findall(r"[A-Za-z]{5,}", m)}), None)
+                used.add(found[1])
+                facts.append([found[0], found[1]])
+                steps.append(["say", found[1], {"fact": len(facts) - 1}])
+            if examples:
+                lines = examples.pop(0)
+                if any(s[0] == "write" for s in steps):
+                    steps.append(["page"])  # each example on a page of its own, with its question to the class
+                steps.append(["say", "Look at the board."])
+                steps += [["write", [[reading(line), line]]] for line in lines]
+                steps.append(["underline", "Check it: put the value back into the equation."])
+            task = next((t for t in tasks if t not in used), None)
             if task:
                 used.add(task)
-                steps.append(["ask", f"Try this in your notebook: {_clean(task)}", {"wait": 6}])
+                steps.append(["ask", f"Try this in your notebook: {task}" + ("" if task.endswith("?") else "."), {"wait": 6}])
             else:
                 steps.append(["ask", "Say it in your own words to your neighbour.", {"wait": 5}])
+        if not facts and not any(s[0] == "write" for s in steps):
+            raise ValueError("These pages have no sentence that explains something and no example that the practice maker can work out.")
         steps += [["ask", "Do you have a question?"], ["end", "Well done today. See you in the next lesson."]]
         return {"id": id, "title": title, "language": language, "goals": goals or [title], "facts": facts, "steps": steps}
 

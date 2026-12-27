@@ -12,7 +12,7 @@ from school import db
 from school.people import by_email
 from school.modules.knowledge.tests import files as knowledge_files
 from school.modules.lessons import book, checks, maker, offers, sources, teacher
-from school.modules.lessons.practice import class8
+from school.modules.lessons.sample import class8
 from trainer.contract import Lesson
 
 # A small chapter in the form of the book, written for this test, not taken from the book: module 4 reads its last two pages as a PDF.
@@ -84,8 +84,13 @@ def test_each_of_the_ten_passes_every_check(plan):
     for name, c in found.items():
         if name == "facts" and not book.there():
             assert c["ok"] is None and "not on this PC" in c["say"]
+        elif name == "words":
+            assert c["ok"] is False and "a maths teacher must look" in c["say"], "an AI wrote them: they wait for a maths teacher"
         else:
             assert c["ok"] is True, f"{name}: {c['say']}"
+    seen = {x[1] for x in checks.said(body)}
+    assert {c["name"]: c["ok"] for c in checks.run(body, plan["facts"], links, seen=seen)}["words"] is True, "after his yes"
+    assert body["steps"][0]["say"] == "Hello, class. I'm Eitan, your AI teacher."
     assert Lesson.model_validate(body).sounds() == [], "no voice yet: module 1 speaks it"
     assert "CC BY 4.0" in plan["source"] and "openstax.org/details/books/prealgebra" in plan["source"]
 
@@ -176,14 +181,20 @@ def test_only_from_an_attached_set(client, as_, attached):
     assert client.post("/lessons", headers=as_("teacher@haifa"), json=wide).json()["code"] == "too_many_pages"
 
 
-def test_change_approve_and_the_door(client, as_, made):
+def test_change_approve_and_the_door(client, as_, made, attached):
     id, steps = made["id"], made["body"]["steps"]
+    assert made["state"] == "checked" and made["words_ok"], made["checks"]
     steps[1]["say"] = "Today we add whole numbers, step by step."
     changed = client.put(f"/lessons/{id}", headers=as_("teacher2@haifa"), json={"title": "Adding whole numbers", "steps": steps})
     assert changed.status_code == 200, changed.text
     assert changed.json()["version"] == 2 and changed.json()["body"]["steps"][1]["say"].startswith("Today we add whole")
+    assert changed.json()["state"] == "draft" and not changed.json()["words_ok"], "a sentence that is not in the book"
     with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
         assert offers.for_door(c, f"lesson:{id}", "0.5", "en", [made["set_id"]]) is None, "not approved: not taught"
+    refused = client.post(f"/lessons/{id}/approve", headers=as_("teacher@haifa"))
+    assert refused.status_code == 409 and refused.json()["code"] == "needs_maths_teacher"
+    looked = client.post(f"/lessons/{id}/review", headers=as_("teacher@haifa"), json={"verdict": "yes", "looked": ["right", "sums"]})
+    assert looked.status_code == 201 and looked.json()["state"] == "checked" and looked.json()["reviewed"] == "yes"
     approved = client.post(f"/lessons/{id}/approve", headers=as_("teacher@haifa"))
     assert approved.status_code == 200 and approved.json()["state"] == "approved" and approved.json()["approved_by"] == "Dana Levi"
     with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
@@ -192,9 +203,52 @@ def test_change_approve_and_the_door(client, as_, made):
     for who in ("student1@haifa", "admin@haifa", "teacher@bergen"):
         assert client.post(f"/lessons/{id}/approve", headers=as_(who)).status_code in (403, 404), who
     again = client.put(f"/lessons/{id}", headers=as_("teacher@haifa"), json={"title": "Adding whole numbers", "steps": steps})
-    assert again.json()["state"] != "approved", "a changed lesson is approved again"
+    assert again.json()["state"] == "checked", "the same sentences: the maths teacher saw them"
+    assert again.json()["reviewed"] == "waits", "every change waits for the maths teacher again"
     versions = client.get(f"/lessons/{id}", headers=as_("teacher@haifa")).json()["versions"]
     assert [v["n"] for v in versions] == [3, 2, 1]
+    # A fact-linked sentence that the teacher changes is no longer the book's, and his yes did not see it.
+    fact = next(s for s in steps if s["id"] in {x for f in made["facts"] for x in f["steps"]})
+    fact["say"] = "A sum is what is left when we take one number away from another."
+    wrong = client.put(f"/lessons/{id}", headers=as_("teacher@haifa"), json={"title": "Adding whole numbers", "steps": steps}).json()
+    assert wrong["state"] == "draft" and not wrong["words_ok"]
+    assert client.post(f"/lessons/{id}/approve", headers=as_("teacher@haifa")).json()["code"] == "needs_maths_teacher"
+
+
+def test_a_book_taken_away_is_never_taught(client, as_, made, attached):
+    id = made["id"]
+    assert client.post(f"/lessons/{id}/approve", headers=as_("teacher@haifa")).status_code == 200
+    with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
+        assert offers.for_door(c, f"lesson:{id}", "0.5", "en", [made["set_id"]]) is not None
+    assert client.delete(f"/knowledge/admin/sets/{attached['set_id']}/books/{attached['book_id']}", headers=ADMIN).status_code == 200
+    with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
+        assert offers.for_door(c, f"lesson:{id}", "0.5", "en", [made["set_id"]]) is None, "the knowledge admin took the book away"
+    shown = client.get(f"/lessons/{id}", headers=as_("teacher@haifa")).json()
+    assert shown["book_here"] is False
+    assert client.post(f"/lessons/{id}/approve", headers=as_("teacher@haifa")).json()["code"] == "book_gone"
+    assert client.put(f"/lessons/{id}", headers=as_("teacher@haifa"), json={"title": "x", "steps": made["body"]["steps"]}).json()["code"] == "book_gone"
+
+
+def test_the_ten_are_not_taught_without_their_book_in_a_set(client, as_):
+    rows = client.get("/lessons", headers=as_("teacher@haifa")).json()
+    ten = next(r for r in rows if r["topic"] == "integers.add")
+    assert ten["book_here"] is False and ten["maker_kind"] == "written"
+    refused = client.post(f"/lessons/{ten['id']}/approve", headers=as_("teacher@haifa"))
+    assert refused.status_code == 409 and refused.json()["code"] == "book_gone"
+    with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
+        c.execute("update core.lesson set state = 'approved', approved_at = now() where id = %s", (ten["id"],))
+        sets = [r["set_id"] for r in c.execute("select distinct set_id from lessons.made").fetchall()]
+        assert offers.for_door(c, "integers.add", "0.5", "en", sets) is None, "never from a book that is in no attached set"
+        c.rollback()
+
+
+def test_the_service_takes_only_what_the_page_allows(client, as_, made):
+    id, steps = made["id"], made["body"]["steps"]
+    ask = next(s for s in steps if s["event"] == "ask.class")
+    ask["wait"] = 100000
+    assert client.put(f"/lessons/{id}", headers=as_("teacher@haifa"), json={"title": "x", "steps": steps}).status_code == 422
+    assert client.post(f"/lessons/{id}/review", headers=as_("teacher@haifa"), json={"verdict": "no", "remark": " "}).json()["code"] == "remark_needed"
+    assert client.post(f"/lessons/{id}/review", headers=as_("teacher@haifa"), json={"verdict": "yes", "looked": ["x" * 50000]}).status_code == 422
 
 
 def test_a_wrong_sum_stops_the_approval(client, as_, made):
@@ -230,7 +284,7 @@ def test_the_maths_teacher_says_yes_or_no(client, as_, made):
     refused = client.post(f"/lessons/{id}/approve", headers=as_("teacher@haifa"))
     assert refused.status_code == 409 and refused.json()["code"] == "said_no"
     page = client.get("/lessons/review", headers=as_("teacher@haifa")).json()
-    assert len(page) >= 10 and all(p["review"] is None for p in page if p["id"] != id and p["set_name"].startswith("Class 8"))
+    assert len(page) >= 10 and all(p["review"] is None for p in page if p["id"] != id and p["topic"])
     assert client.get("/lessons/review", headers=as_("student1@haifa")).status_code == 403
 
 
@@ -252,3 +306,17 @@ def test_what_it_holds_about_a_person(made):
 def test_the_licence_of_the_book_is_checked():
     assert book.BOOK["licence"] == "CC BY 4.0" and re.search(r"sha256", "sha256") and len(book.BOOK["sha256"]) == 64
     assert book.printed(245) == 237
+
+
+def test_a_withdrawn_lesson_does_not_start_a_class(client, as_, made, attached):
+    """Module 2's start answers 409 (not 500) when the lesson was withdrawn after the class was planned: the wall of this module holds."""
+    teacher = as_("teacher@haifa")
+    assert client.post(f"/lessons/{made['id']}/approve", headers=teacher).status_code == 200
+    today = client.get("/classroom/today", headers=teacher).json()
+    planned = client.post("/classroom/sessions", headers=teacher, json={"class_id": today["classes"][0]["id"], "lesson_id": made["id"]})
+    assert planned.status_code == 201, planned.text
+    assert client.post(f"/lessons/{made['id']}/withdraw", headers=teacher).status_code == 200
+    started = client.post(f"/classroom/sessions/{planned.json()['id']}/do", headers=teacher, json={"what": "start"})
+    assert started.status_code == 409 and started.json()["code"] == "lesson_not_approved", started.text
+    with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
+        c.execute("delete from core.session where id = %s", (planned.json()["id"],))

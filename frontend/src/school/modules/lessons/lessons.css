@@ -28,6 +28,14 @@
 .ls-history { margin: 0; padding-inline-start: var(--uav-s-5); display: grid; gap: var(--uav-s-2); }
 
 .ls-board { display: grid; gap: var(--uav-s-3); }
+.ls-board__stage { position: relative; }
+.ls-board__ai { position: absolute; inset-block-end: 4%; inset-inline-start: 2%; display: inline-flex; align-items: center; padding: var(--uav-s-1) var(--uav-s-3); border-radius: var(--uav-r-pill); background: var(--uav-ink); color: var(--uav-on-violet); font-size: var(--uav-fs-sm); font-weight: var(--uav-fw-semibold); }
+.ls-nowrap { white-space: nowrap; }
+.ls-said { display: grid; gap: 2px; }
+.ls-said > span:first-child { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.ls-radios { display: grid; gap: var(--uav-s-2); margin: 0; padding: var(--uav-s-3) var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); min-inline-size: 0; }
+.ls-radios legend { padding-inline: var(--uav-s-2); font-weight: var(--uav-fw-semibold); }
+.ls-radios .ks-check span { overflow-wrap: anywhere; }
 .ls-board__canvas { inline-size: 100%; block-size: auto; aspect-ratio: 16 / 9; border-radius: var(--uav-r-lg); border: 1px solid var(--uav-border); box-shadow: var(--uav-shadow-card); background: var(--uav-surface); }
 .ls-board__caption { margin: 0; min-block-size: 3em; padding: var(--uav-s-2) var(--uav-s-4); border-radius: var(--uav-r-md); background: var(--uav-ink); color: var(--uav-on-violet); font-size: var(--uav-fs-md); text-align: center; }
 .ls-board__do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); }
@@ -39,7 +47,7 @@
 .ls-review { display: grid; gap: var(--uav-s-3); }
 .ls-review h3 { font-size: var(--uav-fs-md); margin-block-start: var(--uav-s-2); }
 .ls-review__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--uav-s-3); }
-.ls-read { margin: 0; padding-inline-start: var(--uav-s-5); display: grid; gap: var(--uav-s-1); }
+.ls-read { margin: 0; padding-inline-start: var(--uav-s-6); display: grid; gap: var(--uav-s-2); }
 .ls-verdict { display: grid; gap: var(--uav-s-3); margin: 0; padding: var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); }
 .ls-verdict legend { padding-inline: var(--uav-s-2); font-weight: var(--uav-fw-semibold); }
 .ls-area { min-block-size: 96px; font: inherit; resize: vertical; }
@@ -49,3 +57,6 @@
   .ls-checks li { flex-direction: column; }
   .ls-board__caption { font-size: var(--uav-fs-sm); }
 }
+.ls-area--say { min-block-size: 3.4em; }
+.ls-source { margin: 0; color: var(--uav-muted); font-size: var(--uav-fs-sm); overflow-wrap: anywhere; }
+.ls-radios .ks-check input { flex: none; }

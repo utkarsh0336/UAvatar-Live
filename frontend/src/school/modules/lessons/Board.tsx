@@ -46,6 +46,7 @@ export interface Shown {
   stage: Stage;
   teacher: Teacher | null;
   why: string;
+  avatar_name?: string;
 }
 
 const INK: Record<string, string> = { white: "#f4f4f0", yellow: "#ffd447", blue: "#8ec5ff", green: "#9be7a4", red: "#ff9a8a" };
@@ -147,6 +148,8 @@ function draw(ctx: CanvasRenderingContext2D, shown: Shown, t: number, pictures: 
 
   const { lines, mark } = boardAt(shown, t);
   ctx.textBaseline = "middle";
+  ctx.direction = "ltr"; // mathematics runs left to right on the board, whatever the language of the page
+  ctx.textAlign = "left";
   ctx.font = `500 ${area.letter_height}px "Rubik Variable", system-ui, sans-serif`;
   const place = new Map<string, { x: number; y: number; w: number }>();
   for (const row of lines) {
@@ -202,6 +205,7 @@ const clock = (s: number, language: string) => {
 
 export function Board({ shown }: { shown: Shown }) {
   const { t, language } = useTexts();
+  const dir = document.documentElement.dir === "rtl" ? "rtl" : "ltr";
   const canvas = useRef<HTMLCanvasElement>(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -240,7 +244,11 @@ export function Board({ shown }: { shown: Shown }) {
           <p>{t("lessons.board.alone_why")}</p>
         </Notice>
       )}
-      <canvas ref={canvas} className="ls-board__canvas" width={shown.stage.size[0]} height={shown.stage.size[1]} role="img" aria-label={t("lessons.board.picture", { title: shown.lesson.title })} />
+      <div className="ls-board__stage" dir="ltr">
+        <canvas ref={canvas} className="ls-board__canvas" dir="ltr" width={shown.stage.size[0]} height={shown.stage.size[1]} role="img"
+          aria-label={t("lessons.board.picture", { title: shown.lesson.title })} />
+        {shown.teacher && <div className="ls-board__ai"><span dir={dir} lang={language}>{t("lessons.board.ai", { name: shown.avatar_name ?? "" })}</span></div>}
+      </div>
       <p className="ls-board__caption" dir="ltr" lang="en" aria-live="polite">{saying || "\u00a0"}</p>
       <div className="ls-board__do">
         <Button small kind="ghost" icon="again" onClick={back} aria-label={t("lessons.board.back")}>{t("lessons.board.back")}</Button>
@@ -250,9 +258,9 @@ export function Board({ shown }: { shown: Shown }) {
         <Button small kind="ghost" onClick={forward}>{t("lessons.board.next")}</Button>
         <label className="ls-board__time">
           <span className="ks-hidden">{t("lessons.board.where")}</span>
-          <input type="range" min={0} max={Math.ceil(shown.length)} step={0.1} value={time} onChange={(e) => (setPlaying(false), setTime(Number(e.target.value)))} />
+          <input type="range" min={0} max={shown.length} step={0.1} value={time} onChange={(e) => (setPlaying(false), setTime(Number(e.target.value)))} />
         </label>
-        <span className="ls-muted" dir="ltr">{clock(time, language)} / {clock(shown.length, language)}</span>
+        <span className="ls-muted" dir="ltr">{clock(Math.min(time, shown.length), language)} / {clock(shown.length, language)}</span>
       </div>
     </div>
   );

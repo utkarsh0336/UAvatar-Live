@@ -4,7 +4,9 @@ The first four are the trainer's own, imported from trainer/ and never changed h
 (trainer/lists.py does the same for the sample lesson), its timeline with what every timeline has to keep, and the plan of the whole body
 (trainer/tests/test_live.py, `check` and `check_rules`). Then what a lesson of a school needs: the board can write every sign, every sum on
 the board and in the spoken sentences is right (SymPy, as in trainer/live/sums.py), a check for the class after each step, and every fact
-stands on its page of the book.
+stands on its page of the book. Last: every sentence that the teacher says now stands in the chapter, or a maths teacher said yes to it, or it is
+one of the program's own sentences without mathematics (a greeting, a question to the class) or its reading of the board; else a maths teacher
+must look first, and the lesson cannot be approved.
 
     [{"name": "sums", "ok": True, "say": ""}]    ok None: it could not be checked on this PC (the book is not here)
 """
@@ -25,7 +27,11 @@ from trainer.live import rules, sums, timeline
 from . import book
 
 MOST_WORDS = 24  # a sentence of the teacher, as for an answer in trainer/live/knowledge.py
-NAMES = ("form", "rules", "timeline", "movements", "board", "sums", "check after each step", "short sentences", "facts")
+NAMES = ("form", "rules", "timeline", "movements", "board", "sums", "check after each step", "short sentences", "facts", "words")
+# The program's own sentences without mathematics, and the beginnings of its sentences whose rest is the book's own text.
+OWN = re.compile(r"^(Hello, class\. I'm [A-Z][\w' -]{0,30}, your AI teacher\.|Do you have a question\?|Well done today\. See you in the next lesson\.|"
+                 r"Say it in your own words to your neighbour\.|Check it: put the value back into the equation\.|Look at the board\.)$")
+FROM_BOOK = ("Today we learn: ", "Goal: ", "Try this in your notebook: ", "From the book: ")
 
 
 @cache
@@ -39,9 +45,9 @@ def signs() -> frozenset[str]:
     return frozenset(found | set(re.findall(r'"(.)":', same)) | set(re.findall(r'"(.)":', raised)) | {" "})
 
 
-def run(body: dict, facts: list | None = None, links: dict | None = None, pages: dict[int, str] | None = None) -> list[dict]:
+def run(body: dict, facts: list | None = None, links: dict | None = None, pages: dict[int, str] | None = None, seen: set[str] | None = None) -> list[dict]:
     """All checks, in the order of NAMES. `facts`: [[page, quote], ...] of the plan; `links`: which step says which fact; `pages`: the text of the
-    chapter page by page (module 4); None: the practice book of book.py, by its PDF pages."""
+    chapter page by page (module 4); None: the practice book of book.py, by its PDF pages. `seen`: the sentences a maths teacher said yes to."""
     out: list[dict] = []
 
     def put(name: str, problems: list[str], unknown: str = "") -> None:
@@ -74,7 +80,70 @@ def run(body: dict, facts: list | None = None, links: dict | None = None, pages:
     put("check after each step", _asked(lesson))
     put("short sentences", [f"{s.id}: {len(s.say.split())} words, at most {MOST_WORDS}." for s in lesson.steps if len(s.say.split()) > MOST_WORDS])
     out.append(_facts(lesson, facts or [], links or {}, pages))
+    out.append(_words(lesson, pages, seen or set()))
     return out
+
+
+def said(lesson: Lesson | dict) -> list[tuple[str, str, str]]:
+    """Every sentence the teacher says: (step, sentence, what he writes with it or "")."""
+    steps = lesson.steps if isinstance(lesson, Lesson) else [Lesson.model_validate(lesson).steps][0]
+    out = []
+    for s in steps:
+        if s.parts:
+            out += [(s.id, p.say.strip(), p.write) for p in s.parts if p.say.strip()]
+        elif s.say.strip():
+            out += [(s.id, s.say.strip(), "")]
+    return out
+
+
+def reading(write: str) -> str:
+    """How the program reads a line of the board aloud: "x + 7 = 15" is "x plus seven equals fifteen"."""
+    words: list[str] = []
+    for token in re.findall(r"\d+(?:\.\d+)?|[A-Za-z]|[−\-+×·÷=/()%]", write):
+        if token[0].isdigit():
+            words.append(_number(token))
+        elif token.isalpha():
+            words.append(token)
+        else:
+            words.append({"+": "plus", "−": "minus", "-": "minus", "×": "times", "·": "times", "÷": "divided by", "=": "equals", "/": "over", "%": "percent"}.get(token, ""))
+    text = " ".join(w for w in words if w)
+    return (text[:1].upper() + text[1:] + ".") if text else ""
+
+
+ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def _number(token: str) -> str:
+    if "." in token:
+        whole, part = token.split(".")
+        return f"{_number(whole)} point {' '.join(ONES[int(d)] for d in part)}"
+    n = int(token)
+    if n < 20:
+        return ONES[n]
+    if n < 100:
+        return TENS[n // 10] + (f"-{ONES[n % 10]}" if n % 10 else "")
+    if n < 1000:
+        return f"{ONES[n // 100]} hundred" + (f" and {_number(str(n % 100))}" if n % 100 else "")
+    if n < 1_000_000:
+        return f"{_number(str(n // 1000))} thousand" + (f" {_number(str(n % 1000))}" if n % 1000 else "")
+    return token
+
+
+def _words(lesson: Lesson, pages: dict[int, str] | None, seen: set[str]) -> dict:
+    """Every sentence stands in the chapter, or a maths teacher said yes to it, or it is the program's own (see OWN, FROM_BOOK, reading)."""
+    text = _plain(" ".join((pages if pages is not None else {n: t for n, t in enumerate(book.pages(), 1)}).values()))
+    seen = {_plain(x) for x in seen}
+    new = []
+    for step, sentence, write in said(lesson):
+        plain = _plain(sentence)
+        rest = next((plain[len(b):] for b in FROM_BOOK if plain.startswith(b)), None)
+        if plain in seen or OWN.match(plain) or (write and plain == _plain(reading(write))) or (text and (plain in text or (rest and rest.rstrip(".") in text))):
+            continue
+        new.append(f"{step}: “{sentence[:60]}”")
+    if not new:
+        return {"name": "words", "ok": True, "say": ""}
+    return {"name": "words", "ok": False, "say": f"{len(new)} sentences are not in the book: a maths teacher must look. " + "; ".join(new[:3])}
 
 
 def passed(checks: list[dict]) -> bool:
@@ -250,10 +319,17 @@ def _sums(lesson: Lesson) -> list[str]:
                         open_ones.append((step.id, a - b))
         if open_ones and not sympy.solve([e for _, e in open_ones], dict=True):
             problems.append(f"{open_ones[-1][0]}: the equations on this page do not fit together.")
-    # The spoken sentences, as the trainer checks an answer: what stands on the board gives the unknowns their values.
-    board = [text for page in pages(lesson) for _, text in page if "=" in text and not re.search(r"[A-Za-z]{2,}|\.\.\.", text)]
-    said = [s.say for s in lesson.steps if s.say] + [p.say for s in lesson.steps for p in s.parts]
-    problems += [f"Spoken: “{s}” is not right." for s in sums.wrong(said, [t.replace("²", "^2").replace("³", "^3") for t in board])]
+    # The spoken sentences, as the trainer checks an answer: what stands on the board gives the unknowns their values, page by page (on the
+    # next page x may be another number).
+    groups: list[list] = [[]]
+    for s in lesson.steps:
+        if s.event == "board.new_page":
+            groups.append([])
+        groups[-1].append(s)
+    for n, group in enumerate(groups):  # a question at the end of a page may announce what the next page works out
+        board = [p.write for s in group + (groups[n + 1] if n + 1 < len(groups) else []) for p in s.parts if "=" in p.write and not re.search(r"[A-Za-z]{2,}|\.\.\.", p.write)]
+        said = [s.say for s in group if s.say and not s.parts] + [p.say for s in group for p in s.parts]
+        problems += [f"Spoken: “{x}” is not right." for x in sums.wrong(said, [t.replace("²", "^2").replace("³", "^3") for t in board])]
     return list(dict.fromkeys(problems))
 
 

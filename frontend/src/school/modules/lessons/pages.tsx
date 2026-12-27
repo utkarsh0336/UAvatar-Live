@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { call, Refused, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { go, link } from "../../kit/router";
@@ -29,6 +29,10 @@ interface Row {
   practice: boolean;
   reviewed: Reviewed;
   passed: boolean;
+  unknown: number;
+  book_here: boolean;
+  maker_kind: "written" | "practice" | "model";
+  words_ok: boolean;
   changed_at: string;
 }
 interface Checked {
@@ -54,6 +58,8 @@ interface Detail extends Row {
   made_by: string;
   licence: string;
   book_url: string;
+  book_name: string;
+  section: string;
   versions?: { n: number; at: string; why: string; who: string | null }[];
   review?: { verdict: "yes" | "no"; remark: string; looked: string[]; at: string; who: string } | null;
 }
@@ -73,7 +79,7 @@ interface Chapter {
 
 const STATE_KIND = { draft: "warning", checked: "info", approved: "good", withdrawn: "bad" } as const;
 const REVIEW_KIND = { waits: "warning", yes: "good", no: "bad" } as const;
-const CHECK_NAMES = ["form", "rules", "timeline", "movements", "board", "sums", "check after each step", "short sentences", "facts"];
+const CHECK_NAMES = ["form", "rules", "timeline", "movements", "board", "sums", "check after each step", "short sentences", "facts", "words"];
 const LOOK = ["right", "sums", "level", "facts", "questions"] as const;
 const isTeacher = (me: Me) => me.roles.includes("teacher");
 
@@ -86,6 +92,49 @@ function ReviewPill({ reviewed }: { reviewed: Reviewed }) {
   return <Pill kind={REVIEW_KIND[reviewed]}>{t(`lessons.reviewed.${reviewed}`)}</Pill>;
 }
 const checkName = (name: string) => `lessons.check.${name.replace(/ /g, "_")}`;
+const WHY = new Set(["made", "changed", "practice"]);
+
+/** The language of the lesson, named in the language of the page: the lesson is in the language of its book. */
+function useLanguageName() {
+  const { language } = useTexts();
+  return (code: string) => {
+    try {
+      return new Intl.DisplayNames([language], { type: "language" }).of(code) ?? code;
+    } catch {
+      return code;
+    }
+  };
+}
+
+/** The licence of the book in the page's language; "NC" means: not for business use. Empty: module 4 does not pass it on yet. */
+function Licence({ lesson }: { lesson: { licence: string; book_url?: string } }) {
+  const { t } = useTexts();
+  if (!lesson.licence) return <span className="ls-muted">{t("lessons.licence.unknown")}</span>;
+  return (
+    <span>
+      {t("lessons.licence", { licence: "" })}<span dir="ltr" lang="en">{lesson.licence}</span>
+      {/\bNC\b/.test(lesson.licence) && <> · <b>{t("lessons.licence.nc")}</b></>}
+      {lesson.book_url && <> · <a href={lesson.book_url} target="_blank" rel="noreferrer noopener" className="ls-link">{t("lessons.book_link")}</a></>}
+    </span>
+  );
+}
+
+/** Where the lesson comes from, in the page's language; the name of the book stays as the book writes it. */
+function From({ lesson }: { lesson: Pick<Detail, "book_name" | "section" | "pages" | "book"> }) {
+  const { t } = useTexts();
+  return (
+    <span>
+      {t("lessons.from")} <cite dir="ltr" lang="en">{lesson.book_name || lesson.book}</cite> · <span className="ls-nowrap">{t("lessons.pages", { pages: ltr(lesson.pages) })}</span>
+    </span>
+  );
+}
+
+function ChecksPill({ r }: { r: Row }) {
+  const { t } = useTexts();
+  if (!r.passed) return <Pill kind="bad">{t("lessons.checks.not_all")}</Pill>;
+  if (!r.words_ok) return <Pill kind="warning">{t("lessons.checks.of", { n: CHECK_NAMES.length - 1, all: CHECK_NAMES.length })}</Pill>; // the maths teacher's column says why
+  return <Pill kind={r.unknown ? "warning" : "good"}>{r.unknown ? t("lessons.checks.read", { n: r.unknown }) : t("lessons.checks.all")}</Pill>;
+}
 
 // --- the list ---
 function Lessons({ me }: { me: Me }) {
@@ -114,11 +163,11 @@ function Lessons({ me }: { me: Me }) {
             rowKey={(r) => r.id}
             rows={pageOf(data, page, 10)}
             columns={[
-              { title: t("lessons.col.lesson"), cell: (r) => <a href={link(`/lessons/${r.id}`)} className="ls-link" dir="auto">{r.title}</a> },
-              { title: t("lessons.col.source"), cell: (r) => <span className="ls-muted" dir="auto">{r.book} · {t("lessons.pages", { pages: ltr(r.pages) })}</span> },
-              { title: t("lessons.col.state"), cell: (r) => <StatePill state={r.state} /> },
-              { title: t("lessons.col.checks"), cell: (r) => <Pill kind={r.passed ? "good" : "bad"}>{r.passed ? t("lessons.checks.all") : t("lessons.checks.not_all")}</Pill> },
-              { title: t("lessons.col.reviewed"), cell: (r) => (r.practice ? <ReviewPill reviewed={r.reviewed} /> : <span className="ls-muted">—</span>) },
+              { title: t("lessons.col.lesson"), cell: (r) => <a href={link(`/lessons/${r.id}`)} className="ls-link" dir="auto" lang={r.language}>{r.title}</a> },
+              { title: t("lessons.col.source"), cell: (r) => <span className="ls-muted"><span dir="ltr" lang="en">{r.book}</span> · <span className="ls-nowrap">{t("lessons.pages", { pages: ltr(r.pages) })}</span></span> },
+              { title: t("lessons.col.state"), cell: (r) => (r.book_here ? <StatePill state={r.state} /> : <Pill kind="bad">{t("lessons.book_gone")}</Pill>) },
+              { title: t("lessons.col.checks"), cell: (r) => <ChecksPill r={r} /> },
+              { title: t("lessons.col.reviewed"), cell: (r) => (r.practice || !r.words_ok || r.reviewed !== "waits" ? <ReviewPill reviewed={r.reviewed} /> : <span className="ls-muted">—</span>) },
               { title: t("lessons.col.changed"), cell: (r) => date(r.changed_at) },
             ]}
           />
@@ -130,6 +179,20 @@ function Lessons({ me }: { me: Me }) {
 }
 
 // --- a new lesson from a chapter ---
+/** A choice as a list of round buttons: every name is read in full, also on a phone (a select cuts long names of books). */
+function Radios<T>({ legend, hint, name, items, id, value, label, onChange }: {
+  legend: string; hint?: string; name: string; items: T[]; id: (x: T) => string; value: string; label: (x: T) => ReactNode; onChange: (id: string) => void;
+}) {
+  return (
+    <fieldset className="ls-radios">
+      <legend>{legend}</legend>
+      {hint && <p className="ls-muted">{hint}</p>}
+      {items.map((x) => <Check key={id(x)} type="radio" name={name} label={label(x)} checked={id(x) === value} onChange={() => onChange(id(x))} />)}
+    </fieldset>
+  );
+}
+const span = (c: Chapter) => `${c.first}-${c.last}`;
+
 function New({ me }: { me: Me }) {
   const { t } = useTexts();
   const { data: sources, error } = useCall<Source[]>("/lessons/sources");
@@ -144,8 +207,8 @@ function New({ me }: { me: Me }) {
   const chosen = sources?.find((s) => s.id === avatar) ?? sources?.find((s) => s.sets.length) ?? sources?.[0];
   const theSet = chosen?.sets.find((s) => s.id === set) ?? chosen?.sets[0];
   const theBook = theSet?.books.find((b) => b.id === bookId) ?? theSet?.books[0];
-  const { data: chapters } = useCall<Chapter[]>(theBook ? `/lessons/chapters?book_id=${encodeURIComponent(theBook.id)}` : "");
-  const theChapter = chapters?.find((c) => c.number === chapter);
+  const { data: chapters } = useCall<Chapter[]>(theBook && chosen ? `/lessons/chapters?book_id=${encodeURIComponent(theBook.id)}&avatar_id=${encodeURIComponent(chosen.id)}` : "");
+  const theChapter = chapters?.find((c) => span(c) === chapter);
 
   if (!isTeacher(me)) return <Notice kind="info" title={t("lessons.new.only_teacher")} />;
   const make = async (e: FormEvent) => {
@@ -183,26 +246,29 @@ function New({ me }: { me: Me }) {
             )}
             {chosen && chosen.sets.length > 0 && (
               <>
-                <Select label={t("lessons.new.set")} hint={t("lessons.new.set_hint")} value={theSet?.id ?? ""} onChange={(e) => (setSet(e.target.value), setBookId(""), setChapter(""))}
-                  options={chosen.sets.map((s) => ({ value: s.id, label: `${s.name} · ${t("lessons.grade", { n: s.grade })}` }))} />
+                <Radios legend={t("lessons.new.set")} hint={t("lessons.new.set_hint")} name="ls-set" items={chosen.sets} id={(x) => x.id} value={theSet?.id ?? ""}
+                  label={(x) => <><span dir="auto" lang={x.language}>{x.name}</span> · {t("lessons.grade", { n: x.grade })}</>} onChange={(id) => (setSet(id), setBookId(""), setChapter(""))} />
                 {theSet && !theSet.books.length && <Notice kind="info" title={t("lessons.new.no_book")} />}
                 {theBook && (
                   <>
-                    <Select label={t("lessons.new.book")} value={theBook.id} onChange={(e) => (setBookId(e.target.value), setChapter(""))}
-                      options={theSet!.books.map((b) => ({ value: b.id, label: b.title }))} />
-                    {chapters && chapters.length > 0 ? (
-                      <Select label={t("lessons.new.chapter")} value={chapter} onChange={(e) => setChapter(e.target.value)} required
-                        options={[{ value: "", label: t("lessons.new.choose") }, ...chapters.map((c) => ({ value: c.number, label: `${c.number} ${c.title} (${t("lessons.pages", { pages: ltr(`${c.first_printed}–${c.last_printed}`) })})` }))]} />
-                    ) : (
+                    <Radios legend={t("lessons.new.book")} name="ls-book" items={theSet!.books} id={(x) => x.id} value={theBook.id}
+                      label={(x) => <span dir="auto" lang={theSet!.language}>{x.title}</span>} onChange={(id) => (setBookId(id), setChapter(""))} />
+                    {!chapters && <Busy />}
+                    {chapters && chapters.length > 0 && (
+                      <Radios legend={t("lessons.new.chapter")} hint={t("lessons.new.chapter_hint")} name="ls-chapter" items={chapters} id={span} value={chapter}
+                        label={(c) => <><span dir="auto" lang={theSet!.language}>{[c.number, c.title].filter(Boolean).join(" ")}</span> · <span className="ls-nowrap">{t("lessons.pages", { pages: ltr(`${c.first_printed}–${c.last_printed}`) })}</span></>}
+                        onChange={setChapter} />
+                    )}
+                    {chapters && !chapters.length && (
                       <div className="ls-pages">
-                        <TextInput label={t("lessons.new.first")} type="number" inputMode="numeric" min={1} max={theBook.pages || undefined} value={first} onChange={(e) => setFirst(e.target.value)} required />
-                        <TextInput label={t("lessons.new.last")} type="number" inputMode="numeric" min={1} max={theBook.pages || undefined} value={last} onChange={(e) => setLast(e.target.value)} required
-                          hint={t("lessons.new.pages_hint", { n: theBook.pages })} />
+                        <TextInput label={t("lessons.new.first")} type="number" inputMode="numeric" min={1} value={first} onChange={(e) => setFirst(e.target.value)} required />
+                        <TextInput label={t("lessons.new.last")} type="number" inputMode="numeric" min={1} value={last} onChange={(e) => setLast(e.target.value)} required
+                          hint={t("lessons.new.pages_hint")} />
                       </div>
                     )}
                     <Wrong error={wrong} />
                     <div className="ks-row">
-                      <Button kind="primary" type="submit" icon="sparkle" disabled={busy || (chapters !== undefined && chapters.length > 0 && !theChapter)}>
+                      <Button kind="primary" type="submit" icon="sparkle" disabled={busy || !chapters || (chapters.length > 0 && !theChapter)}>
                         {busy ? t("lessons.new.making") : t("lessons.new.make")}
                       </Button>
                     </div>
@@ -231,12 +297,28 @@ function Checks({ checks }: { checks: Checked[] }) {
             <Pill kind={ok === true ? "good" : ok === false ? "bad" : "warning"}>{ok === true ? t("lessons.check.ok") : ok === false ? t("lessons.check.wrong") : t("lessons.check.unknown")}</Pill>
             <div>
               <b>{t(checkName(name))}</b>
-              {c?.say && <p className="ls-muted" dir="ltr" lang="en">{c.say}</p>}
+              {ok === null && <p className="ls-muted">{t(name === "facts" ? "lessons.check.unknown_facts" : "lessons.check.unknown_why")}</p>}
+              {ok === false && c?.say && (
+                <p className="ls-muted">{t("lessons.check.details")} <span dir="ltr" lang="en">{c.say}</span></p>
+              )}
             </div>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** What he says: a field of several lines, so that a long sentence is read in full also on a phone. */
+function Say({ value, readOnly, onChange }: { value: string; readOnly: boolean; onChange: (v: string) => void }) {
+  const { t } = useTexts();
+  const id = useId();
+  return (
+    <div className="uav-field">
+      <label className="uav-field__label" htmlFor={id}>{t("lessons.edit.say")}</label>
+      <textarea id={id} className="uav-input ls-area ls-area--say" dir="ltr" lang="en" maxLength={300} rows={2} value={value} readOnly={readOnly} required
+        onChange={(e) => onChange(e.target.value)} />
+    </div>
   );
 }
 
@@ -286,8 +368,7 @@ function Steps({ lesson, mine, onSaved }: { lesson: Detail; mine: boolean; onSav
                 <div key={j} className="ls-part">
                   <TextInput label={t("lessons.edit.write")} value={p.write} readOnly={!mine} dir="ltr" maxLength={80}
                     onChange={(e) => put(i, { parts: s.parts!.map((q, k) => (k === j ? { ...q, write: e.target.value } : q)) })} />
-                  <TextInput label={t("lessons.edit.say")} value={p.say} readOnly={!mine} dir="ltr" lang="en" maxLength={300}
-                    onChange={(e) => put(i, { parts: s.parts!.map((q, k) => (k === j ? { ...q, say: e.target.value } : q)) })} />
+                  <Say value={p.say} readOnly={!mine} onChange={(v) => put(i, { parts: s.parts!.map((q, k) => (k === j ? { ...q, say: v } : q)) })} />
                 </div>
               ))
             ) : s.event === "board.new_page" ? (
@@ -297,7 +378,7 @@ function Steps({ lesson, mine, onSaved }: { lesson: Detail; mine: boolean; onSav
                 {(s.event === "board.point" || s.event === "board.circle") && (
                   <TextInput label={t("lessons.edit.target")} value={s.target ?? ""} readOnly={!mine} dir="ltr" maxLength={80} onChange={(e) => put(i, { target: e.target.value })} />
                 )}
-                <TextInput label={t("lessons.edit.say")} value={s.say ?? ""} readOnly={!mine} dir="ltr" lang="en" maxLength={300} onChange={(e) => put(i, { say: e.target.value })} />
+                <Say value={s.say ?? ""} readOnly={!mine} onChange={(v) => put(i, { say: v })} />
                 {s.event === "ask.class" && (
                   <TextInput label={t("lessons.edit.wait")} type="number" min={2} max={30} value={String(s.wait ?? 4)} readOnly={!mine} onChange={(e) => put(i, { wait: Number(e.target.value) })} />
                 )}
@@ -325,12 +406,9 @@ function Facts({ lesson }: { lesson: Detail }) {
   const { t } = useTexts();
   return (
     <div className="ls-facts">
-      <p dir="ltr" lang="en">{lesson.source}</p>
-      {lesson.licence && (
-        <p>
-          {t("lessons.licence", { licence: lesson.licence })} · <a href={lesson.book_url} target="_blank" rel="noreferrer noopener" className="ls-link">{t("lessons.book_link")}</a>
-        </p>
-      )}
+      <p><From lesson={lesson} /></p>
+      <p><Licence lesson={lesson} /></p>
+      {lesson.source && <p className="ls-muted">{t("lessons.attribution")} <span dir="ltr" lang="en">{lesson.source}</span></p>}
       {!lesson.facts.length && <Empty title={t("lessons.facts.none")} />}
       <ol className="ls-fact-list">
         {lesson.facts.map((f) => (
@@ -346,6 +424,7 @@ function Facts({ lesson }: { lesson: Detail }) {
 
 function Lesson({ params, me }: { params: Record<string, string>; me: Me }) {
   const { t, date } = useTexts();
+  const languageName = useLanguageName();
   const { data, error, again } = useCall<Detail>(`/lessons/${params.id}`);
   const [lesson, setLesson] = useState<Detail>();
   const [busy, setBusy] = useState(false);
@@ -367,38 +446,39 @@ function Lesson({ params, me }: { params: Record<string, string>; me: Me }) {
   };
   if (error) return <Wrong error={error} again={again} />;
   if (!lesson) return <Busy />;
-  const blocked = lesson.state === "draft" ? t("lessons.approve.not_checked") : lesson.reviewed === "no" ? t("lessons.approve.said_no") : "";
+  const blocked = !lesson.book_here ? t("lessons.approve.book_gone") : lesson.reviewed === "no" ? t("lessons.approve.said_no")
+    : lesson.checks.some((c) => c.ok === false && c.name !== "words") ? t("lessons.approve.not_checked") : !lesson.words_ok ? t("lessons.approve.needs_maths_teacher") : "";
   return (
     <>
       <PageHead title={lesson.title} text={`${lesson.avatar} · ${lesson.set_name} · ${t("lessons.grade", { n: lesson.grade })}`}>
         <Button kind="ghost" onClick={() => go("/lessons")}>{t("lessons.back")}</Button>
         <Button icon="play" onClick={() => go(`/lessons/${lesson.id}/board`)}>{t("lessons.board.open")}</Button>
-        {mine && lesson.state !== "approved" && (
+        {mine && lesson.state !== "approved" && lesson.book_here && (
           <Button kind="primary" icon="check" disabled={busy || !!blocked} onClick={() => act("approve")}>{t("lessons.approve")}</Button>
         )}
         {mine && lesson.state === "approved" && <Button kind="danger" disabled={busy} onClick={() => act("withdraw")}>{t("lessons.withdraw")}</Button>}
       </PageHead>
       <div className="ls-status">
-        <StatePill state={lesson.state} />
-        {lesson.practice && <ReviewPill reviewed={lesson.reviewed} />}
+        {lesson.book_here ? <StatePill state={lesson.state} /> : <Pill kind="bad">{t("lessons.book_gone")}</Pill>}
+        <ReviewPill reviewed={lesson.reviewed} />
+        <Pill kind="info">{t("lessons.in_language", { language: languageName(lesson.language) })}</Pill>
         <span className="ls-muted">{t("lessons.version", { n: lesson.version })}</span>
         <span className="ls-muted">{t("lessons.minutes", { n: lesson.body.sound_minutes })}</span>
         {lesson.approved_by && lesson.approved_at && <span className="ls-muted">{t("lessons.approved_by", { name: lesson.approved_by, date: date(lesson.approved_at) })}</span>}
       </div>
+      <p className="ls-source"><From lesson={lesson} /> · <Licence lesson={lesson} /></p>
       <Wrong error={wrong} />
       {blocked && mine && <Notice kind="warning" title={blocked} />}
-      {lesson.practice && (
-        <Notice kind="info" title={t("lessons.practice.one")}>
-          <p>{lesson.maker}</p>
-        </Notice>
-      )}
+      <Notice kind="info" title={t(`lessons.maker.${lesson.maker_kind}`)}>
+        <p>{t(`lessons.maker.${lesson.maker_kind}_text`)}</p>
+      </Notice>
       <Card title={t("lessons.goals")}>
-        <ul className="ls-goals" dir="ltr" lang="en">{lesson.goals.map((g) => <li key={g}>{g}</li>)}</ul>
+        <ul className="ls-goals" dir="ltr" lang={lesson.language}>{lesson.goals.map((g) => <li key={g}>{g}</li>)}</ul>
       </Card>
       <Tabs
         label={lesson.title}
         tabs={[
-          { id: "steps", label: t("lessons.tab.steps"), panel: <Steps lesson={lesson} mine={mine} onSaved={again} /> },
+          { id: "steps", label: t("lessons.tab.steps"), panel: <Steps lesson={lesson} mine={mine && lesson.book_here} onSaved={again} /> },
           { id: "checks", label: t("lessons.tab.checks"), panel: <Checks checks={lesson.checks} /> },
           { id: "source", label: t("lessons.tab.source"), panel: <Facts lesson={lesson} /> },
           {
@@ -408,7 +488,7 @@ function Lesson({ params, me }: { params: Record<string, string>; me: Me }) {
               <ol className="ls-history">
                 {(lesson.versions ?? []).map((v) => (
                   <li key={v.n}>
-                    <b>{t("lessons.version", { n: v.n })}</b> · {date(v.at, { dateStyle: "medium", timeStyle: "short" })} · {v.who ?? t("lessons.by_program")} · <span dir="ltr" lang="en">{v.why}</span>
+                    <b>{t("lessons.version", { n: v.n })}</b> · {date(v.at, { dateStyle: "medium", timeStyle: "short" })} · {v.who ?? t("lessons.by_program")} · {WHY.has(v.why) ? t(`lessons.why.${v.why}`) : <span dir="ltr" lang="en">{v.why}</span>}
                   </li>
                 ))}
               </ol>
@@ -423,7 +503,7 @@ function Lesson({ params, me }: { params: Record<string, string>; me: Me }) {
 // --- on the board ---
 function OnTheBoard({ params }: { params: Record<string, string> }) {
   const { t } = useTexts();
-  const { data, error, again } = useCall<Shown & { state: State }>(`/lessons/${params.id}/board`);
+  const { data, error, again } = useCall<Shown & { state: State; book_here: boolean; book_name: string; section: string; pages: string; licence: string; book_url: string }>(`/lessons/${params.id}/board`);
   return (
     <>
       <PageHead title={data ? data.lesson.title : t("lessons.board.title")} text={t("lessons.board.about")}>
@@ -431,7 +511,9 @@ function OnTheBoard({ params }: { params: Record<string, string> }) {
       </PageHead>
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
-      {data && data.state !== "approved" && <Notice kind="info" title={t("lessons.board.not_approved")} />}
+      {data && <p className="ls-source"><From lesson={{ ...data, book: data.book_name }} /> · <Licence lesson={data} /></p>}
+      {data && !data.book_here && <Notice kind="bad" title={t("lessons.book_gone_text")} />}
+      {data && data.book_here && data.state !== "approved" && <Notice kind="info" title={t("lessons.board.not_approved")} />}
       {data && <Board shown={data} />}
     </>
   );
@@ -440,6 +522,7 @@ function OnTheBoard({ params }: { params: Record<string, string> }) {
 // --- the page for the maths teacher ---
 function Review({ me }: { me: Me }) {
   const { t, date } = useTexts();
+  const languageName = useLanguageName();
   const { data, error, again } = useCall<Detail[]>("/lessons/review");
   const [page, setPage] = useState(1);
   const [looked, setLooked] = useState<string[]>([]);
@@ -484,13 +567,14 @@ function Review({ me }: { me: Me }) {
               <ReviewPill reviewed={lesson.reviewed} />
             </div>
             <h3>{t("lessons.goals")}</h3>
-            <ul className="ls-goals" dir="ltr" lang="en">{lesson.goals.map((g) => <li key={g}>{g}</li>)}</ul>
+            <ul className="ls-goals" dir="ltr" lang={lesson.language}>{lesson.goals.map((g) => <li key={g}>{g}</li>)}</ul>
             <h3>{t("lessons.review.lesson")}</h3>
-            <ol className="ls-read" dir="ltr" lang="en">
+            <p className="ls-muted">{t("lessons.review.in_language", { language: languageName(lesson.language) })}</p>
+            <ol className="ls-read">
               {lesson.body.steps.filter((s) => s.say || s.parts?.length).map((s) => (
-                <li key={s.id}>
-                  {s.parts?.length ? <code className="ls-board-text">{s.parts.map((p) => p.write).join(" ")}</code> : s.say}
-                  {s.event === "ask.class" && <span className="ls-muted"> ({t("lessons.review.question")})</span>}
+                <li key={s.id} className="ls-said">
+                  <span>{s.parts?.length ? t("lessons.review.writes") : s.event === "ask.class" ? t("lessons.review.asks") : t("lessons.review.says")}</span>
+                  {s.parts?.length ? <code className="ls-board-text" dir="ltr">{s.parts.map((p) => p.write).join(" ")}</code> : <span dir="ltr" lang={lesson.language}>{s.say}</span>}
                 </li>
               ))}
             </ol>

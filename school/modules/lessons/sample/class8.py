@@ -22,7 +22,7 @@ LESSONS: list[dict] = [
                   [214, "When the signs are the same, the counters would be all the same color, so add them."],
                   [214, "When the signs are different, some counters would make neutral pairs; subtract to see how many are left."]],
         "steps": [
-            ["start", "Hello, class. I'm Eitan."],
+            ["start", "Hello, class. I'm Eitan, your AI teacher."],
             ["say", "Today we add positive and negative whole numbers. We call them integers."],
             ["say.together", "Think of counters. One counter is plus one, another is minus one. Together they make zero, a neutral pair.", {"fact": 0}],
             ["say", "When the signs are the same, we add, and the sum keeps that sign.", {"fact": 1}],
@@ -51,7 +51,7 @@ LESSONS: list[dict] = [
                   [247, "When the signs are the same, the quotient is positive, and when the signs are different, the quotient is negative."],
                   [248, "Remember, you can always check the answer to a division problem by multiplying."]],
         "steps": [
-            ["start", "Hello, class. I'm Eitan."],
+            ["start", "Hello, class. I'm Eitan, your AI teacher."],
             ["say", "Today we multiply and divide positive and negative numbers."],
             ["write", [["Five times three", "5 · 3"], ["equals fifteen.", " = 15"]]],
             ["write", [["Minus five times three", "−5 · 3"], ["equals minus fifteen.", " = −15"]]],
@@ -79,7 +79,7 @@ LESSONS: list[dict] = [
         "facts": [[350, "Similarly, when we add fractions with different denominators we have to convert them to equivalent fractions with a common denominator."],
                   [351, "To find the LCD of two fractions, we will find the LCM of their denominators."]],
         "steps": [
-            ["start", "Hello, class. I'm Eitan."],
+            ["start", "Hello, class. I'm Eitan, your AI teacher."],
             ["say", "Today we add fractions with different denominators."],
             ["say.together", "First we change each fraction into an equivalent fraction with a common denominator.", {"fact": 0}],
             ["say", "The best common denominator is the least common multiple of the denominators. We call it the L C D.", {"fact": 1}],
@@ -107,7 +107,7 @@ LESSONS: list[dict] = [
                   [453, "To convert a fraction to a decimal, divide the numerator of the fraction by the denominator of the fraction."],
                   [454, "The number 1.333… is called a repeating decimal."]],
         "steps": [
-            ["start", "Hello, class. I'm Eitan."],
+            ["start", "Hello, class. I'm Eitan, your AI teacher."],
             ["say", "Today we write fractions as decimals. The fraction bar means division.", {"fact": 0}],
             ["say", "So we divide the numerator of the fraction by its denominator.", {"fact": 1}],
             ["write", [["Three quarters", "3/4"], ["is three divided by four,", " = 3 ÷ 4"], ["which gives zero point seven five.", " = 0.75"]]],
@@ -132,7 +132,7 @@ LESSONS: list[dict] = [
                   [493, "Rate A rate compares two quantities of different units."],
                   [494, "Unit Rate A unit rate is a rate with denominator of 1 unit."]],
         "steps": [
-            ["start", "Hello, class. I'm Eitan."],
+            ["start", "Hello, class. I'm Eitan, your AI teacher."],
             ["say", "Today we compare quantities. A ratio compares two quantities measured with the same unit.", {"fact": 0}],
             ["say", "We write a ratio as a fraction, and we simplify it."],
             ["write", [["Twelve to twenty", "12 : 20"], ["as a fraction is twelve twentieths,", " = 12/20"], ["that is three fifths.", " = 3/5"]]],
@@ -158,7 +158,7 @@ LESSONS: list[dict] = [
                   [529, "To convert a percent to a decimal, we first convert it to a fraction and then change the fraction to a decimal."],
                   [533, "To convert a decimal to a percent, remember that percent means per hundred."]],
         "steps": [
-            ["start", "Hello, class. I'm Eitan."],
+            ["start", "Hello, class. I'm Eitan, your AI teacher."],
             ["say", "Today we learn about percent. A percent is a ratio whose denominator is one hundred.", {"fact": 0}],
             ["write", [["Thirty-six percent", "36%"], ["is thirty-six hundredths,", " = 36/100"], ["which is nine twenty-fifths.", " = 9/25"]]],
             ["say", "To write a percent as a decimal, we first write it as a fraction, and then as a decimal.", {"fact": 1}],
@@ -182,7 +182,7 @@ LESSONS: list[dict] = [
         "facts": [[699, "As we did before, we'll collect the variable terms to one side and the constants to the other side."],
                   [699, "Check the solution by substituting it into the original equation."]],
         "steps": [
-            ["start", "Hello, class. I'm Eitan."],
+            ["start", "Hello, class. I'm Eitan, your AI teacher."],
             ["say", "Today the unknown x stands on both sides of the equation."],
             ["write", [["Seven x plus five", "7x + 5"], ["equals six x plus two.", " = 6x + 2"]]],
             ["say", "We collect the x terms on one side and the numbers on the other side.", {"fact": 0}],
@@ -217,7 +217,7 @@ LESSONS: list[dict] = [
                   [767, "The side of the triangle opposite the 90° angle is called the hypotenuse, and the other two sides are called the legs."],
                   [767, "It states that in any right triangle, the sum of the squares of the two legs equals the square of the hypotenuse."]],
         "steps": [
-            ["start", "Hello, class. I'm Eitan."],
+            ["start", "Hello, class. I'm Eitan, your AI teacher."],
             ["say", "Two angles that add up to one hundred and eighty degrees are called supplementary.", {"fact": 0}],
             ["say", "Two angles that add up to ninety degrees are called complementary.", {"fact": 1}],
             ["write", [["Thirty degrees plus sixty degrees", "30° + 60°"], ["equals ninety degrees.", " = 90°"]]],
@@ -250,7 +250,7 @@ LESSONS: list[dict] = [
                   [865, "The degree of a polynomial is the highest degree of all its terms."],
                   [866, "Adding and subtracting monomials is the same as combining like terms."]],
         "steps": [
-            ["start", "Hello, class. I'm Eitan."],
+            ["start", "Hello, class. I'm Eitan, your AI teacher."],
             ["say", "Today we meet polynomials. A monomial is a polynomial with exactly one term.", {"fact": 0}],
             ["write", [["Five x squared is a monomial.", "5x²"]]],
             ["say", "A binomial has exactly two terms.", {"fact": 1}],
@@ -278,7 +278,7 @@ LESSONS: list[dict] = [
         "facts": [[625, "In algebra, we use the Distributive Property to remove parentheses as we simplify expressions."],
                   [626, "But we cannot add x and 4, since they are not like terms."]],
         "steps": [
-            ["start", "Hello, class. I'm Eitan."],
+            ["start", "Hello, class. I'm Eitan, your AI teacher."],
             ["say", "Today we remove brackets with the distributive property.", {"fact": 0}],
             ["write", [["Three times, in brackets, x plus four", "3(x + 4)"]]],
             ["say", "We cannot add x and four, because they are not like terms.", {"fact": 1}],

@@ -36,6 +36,10 @@ BOOK = {
 }
 
 
+# The title of one section of the book in module 4, as this module's practice data gives it there: "Prealgebra (OpenStax, first edition), section 3.2 Add Integers".
+SECTION_TITLE = f"{BOOK['title']} (OpenStax, first edition), section"
+
+
 def folder() -> Path:
     """%LOCALAPPDATA%/UAvatar-school/M21/books/openstax-prealgebra, the same for every session of this PC."""
     return home() / "M21" / "books" / BOOK["id"]

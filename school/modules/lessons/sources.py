@@ -8,6 +8,8 @@ without module 4, as school.offers.ask does it. This part never attaches or remo
 """
 from __future__ import annotations
 
+import re
+
 import psycopg
 
 from school.offers import ask
@@ -52,9 +54,33 @@ def text_of(passages: list[dict]) -> dict[int, str] | None:
     return pages
 
 
-def sections(book_id: str) -> list[dict]:
-    """The chapters of a book to choose from. Module 4 offers none yet: for its books the page asks for the first and the last page."""
-    if book_id != book.BOOK["id"]:
+HEADING = re.compile(r"^(\d{1,2}\.\d{1,2})\s+([A-Z][^\n]{3,80})$", re.M)
+MOST = 40
+
+
+def sections(c: psycopg.Connection, book_id: str, avatar_id: str | None) -> list[dict]:
+    """The chapters of a book to choose from, with the page numbers that the book prints. The free book of book.py has its own list; a book of
+    module 4 is read through knowledge.chapter (only one attached to this avatar): its headings such as "2.3 Solving Equations" begin a chapter;
+    without headings the whole book is one chapter, or parts of at most 40 pages."""
+    if book_id == book.BOOK["id"]:
+        return [{"number": s["number"], "title": s["title"], "first": s["first"], "last": s["last"], "first_printed": book.printed(s["first"]),
+                 "last_printed": book.printed(s["last"])} for s in book.sections()]
+    passages = chapter(c, book_id, None, None, avatar_id) if avatar_id else []
+    if not passages:
         return []
-    return [{"number": s["number"], "title": s["title"], "first": s["first"], "last": s["last"], "first_printed": book.printed(s["first"]),
-             "last_printed": book.printed(s["last"])} for s in book.sections()]
+    first, last, title = passages[0]["page"], passages[-1]["page"], passages[0]["book"]
+    starts: list[tuple[int, str, str]] = []
+    for p in passages:
+        for m in HEADING.finditer(p["text"]):
+            if not starts or starts[-1][1] != m[1]:
+                starts.append((p["page"], m[1], m[2].strip()))
+    out = []
+    for n, (page, number, name) in enumerate(starts):
+        end = starts[n + 1][0] - 1 if n + 1 < len(starts) else last
+        if end >= page:
+            out.append({"number": number, "title": name, "first": page, "last": min(end, page + MOST - 1)})
+    if not out:
+        out = [{"number": "", "title": title, "first": a, "last": min(a + MOST - 1, last)} for a in range(first, last + 1, MOST)]
+    return [o | {"first_printed": o["first"], "last_printed": o["last"]} for o in out]
+
+
