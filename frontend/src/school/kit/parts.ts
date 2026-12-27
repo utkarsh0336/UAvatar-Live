@@ -119,17 +119,24 @@ export interface Message {
   text: string;
   kind: "good" | "bad";
 }
-export function messages(stay = 5000) {
+/** More time (module 8, PDF A1.4): the factor the person chose, kept on <html data-more-time>; "none": a message stays until it is closed. */
+export const moreTime = (): number | null => {
+  const chosen = globalThis.document?.documentElement.dataset.moreTime;
+  return chosen === "none" ? null : Number(chosen) || 1;
+};
+export function messages(stay = 5000, longer = moreTime) {
   let shown: Message[] = [], last = 0;
   const listeners = new Set<() => void>();
   const change = (next: Message[]) => ((shown = next), listeners.forEach((l) => l()));
   const close = (id: number) => change(shown.filter((m) => m.id !== id));
   return {
-    /** A mistake stays twice as long: it is read more slowly. At most three at a time. */
+    /** A mistake stays twice as long: it is read more slowly. With more time longer still, or until it is closed. At most three at a time, and never the same twice:
+     * with "no time limit" five times "Saved." would stand there until somebody closes each of them. */
     tell(text: string, kind: Message["kind"] = "good") {
       const id = ++last;
-      change([...shown, { id, text, kind }].slice(-3));
-      setTimeout(() => close(id), kind === "bad" ? stay * 2 : stay);
+      change([...shown.filter((m) => m.text !== text || m.kind !== kind), { id, text, kind }].slice(-3));
+      const factor = longer();
+      if (factor !== null) setTimeout(() => close(id), (kind === "bad" ? stay * 2 : stay) * factor);
       return id;
     },
     close,

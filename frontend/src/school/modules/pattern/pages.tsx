@@ -71,4 +71,4 @@ function Write({ done, cancel }: { done: () => void; cancel: () => void }) {
   );
 }
 
-export const pages: Page[] = import.meta.env.DEV ? [{ path: "/pattern", title: "pattern.title", roles: ["teacher", "student"], menu: { order: 990, icon: "info" }, view: Notices }] : [];
+export const pages: Page[] = import.meta.env.DEV ? [{ path: "/pattern", title: "pattern.title", roles: ["teacher", "student"], menu: { order: 990, icon: "info", rare: true }, view: Notices }] : [];

@@ -16,8 +16,8 @@ export interface Page {
   title: string;
   /** Who sees it. The service checks it again: this only decides what is shown. */
   roles: Role[];
-  /** In the menu, sorted by `order`: module number times 10. */
-  menu?: { order: number; icon: IconName };
+  /** In the menu, sorted by `order`: module number times 10. `rare`: not needed every day; the simple mode of module 8 folds it away under "More". */
+  menu?: { order: number; icon: IconName; rare?: boolean };
   /** true: the whole screen without header and menu, for the big screen of a class. */
   bare?: boolean;
   /** true: also for visitors who are not signed in, and for every signed-in person. Such a page shows no school data, and its calls are open ones. */

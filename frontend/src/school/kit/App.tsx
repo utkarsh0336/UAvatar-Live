@@ -39,7 +39,8 @@ export function SchoolApp() {
     );
   else if (found) content = <found.page.view params={found.params!} me={me} />;
   else if (address !== "/") content = <Empty title={t("kit.not_found")} />;
-  if (found?.page.bare && own.includes(found.page)) return <><main ref={main} tabIndex={-1}>{content}</main><Messages /></>;
+  // The one button of module 8 for captions, text size, contrast, more time and simple mode: in the header of every page, in a corner of the big screen.
+  if (found?.page.bare && own.includes(found.page)) return <><main ref={main} tabIndex={-1}>{content}</main><Offered name="access.Button" me={me} floating /><Messages /></>;
 
   return (
     <div className="ks-app">
@@ -80,6 +81,7 @@ function Head({ me, visitor }: { me?: Me; visitor?: (typeof PAGES)[number] }) {
         </nav>
       )}
       <div className="ks-header__end">
+        <Offered name="access.Button" me={me} />
         <select className="ks-language" aria-label={t("kit.language")} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
           {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
         </select>
@@ -92,7 +94,8 @@ function Head({ me, visitor }: { me?: Me; visitor?: (typeof PAGES)[number] }) {
 }
 
 function Menu({ pages, address }: { pages: typeof PAGES; address: string }) {
-  const { t } = useTexts();
+  const { t, simple } = useTexts();
+  const [more, setMore] = useState(false);
   const shown = pages.filter((p) => p.menu).sort((a, b) => a.menu!.order - b.menu!.order);
   // only the item with the longest path that the address begins with is current: /reports/day is not also /reports
   const current = shown.filter((p) => address.startsWith(p.path)).sort((a, b) => b.path.length - a.path.length)[0]?.path;
@@ -100,17 +103,29 @@ function Menu({ pages, address }: { pages: typeof PAGES; address: string }) {
   useEffect(() => { // on a phone the menu is a strip that scrolls sideways: bring the current item into it
     if (strip.current && strip.current.scrollWidth > strip.current.clientWidth) strip.current.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [current]);
+  // simple mode (module 8): only what is needed every day; the rest is one click away, below it, so that nothing jumps
+  const rare = simple ? shown.filter((p) => p.menu!.rare && p.path !== current) : [];
+  const entry = (p: (typeof PAGES)[number]) => (
+    <li key={p.path}>
+      <a href={link(p.path)} aria-current={p.path === current ? "page" : undefined}>
+        <Icon name={p.menu!.icon} size={20} />
+        {t(p.title)}
+      </a>
+    </li>
+  );
   return (
     <nav className="ks-menu" aria-label={t("kit.menu")} ref={strip}>
       <ul>
-        {shown.map((p) => (
-          <li key={p.path}>
-            <a href={link(p.path)} aria-current={p.path === current ? "page" : undefined}>
-              <Icon name={p.menu!.icon} size={20} />
-              {t(p.title)}
-            </a>
+        {shown.filter((p) => !rare.includes(p)).map(entry)}
+        {rare.length > 0 && (
+          <li>
+            <button type="button" className="ks-menu__more" aria-expanded={more} onClick={() => setMore((m) => !m)}>
+              <Icon name={more ? "close" : "layout"} size={20} />
+              {t(more ? "kit.menu_less" : "kit.menu_more")}
+            </button>
           </li>
-        ))}
+        )}
+        {more && rare.map(entry)}
       </ul>
     </nav>
   );

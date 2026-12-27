@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, type Refused } from "../../kit/api";
 import { Offered } from "../../kit/offers";
 import { useTexts } from "../../kit/texts";
+import { moreTime } from "../../kit/parts";
 import { Icon } from "../../kit/ui";
 import { clockNow, fileOf, isHushed, sing, stepAt, unhush, useChannel, voice as newVoice, type Answer, type Clock, type Message, type Script, type Session, type State } from "./live";
 import { boardAt, Clip, drawBoard, drawTitle, lookFor, room, STAGE, Still, type Figure } from "./stage";
@@ -162,7 +163,9 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
         setCaption((c) => {
           const said = l.said && (performance.now() - l.said.since) / 1000 < Math.max(4, l.said.text.split(" ").length / 2.2) ? l.said.text : "";
           const next = m.answering ? "" : said || (m.kind === "lesson" && m.step ? m.step.say : "");
-          return m.answering ? c : next;
+          // more time (module 8): his last sentence stays there to be read until the next one comes, also while the lesson is stopped
+          const stays = moreTime() !== 1 && l.state !== "planned" && l.state !== "ended";
+          return m.answering || (stays && !next) ? c : next;
         });
         const kind = isHushed() ? "hushed" : l.state === "running" && !m.answering && m.at.t >= script.length - 0.05 ? "end" : m.kind;
         setShown((s) => (s.kind === kind ? s : { kind, part: 0 }));
@@ -208,7 +211,7 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
       }
       if (!gone) {
         playing.current = "";
-        setCaption("");
+        if (moreTime() === 1) setCaption("");
       }
     })();
     return () => {
@@ -224,12 +227,13 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
   return (
     <figure className={`cl-stage ${small ? "cl-stage--small" : ""}`} lang={script.language} dir={script.direction}>
       <canvas ref={canvas} width={STAGE.width} height={STAGE.height} role="img" aria-label={t("classroom.stage", { name })} />
-      <span className="cl-chip cl-chip--start" dir={dir} lang={language}><Icon name="sparkle" size={16} />{t("classroom.ai_teacher", { name })}</span>
-      <span className={`cl-chip cl-chip--end cl-chip--${lesson.listening ? "listen" : lesson.state}`} role="status" lang={language} dir={dir}>
-        <Icon name={lesson.listening ? "mic" : lesson.state === "running" ? "voice" : lesson.state === "taken_over" ? "user" : "pause"} size={16} />
-        {status}
-        {lesson.muted && <> · {t("classroom.status.muted")}</>}
-      </span>
+      <div className="cl-chips">
+        <span className="cl-chip" dir={dir} lang={language}><Icon name="sparkle" size={16} />{t("classroom.ai_teacher", { name })}</span>
+        <span className={`cl-chip cl-chip--${lesson.listening ? "listen" : lesson.state}`} role="status" lang={language} dir={dir}>
+          <Icon name={lesson.listening ? "mic" : lesson.state === "running" ? "voice" : lesson.state === "taken_over" ? "user" : "pause"} size={16} />
+          <span>{status}{lesson.muted && <> · {t("classroom.status.muted")}</>}</span>
+        </span>
+      </div>
       {lesson.state === "taken_over" && <p className="cl-banner" lang={language} dir={dir}>{t("classroom.banner.taken_over")}</p>}
       {lesson.line === "lost" && <p className="cl-banner cl-banner--line" lang={language} dir={dir}>{t("classroom.banner.line")}</p>}
       {lesson.answer?.a.practice && shown.kind === "answer" && <p className="cl-tag" lang={language} dir={dir}>{t("classroom.practice.title")} {t(`classroom.practice.${lesson.answer.a.practice}`)}</p>}

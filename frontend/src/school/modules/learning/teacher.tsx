@@ -51,6 +51,8 @@ export interface QuizRow {
   started: boolean;
   sent: boolean;
   points: number | null;
+  /** of the student who asks: his own time is minutes times this; null: no time limit for him (module 8) */
+  more_time: number | null;
 }
 interface QuizOut extends QuizRow {
   items: Item[];

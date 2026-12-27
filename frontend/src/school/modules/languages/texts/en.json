@@ -103,5 +103,7 @@
   "languages.files.unfit.one": "{n} file does not fit: see the list.",
   "languages.files.unfit.other": "{n} files do not fit: see the list.",
   "problem.too_many_files": "At most 10 files at once.",
-  "problem.practice_refusal": "Practice: this is how a refusal of the service looks."
+  "problem.practice_refusal": "Practice: this is how a refusal of the service looks.",
+  "languages.parts.extra": "More, only when asked for",
+  "languages.parts.extra_in": "In simple mode this waits under one line; one click opens it. Otherwise it is simply there."
 }

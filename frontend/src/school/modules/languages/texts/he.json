@@ -109,5 +109,7 @@
   "languages.files.unfit.many": "{n} קבצים לא מתאימים: ראו ברשימה.",
   "languages.files.unfit.other": "{n} קבצים לא מתאימים: ראו ברשימה.",
   "problem.too_many_files": "עד 10 קבצים בבת אחת.",
-  "problem.practice_refusal": "תרגול: כך נראה סירוב של השירות."
+  "problem.practice_refusal": "תרגול: כך נראה סירוב של השירות.",
+  "languages.parts.extra": "עוד, רק כשמבקשים",
+  "languages.parts.extra_in": "במצב פשוט זה מחכה בשורה אחת, ולחיצה אחת פותחת אותו. אחרת זה פשוט כאן."
 }

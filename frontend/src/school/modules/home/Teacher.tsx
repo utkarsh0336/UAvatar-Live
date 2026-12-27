@@ -38,7 +38,7 @@ export function TeacherCard({ who }: { who: string }) {
       <span className="ho-portrait__chip"><span className="ho-dot" aria-hidden="true" />{t("home.teacher.ai")}</span>
       <span className="ho-portrait__text">
         <b>{named(data)}</b>
-        <span>{t(who === "platform" ? "home.teacher.example" : "home.teacher.yours")}</span>
+        <span className="ks-more">{t(who === "platform" ? "home.teacher.example" : "home.teacher.yours")}</span>
         <span className="ho-portrait__go">{t("home.teacher.meet")}</span>
       </span>
     </a>

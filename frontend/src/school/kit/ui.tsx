@@ -12,7 +12,7 @@ export function Dialog(props: ComponentProps<typeof Box>) {
   return <Box closeLabel={t("kit.close")} {...props} />;
 }
 // The newer parts: tabs, choosing files, progress, pages of a long list, the message after saving, charts, mathematics from left to right.
-export { BarChart, FileDrop, Formula, Messages, Pager, Progress, Tabs, tell, type Bar, type Tab } from "./ui-more";
+export { BarChart, Extra, FileDrop, Formula, Messages, Pager, Progress, Tabs, tell, type Bar, type Tab } from "./ui-more";
 export { bytes, keepMath, ltr, pageCount, pageOf } from "./parts";
 
 /** The buttons of the website: primary once on a page, secondary for the rest, ghost inside tables, danger for what cannot be undone.

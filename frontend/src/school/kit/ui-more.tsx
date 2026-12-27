@@ -151,6 +151,19 @@ export function Pager({ page, pages, onPage, label }: { page: number; pages: num
   );
 }
 
+/** What is only more to look at: numbers, tables, what was before. In the simple mode of module 8 it is folded away under one line, and one click opens it;
+ * otherwise it is simply there. */
+export function Extra({ title, children }: { title: string; children: ReactNode }) {
+  const { simple } = useTexts();
+  if (!simple) return <>{children}</>;
+  return (
+    <details className="ks-extra">
+      <summary>{title}</summary>
+      <div className="ks-extra__in">{children}</div>
+    </details>
+  );
+}
+
 const told = messages();
 /** The short message after saving: `tell(t("kit.saved"))`, or `tell(text, "bad")`. It shows at the bottom of the page and goes by itself. */
 export const tell = told.tell;

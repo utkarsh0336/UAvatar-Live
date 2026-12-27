@@ -3,7 +3,7 @@ import { call, Refused, useCall } from "../../kit/api";
 import { link } from "../../kit/router";
 import { nextTab } from "../../kit/parts";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Dialog, Empty, Notice, PageHead, Pill, Progress, Wrong, tell } from "../../kit/ui";
+import { Busy, Button, Card, Dialog, Empty, Extra, Notice, PageHead, Pill, Progress, Wrong, tell } from "../../kit/ui";
 import { Answered, named, number, Question, ready, Said, type Given, type Item, type Marked, type Way } from "./parts";
 import type { QuizRow } from "./teacher";
 import { MarkPill } from "./teacher";
@@ -64,7 +64,7 @@ export function MyQuizzes() {
               <h2><Said text={q.title} lang={q.language} /></h2>
               <p className="ln-muted">
                 {t("learning.questions_n", { n: q.questions })}
-                {q.minutes ? ` · ${t("learning.minutes_n", { n: q.minutes })}` : ""}
+                {q.minutes ? ` · ${q.more_time === null ? t("learning.no_clock") : t("learning.minutes_n", { n: Math.round(q.minutes * q.more_time) })}` : ""}
                 {q.due_at ? ` · ${t("learning.due", { date: date(q.due_at) })}` : ""}
               </p>
               {marks ? <p className="ln-score">{t("learning.n_of", { n: q.points!, of: q.marks })}</p> : q.state === "closed" || q.sent ? <p className="ln-muted">{t("learning.mine.wait_marks")}</p> : null}
@@ -122,6 +122,11 @@ export function Play({ params }: { params: Record<string, string> }) {
     const i = setInterval(() => setTick(Date.now()), 1000);
     return () => clearInterval(i);
   }, []);
+  // more time chosen while the quiz runs (module 8): the service has it now, so the clock is asked for again
+  useEffect(() => {
+    window.addEventListener("uav-access-saved", again);
+    return () => window.removeEventListener("uav-access-saved", again);
+  }, [again]);
   // the newest question that the teacher showed comes into view by itself
   const shown = data?.items.length ?? 0;
   useEffect(() => void (q?.place === "class" && shown && setAt(shown - 1)), [q?.place, shown]);
@@ -197,6 +202,7 @@ export function Play({ params }: { params: Record<string, string> }) {
       <div className="ln-play">
         <Progress label={t("learning.play.answered", { n: done, of: q.questions })} value={done} max={q.questions} />
         {left !== null && !closed && <p className={`ln-time ${left < 120000 ? "ln-time--short" : ""}`} role="timer" aria-live={left < 120000 ? "polite" : "off"}>{t("learning.play.left", { n: Math.max(1, Math.ceil(left / 60000)) })}</p>}
+        {q.minutes && left === null && !closed && q.place === "home" && <p className="ln-time">{t("learning.no_clock")}</p>}
         {over && <Notice kind="warning" title={t("learning.play.over")} />}
         {q.sent && <Notice kind="good" title={t("learning.play.handed_in")}><p>{t("learning.play.no_marks_yet")}</p><a className="uav-btn uav-btn--secondary" href={link("/learning/mine")}>{t("learning.play.back")}</a></Notice>}
         {q.state === "closed" && !q.sent && <Notice kind="info" title={t("learning.play.closed")} />}
@@ -208,6 +214,7 @@ export function Play({ params }: { params: Record<string, string> }) {
           </Notice>
         )}
         {q.place === "class" && q.state === "open" && <Notice kind="info" title={t("learning.play.in_class")} />}
+        <Extra title={t("learning.play.questions")}>
         {/* one stop for the Tab key: the arrows go from question to question (in the direction of the eye), Home and End to the first and last */}
         <nav className="ln-dots" aria-label={t("learning.play.questions")} onKeyDown={(e) => {
           const next = nextTab(at, e.key, data.items.length, getComputedStyle(e.currentTarget).direction === "rtl");
@@ -222,6 +229,7 @@ export function Play({ params }: { params: Record<string, string> }) {
             </button>
           ))}
         </nav>
+        </Extra>
         {item && draft && (
           <Card>
             <Question item={item} of={q.questions} lang={q.language} given={draft.given} way={draft.way} locked={sent(item.id) || closed}

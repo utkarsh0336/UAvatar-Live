@@ -397,6 +397,35 @@ def test_more_time_of_module_8(client, as_, made, monkeypatch):
     assert 29 < minutes <= 30 and started["more_time"] == 1.5
 
 
+def test_more_time_chosen_after_the_start_counts_at_once(client, as_, made, monkeypatch):
+    """The clock runs, and he opens the one button of module 8 only now: half as much again, double, no limit. It never gets shorter, and his answer is not late."""
+    help = {"more_time": 1.0}
+    monkeypatch.setattr(api, "ask", lambda what, *a, stand_in, **k: help if what == "access.settings" else stand_in)
+    quiz = made(minutes=10)
+    do(client, as_, quiz, "open")
+    client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
+    with db.pool().connection() as c:  # he began twelve minutes ago: over since two minutes
+        c.execute("update learning.attempt set started_at = now() - interval '12 minutes', until = now() - interval '2 minutes' where quiz_id = %s", (quiz["id"],))
+
+    def left():
+        now = client.get(f"/learning/quizzes/{quiz['id']}/play", headers=as_(S)).json()
+        return now["until"] and round((datetime.fromisoformat(now["until"]) - datetime.fromisoformat(now["now"])).total_seconds() / 60)
+    listed = lambda: next(q for q in client.get("/learning/quizzes", headers=as_(S)).json() if q["id"] == quiz["id"])["more_time"]  # noqa: E731
+    assert left() == -2 and listed() == 1.0
+    help["more_time"] = 1.5
+    assert left() == 3 and listed() == 1.5, "the list of his quizzes says his own time too"
+    assert give(client, as_, quiz, quiz["items"][0]).json()["late"] is False
+    help["more_time"] = 2.0
+    assert left() == 8
+    help["more_time"] = None
+    assert left() is None and listed() is None, "no clock"
+    with db.pool().connection() as c:
+        c.execute("update learning.attempt set started_at = now() - interval '3 hours', until = now() - interval '2 hours' where quiz_id = %s", (quiz["id"],))
+    assert give(client, as_, quiz, quiz["items"][1]).json()["late"] is False, "no limit: three hours later it still counts"
+    help["more_time"] = 1.0
+    assert left() == -120, "back to the time of everybody"
+
+
 def test_no_time_limit_of_module_8_and_normal_time_without_it(client, as_, made, monkeypatch):
     """Module 8 gives more_time None: no time limit for this student, no clock, answers taken until the teacher closes, also after the due time.
     Without module 8 (the stand-in): the normal time."""

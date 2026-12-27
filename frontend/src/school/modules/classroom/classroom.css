@@ -11,9 +11,9 @@
 .cl-stage { position: relative; margin: 0; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--uav-r-lg); overflow: hidden; background: #1b1e23; box-shadow: var(--uav-shadow-card); }
 .cl-stage canvas { display: block; width: 100%; height: 100%; }
 .cl-stage--empty { display: grid; place-items: center; color: #fff; }
-.cl-chip { position: absolute; top: 2.5%; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--uav-r-pill); background: rgba(17, 24, 39, 0.72); color: #fff; font-size: clamp(0.7rem, 1.1vw, 1rem); font-weight: var(--uav-fw-semibold); backdrop-filter: blur(6px); }
-.cl-chip--start { inset-inline-start: 2%; }
-.cl-chip--end { inset-inline-end: 2%; }
+/* two labels in one row that breaks: "AI teacher" is never covered by what he does now, whatever the size of the text */
+.cl-chips { position: absolute; top: 2.5%; inset-inline: 2%; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px; pointer-events: none; }
+.cl-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--uav-r-pill); background: rgba(17, 24, 39, 0.72); color: #fff; font-size: clamp(0.7rem, 1.1vw, 1rem); font-weight: var(--uav-fw-semibold); backdrop-filter: blur(6px); }
 .cl-chip--running { background: rgba(21, 128, 61, 0.85); }
 .cl-chip--listen { background: var(--uav-violet-700); box-shadow: var(--uav-glow); animation: cl-pulse 1.2s var(--uav-ease) infinite alternate; }
 .cl-chip--paused, .cl-chip--taken_over { background: rgba(146, 64, 14, 0.9); }
@@ -57,7 +57,7 @@
 .cl-ask__text .uav-field { flex: 1 1 14rem; }
 .cl-pictures { border: 0; padding: 0; margin: 0; display: grid; gap: var(--uav-s-2); }
 .cl-pictures legend { font-weight: var(--uav-fw-medium); margin-block-end: var(--uav-s-2); }
-.cl-pictures__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--uav-s-3); }
+.cl-pictures__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); gap: var(--uav-s-3); }
 .cl-picture { display: grid; justify-items: center; gap: var(--uav-s-2); min-height: 6rem; padding: var(--uav-s-3); border: 1px solid var(--uav-border-strong); border-radius: var(--uav-r-md); background: var(--uav-surface); color: var(--uav-ink); font: inherit; text-align: center; cursor: pointer; }
 .cl-picture svg { color: var(--uav-violet-700); }
 .cl-picture:hover { border-color: var(--uav-violet-400); background: var(--uav-violet-50); }
@@ -89,7 +89,7 @@
 .cl-question__head .ks-pill { margin-inline-start: auto; }
 .cl-proposal { margin: 0; padding: var(--uav-s-3) var(--uav-s-4); border-inline-start: 4px solid var(--uav-violet-400); background: var(--uav-violet-50); border-radius: var(--uav-r-sm); }
 .cl-hands { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-3) var(--uav-s-4); border-radius: var(--uav-r-md); background: var(--uav-warning-bg); color: var(--uav-warning-ink); }
-.cl-seats { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--uav-s-3); }
+.cl-seats { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); gap: var(--uav-s-3); }
 .cl-seat { position: relative; display: grid; gap: 2px; align-content: start; padding: var(--uav-s-3); border: 1px dashed var(--uav-border-strong); border-radius: var(--uav-r-md); background: var(--uav-bg); }
 .cl-seat--here { border-style: solid; border-color: var(--uav-success); background: var(--uav-success-bg); }
 .cl-seat--hand { border-color: var(--uav-warning-ink); box-shadow: 0 0 0 2px var(--uav-warning-bg); }
