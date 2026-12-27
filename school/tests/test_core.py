@@ -1,6 +1,7 @@
 """The parts that everybody uses. The first tests look at the tables of ALL modules: a new table without the wall between schools makes them red."""
 from __future__ import annotations
 
+import hashlib
 import uuid
 
 import psycopg
@@ -10,12 +11,14 @@ from school import db, events, ids, rights
 from school.app import application, names
 from school.people import by_email
 from school.problems import Refused
+from school.settings import REPO
 
 NO_SCHOOL = {"core.school", "core.platform_person"}  # these two are looked at below. A module names its own here only with a reason beside it
 # Module 3: the secrets of UAvatar's own people, the sessions and the tries to sign in belong to no school, or to people of all schools before it is known who it is.
 # Only the role school_door reads them; the service of a school has no right on them at all (school/modules/people/tests/test_sign_in.py tries it).
 NO_SCHOOL |= {"people.platform_secret", "people.session", "people.attempt"}
 NO_SCHOOL |= {"core.platform_audit"}  # what the people of UAvatar itself did: they belong to no school (events.audit)
+NO_SCHOOL |= {"licences.plan", "licences.counter"}  # module 12: UAvatar's plans and the counter of its invoice numbers belong to no school. Only school_platform writes them; a school reads only the plans of its own licences
 NO_SCHOOL |= {f"knowledge.{t}" for t in ("book", "passage", "kset", "set_book", "attached")}  # module 4: UAvatar's own knowledge base. Only the role school_knowledge writes; a school reads approved rows, never another school's (owner_school), through row level security
 NO_SCHOOL |= {f"machines.{t}" for t in ("state", "day", "alarm")}  # module 15: the servers, GPUs and alarms of UAvatar itself. Only the role school_machines reads them; a school has no right on them at all (school/modules/machines/tests)
 MADE_BY_POSTGRES = ("pg_catalog", "information_schema", "public", "pg_toast")
@@ -225,3 +228,22 @@ def test_a_stand_in_only_in_practice(monkeypatch):
     monkeypatch.setenv("SCHOOL_LIVE", "1")
     with pytest.raises(RuntimeError):
         ask("nobody.nothing", stand_in=True)
+
+
+def test_a_database_that_ran_the_first_text_goes_on():
+    """0001_core.sql once made the extension `vector`, whose library ends the database on a processor without AVX-512. Nobody used it, so the line is gone; who has it keeps it."""
+    name = "school/core/migrations/0001_core.sql"
+    now = (REPO / name).read_text("utf-8").replace("\r\n", "\n")
+    first = now.replace("create schema core;\n", "create extension if not exists vector;\ncreate schema core;\n", 1)
+    assert hashlib.sha256(first.encode()).hexdigest() == db.FIRST_TEXT[name], "that line is all that may differ. A correction is a new file"
+    mark = lambda c, value: c.execute("update public.migration set hash = %s where file = %s", (value, name))
+    with psycopg.connect(db.address(), autocommit=True) as c:
+        try:
+            mark(c, db.FIRST_TEXT[name])
+            assert db.migrate() == []
+            mark(c, "another text")
+            with pytest.raises(RuntimeError, match="was changed after it had run"):
+                db.migrate()
+        finally:
+            mark(c, hashlib.sha256(now.encode()).hexdigest())
+    assert not [f.name for f in db.files() if "create extension" in f.read_text("utf-8").lower()], "an extension has to run on every processor: docs/school/PACKAGES.md"

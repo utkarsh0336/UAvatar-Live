@@ -1,4 +1,4 @@
-import { useId, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { Icon, type IconName } from "../../components/Icon";
 import type { Refused } from "./api";
 import { useTexts } from "./texts";
@@ -15,11 +15,22 @@ export function Dialog(props: ComponentProps<typeof Box>) {
 export { BarChart, FileDrop, Formula, Messages, Pager, Progress, Tabs, tell, type Bar, type Tab } from "./ui-more";
 export { bytes, keepMath, ltr, pageCount, pageOf } from "./parts";
 
-/** The buttons of the website: primary once on a page, secondary for the rest, ghost inside tables, danger for what cannot be undone. */
-export function Button({ kind = "secondary", icon, small, children, className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "ghost" | "danger"; icon?: IconName; small?: boolean }) {
+/** The buttons of the website: primary once on a page, secondary for the rest, ghost inside tables, danger for what cannot be undone.
+ * Busy while its work runs, so that a second click does nothing: when onClick gives back a promise, until it is settled; `busy` for the button of a form. */
+export function Button({ kind = "secondary", icon, small, busy, children, className = "", onClick, disabled, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "ghost" | "danger"; icon?: IconName; small?: boolean; busy?: boolean }) {
+  const [working, setWorking] = useState(false), running = useRef(false), now = busy || working;
+  const click: typeof onClick = (e) => {
+    if (running.current || busy) return e.preventDefault();
+    const work = (onClick as ((e: unknown) => unknown) | undefined)?.(e) as PromiseLike<unknown> | undefined;
+    if (typeof work?.then !== "function") return;
+    const stop = () => ((running.current = false), setWorking(false));
+    running.current = true;
+    setWorking(true);
+    work.then(stop, stop);
+  };
   return (
-    <button type="button" {...rest} className={`uav-btn uav-btn--${kind} ${small ? "ks-btn--small" : ""} ${className}`}>
-      {icon && <Icon name={icon} size={18} />}
+    <button type="button" {...rest} onClick={click} disabled={disabled} aria-busy={now || rest["aria-busy"] || undefined} aria-disabled={now || rest["aria-disabled"] || undefined} className={`uav-btn uav-btn--${kind} ${small ? "ks-btn--small" : ""} ${now ? "ks-btn--busy" : ""} ${className}`}>
+      {now ? <span className="ks-spin" aria-hidden="true" /> : icon && <Icon name={icon} size={18} />}
       {children}
     </button>
   );
@@ -99,11 +110,15 @@ export function Notice({ kind = "info", title, children }: { kind?: "good" | "wa
   );
 }
 
-/** What the service said when it said no, in the language of the user, with "Try again" if there is a way to try. */
-export function Wrong({ error, again }: { error?: Refused; again?: () => void }) {
+/**
+ * What the service said when it said no, in the language of the user, with "Try again" if there is a way to try.
+ * A field that is not filled in right (wrong_input) is named with the label of the form: `fields` = {name: label}. The words of the service's checks never show.
+ */
+export function Wrong({ error, again, fields }: { error?: Refused; again?: () => void; fields?: Record<string, string> }) {
   const { t } = useTexts();
   if (!error) return null;
-  const own = `problem.${error.problem.code}`, say = t(own);
+  const label = error.problem.field ? fields?.[error.problem.field] : undefined;
+  const own = error.problem.code === "wrong_input" && label ? "problem.wrong_field" : `problem.${error.problem.code}`, say = t(own, { field: label ?? "" });
   return (
     <Notice kind="bad" title={say === own ? error.problem.say : say}>
       {error.problem.do && say === own && <p>{error.problem.do}</p>}
