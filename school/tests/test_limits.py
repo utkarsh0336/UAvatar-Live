@@ -107,3 +107,25 @@ def test_module_4_answers_itself_up_to_its_limit(database):
     assert got["status"] == 413 and got["read"] == 0, got
     got = call("POST", "/knowledge/admin/books", who="platform@uavatar", kind="application/pdf", total=62 * MB, query=b"title=x", length=False)
     assert got["status"] == 413 and got["read"] <= 61 * MB and "60 MB" in got["answer"]["say"], "its own words, before the door's limit"
+
+
+def test_a_module_may_look_at_every_call_before_anything_else(client):
+    """school.limits.LOOKS: also at a call that does not exist, and at one from a strange page. The answer of the look is the answer."""
+    from school import limits
+    from school.problems import Refused
+    seen = []
+
+    async def look(request):
+        seen.append(request.url.path)
+        return Refused(400, "Not like this.", code="looked") if request.url.query == "stop" else None
+
+    limits.LOOKS.append(look)
+    try:
+        assert client.get("/health").status_code == 200
+        for path in ("/health?stop", "/no/such/call?stop"):
+            answer = client.get(path)
+            assert answer.status_code == 400 and answer.json()["code"] == "looked"
+        assert client.post("/me?stop", headers={"Origin": "http://strange.example"}).json()["code"] == "looked"
+        assert seen == ["/health", "/health", "/no/such/call", "/me"]
+    finally:
+        limits.LOOKS.remove(look)

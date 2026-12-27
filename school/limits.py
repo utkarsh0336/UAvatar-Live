@@ -11,7 +11,7 @@ For a call that takes files the person must be signed in before a single byte is
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import anyio
 from starlette.exceptions import HTTPException
@@ -19,6 +19,10 @@ from starlette.requests import Request
 
 from .people import WAYS
 from .problems import Refused
+
+# What a module looks at before anything else happens with a request, for every address of the service, also one that does not exist: it gives back the refusal,
+# or None. Module 11 finds a key for other programs that somebody wrote into an address. It runs with every call, so it is quick; for the database it takes a thread.
+LOOKS: list[Callable[[Request], Awaitable[Refused | None]]] = []
 
 MOST_BYTES = 1024 * 1024  # 1 MB: every call that takes no files
 

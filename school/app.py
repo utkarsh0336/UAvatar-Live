@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic_core.core_schema import ErrorType
 from starlette.exceptions import HTTPException
 
-from .limits import BodyLimit, NotSignedIn, TooLarge, too_large
+from .limits import LOOKS, BodyLimit, NotSignedIn, TooLarge, too_large
 from .people import Person, need
 from .problems import Refused
 from .settings import MODULES, page, port, practice
@@ -80,6 +80,9 @@ def _failed(_: Request, e: Exception) -> JSONResponse:
 
 async def _door(request: Request, go):
     """A change may only come from our own pages, or from a program without a browser (it sends no Origin). No answer is kept anywhere."""
+    for look in LOOKS:
+        if no := await look(request):
+            return _answer(no)
     origin = request.headers.get("origin")
     if origin and request.method not in ("GET", "HEAD") and origin not in _ours(request):
         return _answer(Refused(403, "This page may not do that.", code="strange_page"))
