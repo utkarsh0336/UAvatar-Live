@@ -190,5 +190,6 @@
   "classroom.not_here": "not here yet",
   "classroom.mark_here": "Mark as here",
   "classroom.mark_here_named": "Mark as here: {name}",
-  "classroom.status.at_end": "Lesson finished · waiting for the teacher"
+  "classroom.status.at_end": "Lesson finished · waiting for the teacher",
+  "classroom.status.quiz": "A question for the class"
 }
