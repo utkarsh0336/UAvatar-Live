@@ -29,6 +29,10 @@
 .ln-key, .ln-answer { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--uav-s-2); padding: var(--uav-s-2) var(--uav-s-3); border-radius: var(--uav-r-md); background: var(--uav-bg); }
 .ln-answer { background: var(--uav-violet-50); }
 .ln-pairs { margin: 0; padding-inline-start: var(--uav-s-5); }
+.ln-pairs li > span[aria-hidden] { margin-inline: 0.35em; }
+.ln-scroll { max-inline-size: 100%; overflow-x: auto; }
+.ln-scroll:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
+.ln-nowrap { white-space: nowrap; }
 .ln-answered-many { display: inline-flex; flex-wrap: wrap; gap: var(--uav-s-1) var(--uav-s-3); }
 /* a numbered or lettered list: the mark first in reading order, apart from the text and never mistaken for a part of it (no full stop: "9 .1" is not 9.1) */
 .ln-listed { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--uav-s-2); }
@@ -108,7 +112,7 @@
 .ln-sheet__who dd { flex: 1; margin: 0; border-block-end: 1px solid var(--uav-ink); min-block-size: 1.2em; }
 .ln-sheet__list { list-style: none; padding: 0; margin: var(--uav-s-5) 0 0; display: grid; gap: var(--uav-s-5); }
 .ln-sheet__q { break-inside: avoid; display: grid; gap: var(--uav-s-2); }
-.ln-sheet__text { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2mm 3mm; }
+.ln-sheet__text { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 3mm; }
 .ln-sheet__n { flex: none; font-weight: var(--uav-fw-bold); min-inline-size: 7mm; }
 .ln-sheet__marks { color: var(--uav-ink-2); white-space: nowrap; }
 .ln-sheet__options { grid-template-columns: repeat(auto-fit, minmax(60mm, 1fr)); gap: 2mm 6mm; padding-inline-start: 8mm; }

@@ -59,7 +59,7 @@ export function PaperPage({ params }: { params: Record<string, string> }) {
         <ol className="ln-sheet__list">
           {order.map((i, k) => (
             <li key={i.id} className="ln-sheet__q">
-              <p className="ln-sheet__text"><b className="ln-sheet__n">{number(k + 1, lang)}.</b> <Said text={i.text} lang={lang} /> <span className="ln-sheet__marks">({s("learning.sheet.marks", { n: i.marks })})</span></p>
+              <p className="ln-sheet__text"><b className="ln-sheet__n">{number(k + 1, lang)}.</b><span><Said text={i.text} lang={lang} /> <span className="ln-sheet__marks">({s("learning.sheet.marks", { n: i.marks })})</span></span></p>
               {answers ? <div className="ln-sheet__key"><RightAnswer item={i} lang={lang} say={s} side={DIR[lang]} /></div> : <Space item={i} s={s} lang={lang} />}
             </li>
           ))}
