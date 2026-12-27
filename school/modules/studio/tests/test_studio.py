@@ -420,7 +420,7 @@ def test_the_example_everybody_may_see_never_says_failed(client, as_, stand_in, 
 
 
 def test_the_avatar_of_the_show_is_made_however_late_module_1_starts(client, as_, monkeypatch, nobody):
-    """Before: the school waited ten minutes for module 1 and then never made Ms Michal."""
+    """Before: the school waited ten minutes for module 1 and then never made Mr Daniel."""
     from types import SimpleNamespace
 
     import httpx

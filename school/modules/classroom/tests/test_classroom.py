@@ -425,13 +425,24 @@ def test_the_messages_to_module_1_keep_its_contract():
     one.go_on("s")
     one.back("s", 1.0)
     reply = one.ask(None, teacher.Asked(id="q1", session="s", text="", way="voice", sound=b"\x00" * 64000), {})
-    one.ask(None, teacher.Asked(id="q2", session="s", text="What is x?", way="text"), {})
+    typed = one.ask(None, teacher.Asked(id="q2", session="s", text="What does 3x mean?", way="text"), PREPARED)
     one.stop("s")
     check = TypeAdapter(FromBrowser)
     for m in sent:
         if isinstance(m, dict):
             check.validate_python(m)
     assert reply.sure and reply.heard == "what is x" and sum(isinstance(m, bytes) for m in sent) == 2 and sent[-2:] == [{"type": "bye"}, "closed"]
+    assert reply.practice == "written", "its sound does not reach the screens yet, and the page says so"
+    assert typed.audio == ["three.wav"] and "q2" not in str(sent), "a written question is answered at once, with the sound that the lesson has for it"
+
+
+PREPARED = {"questions": [{"id": id, "question": question, "answer": ["Three x means three times x."], "ready": "", "audio": ["three.wav"], "seconds": 3, "side_note": ""}
+                          for id, question in (("q1", "What does three x mean?"), ("q2", "Why do we have to do it on both sides?"))]}
+
+
+def test_the_lesson_answers_what_it_has_prepared_and_nothing_else():
+    asked = ("What does 3x mean?", "what does THREE X mean", "Why do we do it on both sides?", "What does 5x mean?", "What does x mean?", "What is an equation?", "")
+    assert [(teacher.prepared(PREPARED, text) or {}).get("id") for text in asked] == ["q1", "q1", "q2", None, None, None, None]
 
 
 def test_a_hanging_module_1_does_not_hold_the_class(monkeypatch):

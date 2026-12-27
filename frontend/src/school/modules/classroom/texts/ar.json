@@ -227,6 +227,8 @@
   "classroom.took_part.many": "شارك {n} مرة",
   "classroom.practice.prepared": "إجابة محضّرة في درس المثال",
   "classroom.practice.prepared.simple": "هذه الإجابة كُتبت مسبقًا",
+  "classroom.practice.written": "يجيب عن السؤال الحر كتابةً؛ أما صوته له فيأتي لاحقًا",
+  "classroom.practice.written.simple": "هنا يكتب الإجابة فقط",
   "classroom.practice.no_knowledge": "كتبه ليست موصولة بعد",
   "classroom.practice.no_knowledge.simple": "ليس لديه كتب بعد",
   "classroom.practice.module1_late": "صوته الحي لم يُجب في الوقت",

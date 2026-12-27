@@ -215,6 +215,8 @@
   "classroom.took_part.two": "השתתף/ה פעמיים",
   "classroom.practice.prepared": "תשובה שהוכנה בשיעור הדוגמה",
   "classroom.practice.prepared.simple": "התשובה הזאת נכתבה מראש",
+  "classroom.practice.written": "על שאלה חופשית הוא עונה בכתב; הקול שלו לזה יבוא בהמשך",
+  "classroom.practice.written.simple": "כאן הוא רק כותב את התשובה",
   "classroom.practice.no_knowledge": "הספרים שלו עדיין לא מחוברים",
   "classroom.practice.no_knowledge.simple": "עוד אין לו ספרים",
   "classroom.practice.module1_late": "הקול החי שלו לא ענה בזמן",

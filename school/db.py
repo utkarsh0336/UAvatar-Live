@@ -50,7 +50,8 @@ def pool() -> ConnectionPool:
     with _lock:
         if _pool is None:
             migrate()
-            _pool = ConnectionPool(address(), min_size=1, max_size=10, open=True, kwargs={"row_factory": dict_row}, reset=_nobody)
+            # 40: a page may ask twice at once, and a call that looks into every school holds three. With ten, two impatient clicks waited for each other for 30 seconds
+            _pool = ConnectionPool(address(), min_size=1, max_size=40, open=True, kwargs={"row_factory": dict_row}, reset=_nobody)
             atexit.register(close)
         return _pool
 

@@ -76,7 +76,7 @@ export function SchoolApp() {
     document.title = `${title} · UAvatar`;
     main.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
-  }, [address, title]);
+  }, [address, title, me?.uid]); // also when somebody signs in further down on the same address
 
   // another tab of this browser signs out: this one too, in the same moment
   useEffect(() => {

@@ -211,6 +211,8 @@
   "problem.no_file": "This picture or sound is missing.",
   "classroom.practice.prepared": "answer prepared in the sample lesson",
   "classroom.practice.prepared.simple": "this answer was written before",
+  "classroom.practice.written": "he answers a free question in writing; his voice for it comes later",
+  "classroom.practice.written.simple": "here he can only write the answer",
   "classroom.practice.no_knowledge": "his books are not connected yet",
   "classroom.practice.no_knowledge.simple": "he has no books yet",
   "classroom.practice.module1_late": "his live voice did not answer in time",

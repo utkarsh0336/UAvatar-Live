@@ -68,7 +68,7 @@ def test_nobody_finds_the_words_of_a_student(client, as_, lines):
     mark = ask(what="mark.corrected").json()["lines"][0]
     assert mark["detail"] == {} and mark["hidden"] == 2 and mark["module"] == "learning"
     for words in ("mother", "31", "47"):
-        assert not any(l["what"] in ("practice.words", "mark.corrected") for l in ask(text=words).json()["lines"]), words
+        assert not {line["n"], mark["n"]} & {l["n"] for l in ask(text=words).json()["lines"]}, words  # only these two: the ID of a mark that another module corrected may hold a 47
     file = client.get("/safety/log/export", headers=as_("admin@haifa")).content.decode("utf-8-sig")
     assert "mother" not in file and "Quiz 4" in file
 

@@ -211,22 +211,32 @@ class Teacher(Protocol):
     def ask(self, c, question: Asked, lesson: dict) -> Reply | None: ...
 
 
+NUMBERS = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
+
+
 def words(text: str) -> set[str]:
-    return {w for w in re.findall(r"\w+", text.lower()) if len(w) > 1 or w.isdigit()}
+    """"What does 3x mean?" and "What does three x mean?" are the same words: what, does, 3, x, mean."""
+    return {NUMBERS.get(w, w) for w in re.findall(r"\d+|[^\W\d_]+", text.lower())} - {"a"}
 
 
 def prepared(lesson: dict, text: str) -> dict | None:
-    """A question that the sample lesson has prepared, with its answer: only for practice, while module 4 is not there."""
+    """A question that the lesson has prepared, with its answer. The numbers have to be the same: "What does 5x mean?" is another question than the one about 3x."""
     said = words(text)
     best, share = None, 0.0
     for q in lesson.get("questions", []):
         theirs = words(q["question"])
-        if not theirs or not said:
+        if not theirs or not said or {w for w in said if w.isdigit()} != {w for w in theirs if w.isdigit()}:
             continue
         both = len(said & theirs) / len(said | theirs)
         if both > share:
             best, share = q, both
     return best if share >= 0.6 else None
+
+
+def from_the_lesson(lesson: dict, text: str, heard: str = "") -> Reply | None:
+    """The lesson's own answer, with his sounds. It was approved together with the lesson, so it goes before the books. The label says that it was prepared."""
+    q = prepared(lesson, text)
+    return Reply(q["answer"], True, heard=heard, ready=q["ready"], audio=q["audio"], seconds=q["seconds"], side_note=q["side_note"], practice="prepared") if q else None
 
 
 class Practice:
@@ -246,19 +256,16 @@ class Practice:
         """None: it could not hear the question. The practice teacher has no ear: a spoken question goes to the human teacher."""
         if question.way == "voice":
             return None
+        if own := from_the_lesson(lesson, question.text):
+            return own
         known = ask("knowledge.answer", c, question.text, lesson_id=question.lesson_id or None, language=question.language, level=0.5, before=[],
                     avatar_id=question.avatar_id or None, stand_in=STAND_IN)
-        books = None
-        if known is not STAND_IN:  # module 4: what this avatar may know, from the approved books of its sets
-            sentences = [s for s in known.get("sentences", []) if s]
-            sources = [s if isinstance(s, str) else f"{s.get('book', '')} {s.get('page', '')}".strip() for s in known.get("sources", [])]
-            books = Reply(sentences, bool(known.get("sure")) and bool(sentences), side_note=known.get("side_note", ""), sources=sources)
-            if books.sure:
-                return books
-        if q := prepared(lesson, question.text):  # the books do not know it, but the sample lesson has it ready: labelled practice
-            return Reply(q["answer"], True, ready=q["ready"], audio=q["audio"], seconds=q["seconds"], side_note=q["side_note"],
-                         practice="prepared")  # a code: the pages say it in every language
-        return books or Reply([], False, practice="no_knowledge")
+        if known is STAND_IN:
+            return Reply([], False, practice="no_knowledge")  # a code: the pages say it in every language
+        sentences = [s for s in known.get("sentences", []) if s]  # module 4: what this avatar may know, from the approved books of its sets
+        sources = [s if isinstance(s, str) else f"{s.get('book', '')} {s.get('page', '')}".strip() for s in known.get("sources", [])]
+        sure = bool(known.get("sure")) and bool(sentences)
+        return Reply(sentences, sure, side_note=known.get("side_note", ""), sources=sources, practice="written" if sure else "")
 
 
 # --- the service of module 1 ---------------------------------------------------------------------------------------------------------------------------------
@@ -394,26 +401,25 @@ class Module1:
         self._send(session, {"type": "back"})
 
     def ask(self, c, question: Asked, lesson: dict) -> Reply | None:
-        line = self._line(question.session)
+        """A written question is answered here at once, from the lesson or from the same books: module 1 would need seconds for it, and its sound does not reach the
+        screens yet. A spoken one it has to hear."""
+        line = self._line(question.session) if question.sound else None
         if not line:
             return Practice().ask(c, question, lesson)
         at = {"step": question.step or "", "part": 0, "stroke": 0}
         try:
-            if question.sound:
-                line.send({"type": "question", "id": question.id, "at": at, "sound": "begins"})
-                for i in range(0, len(question.sound), 32000):
-                    line.send(question.sound[i:i + 32000])
-                line.send({"type": "question", "id": question.id, "at": at, "sound": "ends"})
-            else:
-                line.send({"type": "question", "id": question.id, "at": at, "text": question.text})
+            line.send({"type": "question", "id": question.id, "at": at, "sound": "begins"})
+            for i in range(0, len(question.sound), 32000):
+                line.send(question.sound[i:i + 32000])
+            line.send({"type": "question", "id": question.id, "at": at, "sound": "ends"})
         except OSError:
             return Practice().ask(c, question, lesson)
-        answer = line.wait_answer(question.id, 8.0)
+        answer = line.wait_answer(question.id, 12.0)
         if answer is None:
             return Reply([], False, heard=question.text, practice="module1_late")
-        sounds = line.answers.pop(f"{question.id}:sounds", [])
-        return Reply(answer.get("sentences", []), bool(answer.get("sure")), heard=answer.get("heard", ""), sources=answer.get("sources", []),
-                     seconds=sum(float(s.get("seconds", 0)) for s in sounds))
+        line.answers.pop(f"{question.id}:sounds", None)
+        heard, sure = answer.get("heard", ""), bool(answer.get("sure"))
+        return from_the_lesson(lesson, heard, heard) or Reply(answer.get("sentences", []), sure, heard=heard, sources=answer.get("sources", []), practice="written" if sure else "")
 
 
 _module1: dict[str, Module1] = {}

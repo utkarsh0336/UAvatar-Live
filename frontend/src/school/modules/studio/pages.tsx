@@ -88,9 +88,9 @@ function List({ me }: { me: Me }) {
         <section className="sd-section" aria-labelledby="sd-example">
           <h2 id="sd-example">{t("studio.example.title")}</h2>
           <a className="sd-card sd-card--example" href={link("/studio/example")}>
-            <Face avatar={sample.data.id} path={sample.data.face} alt={t("studio.face_of", { name: sample.data.name })} from="example" />
+            <Face avatar={sample.data.id} path={sample.data.face} alt={t("studio.face_of", { name: own(t, `studio.known.${sample.data.id}`, sample.data.name) })} from="example" />
             <div>
-              <b dir="auto">{sample.data.name}</b>
+              <b>{own(t, `studio.known.${sample.data.id}`, sample.data.name)}</b>
               <div className="ks-row"><Pill>{t("kit.ai")}</Pill><Pill kind="info">{t("studio.example.pill")}</Pill></div>
               <span className="sd-small">{moves(t, sample.data)}</span>
             </div>
@@ -111,7 +111,7 @@ function AvatarCard({ a }: { a: Mine }) {
         <span className="sd-card__state"><Pill kind={pillOf(a.state)}>{t(a.state === "ready" && a.practice ? "studio.state.ready_practice" : `studio.state.${a.state}`)}</Pill></span>
       </div>
       <div className="sd-card__body">
-        <b dir="auto">{a.name}</b>
+        <b><bdi>{a.name}</bdi></b>
         <span>{t("kit.ai")} · {t(`studio.language.${a.language}`)}</span>
         {running && <Bar percent={a.percent} label={t("studio.progress")} />}
         {a.waiting && <Pill kind="warning">{t("studio.request.waiting")}</Pill>}
@@ -243,9 +243,9 @@ function ExamplePage() {
       ) : (
         <>
           <header className="sd-top">
-            <Face avatar={e.id} path={e.face} alt={t("studio.face_of", { name: e.name })} big from="example" />
+            <Face avatar={e.id} path={e.face} alt={t("studio.face_of", { name: own(t, `studio.known.${e.id}`, e.name) })} big from="example" />
             <div>
-              <h1 dir="auto">{e.name}</h1>
+              <h1>{own(t, `studio.known.${e.id}`, e.name)}</h1>
               <div className="ks-row"><Pill>{t("kit.ai")}</Pill><Pill kind="info">{t("studio.example.pill")}</Pill></div>
             </div>
           </header>
@@ -361,7 +361,7 @@ function One({ params }: { params: Record<string, string> }) {
       <header className="sd-top">
         <Face avatar={a.id} path={a.face} alt={t("studio.face_of", { name: a.name })} big />
         <div>
-          <h1 dir="auto">{a.name}</h1>
+          <h1><bdi>{a.name}</bdi></h1>
           <div className="ks-row">
             <Pill>{t("kit.ai")}</Pill>
             <Pill kind={pillOf(a.state)}>{t(`studio.state.${a.state}`)}</Pill>

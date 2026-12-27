@@ -19,7 +19,7 @@ import httpx
 from school.settings import port, practice
 
 log = logging.getLogger("school.studio")
-WHO, NAME = "teacher@cedar", "Ms Michal"
+WHO, NAME = "teacher@cedar", "Mr Daniel"  # a man's name: the example pictures of module 1 show a man
 
 
 @asynccontextmanager
@@ -55,7 +55,7 @@ def make(where: str = "", wait: float = math.inf) -> str:
         time.sleep(10 if waited < 600 else 30)
     if shelf.json()["avatars"]:
         return ""
-    r = s.post("/avatars", data={"name": NAME, "language": "he", "look": "woman", "voice_words": "", "person": "ai", "speed": "1", "adult": "true", "rented": "false"})
+    r = s.post("/avatars", data={"name": NAME, "language": "he", "look": "man", "voice_words": "", "person": "ai", "speed": "1", "adult": "true", "rented": "false"})
     r.raise_for_status()
     id = r.json()["id"]
     s.post(f"/avatars/{id}/practice-photos").raise_for_status()
