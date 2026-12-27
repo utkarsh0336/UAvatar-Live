@@ -123,5 +123,8 @@ def test_it_sees_a_dead_button(service):
 
 
 def test_no_page_gives_a_voice_away():
-    """The browser's own ear and voices send the sound or the text to the maker of the browser. A voice goes to our own ear on this computer, or there is no such button."""
-    assert not [f.relative_to(PAGES).as_posix() for f in files() if re.search(r"SpeechRecognition|speechSynthesis", f.read_text("utf-8"))]
+    """The browser's own ear and voices send the sound or the text to the maker of the browser, unless the page asks for those that work on this device (processLocally, localService)."""
+    code = {f.relative_to(PAGES).as_posix(): f.read_text("utf-8") for f in files()}
+    ears = [name for name, c in code.items() if "SpeechRecognition" in c and not ("processLocally: true" in c and "processLocally = true" in c)]
+    voices = [name for name, c in code.items() if "speechSynthesis" in c and "localService" not in c]
+    assert not ears + voices
