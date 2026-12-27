@@ -65,7 +65,7 @@ function List({ me }: { me: Me }) {
           ))}
         </ol>
       </section>
-      {data?.practice && <Notice title={t("studio.practice")}>{t("studio.practice.text")}</Notice>}
+      {data?.practice && data.trainer && <Notice title={t("studio.practice")}>{t("studio.practice.text")}</Notice>}
       {data && !data.trainer && <Notice kind="warning" title={t("studio.no_trainer")}>{t("studio.no_trainer.text")}</Notice>}
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
@@ -127,7 +127,7 @@ const PICTURES_AT_ONCE = 27, PICTURE_BYTES = 25_000_000, PICTURES_BYTES = 300 * 
 /* ---------- A new avatar ---------- */
 function New() {
   const { t } = useTexts();
-  const { data: shelf, again } = useCall<Shelf>("/studio/avatars"); // is the Avatar Trainer there? Said before the form is filled in, not after it
+  const { data: shelf, error, again } = useCall<Shelf>("/studio/avatars"); // is the Avatar Trainer there? Said before the form is filled in, not after it
   useAgain(shelf && !shelf.trainer, again, AWAY);
   const [person, setPerson] = useState<"ai" | "real">("ai");
   const [paper, setPaper] = useState<File>();
@@ -152,8 +152,9 @@ function New() {
     <>
       <a className="sd-back" href={link("/studio")}><Icon name="arrowLeft" size={16} />{t("studio.title")}</a>
       <PageHead title={t("studio.new.title")} text={t("studio.new.about")} />
+      {!shelf && !error && <Busy />}
       {shelf && !shelf.trainer && <Notice kind="warning" title={t("studio.no_trainer")}>{t("studio.no_trainer.new")}</Notice>}
-      <form className="sd-new-form" onSubmit={make}>
+      <form className="sd-new-form" onSubmit={make} hidden={!shelf && !error}>
         <Card title={t("studio.new.who")}>
           <div className="sd-choices" role="radiogroup" aria-label={t("studio.new.who")}>
             {(["ai", "real"] as const).map((p) => (
@@ -209,14 +210,15 @@ function New() {
   );
 }
 
-function Speed({ value, onChange, onDone }: { value: number; onChange: (n: number) => void; onDone?: (n: number) => void }) {
+/** `heard`: the voices stand beside it, and the change is heard at once. */
+function Speed({ value, onChange, onDone, heard }: { value: number; onChange: (n: number) => void; onDone?: (n: number) => void; heard?: boolean }) {
   const { t, language } = useTexts();
   const id = useId();
   return (
     <div className="uav-field sd-speed">
       <label className="uav-field__label" htmlFor={id}>{t("studio.speed")}: <output htmlFor={id}>{new Intl.NumberFormat(language, { style: "percent" }).format(value)}</output></label>
       <input id={id} type="range" min={0.7} max={1.3} step={0.05} value={value} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={() => onDone?.(value)} onKeyUp={() => onDone?.(value)} aria-describedby={`${id}-hint`} />
-      <p id={`${id}-hint`} className="uav-field__hint">{t("studio.speed.hint")}</p>
+      <p id={`${id}-hint`} className="uav-field__hint">{t(heard ? "studio.speed.hint" : "studio.speed.range")}</p>
     </div>
   );
 }
@@ -378,7 +380,7 @@ function One({ params }: { params: Record<string, string> }) {
           ))}
         </ol>
       )}
-      {a.practice && <Notice title={t("studio.practice")}>{t(a.stand_in ? "studio.practice.stand_in" : "studio.practice.text")}</Notice>}
+      {a.practice && a.trainer && <Notice title={t("studio.practice")}>{t(a.stand_in ? "studio.practice.stand_in" : "studio.practice.text")}</Notice>}
       <Wrong error={wrong ?? error} again={() => (setWrong(undefined), load())} />
       <div className="sd-two">
         <div className="sd-main">
@@ -578,7 +580,7 @@ function Voices({ a, busy, act, set }: StepProps) {
             </div>
           ))}
         </div>
-        <Speed value={speed} onChange={setSpeed} onDone={keep} />
+        <Speed value={speed} onChange={setSpeed} onDone={keep} heard />
         <div className="sd-foot">
           <Button kind="primary" disabled={!chosen || busy} onClick={() => act("POST", "voice", { voice: chosen })} icon="check">{t("studio.voice.yes")}</Button>
         </div>

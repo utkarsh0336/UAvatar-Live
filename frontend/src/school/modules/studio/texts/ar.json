@@ -64,6 +64,7 @@
   "studio.new.make": "إنشاء الأفاتار",
   "studio.speed": "سرعة الكلام",
   "studio.speed.hint": "من 70% إلى 130%. تسمع التغيير فورًا.",
+  "studio.speed.range": "من 70% إلى 130%.",
   "studio.one.title": "أفاتار",
   "studio.steps": "الخطوات",
   "studio.step.pictures": "الصور",

@@ -64,6 +64,7 @@
   "studio.new.make": "Create the avatar",
   "studio.speed": "Speed of speech",
   "studio.speed.hint": "From 70 % to 130 %. You hear the change at once.",
+  "studio.speed.range": "From 70 % to 130 %.",
   "studio.one.title": "Avatar",
   "studio.steps": "Steps",
   "studio.step.pictures": "Pictures",
