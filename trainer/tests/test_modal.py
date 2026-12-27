@@ -115,6 +115,20 @@ class Walls(unittest.TestCase):
         self.assertEqual(cloud.wall("f", 30.1, self.book()), 0.0)
         self.assertEqual(cloud.wall("f", 30.0, self.book()), 2.0)
 
+    def test_a_wall_that_is_no_finite_number_stops_everything(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as room:
+            for bad in ('"month": NaN', '"month": Infinity', '"month": 1e400', '"month": -1', '"month": "many"'):
+                text = json.dumps(WALLS).replace('"month": 38.0', bad)
+                (Path(room) / "w.json").write_text(text, "utf-8")
+                with mock.patch.dict(os.environ, TRAINER_MODAL_WALLS=str(Path(room) / "w.json")), self.assertRaises(cloud.Refused, msg=bad):
+                    cloud.wall("b", 0, self.book())
+            broken = dict(WALLS, steps={"a": 1.0})  # a step without its wall
+            (Path(room) / "w.json").write_text(json.dumps(broken), "utf-8")
+            with mock.patch.dict(os.environ, TRAINER_MODAL_WALLS=str(Path(room) / "w.json")), self.assertRaises(cloud.Refused):
+                cloud.walls()
+
     def test_without_the_private_walls_nothing_starts(self) -> None:
         import tempfile
 
@@ -168,7 +182,8 @@ class TheProof(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 with cloud.afterwards_nothing_runs("test"):
                     raise RuntimeError("broken")
-        self.assertEqual(stopped, [("container", "stop", "--yes", "ta-1"), ("app", "stop", "--yes", "ap-1")])  # without --yes Modal asks, and nothing would stop
+        self.assertEqual(stopped, [("app", "stop", "--yes", "ap-1"), ("container", "stop", "--yes", "ta-1")])  # without --yes Modal asks, and nothing would stop
+        # the app first: a container stopped alone hands its inputs to a new container (modal 1.7.1), so a fresh card could start
 
     def test_a_container_that_ended_meanwhile_does_not_break_the_stopping(self) -> None:
         def cli(*w, **k):
@@ -541,28 +556,39 @@ class Steps(unittest.TestCase):
         started.assert_not_called()
 
     def test_c_records_his_talk_in_the_same_container(self) -> None:
-        import subprocess
         import tempfile
         from types import SimpleNamespace
 
         from trainer.gpu import live_measure
 
         self.assertTrue(live_measure.RECORDER.is_file())  # M20's recorder is in this copy
-        seen = []
         a = SimpleNamespace(voice="calm", voices=[SimpleNamespace(id="calm", file="voices/calm/voice.wav", practice=False)], others=[])
-        with tempfile.TemporaryDirectory() as room, mock.patch.object(subprocess, "run", side_effect=lambda c, **k: seen.append(c) or SimpleNamespace(returncode=0, stdout="")), \
-                mock.patch("trainer.contract.Avatar.model_validate_json", return_value=a):
+        with tempfile.TemporaryDirectory() as room, mock.patch("trainer.contract.Avatar.model_validate_json", return_value=a):
             (Path(room) / "avatar.json").write_text("{}")
-            said: dict = {}
             with mock.patch.object(live_measure, "STAND_IN", False):
-                live_measure.recording(Path(room), Path(room) / "run", 300, said)
+                real = live_measure.recorder(Path(room), Path(room) / "out")
             with mock.patch.object(live_measure, "STAND_IN", True):
-                live_measure.recording(Path(room), Path(room) / "run", 300, said)
-        real, practice = seen
+                practice = live_measure.recorder(Path(room), Path(room) / "out")
         self.assertEqual(real[real.index("--only") + 1], "step c")
         self.assertEqual((real[real.index("--voices") + 1], Path(real[real.index("--voice-file") + 1]).name), ("gpu", "voice.wav"))
         self.assertIn("--text", practice)
         self.assertNotIn("--voices", practice)
+
+    def test_a_hanging_recorder_ends_at_its_own_limit(self) -> None:
+        import sys
+        import tempfile
+        import time as clock
+
+        from trainer.gpu import live_measure
+
+        said: dict = {}
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(live_measure, "RECORD_SECONDS", 2), \
+                mock.patch.object(live_measure, "recorder", return_value=[sys.executable, "-c", "import time; time.sleep(60)"]):
+            began = clock.monotonic()
+            live_measure.recording(Path(room), Path(room), 5000, said)  # the rest of the wall would be long: its own limit counts
+            self.assertLess(clock.monotonic() - began, 20)
+        self.assertIn("its own limit", said["recording"]["ended"])
+        self.assertNotEqual(said["recording"]["exit"], 0)
 
     def test_f_says_why_the_look_waits(self) -> None:
         from trainer import tools
@@ -596,7 +622,7 @@ class TalkPage(unittest.TestCase):
         self.assertEqual(set(talk.TEXTS["en"]), set(talk.TEXTS["he"]))
         self.assertEqual(set(talk.TEXTS["en"]), set(talk.TEXTS["ar"]))
         code = Path(talk.__file__).read_text("utf-8")
-        for why in set(re.findall(r'"(judges|wall|numbers|refused|lost|broken|time)"', code)):
+        for why in set(re.findall(r'"(judges|walls|wall|numbers|refused|lost|broken|time)"', code)):
             self.assertIn(f"why_{why}", talk.TEXTS["he"])
         for lang in ("en", "he", "ar"):
             self.assertIn("GPU", talk.TEXTS[lang]["price"])  # a graphics card, not a ticket
@@ -674,6 +700,33 @@ class TalkPage(unittest.TestCase):
                     break
                 clock.sleep(0.02)
         self.assertEqual((page.state, page.asked, page.why), ("ended", "stop", ""))
+
+    def test_practice_says_so_and_shows_no_price(self) -> None:
+        from trainer.gpu import talk
+
+        with mock.patch.object(talk.Talk, "numbers", return_value={"allowed": True, "hourly": 4.0, "spent": 1.0, "left": 2.0, "most": 0.5}):
+            seen = talk.Talk(practice=True).show()
+            real = talk.Talk().show()
+        self.assertTrue(seen["practice"])
+        self.assertEqual([seen[k] for k in ("hourly", "spent", "left", "most")], [None] * 4)
+        self.assertEqual(real["hourly"], 4.0)
+        for lang in ("en", "he", "ar"):
+            for key in ("banner", "title_p", "pill_p", "ready_p", "starting_p"):
+                self.assertTrue(talk.TEXTS[lang][key], (lang, key))
+        self.assertIn("Practice", talk.TEXTS["en"]["banner"])
+        self.assertIn('id="banner"', talk.PAGE)
+
+    def test_missing_walls_are_named_on_the_page(self) -> None:
+        import tempfile
+
+        from trainer.gpu import talk
+
+        with tempfile.TemporaryDirectory() as room, mock.patch.dict(os.environ, TRAINER_MODAL_WALLS=str(Path(room) / "none.json")), \
+                mock.patch.object(cloud, "ledger", return_value={"steps": [], "practice": [], "judged": {"c": "good"}, "start": 0.0}), \
+                mock.patch.object(cloud, "rates", return_value={"gpu": 3.39, "cpu": 0.0473, "memory": 0.008, "storage": 0.09}), \
+                mock.patch.object(cloud, "bill_parts", return_value={"all": 0.0, "volumes": 0.0}), mock.patch.object(cloud, "stored_dollars", return_value=0.0):
+            said = talk.Talk().show()
+        self.assertEqual((said["allowed"], said["why"]), (False, "walls"))
 
     def test_spent_shows_an_open_line_and_what_it_reserves(self) -> None:
         import contextlib

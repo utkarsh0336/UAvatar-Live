@@ -11,6 +11,7 @@ The Python of envs/modal speaks with Modal; the key comes from the key store int
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import signal
@@ -50,6 +51,10 @@ class Refused(Exception):
     """In one sentence, why a step does not begin."""
 
 
+class NoWalls(Refused):
+    """The private file with the dollar walls is missing or broken."""
+
+
 def walls() -> dict:
     """The dollar walls, read at every use from the private folder (or TRAINER_MODAL_WALLS): {"month": all on Modal this month, from its free credit only;
     "steps": the wall of each step a to f, what one leaves goes to the next; "up_to": what may be spent in all when a to e end; "practice": all functions
@@ -57,10 +62,14 @@ def walls() -> dict:
     file = Path(os.environ.get("TRAINER_MODAL_WALLS") or folder() / "walls.json")
     try:
         w = json.loads(file.read_text("utf-8"))
-        return {"MONTH": float(w["month"]), "STEPS": {k: float(v) for k, v in w["steps"].items()}, "UP_TO": {k: float(v) for k, v in w["up_to"].items()},
+        said = {"MONTH": float(w["month"]), "STEPS": {k: float(v) for k, v in w["steps"].items()}, "UP_TO": {k: float(v) for k, v in w["up_to"].items()},
                 "PRACTICE": float(w["practice"])}
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        raise Refused(f"The dollar walls are missing or broken ({type(e).__name__}): {file} with month, steps, up_to and practice, from the owner's plan. "
+        numbers = [said["MONTH"], said["PRACTICE"], *said["STEPS"].values(), *said["UP_TO"].values()]
+        if not all(math.isfinite(n) and n >= 0 for n in numbers) or not (set("abcdef") <= set(said["STEPS"]) and set("abcde") <= set(said["UP_TO"])):  # JSON takes NaN, Infinity and 1e400: a wall of NaN would let a step through
+            raise ValueError("a wall that is not a finite number of dollars")
+        return said
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise NoWalls(f"The dollar walls are missing or broken ({type(e).__name__}): {file} with month, steps, up_to and practice, from the owner's plan. "
                       "They stay out of git; nothing starts without them.") from None
 
 
@@ -148,24 +157,25 @@ def ours(a: dict) -> bool:
 
 
 def stop_all() -> list[str]:
-    """Every app of ours that is not stopped, and every container of it. Others are not touched: `proof` names them."""
+    """Every app of ours that is not stopped, then every container of it that is still there. Others are not touched: `proof` names them.
+    The app first: in modal 1.7.1 `container stop` alone cancels the running inputs and gives them to another container, so a fresh card could start."""
     stopped, problems = [], []
     every = [a for a in apps() if ours(a)]
     ids = {a["app_id"] for a in every}
-    for c in containers():  # first the containers: `modal container list --json` names them container_id and app_id (modal 1.7.1)
-        box = str(c.get("container_id") or c.get("Container ID") or "")
-        if box and str(c.get("app_id") or c.get("App ID") or "") in ids:
-            try:
-                cli("container", "stop", "--yes", box)
-                stopped.append(box)
-            except Refused as e:  # it may have ended in the meantime: the proof says whether it still runs
-                problems.append(str(e))
     for a in every:
         if _running(a):
             try:
                 cli("app", "stop", "--yes", a["app_id"])
                 stopped.append(a["app_id"])
             except Refused as e:
+                problems.append(str(e))
+    for c in containers():  # what is left of them: `modal container list --json` names them container_id and app_id (modal 1.7.1)
+        box = str(c.get("container_id") or c.get("Container ID") or "")
+        if box and str(c.get("app_id") or c.get("App ID") or "") in ids:
+            try:
+                cli("container", "stop", "--yes", box)
+                stopped.append(box)
+            except Refused as e:  # it may have ended in the meantime: the proof says whether it still runs
                 problems.append(str(e))
     log(f"stopped: {', '.join(stopped) or 'nothing was running'}" + (f"; {' | '.join(problems)}" if problems else ""))
     return stopped

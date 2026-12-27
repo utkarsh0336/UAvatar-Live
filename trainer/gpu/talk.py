@@ -31,7 +31,12 @@ TEXTS = {
            "no": "Not now", "why": "Why", "said": "The program said", "lang": "Language",
            "why_judges": "the judges have not said yet that step c was good.", "why_wall": "this month's limit is reached.",
            "why_numbers": "Modal's numbers cannot be read now.", "why_refused": "the start was refused.", "why_lost": "the line to the graphics card is lost.",
-           "why_broken": "the start broke off.", "why_time": "the 20 minutes are over."},
+           "why_broken": "the start broke off.", "why_time": "the 20 minutes are over.",
+           "why_walls": "the file with the dollar limits (walls.json) is missing or broken.",
+           "title_p": "Talk with Eitan: practice", "pill_p": "Practice", "ready_p": "The practice is ready: a drawn stand-in, not Eitan",
+           "starting_p": "Starting the practice on Modal's processors (no graphics card). This can take a minute.",
+           "banner": "Practice: no graphics card is rented. A drawn stand-in takes Eitan's place; it runs on Modal's processors and costs a few cents of the practice budget, "
+                     "so no price is shown here."},
     "he": {"title": "לדבר עם איתן", "name": "איתן", "ai": "מורה AI", "photo": "איתן, מורה AI שנעשה מתמונות של אדם אמיתי, בהסכמתו",
            "price": "מחיר לשעה של כרטיס המסך (GPU) ב-Modal", "credit": "משולם מהקרדיט החודשי החינמי של Modal, לא מהכסף שלך.",
            "spent": "נוצל מהקרדיט החינמי החודש", "left": "נשאר מהגבול של החודש", "most": "השיחה הזאת עולה לכל היותר",
@@ -44,7 +49,11 @@ TEXTS = {
            "no": "לא עכשיו", "why": "למה", "said": "התוכנה אמרה", "lang": "שפה",
            "why_judges": "השופטים עוד לא אמרו ששלב c היה טוב.", "why_wall": "הגענו לגבול של החודש.",
            "why_numbers": "אי אפשר לקרוא עכשיו את המספרים של Modal.", "why_refused": "ההתחלה נדחתה.", "why_lost": "הקשר לכרטיס המסך אבד.",
-           "why_broken": "ההתחלה נקטעה.", "why_time": "20 הדקות נגמרו."},
+           "why_broken": "ההתחלה נקטעה.", "why_time": "20 הדקות נגמרו.",
+           "why_walls": "הקובץ עם גבולות הדולרים (walls.json) חסר או פגום.",
+           "title_p": "לדבר עם איתן: תרגול", "pill_p": "תרגול", "ready_p": "התרגול מוכן: דמות מצוירת, לא איתן",
+           "starting_p": "התרגול מתחיל על המעבדים של Modal (בלי כרטיס מסך). זה יכול לקחת דקה.",
+           "banner": "תרגול: לא נשכר כרטיס מסך. דמות מצוירת במקום איתן; זה רץ על המעבדים של Modal ועולה כמה סנטים מתקציב התרגול, ולכן לא מוצג כאן מחיר."},
     "ar": {"title": "تحدّث مع إيتان", "name": "إيتان", "ai": "معلّم بالذكاء الاصطناعي", "photo": "إيتان، معلّم بالذكاء الاصطناعي صُنع من صور شخص حقيقي بموافقته",
            "price": "سعر الساعة لبطاقة الرسوميات (GPU) على Modal", "credit": "يُدفع من الرصيد الشهري المجاني لدى Modal، وليس من مالك.",
            "spent": "المستخدم من الرصيد المجاني هذا الشهر", "left": "المتبقي من حدّ هذا الشهر", "most": "تكلّف هذه المحادثة على الأكثر",
@@ -57,7 +66,11 @@ TEXTS = {
            "no": "ليس الآن", "why": "السبب", "said": "قال البرنامج", "lang": "اللغة",
            "why_judges": "لم يقل الحكّام بعد إن الخطوة c كانت جيدة.", "why_wall": "تم بلوغ حدّ هذا الشهر.",
            "why_numbers": "لا يمكن قراءة أرقام Modal الآن.", "why_refused": "رُفض البدء.", "why_lost": "انقطع الاتصال ببطاقة الرسوميات.",
-           "why_broken": "توقف البدء قبل اكتماله.", "why_time": "انتهت الدقائق العشرون."},
+           "why_broken": "توقف البدء قبل اكتماله.", "why_time": "انتهت الدقائق العشرون.",
+           "why_walls": "ملف حدود الدولارات (walls.json) مفقود أو تالف.",
+           "title_p": "تحدّث مع إيتان: تدريب", "pill_p": "تدريب", "ready_p": "التدريب جاهز: شخصية مرسومة، وليس إيتان",
+           "starting_p": "يبدأ التدريب على معالجات Modal (بلا بطاقة رسوميات). قد يستغرق ذلك دقيقة.",
+           "banner": "تدريب: لا تُستأجر بطاقة رسوميات. شخصية مرسومة بدل إيتان؛ يعمل على معالجات Modal ويكلّف بضعة سنتات من ميزانية التدريب، لذلك لا يظهر هنا أي سعر."},
 }
 FIX = "python -m trainer gpu stop-all"  # stops every app and container of ours, then reads Modal's own list
 
@@ -95,13 +108,16 @@ code{display:inline-block;margin-top:.4rem;color:var(--ink)}.note{color:var(--mu
 .photo figcaption{position:absolute;inset:auto 0 0 0;padding:4.5rem 1.4rem 1.3rem;background:linear-gradient(#0000,#000b);color:#fff}
 .photo b{display:block;font-size:1.6rem;line-height:1.1}.photo small{opacity:.9}
 .pill{position:absolute;top:1rem;inset-inline-start:1rem;background:#111827cc;color:#fff;border-radius:999px;padding:.15rem .7rem;font-size:.85rem;font-weight:600}
+.banner{grid-column:1/-1;margin:0;padding:.9rem 1.2rem;border-radius:16px;background:var(--warnbg);border:2px solid #f59e0b;color:var(--warn);font-weight:700}
+.practice .pill{background:#92400e}.practice .pill::before{background:#fbbf24}
 .pill::before{content:"";display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:#ef4444;margin-inline-end:.4rem;vertical-align:middle}
-</style></head><body><main><section>
+</style></head><body><main><p class="banner" id="banner" role="note" hidden></p><section>
 <nav aria-label="Language" id="langs"><button data-l="en" lang="en">English</button><button data-l="he" lang="he" dir="rtl">עברית</button><button data-l="ar" lang="ar" dir="rtl">العربية</button></nav>
-<span class="tag" data-t="ai"></span><h1 data-t="title"></h1>
-<dl><dt data-t="price"></dt><dd id="price"></dd><dt data-t="spent"></dt><dd id="spent"></dd><dt data-t="left"></dt><dd id="left"></dd>
-<dt data-t="most"></dt><dd id="most"></dd><dt data-t="minutes" id="minsT" hidden></dt><dd id="mins" hidden></dd></dl>
-<p class="credit" data-t="credit"></p>
+<span class="tag" data-t="ai"></span><h1 id="title" data-t="title"></h1>
+<dl id="money"><dt data-t="price" class="cost"></dt><dd id="price" class="cost"></dd><dt data-t="spent" class="cost"></dt><dd id="spent" class="cost"></dd>
+<dt data-t="left" class="cost"></dt><dd id="left" class="cost"></dd><dt data-t="most" class="cost"></dt><dd id="most" class="cost"></dd>
+<dt data-t="minutes" id="minsT" hidden></dt><dd id="mins" hidden></dd></dl>
+<p class="credit cost" data-t="credit"></p>
 <div class="state" id="state" role="status" aria-live="polite"><span id="say"></span><p class="why" id="why" hidden></p><code id="fix" dir="ltr" hidden></code></div>
 <div class="row"><button id="startBtn" type="button" data-t="start"></button><button id="endBtn" type="button" data-t="stop"></button>
 <a id="goLink" class="go" data-t="open" target="_blank" rel="noopener" hidden></a></div><p class="note" data-t="ends"></p></section>
@@ -111,11 +127,14 @@ const T=__TEXTS__,K="__TOKEN__",FIX="__FIX__",$=i=>document.getElementById(i);le
 if(!T[l])l="en";$("eitanImg").src="/eitan?t="+K;$("eitanImg").onerror=()=>{$("eitanImg").hidden=true};
 const money=v=>v==null?"\\u2026":"$"+Number(v).toFixed(2);
 function put(){const t=T[l],st=s.state||"off",on=st==="starting"||st==="ready";document.documentElement.lang=l;document.documentElement.dir=l==="en"?"ltr":"rtl";
- document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t[e.dataset.t]);$("eitanImg").alt=t.photo;$("langs").setAttribute("aria-label",t.lang);
+ document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t[e.dataset.t]);$("eitanImg").alt=t.photo;const p=!!s.practice;
+ document.body.classList.toggle("practice",p);$("banner").hidden=!p;$("banner").textContent=t.banner;document.title=p?T.en.title_p:T.en.title;
+ if(p){$("title").textContent=t.title_p;$("livePill").textContent=t.pill_p;}
+ document.querySelectorAll(".cost").forEach(e=>e.hidden=p);$("money").hidden=p&&!(on&&!lost&&s.minutes_left!=null);$("langs").setAttribute("aria-label",t.lang);
  document.querySelectorAll("#langs button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.l===l)));
  $("price").textContent=money(s.hourly);$("spent").textContent=money(s.spent);$("left").textContent=money(s.left);$("most").textContent=money(s.most);
  const mins=on&&!lost&&s.minutes_left!=null;$("minsT").hidden=$("mins").hidden=!mins;if(mins)$("mins").textContent=Math.ceil(s.minutes_left);
- $("state").dataset.s=lost?"lost":st;$("say").textContent=lost?t.page:(st==="off"&&!s.allowed&&s.why?t.no:t[st]||st);
+ $("state").dataset.s=lost?"lost":st;$("say").textContent=lost?t.page:(st==="off"&&!s.allowed&&s.why?t.no:(p&&t[st+"_p"])||t[st]||st);
  const why=!lost&&s.why;$("why").hidden=!why;$("why").textContent="";
  if(why){$("why").append(t.why+": "+(t["why_"+s.why]||""));if(s.detail){const b=document.createElement("bdi");b.dir="ltr";b.lang="en";b.textContent=s.detail;
   $("why").append(document.createElement("br"),t.said+": ",b);}}
@@ -150,7 +169,7 @@ class Talk:
             return {"hourly": hourly, "spent": so_far + stored, "left": max(0.0, cloud.MONTH - so_far - stored), "allowed": allowed > 0.1, "why": why,
                     "most": min(allowed, (cloud.LIVE_MINUTES * 60 + 240) / 3600 * hourly / cloud.SHARE) if allowed > 0.1 else 0.0}  # as prompt14.live books it
         except Exception as e:  # noqa: BLE001 - shown on the page, without any key
-            return {"allowed": False, "why": "numbers", "detail": f"{type(e).__name__}: {str(e)[:300]}"}
+            return {"allowed": False, "why": "walls" if isinstance(e, cloud.NoWalls) else "numbers", "detail": f"{type(e).__name__}: {str(e)[:300]}"}
 
     def show(self) -> dict:
         n = self.numbers()
@@ -159,7 +178,8 @@ class Talk:
         return {k: n.get(k) for k in ("hourly", "spent", "left", "most")} | {
             "allowed": bool(n.get("allowed")) or (self.practice and self.state not in ("starting", "ready", "ending")), "state": self.state,
             "page": self.page if self.state == "ready" else "", "why": why, "detail": detail, "proof": self.proof,
-            "minutes_left": max(0.0, cloud.LIVE_MINUTES - (time.monotonic() - self.began) / 60) if on else None}
+            "minutes_left": max(0.0, cloud.LIVE_MINUTES - (time.monotonic() - self.began) / 60) if on else None, "practice": self.practice} \
+            | ({"hourly": None, "spent": None, "left": None, "most": None} if self.practice else {})  # practice: no price of a card that is not rented
 
     def start(self) -> None:
         with self.lock:

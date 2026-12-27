@@ -180,28 +180,54 @@ def joined(speaking: Path, clips: list[Path], room: Path, out: Path) -> None:
         subprocess.run([ff, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(out)], check=True)
 
 
-def recording(folder: Path, root: Path, left: float, said: dict) -> None:
-    """The talk of step c in this container: a student speaks (two minutes, two questions, one interruption), his own voice and the real ear answer; WAV, transcript and
-    the measures of the turns go into the Volume."""
+RECORD_SECONDS = 600  # the recorder's own limit in c: two minutes of talk, his voice and the ear loaded; if it hangs, it does not eat the rest of the wall
+
+
+def recorder(folder: Path, out: Path) -> list[str]:
+    """The command of HIS TALK for step c: his chosen voice on the card; in practice text only."""
     from ..contract import Avatar
 
+    command = [sys.executable, "-X", "utf8", "-m", "trainer.live.students", "--only", "step c", "--out", str(out)]
+    if STAND_IN:  # practice without a card: the same way, a hum for each word and an ear that knows the words
+        return command + ["--text"]
+    a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
+    voice = next((v for v in a.voices if v.id == a.voice and v.file and not v.practice), None)
+    if voice is None:
+        raise RuntimeError("Eitan has no chosen voice of his own")
+    addon = next((r for r in a.others if r.id == "voice_addon" and r.file), None)
+    return command + ["--voices", "gpu", "--voice-file", str(folder / voice.file)] + (["--addon", str(folder / addon.file)] if addon else [])
+
+
+def _end_all_of(program: subprocess.Popen) -> None:
+    """The recorder and every program it started (his voice, the ear, the knowledge door)."""
+    if os.name != "nt":
+        import signal
+
+        try:
+            os.killpg(program.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    program.kill()
+
+
+def recording(folder: Path, root: Path, left: float, said: dict) -> None:
+    """The talk of step c in this container: a student speaks (two minutes, two questions, one interruption), his own voice and the real ear answer; WAV, transcript and
+    the measures of the turns go into the Volume. It has a limit of its own and is ended with everything it started."""
     if not RECORDER.is_file():
         raise RuntimeError("the recorder of HIS TALK (trainer/live/students.py of M20) is not in this copy")
     out = root / "recording"
-    command = [sys.executable, "-X", "utf8", "-m", "trainer.live.students", "--only", "step c", "--out", str(out)]
-    if STAND_IN:  # practice without a card: the same way, a hum for each word and an ear that knows the words
-        command.append("--text")
-    else:
-        a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
-        voice = next((v for v in a.voices if v.id == a.voice and v.file and not v.practice), None)
-        if voice is None:
-            raise RuntimeError("Eitan has no chosen voice of his own")
-        addon = next((r for r in a.others if r.id == "voice_addon" and r.file), None)
-        command += ["--voices", "gpu", "--voice-file", str(folder / voice.file)] + (["--addon", str(folder / addon.file)] if addon else [])
-    done = subprocess.run(command, cwd=REPO, timeout=max(60.0, left), stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+    limit = max(5.0, min(left, RECORD_SECONDS))
+    program = subprocess.Popen(recorder(folder, out), cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+                               start_new_session=os.name != "nt")
+    try:
+        output, ended = program.communicate(timeout=limit)[0], ""
+    except subprocess.TimeoutExpired:
+        _end_all_of(program)
+        output, ended = program.communicate()[0], f"ended by its own limit of {limit:.0f} s"
     totals = out / "totals.json"
-    said["recording"] = {"exit": done.returncode, "files": sorted(str(f.relative_to(root)) for f in out.rglob("*") if f.is_file())[:40]} | \
-        ({"measures": json.loads(totals.read_text("utf-8"))} if totals.is_file() else {"problem": (done.stdout.strip().splitlines() or ["no totals"])[-1][:300]})
+    files = sorted(str(f.relative_to(root)) for f in out.rglob("*") if f.is_file())[:40] if out.is_dir() else []
+    said["recording"] = {"exit": program.returncode, "files": files} | ({"ended": ended} if ended else {}) | \
+        ({"measures": json.loads(totals.read_text("utf-8"))} if totals.is_file() else {"problem": ((output or "").strip().splitlines() or ["no totals"])[-1][:300]})
 
 
 def measure(root: Path, minutes: float, left: float) -> dict:
