@@ -6,6 +6,7 @@ import type { components } from "../../studio/contract";
 import type { View } from "./scene.ts";
 import type { At, Live } from "./live.ts";
 import { Microphone } from "./microphone.ts";
+import { fadeOut } from "./room.ts";
 
 type FromServer = components["schemas"]["FromServer"];
 type Sentence = { what: "sound"; id: string; text: string; seconds: number; sound: ArrayBuffer | null; answer: boolean };
@@ -197,8 +198,12 @@ export class Asking {
       if (over) return;
       over = true;
       ended = performance.now();
-      a.pause();
-      URL.revokeObjectURL(url);
+      const silent = () => {
+        a.pause();
+        URL.revokeObjectURL(url);
+      };
+      if (next || a.paused) silent();
+      else fadeOut(a, silent); // interrupted: no word is cut hard
       if (next) this.go();
     };
     a.onplaying = begins;
