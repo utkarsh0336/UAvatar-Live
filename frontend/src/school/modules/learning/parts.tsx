@@ -178,6 +178,7 @@ export function useVoice(language: string) {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     [u.voice, u.lang] = [voice, voice.lang];
+    u.rate = Number(document.documentElement.dataset.speech) || 1; // slower speech, if he chose it (module 8)
     speechSynthesis.speak(u);
   };
   return { can, listen, say, stop: () => ear.current?.stop(), reads };

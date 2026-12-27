@@ -44,6 +44,7 @@ export const STANDARD: Settings = {
   answer_by: ["voice", "text", "picture"],
 };
 export const SIZES = [1, 1.25, 1.5, 2];
+export const SPEEDS = [1, 0.85, 0.7];
 export const TIMES: (number | null)[] = [1, 1.5, 2, null];
 
 // --- what is right: an old or broken copy never breaks the page --------------------------------------------------------------------------------------------------
@@ -52,7 +53,7 @@ const one = (allowed: readonly unknown[]) => (value: unknown) => allowed.include
 const yes = one([true, false]);
 const WAYS = STANDARD.answer_by;
 const RIGHT: Record<string, (value: unknown) => boolean> = {
-  text_size: one(SIZES), contrast: yes, more_time: one(TIMES), speech: one([0.7, 0.85, 1]), simple: yes,
+  text_size: one(SIZES), contrast: yes, more_time: one(TIMES), speech: one(SPEEDS), simple: yes,
   answer_by: (value) => Array.isArray(value) && value.length > 0 && value.length <= 3 && new Set(value).size === value.length && value.every(one(WAYS)),
 };
 const RIGHT_CAPTIONS: Record<string, (value: unknown) => boolean> = {

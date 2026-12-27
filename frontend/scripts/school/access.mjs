@@ -139,7 +139,7 @@ const STUDENT = "student7@haifa"; // he has no practice help, so the test begins
   await page.locator(".ks-header .ac-button").click();
   const box = await page.locator("dialog[open]").boundingBox();
   check(box && box.x >= 0 && box.x + box.width <= PHONE.width, `the dialog on a phone with 200 % text stays inside the screen (${Math.round(box?.x)} to ${Math.round(box?.x + box?.width)} of ${PHONE.width})`);
-  check(await page.locator(".ac-kept").isVisible() && await page.locator("dialog[open]").getByRole("button", { name: "Done" }).isVisible(), "whether it is kept, and Done, stand in sight without scrolling");
+  check(await page.locator("dialog[open] .ac-kept").isVisible() && await page.locator("dialog[open]").getByRole("button", { name: "Done" }).isVisible(), "whether it is kept, and Done, stand in sight without scrolling");
   await page.keyboard.press("Escape");
   await ask(page, "/access/mine", "DELETE");
   await context.close();
@@ -369,7 +369,7 @@ const MINE = "**/school-api/access/mine*";
 {
   const T = "teacher@haifa", S = "student8@haifa";
   const { page: teacher, context: t } = await open(T, "/classroom");
-  const today = await ask(teacher, "/classroom/today"), group = today.classes.find((k) => k.name === "8B") ?? today.classes[0];
+  const today = await ask(teacher, "/classroom/today"), group = today.classes.find((k) => k.name === "8A");
   const session = await ask(teacher, "/classroom/sessions", "POST", { class_id: group.id, lesson_id: today.lessons[0].id, avatar_id: today.avatars[0]?.id });
   await ask(teacher, `/classroom/sessions/${session.id}/do`, "POST", { what: "start" });
   const choices = await ask(teacher, "/learning/choices"), bank = await ask(teacher, "/learning/questions?language=en&state=approved");
@@ -411,7 +411,14 @@ const MINE = "**/school-api/access/mine*";
   }
 
   // 10. More time in a quiz that runs already: chosen with the one button, the clock follows at once.
-  const { page, context } = await open(S, `/learning/play/${quiz.id}`);
+  const { page, context } = await open(S, `/learning/play/${quiz.id}`, {
+    before: (page) => page.addInitScript(() => { // a voice of this device that makes no sound: only the speed it is asked for counts
+      const voice = { localService: true, lang: "en-US", name: "test" };
+      window.said = [];
+      window.SpeechSynthesisUtterance = class { constructor(text) { Object.assign(this, { text, rate: 1 }); } };
+      Object.defineProperty(window, "speechSynthesis", { value: { getVoices: () => [voice], addEventListener() {}, removeEventListener() {}, cancel() {}, speak: (u) => window.said.push(u.rate) } });
+    }),
+  });
   const clock = page.locator(".ln-time");
   await clock.waitFor({ timeout: 8000 });
   check(/^(9|10) minutes left/.test(await clock.innerText()), `a quiz of 10 minutes: "${await clock.innerText()}"`);
@@ -421,8 +428,11 @@ const MINE = "**/school-api/access/mine*";
   check(await until(page, () => /^(19|20) minutes left/.test(document.querySelector(".ln-time")?.innerText ?? "")), `double time while it runs: "${await clock.innerText()}"`);
   await dialog.getByRole("radio", { name: "No time limit" }).check();
   check(await until(page, () => /no time limit/.test(document.querySelector(".ln-time")?.innerText ?? "")), `no limit while it runs: "${await clock.innerText()}"`);
+  await dialog.getByRole("radio", { name: "Slow", exact: true }).check();
   await picture(page, "12-quiz-no-limit");
   await dialog.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Read aloud" }).click();
+  check((await page.evaluate(() => window.said.join())) === "0.7", "slow reading aloud: the question is read at 0.7 of the speed");
   await page.goto(`${BASE}#/learning/mine`);
   check(await page.locator(".ln-quiz", { hasText: "Simple mode, tried" }).getByText("no time limit for you").waitFor({ timeout: 8000 }).then(() => true, () => false), "the list of his quizzes says it too");
   await other(page, S, "DELETE");

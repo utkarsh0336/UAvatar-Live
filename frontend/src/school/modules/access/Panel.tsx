@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { useTexts } from "../../kit/texts";
 import { Button, Check, Icon } from "../../kit/ui";
-import { change, SIZES, standard, TIMES, useAccess, type Captions, type Part } from "./store";
+import { change, SIZES, SPEEDS, standard, TIMES, useAccess, type Captions, type Part } from "./store";
 
 /** 125 % in the way of the language of the page. */
 export const percent = (n: number, language: string) => new Intl.NumberFormat(language, { style: "percent" }).format(n);
@@ -26,7 +26,7 @@ function Choice<T extends string | number | null>({ legend, value, options, set,
 
 /**
  * Everything a person can choose, at once on the page. Used in the dialog of the button and on the page /access.
- * Speech and the ways to answer are kept by the service already (access.settings), but shown only when the voice of the teacher follows them (see M08 status, Next).
+ * The ways to answer are kept by the service already (access.settings), but not shown: every page offers all of them to everybody (see M08 status, Next).
  */
 export function Panel({ close, page, student }: { close?: () => void; page?: boolean; student?: boolean }) {
   const { t, language } = useTexts();
@@ -66,6 +66,13 @@ export function Panel({ close, page, student }: { close?: () => void; page?: boo
         <p className="ac-note ks-more">{t("access.time.about")}</p>
         <Choice legend={t("access.time.legend")} value={s.more_time} set={(more_time) => set({ more_time })}
           options={TIMES.map((n) => ({ value: n, label: t(`access.time.${n === null ? "none" : String(n).replace(".", "_")}`) }))} />
+      </section>
+
+      <section className="ac-part" aria-labelledby={`${id}-speech`}>
+        <h2 id={`${id}-speech`}>{t("access.part.speech")}</h2>
+        <p className="ac-note">{t("access.speech.about")}</p>
+        <Choice legend={t("access.speech.legend")} value={s.speech} set={(speech) => set({ speech })}
+          options={SPEEDS.map((n) => ({ value: n, label: t(`access.speech.${String(n).replace(".", "_")}`) }))} />
       </section>
 
       <section className="ac-part" aria-labelledby={`${id}-simple`}>

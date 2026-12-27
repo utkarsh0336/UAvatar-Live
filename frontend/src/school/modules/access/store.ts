@@ -17,7 +17,7 @@ import { keeper, type Mine, type Part, type Settings } from "./help";
  * and, each time the service has taken a change, the event "uav-access-saved" on window (a quiz that runs asks for its clock again).
  * How it is kept, and that it never reaches the next person on the same computer: help.ts.
  */
-export { SIZES, STANDARD, TIMES, same, type Captions, type Part, type Settings } from "./help";
+export { SIZES, SPEEDS, STANDARD, TIMES, same, type Captions, type Part, type Settings } from "./help";
 
 /** Onto the page, at once. */
 function show(s: Settings) {
