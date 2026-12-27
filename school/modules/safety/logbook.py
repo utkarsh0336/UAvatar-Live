@@ -27,7 +27,7 @@ EXPORTS = 5  # by one person on one day
 PARTS: dict[str, tuple[str, ...]] = {
     "people": ("people",), "masters": ("masters",), "classroom": ("session",), "learning": ("quiz", "question", "mark", "marks"), "lessons": ("lesson",),
     "knowledge": ("knowledge",), "studio": ("avatar", "consent", "training"), "reports": ("report",), "licences": ("licence", "plan", "switch", "invoice"),
-    "languages": ("language",), "access": ("access",), "box": ("box",), "camera": ("camera",), "links": ("key", "roster", "account"), "machines": ("machines",),
+    "languages": ("language",), "access": ("access",), "box": ("box",), "camera": ("camera",), "links": ("key", "roster", "account", "school", "year", "class", "student"), "machines": ("machines",),
     "safety": ("safety",), "pattern": ("notice",)}
 
 # Details that may be read: names of things, fixed words, dates. Never the text of an answer, a question, a remark or a talk.
@@ -189,6 +189,10 @@ def _names(c: psycopg.Connection, uavatar: bool, targets: set[str]) -> dict[str,
               union all select id::text, uid, name from core.device where id::text = any(%(t)s) or uid = any(%(t)s)
               union all select id::text, '', title from core.lesson where id::text = any(%(t)s)
               union all select s.id::text, '', k.name from core.session s join core.class k on k.id = s.class_id where s.id::text = any(%(t)s)""")
+    if not uavatar:  # what other modules keep themselves, as far as they are there
+        for table, title in (("learning.quiz", "title"), ("studio.avatar", "name")):
+            if c.execute("select to_regclass(%s) is not null as there", (table,)).fetchone()["there"]:
+                ask += f" union all select id::text, '', {title} from {table} where id::text = any(%(t)s)"
     found: dict[str, str] = {}
     for r in c.execute(ask, {"t": wanted}).fetchall():
         found |= {r["id"]: r["name"], **({r["uid"]: r["name"]} if r["uid"] else {})}

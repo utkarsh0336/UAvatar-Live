@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import csv
 import io
-import json
+import re
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -32,7 +32,7 @@ from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import practice
 
-from . import datamap, keeping, logbook
+from . import datamap, keeping, logbook, words
 
 router = APIRouter()
 people.NO_RIGHT.append(logbook.count_refused)
@@ -79,7 +79,9 @@ class Line(BaseModel):
     what: str
     target: str
     target_name: str
+    about: str  # the name of the target, or the target in words
     detail: dict[str, Any]
+    said: list[dict[str, str]]  # the same in words of the reader's language: {"key", "value"}
     hidden: int  # details that are not shown: they may hold somebody's words
     practice: bool
 
@@ -101,8 +103,12 @@ def filters(module: str = Query("", max_length=40), what: str = Query("", max_le
     return logbook.Filters(module, what, who, text, since, min(until, date(9000, 1, 1)) if until else None)
 
 
+def _about(language: str, r: dict) -> str:
+    return words.about(language, r["target"], r["target_name"], bool(logbook.AN_ID.fullmatch(r["target"])))
+
+
 @router.get("/log")
-def log(f: logbook.Filters = Depends(filters), page: int = Query(1, ge=1, le=100_000), me: Person = Depends(reader)) -> Log:
+def log(f: logbook.Filters = Depends(filters), page: int = Query(1, ge=1, le=100_000), language: words.Language = "en", me: Person = Depends(reader)) -> Log:
     with mine(me) as c:
         rows, total = logbook.lines(c, uavatar(me), f, logbook.PAGE, (page - 1) * logbook.PAGE)
         modules: dict[str, list[str]] = {}
@@ -110,6 +116,8 @@ def log(f: logbook.Filters = Depends(filters), page: int = Query(1, ge=1, le=100
             modules.setdefault(logbook.module_of(what), []).append(what)
         whose = "" if uavatar(me) else c.execute("select name from core.school").fetchone()["name"]
         zone = logbook.zone(c, uavatar(me))
+    for r in rows:
+        r["said"], r["about"] = words.details(language, r["detail"]), _about(language, r)
     return Log(whose=whose, zone=zone, lines=rows, total=total, page=page, pages=max(1, -(-total // logbook.PAGE)), modules=modules)
 
 
@@ -131,7 +139,8 @@ class Unusual(BaseModel):
 @router.get("/log/unusual")
 def unusual(me: Person = Depends(reader)) -> list[Unusual]:
     with mine(me) as c:
-        return [Unusual(**vars(u)) for u in logbook.unusual(c, uavatar(me))]
+        # which addresses were asked for helps only UAvatar; an office reads what it means and what to do
+        return [Unusual(**vars(u) | ({} if uavatar(me) else {"calls": []})) for u in logbook.unusual(c, uavatar(me))]
 
 
 class Whole(BaseModel):
@@ -145,18 +154,20 @@ def check(me: Person = Depends(reader)) -> Whole:
         return Whole(whole=logbook.whole(c, uavatar(me)), lines=c.execute(f"select count(*) as n from core.{'platform_audit' if uavatar(me) else 'audit'}").fetchone()["n"])
 
 
-DANGEROUS_START = ("=", "+", "-", "@", "\t", "\r", "\n")
+# Where a cell begins, also for an Excel that cuts at another sign than the comma, and with the wide signs of a Japanese or Chinese keyboard.
+FORMULA = re.compile(r"(^|[;,|\t\r\n])(?=\s*[=+\-@\uff1d\uff0b\uff0d\uff20])|^(?=[\t\r\n])")
 
 
 def cell(value: object) -> str:
     """A cell that Excel would read as a formula gets a ' in front (CSV injection): a name like =HYPERLINK(...) stays a name."""
     text = (value if isinstance(value, str) else "" if value is None else str(value)).replace("\x00", "")
-    return "'" + text if text.startswith(DANGEROUS_START) else text
+    return FORMULA.sub(lambda m: (m[1] or "") + "'", text)
 
 
 @router.get("/log/export")
-def export(f: logbook.Filters = Depends(filters), me: Person = Depends(reader)) -> Response:
-    """All lines of the filter, the newest 10,000 at most, as a CSV file for Excel, by the clock of the school. The export goes into the log (PDF 9.5: data exports)."""
+def export(f: logbook.Filters = Depends(filters), language: words.Language = "en", me: Person = Depends(reader)) -> Response:
+    """All lines of the filter, the newest 10,000 at most, as a CSV file for Excel, in the language of the page and by the clock of the school. The export goes into the
+    log (PDF 9.5: data exports)."""
     with mine(me) as c:
         rows, total = logbook.lines(c, uavatar(me), f, MOST_EXPORTED, 0)
         zone = logbook.zone(c, uavatar(me))
@@ -168,10 +179,13 @@ def export(f: logbook.Filters = Depends(filters), me: Person = Depends(reader)) 
     out = io.StringIO()
     out.write("\ufeff")  # Excel reads the file as UTF-8: Hebrew and Arabic names stay right
     write = csv.writer(out, lineterminator="\r\n")
-    write.writerow(["line", f"when ({zone})", "who", "U Avatar ID", "part", "what", "about", "name", "details", "details not shown"])
+    t = lambda key, **values: words.say(language, key, key, **values)
+    write.writerow([t("safety.file.line"), t("safety.file.when", zone=zone), t("safety.log.person"), t("safety.file.uid"), t("safety.log.part"), t("safety.log.what"), t("safety.log.target"),
+                    t("safety.log.detail"), t("safety.file.hidden"), t("safety.log.practice")])
     for r in rows:
-        write.writerow([r["n"], r["at"].astimezone(clock).strftime("%Y-%m-%d %H:%M:%S"), *(cell(r[k]) for k in ("who", "who_uid", "module", "what", "target", "target_name")),
-                        cell("; ".join(f"{k}: {json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v}" for k, v in r["detail"].items())), r["hidden"]])
+        write.writerow([r["n"], r["at"].astimezone(clock).strftime("%Y-%m-%d %H:%M:%S"),
+                        *(cell(v) for v in (words.doer(language, r["who"], r["by"]), r["who_uid"], words.part(language, r["module"]), words.what(language, r["what"]), _about(language, r),
+                                            "; ".join(f"{d['key']}: {cell(d['value'])}" for d in words.details(language, r["detail"])))), r["hidden"], words.value(language, r["practice"])])
     return Response(out.getvalue().encode("utf-8"), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="audit-log-{"uavatar" if uavatar(me) else "school"}-{date.today().isoformat()}.csv"'})
 

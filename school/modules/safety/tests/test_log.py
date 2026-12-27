@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from dataclasses import replace
 
 import pytest
@@ -12,6 +13,7 @@ from psycopg.types.json import Jsonb
 
 from school import db, events
 from school.modules.safety import logbook
+from school.modules.safety.api import cell
 from school.people import by_email
 
 
@@ -87,11 +89,39 @@ def test_the_export_is_safe_for_excel_and_is_logged(client, as_, lines):
     assert answer.status_code == 200 and answer.headers["content-type"].startswith("text/csv")
     assert "attachment" in answer.headers["content-disposition"]
     rows = list(csv.reader(io.StringIO(answer.content.decode("utf-8-sig"))))
-    assert rows[0][1] == "when (Asia/Jerusalem)" and len(rows) == 2 and len(rows[1]) == len(rows[0])
+    assert rows[0][1] == "When (Asia/Jerusalem)" and len(rows) == 2 and len(rows[1]) == len(rows[0])
     assert rows[1][6].startswith("'="), "a formula stays text"
     with db.school(lines) as c:
         last = c.execute("select what, detail from core.audit order by n desc limit 1").fetchone()
     assert last["what"] == "safety.log_exported" and last["detail"]["lines"] == 1 and last["detail"]["action"] == "practice.named"
+
+
+def test_the_file_speaks_the_language_of_the_page(client, as_, lines):
+    """Headings, actions, parts and details in words of the language; no code of the program (reviewer 2, point 3)."""
+    with db.school(lines) as c:
+        events.audit(c, lines, "people.sign_in_failed", lines.uid, step="password", on="2026-12-27")
+        events.audit(c, lines, "report.read", "day school 2026-12-27", kind="day")
+    for language, heads, action, about in (("en", ["Line", "When (Asia/Jerusalem)", "Who"], "Wrong sign-in", "day the school 27 Dec 2026"), ("he", ["שורה", "מתי (Asia/Jerusalem)", "מי"], "כניסה שגויה", "יום בית הספר 27.12.2026"),
+                                           ("ar", ["السطر", "متى (Asia/Jerusalem)", "من"], "محاولة دخول خاطئة", "يوم المدرسة 27/12/2026")):
+        ask = lambda what: list(csv.reader(io.StringIO(client.get("/safety/log/export", headers=as_("admin@haifa"), params={"what": what, "language": language}).content.decode("utf-8-sig"))))
+        rows, read = ask("people.sign_in_failed"), ask("report.read")
+        assert rows[0][:3] == heads and rows[1][5] == action, language
+        assert read[1][6] == about, language
+        assert not [w for row in rows + read for w in row if "sign_in" in w or "safety." in w or "report.read" in w], language
+        page = client.get("/safety/log", headers=as_("admin@haifa"), params={"what": "report.read", "language": language}).json()["lines"][0]
+        assert page["about"] == about and page["said"], "the page says the same as the file"
+    assert client.get("/safety/log", headers=as_("admin@haifa"), params={"language": "xx"}).status_code == 422
+
+
+def test_a_cell_never_becomes_a_formula():
+    """Also behind a semicolon, where Excel in Hebrew or German cuts, and with the wide signs of an Asian keyboard (reviewer 1, point 9)."""
+    for bad in ("=1+1", "+1", "-1", "@x", "\t=1", "x;=1+1", "x; =1+1", "a,@b", "a\n=1", "\uff1d1+1", "x;\uff0b1", "\uff20x"):
+        safe = cell(bad)
+        assert safe != bad and safe.replace("'", "") == bad, bad
+        for piece in re.split(r"[;,|\t\r\n]", safe):
+            assert not re.match(r"\s*[=+\-@\uff1d\uff0b\uff0d\uff20]", piece), (bad, safe)
+    for good in ("Maths 8 - Hebrew", "a+b", "x = 1", "2026-12-27", "dana@haifa.example", "Dana; Noa", "", "a, b"):
+        assert cell(good) == good, good
 
 
 CALLS = ("/safety/log", "/safety/log/unusual", "/safety/log/check", "/safety/log/export")
@@ -127,7 +157,9 @@ def test_what_is_unusual_stands_on_top(client, as_, lines, haifa):
     assert client.get("/safety/keep", headers=as_("student5@haifa")).status_code == 403
     found = [u for u in ask("admin@haifa") if u["who_uid"] == student.uid]
     assert len(found) == 1 and found[0]["kind"] == "refused" and found[0]["n"] == 10
-    assert found[0]["calls"] == ["GET /safety/log", "GET /safety/keep"]
+    assert found[0]["calls"] == [], "an office reads what it means and what to do; the addresses are for UAvatar"
+    with db.school(haifa) as c:
+        assert [u.calls for u in logbook.unusual(c, False) if u.who_uid == student.uid] == [["GET /safety/log", "GET /safety/keep"]]
     with db.school(haifa) as c:
         for _ in range(logbook.WRONG_SIGN_INS):
             events.audit(c, haifa, "people.sign_in_failed", haifa.uid, step="password")

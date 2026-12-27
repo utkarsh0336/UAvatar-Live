@@ -1,6 +1,7 @@
 /* The pages of module 14, in the look of the website. Only inline-start and inline-end: every page also works from right to left. */
 .sf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--uav-s-3); }
 .sf-lines { scroll-margin-top: 90px; }
+.sf-lines:focus { outline: 0; } /* only "Show these lines" puts the keyboard here; it is no button */
 .sf-calm, .sf-muted { color: var(--uav-muted); }
 .sf-calm { margin: 0; font-size: var(--uav-fs-sm); }
 .sf-count { margin: 0; font-weight: var(--uav-fw-semibold); }
@@ -17,6 +18,7 @@
 .sf-look li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--uav-s-3); padding: var(--uav-s-3) var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); background: var(--uav-surface); }
 .sf-look__say { display: grid; gap: 2px; flex: 1 1 280px; min-width: 0; }
 .sf-look__who { color: var(--uav-muted); }
+.sf-look__means { margin: var(--uav-s-1) 0 0; max-width: 72ch; }
 .sf-look__calls { display: flex; flex-wrap: wrap; gap: var(--uav-s-1) var(--uav-s-3); color: var(--uav-muted); overflow-wrap: anywhere; }
 .sf-look__do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2); }
 

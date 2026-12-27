@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { call, Refused, standIn, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { go, link } from "../../kit/router";
@@ -7,10 +7,11 @@ import { Busy, Button, Card, Dialog, Empty, Notice, PageHead, Pager, Pill, Selec
 import "./safety.css";
 
 /** Module 14 (PDF 9): the audit log with what is unusual on top, how long data stays with the clean-up, and what we store.
- * Every word of the data map comes from the service in all three languages; the names of actions and details are texts here. */
+ * Every word of the data map comes from the service in all three languages; so do the details of a line, in the language of the page (school/modules/safety/words.py):
+ * the file that somebody saves says the same as the page. */
 type Words = Record<string, string>;
 
-/** The words of this module: a sentence of the data map in the user's language, the name of an action, of a part, of a detail and its value. */
+/** The words of this module: a sentence of the data map in the user's language, the name of an action and of a part, who did something. */
 function useWords() {
   const { t, language, date } = useTexts();
   const known = (key: string, otherwise: string) => {
@@ -18,19 +19,11 @@ function useWords() {
     return said === key ? otherwise : said;
   };
   const plain = (word: string) => word.replace(/[._]/g, " ");
-  const value = (v: unknown): string => {
-    if (typeof v === "boolean") return t(v ? "safety.value.yes" : "safety.value.no");
-    if (typeof v === "string") return known(`safety.value.${v}`, v);
-    if (Array.isArray(v)) return v.map(value).join(", ");
-    if (v && typeof v === "object") return Object.entries(v).map(([k, x]) => `${known(`safety.key.${k}`, plain(k))} ${value(x)}`).join(", ");
-    return String(v ?? "");
-  };
   return {
-    t, language, date, value,
+    t, language, date,
     pick: (words: Words | null | undefined) => (words ? words[language] || words.en : ""),
     what: (kind: string) => known(`safety.what.${kind}`, plain(kind)),
     part: (module: string) => known(`safety.part.${module}`, plain(module)),
-    key: (name: string) => known(`safety.key.${name}`, plain(name)),
     /** Who did it: his name, or what is known about somebody who has none here. */
     doer: (l: { who: string; by: By }) => (l.by ? t(l.by === "key" && !l.who ? "safety.by.unknown" : `safety.by.${l.by}`, { name: l.who }) : l.who),
   };
@@ -39,7 +32,7 @@ function useWords() {
 // ---- what happened
 
 type By = "" | "itself" | "key" | "uavatar" | "deleted" | "unknown"; // "": a person of this list, with his name
-interface Line { n: number; at: string; who: string; who_uid: string; by: By; module: string; what: string; target: string; target_name: string; detail: Record<string, unknown>; hidden: number; practice: boolean }
+interface Line { n: number; at: string; who: string; who_uid: string; by: By; module: string; what: string; target: string; target_name: string; about: string; said: { key: string; value: string }[]; hidden: number; practice: boolean }
 interface Log { whose: string; zone: string; lines: Line[]; total: number; page: number; pages: number; modules: Record<string, string[]> }
 interface Unusual { kind: string; day: string; n: number; last: string; who: string; who_uid: string; by: By; address: string; calls: string[]; module: string; what: string; practice: boolean }
 interface Filter { module: string; what: string; who: string; text: string; since: string; until: string }
@@ -69,7 +62,7 @@ function WorthALook({ show }: { show: (f: Filter) => void }) {
       {chain && !chain.whole && <Notice kind="bad" title={t("safety.log.broken")}><p>{t("safety.log.broken_text")}</p></Notice>}
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
-      {data && data.length === 0 && <p className="sf-calm">{t("safety.look.nothing")}</p>}
+      {data && data.length === 0 && chain?.whole !== false && <p className="sf-calm">{t("safety.look.nothing")}</p>}
       {data && data.length > 0 && (
         <ul className="sf-look">
           {data.map((u) => (
@@ -80,6 +73,7 @@ function WorthALook({ show }: { show: (f: Filter) => void }) {
                   {u.address ? <bdi dir="ltr">{u.address}</bdi> : <bdi>{doer(u)}</bdi>} · {day(u.day)}
                   {u.what && !HEAVY.has(u.kind) && <> · {what(u.what)}</>}
                 </span>
+                <p className="sf-look__means">{t(`safety.look.${u.kind}.means`)}</p>
                 {u.calls.length > 0 && <small className="sf-look__calls">{t("safety.look.calls")} {u.calls.map((c) => <bdi key={c} dir="ltr" className="sf-mono">{c.replace(/\{[^}]*\}/g, "…")}</bdi>)}</small>}
               </div>
               <div className="sf-look__do">
@@ -97,12 +91,13 @@ function WorthALook({ show }: { show: (f: Filter) => void }) {
 }
 
 function WhatHappened() {
-  const { t, date, what, part, key, value, doer } = useWords();
+  const { t, language, date, what, part, doer } = useWords();
   const [filter, setFilter] = useState<Filter>(EMPTY);
   const [page, setPage] = useState(1);
   const [module, setModule] = useState("");
+  const lines = useRef<HTMLElement>(null);
   const [form, setForm] = useState(0); // a new number: the fields show the filter that somebody else set
-  const { data, error, again } = useCall<Log>(`/safety/log?${query(filter, page)}`);
+  const { data, error, again } = useCall<Log>(`/safety/log?${query(filter, page)}&language=${language}`);
   const [wrong, setWrong] = useState<Refused>();
   const use = (f: Filter) => (setFilter(f), setPage(1), setModule(f.module), setForm((n) => n + 1), setWrong(undefined));
   const search = (e: FormEvent<HTMLFormElement>) => {
@@ -110,14 +105,13 @@ function WhatHappened() {
     setFilter({ ...EMPTY, ...(Object.fromEntries(new FormData(e.currentTarget)) as unknown as Filter) });
     setPage(1);
   };
-  const exported = () => download(`/safety/log/export?${query(filter)}`).then(() => (setWrong(undefined), tell(t("safety.log.exported"))), setWrong);
+  const exported = () => download(`/safety/log/export?${query(filter)}&language=${language}`).then(() => (setWrong(undefined), tell(t("safety.log.exported"))), setWrong);
   const filtered = Object.values(filter).some(Boolean);
   const actions = data ? (module ? data.modules[module] ?? [] : Object.values(data.modules).flat()) : [];
-  const about = (l: Line): ReactNode => (l.target_name ? <bdi>{l.target_name}</bdi> : /^[0-9a-f-]{36}$/.test(l.target) ? <span className="sf-muted">{t("safety.log.gone")}</span> : <bdi className="sf-break">{value(l.target)}</bdi>);
   return (
     <>
-      <WorthALook show={(f) => (use(f), document.getElementById("sf-lines")?.scrollIntoView({ behavior: "smooth" }))} />
-      <section id="sf-lines" className="ks-card sf-lines" aria-labelledby="sf-lines-title">
+      <WorthALook show={(f) => (use(f), lines.current?.scrollIntoView({ behavior: "smooth" }), lines.current?.focus({ preventScroll: true }))} />
+      <section ref={lines} tabIndex={-1} className="ks-card sf-lines" aria-labelledby="sf-lines-title">
         <div className="sf-head">
           <h2 id="sf-lines-title">{t("safety.log.title")}</h2>
           <Button icon="upload" onClick={exported} disabled={!data?.total}>{t("safety.log.export")}</Button>
@@ -148,10 +142,10 @@ function WhatHappened() {
                   { title: t("safety.log.when"), cell: (l) => <span className="sf-when">{date(l.at, { dateStyle: "medium", timeStyle: "short", timeZone: data.zone })}</span> },
                   { title: t("safety.log.person"), cell: (l) => (l.by ? <span className="sf-muted">{doer(l)}</span> : <span className="sf-two"><bdi>{l.who}</bdi><small dir="ltr" className="sf-mono">{l.who_uid}</small></span>) },
                   { title: t("safety.log.what"), cell: (l) => <span className="sf-two"><b>{what(l.what)}</b><small>{part(l.module)}{l.practice && <> · {t("safety.log.practice")}</>}</small></span> },
-                  { title: t("safety.log.target"), cell: about },
+                  { title: t("safety.log.target"), cell: (l) => <bdi className="sf-break">{l.about}</bdi> },
                   { title: t("safety.log.detail"), cell: (l) => (
                     <span className="sf-detail">
-                      {Object.entries(l.detail).map(([k, v]) => <span key={k}>{key(k)}: <bdi>{value(v)}</bdi></span>)}
+                      {l.said.map((d) => <span key={d.key}>{d.key}: <bdi>{d.value}</bdi></span>)}
                       {l.hidden > 0 && <em>{t("safety.log.hidden", { n: l.hidden })}</em>}
                     </span>
                   ) },
@@ -209,14 +203,16 @@ function CleanUp({ onDone }: { onDone: () => void }) {
   const [look, setLook] = useState<Look>();
   const [sure, setSure] = useState(false);
   const [done, setDone] = useState<number>();
+  const [busy, setBusy] = useState(false); // while it deletes nobody can close the question: that would stop nothing
   const [wrong, setWrong] = useState<Refused>();
   const see = () => (setDone(undefined), call<Look>("GET", "/safety/clean-up").then((l) => (setWrong(undefined), setLook(l)), setWrong));
   const yes = () => {
     const at = look!;
+    setBusy(true);
     return call<{ total: number }>("POST", "/safety/clean-up", { at: at.at, mark: at.mark }).then(
       (d) => (setDone(d.total), setLook(undefined), setSure(false), setWrong(undefined), onDone()),
       (e: Refused) => (setWrong(e), setLook(undefined), setSure(false)),
-    );
+    ).finally(() => setBusy(false));
   };
   return (
     <Card title={t("safety.clean.title")}>
@@ -259,12 +255,12 @@ function CleanUp({ onDone }: { onDone: () => void }) {
         </>
       )}
       {look && (
-        <Dialog open={sure} title={t("safety.clean.sure", { n: look.total })} onClose={() => setSure(false)}>
+        <Dialog open={sure} title={t("safety.clean.sure", { n: look.total })} busy={busy} onClose={() => setSure(false)}>
           <div className="sf-sure">
             <p>{t("safety.clean.sure_text")}</p>
             <div className="ks-row">
               <Button kind="danger" onClick={yes}>{t("safety.clean.yes")}</Button>
-              <Button onClick={() => setSure(false)}>{t("kit.cancel")}</Button>
+              <Button data-first disabled={busy} onClick={() => setSure(false)}>{t("kit.cancel")}</Button>
             </div>
           </div>
         </Dialog>
@@ -343,7 +339,7 @@ function WhatWeStore({ me }: { me: Me }) {
           <h2 id={`sf-${g.id}-title`}>{pick(g.title)}</h2>
           <dl className="sf-facts">
             <div><dt>{t("safety.map.whose")}</dt><dd>{pick(g.whose)}</dd></div>
-            <div><dt>{t("safety.map.why")}</dt><dd>{pick(g.why).replace(/\s*\(PDF[^)]*\)/g, "")}</dd></div>
+            <div><dt>{t("safety.map.why")}</dt><dd>{pick(g.why)}</dd></div>
             <div><dt>{t("safety.map.who")}</dt><dd>{pick(g.who)}</dd></div>
             {g.tables.length > 0 && <div><dt>{t("safety.map.how_long")}</dt><dd>{[...new Set(g.tables.map(stays))].join(" · ")}</dd></div>}
           </dl>
