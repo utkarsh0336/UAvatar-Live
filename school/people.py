@@ -46,6 +46,15 @@ def by_email(email: str) -> Person | None:
         return Person(str(row["id"]), row["uid"], row["shown_name"], frozenset({"platform_admin"})) if row else None
 
 
+# Calls that an open page makes by itself, by the clock: (method, address), only addresses without a changing part. They ask who it is like every other call, but nobody
+# is using the page because of them: a session that only they come for ends after its idle time (module 3). A module adds its own in its api.py.
+BY_CLOCK: set[tuple[str, str]] = set()
+
+
+def by_clock(request: Request) -> bool:
+    return (request.method, request.url.path.removeprefix(request.scope.get("root_path") or "")) in BY_CLOCK
+
+
 def stand_in(request: Request) -> Person | None:
     name = request.headers.get("x-stand-in", "")
     return by_email(f"{name}.example") if name and practice() else None

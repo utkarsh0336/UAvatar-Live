@@ -21,10 +21,10 @@ import "./box.css";
 export { forget, keep, mine, onKept, useLine } from "./line";
 
 export function Line({ me }: { me?: Me }) {
-  const { t } = useTexts();
+  const { t, date } = useTexts();
   const line = useLine();
   useEffect(() => start(me && { uid: me.uid, roles: me.roles }), [me]);
-  const own = me?.roles.some((r) => r === "teacher" || r === "school_admin");
+  const own = me?.roles.some((r) => r === "teacher" || r === "school_admin"), whose = own ? "teacher" : me?.roles.includes("student") ? "you" : "anyone"; // only a student has answers of his own
   const there = own ? "/box" : me?.roles.includes("student") ? "/box/answers" : "";
   // the teacher is told when important things stop or come back (PDF A5); the first mode of the page is no change
   const now = `${line.practice && "practice_"}${line.mode}`, seen = useRef(now);
@@ -32,6 +32,12 @@ export function Line({ me }: { me?: Me }) {
     if (seen.current !== now && own) tell(t(seen.current.startsWith("practice_") && !line.practice ? "box.told.practice_over" : `box.told.${now}`), line.mode === "online" || line.practice ? "good" : "bad");
     seen.current = now;
   }, [now, own, t, line.mode, line.practice]);
+  // what had waited has arrived: said on every page, wherever the person looks at that moment
+  const came = line.arrived && !line.arrived.old ? line.arrived : undefined, said = useRef(came?.at);
+  useEffect(() => {
+    if (came && said.current !== came.at) tell(t("box.device.arrived", { n: came.n, time: date(new Date(came.at), { timeStyle: "short" }) }), "good");
+    said.current = came?.at;
+  }, [came, t, date]);
   const more = line.waiting ? t("box.sign.waiting", { n: line.waiting }) : "", mode = t(`box.mode.${line.mode}`);
   const inside = (
     <>
@@ -44,7 +50,7 @@ export function Line({ me }: { me?: Me }) {
   );
   const props = {
     className: `box-sign box-sign--${line.mode} ${line.practice ? "box-sign--practice" : ""} ${line.checking ? "box-sign--checking" : ""}`,
-    title: line.practice ? t("box.practice.only") : line.checking ? t("box.checking") : t(`box.you.${line.mode}`),
+    title: line.practice ? t("box.practice.only") : line.checking ? t("box.checking") : t(`box.${whose}.${line.mode}`),
   };
   return (
     <span role="status" className="box-sign__place">

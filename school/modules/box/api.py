@@ -26,13 +26,14 @@ from fastapi import APIRouter, Query
 from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
-from school import db, events, rights
+from school import db, events, people, rights
 from school.offers import ask
 from school.people import Person, need
 
 from . import offers
 
 router = APIRouter()
+people.BY_CLOCK |= {("POST", "/box/here"), ("GET", "/box/overview"), ("GET", "/box/questions")}  # every 5 to 7 seconds, as long as a page is open
 
 Mode = Literal["online", "weak", "offline"]
 Practice = Literal["", "cut", "slow"]  # the page acts as if: nothing is really cut
@@ -44,6 +45,8 @@ PRACTICE = {"box-1": 3, "box-2": 3, "box-3": 3, "box-4": 3, "box-5": 3, "box-6":
 # difference (JITTER: the way of the round itself). A time that cannot be at all (in the future, older than OLD) is replaced by the time of arrival.
 OFF, JITTER, OLD = timedelta(minutes=5), timedelta(seconds=2), timedelta(days=60)
 END = timedelta(seconds=2)  # an answer given in the very moment in which the lesson ends still belongs to it
+LATELY = timedelta(hours=3)  # a lesson that ended in the last hours still stands on the teacher's page
+LONG = timedelta(hours=12)  # no lesson is longer: one that was never ended does not count for days
 HERE = timedelta(seconds=20)  # an open page speaks every seven seconds or less; one that is silent for longer has no line, or is gone without a goodbye
 
 
@@ -379,13 +382,17 @@ class Change(BaseModel):
 
 
 class Overview(BaseModel):
+    since: datetime  # what is counted: the devices of the students of the lesson that spoke since it began; without a lesson in the last hours, the last three hours
+    lesson: str | None  # the class of that lesson
     known: bool  # False: a device went silent, so nobody knows whether everything has arrived
     waiting: int  # what the devices that are not silent say they still hold
     here: int
-    closed: int  # devices whose last page said goodbye
+    closed: int  # devices whose last page said goodbye. A page that comes back without a line may hold something again: so nobody says "all" of them
+    closed_at: datetime | None  # the last goodbye of them
     away: int
     away_practice: int  # of them only practising
     devices: list[Device]  # those that are away, hold something, or have something that was not taken
+    earlier: list[Device]  # the same, but last here before `since`: named, not counted
     last: datetime | None
     lessons: list[Running]
     rounds: list[Sync]
@@ -394,8 +401,8 @@ class Overview(BaseModel):
 
 @router.get("/overview")
 def overview(me: Person = need("teacher", "school_admin")) -> Overview:
-    """For the teacher: has everything arrived? What the devices of his students and his own last said, and which of them went silent, so that it is not known what they
-    hold; the lessons that run now in his classes or ended in the last hours, with their mode; the rounds, and the changes of the line. An administrator sees the whole school."""
+    """For the teacher: has everything arrived? What the devices of the students of his lesson last said, and which of them went silent since it began, so that it is not known
+    what they hold (what his own device holds stands on his own page; a device that went silent before the lesson is named and not counted); the lessons that run now in his classes or ended in the last hours, with their mode; the rounds, and the changes of the line. An administrator sees the whole school."""
     with db.school(me) as c:
         people = [*rights.students(c, me), me.id]
         groups = list(rights.classes(c, me)) if me.is_a("school_admin") else [r["id"] for r in c.execute(
@@ -403,9 +410,19 @@ def overview(me: Person = need("teacher", "school_admin")) -> Overview:
         rounds = c.execute("""select p.shown_name as who, r.device, r.mode, r.practice, r.sent, r.saved, r.had, r.later, r.refused, r.waiting, r.at from box.round r
                               join core.person p on p.id = r.person_id where r.person_id = any(%s::uuid[]) and r.at > clock_timestamp() - interval '7 days'
                               order by r.at desc limit 50""", (people,)).fetchall()
-        said = devices(c.execute("""select w.person_id, p.shown_name as who, w.device, w.open, w.practice, w.waiting, w.refused, w.seen_at from box.word w
-                                    join core.person p on p.id = w.person_id where w.person_id = any(%s::uuid[]) and w.seen_at > clock_timestamp() - interval '7 days'""", (people,)).fetchall(),
-                       datetime.now(UTC))
+        now = datetime.now(UTC)
+        given = c.execute("""select s.class_id, k.name as class_name, s.started_at, s.ended_at from core.session s join core.class k on k.id = s.class_id
+                             where s.class_id = any(%s::uuid[]) and s.started_at <= %s and s.started_at > %s and (s.state in ('running', 'paused', 'taken_over') or s.state = 'ended' and s.ended_at > %s)
+                             order by s.started_at desc""", (groups, now, now - LONG, now - LATELY)).fetchall()
+        if me.is_a("school_admin") and any(r["ended_at"] is None for r in given):  # the office: every lesson that runs now
+            given = [r for r in given if r["ended_at"] is None]
+        else:  # a teacher gives one lesson at a time: the newest, also when an older one was never ended
+            given = given[:1]
+        since = min((r["started_at"] for r in given), default=now - LATELY)
+        his = [r["id"] for r in c.execute("select distinct person_id as id from core.class_student where class_id = any(%s)", ([r["class_id"] for r in given],)).fetchall()] if given else [*rights.students(c, me)]
+        told = devices(c.execute("""select w.person_id, p.shown_name as who, w.device, w.open, w.practice, w.waiting, w.refused, w.seen_at from box.word w
+                                    join core.person p on p.id = w.person_id where w.person_id = any(%s::uuid[]) and w.seen_at > clock_timestamp() - interval '7 days'""", (his,)).fetchall(), now)
+        said = [d for d in told if d.since >= since]
         lessons = c.execute("""select s.id, k.name as class_name, s.state, s.ended_at,
                                       (select count(*) from box.answer a where a.session_id = s.id) as answers,
                                       (select count(*) from box.answer a where a.session_id = s.id and coalesce(a.waited, a.came_at - a.made_at > interval '1 minute')) as late
@@ -418,7 +435,8 @@ def overview(me: Person = need("teacher", "school_admin")) -> Overview:
                                where l.person_id = %s or l.session_id in (select id from core.session where class_id = any(%s::uuid[]))
                                order by l.made_at desc, l.came_at desc limit 30""", (me.id, groups)).fetchall()
         lessons = [r | {"mode": offers.mode(c, r["id"])} for r in lessons]
-    away = [d for d in said if d.state == "away"]
-    return Overview(known=not away, waiting=sum(d.waiting for d in said if d.state != "away"), here=sum(d.state == "here" for d in said), closed=sum(d.state == "closed" for d in said),
-                    away=len(away), away_practice=sum(d.practice for d in away), devices=[d for d in said if d.state == "away" or d.waiting or d.refused][:30],
+    away, matters = [d for d in said if d.state == "away"], lambda d: d.state == "away" or d.waiting or d.refused
+    return Overview(since=since, lesson=", ".join(sorted({r["class_name"] for r in given})) or None, known=not away, waiting=sum(d.waiting for d in said if d.state != "away"), here=sum(d.state == "here" for d in said), closed=sum(d.state == "closed" for d in said),
+                    closed_at=max((d.since for d in said if d.state == "closed"), default=None),
+                    away=len(away), away_practice=sum(d.practice for d in away), devices=[d for d in said if matters(d)][:30], earlier=[d for d in told if d.since < since and matters(d)][:30],
                     last=max((d.since for d in said), default=None), lessons=lessons, rounds=rounds, changes=changes)

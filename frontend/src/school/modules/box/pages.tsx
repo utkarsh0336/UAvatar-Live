@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { MINE } from "../../kit/leave";
 import type { Me, Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
 import { pageCount, pageOf } from "../../kit/parts";
-import { Busy, Button, Card, type Column, Formula, Notice, PageHead, Pager, Pill, Table, tell, Wrong } from "../../kit/ui";
+import { Busy, Button, Card, type Column, Formula, Icon, Notice, PageHead, Pager, Pill, Table, tell, Wrong } from "../../kit/ui";
 import { useAsked } from "./ask";
 import { flush, forget, keep, mine, onKept, practise, refusals, useLine, type Line } from "./line";
 import type { Kept } from "./outbox";
@@ -18,8 +18,8 @@ function ModePill({ mode, practice }: { mode: Mode; practice?: boolean }) {
   return practice ? <Pill kind="info">{t("box.practice.as", { mode: t(`box.mode.${mode}`) })}</Pill> : <Pill kind={KIND[mode]}>{t(`box.mode.${mode}`)}</Pill>;
 }
 
-/** The line of this device in large: the mode, one sentence of what works now, and the measurements. `who`: teacher or you (a student). */
-function Now({ line, who }: { line: Line; who: "teacher" | "you" }) {
+/** The line of this device in large: the mode and one sentence of what works now; for a teacher the measurements, for a student (`children`) what waits here. */
+function Now({ line, who, children }: { line: Line; who: "teacher" | "you"; children?: ReactNode }) {
   const { t, language, date } = useTexts();
   const mode = t(`box.mode.${line.mode}`), away = line.mode === "offline";
   return (
@@ -29,21 +29,22 @@ function Now({ line, who }: { line: Line; who: "teacher" | "you" }) {
         <h2 id="box-now">{line.practice ? t("box.practice.as", { mode }) : mode}</h2>
         <span className="box-now__since">{line.checking ? t("box.checking") : t("box.since", { time: date(new Date(line.since), { timeStyle: "short" }) })}</span>
       </div>
-      <p className="box-now__works">{t(`box.${who}.${line.mode}`)}</p>
+      <p className="box-now__works">{line.practice ? t(`box.practice.${who}.${line.practice}`) : t(`box.${who}.${line.mode}`)}</p>
       {line.practice && <p className="box-muted">{t("box.practice.only")} {t("box.practice.until", { time: date(new Date(line.until), { timeStyle: "short" }) })}</p>}
-      <dl className="box-now__measures">
+      {children ?? <dl className="box-now__measures">
         <div><dt>{t("box.measure.rtt")}</dt><dd>{line.ms === undefined || away ? "–" : t("box.ms", { ms: line.ms })}</dd></div>
         <div><dt>{t("box.measure.loss")}</dt><dd>{away ? "–" : new Intl.NumberFormat(language, { style: "percent" }).format(line.loss)}</dd></div>
         <div><dt>{t("box.measure.speed")}</dt><dd>{line.kbps === undefined || away ? "–" : t("box.kbps", { kbps: line.kbps })}</dd></div>
-      </dl>
+      </dl>}
     </section>
   );
 }
 
-/** What waits on this device, with "Send now", and what was not taken, with its reason. */
-function Waiting({ line, me }: { line: Line; me: Me }) {
+/** What waits on this device, with "Send now"; when it has arrived, that stands in the same place and stays; and what was not taken, with its reason. */
+function Held({ line, me }: { line: Line; me: Me }) {
   const { t, date } = useTexts();
-  const [no, setNo] = useState<Kept[]>([]);
+  const [no, setNo] = useState<Kept[]>([]), place = useRef<HTMLDivElement>(null);
+  const today = (at: number) => date(new Date(at), new Date(at).toDateString() === new Date().toDateString() ? { timeStyle: "short" } : { dateStyle: "short", timeStyle: "short" });
   useEffect(() => {
     const look = () => void refusals(me.uid).then(setNo);
     look();
@@ -55,18 +56,23 @@ function Waiting({ line, me }: { line: Line; me: Me }) {
   };
   const what = (k: Kept) => (k.to === "box" ? t("box.answers.number", { n: Number(k.question.split("-")[1]) || 0 }) : k.to === "line" ? t("box.changes.title") : t("box.device.quiz"));
   return (
-    <Card title={t("box.device.title")}>
-      <p className="box-big" role="status">
-        {line.waiting ? t("box.device.waiting", { n: line.waiting }) : t("box.device.empty")}
-        {line.last && ` ${t("box.device.last", { time: date(new Date(line.last), { timeStyle: "medium" }) })}`}
-      </p>
+    <div className="box-held">
+      <div className="box-held__now" role="status" ref={place} tabIndex={-1}>
+        {line.waiting ? (
+          <p className="box-big">{t("box.device.waiting", { n: line.waiting })}</p>
+        ) : line.arrived ? (
+          <p className="box-big box-big--good"><Icon name="check" size={22} />{t("box.device.arrived", { n: line.arrived.n, time: today(line.arrived.at) })}</p>
+        ) : (
+          <p className="box-muted">{t("box.device.empty")} {line.last && t("box.device.last", { time: today(line.last) })}</p>
+        )}
+      </div>
       {line.signIn && <Notice kind="warning" title={t("box.device.sign_in")} />}
       {line.others > 0 && <p className="box-muted">{t("box.device.others", { n: line.others })}</p>}
       {!line.lasting && <Notice kind="warning" title={t("box.device.not_lasting")} />}
       {line.waiting > 0 && (
         <div className="ks-row">
           {line.practice === "cut" ? (
-            <Button kind="primary" icon="again" onClick={() => practise("")}>{t("box.device.back_send")}</Button>
+            <Button kind="primary" icon="again" onClick={() => (place.current?.focus(), practise(""))}>{t("box.device.back_send")}</Button>
           ) : line.mode === "offline" ? (
             <p className="box-muted">{t("box.device.by_itself")}</p>
           ) : (
@@ -87,7 +93,7 @@ function Waiting({ line, me }: { line: Line; me: Me }) {
           </ul>
         </>
       )}
-    </Card>
+    </div>
   );
 }
 
@@ -154,10 +160,14 @@ interface Device {
   practice: boolean;
 }
 interface Overview {
+  since: string;
+  lesson: string | null;
+  earlier: Device[];
   known: boolean;
   waiting: number;
   here: number;
   closed: number;
+  closed_at: string | null;
   away: number;
   devices: Device[];
   last: string | null;
@@ -170,7 +180,7 @@ const WORKS: { what: string; in: Record<Mode, ["good" | "warning" | "bad" | "inf
   { what: "answers", in: { online: ["good", "at_once"], weak: ["good", "kept"], offline: ["good", "kept"] } },
   { what: "log", in: { online: ["good", "works"], weak: ["good", "works"], offline: ["warning", "afterwards"] } },
   { what: "lesson", in: { online: ["good", "works"], weak: ["warning", "slower"], offline: ["info", "building"] } },
-  { what: "teacher", in: { online: ["good", "works"], weak: ["warning", "slower"], offline: ["bad", "needs_line"] } },
+  { what: "teacher", in: { online: ["info", "prepared"], weak: ["warning", "slower"], offline: ["bad", "needs_line"] } },
   { what: "ai", in: { online: ["good", "works"], weak: ["warning", "slower"], offline: ["info", "building"] } },
 ];
 
@@ -195,8 +205,9 @@ function Arrived({ data, old, offline }: { data: Overview; old: boolean; offline
   };
   return (
     <>
-      <p className={`box-big ${data.known ? "" : "box-big--unknown"}`} role="status">
-        {!data.known ? t("box.sync.unknown", { n: data.away }) : data.waiting ? t("box.sync.waiting", { n: data.waiting }) : data.last ? t("box.sync.all") : t("box.sync.never")}
+      <p className={`box-big ${!data.known ? "box-big--unknown" : data.last && !data.waiting ? "box-big--good" : ""}`} role="status">
+        {data.known && data.last && !data.waiting && <Icon name="check" size={22} />}
+        {!data.known ? t("box.sync.unknown", { n: data.away }) : data.waiting ? t("box.sync.waiting", { n: data.waiting }) : data.closed_at ? t("box.sync.closed", { n: data.closed, time: time(data.closed_at) }) : t(data.last ? "box.sync.all" : "box.sync.never", { time: time(data.since) })}
       </p>
       {data.devices.length > 0 && (
         <>
@@ -212,6 +223,12 @@ function Arrived({ data, old, offline }: { data: Overview; old: boolean; offline
           {data.closed > 0 && `${t("box.sync.closed", { n: data.closed })} `}
           {t("box.sync.last", { time: time(data.last, true) })}
         </p>
+      )}
+      {data.earlier.length > 0 && (
+        <details className="box-earlier">
+          <summary>{t("box.sync.earlier", { n: data.earlier.length, time: time(data.since) })}</summary>
+          <ul className="box-list">{data.earlier.map((d, i) => <li key={i}>{line(d)}</li>)}</ul>
+        </details>
       )}
     </>
   );
@@ -243,7 +260,7 @@ function Connection({ me }: { me: Me }) {
         <Card title={t("box.sync.title")}>
           {data ? <Arrived data={data} old={old} offline={offline} /> : offline ? <Notice kind="warning" title={t("box.sync.offline")} /> : error ? <Wrong error={error} again={again} /> : <Busy />}
         </Card>
-        <Waiting line={line} me={me} />
+        <Card title={t("box.device.title")}><Held line={line} me={me} /></Card>
       </div>
       {data && (
         <Card title={t("box.lessons.title")}>
@@ -385,6 +402,11 @@ function Answers({ me }: { me: Me }) {
     look();
     return onKept(look);
   }, [me.uid]);
+  const running = shown && !shown.over ? shown.id : null, before = useRef<string | null | undefined>(last ? running : undefined);
+  useEffect(() => { // the page was open before the lesson: it says so wherever the student looks, also far down on a phone
+    if (last && before.current !== undefined && running && before.current !== running) tell(t("box.answers.lesson", { name: shown!.class_name }), "good");
+    if (last) before.current = running;
+  }, [last, running, shown, t]);
   useEffect(again, [line.last, again]); // something was sent: it is asked at once what has arrived
 
   const answer = async (question: string, choice: number) => {
@@ -399,11 +421,6 @@ function Answers({ me }: { me: Me }) {
 
   return (
     <>
-      <PageHead title={t("box.answers.title")} text={t("box.answers.about")} />
-      <Notice title={t("box.answers.practice")} />
-      <Now line={line} who="you" />
-      {line.waiting > 0 || line.refused > 0 || line.others > 0 || line.signIn || !line.lasting ? <Waiting line={line} me={me} /> : null}
-      <Practise line={line} />
       {shown && !shown.over && <Notice kind="good" title={t("box.answers.lesson", { name: shown.class_name })} />}
       {shown?.over && (
         <Notice kind="info" title={shown.ended_at ? t("box.answers.over_at", { name: shown.class_name, time: date(shown.ended_at, { timeStyle: "short" }) }) : t("box.answers.over", { name: shown.class_name })}>
@@ -411,6 +428,12 @@ function Answers({ me }: { me: Me }) {
           <Button small onClick={goOn}>{t("box.answers.go_on")}</Button>
         </Notice>
       )}
+      <PageHead title={t("box.answers.title")} text={t("box.answers.about")} />
+      <div className="box-two box-two--even">
+        <Now line={line} who="you"><Held line={line} me={me} /></Now>
+        <Practise line={line} />
+      </div>
+      <p className="box-muted">{t("box.answers.practice")}</p>
       {!last && !error && !offline && <Busy />}
       {!last && offline && <Notice kind="warning" title={t("box.answers.no_questions")} />}
       {!last && !offline && error && <Wrong error={error} again={again} />}
@@ -437,7 +460,8 @@ function Answers({ me }: { me: Me }) {
                   {Array.from({ length: q.choices }, (_, c) => {
                     const words = sum?.sum ? <Formula>{sum.choices[c]}</Formula> : t(`box.q.${q.code}.${sum?.choices[c]}`);
                     return (
-                      <button key={c} type="button" className="box-choice" aria-pressed={now.is !== "open" && now.choice === c} disabled={now.is !== "open" || shown?.over} onClick={() => void answer(q.code, c)}>
+                      <button key={c} type="button" className="box-choice" aria-pressed={now.is !== "open" && now.choice === c} aria-disabled={now.is !== "open" || shown?.over || undefined}
+                        onClick={() => void (now.is === "open" && !shown?.over && answer(q.code, c))}>
                         {words}
                       </button>
                     );

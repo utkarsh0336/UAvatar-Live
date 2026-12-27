@@ -84,7 +84,7 @@ export interface How {
 
 /** Sends what this person kept, round by round, until nothing is left, the line breaks, or only pieces are left that must wait. */
 export async function sendAll(store: Store, post: (round: Round) => Promise<Taken>, by: string, device: string, mode: Mode, { bad = () => false, own, practice = "", all = false, until = Infinity, clock = Date.now }: How = {}) {
-  let sent = 0, size = BATCH;
+  let sent = 0, came = 0, size = BATCH; // came: of them the answers that had waited for the line
   const seen = new Set<string>(); // what this run is done with, also when the browser could not delete it
   const mark = async (taken: Taken, batch: Kept[]) => {
     [...taken.saved, ...taken.had, ...taken.later, ...taken.refused.map((r) => r.id)].forEach((id) => seen.add(id));
@@ -98,11 +98,12 @@ export async function sendAll(store: Store, post: (round: Round) => Promise<Take
       if (piece) await store.put({ ...piece, waited: true, later: { n, until: clock() + rests(n) } });
     }
     sent += taken.saved.length + taken.had.length;
+    came += batch.filter((k) => k.waited && k.to !== "line" && (taken.saved.includes(k.id) || taken.had.includes(k.id))).length;
   };
   /** There was no line: these had to wait. */
   const broke = async (batch: Kept[], failed: unknown) => {
     for (const k of batch) if (!k.waited) await store.put({ ...k, waited: true });
-    return { sent, failed };
+    return { sent, came, failed };
   };
   for (let turn = 0; turn < 500 && clock() < until; turn++) {
     const held = (await store.all()).filter((k) => k.by === by && !k.refused);
@@ -130,7 +131,7 @@ export async function sendAll(store: Store, post: (round: Round) => Promise<Take
       }
     } else break;
   }
-  return { sent, failed: undefined as unknown };
+  return { sent, came, failed: undefined as unknown };
 }
 
 /** For the tests, and for a browser without IndexedDB (then nothing survives a closed tab, and the page says so). */

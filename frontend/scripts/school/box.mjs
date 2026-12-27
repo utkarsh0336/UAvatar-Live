@@ -57,6 +57,8 @@ async function open(made, path) {
   return page;
 }
 /** The words of the sign in the header, as soon as they are these: the mode changes only when it has held for some seconds. */
+/** What a tab still remembers of the person who is or was signed in. */
+const his = (tab) => tab.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("uav-mine-") && k !== "uav-mine-out"));
 const sign = (page, words, seconds = 20) => page.locator(".box-sign").filter({ hasText: words }).first().waitFor({ timeout: seconds * 1000 }).then(() => true, () => false);
 /** The line is there again: Online, or Weak line when this PC itself is so busy that a probe takes long. */
 const signBack = async (page, seconds = 60) => {
@@ -256,6 +258,8 @@ await part("5", async () => {
   await third.goto(`${BASE}#/box/answers`).catch(() => undefined);
   await sleep(500);
   check(await third.locator("nav.ks-menu").count() === 0, "a new tab does not open his pages either");
+  await second.reload().catch(() => undefined);
+  check(await seen(second.getByText("You are signed out on this device."), 10) && !(await his(second)).length, "nor the second tab after a reload, and it has forgotten him");
   await third.close();
   calls.length = 0;
   await made.setOffline(false);
@@ -270,6 +274,35 @@ await part("5", async () => {
   await page.goto(`${BASE}#/box/answers`);
   await page.reload();
   check(await seen(question(page, 0).getByText("Saved in the school"), 20), "and his answer is sent");
+
+  // the other order: the line comes back for a moment, the service hears of the sign-out, and the line goes again
+  await second.goto(`${BASE}#/box/answers`);
+  await second.reload();
+  check(await seen(question(second, 0)) && (await his(second)).length > 0, "both tabs are his again");
+  await made.setOffline(true);
+  await sign(page, "Offline");
+  await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
+  check(await seen(page.getByText("You are signed out on this device."), 8) && await seen(second.getByText("You are signed out on this device."), 8), "Sign out without a line in the first tab: both say so");
+  const heard = made.waitForEvent("response", { predicate: (r) => r.url().endsWith("/people/sign-out"), timeout: 20000 });
+  await made.setOffline(false);
+  const ended = (await heard).status();
+  await made.setOffline(true);
+  await sleep(4000);
+  const nobody = async (tab) => (await tab.locator("nav.ks-menu, .box-question").count()) === 0 && !(await his(tab)).length;
+  check(await nobody(page) && await nobody(second), `the line was back for a moment (sign-out ${ended}) and is gone again: neither tab shows him`);
+  await second.goto(`${BASE}#/box/answers`).catch(() => undefined);
+  await second.reload().catch(() => undefined);
+  await sleep(4000);
+  check(await nobody(second), "nor after a reload of the second tab without a line, on the address of his answers");
+  await picture(second, "5-second-tab-no-line");
+  await made.setOffline(false);
+  check(await seen(second.getByRole("tab").or(second.locator("form")), 30), "the line is back: the second tab asks who signs in");
+
+  // and with a line
+  await page.evaluate(async ([login, password]) => (await fetch("/school-api/people/sign-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login, password }) })).json(), [card.login, word]);
+  for (const tab of [page, second]) await tab.goto(`${BASE}#/box/answers`), await tab.reload(), await seen(question(tab, 0));
+  await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
+  check(await seen(second.getByRole("tab").or(second.locator("form")), 20) && !(await his(second)).length && !(await his(page)).length, "a sign-out with a line: the second tab keeps nothing of him");
   await made.close();
 });
 

@@ -48,7 +48,12 @@ async function answer(event) {
   }
 }
 
-self.addEventListener("install", () => self.skipWaiting());
+/** The calls of the service do not pass through here at all: the last word of a page that is being left was lost on this way. (Browsers without addRoutes: the page keeps its name in the tab, line.ts.) */
+const PAST = [{ condition: { requestMethod: "POST" }, source: "network" }, { condition: { urlPattern: { pathname: "/school-api/*" } }, source: "network" }];
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  if (event.addRoutes) event.waitUntil(event.addRoutes(PAST).catch(() => undefined));
+});
 self.addEventListener("activate", (event) =>
   event.waitUntil((async () => {
     for (const name of await caches.keys()) if (name.startsWith("uav-school-pages-") && name !== STORE) await caches.delete(name);

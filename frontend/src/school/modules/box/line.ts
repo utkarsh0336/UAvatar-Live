@@ -9,6 +9,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { call, Refused, standIn } from "../../kit/api";
+import { MINE } from "../../kit/leave";
 import { isLasting, kept } from "./kept";
 import { isDue, sendAll, uuid7, type Kept, type Outcome, type Round, type Taken } from "./outbox";
 import { add, Hold, judge, LIMITS, measure, Pause, practised, PRACTISED, type Mode, type Practice, type Probe } from "./watch";
@@ -33,6 +34,8 @@ export interface Line {
   sending: boolean;
   /** when a round last reached the service, Date.now() */
   last?: number;
+  /** so many answers of this person had waited here and have arrived now, and when: it stays on the page until the next one has to wait. old: read again after a reload */
+  arrived?: { n: number; at: number; old?: boolean };
   /** the service wants a new sign-in before it takes them */
   signIn: boolean;
   /** practice only: the pages of this person in this browser act as if the line were cut or slow. The line itself is there. */
@@ -57,7 +60,7 @@ export interface Who {
   roles: string[];
 }
 const BEAT = 7000; // a page speaks at least so often; the service waits 20 seconds before it calls a device away
-const PAGE = uuid7(), probes: Probe[] = [], pause = new Pause();
+const probes: Probe[] = [], pause = new Pause();
 const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("uav-school-box");
 let hold = new Hold("online"), who: Who | undefined, started = false, probing = false, settled = false, count = 0, probed = 0, spoke = 0, next = Infinity, shut = 0, bye = false; // next: when the first piece may be sent; bye: this person signs out
 const isStaff = () => !!who?.roles.some((r) => r === "teacher" || r === "school_admin");
@@ -84,6 +87,24 @@ const memory = {
     }
   },
 };
+/** The small memory of this tab: it survives a reload, not a closed tab, and goes at the sign-out. */
+const tab = {
+  get(key: string) {
+    try {
+      return sessionStorage.getItem(MINE + key);
+    } catch {
+      return null;
+    }
+  },
+  set(key: string, value: string | null) {
+    try {
+      if (value === null) sessionStorage.removeItem(MINE + key);
+      else sessionStorage.setItem(MINE + key, value);
+    } catch {
+      // then a reload forgets it
+    }
+  },
+};
 const PRACTICE = (uid: string) => `uav-school-box-practice-${uid}`, SHOWN = (uid: string) => `uav-school-box-line-${uid}`;
 
 /** The name of this browser for the log of the rounds: made once, kept. */
@@ -105,9 +126,17 @@ export function start(me?: Who) {
     settled = false;
     spoke = 0;
     pause.good();
-    set({ signIn: false, last: undefined });
-    follow();
-    void recount().then(() => flush());
+    set({ signIn: false, last: undefined, arrived: undefined });
+    try {
+      const was = JSON.parse(tab.get("box-arrived") ?? "null") as { uid: string; n: number; at: number } | null;
+      if (me && was?.uid === me.uid && Date.now() - was.at < 12 * 3600_000) set({ arrived: { n: was.n, at: was.at, old: true } });
+    } catch {
+      // nothing that this page wrote
+    }
+    const apart = !!me && tab.get("box-practice") !== me.uid; // this tab has not practised: a cut that still stands in the browser is of another page, or of one that was closed
+    follow(apart);
+    if (me && apart && state.practice) void goesOn(me.uid).then((on) => who?.uid === me.uid && (on ? join(true) : end()));
+    void recount().then(() => (state.practice === "cut" ? say() : flush())); // in a practised cut only its last word, with what waits here
   }
   if (started) return;
   started = true;
@@ -119,6 +148,7 @@ export function start(me?: Who) {
   window.addEventListener("pageshow", (e) => e.persisted && ((spoke = 0), beat(true)));
   channel?.addEventListener("message", (e) => {
     if (typeof e.data?.last === "number") set({ last: e.data.last });
+    if (e.data?.uid === who?.uid && "arrived" in (e.data ?? {})) landed(e.data.arrived, false);
     void recount();
   });
   void recount();
@@ -203,7 +233,13 @@ async function note(was: Mode) {
   }).catch(() => undefined);
 }
 
-const word = (open: boolean) => ({ device: device(), page: PAGE, mode: state.mode, practice: state.practice, waiting: state.waiting, refused: state.refused, open });
+/** The name of this page: it is the name of its tab, so a page that is loaded again takes its own place and no old word of it stands there as "silent". */
+const PAGE = uuid7();
+function page() {
+  if (!tab.get("box-page")) tab.set("box-page", PAGE);
+  return tab.get("box-page") ?? PAGE;
+}
+const word = (open: boolean) => ({ device: device(), page: page(), mode: state.mode, practice: state.practice, waiting: state.waiting, refused: state.refused, open });
 
 /** "I am here, and so much still waits on this device." */
 async function say(open = true) {
@@ -216,9 +252,17 @@ async function say(open = true) {
     if (e instanceof Refused && e.status === 401) set({ signIn: true });
   }
 }
-/** The page is being closed. In a practised cut it says nothing, as without line. */
+/** What had waited and has arrived now, for every page of this person in this browser. */
+function landed(arrived: Line["arrived"], tellOthers = true) {
+  if (!arrived && !state.arrived) return;
+  set({ arrived });
+  tab.set("box-arrived", arrived && who ? JSON.stringify({ uid: who.uid, ...arrived }) : null);
+  if (tellOthers) channel?.postMessage({ uid: who?.uid, arrived });
+}
+
+/** The page is being closed: it says so with what still waits here, in a practised cut too. (As navigator.sendBeacon, but that cannot send the name of a practice stand-in.) */
 function goodbye() {
-  if (!who || !speaks() || state.practice === "cut") return;
+  if (!who || !speaks()) return;
   void fetch("/school-api/box/here", {
     method: "POST",
     keepalive: true,
@@ -260,7 +304,8 @@ export async function flush({ now = false, all = false }: { now?: boolean; all?:
       const done = await sendAll(kept, post, me.uid, device(), state.mode, { bad: (e) => e instanceof Refused && e.status === 422, own: toItsModule, practice: state.practice, all, until: Date.now() + 20_000 });
       if (done.failed) pause.failed(Date.now());
       else pause.good();
-      const last = done.sent > 0 ? Date.now() : state.last;
+      const last = done.sent > 0 ? Date.now() : state.last, before = state.arrived;
+      if (done.came) landed({ n: done.came + (before && Date.now() - before.at < 60_000 ? before.n : 0), at: Date.now() }); // several rounds of one return are one number
       set({ signIn: done.failed instanceof Refused && done.failed.status === 401, last });
       if (done.sent > 0) channel?.postMessage({ last });
     } finally {
@@ -306,6 +351,7 @@ export async function keep(me: { uid: string }, piece: Piece): Promise<Kept> {
     waited: state.mode === "offline", ...(piece.call && { call: piece.call }),
   };
   await kept.put(made);
+  if (made.waited && made.to !== "line") landed(undefined); // now something waits again
   await recount();
   channel?.postMessage({});
   if (state.mode !== "offline") void flush({ now: true });
@@ -330,14 +376,26 @@ export async function forget(id: string) {
 
 // ---- practice: as if the line were cut or slow
 
-/** Takes over what stands in the browser for this person: the button was pressed here, on another page, or before a reload. */
-function follow() {
+const JOINED = (uid: string) => `uav-school-box-practises-${uid}`;
+let release: (() => void) | undefined;
+/** While a page practises it says so to the browser (a lock that all pages of this person share) and to its own tab (after a reload it still does). */
+function join(on: boolean) {
+  tab.set("box-practice", on && who ? who.uid : null);
+  if (!on) release = void release?.();
+  else if (who && !release && navigator.locks) void navigator.locks.request(JOINED(who.uid), { mode: "shared" }, () => new Promise<void>((go) => (release = go))).catch(() => undefined);
+}
+/** Is a page of this person still practising? A practised cut ends with the last page that knew of it. An old browser cannot tell: there the quarter of an hour ends it. */
+const goesOn = async (uid: string) => !navigator.locks?.query || !!(await navigator.locks.query()).held?.some((l) => l.name === JOINED(uid));
+
+/** Takes over what stands in the browser for this person: the button was pressed here, on another page, or before a reload. `apart`: a new page asks first whether it goes on. */
+function follow(apart = false) {
   const { what, until } = who ? practised(memory.get(PRACTICE(who.uid)), Date.now()) : { what: "" as Practice, until: 0 };
   if (what === state.practice) return void set({ until });
   probes.length = 0;
   const mode: Mode = what === "cut" ? "offline" : what === "slow" ? "weak" : "online";
   hold = new Hold(mode);
   set({ practice: what, until, mode, since: Date.now(), checking: false, ms: undefined, kbps: undefined, loss: 0 });
+  if (!apart) join(!!what);
   if (what === "cut") return;
   pause.good();
   spoke = 0;
@@ -345,7 +403,7 @@ function follow() {
   void flush({ now: true });
 }
 
-/** Practice only: this person's pages in this browser act as if the line were cut or slow; "" brings it back. It ends by itself after a quarter of an hour. */
+/** Practice only: this person's pages in this browser act as if the line were cut or slow; "" brings it back. It ends by itself after a quarter of an hour, or with the last page. */
 export function practise(what: Practice) {
   if (!who || what === state.practice) return;
   const me = who, was = state.mode;

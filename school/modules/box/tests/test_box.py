@@ -277,7 +277,29 @@ def test_a_device_that_went_silent_is_named_and_nobody_says_all_saved(client, as
     word(client, as_, "student1@haifa", page, open=False)  # it is closed, with nothing left
     seen_before(3600)
     seen = overview(client, as_)
-    assert seen["known"] and seen["closed"] >= 1 and not seen["devices"], "a page that said goodbye is not away"
+    assert seen["known"] and seen["closed"] >= 1 and seen["closed_at"] and not seen["devices"], "a page that said goodbye is not away"
+
+
+def test_only_the_devices_of_the_students_of_this_lesson_count(client, as_):
+    """The second review: after the lesson the teacher read "Not known yet: 2 devices are away", and both were old browsers."""
+    old, own, his = (str(uuid.uuid4()) for _ in range(3))
+    word(client, as_, "student1@haifa", old, waiting=1, device="test-word-old")
+    word(client, as_, "teacher@haifa", own, device="test-word-own")
+    seen_before(15 * 60, "test-word-old")
+    seen_before(15 * 60, "test-word-own")
+    running = lesson(started=-10)  # both went silent before it began
+    seen = overview(client, as_)
+    assert seen["known"] and seen["away"] == 0 and not seen["devices"] and seen["lesson"] == "8A"
+    assert [(d["who"], d["waiting"]) for d in seen["earlier"]] == [("Noam", 1)], "named and not counted; the teacher's own browser is nobody's answer"
+    word(client, as_, "student2@haifa", his)
+    seen_before(40, page=his)
+    seen = overview(client, as_)
+    assert seen["known"] is False and [d["who"] for d in seen["devices"]] == ["Tamar"], "a device that went silent in the lesson counts"
+    word(client, as_, "student2@haifa", his, practice="cut", mode="offline", waiting=2, open=False)
+    seen = overview(client, as_)
+    assert seen["known"] and seen["waiting"] == 2 and seen["devices"][0]["state"] == "closed", "the tab was closed in a practised cut: that is no silence"
+    end(running, -1)
+    assert overview(client, as_)["since"] == seen["since"], "after the end the page still speaks of this lesson"
 
 
 def test_a_practised_cut_is_called_practice(client, as_):

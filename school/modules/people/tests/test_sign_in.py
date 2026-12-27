@@ -237,6 +237,30 @@ def test_a_session_ends(client, as_):
     assert back.get("/me").status_code == 401, "two hours without a call"
 
 
+def test_an_open_page_alone_is_no_use(client, as_):
+    """The pages say by themselves every few seconds that they are here (module 9). That does not keep a session alive whose person has gone away."""
+    made = card(client, as_, "student12@haifa")
+    me = fresh()
+    first_time(me, made["login"], made["code"])
+
+    def seen(minutes: int | None = None):
+        with db.door() as c:
+            if minutes:
+                c.execute("update people.session set seen = now() - make_interval(mins => %s) where person_id = %s", (minutes, made["id"]))
+            return c.execute("select seen from people.session where person_id = %s", (made["id"],)).fetchone()["seen"]
+
+    here = {"device": "test-idle", "page": str(uuid.uuid4()), "mode": "online", "practice": "", "waiting": 0, "refused": 0, "open": True}
+    left = seen(90)
+    for _ in range(3):
+        assert me.post("/box/here", json=here).status_code == 200
+        assert me.get("/box/questions").status_code == 200
+    assert seen() == left, "only the clock of the page has asked"
+    assert me.get("/me").status_code == 200
+    assert seen() > left, "one real call counts"
+    seen(121)
+    assert me.post("/box/here", json=here).status_code == 401, "two hours without the person: the page is out too"
+
+
 def test_who_left_cannot_sign_in(client, as_):
     made = card(client, as_, "student11@haifa")
     me = fresh()

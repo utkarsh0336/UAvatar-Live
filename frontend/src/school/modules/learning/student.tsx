@@ -126,13 +126,16 @@ export function Play({ params, me }: { params: Record<string, string>; me: Me })
     const i = setTimeout(again, 5000);
     return () => clearTimeout(i);
   }, [error, again]);
+  // what the school has is no draft any more: it goes from the device, and all of it when the quiz is over (module 9: other students use this PC)
   useEffect(() => {
+    const open = Object.fromEntries(Object.entries(drafts).filter(([id]) => !said?.answers[id])), over = said && (said.quiz.sent || said.quiz.state === "closed");
     try {
-      localStorage.setItem(DRAFTS(me.uid, params.id), JSON.stringify(drafts));
+      if (over || !Object.keys(open).length) localStorage.removeItem(DRAFTS(me.uid, params.id));
+      else localStorage.setItem(DRAFTS(me.uid, params.id), JSON.stringify(open));
     } catch {
       // a browser that keeps nothing: what is only being written is typed again after a reload
     }
-  }, [me.uid, params.id, drafts]);
+  }, [me.uid, params.id, drafts, said]);
   // in class the teacher shows the next question: the page looks every three seconds
   useEffect(() => {
     if (q?.place !== "class" || q.state !== "open") return;

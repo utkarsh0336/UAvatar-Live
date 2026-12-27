@@ -9,10 +9,14 @@ import { go, link, match, useAddress } from "./router";
 import { setLanguage, useTexts } from "./texts";
 import { LANGUAGES, type Language } from "./texts-core";
 import { Button, Busy, Card, Empty, Messages, Notice, Wrong } from "./ui";
+import { clean, OUT } from "./leave";
 
 const leaving = new Leaving(() => localStorage, () => fetch("/school-api/people/sign-out", { method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(5000) }).then((r) => r.status));
 /** A practice stand-in has no session at the service: a sign-out in another tab of this browser is not his. */
 const hasLeft = () => leaving.wished && !standIn.get();
+/** Is anything here of somebody who has signed out, in this tab or in another one? Then it goes. */
+const cleaned = () => !standIn.get() && clean(() => sessionStorage, () => localStorage);
+cleaned(); // before the first page is shown
 const LEFT = "uav-school-left", toStart = () => (window.location.href = "school.html");
 
 /** Signs out: what was just chosen is saved (module 8, at most three seconds), then first on this device, then at the service. Without a line the sign-in page is shown and the service hears of it as soon as the line is back. */
@@ -20,7 +24,7 @@ async function leave() {
   await lastSaved();
   leaving.wish();
   standIn.set("");
-  for (const key of Object.keys(sessionStorage)) if (key.startsWith(MINE)) sessionStorage.removeItem(key);
+  cleaned();
   window.dispatchEvent(new Event(LEFT));
   if (await leaving.tell()) toStart();
 }
@@ -43,6 +47,7 @@ function useMe(turn: number, left: boolean) {
         (error: Refused) => {
           if (!here) return;
           if (error.status && error.status < 500) return (sessionStorage.removeItem(KEPT), setState({ error }));
+          cleaned(); // without a line a tab knows nobody who has signed out since
           const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null") as { as: string; me: Me } | null;
           if (kept?.as === as) show(kept.me);
           else setState({ error });
@@ -76,14 +81,16 @@ export function SchoolApp() {
   // another tab of this browser signs out: this one too, in the same moment
   useEffect(() => {
     const look = (e?: Event) => {
-      if (e instanceof StorageEvent && e.key !== null && e.key !== WISH) return;
+      if (e instanceof StorageEvent && ![null, WISH, OUT].includes(e.key)) return;
+      const other = cleaned();
       if (hasLeft()) setLeft(true);
-      else if (e instanceof StorageEvent && e.oldValue && !standIn.get()) toStart(); // the session has ended
+      else if (other || (e instanceof StorageEvent && e.key === WISH && e.oldValue && !standIn.get())) toStart(); // the session has ended
     };
     window.addEventListener("storage", look);
     window.addEventListener(LEFT, look);
+    window.addEventListener("pageshow", look); // "back" brings an old page as it was
     look();
-    return () => (window.removeEventListener("storage", look), window.removeEventListener(LEFT, look));
+    return () => (window.removeEventListener("storage", look), window.removeEventListener(LEFT, look), window.removeEventListener("pageshow", look));
   }, []);
 
   if (left) return <SignedOut />;

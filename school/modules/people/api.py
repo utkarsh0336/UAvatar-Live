@@ -31,7 +31,7 @@ router = APIRouter()
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
 FACTOR_ROLES = frozenset({"teacher", "school_admin", "platform_admin"})  # PDF 9.1: whoever works for a school or for UAvatar signs in with a second factor
 LIFE = {"in": timedelta(hours=12), "factor": timedelta(minutes=5), "enrol": timedelta(minutes=15)}
-IDLE = timedelta(hours=2)  # a session that was not used for so long ends
+IDLE = timedelta(hours=2)  # a session that was not used for so long ends; what a page asks by the clock is no use (people.BY_CLOCK)
 START_DAYS = 14  # how long a card or an invitation can be used
 OPEN = {"x-open": True}  # these calls are how somebody gets in: they cannot ask who it is first
 
@@ -117,7 +117,7 @@ def by_cookie(request: Request) -> Person | None:
         a = account(c, str(s["person_id"]), str(s["school_id"] or ""))
         if not a or (a.secret.get("password_at") and datetime.fromisoformat(a.secret["password_at"]) > s["started"]) or (a.needs_factor and s["factors"] < 2):
             return None  # gone, left, a new password since, or a role that now needs a second factor
-        if s["old"]:
+        if s["old"] and not people.by_clock(request):  # an open page that asks by itself is no use of it
             c.execute("update people.session set seen = now() where token = %s", (guard.token_hash(token),))
         return a.person(s["factors"])
 

@@ -4,7 +4,7 @@ import test from "node:test";
 import { BATCH, isDue, Memory, rests, Safe, sendAll, uuid7, type Kept, type Outcome, type Round, type Store, type Taken } from "./outbox.ts";
 import { asksFor, nextShown, stateOf, type Arrived, type Questions, type Shown } from "./view.ts";
 import { add, Hold, judge, LIMITS, measure, Pause, practised, PRACTISED, type Probe } from "./watch.ts";
-import { Leaving, nextAsk, WISH, type Drawer } from "../../kit/leave.ts";
+import { clean, Leaving, MINE, nextAsk, OUT, WISH, type Drawer } from "../../kit/leave.ts";
 
 const fine = (ms = 40): Probe => ({ ok: true, ms }), lost: Probe = { ok: false, ms: 2500 };
 
@@ -271,6 +271,33 @@ test("signing out without a line: the wish stays on the device, also after a rel
   assert.equal(asked, before, "said once");
 });
 
+test("two tabs: after a sign-out in one the other knows nobody, whether the line came back before or after, also when it slept", async () => {
+  class Tab extends Drawers {
+    get length() {
+      return this.rows.size;
+    }
+    key(at: number) {
+      return [...this.rows.keys()][at] ?? null;
+    }
+  }
+  for (const back of ["before", "after"]) {
+    const all = new Drawers(), one = new Tab(), two = new Tab();
+    let status = 0;
+    const leaving = new Leaving(() => all, async () => status || Promise.reject(new Error("no line")));
+    for (const tab of [one, two]) assert.equal(clean(() => tab, () => all), false, "nobody has signed out yet"), tab.setItem(`${MINE}me`, "Yusuf"), tab.setItem("uav-school-language", "en");
+    leaving.wish();
+    if (back === "before") (status = 204), assert.equal(await leaving.tell(), true), assert.equal(all.getItem(WISH), null, "the service knows it: the wish is gone");
+    assert.ok(all.getItem(OUT), "and the mark stays");
+    assert.equal(clean(() => two, () => all), true, `line back ${back}: the second tab hears of it, or is loaded again`);
+    assert.deepEqual([...two.rows.keys()].filter((k) => k !== `${MINE}out`), ["uav-school-language"], "nothing of him is left, what is of the browser stays");
+    two.setItem(`${MINE}me`, "Maya"); // the next sign-in
+    assert.equal(clean(() => two, () => all), false, "what belongs to the person who is signed in now stays");
+    assert.equal(two.getItem(`${MINE}me`), "Maya");
+    assert.equal(clean(() => one, () => all), true, "a tab that slept through all of it: its memory is his, not hers");
+    assert.equal(one.getItem(`${MINE}me`), null);
+  }
+});
+
 test("a browser that keeps nothing still signs out in this page", async () => {
   const page = new Leaving(() => new Drawers(true), async () => Promise.reject(new Error("no line")));
   page.wish();
@@ -285,6 +312,14 @@ const NOW = Date.parse("2026-12-27T10:00:00Z"), LESSON = { id: "L1", class_name:
 const said = (more: Partial<Questions>): Questions => ({ lesson: null, ended: null, questions: [], mine: [], ...more });
 const came = (id: string, question: string, choice: number, session_id: string | null, after: string | null = null): Arrived => ({ id, question, choice, session_id, after, came_at: new Date(NOW - 5000).toISOString() });
 const kept = (n: number, choice: number, session_id: string | null, more: Partial<Kept> = {}): Kept => ({ ...piece("S-1", n), question: `box-${n}`, answer: { choice }, session_id, ...more });
+
+test("what had waited and has arrived is counted for the person: not what was sent at once, and not a change of the line", async () => {
+  const store = new Memory();
+  for (const k of [{ ...piece("S-1", 1), waited: true }, { ...piece("S-1", 2), waited: true }, piece("S-1", 3), { ...piece("S-1", 4), waited: true, to: "line" }]) await store.put(k);
+  const all = async (round: { items: { id: string }[] }) => ({ saved: round.items.map((i) => i.id), had: [], later: [], refused: [] });
+  const done = await sendAll(store, all, "S-1", "d-test", "online");
+  assert.deepEqual([done.sent, done.came], [4, 2]);
+});
 
 test("the page was opened before the lesson: it names the lesson when it starts and says when it has ended", () => {
   let shown: Shown | null = nextShown(null, said({}));

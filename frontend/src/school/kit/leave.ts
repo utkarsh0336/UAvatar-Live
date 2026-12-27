@@ -13,6 +13,29 @@ export interface Drawer {
 export const WISH = "uav-school-sign-out";
 /** What a tab remembers of the person who is signed in (sessionStorage) begins with this, and goes when he signs out. */
 export const MINE = "uav-mine-";
+/** Every sign-out of this browser writes a new mark here, and it stays. */
+export const OUT = "uav-school-signed-out";
+export interface Shelf extends Drawer {
+  readonly length: number;
+  key(at: number): string | null;
+}
+
+/**
+ * What this tab remembers belongs to the mark under which it was written. After any later sign-out, in whichever tab, also one that this tab slept through and one that
+ * the service already knows of, it is nobody's: it goes, and no page is shown from it. true: something was of a person who has signed out.
+ */
+export function clean(tab: () => Shelf, all: () => Drawer): boolean {
+  try {
+    const shelf = tab(), now = all().getItem(OUT) ?? "", own = `${MINE}out`;
+    if ((shelf.getItem(own) ?? "") === now) return false;
+    const keys = Array.from({ length: shelf.length }, (_, i) => shelf.key(i)).filter((k): k is string => !!k?.startsWith(MINE));
+    for (const key of keys) shelf.removeItem(key);
+    shelf.setItem(own, now);
+    return true;
+  } catch {
+    return false; // a browser that keeps nothing: then nothing is left either
+  }
+}
 
 export class Leaving {
   private here = false; // for a browser that keeps nothing: then it holds in this page
@@ -34,6 +57,7 @@ export class Leaving {
     this.here = true;
     try {
       this.drawer().setItem(WISH, new Date().toISOString());
+      this.drawer().setItem(OUT, `${Date.now()}-${Math.random().toString(36).slice(2)}`);
     } catch {
       // see `here`
     }

@@ -83,6 +83,7 @@ for (const language of SPEAK) {
     await page.getByRole("button", { name: t["classroom.do.start"] }).waitFor({ state: "detached" });
   };
   const end = (page, lesson) => ask(page, "POST", `/classroom/sessions/${lesson}/do`, { what: "end" });
+  const saved = t["box.sync.all"].split(":")[0], came = (page) => page.locator(".box-held .box-big--good"); // "All saved"; "2 answers have arrived, 19:06"
   const question = (page, n) => page.locator(".box-question").nth(n);
   const answer = (page, n) => question(page, n).locator(".box-choice").first().click();
   /** The practice: the word "Practice" stands in the sign, in short on a phone. */
@@ -131,16 +132,18 @@ for (const language of SPEAK) {
         const unknown = teacher.page.locator(".box-big--unknown");
         check(await seen(unknown), `${name}: the teacher reads during the cut: ${await unknown.first().innerText().catch(() => "nothing")}`);
         check(await seen(teacher.page.locator(".box-list__away").filter({ hasText: t["box.sync.away_practice"].split("{who}")[1].split("{time}")[0].trim() })), `${name}: and that the device practises a cut line`);
-        check(await teacher.page.getByText(t["box.sync.all"]).count() === 0, `${name}: nothing says ${t["box.sync.all"]}`);
+        check(await teacher.page.getByText(saved).count() === 0, `${name}: nothing says ${saved}`);
         await picture(teacher.page, `${name}-2-teacher-during`);
 
         check(await back(s), `${name}: Normal line: ${t["box.mode.online"]} again`);
+        check(await seen(came(s)) && (await came(s).innerText()).startsWith(says("box.device.arrived", { n: 2 }).split("{time}")[0]), `${name}: and at once, where the button was: ${await came(s).innerText().catch(() => "nothing")}`);
         check(await seen(question(s, 0).getByText(t["box.answer.saved"])) && await seen(question(s, 1).getByText(t["box.answer.saved"])), `${name}: both answers say ${t["box.answer.saved"]}`);
         const mine = (await ask(s, "GET", "/box/questions")).mine.filter((m) => m.session_id === lesson);
         check(mine.length === 2 && new Set(mine.map((m) => m.question)).size === 2, `${name}: in the school: two answers of this lesson, each once (${mine.length})`);
         await picture(s, `${name}-3-student-back`);
 
         check(await row(teacher.page, 2, 2, running), `${name}: the teacher's page: 8A, ${running}, 2 answers, 2 of them later`);
+        check(await seen(teacher.page.locator("p.box-big--good").filter({ hasText: saved }), 30), `${name}: and the teacher's page ends with ${saved}`);
         check(await wide(teacher.page) <= 0, `${name}: the teacher's page is not wider than the screen`);
         await picture(teacher.page, `${name}-4-teacher`);
       } catch (e) {
@@ -220,7 +223,7 @@ for (const language of SPEAK) {
         const before = await count();
         await cut(teacher.page);
         check((await Promise.all(others.map((p) => seen(p.locator(".box-sign--practice.box-sign--offline"), 5)))).every(Boolean), `${name}: three pages of the teacher: all three practise the cut`);
-        check(await teacher.page.getByText(t["box.sync.all"]).count() === 0 && await seen(teacher.page.getByText(t["box.sync.offline"])), `${name}: without a line the teacher's own page does not say how it stands`);
+        check(await teacher.page.getByText(saved).count() === 0 && await seen(teacher.page.getByText(t["box.sync.offline"])), `${name}: without a line the teacher's own page does not say how it stands`);
         await picture(teacher.page, `${file}-3-teacher-cut`);
         await back(teacher.page);
         await new Promise((later) => setTimeout(later, 3000));
