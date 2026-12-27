@@ -4,7 +4,7 @@ import type { Me, Page, Role } from "../../kit/pages";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, TextInput, Wrong } from "../../kit/ui";
-import { forget, RUNNING, useAvatar, useFile, type Detail, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
+import { fileOf, forget, RUNNING, useAvatar, useFile, type Detail, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
 import "./studio.css";
 
 /** The studio (module 19): every adult makes avatars from pictures and sees only his own. Module 1 makes them; these pages talk only to the school's service. */
@@ -108,7 +108,7 @@ function AvatarCard({ a }: { a: Mine }) {
 }
 
 /** As the service takes them: 27 pictures, 25 MB each, 300 MB in one call (school/modules/studio/api.py). */
-const PICTURES_AT_ONCE = 27, PICTURE_BYTES = 25 * 1024 * 1024, PICTURES_BYTES = 300 * 1024 * 1024;
+const PICTURES_AT_ONCE = 27, PICTURE_BYTES = 25_000_000, PICTURES_BYTES = 300 * 1024 * 1024; // 25 MB as module 1 counts them: 25,000,000 bytes
 
 /* ---------- A new avatar ---------- */
 function New() {
@@ -312,7 +312,7 @@ function Pictures({ a, busy, act, set }: StepProps) {
       <Wrong error={wrong} />
       {bad.length > 0 && (
         <Notice kind="warning" title={t("studio.pictures.not_taken", { n: bad.length })}>
-          <ul className="sd-list">{bad.map((u) => <li key={u.file} dir="auto">{u.file}: {u.problem}</li>)}</ul>
+          <ul className="sd-list">{bad.map((u) => <li key={u.file} dir="auto">{u.file}: {u.code ? t(`problem.${u.code}`) : u.problem}</li>)}</ul>
         </Notice>
       )}
       {a.photos.length > 0 ? (
@@ -556,7 +556,7 @@ function Settings({ a, set }: { a: Detail; set: (a: Detail) => void }) {
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    call<Detail>("PATCH", `/studio/avatars/${a.id}`, { name: String(f.get("name")), language: f.get("language"), speed, voice_words: String(f.get("voice_words") ?? "") }).then((d) => (set(d), setSaid("saved")), setSaid);
+    call<Detail>("PATCH", `/studio/avatars/${a.id}`, { name: String(f.get("name")), language: f.get("language"), speed, ...(a.state === "draft" ? { voice_words: String(f.get("voice_words") ?? "") } : {}) }).then((d) => (set(d), setSaid("saved")), setSaid);
   };
   return (
     <Card title={t("studio.settings")}>
@@ -564,7 +564,7 @@ function Settings({ a, set }: { a: Detail; set: (a: Detail) => void }) {
         <TextInput label={t("studio.name")} name="name" defaultValue={a.name} maxLength={20} autoComplete="off" />
         <Select label={t("studio.language")} name="language" defaultValue={a.language} options={LANGUAGES.map((l) => ({ value: l, label: t(`studio.language.${l}`) }))} />
         <Speed value={speed} onChange={(n) => (setSpeed(n), setSaid(undefined))} />
-        <TextInput label={t("studio.voice_words")} name="voice_words" defaultValue={a.voice_words} maxLength={80} optional />
+        {a.state === "draft" && <TextInput label={t("studio.voice_words")} name="voice_words" defaultValue={a.voice_words} maxLength={80} optional />}
         {said === "saved" ? <Notice kind="good" title={t("studio.saved")} /> : <Wrong error={said} />}
         <Button type="submit">{t("kit.save")}</Button>
       </form>
@@ -611,35 +611,137 @@ interface Queued {
   person: string;
   place: string;
   asked_at: string;
+  who: "ai" | "real";
+  consent_at: string | null;
+  rented: boolean;
+  form: boolean;
+  photos: { id: string; place: string; file: string }[];
 }
+interface Everyone {
+  id: string;
+  school: string;
+  avatar: string;
+  maker: string;
+  who: "ai" | "real";
+  state: State;
+  made_at: string;
+}
+
+function Seen({ id, path, alt }: { id: string; path: string; alt: string }) {
+  const url = useFile(id, path, "queue");
+  return <div className="sd-face sd-face--big">{url ? <img src={url} alt={alt} /> : <Icon name="user" size={48} />}</div>;
+}
+
+/** One request: what the maker declared, every picture and the signed form; a yes only after the admin's own look, a no deletes everything. */
+function Asked({ q, again }: { q: Queued; again: () => void }) {
+  const { t, date } = useTexts();
+  const [checked, setChecked] = useState(false);
+  const [say, setSay] = useState("");
+  const [no, setNo] = useState(false);
+  const [wrong, setWrong] = useState<Refused>();
+  const answer = (yes: boolean) => call("POST", `/studio/queue/${q.id}`, { yes, checked, say }).then(() => (forget(q.id), again()), setWrong);
+  const form = () => fileOf(q.id, "form", "queue").then((url) => window.open(url, "_blank", "noopener"), () => setWrong(new Refused(404, { say: "This file does not exist.", do: "", code: "no_file" })));
+  return (
+    <Card title={q.avatar}>
+      <div className="ks-row">
+        <Pill>{t(q.who === "real" ? "studio.queue.real" : "studio.queue.ai")}</Pill>
+        <Pill>{t("studio.queue.adult")}</Pill>
+        <Pill>{t(`studio.place_gpu.${q.place}`)}</Pill>
+      </div>
+      <p className="sd-small">{t("studio.queue.asked_by", { person: q.person, school: q.school, at: date(q.asked_at) })}</p>
+      {q.who === "real" && (
+        <p className="ks-row">
+          {q.form ? <Button small icon="browser" onClick={form}>{t("studio.queue.form")}</Button> : <Pill kind="bad">{t("studio.queue.no_form")}</Pill>}
+          <span className="sd-small">{t(q.rented ? "studio.privacy.rented" : "studio.privacy.not_rented")}</span>
+        </p>
+      )}
+      {q.photos.length ? (
+        <ul className="sd-gallery" aria-label={t("studio.pictures.yours", { n: q.photos.length })}>
+          {q.photos.map((p, i) => {
+            const name = p.place ? t(`studio.place.${p.place}`) : t("studio.queue.picture", { n: i + 1 });
+            return <li key={p.id}><Seen id={q.id} path={p.file} alt={name} /><span>{name}</span></li>;
+          })}
+        </ul>
+      ) : (
+        <Notice kind="warning" title={t("studio.pictures.none")} />
+      )}
+      <Check label={<><b>{t("studio.queue.checked")}</b> {t(q.who === "real" ? "studio.queue.checked.real" : "studio.queue.checked.ai")}</>} checked={checked} onChange={(e) => setChecked(e.currentTarget.checked)} />
+      <TextInput label={t("studio.queue.say")} value={say} onChange={(e) => setSay(e.currentTarget.value)} maxLength={300} optional />
+      <Wrong error={wrong} />
+      <div className="sd-foot">
+        <Button kind="danger" onClick={() => setNo(true)}>{t("studio.queue.no")}</Button>
+        <Button kind="primary" disabled={!checked} onClick={() => answer(true)}>{t("studio.queue.yes")}</Button>
+      </div>
+      {(
+        <Dialog open={no} title={t("studio.queue.no.title", { name: q.avatar })} onClose={() => setNo(false)}>
+          <p>{t("studio.queue.no.text")}</p>
+          <div className="sd-foot">
+            <Button onClick={() => setNo(false)}>{t("kit.cancel")}</Button>
+            <Button kind="danger" onClick={() => (setNo(false), answer(false))}>{t("studio.queue.no.yes")}</Button>
+          </div>
+        </Dialog>
+      )}
+    </Card>
+  );
+}
+
+function EraseOne({ a, done }: { a: Everyone; done: () => void }) {
+  const { t } = useTexts();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [say, setSay] = useState("");
+  const [wrong, setWrong] = useState<Refused>();
+  const erase = () => call("DELETE", `/studio/everyone/${a.id}`, { name, why: "consent_withdrawn", say }).then(() => (setOpen(false), done()), setWrong);
+  return (
+    <>
+      <Button small kind="danger" onClick={() => setOpen(true)} aria-label={t("studio.everyone.erase", { name: a.avatar })}>{t("studio.delete")}</Button>
+      {(
+        <Dialog open={open} title={t("studio.everyone.erase", { name: a.avatar })} onClose={() => setOpen(false)}>
+          <p>{t("studio.everyone.erase.text", { name: a.avatar, maker: a.maker })}</p>
+          <TextInput label={t("studio.delete.type", { name: a.avatar })} value={name} onChange={(e) => setName(e.currentTarget.value)} />
+          <TextInput label={t("studio.queue.say")} value={say} onChange={(e) => setSay(e.currentTarget.value)} maxLength={300} optional />
+          <Wrong error={wrong} />
+          <div className="sd-foot">
+            <Button onClick={() => setOpen(false)}>{t("kit.cancel")}</Button>
+            <Button kind="danger" disabled={name.trim() !== a.avatar} onClick={erase}>{t("studio.delete.yes")}</Button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 function Queue() {
   const { t, date } = useTexts();
   const { data, error, again } = useCall<Queued[]>("/studio/queue");
-  const [wrong, setWrong] = useState<Refused>();
-  const answer = (id: string, yes: boolean) => call("POST", `/studio/queue/${id}`, { yes, say: "" }).then(again, setWrong);
+  const all = useCall<Everyone[]>("/studio/everyone");
   return (
     <>
       <PageHead title={t("studio.queue.title")} text={t("studio.queue.about")} />
       <Notice title={t("studio.queue.yes_means")} />
-      <Wrong error={wrong ?? error} again={again} />
+      <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
-      {data && (
-        <Card title={t("kit.entries", { n: data.length })}>
+      {data && !data.length && <Empty title={t("studio.queue.none")} />}
+      {data?.map((q) => <Asked key={q.id} q={q} again={() => (again(), all.again())} />)}
+      <Card title={t("studio.everyone.title")}>
+        <p className="sd-small">{t("studio.everyone.about")}</p>
+        <Wrong error={all.error} again={all.again} />
+        {all.data && (
           <Table
-            title={t("studio.queue.title")}
-            rows={data}
-            rowKey={(q) => q.id}
+            title={t("studio.everyone.title")}
+            rows={all.data}
+            rowKey={(a) => a.id}
             columns={[
-              { title: t("studio.queue.school"), cell: (q) => q.school },
-              { title: t("studio.queue.avatar"), cell: (q) => <span dir="auto">{q.avatar}</span> },
-              { title: t("studio.queue.person"), cell: (q) => q.person },
-              { title: t("studio.train.place"), cell: (q) => t(`studio.place_gpu.${q.place}`) },
-              { title: t("studio.queue.asked"), cell: (q) => date(q.asked_at) },
-              { title: t("studio.queue.answer"), cell: (q) => <div className="ks-row"><Button small kind="primary" onClick={() => answer(q.id, true)}>{t("studio.queue.yes")}</Button><Button small onClick={() => answer(q.id, false)}>{t("studio.queue.no")}</Button></div> },
+              { title: t("studio.queue.avatar"), cell: (a) => <span dir="auto">{a.avatar}</span> },
+              { title: t("studio.queue.school"), cell: (a) => a.school },
+              { title: t("studio.queue.person"), cell: (a) => a.maker },
+              { title: t("studio.everyone.state"), cell: (a) => t(`studio.state.${a.state}`) },
+              { title: t("studio.everyone.made"), cell: (a) => date(a.made_at) },
+              { title: t("studio.delete"), cell: (a) => <EraseOne a={a} done={() => (all.again(), again())} /> },
             ]}
           />
-        </Card>
-      )}
+        )}
+      </Card>
     </>
   );
 }

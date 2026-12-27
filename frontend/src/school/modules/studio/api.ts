@@ -67,6 +67,7 @@ export interface Upload {
   file: string;
   ok: boolean;
   problem: string;
+  code: string;
 }
 export const RUNNING: State[] = ["checking", "training"];
 
@@ -100,10 +101,10 @@ export function useAvatar(id: string) {
 
 /** A file of the own avatar as an address for <img>, <audio> and <video>: it is fetched with the person who asks, as every call. Paths of module 1 never change, so each is fetched once. */
 const kept = new Map<string, Promise<string>>();
-export function fileOf(avatar: string, path: string): Promise<string> {
+export function fileOf(avatar: string, path: string, from: "avatars" | "queue" = "avatars"): Promise<string> {
   const key = `${avatar}/${path}`;
   if (!kept.has(key)) {
-    const got = fetch(`/school-api/studio/avatars/${avatar}/files/${path}`, { headers: standIn.get() ? { "X-Stand-In": standIn.get() } : {}, credentials: "same-origin" }).then((r) => {
+    const got = fetch(`/school-api/studio/${from}/${avatar}/files/${path}`, { headers: standIn.get() ? { "X-Stand-In": standIn.get() } : {}, credentials: "same-origin" }).then((r) => {
       if (!r.ok) throw new Error(String(r.status));
       return r.blob().then((b) => URL.createObjectURL(b));
     });
@@ -115,13 +116,13 @@ export function fileOf(avatar: string, path: string): Promise<string> {
 export function forget(avatar: string) {
   for (const [key, url] of kept) if (key.startsWith(`${avatar}/`)) (kept.delete(key), url.then(URL.revokeObjectURL, () => undefined));
 }
-export function useFile(avatar: string, path: string): string | undefined {
+export function useFile(avatar: string, path: string, from: "avatars" | "queue" = "avatars"): string | undefined {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     let here = true;
     setUrl(undefined);
-    if (path) fileOf(avatar, path).then((u) => here && setUrl(u), () => undefined);
+    if (path) fileOf(avatar, path, from).then((u) => here && setUrl(u), () => undefined);
     return () => void (here = false);
-  }, [avatar, path]);
+  }, [avatar, path, from]);
   return url;
 }
