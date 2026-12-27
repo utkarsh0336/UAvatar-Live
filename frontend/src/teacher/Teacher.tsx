@@ -8,6 +8,9 @@ import type { Avatar, Lesson } from "../studio/api";
 import { counted, lay, pageAt, penAt, strokeAt, type Cue } from "./board/board.ts";
 import { layNote, type Note } from "./board/note.ts";
 import { Asking } from "./player/asking.ts";
+import { Calling } from "./player/calling.ts";
+import { talkTexts } from "./talk-texts.ts";
+import { keepMath } from "../school/kit/parts.ts";
 import { Clip, classroom, drawBoard, Still, type Seen } from "./player/layers.ts";
 import { Live, type At } from "./player/live.ts";
 import { CloseUp, closeAt, moodAt, type Speaks } from "./player/closeup.ts";
@@ -31,7 +34,7 @@ interface Loaded {
   geometry: Geometry;
   folder: string;
   /** What of it is only practice, for the label. */
-  practice: string;
+  practice: { still: boolean; voice: boolean };
 }
 
 /** The first avatar with a finished sample lesson, or the one that the address names. */
@@ -44,7 +47,7 @@ async function load(wanted: string): Promise<Loaded | string> {
     if (!avatar || !lesson) continue;
     const folder = lesson.file.replace(/[^/]+$/, "");
     const [text, geometry] = await Promise.all([get<Lesson>(`/avatars/${id}/files/${lesson.file}`), get<Geometry>(`/avatars/${id}/files/${folder}timeline.json`)]);
-    const practice = [avatar.poses.some((p) => p.practice) && "still pictures", lesson.practice && "a stand-in voice"].filter(Boolean).join(" and ");
+    const practice = { still: avatar.poses.some((p) => p.practice), voice: !!lesson.practice };
     return { avatar, lesson: text, geometry, folder, practice };
   }
   return wanted ? `The avatar “${wanted}” has no finished sample lesson yet.` : "No avatar has a finished sample lesson yet. Train one first, in practice mode if you like.";
@@ -65,7 +68,7 @@ export function TeacherPage() {
   useEffect(() => {
     void load(address[0] ?? "").then(setLoaded);
   }, [address]);
-  if (!loaded) return <main className="tc-page"><p className="tc-note">The lesson is loading.</p></main>;
+  if (!loaded) return <main className="tc-page" dir={talkTexts().dir} lang={talkTexts().lang}><p className="tc-note">{talkTexts().t("loading")}</p></main>;
   if (typeof loaded === "string") return <main className="tc-page"><p className="tc-note">{loaded}</p></main>;
   return <Player {...loaded} clips={address[1] === "clips"} />;
 }
@@ -86,8 +89,11 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   const line = useRef<Live | null>(null);
   const [version, setVersion] = useState(0);
   // A question: the buttons of this drawing of the page stop the clock and let it go on.
-  const buttons = useRef({ stop: (): At => ({ step: "", part: 0, stroke: 0 }), goOn: () => {} });
-  const [asking] = useState(() => new Asking(() => line.current, () => buttons.current.stop(), () => buttons.current.goOn()));
+  const buttons = useRef({ stop: (): At => ({ step: "", part: 0, stroke: 0 }), goOn: (_how: "here" | "again" | "next" = "here") => {} });
+  const [asking] = useState(() => new Asking(() => line.current, () => buttons.current.stop(), (how) => buttons.current.goOn(how)));
+  // The talk as on a call: the microphone stays open, the service hears when a student begins and has finished; he is silent here at once.
+  const [calling] = useState(() => new Calling(() => line.current, asking, () => !!asking.voice || clock.current.playing, () => clock.current.playing || !!asking.voice, () => setVersion((v) => v + 1)));
+  const talk = useMemo(() => talkTexts(), []);
   // The live face, on the body or in the close-up.
   const [face] = useState(() => new LiveFace());
   const [onBody] = useState(() => new OnBody());
@@ -95,18 +101,29 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   const [speaks, setSpeaks] = useState<Speaks>(() => (localStorage.getItem(SPEAKS) === "close" ? "close" : "body"));
   const noted = useRef<{ text: string; since: number; note: Note | null }>({ text: "", since: 0, note: null });
   const [question, setQuestion] = useState("");
+  // A call as on a video call: his face, his captions, the status and the buttons in view together. The frame is made to fit above the bar (teacher.css);
+  // when its foot is still under the bar, the page moves so that the frame stands at the top of the window.
+  useEffect(() => {
+    if (!calling.open || !frame.current) return;
+    const box = frame.current.getBoundingClientRect(), bar = document.querySelector(".tc-call")?.getBoundingClientRect();
+    if (bar && box.bottom > bar.top - 4 && box.top > 8) {
+      window.scrollBy({ top: box.top - 8, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+  }, [calling.open]);
   useEffect(() => {
     const where = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${BASE}/avatars/${avatar.id}/live`;
     const live = (line.current = new Live(where, lesson.id, () => setVersion((v) => v + 1)));
     live.asking = asking;
     live.face = face;
+    live.calling = calling;
     const ready = setInterval(() => live.send({ type: "ready", until: clock.current.t }), 500);
     return () => {
       clearInterval(ready);
+      calling.stop();
       asking.finish(false);
       live.close();
     };
-  }, [avatar.id, lesson.id, asking, face]);
+  }, [avatar.id, lesson.id, asking, face, calling]);
   const cues = useMemo(() => line.current?.cues ?? [], [version]); // eslint-disable-line react-hooks/exhaustive-deps
   const clipsOf = useRef(new Map<string, Clip>());
   const moodNow = useRef(""); // the clip of the mood that plays in the close-up
@@ -351,8 +368,12 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       go(clock.current.t, false);
       return strokeAt(board, clock.current.t) ?? { step: sceneAt(geometry, board, moments, clock.current.t).step, part: 0, stroke: 0 };
     },
-    goOn: () => {
-      const { t } = clock.current;
+    goOn: (how = "here") => {
+      // After a turn of the call: where it stopped, at the beginning of the sentence that was cut, or with the next sentence (he lets the thought go).
+      let { t } = clock.current;
+      const says = geometry.cues.filter((c) => c.what === "say").sort((a, b) => a.at - b.at), now = says.filter((c) => c.at <= t + 0.01).pop();
+      if (how === "again" && now && t < now.at + now.seconds) t = now.at;
+      if (how === "next") t = says.find((c) => c.at > t + 0.01)?.at ?? t;
       if (t > 0 && t < geometry.length) go(t, true);
     },
   };
@@ -364,6 +385,8 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     live: () => { const l = line.current!; return { open: l.open, until: l.until, lost: l.lost, back: l.back, stroke: l.stroke, problem: l.problem, waiting: clock.current.waiting }; },
     cut: () => line.current?.cut(),
     asking, face, mood: () => clipsOf.current.get(moodNow.current)?.state() ?? null,
+    /** For the test: a sentence typed into the call, as if the student had said it. */
+    sayInCall: (text: string) => line.current?.send({ type: "call", what: "typed", text }),
     /** For the test: the whole plan from the session, as the browser would get it while the lesson runs. */
     learn: async () => {
       const l = line.current!;
@@ -416,53 +439,60 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   };
 
   return (
-    <main className="tc-page">
+    <main className={`tc-page${calling.open || calling.starting ? " tc-talking" : ""}`} dir={talk.dir} lang={talk.lang}>
       <header className="tc-head">
         <h1>{lesson.title}</h1>
         <p className="tc-who">
-          {avatar.name}, {avatar.person === "ai" ? "an AI teacher, not a real person" : "an avatar"}
-          {practice && <span className="tc-label">Practice: {practice}</span>}
-          {shown.face && <span className="tc-label">{shown.face}: only the mouth moves, with the loudness of the voice</span>}
+          <span><bdi>{avatar.name}</bdi>{talk.lang === "ar" ? "، " : ", "}{avatar.person === "ai" ? talk.t("ai") : talk.t("avatar")}</span>
+          {(practice.still || practice.voice) && (
+            <span className="tc-label">
+              {talk.t("practice")} {[practice.still && talk.t("practiceStill"), practice.voice && talk.t("practiceVoice")].filter(Boolean).join(talk.lang === "en" ? " and " : ` ${talk.t("and")}`)}
+            </span>
+          )}
+          {shown.face && <span className="tc-label">{shown.face === "Practice face" ? talk.t("faceOnly") : <><bdi>{shown.face}</bdi>: only the mouth moves, with the loudness of the voice</>}</span>}
           {real.length > 0 && real.length < avatar.movements.length && (
-            <span className="tc-label">{real.length} of {avatar.movements.length} movements are ready. Where one is missing, he waits, writes or stands still.</span>
+            <span className="tc-label">{talk.t("movements", { n: real.length, all: avatar.movements.length })}</span>
           )}
         </p>
       </header>
-      <div className="tc-frame" ref={frame}>
-        <canvas ref={canvas} width={geometry.stage.size[0]} height={geometry.stage.size[1]} aria-label={`${avatar.name} teaches at the smart board`} role="img" />
-        <p className="tc-caption" aria-live="polite">{shown.ask.active ? shown.ask.caption : shown.say}</p>
+      <div className="tc-frame" ref={frame} style={{ ["--tc-ratio" as string]: geometry.stage.size[0] / geometry.stage.size[1] }}>
+        {/* on the picture itself, so that it is in view the whole time, also in a call when the page has moved the title away, and in full screen */}
+        <span className="tc-ai-tag">{talk.t(avatar.person === "ai" ? "aiTag" : "avatarTag")}</span>
+        <canvas ref={canvas} width={geometry.stage.size[0]} height={geometry.stage.size[1]} aria-label={talk.t("teaches", { name: avatar.name })} role="img" />
+        {/* each caption in the direction of its own language (his English stays left to right on a Hebrew page), maths whole and left to right */}
+        <p className="tc-caption" dir="auto" aria-live="polite">{keepMath((shown.ask.active ? shown.ask.caption : shown.say) ?? "")}</p>
       </div>
-      <div className="tc-controls" role="group" aria-label="The lesson">
+      <div className="tc-controls" role="group" aria-label={talk.t("lessonGroup")}>
         <button type="button" onClick={() => {
           asking.finish(false); // the student does not want to hear the rest of the answer
           toggle();
-        }}>{shown.playing ? "Pause" : shown.t > 0 && shown.t < geometry.length ? "Go on" : "Play"}</button>
+        }}>{shown.playing ? talk.t("pause") : shown.t > 0 && shown.t < geometry.length ? talk.t("goOn") : talk.t("play")}</button>
         <button type="button" onClick={() => {
           asking.finish(false);
           line.current?.send({ type: "back" });
           go(stepBack(geometry, clock.current.t));
-        }}>One step back</button>
+        }}>{talk.t("back")}</button>
         <span className="tc-time">{minutes(shown.t)} / {minutes(geometry.length)}</span>
-        <span className="tc-views" role="group" aria-label="View">
+        <span className="tc-views" role="group" aria-label={talk.t("view")}>
           {(["auto", "close", "board"] as const).map((v) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
-              {{ auto: "As the lesson says", close: "Close-up", board: "Board" }[v]}
+              {talk.t(v)}
             </button>
           ))}
         </span>
         {shown.pages > 1 && (
-          <span className="tc-views" role="group" aria-label="Pages of the board">
+          <span className="tc-views" role="group" aria-label={talk.t("pages")}>
             {Array.from({ length: shown.pages }, (_, i) => (
               <button key={i} type="button" aria-pressed={shown.page === i} onClick={() => setLookAt(i === pageAt(board, clock.current.t) ? null : i)}>
-                Page {i + 1}
+                {talk.t("page", { n: i + 1 })}
               </button>
             ))}
           </span>
         )}
-        <button type="button" onClick={() => void frame.current?.requestFullscreen?.()}>Full screen</button>
+        <button type="button" onClick={() => void frame.current?.requestFullscreen?.()}>{talk.t("full")}</button>
       </div>
       <fieldset className="tc-speaks">
-        <legend>While he speaks</legend>
+        <legend>{talk.t("whileSpeaks")}</legend>
         {(["body", "close"] as const).map((v) => (
           <label key={v}>
             <input type="radio" name="tc-speaks" value={v} checked={speaks === v} onChange={() => {
@@ -470,11 +500,37 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
               setSpeaks(v);
               setView("auto");
             }} />
-            {{ body: "Face on the body", close: "Close-up; the board view only to write and point" }[v]}
+            {talk.t(v === "body" ? "body" : "closeBoard")}
           </label>
         ))}
       </fieldset>
-      <section className="tc-ask" aria-label="Ask a question">
+      <section className={`tc-call${calling.open || calling.starting ? " in-call" : ""}`} aria-label={talk.t("group")}>
+        <button type="button" className="tc-talk" aria-pressed={calling.open} aria-busy={calling.starting} disabled={calling.starting}
+          onClick={() => void (calling.open ? calling.stop() : calling.start())}>
+          <span className={`tc-mic${calling.open ? " on" : ""}${calling.now === "listening" ? " hears" : ""}`} aria-hidden="true"
+            style={{ boxShadow: calling.open ? `0 0 0 ${2 + Math.round(calling.level * 8)}px rgba(51, 194, 122, 0.35)` : undefined }}>
+            <svg viewBox="0 0 24 24" width="18" height="18" focusable="false"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.9V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.6a6 6 0 0 0 5-5.9Z" /></svg>
+          </span>
+          {calling.open ? talk.t("end") : calling.starting ? talk.t("opening") : calling.problem === "line" ? talk.t("again") : talk.t("talk")}
+        </button>
+        <div className="tc-call-text">
+          <p className="tc-status" role="status" aria-live="polite">
+            {calling.problem ? talk.t(calling.problem)
+              : calling.starting ? talk.t("opening")
+              : calling.open && calling.now ? talk.t(calling.now === "open" ? "open" : calling.now === "heard" ? "heardYou" : calling.now)
+              : calling.now === "ended" ? talk.t("ended") : ""}
+          </p>
+          {!calling.open && !calling.problem && <p className="tc-call-about">{talk.t("about")}</p>}
+          {calling.open && (calling.voice || calling.door) && (
+            <p className="tc-label tc-source">
+              {[calling.voice && calling.voice !== "own" ? talk.t("practice") : "",
+                [calling.voice && talk.t(`voice_${calling.voice}`), calling.door && talk.t(`door_${calling.door}`)].filter(Boolean).join(talk.lang === "ar" ? "؛ " : "; ")].filter(Boolean).join(" ")}
+            </p>
+          )}
+          {calling.open && calling.heard && <p className="tc-heard">{talk.t("heard")} “<bdi>{calling.heard}</bdi>”</p>}
+        </div>
+      </section>
+      <section className="tc-ask" aria-label={talk.t("askGroup")}>
         <form onSubmit={(e) => {
           e.preventDefault();
           if (!question.trim()) return;
@@ -497,20 +553,25 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
             onClick={(e) => {
               if (!e.detail) void (asking.mic ? asking.release() : asking.press()); // a click without a pointer: a screen reader, once to begin and once to end
             }}>
-            {{ "": "Hold to ask", opens: "The microphone opens…", open: "Speak now, then let go" }[shown.ask.mic]}
+            {talk.t(({ "": "hold", opens: "holdOpens", open: "holdOpen" } as const)[shown.ask.mic])}
           </button>
-          <label htmlFor="tc-question">or type it</label>
+          <label htmlFor="tc-question">{talk.t("orType")}</label>
           <input id="tc-question" value={question} maxLength={500} autoComplete="off" onChange={(e) => setQuestion(e.target.value)} />
-          <button type="submit">Ask</button>
+          <button type="submit">{talk.t("ask")}</button>
         </form>
-        <p className="tc-status" role="status">
-          {shown.ask.problem || (shown.ask.active ? [{ thinking: "He thinks about your question.", listening: "He listens.", answering: "He answers." }[shown.ask.now], shown.ask.say].filter(Boolean).join(" ") : "")}
-        </p>
-        {shown.ask.active && shown.ask.heard && <p className="tc-heard">Your question: “{shown.ask.heard}”{shown.ask.note && <> Side note: <b>{shown.ask.note}</b></>}</p>}
+        {!calling.open && !calling.ending && ( // in a talk the card of the talk says what he does: one status; after it nothing says that he answers
+          <p className="tc-status" role="status">
+            {shown.ask.problem ? (talk.known(shown.ask.problem) ?? <bdi>{shown.ask.problem}</bdi>)
+              : shown.ask.active ? <>{talk.t(({ thinking: "askThinking", listening: "askListening", answering: "askAnswering" } as const)[shown.ask.now as "thinking"] ?? "askListening")} {shown.ask.say && <bdi>{shown.ask.say}</bdi>}</> : ""}
+          </p>
+        )}
+        {!calling.open && !calling.ending && shown.ask.active && shown.ask.heard && (
+          <p className="tc-heard">{talk.t("yourQuestion")} “<bdi>{shown.ask.heard}</bdi>”{shown.ask.note && <> {talk.t("sideNote")} <b><bdi>{shown.ask.note}</bdi></b></>}</p>
+        )}
         {shown.ask.clear && (
-          <div className="tc-clear" role="group" aria-label="Is it clear now?">
-            <button type="button" onClick={() => asking.answerClear(true)}>Yes, it is clear</button>
-            <button type="button" onClick={() => asking.answerClear(false)}>Not yet</button>
+          <div className="tc-clear" role="group" aria-label={talk.t("clearQ")}>
+            <button type="button" onClick={() => asking.answerClear(true)}>{talk.t("clearYes")}</button>
+            <button type="button" onClick={() => asking.answerClear(false)}>{talk.t("clearNo")}</button>
           </div>
         )}
       </section>

@@ -27,7 +27,8 @@ UTF8 = {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
 SERVICE = """import os, sys, threading
 threading.Thread(target=lambda: (sys.stdin.buffer.read(), os._exit(0)), daemon=True).start()
 import uvicorn
-uvicorn.run("school.app:application", factory=True, host="127.0.0.1", port=int(os.environ["SCHOOL_PORT"]), log_level="warning")"""
+from school.settings import serving
+uvicorn.run("school.app:application", factory=True, port=int(os.environ["SCHOOL_PORT"]), log_level="warning", **serving())"""
 
 
 def run() -> int:

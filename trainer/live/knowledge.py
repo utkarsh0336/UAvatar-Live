@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from typing import Literal, Protocol
@@ -50,6 +51,8 @@ class Asked(Form):
     wrong: list[str] = []
     """Sentences of the last try with a sum that is not right."""
     language: str = "en"
+    avatar: str = ""
+    """Which avatar asks: its name in module 1. The answer comes only from the sets that the knowledge admin attached to it (KNOWLEDGE.md)."""
 
 
 class Reply(Form):
@@ -63,7 +66,7 @@ class Reply(Form):
 class Knowledge(Protocol):
     name: str
 
-    def lesson(self, topic: str, level: str, language: str) -> Lesson: ...
+    def lesson(self, topic: str, level: str, language: str, avatar: str = "") -> Lesson: ...
 
     def ask(self, asked: Asked) -> Reply: ...
 
@@ -72,13 +75,85 @@ class NoAnswer(Exception):
     """The knowledge cannot be reached, or what came back cannot be used."""
 
 
-def _post(address: str, body: dict | None, seconds: float) -> dict:
-    request = urllib.request.Request(address, json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json"})
+KEY_NAME = "UAvatar knowledge"  # the name of the device key in the key store of Windows (Credential Manager, a generic credential)
+
+
+def device_key() -> str:
+    """The key of this device for the knowledge doors of the school: from TRAINER_KNOWLEDGE_KEY (set by the program that starts the service), else from
+    the key store of Windows. Never from a file, never in a log or a message."""
+    if key := os.environ.get("TRAINER_KNOWLEDGE_KEY", "").strip():
+        return key
+    if os.name != "nt":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    class Credential(ctypes.Structure):
+        _fields_ = [("Flags", wintypes.DWORD), ("Type", wintypes.DWORD), ("TargetName", wintypes.LPWSTR), ("Comment", wintypes.LPWSTR),
+                    ("LastWritten", wintypes.FILETIME), ("CredentialBlobSize", wintypes.DWORD), ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+                    ("Persist", wintypes.DWORD), ("AttributeCount", wintypes.DWORD), ("Attributes", ctypes.c_void_p), ("TargetAlias", wintypes.LPWSTR),
+                    ("UserName", wintypes.LPWSTR)]
+    found = ctypes.POINTER(Credential)()
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    if not advapi.CredReadW(KEY_NAME, 1, 0, ctypes.byref(found)):  # 1: a generic credential
+        return ""
     try:
-        with urllib.request.urlopen(request, timeout=seconds) as r:
-            return json.loads(r.read(1 << 20))
+        blob = ctypes.string_at(found.contents.CredentialBlob, found.contents.CredentialBlobSize)
+        return (blob.decode("utf-16-le") if len(blob) % 2 == 0 and b"\x00" in blob else blob.decode("utf-8", "replace")).strip()
+    finally:
+        advapi.CredFree(found)
+
+
+class _Refuse(urllib.request.HTTPRedirectHandler):
+    """A door never sends us on: a redirect is an error, so that the key never goes to another address (urllib would copy it there)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, PLR0913
+        return None
+
+
+_NO_REDIRECT = urllib.request.build_opener(_Refuse)
+
+
+def safe_for_a_key(address: str) -> bool:
+    """A key goes only over https, or to this PC (KNOWLEDGE.md)."""
+    return address.startswith("https://") or re.match(r"http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", address) is not None
+
+
+def _says_what_it_is(headers, out: object) -> str:  # noqa: ANN001
+    """What the door says it is, in its own answer, never from its address: a stand-in names itself ("X-Knowledge-Door: stand-in", knowledge_server.py);
+    the school answers in its own forms (a refusal with "say", "do" and "code"; an answer with "to_teacher"). Else "": it does not say."""
+    named = (headers.get("X-Knowledge-Door") or "").strip().lower() if headers else ""
+    if named:
+        return named if named in ("stand-in", "school") else ""
+    if isinstance(out, dict) and ({"say", "do", "code"} <= out.keys() or "to_teacher" in out):
+        return "school"
+    return ""
+
+
+def _post(address: str, body: dict | None, seconds: float, key: str = "", told: dict | None = None) -> dict:
+    """`told`: gets "door", what the door says it is."""
+    told = {} if told is None else told
+    headers = {"Content-Type": "application/json"}
+    if key and safe_for_a_key(address):
+        headers["Authorization"] = f"Bearer {key}"
+    request = urllib.request.Request(address, json.dumps(body).encode() if body is not None else None, headers)
+    try:
+        with _NO_REDIRECT.open(request, timeout=seconds) as r:
+            out = json.loads(r.read(1 << 20))
+            told["door"] = _says_what_it_is(r.headers, out)
+            return out
+    except urllib.error.HTTPError as e:  # the door says no, with a sentence: for example that this avatar has no lessons yet
+        try:
+            said = json.loads(e.read(1 << 16))
+            told["door"] = _says_what_it_is(e.headers, said) if e.code // 100 != 3 else ""  # a redirect says nothing
+            code = f" [{said['code']}]" if isinstance(said, dict) and said.get("code") else ""  # the school names its refusals: no_lessons, no_lesson
+            said = said.get("say") or said.get("detail") or said.get("problem", {}).get("say", "") if isinstance(said, dict) else ""
+        except (OSError, ValueError, AttributeError):
+            said, code = "", ""
+        said = str(said or e.reason) + code
+        raise NoAnswer(f"{e.code}: {said.replace(key, '...') if key else said}") from None
     except (OSError, ValueError) as e:
-        raise NoAnswer(str(e)) from None
+        raise NoAnswer(str(e).replace(key, "...") if key else str(e)) from None
 
 
 EVERYDAY = ("closed bags that all hold the same number of apples, and nobody knows yet how many", "a scale with the same weight on both sides",
@@ -109,7 +184,7 @@ class Local:
     def __init__(self, model: str = "qwen3.5:4b", address: str = OLLAMA) -> None:
         self.model, self.address = model, address
 
-    def lesson(self, topic: str, level: str, language: str) -> Lesson:
+    def lesson(self, topic: str, level: str, language: str, avatar: str = "") -> Lesson:
         """There is only this one. The knowledge base will write lessons in the same form."""
         return Lesson(**load("sample_lesson"))
 
@@ -173,18 +248,23 @@ class Http:
 
     name = "http"
 
-    def __init__(self, address: str) -> None:
+    def __init__(self, address: str, key: str | None = None) -> None:
         self.address = address.rstrip("/")
+        self._key = device_key() if key is None else key  # the device key of the school: "Authorization: Bearer <key>"; not shown anywhere
+        self.told: dict = {}  # "door": what the door said it is in its last answer
 
-    def lesson(self, topic: str, level: str, language: str) -> Lesson:
+    def __repr__(self) -> str:
+        return f"Http({self.address!r})"
+
+    def lesson(self, topic: str, level: str, language: str, avatar: str = "") -> Lesson:
         try:
-            return Lesson.model_validate(_post(f"{self.address}/lesson", {"topic": topic, "level": level, "language": language}, 60))
+            return Lesson.model_validate(_post(f"{self.address}/lesson", {"topic": topic, "level": level, "language": language, "avatar": avatar}, 60, self._key, self.told))
         except ValidationError as e:
             raise NoAnswer(f"The lesson does not have the right form: {e.errors()[0]['msg']}.") from None
 
     def ask(self, asked: Asked) -> Reply:
         try:
-            return Reply.model_validate(_post(f"{self.address}/ask", asked.model_dump(), 30))
+            return Reply.model_validate(_post(f"{self.address}/ask", asked.model_dump(), 30, self._key, self.told))
         except ValidationError as e:
             raise NoAnswer(f"The answer does not have the right form: {e.errors()[0]['msg']}.") from None
 
@@ -193,6 +273,33 @@ def knowledge() -> Knowledge:
     """The one that trainer.toml names: an address below [knowledge], else the local one."""
     address = os.environ.get("TRAINER_KNOWLEDGE", settings().knowledge)
     return Http(address) if address else Local()
+
+
+NO_LESSONS = re.compile(r"no lessons?( yet)?|no (sets?|books?|material)|nothing (is )?attached", re.I)
+
+
+def door_of(source: Knowledge) -> str:
+    """Where his answers come from, for the label of the page: "school" (the knowledge base of the school, KNOWLEDGE.md), "stand-in" (a stand-in door that
+    knows only the sample lesson, knowledge_server.py), "unknown" (a door that has not said what it is) or "local" (the language model of this PC).
+    A door is what it says in its answers, never what its address looks like."""
+    if isinstance(source, Http):
+        return source.told.get("door") or "unknown"
+    return "local"
+
+
+def has_lessons(source: Knowledge, avatar: str, language: str = "en", topic: str = "") -> bool | None:
+    """Has the knowledge admin attached a set to this avatar? The door says so when it is asked for a lesson (KNOWLEDGE.md; the school checks the sets
+    first): 404 "no_lessons", or the sentence that he has no lessons yet. "no_lesson" (sets, but none for this topic) means that he has sets.
+    None: the door cannot be reached, so it is not known."""
+    try:
+        source.lesson(topic or "the lesson", "beginner", language, avatar)
+        return True
+    except NoAnswer as e:
+        if "[no_lesson]" in str(e):
+            return True
+        return False if "[no_lessons]" in str(e) or NO_LESSONS.search(str(e)) else None
+    except (ValidationError, TypeError, ValueError):
+        return None
 
 
 def _short(reply: Reply) -> bool:
@@ -210,7 +317,9 @@ def answer(source: Knowledge, asked: Asked, lesson_sums: list[str], tell: Callab
             return Reply(kind="about the lesson", sure=False)
         reply.sentences = [s for s in (re.sub(r"[*_`#]", "", s).strip() for s in reply.sentences) if s]
         if reply.kind != "about the lesson" or not reply.sure:
-            return Reply(kind=reply.kind, sure=False)
+            # Only the door's own honest sentence of "not sure", for example that he has no lessons yet; nothing that it says to another subject
+            honest = reply.sentences[:1] if reply.kind == "about the lesson" and NO_LESSONS.search(" ".join(reply.sentences[:1])) else []
+            return Reply(kind=reply.kind, sure=False, sentences=honest)
         wrong = sums.wrong([*reply.sentences, *[reply.side_note] * bool(reply.side_note)], lesson_sums)
         if not wrong and _short(reply):
             return reply
