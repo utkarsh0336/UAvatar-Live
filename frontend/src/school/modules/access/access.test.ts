@@ -216,10 +216,9 @@ test("an old page is still open when the next one signs in on this computer: wha
   assert.ok(same(again.on(), STANDARD), "nor does the page of the first one show what the second chose");
 });
 
-test("chosen on the sign-in page: it belongs to the person who signs in, and to nobody after him", async (t) => {
+test("chosen on the sign-in page: it belongs to the person who signs in and has nothing saved, and to nobody after him", async (t) => {
   clocks(t);
   const world = service(), p = page(world);
-  world.rows.set("S-1", merge(STANDARD, { more_time: 2, contrast: true }));
   p.sits(null);
   p.change({ text_size: 1.5 });
   p.change({ simple: true });
@@ -229,11 +228,67 @@ test("chosen on the sign-in page: it belongs to the person who signs in, and to 
   assert.equal(p.on().text_size, 1.5);
   await pass(t, 10);
   assert.deepEqual(world.calls.at(-1), ["PATCH", "S-1", { text_size: 1.5 }]);
-  assert.deepEqual([p.on().text_size, p.on().more_time, p.on().contrast, p.now().standing], [1.5, 2, true, "kept"], "added to what he had");
+  assert.deepEqual([p.on().text_size, p.now().standing], [1.5, "kept"]);
   p.sits(null);
   p.sits("S-2");
   await pass(t, 10);
   assert.ok(same(p.on(), STANDARD) && !world.rows.has("S-2"));
+});
+
+test("who has saved help of his own keeps his own: what somebody else left on the sign-in page changes nothing of it", async (t) => {
+  clocks(t);
+  const world = service(), his = merge(STANDARD, { text_size: 1.25, more_time: 2 });
+  for (const reload of [false, true]) {
+    world.rows.set("S-1", his);
+    world.calls.length = 0;
+    world.wait = 100;
+    let p = page(world);
+    p.sits(null);
+    p.change({ text_size: 2, contrast: true, more_time: 1.5 });
+    p.sits("S-1");
+    await pass(t, 20);
+    if (reload) (p = page(world, p.tab, p.browser)).sits("S-1"); // the page is loaded again before the service has answered
+    p.change({ captions: { size: 1.5 } }); // his own, already before the first answer
+    await pass(t, 1000);
+    const now = merge(his, { captions: { size: 1.5 } });
+    assert.deepEqual([p.on(), world.rows.get("S-1"), p.now().standing], [now, now, "kept"]);
+    assert.ok(world.calls.every((c) => c[0] !== "PATCH" || JSON.stringify(c[2]) === '{"captions":{"size":1.5}}'), "and nothing of the other one was ever sent");
+  }
+  // a person of UAvatar itself, whom this browser knows
+  const p = page(world);
+  p.sits("P-1");
+  p.change({ text_size: 1.25 });
+  await pass(t, 200);
+  p.sits(null);
+  p.change({ text_size: 2, contrast: true });
+  p.sits("P-1");
+  await pass(t, 200);
+  assert.deepEqual([p.on().text_size, p.on().contrast], [1.25, false]);
+  p.sits(null);
+  p.change({ contrast: true });
+  p.sits("P-2"); // nothing kept for him: it is his
+  await pass(t, 200);
+  const again = page(world, storage(), p.browser);
+  again.sits("P-2");
+  await pass(t, 200);
+  assert.equal(again.on().contrast, true);
+});
+
+test("15 minutes by the clock, not by the timer: after the computer slept no key, no change and no sign-in brings the old choice back", async (t) => {
+  clocks(t);
+  const slept = () => t.mock.timers.setTime(Date.now() + UNUSED + 1000); // the clock went on, no timer was heard
+  for (const first of ["key", "change", "sign in"]) {
+    const world = service(), p = page(world);
+    p.sits(null);
+    p.change({ contrast: true, text_size: 2 });
+    slept();
+    if (first === "key") p.used();
+    if (first === "change") p.change({ simple: true });
+    p.sits("S-1");
+    await pass(t, 10);
+    assert.deepEqual(world.rows.get("S-1") ?? STANDARD, first === "change" ? merge(STANDARD, { simple: true }) : STANDARD, first);
+    p.sits(null);
+  }
 });
 
 test("chosen on the sign-in page and left: after 15 minutes without use it is gone, also from a page that was closed over it", async (t) => {

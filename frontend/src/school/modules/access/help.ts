@@ -4,7 +4,8 @@
  * What a person chooses works at once, and is his alone:
  *   - `kept` is what the service (or, for UAvatar's own people, this browser) has for him; `part` is what he changed since, until the service said that it has it.
  *   - Only `part` is sent, never everything: a device that was open for a long time cannot put its old choices over newer ones.
- *   - What was chosen on the sign-in page goes to the person who then signs in, and to nobody once 15 minutes passed without use.
+ *   - What was chosen on the sign-in page goes to the person who then signs in, but only when he has nothing saved: who has help of his own keeps his own.
+ *     Until the service has said so it is only shown (`brought`). Once 15 minutes passed without use, by the clock, it goes to nobody.
  *   - The copy that lets a reload have it before the first picture stands in the storage of this one tab, with the U Avatar ID of the person: for anybody else it is wiped.
  */
 export interface Captions {
@@ -126,6 +127,7 @@ export function keeper({ call, tab, browser, show, told }: Ways) {
   /** Whose help this is: the ID of a person, null: nobody signed in. `here`: who sits in front of the page now, undefined: not known yet. */
   let of: string | null = null, here: string | null | undefined;
   let kept = structuredClone(STANDARD), change: Part = {}, back = false; // back: "Back to the standard" goes first, then the changes after it
+  let brought: Part = {}; // from the sign-in page: his only if the service has nothing of his own
   let where: "" | "service" | "browser" = "", row = false, failed = false, busy = false, look = false, tries = 0, used = Date.now(), asked = 0;
   let next: ReturnType<typeof setTimeout> | undefined, over: ReturnType<typeof setTimeout> | undefined;
   let shown: Shown;
@@ -146,7 +148,7 @@ export function keeper({ call, tab, browser, show, told }: Ways) {
       // then it holds until the page is closed
     }
   };
-  const settings = () => merge(back ? STANDARD : kept, change);
+  const settings = () => merge(merge(back ? STANDARD : kept, brought), change);
   const open = () => back || !nothing(change);
   const standing = (): Standing =>
     here === null ? "signed_out" : here === undefined || where === "" ? (open() ? (failed ? "not_saved" : "saving") : failed ? "not_there" : "asking")
@@ -156,27 +158,30 @@ export function keeper({ call, tab, browser, show, told }: Ways) {
     const now = settings();
     shown = { settings: now, standing: standing(), chosen: row || open() || !same(now, STANDARD) };
     show(now);
-    write(tab, KEPT, of === null && same(now, STANDARD) ? null : { of, kept, change, back, used });
+    write(tab, KEPT, of === null && same(now, STANDARD) ? null : { of, kept, change, back, brought, used });
     listeners.forEach((l) => l());
   };
-  const plain = (whose: string | null) => ([of, kept, change, back] = [whose, structuredClone(STANDARD), {}, false]);
+  const plain = (whose: string | null) => ([of, kept, change, back, brought] = [whose, structuredClone(STANDARD), {}, false, {}]);
+  /** The clock decides, not the timer below: a computer that slept wakes up with the timer still waiting. */
+  const over15 = () => Date.now() - used >= UNUSED;
 
   // The copy of this tab, before the first picture. Of whom it is shows when the service has said who sits here.
   const copy = read(tab, KEPT);
   if (typeof copy.of === "string" || (copy.of === null && Date.now() - Number(copy.used) < UNUSED)) {
-    [of, kept, change, back, used] = [copy.of as string | null, tidy(copy.kept), part(copy.change), copy.back === true, Math.min(Date.now(), Number(copy.used) || 0)];
+    [of, kept, change, back] = [copy.of as string | null, tidy(copy.kept), part(copy.change), copy.back === true];
+    [brought, used] = [part(copy.brought), Math.min(Date.now(), Number(copy.used) || 0)];
   }
   put();
 
   /** The sign-in page: what was chosen there and never used ends by itself. The next person must not find it. */
   const watch = () => {
     clearTimeout(over);
-    if (here !== null || same(settings(), STANDARD)) return;
-    over = setTimeout(() => {
-      if (Date.now() - used < UNUSED) return watch();
-      plain(null);
-      put();
-    }, Math.max(1000, used + UNUSED - Date.now()));
+    if (here === null && !same(settings(), STANDARD)) over = setTimeout(() => (end(), watch()), Math.max(1000, used + UNUSED - Date.now()));
+  };
+  const end = () => {
+    if (here !== null || !over15()) return;
+    plain(null);
+    put();
   };
 
   const patient = (ask: Promise<Mine>) => {
@@ -196,7 +201,10 @@ export function keeper({ call, tab, browser, show, told }: Ways) {
         if (mine.uid !== who) return stranger();
         [look, asked, row] = [false, Date.now(), mine.saved];
         where = mine.kept === "browser" ? "browser" : "service";
-        kept = tidy(where === "browser" ? read(browser, `${KEPT}-${who}`) : mine.settings);
+        const his = where === "browser" ? read(browser, `${KEPT}-${who}`) : mine.settings;
+        kept = tidy(his);
+        if (!(where === "browser" ? Object.keys(his).length : row)) change = add(brought, change); // nothing of his own: what he chose on the sign-in page is his
+        brought = {};
       }
       if (where === "browser") keepHere();
       while (open()) {
@@ -244,10 +252,10 @@ export function keeper({ call, tab, browser, show, told }: Ways) {
       [where, row, failed, tries, look] = ["", false, false, 0, false];
       clearTimeout(next);
       if (of === null && who !== null) {
-        // chosen on the sign-in page a moment ago: it is his. What he put back to the standard there changes nothing of his.
-        const chosen = Date.now() - used < UNUSED ? difference(settings(), STANDARD) : {};
+        // chosen on the sign-in page a moment ago, by him or by somebody before him: `work` asks first whether he has help of his own
+        const chosen = over15() ? {} : difference(settings(), STANDARD);
         plain(who);
-        change = chosen;
+        brought = chosen;
       } else if (of !== who) plain(who); // the copy of somebody else: wiped
       put();
       watch();
@@ -255,6 +263,7 @@ export function keeper({ call, tab, browser, show, told }: Ways) {
     },
     /** A change: on the page at once, in the service as soon as it answers. */
     change(new_: Part) {
+      end();
       change = add(change, part(new_));
       used = Date.now();
       if (where === "browser") keepHere();
@@ -263,7 +272,7 @@ export function keeper({ call, tab, browser, show, told }: Ways) {
       void work();
     },
     standard() {
-      [change, back] = [{}, here !== null];
+      [change, back, brought] = [{}, here !== null, {}];
       if (here === null) kept = structuredClone(STANDARD);
       if (where === "browser") keepHere();
       put();
@@ -274,7 +283,10 @@ export function keeper({ call, tab, browser, show, told }: Ways) {
     line: () => void (failed && work()),
     /** The page is looked at again after a while: another device may have chosen something. */
     look: () => void (where === "service" && !open() && Date.now() - asked > PATIENCE && ((look = true), work())),
-    /** Somebody still uses the sign-in page. */
-    used: () => void (here === null && (used = Date.now())),
+    /** Somebody still uses the sign-in page; after 15 minutes he is somebody else. */
+    used() {
+      end();
+      if (here === null) used = Date.now();
+    },
   };
 }
