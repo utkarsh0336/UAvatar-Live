@@ -3,6 +3,7 @@ one below, a student who left counts for his time, and nobody sees what is not h
 never one child, also not as the difference of two of his numbers."""
 from __future__ import annotations
 
+import hashlib
 import io
 import itertools
 import json
@@ -19,6 +20,7 @@ from school import db, demo, events
 from school.modules.reports import count, offers, xlsx
 from school.modules.reports.term import MARK, term
 from school.people import Person, by_email
+from school.settings import REPO
 
 
 @pytest.fixture(scope="module")
@@ -506,6 +508,61 @@ def test_a_late_mark_or_a_late_answer_never_changes_what_the_trustee_saw(client,
         with db.pool().connection() as c:
             c.execute("delete from core.event where id = any(%s::uuid[])", (late,))
             c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table = 'core.event'", (haifa.school_id, begun))
+
+
+LESSON_KEYS = {"class", "subject", "alone", "places", "present", "answers", "right", "wrong"}
+TOPIC_KEYS = {"subject", "topic", "students", "answers", "right", "wrong"}
+
+
+def _no_way_back(c, text: str) -> None:
+    """No id of an event, a lesson or a student, no uid, and no hash of a student's id (as the first version kept it) is in this text."""
+    secrets = [r["id"] for r in c.execute("select id::text as id from core.event union all select id::text from core.session").fetchall()]
+    for p in c.execute("select id::text as id, uid from core.person where kind = 'student'").fetchall():
+        digest = hashlib.sha256(p["id"].encode()).hexdigest()
+        secrets += [p["id"], p["uid"], digest, digest[:16]]
+    found = [s for s in secrets if s and s in text]
+    assert not found, found[:3]
+
+
+def test_a_kept_day_of_the_trustee_holds_counts_only(client, as_, made, haifa):
+    """Review of module 6: the kept days hold counts per lesson and topic, no id of an answer, a lesson or a student and no mark of one, so that no row
+    of reports.trustee_day can be joined to a child or an event, also not by the school."""
+    report = client.get("/reports/trustee", headers=as_("trustee@haifa")).json()
+    with db.pool().connection() as c:
+        rows = c.execute("select * from reports.trustee_day where school_id = %s", (haifa.school_id,)).fetchall()
+        assert set(rows[0]) == {"id", "school_id", "day", "lessons", "topics", "at", "changed_at"}
+        assert any(r["lessons"] for r in rows) and any(r["topics"] for r in rows), "the practice term was kept"
+        for r in rows:
+            assert all(set(x) == LESSON_KEYS for x in r["lessons"]) and all(set(t) == TOPIC_KEYS for t in r["topics"]), r["day"]
+            assert all(isinstance(x[k], int) for x in r["lessons"] for k in ("places", "present", "answers", "right", "wrong"))
+        _no_way_back(c, json.dumps([[r["lessons"], r["topics"]] for r in rows]))
+        kept = sum(x["answers"] for r in rows for x in r["lessons"])
+    assert report["totals"]["answers"] == kept, "the trustee's total is the sum of the kept counts"
+
+
+def test_the_days_kept_before_lose_their_ids_and_tokens(haifa):
+    """The migration of the review turns a day kept the old way (each answer with its event's id and a token of the student) into counts."""
+    begun = datetime.now(UTC)
+    with db.pool().connection() as c:
+        people = [r["id"] for r in c.execute("select id::text as id from core.person where school_id = %s and kind = 'student' order by id limit 2", (haifa.school_id,)).fetchall()]
+        events_ = [r["id"] for r in c.execute("select id::text as id from core.event where school_id = %s limit 3", (haifa.school_id,)).fetchall()]
+        token = lambda p: hashlib.sha256(p.encode()).hexdigest()[:16]  # noqa: E731
+        old = [{"id": str(uuid.uuid4()), "class": "k", "subject": "j", "day": "2000-01-03", "alone": True, "places": 12, "present": 11,
+                "rows": [{"id": e, "person": token(p), "topic": "equations.one_step", "subject": "j", "right": right, "day": "2000-01-03", "at": "2000-01-03T09:00:00+00:00"}
+                         for e, p, right in zip(events_, [people[0], people[1], people[0]], [True, False, True])]}]
+        c.execute("insert into reports.trustee_day (school_id, day, lessons) values (%s, '2000-01-03', %s)", (haifa.school_id, json.dumps(old)))
+    try:
+        with db.pool().connection() as c:
+            c.execute((REPO / "school/modules/reports/migrations/2026-12-27_2330_trustee_counts.sql").read_text("utf-8"))
+        with db.pool().connection() as c:
+            row = c.execute("select lessons, topics from reports.trustee_day where school_id = %s and day = '2000-01-03'", (haifa.school_id,)).fetchone()
+            assert row["lessons"] == [{"class": "k", "subject": "j", "alone": True, "places": 12, "present": 11, "answers": 3, "right": 2, "wrong": 1}]
+            assert row["topics"] == [{"subject": "j", "topic": "equations.one_step", "students": 2, "answers": 3, "right": 2, "wrong": 1}]
+            _no_way_back(c, json.dumps(row))
+    finally:
+        with db.pool().connection() as c:
+            c.execute("delete from reports.trustee_day where school_id = %s and day = '2000-01-03'", (haifa.school_id,))
+            c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table = 'reports.trustee_day'", (haifa.school_id, begun))
 
 
 # --- a report counts exactly what it names ---

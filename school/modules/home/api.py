@@ -28,7 +28,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from school import db, rights
+from school import db, offers, rights
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import REPO, practice
@@ -327,18 +327,22 @@ def _principal(c, me: Person, page: Start, school: dict) -> None:
 def _trustee(c, me: Person, page: Start, school: dict) -> None:
     """Totals only: no name of a child, a teacher or a class, as the trustee sees nobody (school/rights.py). A grade with fewer than SMALLEST students is left out,
     and so is everything of it: its students, classes, lessons, attendance and answers are in no number of the page, which says only how many students are
-    not counted. The totals are the sums of the grades shown, so that no subtraction gives the numbers of one or two children."""
+    not counted. The totals are the sums of the grades shown, so that no subtraction gives the numbers of one or two children.
+    Lessons, attendance and answers come from module 6 (reports.trustee_classes): only days that are over, as they were kept the first time, and only lessons
+    with ten students or more. A late mark or a late answer from a classroom box reaches the principal and the teacher, never this page."""
     n = _school_numbers(c)
-    every = [str(r["id"]) for r in c.execute("select id from core.class").fetchall()]
-    rows = _classes(c, every)
+    rows = c.execute("select id::text as id, grade from core.class order by grade, name").fetchall()
+    kept = offers.ask("reports.trustee_classes", c, school["today"] - timedelta(days=21), stand_in={})
     size = {r["grade"]: r["n"] for r in c.execute("""select k.grade, count(distinct x.person_id) as n from core.class k join core.class_student x on x.class_id = k.id
                                                      group by k.grade""").fetchall()}
     grades: dict[int, dict] = {}
     for r in rows:
         g = grades.setdefault(r["grade"], {"grade": r["grade"], "classes": 0, "students": size.get(r["grade"], 0), "sessions": 0, "came": 0, "expected": 0, "right_n": 0, "marked": 0})
         g["classes"] += 1
-        for k in ("sessions", "came", "expected", "right_n", "marked"):
-            g[k] += r[k]
+        x = kept.get(r["id"]) or {}
+        for k, v in (("sessions", x.get("lessons", 0)), ("came", x.get("present", 0)), ("expected", x.get("expected", 0)), ("right_n", x.get("right", 0)),
+                     ("marked", x.get("right", 0) + x.get("wrong", 0))):
+            g[k] += v
     for g in grades.values():
         g["attendance"], g["right"] = _percent(g["came"], g["expected"]), _percent(g["right_n"], g["marked"])
     shown = [g for g in sorted(grades.values(), key=lambda g: g["grade"]) if g["students"] >= SMALLEST]
