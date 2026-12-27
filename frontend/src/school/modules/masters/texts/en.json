@@ -46,7 +46,7 @@
   "masters.list.devices": "Devices",
   "masters.list.devices.about": "Classroom computers and classroom boxes.",
   "masters.list.avatars": "Avatars",
-  "masters.list.avatars.about": "The AI avatars of your school: name, languages, in use, and who made them.",
+  "masters.list.avatars.about": "The AI avatars of your school: name, languages, in use, and who added them to this list.",
   "masters.count.one": "{n} entry",
   "masters.count.other": "{n} entries",
   "masters.excel": "A whole school from one Excel file",

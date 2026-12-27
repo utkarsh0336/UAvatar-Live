@@ -121,6 +121,27 @@ await open("/masters");
 await picture("5-umaster-hebrew-phone");
 check((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390, "UMaster fits a phone in Hebrew");
 
+// 7. An empty form marks every missing field in Hebrew, and a wrong e-mail is said in words (not the bubble of the browser, not a pattern)
+const words = (part) => JSON.parse(readFileSync(join(repo, `frontend/src/school/${part}/texts/he.json`), "utf8"));
+const he = { ...words("kit"), ...words("modules/masters") };
+await open("/masters/years");
+await page.getByRole("button", { name: he["masters.new"], exact: true }).click();
+await dialog().getByRole("button", { name: he["kit.save"] }).click();
+await page.waitForSelector("dialog[open] .uav-field__error");
+check((await dialog().locator(".uav-field__error", { hasText: he["masters.missing"] }).count()) >= 3, "an empty form marks every missing field in Hebrew");
+await picture("6-empty-form-hebrew-phone", false);
+await dialog().getByRole("button", { name: he["kit.cancel"] }).click();
+await open("/masters/students");
+await page.getByRole("button", { name: he["masters.new"], exact: true }).click();
+await dialog().getByLabel(he["masters.field.given_name"]).fill("Dana");
+await dialog().getByLabel(he["masters.field.family_name"]).fill(`Mail-${run}`);
+await dialog().getByLabel(he["masters.field.email"]).fill("dana@school");
+await dialog().getByRole("button", { name: he["kit.save"] }).click();
+await page.waitForSelector("dialog[open] .uav-field__error");
+check(await dialog().getByText(he["masters.wrong.email"]).isVisible(), "a wrong e-mail is said in Hebrew words");
+await picture("7-wrong-email-hebrew-phone", false);
+await dialog().getByRole("button", { name: he["kit.cancel"] }).click();
+
 check(!errors.length, `no mistake in the page${errors.length ? `: ${errors.join(" | ")}` : ""}`);
 await browser.close();
 console.log(failed ? `${failed} checks failed` : "PASS  UMaster does what it says");

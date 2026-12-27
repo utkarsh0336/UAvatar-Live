@@ -46,7 +46,7 @@
   "masters.list.devices": "מכשירים",
   "masters.list.devices.about": "מחשבי כיתה וקופסאות כיתה.",
   "masters.list.avatars": "אווטארים",
-  "masters.list.avatars.about": "אווטארי ה-AI של בית הספר: שם, שפות, האם בשימוש, ומי יצר אותם.",
+  "masters.list.avatars.about": "אווטארי ה-AI של בית הספר: שם, שפות, האם בשימוש, ומי הוסיף אותם לרשימה.",
   "masters.count.one": "רשומה אחת",
   "masters.count.two": "שתי רשומות",
   "masters.count.other": "{n} רשומות",
