@@ -61,6 +61,7 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `machines.face(c, session_id)` | M15, 15.2 | `{"state": "starting", "ready", "waiting" or "none", "address": str, "wait": seconds}` | `{"state": "none", "address": "", "wait": 0}`: the practice teacher |
 | `safety.keep_days(kind)` | M14, 14.1 | days until deletion | `365` |
 | `languages.of(c, person_id)` | M07, 7.1 | `"en"`, `"he"` or `"ar"`: the language in which this person reads the pages and the avatar speaks with him (his choice on the page "Languages", else his own, else that of the school) | `"en"` |
+| `home.practice_schools()` | M17, 17.3 | the keys of the practice schools that module 17 builds by itself, e.g. `["cedar"]`: their people are `principal@cedar` and so on; only on a PC | `[]` |
 | `<module>.export_person(c, person_id)` | every module with data of a person | a dictionary with everything it holds about him | `{}` |
 | `classroom.send(c, session_id, kind, data, to="all")` | M02, 2.1 | sends to the screens of a session: `all`, `teacher`, `students` or one person's id | `None` |
 | `<Offered name="access.Captions" text lang />` | M08, 8.1 | captions as the student has set them | the text in a `<p>` |
