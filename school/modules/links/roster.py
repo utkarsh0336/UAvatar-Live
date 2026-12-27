@@ -403,7 +403,7 @@ class _Compare:
     def _ops(self, whos: list[_Who]) -> None:
         """What happens to each student, and the e-mails of the school afterwards: each belongs to one active person."""
         p, own, columns = self.p, self.own, ("givenName", "familyName", "email") if self.oneroster else ("Given name", "Family name", "E-mail")
-        years = {ref for ref in self.year_ref.values() if ref and not ref.startswith("new:")}
+        years = {ref for ref in self.year_ref.values() if ref and not ref.startswith("new:")} if self.r.seats else set()
         holds: dict[str, str] = {}  # e-mail -> who has it afterwards
         coming = {w.pid for w in whos if w.pid}
         for x in self.c.execute("select id, lower(email) as email from core.person where email is not null and left_on is null").fetchall():

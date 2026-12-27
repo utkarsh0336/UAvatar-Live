@@ -316,6 +316,17 @@ def test_an_enrollment_that_has_ended_counts_no_more():
     assert not look(office, data, today=date(2027, 7, 20)).ops, "in the holidays after it, its last day"
 
 
+def test_a_list_without_classes_takes_nobody_out_of_his_class():
+    sid, office = school("Only Names", 0, ())
+    full = oneroster([("u1", "Ada", "One", "")], [("c1", "8A", "08")], [("u1", "c1")])
+    bring(office, full)
+    p = {n: b.decode() for n, b in parts(full).items() if n != "enrollments.csv"}
+    p["manifest.csv"] += "file.enrollments,absent\r\n"
+    p["users.csv"] = p["users.csv"].replace("Ada", "Adah")
+    assert bring(office, zipped(p)) == NOTHING | {"changed": 1}
+    assert [s[:3] for s in students(sid).values()] == [["Adah One", "", ["8A"]]]
+
+
 def test_who_is_switched_off_is_not_brought_back():
     """Before: enabledUser=false for a student who had left: "Come back: 1", and he was active again."""
     sid, office = school("Switched Off", 0, ())

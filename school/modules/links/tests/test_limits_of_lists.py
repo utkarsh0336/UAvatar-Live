@@ -41,6 +41,8 @@ HEAVY = {
     "the same in another alphabet": (lambda: with_part("xl/worksheets/sheet1.xml", SHEET.replace('version="1.0"', 'version="1.0" encoding="UTF-16"').format(dtd='<!DOCTYPE w [<!ENTITY a "yyy">]>', cells=CELL.format(n=1, text="&a;")).encode("utf-16")), "xml_entities"),
     "a document type without an entity": (lambda: with_part("xl/workbook.xml", b'<?xml version="1.0"?><!DOCTYPE workbook><workbook/>'), "xml_entities"),
     "400,000 shared texts": (lambda: with_part("xl/sharedStrings.xml", b'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + b"<si><t/></si>" * 400_000 + b"</sst>"), "excel_too_much"),
+    "an alphabet of two bytes": (lambda: with_part("xl/workbook.xml", b'<?xml version="1.0" encoding="shift_jis"?><workbook/>'), "file_damaged"),
+    "an alphabet that nobody knows": (lambda: with_part("xl/workbook.xml", b'<?xml version="1.0" encoding="nope"?><workbook/>'), "file_damaged"),
     "a million elements": (lambda: with_part("xl/styles.xml", b"<styleSheet>" + b"<a/>" * 1_000_000 + b"</styleSheet>"), "excel_too_much"),
 }
 
@@ -56,12 +58,23 @@ def test_a_small_file_that_means_much_work_is_refused_at_once(client, as_, what)
     assert time.thread_time() - start < 3, "seconds of the processor; before: 11 to 24"
 
 
+@pytest.mark.parametrize("row", [1_048_576, 999_999_999_999])
+def test_a_lone_cell_far_below_the_list_costs_no_time(row):
+    data = with_part("xl/worksheets/sheet1.xml", b"""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+        <row r="1"><c r="A1" t="inlineStr"><is><t>Given name</t></is></c><c r="B1" t="inlineStr"><is><t>Family name</t></is></c><c r="C1" t="inlineStr"><is><t>Class</t></is></c></row>
+        <row r="2"><c r="A2" t="inlineStr"><is><t>Ada</t></is></c><c r="B2" t="inlineStr"><is><t>One</t></is></c><c r="C2" t="inlineStr"><is><t>8A</t></is></c></row>
+        <row r="%d"><c r="A%d" t="inlineStr"><is><t></t></is></c></row></sheetData></worksheet>""" % (row, row))
+    start = time.thread_time()
+    r = excel.read_excel(data, files.Faults(), "2026-2027")
+    assert [s.given for s in r.students] == ["Ada"] and time.thread_time() - start < 3
+
+
 def test_the_time_for_one_list_has_an_end():
     data = sheet(*[["", f"Ada{i}", "One", "8A", 8, ""] for i in range(200)])
     with pytest.raises(files.Refused, match="too long to read"):
-        excel.read_excel(data, files.Faults(), "2026-2027", files.Clock(0))
+        excel.read_excel(data, files.Faults(), "2026-2027", files.Clock(-1))
     with pytest.raises(files.Refused, match="too long to read"):
-        files.read_oneroster(oneroster([(f"u{i}", "Ada", "One", "") for i in range(200)], [("c1", "8A", "08")], []), files.Faults(), TODAY, files.Clock(0))
+        files.read_oneroster(oneroster([(f"u{i}", "Ada", "One", "") for i in range(200)], [("c1", "8A", "08")], []), files.Faults(), TODAY, files.Clock(-1))
 
 
 @pytest.mark.parametrize("name, data, code", [

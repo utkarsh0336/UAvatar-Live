@@ -16,6 +16,7 @@ from .files import DAMAGED, LONGEST, MOST_STUDENTS, Clock, Faults, Klass, Roster
 
 MOST_ROWS = 10_000  # rows with something in them: a student stands once for each of his classes
 MOST_COLUMNS = 40
+LAST_ROW = 1_048_576  # of a sheet in Excel; a file may name a far higher one
 MOST_ELEMENTS = 500_000  # in all parts together; 5000 students with seven columns are about 75,000
 MOST_TEXTS = 100_000  # different texts in one file
 LONGEST_CELL = 32_767  # signs: more does not fit into a cell of Excel
@@ -75,7 +76,8 @@ def write_excel(r: Roster, language: str) -> bytes:
 
 
 def look_through(z: zipfile.ZipFile, clock: Clock) -> None:
-    """Every part once through the parser that reads it later, with limits. A part that is no XML (a picture) stops at its first signs, here as well as later."""
+    """Every part once through a parser, with limits. What is no right XML is refused here, so that no other parser finds something else in it; only pictures and the old
+    drawings of Excel (.vml, often not well-formed) are no XML, and nobody reads them."""
     count = {"elements": 0, "texts": 0}
     too_much = Refused(422, "This Excel file holds far more than a list of students.", "Copy only the list into a new file and send that.", code="excel_too_much")
 
@@ -112,8 +114,9 @@ def look_through(z: zipfile.ZipFile, clock: Clock) -> None:
                 clock.tick()
                 parser.Parse(data[i:i + (1 << 16)], False)
             parser.Parse(b"", True)
-        except expat.ExpatError:
-            continue
+        except (expat.ExpatError, ValueError, LookupError):  # the last two: an alphabet that the parser does not know
+            if part.filename.lower().endswith((".xml", ".rels")):
+                raise Refused(422, *DAMAGED, code="file_damaged") from None
 
 
 def read_excel(data: bytes, faults: Faults, current_year: str, clock: Clock | None = None) -> Roster:
@@ -190,6 +193,8 @@ def _rows(where: str, rows, columns: dict[str, tuple[int, str]], faults: Faults,
     emails: dict[str, int] = {}
     filled, empty = 0, None
     for n, cells in enumerate(rows, 2):
+        if n > LAST_ROW:
+            break
         if cells is empty:  # openpyxl gives the same tuple for every row that is not there: a lone cell in the last row of the sheet makes a million of them
             continue
         clock.tick()

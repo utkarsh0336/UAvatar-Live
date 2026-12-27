@@ -263,6 +263,7 @@ class Roster:
     students: list[Student] = field(default_factory=list)
     where: str = ""  # users.csv or the name of the sheet
     others: int = 0  # people in the file who are not students: left aside
+    seats: bool = True  # does the list say who sits in which class? If not (enrollments absent), nobody leaves a class because of it
     notes: dict[str, list[str]] = field(default_factory=dict)  # what the file says and this version does not take over: code -> where it was seen
 
     def note(self, code: str, value: str = "") -> None:
@@ -448,6 +449,8 @@ def read_oneroster(data: bytes, faults: Faults, today: date, clock: Clock | None
         faults.add("orgs.csv", 0, "type", "many_schools", len(schools))
     else:
         r.org_sid, r.org_name = schools[0]["sourcedId"], schools[0]["name"]
+
+    r.seats = t["enrollments"] is not None
 
     # school years; a term stands for the school year above it
     sessions = {s["sourcedId"]: s for s in t["academicSessions"] or []}
