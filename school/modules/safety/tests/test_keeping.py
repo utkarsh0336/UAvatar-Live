@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -150,6 +151,58 @@ def test_a_person_who_left_goes_with_everything_and_what_is_needed_stays(client,
             c.execute("delete from studio.avatar where trainer_id = 'old-one'")
             c.execute("delete from core.avatar where trainer_id = 'old-one'")
             c.execute("delete from core.person where id = any(%s::uuid[])", ([goes, stays],))
+
+
+def test_a_lesson_that_is_not_over_loses_nothing(client, as_, haifa, old_lesson):
+    """Planned 60 days ago and never held, or standing still since then: where it stands and what went to its screens stays. After its end it goes (reviewer 1, point 2)."""
+    old = datetime.now(UTC) - timedelta(days=60)
+    with db.school(haifa) as c:
+        group = c.execute("select class_id, subject_id from core.teaches where person_id = %s limit 1", (haifa.id,)).fetchone()
+        ids = {state: str(c.execute("insert into core.session (school_id, class_id, subject_id, state, planned_at) values (%s, %s, %s, %s, %s) returning id",
+                                    (haifa.school_id, group["class_id"], group["subject_id"], state, old)).fetchone()["id"]) for state in ("planned", "paused", "ended")}
+        for n, id in enumerate(ids.values()):
+            c.execute("insert into classroom.run (school_id, session_id, code, changed_at) values (%s, %s, %s, %s)", (haifa.school_id, id, f"SAFE0{n}", old))
+            c.execute("insert into classroom.message (school_id, session_id, n, kind, at) values (%s, %s, 1, 'state', %s)", (haifa.school_id, id, old))
+    try:
+        look = client.get(URL, headers=as_("admin@haifa")).json()
+        going = {g["what"]["en"]: g["rows"] for g in look["going"]}
+        assert going["Where a lesson stands"] == 1 and going["Messages to the screens"] == 1, going
+        assert client.post(URL, headers=as_("admin@haifa"), json={"at": look["at"], "mark": look["mark"]}).status_code == 200
+        with db.school(haifa) as c:
+            for table in ("classroom.run", "classroom.message"):
+                left = {r["id"] for r in c.execute(f"select session_id::text as id from {table} where session_id = any(%s::uuid[])", (list(ids.values()),)).fetchall()}
+                assert left == {ids["planned"], ids["paused"]}, table
+    finally:
+        with db.school(haifa) as c:
+            c.execute("delete from core.session where id = any(%s::uuid[])", (list(ids.values()),))
+
+
+def test_the_yes_belongs_to_these_people_and_not_to_their_number(client, as_, haifa, old_lesson):
+    """The look names who would go. When it is somebody else by the time of the yes, with the same numbers, nothing goes (reviewer 1, point 3). And the day a person left is
+    the day in the school, whatever clock the database has."""
+    with db.school(haifa) as c:
+        person = lambda name, days: c.execute("""insert into core.person (school_id, kind, given_name, family_name, shown_name, left_on)
+                                                 values (%s, 'student', %s, 'Practice', %s, (now() at time zone 'Asia/Jerusalem')::date - %s::int) returning id::text as id, uid, left_on""",
+                                              (haifa.school_id, name, name, days)).fetchone()
+        many = [person(f"Many{i:02}", 500 - i) for i in range(23)]
+    first = many[0]
+    try:
+        look = client.get(URL, headers=as_("admin@haifa")).json()
+        people = next(g for g in look["going"] if g["what"]["en"] == "People")
+        assert people["rows"] == 23 and len(people["people"]) == 20 and people["people"][0] == {"uid": first["uid"], "name": "Many00 Practice"}
+        assert datetime.fromisoformat(people["oldest"]).astimezone(ZoneInfo("Asia/Jerusalem")).isoformat()[:16] == f"{first['left_on']}T00:00"
+        with db.school(haifa) as c:  # one came back, another one is over his time since then: 23 again
+            c.execute("update core.person set left_on = null where id = %s", (first["id"],))
+            other = person("Other", 500)
+            many.append(other)
+        assert client.get(URL, headers=as_("admin@haifa")).json()["total"] == look["total"]
+        answer = client.post(URL, headers=as_("admin@haifa"), json={"at": look["at"], "mark": look["mark"]})
+        assert answer.status_code == 409 and answer.json()["code"] == "look_again"
+        with db.school(haifa) as c:
+            assert c.execute("select count(*) as n from core.person where id = any(%s::uuid[])", ([p["id"] for p in many],)).fetchone()["n"] == 24, "nobody is gone"
+    finally:
+        with db.school(haifa) as c:
+            c.execute("delete from core.person where id = any(%s::uuid[])", ([p["id"] for p in many],))
 
 
 def test_what_the_school_may_not_delete_is_said_and_not_hidden(client, as_, haifa, old_lesson):

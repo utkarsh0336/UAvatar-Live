@@ -74,6 +74,7 @@ class Line(BaseModel):
     at: datetime
     who: str
     who_uid: str
+    by: str  # when who is not a person of this list: itself, key, uavatar, deleted, unknown (logbook.named)
     module: str
     what: str
     target: str
@@ -119,6 +120,7 @@ class Unusual(BaseModel):
     last: datetime
     who: str
     who_uid: str
+    by: str
     address: str
     calls: list[str]
     module: str
@@ -133,7 +135,7 @@ def unusual(me: Person = Depends(reader)) -> list[Unusual]:
 
 
 class Whole(BaseModel):
-    whole: bool  # no line was changed, and none was taken away between two others
+    whole: bool  # no line between is missing or changed, and the newest is the one that was written last
     lines: int
 
 
@@ -199,6 +201,7 @@ class Other(BaseModel):
 class CleanedUp(BaseModel):
     at: datetime
     who: str
+    by: str
     total: int
 
 
@@ -223,8 +226,9 @@ def _keep(me: Person, c) -> Keep:
     itself = [Other(what=e["what"], how=e["self"]) for t, e in [*m["tables"].items(), *m["files"].items()]
               if "self" in e and datamap.here(there, t, e) and (e["group"] == "sign_in" or not ours)]
     log = "core.platform_audit a left join core.platform_person p" if ours else "core.audit a left join core.person p"
-    last = c.execute(f"""select a.at, coalesce(p.shown_name, '') as who, coalesce((a.detail->>'total')::int, 0) as total from {log} on p.id = a.person_id
+    last = c.execute(f"""select a.at, coalesce(p.shown_name, '') as who, a.person_id::text as doer, coalesce((a.detail->>'total')::int, 0) as total from {log} on p.id = a.person_id
                          where a.what = 'safety.data_deleted' order by a.n desc limit 5""").fetchall()
+    logbook.named(c, ours, last)
     return Keep(whose="" if ours else c.execute("select name from core.school").fetchone()["name"], practice=practice(), zone=logbook.zone(c, ours),
                 rules=sorted(rules, key=lambda r: (r.fixed, order.index(r.kind))), by_itself=itself, last=last)
 
@@ -269,6 +273,7 @@ class Going(BaseModel):
     rows: int
     oldest: datetime | None
     along: list[dict[str, Any]]  # {"what": Words, "rows": n}
+    people: list[dict[str, str]]  # for people: who would go, {"uid", "name"}, the first 20; `rows` says how many there are
     stuck: int  # old enough, but something still needs them
 
 
@@ -284,7 +289,7 @@ def _look(found: list[keeping.Found], at: datetime, zone: str) -> Look:
     m = datamap.load()
     what = lambda t: m["tables"].get(t, {}).get("what") or {"en": t}
     return Look(at=at, mark=keeping.mark(found, at), total=keeping.total(found), zone=zone,
-                going=[Going(what=what(f.table), kind=m["keep"][f.kind]["name"], days=f.days, rows=f.rows, oldest=f.oldest, stuck=f.stuck,
+                going=[Going(what=what(f.table), kind=m["keep"][f.kind]["name"], days=f.days, rows=f.rows, oldest=f.oldest, stuck=f.stuck, people=f.people[:keeping.NAMED],
                              along=[{"what": what(t), "rows": n} for t, n in sorted(f.along.items(), key=lambda x: -x[1])]) for f in found])
 
 

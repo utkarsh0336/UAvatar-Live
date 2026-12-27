@@ -38,6 +38,7 @@ SHOWN = {"step", "kind", "language", "languages", "by", "version", "because", "n
 NOT_OF = {"mark.corrected": {"before", "after"}}
 CHANGED_KNOWLEDGE = ("knowledge.set_book_added", "knowledge.set_book_removed", "knowledge.attached", "knowledge.taken_away", "knowledge.withdrawn", "knowledge.avatar_deleted")
 CHANGED_RIGHTS = ("masters.rights_changed", "masters.guardian_changed")
+NOBODY = "00000000-0000-0000-0000-000000000000"  # the clean-up from the command line, a test
 
 
 @dataclass
@@ -63,6 +64,7 @@ class Unusual:
     last: datetime
     who: str = ""
     who_uid: str = ""
+    by: str = ""  # when there is no name: doers()
     address: str = ""
     calls: list[str] = field(default_factory=list)
     module: str = ""  # with this filter the log shows the lines themselves
@@ -89,8 +91,9 @@ def _from(uavatar: bool) -> str:
 def lines(c: psycopg.Connection, uavatar: bool, f: Filters, limit: int, offset: int) -> tuple[list[dict], int]:
     values = f.values() | {"zone": zone(c, uavatar), "limit": limit, "offset": offset}
     count = c.execute(f"select count(*) as n {_from(uavatar)}", values).fetchone()["n"]
-    rows = c.execute(f"""select a.n, a.at, coalesce(p.shown_name, '') as who, coalesce(p.uid, '') as who_uid, a.what, a.target, a.detail {_from(uavatar)}
+    rows = c.execute(f"""select a.n, a.at, coalesce(p.shown_name, '') as who, coalesce(p.uid, '') as who_uid, a.person_id::text as doer, a.what, a.target, a.detail {_from(uavatar)}
                          order by a.n desc limit %(limit)s offset %(offset)s""", values).fetchall()
+    named(c, uavatar, rows)
     for r in rows:
         r["detail"], r["hidden"] = readable(r["what"], r["detail"])
         r["practice"] = r["detail"].pop("practice", "") == "yes"
@@ -100,6 +103,25 @@ def lines(c: psycopg.Connection, uavatar: bool, f: Filters, limit: int, offset: 
         r["target_name"] = names.get(r["target"]) or next((str(r["detail"][k]) for k in ("title", "name", "set") if AN_ID.fullmatch(r["target"]) and r["detail"].get(k)), "")
         r["module"] = module_of(r["what"])
     return rows, count
+
+
+def named(c: psycopg.Connection, uavatar: bool, rows: list[dict]) -> None:
+    """Rows with `who` and `doer` (the id that the line holds): who stands behind a line without a name, each only when it is true. `by` is
+    "" somebody of this list, with his name; itself: the program, no person at all; key: another program, with the name of its key; uavatar: somebody of UAvatar;
+    deleted: a person of this school whose data has been deleted; unknown: nothing of the kind, so the page does not say who it was."""
+    lost = sorted({r["doer"] for r in rows if not r["who"] and r["doer"] and r["doer"] != NOBODY})
+    by: dict[str, tuple[str, str]] = {}
+    if lost and not uavatar:
+        ids = lambda c, ask: c.execute(ask, (lost,)).fetchall()
+        by |= {r["id"]: ("deleted", "") for r in ids(c, "select row_id::text as id from core.tombstone where of_table = 'core.person' and row_id = any(%s::uuid[])")}
+        if c.execute("select to_regclass('links.key') is not null as there").fetchone()["there"]:
+            by |= {r["id"]: ("key", r["name"]) for r in ids(c, "select id::text as id, name from links.key where id = any(%s::uuid[])")}
+        with db.platform() as p:  # a school cannot read this list: only whether it was one of them comes out, never who
+            by |= {r["id"]: ("uavatar", "") for r in ids(p, "select id::text as id from core.platform_person where id = any(%s::uuid[])")}
+    for r in rows:
+        doer = r.pop("doer")
+        r["by"], name = ("", "") if r["who"] else ("itself", "") if not doer or doer == NOBODY else by.get(doer, ("unknown", ""))
+        r["who"] = r["who"] or name
 
 
 def module_of(what: str) -> str:
@@ -179,9 +201,11 @@ def kinds(c: psycopg.Connection, uavatar: bool) -> list[str]:
 
 
 def whole(c: psycopg.Connection, uavatar: bool) -> bool:
-    """The chain of hashes is unbroken: no line was changed, and none was taken away between two others."""
-    table, one = ("core.platform_audit", "core.platform_audit_hash") if uavatar else ("core.audit", "core.audit_hash")
-    return c.execute(f"""select not exists (select from (select a as line, a.n as at_n, a.before_hash as said, a.hash as mine, lag(a.hash, 1, '') over (order by a.n) as really,
+    """The chain of hashes is unbroken: no line was changed, and none was taken away between two others. And the newest line is the one that the database
+    noted beside the log when it was written (safety.log_end): so lines taken away at the end show too."""
+    table, one, end = ("core.platform_audit", "core.platform_audit_hash", "safety.platform_log_end") if uavatar else ("core.audit", "core.audit_hash", "(select * from safety.log_end where school_id = core.this_school())")
+    return c.execute(f"""select coalesce((select (a.n, a.hash) from {table} a order by a.n desc limit 1) = (select (e.n, e.hash) from {end} e), not exists (select from {table}) and not exists (select from {end}))
+                                and not exists (select from (select a as line, a.n as at_n, a.before_hash as said, a.hash as mine, lag(a.hash, 1, '') over (order by a.n) as really,
                                                                 lag(a.n, 1, 0::bigint) over (order by a.n) as last_n from {table} a) x
                                             where x.said <> x.really or x.at_n <> x.last_n + 1 or x.mine <> {one}(x.line)) as ok""").fetchone()["ok"]
 
@@ -193,24 +217,28 @@ def unusual(c: psycopg.Connection, uavatar: bool) -> list[Unusual]:
     log, people, refused = ("core.platform_audit", "core.platform_person", "safety.platform_refused") if uavatar else ("core.audit", "core.person", "safety.refused")
     values = {"zone": zone(c, uavatar), "back": UNUSUAL_DAYS, "knowledge": list(CHANGED_KNOWLEDGE), "rights": list(CHANGED_RIGHTS)}
     groups = lambda where, least: c.execute(f"""
-        select coalesce(p.shown_name, '') as who, coalesce(p.uid, '') as who_uid, (a.at at time zone %(zone)s)::date as day, count(*) as n, max(a.at) as last,
+        select coalesce(p.shown_name, '') as who, coalesce(p.uid, '') as who_uid, a.person_id::text as doer, (a.at at time zone %(zone)s)::date as day, count(*) as n, max(a.at) as last,
                array_agg(distinct a.what) as whats, bool_and(coalesce(a.detail->>'practice', '') in ('yes', 'true')) as practice
         from {log} a left join {people} p on p.id = a.person_id where a.at > now() - make_interval(days => %(back)s) and {where}
-        group by 1, 2, 3 having count(*) >= {int(least)} order by last desc limit 20""", values).fetchall()
+        group by 1, 2, 3, 4 having count(*) >= {int(least)} order by last desc limit 20""", values).fetchall()
     found = []
     for r in c.execute(f"""select coalesce(p.shown_name, '') as who, coalesce(p.uid, '') as who_uid, (a.hour at time zone %(zone)s)::date as day, sum(a.n)::int as n, max(a.hour) as last,
                                   array_agg(a.call order by a.n desc) as calls, bool_and(a.practice) as practice
                            from {refused} a left join {people} p on p.id = a.person_id where a.hour > now() - make_interval(days => %(back)s)
                            group by 1, 2, 3 having sum(a.n) >= {REFUSED_CALLS} order by last desc limit 20""", values).fetchall():
         found.append(Unusual("refused", r["day"], r["n"], r["last"], r["who"], r["who_uid"], calls=list(dict.fromkeys(r["calls"]))[:3], practice=r["practice"]))
-    for r in groups("a.what = 'people.sign_in_failed'", WRONG_SIGN_INS):
-        found.append(Unusual("wrong_sign_ins", r["day"], r["n"], r["last"], r["who"], r["who_uid"], module="people", what="people.sign_in_failed", practice=r["practice"]))
+    wrong = groups("a.what = 'people.sign_in_failed'", WRONG_SIGN_INS)
+    named(c, uavatar, wrong)
+    for r in wrong:
+        found.append(Unusual("wrong_sign_ins", r["day"], r["n"], r["last"], r["who"], r["who_uid"], r["by"], module="people", what="people.sign_in_failed", practice=r["practice"]))
     if uavatar:
         found += _addresses(values)
     for kind, where, least, module in (("knowledge", "a.what = any(%(knowledge)s)", 1, "knowledge"), ("rights", "a.what = any(%(rights)s)", 1, "masters"),
                                        ("exports", "a.what like '%%exported'", EXPORTS, "")):
-        for r in groups(where, least):
-            found.append(Unusual(kind, r["day"], r["n"], r["last"], r["who"], r["who_uid"], module=module, what=r["whats"][0] if len(r["whats"]) == 1 else "", practice=r["practice"]))
+        rows = groups(where, least)
+        named(c, uavatar, rows)
+        for r in rows:
+            found.append(Unusual(kind, r["day"], r["n"], r["last"], r["who"], r["who_uid"], r["by"], module=module, what=r["whats"][0] if len(r["whats"]) == 1 else "", practice=r["practice"]))
     return found
 
 

@@ -21,11 +21,11 @@ from psycopg import sql
 from school import db, events
 from school.people import Person
 
-from . import datamap
+from . import datamap, logbook
 
 # Without a school: read and deleted by the door (module 3) or by the platform. people.session and people.attempt have a column school_id, but no school can read them.
 OF_UAVATAR: dict[str, Callable] = {"people.session": db.door, "people.attempt": db.door, "safety.platform_refused": db.platform, "core.platform_audit": db.platform}
-NOBODY = "00000000-0000-0000-0000-000000000000"
+NAMED = 20  # so many people who would go stand in the look by name; then "and n more"
 REFUSES = (psycopg.errors.IntegrityError, psycopg.errors.RaiseException)  # another row still needs this one
 
 
@@ -36,6 +36,8 @@ class Rule:
     kind: str
     days: int
     entry: dict
+    dates: frozenset[str] = frozenset()  # clocks that are a day without a time: it begins at midnight in the school, not in the database
+    zone: str = "UTC"
 
 
 @dataclass
@@ -46,6 +48,8 @@ class Found:
     rows: int
     oldest: datetime | None
     along: dict[str, int] = field(default_factory=dict)  # what goes with them, by table
+    keys: list[str] = field(default_factory=list)  # which rows, and which go along: the yes counts only for these
+    people: list[dict[str, str]] = field(default_factory=list)  # for people: who, by name
     stuck: int = 0  # old enough, but they stay: something still needs them, or the school may not delete them (a proposal that UAvatar has decided)
 
 
@@ -75,8 +79,8 @@ def days(c: psycopg.Connection, kind: str, uavatar: bool = False) -> int | None:
 
 def rules(c: psycopg.Connection, uavatar: bool, own: dict[str, int] | None = None) -> list[Rule]:
     """The tables that are here and whose rows end by the number of days; the shortest time first, so that nothing is counted twice."""
-    own, there = chosen(c, uavatar) if own is None else own, datamap.columns(c)
-    found = [Rule(t, e["keep"], n, e) for t, e in datamap.load()["tables"].items()
+    own, there, zone = chosen(c, uavatar) if own is None else own, datamap.columns(c), logbook.zone(c, uavatar)
+    found = [Rule(t, e["keep"], n, e, frozenset(k for k in datamap.clocks(e) if there[t][k] == "date"), zone) for t, e in datamap.load()["tables"].items()
              if t in there and (t in OF_UAVATAR) == uavatar and ("school_id" in there[t] or uavatar) and datamap.clocks(e) and (n := _days(e["keep"], own))]
     return sorted(found, key=lambda r: (r.days, r.table))
 
@@ -88,11 +92,18 @@ def _name(table: str) -> sql.Identifier:
 
 
 def _age(rule: Rule) -> sql.Composable:
-    return sql.SQL("coalesce({})").format(sql.SQL(", ").join(sql.SQL("{}::timestamptz").format(sql.Identifier(col)) for col in datamap.clocks(rule.entry)))
+    one = lambda col: (sql.SQL("{}::timestamp at time zone {}").format(sql.Identifier(col), sql.Literal(rule.zone)) if col in rule.dates
+                       else sql.SQL("{}::timestamptz").format(sql.Identifier(col)))
+    return sql.SQL("coalesce({})").format(sql.SQL(", ").join(one(col) for col in datamap.clocks(rule.entry)))
 
 
-def _old(rule: Rule, at: datetime) -> sql.Composed:
-    return sql.SQL("{} < {}::timestamptz - make_interval(days => {})").format(_age(rule), sql.Literal(at.isoformat()), sql.Literal(rule.days))
+def _old(rule: Rule, at: datetime, open_lessons: list[str] | None = None) -> sql.Composed:
+    """Over its time. What belongs to a lesson waits until the lesson is over: a lesson that is planned, runs or stands still loses nothing on its own. One that nobody
+    ended goes as a whole with core.session, when the days for lessons are over, and takes everything along."""
+    old = sql.SQL("{} < {}::timestamptz - make_interval(days => {})").format(_age(rule), sql.Literal(at.isoformat()), sql.Literal(rule.days))
+    if open_lessons and "session_id" in rule.entry["columns"]:
+        old += sql.SQL(" and (session_id is null or session_id <> all({}::uuid[]))").format(sql.Literal(open_lessons))
+    return old
 
 
 def _may(c: psycopg.Connection, role: str, table: str) -> bool:
@@ -109,32 +120,35 @@ def takes(c: psycopg.Connection, rule: Rule) -> str:
     return next((role for role in ("school_app", "school_cleaner") if _may(c, role, rule.table)), "")
 
 
-def _gone(c: psycopg.Connection, since: datetime) -> dict[str, int]:
+def _gone(c: psycopg.Connection, since: datetime) -> dict[str, list[str]]:
     """What the triggers of the tables wrote down as deleted since then, also what went along (core.mark_gone)."""
-    return {r["t"]: r["n"] for r in c.execute("select of_table as t, count(*) as n from core.tombstone where at >= %s group by 1", (since,)).fetchall()}
+    return {r["t"]: r["ids"] for r in c.execute("select of_table as t, array_agg(row_id::text order by row_id) as ids from core.tombstone where at >= %s group by 1", (since,)).fetchall()}
 
 
-def _take(c: psycopg.Connection, rule: Rule, at: datetime) -> int:
-    """Deletes the old rows of one table, and says how many went. What something else still needs, or what the service of a school may not delete, stays."""
-    everything = sql.SQL("delete from {} where {}").format(_name(rule.table), _old(rule, at))
+def _take(c: psycopg.Connection, rule: Rule, old: sql.Composed) -> list[str]:
+    """Deletes the old rows of one table, and says which went. What something else still needs, or what the service of a school may not delete, stays."""
+    # a sign-in has no id, only its secret: a hash of the row stands for it
+    which = sql.SQL("returning coalesce(to_jsonb(x) ->> 'id', md5(x::text)) as id")
     try:
         with c.transaction():
-            return c.execute(everything).rowcount
+            return sorted(r["id"] for r in c.execute(sql.SQL("delete from {} x where {} {}").format(_name(rule.table), old, which)).fetchall())
     except REFUSES:
         pass  # one of them is still needed: now one by one
-    went = 0
-    for row in c.execute(sql.SQL("select id from {} where {}").format(_name(rule.table), _old(rule, at))).fetchall():
+    went = []
+    for row in c.execute(sql.SQL("select id from {} where {}").format(_name(rule.table), old)).fetchall():
         try:
             with c.transaction():
-                went += c.execute(sql.SQL("delete from {} where id = %s").format(_name(rule.table)), (row["id"],)).rowcount
+                went += [r["id"] for r in c.execute(sql.SQL("delete from {} x where id = %s {}").format(_name(rule.table), which), (row["id"],)).fetchall()]
         except REFUSES:
             pass
-    return went
+    return sorted(went)
 
 
 def clean(c: psycopg.Connection, at: datetime, really: bool, only: list[Rule] | None = None, uavatar: bool = False) -> list[Found]:
     """Everything that is over its time at the moment `at`, in the connection of one school (or of the door or the platform, with `only`). Without `really` it is all put back."""
     found: list[Found] = []
+    # asked now and not in the condition itself: the role of the clean-up does not see lessons
+    waiting = [] if uavatar else [r["id"] for r in c.execute("select id::text as id from core.session where state <> 'ended'").fetchall()]
     with c.transaction(force_rollback=not really):
         for rule in rules(c, uavatar) if only is None else only:
             role = takes(c, rule)
@@ -142,14 +156,18 @@ def clean(c: psycopg.Connection, at: datetime, really: bool, only: list[Rule] | 
                 continue
             if role == "school_cleaner":
                 c.execute("select set_config('role', 'school_cleaner', true)")
-            seen = c.execute(sql.SQL("select count(*) as n, min({}) as oldest from {} where {}").format(_age(rule), _name(rule.table), _old(rule, at))).fetchone()
+            old = _old(rule, at, waiting)
+            seen = c.execute(sql.SQL("select count(*) as n, min({}) as oldest from {} where {}").format(_age(rule), _name(rule.table), old)).fetchone()
+            people = c.execute(sql.SQL("select id::text as id, uid, trim(given_name || ' ' || family_name) as name from core.person where {} order by left_on, uid").format(old)).fetchall() \
+                if rule.table == "core.person" and seen["n"] else []
             start = c.execute("select clock_timestamp() as t").fetchone()["t"]
-            went = _take(c, rule, at) if seen["n"] else 0
+            went = _take(c, rule, old) if seen["n"] else []
             if role == "school_cleaner":
                 c.execute("select set_config('role', 'school_app', true)")
             if seen["n"]:
-                along = {} if uavatar else {t: n for t, n in _gone(c, start).items() if t != rule.table}
-                found.append(Found(rule.table, rule.kind, rule.days, went, seen["oldest"], along, seen["n"] - went))
+                along = {} if uavatar else {t: ids for t, ids in _gone(c, start).items() if t != rule.table}
+                found.append(Found(rule.table, rule.kind, rule.days, len(went), seen["oldest"], {t: len(ids) for t, ids in along.items()}, [*went, *(i for t in sorted(along) for i in along[t])],
+                                   [{"uid": p["uid"], "name": p["name"]} for p in people if p["id"] in set(went)], seen["n"] - len(went)))
     return found
 
 
@@ -166,8 +184,9 @@ def by_table(found: list[Found]) -> dict[str, int]:
 
 
 def mark(found: list[Found], at: datetime) -> str:
-    """A yes counts only for what was shown: the same moment, the same numbers of days, the same rows by number."""
-    return hashlib.sha256(json.dumps([at.isoformat(), [[f.table, f.days, f.rows, sorted(f.along.items()), f.stuck] for f in found]]).encode()).hexdigest()[:32]
+    """A yes counts only for what was shown: the same moment, the same numbers of days, and exactly the same rows. Another person who is over his time by now, with as
+    many answers as the one who was shown, is not in it."""
+    return hashlib.sha256(json.dumps([at.isoformat(), [[f.table, f.days, f.rows, sorted(f.along.items()), f.keys, f.stuck] for f in found]]).encode()).hexdigest()[:32]
 
 
 def clean_uavatar(at: datetime, really: bool, by: Person | None = None, answer_for: Callable[[list[Found]], None] = lambda _: None) -> list[Found]:
@@ -191,4 +210,4 @@ def note(c: psycopg.Connection, me: Person, found: list[Found]) -> None:
 
 def by_command(school_id: str) -> Person:
     """The clean-up from the command line, as the one who deletes: no person."""
-    return Person(id=NOBODY, uid="command", name="command", roles=frozenset(), school_id=school_id)
+    return Person(id=logbook.NOBODY, uid="command", name="command", roles=frozenset(), school_id=school_id)

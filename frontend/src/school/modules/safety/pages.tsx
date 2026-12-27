@@ -31,14 +31,17 @@ function useWords() {
     what: (kind: string) => known(`safety.what.${kind}`, plain(kind)),
     part: (module: string) => known(`safety.part.${module}`, plain(module)),
     key: (name: string) => known(`safety.key.${name}`, plain(name)),
+    /** Who did it: his name, or what is known about somebody who has none here. */
+    doer: (l: { who: string; by: By }) => (l.by ? t(l.by === "key" && !l.who ? "safety.by.unknown" : `safety.by.${l.by}`, { name: l.who }) : l.who),
   };
 }
 
 // ---- what happened
 
-interface Line { n: number; at: string; who: string; who_uid: string; module: string; what: string; target: string; target_name: string; detail: Record<string, unknown>; hidden: number; practice: boolean }
+type By = "" | "itself" | "key" | "uavatar" | "deleted" | "unknown"; // "": a person of this list, with his name
+interface Line { n: number; at: string; who: string; who_uid: string; by: By; module: string; what: string; target: string; target_name: string; detail: Record<string, unknown>; hidden: number; practice: boolean }
 interface Log { whose: string; zone: string; lines: Line[]; total: number; page: number; pages: number; modules: Record<string, string[]> }
-interface Unusual { kind: string; day: string; n: number; last: string; who: string; who_uid: string; address: string; calls: string[]; module: string; what: string; practice: boolean }
+interface Unusual { kind: string; day: string; n: number; last: string; who: string; who_uid: string; by: By; address: string; calls: string[]; module: string; what: string; practice: boolean }
 interface Filter { module: string; what: string; who: string; text: string; since: string; until: string }
 const EMPTY: Filter = { module: "", what: "", who: "", text: "", since: "", until: "" };
 const query = (f: Filter, page = 1) => new URLSearchParams(Object.entries({ ...f, page: String(page) }).filter(([, v]) => v)).toString();
@@ -57,7 +60,7 @@ const HEAVY = new Set(["refused", "wrong_sign_ins", "wrong_from_address"]);
 
 /** On top of the log: what somebody should look at, and whether the log itself is whole. */
 function WorthALook({ show }: { show: (f: Filter) => void }) {
-  const { t, date, what } = useWords();
+  const { t, date, what, doer } = useWords();
   const { data, error, again } = useCall<Unusual[]>("/safety/log/unusual");
   const { data: chain } = useCall<{ whole: boolean; lines: number }>("/safety/log/check");
   const day = (d: string) => date(`${d}T12:00:00`, { dateStyle: "medium" });
@@ -70,11 +73,11 @@ function WorthALook({ show }: { show: (f: Filter) => void }) {
       {data && data.length > 0 && (
         <ul className="sf-look">
           {data.map((u) => (
-            <li key={`${u.kind}${u.who_uid}${u.address}${u.day}`}>
+            <li key={`${u.kind}${u.by}${u.who}${u.who_uid}${u.address}${u.day}`}>
               <div className="sf-look__say">
                 <b>{t(`safety.look.${u.kind}`, { n: u.n })}</b>
                 <span className="sf-look__who">
-                  {u.who ? <bdi>{u.who}</bdi> : u.address ? <bdi dir="ltr">{u.address}</bdi> : t("safety.log.system")} · {day(u.day)}
+                  {u.address ? <bdi dir="ltr">{u.address}</bdi> : <bdi>{doer(u)}</bdi>} · {day(u.day)}
                   {u.what && !HEAVY.has(u.kind) && <> · {what(u.what)}</>}
                 </span>
                 {u.calls.length > 0 && <small className="sf-look__calls">{t("safety.look.calls")} {u.calls.map((c) => <bdi key={c} dir="ltr" className="sf-mono">{c.replace(/\{[^}]*\}/g, "…")}</bdi>)}</small>}
@@ -94,7 +97,7 @@ function WorthALook({ show }: { show: (f: Filter) => void }) {
 }
 
 function WhatHappened() {
-  const { t, date, what, part, key, value } = useWords();
+  const { t, date, what, part, key, value, doer } = useWords();
   const [filter, setFilter] = useState<Filter>(EMPTY);
   const [page, setPage] = useState(1);
   const [module, setModule] = useState("");
@@ -143,7 +146,7 @@ function WhatHappened() {
                 rowKey={(l) => String(l.n)}
                 columns={[
                   { title: t("safety.log.when"), cell: (l) => <span className="sf-when">{date(l.at, { dateStyle: "medium", timeStyle: "short", timeZone: data.zone })}</span> },
-                  { title: t("safety.log.person"), cell: (l) => (l.who ? <span className="sf-two"><bdi>{l.who}</bdi><small dir="ltr" className="sf-mono">{l.who_uid}</small></span> : <span className="sf-muted">{t("safety.log.system")}</span>) },
+                  { title: t("safety.log.person"), cell: (l) => (l.by ? <span className="sf-muted">{doer(l)}</span> : <span className="sf-two"><bdi>{l.who}</bdi><small dir="ltr" className="sf-mono">{l.who_uid}</small></span>) },
                   { title: t("safety.log.what"), cell: (l) => <span className="sf-two"><b>{what(l.what)}</b><small>{part(l.module)}{l.practice && <> · {t("safety.log.practice")}</>}</small></span> },
                   { title: t("safety.log.target"), cell: about },
                   { title: t("safety.log.detail"), cell: (l) => (
@@ -166,8 +169,8 @@ function WhatHappened() {
 // ---- how long data stays
 
 interface KeepRule { kind: string; name: Words; note: Words; days: number; proposal: number; least: number; most: number; fixed: boolean; tables: Words[] }
-interface Keep { whose: string; practice: boolean; zone: string; rules: KeepRule[]; by_itself: { what: Words; how: Words }[]; last: { at: string; who: string; total: number }[] }
-interface Going { what: Words; kind: Words; days: number; rows: number; oldest: string | null; along: { what: Words; rows: number }[]; stuck: number }
+interface Keep { whose: string; practice: boolean; zone: string; rules: KeepRule[]; by_itself: { what: Words; how: Words }[]; last: { at: string; who: string; by: By; total: number }[] }
+interface Going { what: Words; kind: Words; days: number; rows: number; oldest: string | null; along: { what: Words; rows: number }[]; people: { uid: string; name: string }[]; stuck: number }
 interface Look { at: string; mark: string; total: number; zone: string; going: Going[] }
 
 function Rule({ rule, onSaved }: { rule: KeepRule; onSaved: (k: Keep) => void }) {
@@ -243,6 +246,15 @@ function CleanUp({ onDone }: { onDone: () => void }) {
               ) },
             ]}
           />
+          {look.going.filter((g) => g.people.length > 0).map((g) => (
+            <div key={g.what.en} className="sf-people">
+              <b>{t("safety.clean.people")}</b>
+              <ul>
+                {g.people.map((p) => <li key={p.uid}><bdi>{p.name}</bdi> <small dir="ltr" className="sf-mono">{p.uid}</small></li>)}
+                {g.rows > g.people.length && <li>{t("safety.clean.more", { n: g.rows - g.people.length })}</li>}
+              </ul>
+            </div>
+          ))}
           {look.total > 0 && <div className="ks-row"><Button kind="danger" onClick={() => setSure(true)}>{t("safety.clean.delete", { n: look.total })}</Button></div>}
         </>
       )}
@@ -262,7 +274,7 @@ function CleanUp({ onDone }: { onDone: () => void }) {
 }
 
 function HowLong() {
-  const { t, pick, date } = useWords();
+  const { t, pick, date, doer } = useWords();
   const { data, error, again } = useCall<Keep>("/safety/keep");
   const [saved, setSaved] = useState<Keep>();
   const keep = saved ?? data;
@@ -277,7 +289,7 @@ function HowLong() {
       </Card>
       <Card title={t("safety.keep.last")}>
         {keep.last.length ? (
-          <ul className="sf-list">{keep.last.map((c) => <li key={c.at}><b>{date(c.at, { dateStyle: "medium", timeStyle: "short", timeZone: keep.zone })}</b><span>{t("safety.clean.done", { n: c.total })}</span><bdi className="sf-muted">{c.who || t("safety.log.system")}</bdi></li>)}</ul>
+          <ul className="sf-list">{keep.last.map((c) => <li key={c.at}><b>{date(c.at, { dateStyle: "medium", timeStyle: "short", timeZone: keep.zone })}</b><span>{t("safety.clean.done", { n: c.total })}</span><bdi className="sf-muted">{doer(c)}</bdi></li>)}</ul>
         ) : <p className="sf-calm">{t("safety.keep.never")}</p>}
         <p className="sf-calm">{t("safety.keep.by_hand")}</p>
       </Card>

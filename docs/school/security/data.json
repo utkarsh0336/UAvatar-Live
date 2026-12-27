@@ -423,6 +423,16 @@
       "group": "log", "where": "this_pc", "keep": "security_note", "clock": "hour",
       "columns": {"id": "key", "person_id": "key", "hour": "time", "call": "log", "n": "log", "practice": "setting"}
     },
+    "safety.log_end": {
+      "what": {"en": "The end of the audit log, noted a second time", "he": "סוף יומן הביקורת, רשום פעם שנייה", "ar": "نهاية سجل التدقيق، مسجَّلة مرة ثانية"},
+      "group": "log", "where": "this_pc", "keep": "while_customer",
+      "columns": {"school_id": "key", "n": "log", "hash": "log", "at": "time"}
+    },
+    "safety.platform_log_end": {
+      "what": {"en": "The end of UAvatar's own log, noted a second time", "he": "סוף היומן של UAvatar עצמה, רשום פעם שנייה", "ar": "نهاية سجل UAvatar نفسها، مسجَّلة مرة ثانية"},
+      "group": "log", "where": "this_pc", "keep": "technical",
+      "columns": {"one": "key", "n": "log", "hash": "log", "at": "time"}
+    },
     "safety.keep": {
       "what": {"en": "Numbers of days the school chose", "he": "מספרי הימים שבית הספר בחר", "ar": "عدد الأيام الذي اختارته المدرسة"},
       "group": "technical", "where": "this_pc", "keep": "while_customer",

@@ -58,3 +58,4 @@
 @media (max-width: 720px) {
   .sf-rule { grid-template-columns: minmax(0, 1fr); }
 }
+.sf-people ul { display: flex; flex-wrap: wrap; gap: var(--uav-s-2) var(--uav-s-5); margin: var(--uav-s-2) 0 0; padding: 0; list-style: none; }

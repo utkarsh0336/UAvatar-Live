@@ -18,6 +18,7 @@ OURS = ("school_app", "school_platform", "school_door", "school_knowledge", "sch
 # Tables that hold a school_id but are not forced, each with its reason. A module names its own here only with a reason beside it.
 NOT_FORCED = {
     "core.tombstone": "core.mark_gone writes here as the owner of the table (a trigger); school_app may only read the rows of its school (policy own_school)",
+    "safety.log_end": "the trigger safety.note_end writes here as the owner of the table; school_app may only read the row of its school (policy own_school)",
 }
 # Tables with a school_id that the service of a school never reads: only the door (module 3).
 DOOR_ONLY = {"people.session", "people.attempt"}

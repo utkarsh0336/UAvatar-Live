@@ -5,8 +5,10 @@ from __future__ import annotations
 import csv
 import io
 import json
+from dataclasses import replace
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from school import db, events
 from school.modules.safety import logbook
@@ -185,3 +187,57 @@ def test_on_a_server_uavatar_needs_the_second_factor(monkeypatch):
     with pytest.raises(Refused):
         reader(me)
     assert reader(me.__class__(**{**me.__dict__, "factors": 2})) is not None
+
+
+def test_every_line_names_the_right_doer(client, as_, lines):
+    """A line whose person is not in the list of the school says who it was, each only when it is true: never "the program itself" for a person (reviewer 1, point 1)."""
+    platform = by_email("platform@uavatar.example")
+    with db.school(lines) as c:
+        gone = str(c.execute("insert into core.person (school_id, kind, given_name, shown_name) values (%s, 'student', 'Gone', 'Gone') returning id", (lines.school_id,)).fetchone()["id"])
+        key = str(c.execute("""insert into links.key (school_id, name, prefix, hash, scopes, expires_at) values (%s, 'Library', 'uak_abc123', repeat('a', 64), '{classes.read}', now() + interval '1 day')
+                               returning id""", (lines.school_id,)).fetchone()["id"])
+        doers = {"itself": logbook.NOBODY, "deleted": gone, "uavatar": platform.id, "key": key, "unknown": "01a00000-0000-7000-8000-000000000001", "": lines.id}
+        for by, id in doers.items():
+            events.audit(c, replace(lines, id=id), "practice.doer", by)
+        c.execute("delete from core.person where id = %s", (gone,))
+    try:
+        answer = client.get("/safety/log", headers=as_("admin@haifa"), params={"what": "practice.doer"})
+        found = {l["target"]: (l["by"], l["who"]) for l in answer.json()["lines"]}
+        assert found == {"itself": ("itself", ""), "deleted": ("deleted", ""), "uavatar": ("uavatar", ""), "key": ("key", "Library"), "unknown": ("unknown", ""), "": ("", lines.name)}
+        assert platform.name not in answer.text and platform.uid not in answer.text, "a school does not learn who of UAvatar it was"
+    finally:
+        with db.school(lines) as c:
+            c.execute("delete from links.key where id = %s", (key,))
+
+
+def test_lines_taken_away_at_the_end_show_too(client, as_, lines):
+    """Only the owner of the database can take the newest lines away; the end that is noted beside the log shows it (reviewer 1, point 4). All is put back."""
+    for log, admin in (("core.audit", "admin@haifa"), ("core.platform_audit", "platform@uavatar")):
+        events_of = by_email(f"{admin}.example")
+        with (db.school(events_of) if events_of.school_id else db.platform()) as c:
+            events.audit(c, events_of, "practice.last", "the newest")
+        whole = lambda: client.get("/safety/log/check", headers=as_(admin)).json()["whole"]
+        mine = "school_id = %(s)s" if events_of.school_id else "%(s)s = ''"
+        assert whole()
+        with db.pool().connection() as c:
+            last = c.execute(f"delete from {log} where {mine} and n = (select max(n) from {log} where {mine}) returning *", {"s": events_of.school_id or ""}).fetchone()
+        try:
+            assert last["what"] == "practice.last" and not whole(), log
+        finally:
+            with db.pool().connection() as c:
+                c.execute(f"alter table {log} disable trigger user")
+                names = [k for k in last if k != "detail"]
+                c.execute(f"insert into {log} ({', '.join(names)}, detail) values ({', '.join(['%s'] * len(names))}, %s)", [*(last[k] for k in names), Jsonb(last["detail"])])
+                c.execute(f"alter table {log} enable trigger user")
+                if events_of.school_id:
+                    c.execute("delete from core.tombstone where of_table = 'core.audit' and row_id = %s", (last["id"],))
+        assert whole(), "and with the line back it is whole again"
+
+
+def test_nobody_of_the_service_can_write_the_end(lines):
+    import psycopg
+    with db.school(lines) as c, c.transaction(force_rollback=True):
+        assert c.execute("select count(*) as n from safety.log_end").fetchone()["n"] == 1, "only the own school's"
+        for change in ("update safety.log_end set n = 1", "delete from safety.log_end", "insert into safety.platform_log_end (n, hash) values (1, 'x')"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), c.transaction():
+                c.execute(change)

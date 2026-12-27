@@ -22,7 +22,7 @@ NO_SCHOOL |= {"licences.plan", "licences.counter"}  # module 12: UAvatar's plans
 NO_SCHOOL |= {f"knowledge.{t}" for t in ("book", "passage", "kset", "set_book", "attached")}  # module 4: UAvatar's own knowledge base. Only the role school_knowledge writes; a school reads approved rows, never another school's (owner_school), through row level security
 NO_SCHOOL |= {"professions.visit"}  # module 13: the demo class of a visitor has no school and no person (13.6); only the role school_visitor of the open calls writes it, totals only
 NO_SCHOOL |= {f"machines.{t}" for t in ("state", "day", "alarm", "taken_in")}  # module 15: the servers, GPUs and alarms of UAvatar itself. Only the role school_machines reads them; a school has no right on them at all (school/modules/machines/tests)
-NO_SCHOOL |= {"safety.platform_keep", "safety.platform_refused"}  # module 14: UAvatar's own numbers of days and refused calls; only school_platform reads them
+NO_SCHOOL |= {"safety.platform_keep", "safety.platform_refused", "safety.platform_log_end"}  # module 14: UAvatar's own numbers of days, refused calls and the end of its log; only school_platform reads them
 MADE_BY_POSTGRES = ("pg_catalog", "information_schema", "public", "pg_toast")
 
 
