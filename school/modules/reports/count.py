@@ -1,11 +1,13 @@
-"""What was really learned, counted from core.event and from nothing else (PDF 8.1 and 8.2, tasks 6.1 and 6.2).
+"""What was really learned, counted from core.event and from nothing else (tasks 6.1 and 6.2).
 
 The rules, in the words that a parent reads on the page:
 - One answer counts once. The same event twice is stored once (its id), and a student who answers the same question in the same lesson more
   than once (a retry, or a classroom box that sends again after a broken line) counts with his last answer only.
 - The level of a topic: how many of the student's last ten marked answers in it were right. Fewer than five answers: "too few to say".
 - A topic that a class answers right less than 6 times in 10 needs another explanation; 8 in 10 or more: the goal is reached.
-- The trustee never sees a number that stands for fewer than ten students.
+- The trustee never sees a number that stands for fewer than ten students (build.py says how).
+- A student belongs to a class from the start until the day he left the school (core.person.left_on): his answers, his lessons and his
+  place in a lesson count for that time and never after. Who was there in a lesson is only counted among those who belonged to its class then.
 
 Counting everything again from zero gives the same numbers: nothing here is kept, every report is counted from the events when it is asked for.
 """
@@ -48,8 +50,9 @@ def answers(c: psycopg.Connection, people: list[str], since: date | None = None,
                                 (e.at at time zone %(zone)s)::date as day, coalesce(e.data->>'topic', '') as topic,
                                 case e.data->>'right' when 'true' then true when 'false' then false end as right,
                                 s.subject_id::text as subject, s.class_id::text as class
-                         from core.event e left join core.session s on s.id = e.session_id
+                         from core.event e left join core.session s on s.id = e.session_id join core.person p on p.id = e.person_id
                          where e.kind = 'answer.given' and e.person_id = any(%(people)s::uuid[])
+                           and (p.left_on is null or (e.at at time zone %(zone)s)::date < p.left_on)
                            and (%(since)s::date is null or (e.at at time zone %(zone)s)::date >= %(since)s::date)
                            and (%(until)s::date is null or (e.at at time zone %(zone)s)::date <= %(until)s::date)
                          order by {once}, e.at desc, e.id desc""",
@@ -128,7 +131,7 @@ def subjects(c: psycopg.Connection) -> dict[str, str]:
 
 def topics_of_class(rows: list[dict], names: dict[str, str], subject_names: dict[str, str]) -> list[dict]:
     """For each topic: what the class answered, how many students are sure, on the way, need more practice, or have too few answers;
-    whether it needs another explanation (PDF 8.2) or its goal is reached."""
+    whether it needs another explanation or its goal is reached."""
     by = defaultdict(list)
     for r in rows:
         by[(r["subject"], r["topic"])].append(r)
@@ -162,8 +165,28 @@ def held(c: psycopg.Connection, classes: list[str], since: date | None = None, u
                         order by s.started_at""", {"zone": zone(c), "classes": classes, "since": since, "until": until}).fetchall()
 
 
+def members(c: psycopg.Connection, classes: list[str]) -> list[dict]:
+    """Everybody who sits or sat in these classes, also who has left the school since: class, person, name, uid, left_on."""
+    if not classes:
+        return []
+    return c.execute("""select x.class_id::text as class, p.id::text as person, p.uid, p.given_name, p.family_name, p.shown_name, p.left_on
+                        from core.class_student x join core.person p on p.id = x.person_id
+                        where x.class_id = any(%s::uuid[]) and p.kind = 'student'""", (classes,)).fetchall()
+
+
+def belongs(member: dict, day: date) -> bool:
+    """In the class on this day: he has not left the school before it, or not at all."""
+    return member["left_on"] is None or day < member["left_on"]
+
+
+def expected(lesson: dict, people: list[dict]) -> set[str]:
+    """The students who belonged to the class of this lesson on its day: the places of the lesson."""
+    return {m["person"] for m in people if m["class"] == lesson["class"] and belongs(m, lesson["day"])}
+
+
 def present(c: psycopg.Connection, sessions: list[str]) -> dict[str, set[str]]:
-    """Who was there: a student who joined a lesson (code, QR, seat, sign-in or the teacher's yes, module 2)."""
+    """Who joined a lesson (code, QR, seat, sign-in or the teacher's yes, module 2). Count it only together with expected():
+    who was there is who joined among those who belonged to the class then, so that there are never more than places."""
     there = defaultdict(set)
     for r in c.execute("select distinct session_id::text as session, person_id::text as person from core.event where kind = 'student.joined' and session_id = any(%s::uuid[])",
                        (sessions,)).fetchall():
@@ -171,14 +194,27 @@ def present(c: psycopg.Connection, sessions: list[str]) -> dict[str, set[str]]:
     return there
 
 
-def doings(c: psycopg.Connection, people: list[str], since: date | None = None, until: date | None = None, sessions: list[str] | None = None) -> dict[str, dict[str, int]]:
-    """For each student: hands raised, questions asked, homework done. With sessions: only in these lessons."""
-    rows = c.execute("""select person_id::text as person, kind, count(*) as n from core.event
-                        where kind in ('hand.raised', 'question.asked', 'homework.done') and person_id = any(%(people)s::uuid[])
-                          and (%(since)s::date is null or (at at time zone %(zone)s)::date >= %(since)s::date)
-                          and (%(until)s::date is null or (at at time zone %(zone)s)::date <= %(until)s::date)
-                          and (%(sessions)s::uuid[] is null or session_id = any(%(sessions)s::uuid[]))
-                        group by 1, 2""", {"zone": zone(c), "people": people, "since": since, "until": until, "sessions": sessions}).fetchall()
+def places(found: list[dict], people: list[dict], there: dict[str, set[str]]) -> dict[str, tuple[set[str], set[str]]]:
+    """For each lesson: (the students expected, those of them who were there)."""
+    out = {}
+    for s in found:
+        places_ = expected(s, people)
+        out[s["id"]] = (places_, there.get(s["id"], set()) & places_)
+    return out
+
+
+def doings(c: psycopg.Connection, people: list[str], since: date | None = None, until: date | None = None, classes: list[str] | None = None) -> dict[str, dict[str, int]]:
+    """For each student: hands raised, questions asked, homework done. With classes: only hands and questions in the lessons of these classes,
+    and only homework that names one of them (data.class, or the lesson it came from); without: everything of the student."""
+    rows = c.execute("""select e.person_id::text as person, e.kind, count(*) as n from core.event e left join core.session s on s.id = e.session_id
+                        join core.person p on p.id = e.person_id
+                        where e.kind in ('hand.raised', 'question.asked', 'homework.done') and e.person_id = any(%(people)s::uuid[])
+                          and (%(since)s::date is null or (e.at at time zone %(zone)s)::date >= %(since)s::date)
+                          and (%(until)s::date is null or (e.at at time zone %(zone)s)::date <= %(until)s::date)
+                          and (p.left_on is null or (e.at at time zone %(zone)s)::date < p.left_on)
+                          and (%(classes)s::uuid[] is null or s.class_id = any(%(classes)s::uuid[])
+                               or (e.kind = 'homework.done' and e.data->>'class' = any(%(classes)s::text[])))
+                        group by 1, 2""", {"zone": zone(c), "people": people, "since": since, "until": until, "classes": classes}).fetchall()
     out: dict[str, dict[str, int]] = defaultdict(lambda: {"hands": 0, "questions": 0, "homework": 0})
     key = {"hand.raised": "hands", "question.asked": "questions", "homework.done": "homework"}
     for r in rows:
@@ -186,10 +222,10 @@ def doings(c: psycopg.Connection, people: list[str], since: date | None = None, 
     return out
 
 
-def lessons(found: list[dict], rows: list[dict], there: dict[str, set[str]], enrolled: dict[str, int]) -> list[dict]:
-    """Each lesson with its results: who was there and what was answered (the quiz results of PDF 8.1)."""
+def lessons(found: list[dict], rows: list[dict], seats: dict[str, tuple[set[str], set[str]]]) -> list[dict]:
+    """Each lesson with its results: who was there and what was answered (the results of its quiz questions)."""
     by = defaultdict(list)
     for r in rows:
         by[r["session"]].append(r)
     return [{"id": s["id"], "day": s["day"].isoformat(), "class": s["class_name"], "subject": s["subject_name"], "lesson": s["lesson"], "teacher": s["teacher_name"],
-             "present": len(there.get(s["id"], ())), "enrolled": enrolled.get(s["class"], 0), **tally(by.get(s["id"], []))} for s in found]
+             "present": len(seats[s["id"]][1]), "enrolled": len(seats[s["id"]][0]), **tally(by.get(s["id"], []))} for s in found]

@@ -1,8 +1,8 @@
-"""Module 6, reports and progress (PDF 8.1 and 8.2; tasks 6.1, 6.2 and the report of the day of 6.4).
+"""Module 6, reports and progress (tasks 6.1, 6.2 and the report of the day of 6.4).
 
 Every number is counted from core.event when it is asked for (count.py), so that counting again from zero always gives the same numbers.
 Who sees what comes from `rights`: a student himself, a parent his own child, a teacher his classes, the office and the principal the whole school,
-the trustee totals only (build.py). Reading a student's or a class's report and every file for Excel go into the audit log.
+the trustee totals only (build.py). Reading a student's or a class's report or a report of the day, and every file for Excel go into the audit log.
 """
 from __future__ import annotations
 
@@ -73,6 +73,7 @@ def school(since: date | None = None, until: date | None = None, me: Person = ne
 
 @router.get("/trustee")
 def trustee(since: date | None = None, until: date | None = None, me: Person = need("guardian", "school_admin")) -> dict:
+    """Only days that are over count; a later `until` means yesterday. Any period is safe: every number is a sum of blocks of ten students or more."""
     _period(since, until)
     with db.school(me) as c:
         return build.trustee(c, me, since, until)
@@ -80,8 +81,11 @@ def trustee(since: date | None = None, until: date | None = None, me: Person = n
 
 @router.get("/day")
 def day(on: date | None = None, level: Level = "teacher", me: Person = need("teacher", "school_admin", "guardian")) -> dict:
+    """The teacher's and the class teacher's levels name who was not there: each reading goes into the audit log."""
     with db.school(me) as c:
-        return build.day(c, me, on, level)
+        report = build.day(c, me, on, level)
+        events.audit(c, me, "report.read", f"day {level} {report['day']}", kind="day")
+        return report
 
 
 class Sent(BaseModel):
@@ -92,11 +96,14 @@ class Sent(BaseModel):
 
 @router.post("/day/send")
 def send(sent: Sent, me: Person = need("teacher", "school_admin")) -> dict:
-    """The report of this day goes one level up. Sent again: the new note replaces the old one. A day that has not come yet cannot be sent."""
+    """The report of this day goes one level up. Sent again: the new note replaces the old one. A day that has not come yet, or a day without
+    a lesson on this level, cannot be sent."""
     with db.school(me) as c:
         build.may_see_day(c, me, sent.level)
         if sent.on > build.today(c):
             raise Refused(422, "This day has not come yet.", code="future_day")
+        if not build.day(c, me, sent.on, sent.level)["totals"]["lessons"]:
+            raise Refused(422, "There was no lesson on this day.", "Choose a day with lessons.", code="no_lessons")
         c.execute("""insert into reports.sent (school_id, day, level, person_id, note) values (%s, %s, %s, %s, %s)
                      on conflict (school_id, day, level, person_id) do update set note = excluded.note, at = now()""",
                   (me.school_id, sent.on, sent.level, me.id, sent.note.strip() if sent.level != "school" else ""))
@@ -134,7 +141,7 @@ def to_excel(kind: Kind, id: UUID | None = None, on: date | None = None, level: 
                 raise Refused(403, "You do not have the right for this.", code="no_right")
             report = build.day(c, me, on, level)
             target = f"day {level} {report['day']}"
-        name, content = excel.sheets(kind, report, language)
+        name, content = excel.sheets(kind, report, language, who=me.name)
         events.audit(c, me, "report.exported", target, kind=kind)
     plain = "".join(ch if ch.isascii() and (ch.isalnum() or ch in " -._") else "_" for ch in name)
     return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

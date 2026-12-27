@@ -39,14 +39,14 @@ def term(c: psycopg.Connection, school_id: str, weeks: int = 6, seed: int = 6, u
         for slot in (s for s in slots if s["weekday"] == day.isoweekday()):
             made.append(_lesson(c, school_id, zone, day, slot, students.get(slot["class"], []), able, chance, (day - first).days / max(1, (until - first).days),
                                 avatar and avatar["id"], device and device["id"], lesson.get(slot["subject"]), len(made)))
-        if day.isoweekday() == 4:  # homework of the week, handed in on Thursday evening
-            for group in students.values():
+        if day.isoweekday() == 4:  # homework of the week of each class, handed in on Thursday evening; it names its class
+            for klass, group in students.items():
                 for p in group:
                     if chance.random() < 0.75:
                         teacher = Person(slots[0]["teacher"], "", "", frozenset({"teacher"}), school_id) if slots else None
                         if teacher:
                             at = c.execute("select (%s::date + time '18:00') at time zone %s as at", (day, zone)).fetchone()["at"]
-                            events.record(c, teacher, "homework.done", person=p, data={"homework": f"{MARK}homework-{day.isoformat()}", "minutes": chance.randrange(10, 45)}, at=at.isoformat())
+                            events.record(c, teacher, "homework.done", person=p, data={"homework": f"{MARK}homework-{day.isoformat()}", "class": klass, "minutes": chance.randrange(10, 45)}, at=at.isoformat())
         day += timedelta(days=1)
     return made
 

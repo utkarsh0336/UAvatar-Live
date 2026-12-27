@@ -1,10 +1,15 @@
-"""Module 6: every answer counts once, the numbers of a report equal the stored answers, each level of the day adds up the one below,
-and nobody sees what is not his: the wrong role, the wrong class, the wrong school, and the trustee never one child."""
+"""Module 6: every answer counts once, the numbers of a report equal the stored answers of exactly what it names, each level of the day adds up the
+one below, a student who left counts for his time, and nobody sees what is not his: the wrong role, the wrong class, the wrong school, and the trustee
+never one child, also not as the difference of two of his numbers."""
 from __future__ import annotations
 
+import io
+import itertools
 import json
+import zipfile
 from collections import Counter
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from xml.etree import ElementTree
 
 import psycopg
 import pytest
@@ -12,7 +17,7 @@ import pytest
 from school import db, demo, events
 from school.modules.reports import count, offers, xlsx
 from school.modules.reports.term import MARK, term
-from school.people import by_email
+from school.people import Person, by_email
 
 
 @pytest.fixture(scope="module")
@@ -72,7 +77,7 @@ def test_the_numbers_of_a_report_equal_the_stored_answers(client, as_, made, hai
     with db.school(haifa) as c:  # the second way: straight from the events, without count.py
         direct = c.execute("""select count(*) as answers, count(*) filter (where e.data->>'right' = 'true') as right, count(*) filter (where e.data->>'right' = 'false') as wrong
                               from core.event e left join core.session s on s.id = e.session_id
-                              where e.kind = 'answer.given' and (s.class_id = %(k)s or e.session_id is null)
+                              where e.kind = 'answer.given' and s.class_id = %(k)s
                                 and e.person_id in (select person_id from core.class_student where class_id = %(k)s)""", {"k": group}).fetchone()
         lessons = c.execute("select count(*) as n from core.session where class_id = %s and started_at is not null", (group,)).fetchone()["n"]
     t = report["totals"]
@@ -171,7 +176,8 @@ def test_each_level_of_the_day_adds_up_the_one_below(client, as_, made):
     if trustee["totals"]["shown"]:
         assert all(trustee["totals"][k] == school["totals"][k] for k in ("lessons", "present", "answers", "right"))
     assert "missing" in first["lessons"][0] and all("missing" not in x for x in school["lessons"]), "the principal sees no names of who was missing"
-    assert "lessons" not in trustee and all(set(k) <= {"name", "shown", "lessons", "enrolled", "present", "answers", "right", "wrong", "waiting", "share"} for k in trustee["classes"])
+    assert "lessons" not in trustee and all(set(k) <= {"name", "shown", "lessons", "counted", "expected", "present", "answers", "right", "wrong", "share", "attendance"}
+                                            for k in trustee["classes"])
     assert client.get(f"/reports/day?on={monday}&level=class", headers=as_("teacher2@haifa")).status_code == 403, "not in charge of a class"
     assert client.get(f"/reports/day?on={monday}&level=teacher", headers=as_("parent@haifa")).status_code == 403
     assert client.get(f"/reports/day?on={monday}&level=teacher", headers=as_("student1@haifa")).status_code == 403
@@ -190,6 +196,13 @@ def test_the_report_of_the_day_goes_up(client, as_, made):
     assert client.post("/reports/day/send", headers=as_("trustee@haifa"), json={"on": str(monday), "level": "school"}).status_code == 403
     future = client.post("/reports/day/send", headers=as_("teacher@haifa"), json={"on": str(date.today() + timedelta(days=3)), "level": "teacher"})
     assert future.status_code == 422 and future.json()["code"] == "future_day"
+    empty = client.post("/reports/day/send", headers=as_("teacher@haifa"), json={"on": "1900-01-01", "level": "teacher"})
+    assert empty.status_code == 422 and empty.json()["code"] == "no_lessons", "a day without a lesson is not sent"
+    principal = client.get(f"/reports/day?on={monday}&level=school", headers=as_("principal@haifa")).json()["sent"]
+    assert principal["waiting_for"] == ["Dana Levi"], "the principal waits for the class teacher in charge, at her level"
+    client.post("/reports/day/send", headers=as_("teacher@haifa"), json={"on": str(monday), "level": "class", "note": "A good day."})
+    principal = client.get(f"/reports/day?on={monday}&level=school", headers=as_("principal@haifa")).json()["sent"]
+    assert principal["waiting_for"] == [] and [b["note"] for b in principal["below"]] == ["A good day."]
     long = client.post("/reports/day/send", headers=as_("teacher@haifa"), json={"on": str(monday), "level": "teacher", "note": "x" * 1001})
     assert long.status_code == 422
 
@@ -215,8 +228,8 @@ def test_excel_holds_the_same_numbers_and_goes_into_the_log(client, as_, made, h
 
 
 def test_a_text_that_looks_like_a_formula_stays_text():
-    content = xlsx.workbook([("A", [["name"], ["=HYPERLINK(\"x\")"], ["<b>&"]])])
-    assert xlsx.read(content)["A"] == [["name"], ["=HYPERLINK(\"x\")"], ["<b>&"]]
+    content = xlsx.workbook([("A", [["name"], ["=HYPERLINK(\"x\")"], ["<b>&"], ["a\uffffb\ufffe\ud800c\x01"]])])
+    assert xlsx.read(content)["A"] == [["name"], ["=HYPERLINK(\"x\")"], ["<b>&"], ["abc"]], "signs that XML does not allow are left out"
     import zipfile, io  # noqa: E401
     assert b"<f>" not in zipfile.ZipFile(io.BytesIO(content)).read("xl/worksheets/sheet1.xml")
 
@@ -253,3 +266,234 @@ def test_the_demo_stays_as_it_is(haifa):
     assert demo.TOPICS == [t["code"] for t in count.PRACTICE_TOPICS]
     with pytest.raises(psycopg.errors.InsufficientPrivilege), db.school(haifa) as c:
         c.execute("delete from core.event where kind = 'answer.given'")
+
+
+# --- the trustee: no number of his, and no difference of two of them, stands for fewer than ten students ---
+
+def _sums(c, sessions: list[str]) -> dict[str, dict]:
+    """Straight from the events, per lesson: answers, right, wrong, who was there, and everybody who took part."""
+    rows = c.execute("""select s.id::text as id,
+                               (select count(*) from core.event e where e.session_id = s.id and e.kind = 'answer.given') as answers,
+                               (select count(*) from core.event e where e.session_id = s.id and e.kind = 'answer.given' and e.data->>'right' = 'true') as right,
+                               (select count(*) from core.event e where e.session_id = s.id and e.kind = 'answer.given' and e.data->>'right' = 'false') as wrong,
+                               (select count(distinct e.person_id) from core.event e where e.session_id = s.id and e.kind = 'student.joined') as present,
+                               array(select distinct e.person_id::text from core.event e where e.session_id = s.id and e.kind in ('answer.given', 'student.joined')) as people
+                        from core.session s where s.id = any(%s::uuid[])""", (sessions,)).fetchall()
+    return {r["id"]: r for r in rows}
+
+
+KEYS = ("answers", "right", "wrong", "present")
+
+
+def _behind(c, sessions: list[str], rest: dict) -> list[set]:
+    """The attacker: every set of lessons of the day whose numbers give exactly this rest, and the students behind each."""
+    per = _sums(c, sessions)
+    found = []
+    for n in range(1, len(sessions) + 1):
+        for some in itertools.combinations(sessions, n):
+            if all(sum(per[s][k] for s in some) == rest[k] for k in KEYS):
+                found.append(set().union(*(set(per[s]["people"]) for s in some)))
+    return found
+
+
+def _rest(total: dict, parts: list[dict]) -> dict:
+    return {k: total.get(k, 0) - sum(x[k] for x in parts if x.get("shown")) for k in KEYS}
+
+
+@pytest.fixture
+def big_and_small(haifa):
+    """Practice only, a day long before the term: a class 9T of eleven invented students with two lessons of Mathematics and one of Science that only
+    one of them came to, and a class 9S of one student with one lesson. Taken away again afterwards."""
+    begun, on = datetime.now(UTC), date.today() - timedelta(days=60)
+    teacher = by_email("teacher@haifa.example")
+    me = Person(teacher.id, "", "", frozenset({"teacher"}), teacher.school_id)
+    with db.school(haifa) as c:
+        year = c.execute("select year_id::text as y from core.class limit 1").fetchone()["y"]
+        students = [r["id"] for r in c.execute("select id::text as id from core.person where kind = 'student' and left_on is null order by given_name, id").fetchall()]
+        subjects = {r["name"]: r["id"] for r in c.execute("select id::text as id, name from core.subject").fetchall()}
+        big, small = (str(c.execute("insert into core.class (school_id, year_id, grade, name) values (%s, %s, 9, %s) returning id", (haifa.school_id, year, name)).fetchone()["id"])
+                      for name in ("9T", "9S"))
+        for k, group in ((big, students[:11]), (small, students[11:12])):
+            for p in group:
+                c.execute("insert into core.class_student (class_id, person_id, school_id, seat) values (%s, %s, %s, '')", (k, p, haifa.school_id))
+
+        def lesson(klass: str, subject: str, hour: int, who: list[str], answers: int) -> str:
+            start = datetime.combine(on, time(hour), tzinfo=UTC)
+            s = str(c.execute("""insert into core.session (school_id, class_id, subject_id, teacher_id, state, planned_at, started_at, ended_at)
+                                 values (%s, %s, %s, %s, 'ended', %s, %s, %s) returning id""", (haifa.school_id, klass, subjects[subject], teacher.id, start, start, start + timedelta(minutes=45))).fetchone()["id"])
+            for n, p in enumerate(who):
+                events.record(c, me, "student.joined", session=s, person=p, data={"way": "seat"}, at=(start + timedelta(minutes=1)).isoformat())
+                for q in range(answers):
+                    right = (n + q + hour) % 3 != 0
+                    events.record(c, me, "answer.given", session=s, person=p, at=(start + timedelta(minutes=5 + q)).isoformat(),
+                                  data={"question": f"guard-{q}", "topic": "equations.one_step", "right": right, "points": int(right), "of": 1, "way": "text"})
+            return s
+
+        lessons = [lesson(big, "Mathematics", 7, students[:11], 2), lesson(big, "Mathematics", 9, students[:11], 3),
+                   lesson(small, "Mathematics", 11, students[11:12], 3), lesson(big, "Science", 12, students[:1], 2)]
+    yield {"on": on, "lessons": lessons, "classes": [big, small], "me": me, "students": students}
+    with db.pool().connection() as c:
+        made = [r["id"] for r in c.execute("select id::text as id from core.session where class_id = any(%s::uuid[]) or started_at::date = %s", ([big, small], on - timedelta(days=1))).fetchall()]
+        c.execute("delete from core.event where session_id = any(%s::uuid[]) or data->>'question' like 'guard-%%'", (made,))
+        c.execute("delete from core.session where id = any(%s::uuid[])", (made,))
+        c.execute("delete from core.class_student where class_id = any(%s::uuid[])", ([big, small],))
+        c.execute("delete from core.class where id = any(%s::uuid[])", ([big, small],))
+        c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table in ('core.event', 'core.session', 'core.class_student', 'core.class')", (haifa.school_id, begun))
+
+
+def test_the_trustee_cannot_work_out_a_small_class_or_subject(client, as_, big_and_small, haifa):
+    """Ways b and c: the school minus the classes that are shown, the school minus the subjects that are shown."""
+    on = big_and_small["on"]
+    report = client.get(f"/reports/trustee?since={on}&until={on}", headers=as_("trustee@haifa")).json()
+    t = report["totals"]
+    by = {k["name"]: k for k in report["classes"]}
+    assert t["shown"] and by["9T"]["shown"] and not by["9S"]["shown"] and "answers" not in by["9S"], "a class of one is never shown"
+    assert not next(x for x in report["subjects"] if x["name"] == "Science")["shown"], "a subject of one is never shown"
+    with db.school(haifa) as c:
+        everything = _sums(c, big_and_small["lessons"])
+        assert t["answers"] == sum(x["answers"] for x in everything.values()), "all four lessons stand behind the total of the day"
+        for parts in (report["classes"], report["subjects"]):
+            rest = _rest(t, parts)
+            assert all(v >= 0 for v in rest.values())
+            if any(rest.values()):
+                behind = _behind(c, big_and_small["lessons"], rest)
+                assert behind and all(len(p) >= count.SMALLEST_GROUP for p in behind), (rest, [len(p) for p in behind])
+
+
+def test_the_trustee_cannot_work_out_a_small_class_of_one_day(client, as_, big_and_small, haifa):
+    """Way d: the report of the day minus the classes that are shown."""
+    on = big_and_small["on"]
+    day = client.get(f"/reports/day?level=trustee&on={on}", headers=as_("trustee@haifa")).json()
+    assert day["totals"]["shown"] and "lessons" not in day
+    by = {k["name"]: k for k in day["classes"]}
+    assert not by["9S"]["shown"] and set(by["9S"]) == {"name", "lessons", "shown"}
+    with db.school(haifa) as c:
+        rest = _rest(day["totals"], day["classes"])
+        if any(rest.values()):
+            behind = _behind(c, big_and_small["lessons"], rest)
+            assert behind and all(len(p) >= count.SMALLEST_GROUP for p in behind), (rest, [len(p) for p in behind])
+    today = client.get(f"/reports/day?level=trustee&on={date.today() + timedelta(days=1)}", headers=as_("trustee@haifa"))
+    assert today.status_code == 422 and today.json()["code"] == "day_not_ended", "the trustee sees only a day that is over"
+
+
+def test_two_periods_of_the_trustee_never_single_out_a_child(client, as_, made, big_and_small, haifa):
+    """Way a: the totals up to one day minus the totals up to the day before, for every day; a child alone outside a lesson, or alone in a lesson on a
+    day without others, changes nothing the trustee sees."""
+    def totals(until: date | None = None) -> dict:
+        t = client.get(f"/reports/trustee{f'?until={until}' if until else ''}", headers=as_("trustee@haifa")).json()["totals"]
+        return {k: t.get(k, 0) for k in KEYS}
+
+    before = totals()
+    me, on, students = big_and_small["me"], big_and_small["on"], big_and_small["students"]
+    with db.school(haifa) as c:
+        for n, right in enumerate([True, False, False]):  # a make-up at home, two days ago
+            events.record(c, me, "answer.given", person=students[7], at=datetime.combine(date.today() - timedelta(days=2), time(15, n), tzinfo=UTC).isoformat(),
+                          data={"question": f"guard-home-{n}", "topic": "equations.two_step", "right": right, "points": int(right), "of": 1, "way": "text"})
+        lone = on - timedelta(days=1)
+        start = datetime.combine(lone, time(9), tzinfo=UTC)
+        s = str(c.execute("""insert into core.session (school_id, class_id, subject_id, teacher_id, state, planned_at, started_at, ended_at)
+                             values (%s, %s, (select id from core.subject order by name limit 1), %s, 'ended', %s, %s, %s) returning id""",
+                          (haifa.school_id, big_and_small["classes"][1], me.id, start, start, start)).fetchone()["id"])
+        events.record(c, me, "student.joined", session=s, person=students[11], data={"way": "seat"}, at=start.isoformat())
+        events.record(c, me, "answer.given", session=s, person=students[11], at=start.isoformat(),
+                      data={"question": "guard-lone", "topic": "equations.one_step", "right": False, "points": 0, "of": 1, "way": "text"})
+        days = [r["d"] for r in c.execute("""select distinct (started_at at time zone %s)::date as d from core.session where started_at is not null order by 1""", (count.zone(c),)).fetchall()]
+        zone = count.zone(c)
+    assert totals() == before, "one child outside a lesson, and a lesson of one child alone on its day, change nothing"
+    with db.school(haifa) as c:
+        for d in (d for d in days if d < date.today()):
+            rest = {k: a - b for (k, a), b in zip(totals(d).items(), totals(d - timedelta(days=1)).values())}
+            if any(rest.values()):
+                students_of_day = c.execute("""select count(distinct e.person_id) as n from core.event e join core.session s on s.id = e.session_id
+                                               where e.kind in ('answer.given', 'student.joined') and (s.started_at at time zone %s)::date = %s""", (zone, d)).fetchone()["n"]
+                assert students_of_day >= count.SMALLEST_GROUP, (d, rest)
+
+
+# --- a report counts exactly what it names ---
+
+def test_a_subject_and_a_class_count_only_their_own_lessons(client, as_, made, haifa):
+    """Student 1 of 8A sits also in 8B: the teacher of 8B sees in Mathematics and in 8B only the lessons of 8B, not his answers, questions or homework of 8A."""
+    begun = datetime.now(UTC)
+    student1 = ids_of(client, as_, "student1@haifa")["students"][0]["id"]
+    b = a_class(client, as_, "teacher@haifa", "8B")
+    with db.school(haifa) as c:
+        c.execute("insert into core.class_student (class_id, person_id, school_id, seat) values (%s, %s, %s, 'X1')", (b, student1, haifa.school_id))
+    try:
+        maths = next(s for s in ids_of(client, as_, "teacher2@haifa")["subjects"] if s["name"] == "Mathematics")
+        subject = client.get(f"/reports/subject/{maths['id']}", headers=as_("teacher2@haifa")).json()
+        klass = client.get(f"/reports/class/{b}", headers=as_("teacher2@haifa")).json()
+        with db.school(haifa) as c:
+            in_b = c.execute("""select count(*) as n from core.event e join core.session s on s.id = e.session_id
+                                where e.kind = 'answer.given' and s.class_id = %s""", (b,)).fetchone()["n"]
+            maths_in_b = c.execute("""select count(*) as n from core.event e join core.session s on s.id = e.session_id
+                                      where e.kind = 'answer.given' and s.class_id = %s and s.subject_id = %s""", (b, maths["id"])).fetchone()["n"]
+        assert klass["totals"]["answers"] == in_b and subject["totals"]["answers"] == maths_in_b > 0
+        one = next(x for x in klass["students"] if x["id"] == student1)
+        assert (one["answers"], one["hands"], one["questions"], one["homework"]) == (0, 0, 0, 0), "nothing of 8A in 8B"
+    finally:
+        with db.pool().connection() as c:
+            c.execute("delete from core.class_student where class_id = %s and person_id = %s", (b, student1))
+            c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table = 'core.class_student'", (haifa.school_id, begun))
+
+
+def test_a_student_who_left_counts_for_his_time_only(client, as_, made, haifa):
+    """Three of the four students of 8B leave in the middle of the term: before that day the lessons of 8B have four places, from it one; nobody is
+    ever there more than the places; their answers count up to that day and never after."""
+    b = a_class(client, as_, "teacher@haifa", "8B")
+    with db.school(haifa) as c:
+        leavers = [r["id"] for r in c.execute("""select p.id::text as id from core.class_student x join core.person p on p.id = x.person_id
+                                                 where x.class_id = %s order by x.seat, p.id limit 3""", (b,)).fetchall()]
+        zone = count.zone(c)
+        days = [r["d"] for r in c.execute("select distinct (started_at at time zone %s)::date as d from core.session where class_id = %s and started_at is not null order by 1",
+                                          (zone, b)).fetchall()]
+        left_on = days[len(days) // 2]
+        c.execute("update core.person set left_on = %s where id = any(%s::uuid[])", (left_on, leavers))
+    try:
+        klass = client.get(f"/reports/class/{b}", headers=as_("teacher2@haifa")).json()
+        for x in klass["lessons"]:
+            assert x["enrolled"] == (4 if date.fromisoformat(x["day"]) < left_on else 1) and x["present"] <= x["enrolled"], x
+        assert klass["class"]["students"] == 1 and sum(x["left_on"] == left_on.isoformat() for x in klass["students"]) == 3, "who left is still named, with the day"
+        with db.school(haifa) as c:
+            direct = c.execute("""select count(*) as n from core.event e join core.session s on s.id = e.session_id
+                                  where e.kind = 'answer.given' and s.class_id = %s and (e.person_id <> all(%s::uuid[]) or (e.at at time zone %s)::date < %s)""",
+                               (b, leavers, zone, left_on)).fetchone()["n"]
+        assert klass["totals"]["answers"] == direct and klass["totals"]["present"] <= klass["totals"]["expected"]
+        school = client.get("/reports/school", headers=as_("principal@haifa")).json()
+        assert all(k["present"] <= k["expected"] for k in school["classes"])
+        late = client.get(f"/reports/day?level=teacher&on={days[-1]}", headers=as_("teacher2@haifa")).json()
+        assert all(x["enrolled"] == 1 and x["present"] <= 1 and len(x["missing"]) <= 1 for x in late["lessons"])
+    finally:
+        with db.school(haifa) as c:
+            c.execute("update core.person set left_on = null where id = any(%s::uuid[])", (leavers,))
+
+
+# --- the smaller things ---
+
+def test_the_day_opens_on_my_own_last_lesson_and_goes_into_the_log(client, as_, made, haifa):
+    mine = client.get("/reports/day?level=teacher", headers=as_("teacher2@haifa")).json()
+    assert mine["totals"]["lessons"] >= 1, "the last day of my own lessons, not of the school"
+    with db.school(haifa) as c:
+        assert c.execute("select count(*) as n from core.audit where what = 'report.read' and target = %s", (f"day teacher {mine['day']}",)).fetchone()["n"] >= 1
+
+
+def test_the_files_say_what_they_cover_in_the_language_of_the_page(client, as_, made):
+    group = a_class(client, as_, "teacher@haifa", "8A")
+    since = str(date.today() - timedelta(days=7))
+    file = client.get(f"/reports/excel/class?id={group}&since={since}&language=en", headers=as_("teacher@haifa"))
+    first = next(iter(xlsx.read(file.content).values()))
+    lines = {r[0]: r[1] for r in first[:8] if len(r) > 1}
+    assert first[0] == ["Report of a class"] and lines["Report on"] == "8A" and lines["Time"].startswith(since) and lines["Made"] and lines["By"]
+    assert since in file.headers["content-disposition"] and "8A" in file.headers["content-disposition"]
+    for x in ElementTree.fromstring(zipfile.ZipFile(io.BytesIO(file.content)).read("xl/worksheets/sheet4.xml")).iter():
+        assert x.tag != "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}c" or x.get("t") != "inlineStr" or "-12-" not in (x.findtext(".//{*}t") or ""), "a date is a date"
+    days = sorted({x["day"] for x in client.get(f"/reports/class/{group}", headers=as_("teacher@haifa")).json()["lessons"]})
+    for d in days:
+        report = client.get(f"/reports/day?level=class&on={d}", headers=as_("teacher@haifa")).json()
+        if any(x["explain_again"] for x in report["lessons"]):
+            file = client.get(f"/reports/excel/day?level=class&on={d}&language=he", headers=as_("teacher@haifa"))
+            text = json.dumps(xlsx.read(file.content), ensure_ascii=False)
+            assert "מחנך הכיתה" in text and "Two-step" not in text and "One-step" not in text and "balanced" not in text, "topic names in Hebrew"
+            assert "Class in charge" not in file.headers["content-disposition"] and d in file.headers["content-disposition"]
+            break
+    else:
+        pytest.fail("no day of the practice term needs another explanation")
