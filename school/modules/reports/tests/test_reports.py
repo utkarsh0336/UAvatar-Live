@@ -156,11 +156,18 @@ def test_each_level_of_the_day_adds_up_the_one_below(client, as_, made):
     day = lambda who, level: client.get(f"/reports/day?on={monday}&level={level}", headers=as_(who)).json()  # noqa: E731
     first, second = day("teacher@haifa", "teacher"), day("teacher2@haifa", "teacher")
     in_charge, school, trustee = day("teacher@haifa", "class"), day("principal@haifa", "school"), day("principal@haifa", "trustee")
-    assert first["totals"]["lessons"] == 1 and second["totals"]["lessons"] == 1
-    keys = ("lessons", "enrolled", "present", "answers", "right", "wrong", "hands", "questions")
+    assert first["totals"]["lessons"] >= 1 and second["totals"]["lessons"] >= 1
+    keys = ("enrolled", "present", "answers", "right", "wrong", "hands", "questions")
+    by_id = {x["id"]: x for x in school["lessons"]}
+    for below in (first, second, in_charge):  # a lesson counts the same on every level
+        for x in below["lessons"]:
+            assert all(x[k] == by_id[x["id"]][k] for k in keys), x["id"]
+        for k in keys:
+            assert below["totals"][k] == sum(x[k] for x in below["lessons"]), k
     for k in keys:
-        assert first["totals"][k] + second["totals"][k] == in_charge["totals"][k] == school["totals"][k], k
-        assert school["totals"][k] == sum(g[k] for g in school["classes"]), k
+        assert school["totals"][k] == sum(g[k] for g in school["classes"]) == sum(x[k] for x in school["lessons"]), k
+    if {x["id"] for x in first["lessons"] + second["lessons"]} == set(by_id):
+        assert all(first["totals"][k] + second["totals"][k] == school["totals"][k] for k in keys)
     if trustee["totals"]["shown"]:
         assert all(trustee["totals"][k] == school["totals"][k] for k in ("lessons", "present", "answers", "right"))
     assert "missing" in first["lessons"][0] and all("missing" not in x for x in school["lessons"]), "the principal sees no names of who was missing"

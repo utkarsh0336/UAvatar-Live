@@ -58,7 +58,7 @@
   "reports.waiting_for": "עוד לא נשלח: {names}",
   "reports.day_empty": "אין שיעור ביום הזה",
   "reports.day_empty_more": "בחרו תאריך אחר למעלה.",
-  "reports.day_time": "השעות הן של בית הספר. הוצג בשעה",
+  "reports.day_time": "השעות הן של בית הספר.",
   "reports.time": "שעה",
   "reports.time_of.one": "{at}, דקה אחת",
   "reports.time_of.two": "{at}, {n} דקות",
@@ -90,7 +90,7 @@
   "reports.lessons_n.two": "{n} שיעורים",
   "reports.lessons_n.other": "{n} שיעורים",
   "reports.taking_part": "השתתפות",
-  "reports.hands_questions": "{hands} הצבעות, {questions} שאלות",
+  "reports.hands_questions": "הצבעות: {hands} · שאלות: {questions}",
   "reports.homework": "שיעורי בית שהוגשו",
   "reports.attendance": "נוכחות",
   "reports.subject_named": "{name}",
@@ -142,5 +142,6 @@
   "reports.topic.equations.two_step": "משוואות בשני צעדים",
   "problem.no_subject": "המקצוע הזה לא קיים.",
   "problem.wrong_period": "סוף התקופה בא לפני תחילתה.",
-  "problem.future_day": "היום הזה עוד לא הגיע."
+  "problem.future_day": "היום הזה עוד לא הגיע.",
+  "reports.back": "חזרה לדוחות"
 }

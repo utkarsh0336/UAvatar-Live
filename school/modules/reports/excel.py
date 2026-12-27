@@ -22,7 +22,7 @@ WORDS = {
            "state": "מצב", "date": "תאריך", "lesson": "שיעור", "class_": "כיתה", "teacher": "מורה", "present": "נוכחים", "held": "שיעורים שהתקיימו",
            "expected": "מקומות בשיעורים", "enrolled": "תלמידים בכיתה", "hands": "הצבעות", "questions": "שאלות שנשאלו", "homework": "שיעורי בית שהוגשו",
            "week": "שבוע מתאריך", "starts": "התחלה", "minutes": "דקות", "missing": "לא נכחו", "explain": "צריך הסבר נוסף", "attendance": "נוכחות (%)",
-           "sure": "שולטים", "on_the_way": "בדרך", "more_practice": "צריך עוד תרגול", "too_few": "מוקדם לומר", "reached": "היעד הושג", "yes": "כן", "no": "לא",
+           "sure": "בשליטה", "on_the_way": "בדרך", "more_practice": "צריך עוד תרגול", "too_few": "מוקדם לומר", "reached": "היעד הושג", "yes": "כן", "no": "לא",
            "hidden": "פחות מ־10 תלמידים: לא מוצג", "practice": "נתוני תרגול: שמות ותשובות מומצאים", "rule": "רמת נושא היא חלק התשובות הנכונות מתוך 10 התשובות הבדוקות האחרונות בו. עם פחות מ־5 תשובות אנחנו אומרים: מוקדם לומר.",
            "more_practice_n": "נושאים לתרגול נוסף", "sure_n": "נושאים בשליטה", "period": "זמן", "all": "הכול"},
     "ar": {"student": "تقرير طالب", "class": "تقرير صف", "subject": "تقرير مادة", "school": "تقرير المدرسة",
@@ -38,6 +38,11 @@ WORDS = {
 }
 
 
+# The names of the topics of the practice lesson, as on the pages; other topics keep the name that module 5 gave them.
+TOPICS = {"he": {"equations.balance": "שמירה על איזון במשוואה", "equations.one_step": "משוואות בצעד אחד", "equations.two_step": "משוואות בשני צעדים"},
+          "ar": {"equations.balance": "الحفاظ على توازن المعادلة", "equations.one_step": "معادلات بخطوة واحدة", "equations.two_step": "معادلات بخطوتين"}}
+
+
 def _pct(share: float | None) -> int | None:
     return None if share is None else round(share * 100)
 
@@ -49,6 +54,10 @@ def _state(w: dict, topic: dict) -> str:
 def sheets(kind: str, report: dict, language: str) -> tuple[str, bytes]:
     """The file name and the bytes of the .xlsx for one report."""
     w = WORDS.get(language, WORDS["en"])
+    own = TOPICS.get(language, {})
+    for topic in [*report.get("topics", []), *(x for s in report.get("subjects", []) for x in s.get("topics", []))]:
+        if topic.get("code") in own:
+            topic["name"] = own[topic["code"]]
     head = [[w[kind]], *([[w["practice"]]] if report.get("practice") else [])]
     t = report.get("totals", {})
     out: list[tuple[str, list[list]]] = []
@@ -106,7 +115,7 @@ def sheets(kind: str, report: dict, language: str) -> tuple[str, bytes]:
             out.append((w["lessons"], [[w["class_"], w["subject_"], w["lesson"], w["teacher"], w["starts"], w["minutes"], w["enrolled"], w["present"], w["answers"], w["right"], w["wrong"],
                                         w["hands"], w["questions"], w["explain"], *([w["missing"]] if "missing" in report["lessons"][0] else [])],
                                        *[[x["class"], x["subject"], x["lesson"], x["teacher"], x["starts"], x["minutes"], x["enrolled"], x["present"], x["answers"], x["right"], x["wrong"],
-                                          x["hands"], x["questions"], ", ".join(x["explain_again"]), *([", ".join(x["missing"])] if "missing" in x else [])] for x in report["lessons"]]]))
+                                          x["hands"], x["questions"], ", ".join(e["name"] for e in x["explain_again"]), *([", ".join(x["missing"])] if "missing" in x else [])] for x in report["lessons"]]]))
         name = report["day"]
     if kind != "day" and report.get("weeks"):
         out.append((w["weeks"], [[w["week"], w["answers"], w["right"], w["wrong"], w["share"]], *[[x["week"], x["answers"], x["right"], x["wrong"], _pct(x["share"])] for x in report["weeks"]]]))

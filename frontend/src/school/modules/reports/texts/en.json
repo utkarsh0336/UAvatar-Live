@@ -55,7 +55,7 @@
   "reports.waiting_for": "Not sent yet: {names}",
   "reports.day_empty": "No lesson on this day",
   "reports.day_empty_more": "Choose another date above.",
-  "reports.day_time": "Times are those of the school. Shown at",
+  "reports.day_time": "Times are those of the school.",
   "reports.time": "Time",
   "reports.time_of.one": "{at}, {n} minute",
   "reports.time_of.other": "{at}, {n} minutes",
@@ -84,7 +84,7 @@
   "reports.lessons_n.one": "{n} lesson",
   "reports.lessons_n.other": "{n} lessons",
   "reports.taking_part": "Taking part",
-  "reports.hands_questions": "{hands} hands, {questions} questions",
+  "reports.hands_questions": "Hands: {hands} · questions: {questions}",
   "reports.homework": "Homework done",
   "reports.attendance": "Attendance",
   "reports.subject_named": "{name}",
@@ -135,5 +135,6 @@
   "reports.topic.equations.two_step": "Two-step equations",
   "problem.no_subject": "This subject does not exist.",
   "problem.wrong_period": "The end of the time comes before its beginning.",
-  "problem.future_day": "This day has not come yet."
+  "problem.future_day": "This day has not come yet.",
+  "reports.back": "Back to the reports"
 }

@@ -223,7 +223,7 @@ def trustee(c: psycopg.Connection, me: Person, since: date | None = None, until:
     subjects = sorted(({"name": subject_names.get(s or "", ""), **block(x, [f for f in found if f["subject"] == s], len({r["person"] for r in x}))}
                        for s, x in by_subject.items()), key=lambda s: s["name"])
     weeks = [w for w in count.weeks(rows) if not _small(w["students"])]
-    topics = [{"name": t["name"], "subject": t["subject"], "share": t["share"], "explain_again": t["explain_again"], "reached": t["reached"]}
+    topics = [{"code": t["code"], "name": t["name"], "subject": t["subject"], "share": t["share"], "explain_again": t["explain_again"], "reached": t["reached"]}
               for t in count.topics_of_class(rows, topic_names, subject_names) if not _small(t["students"])]
     return {"practice": practice(), "rules": RULES, "school": info["name"], "totals": {"students": len(people), **block(rows, found, len(people))},
             "classes": groups, "subjects": subjects, "weeks": [{k: w[k] for k in ("week", "answers", "right", "wrong", "share")} for w in weeks], "topics": topics}
@@ -289,7 +289,7 @@ def day(c: psycopg.Connection, me: Person, on: date | None, level: str) -> dict:
     lessons = []
     for s in found:
         mine = by_session.get(s["id"], [])
-        explain = [t["name"] for t in count.topics_of_class(mine, topic_names, subject_names) if t["explain_again"]]
+        explain = [{"code": t["code"], "name": t["name"]} for t in count.topics_of_class(mine, topic_names, subject_names) if t["explain_again"]]
         lessons.append({"id": s["id"], "class_id": s["class"], "class": s["class_name"], "subject": s["subject_name"], "lesson": s["lesson"], "teacher": s["teacher_name"],
                         "teacher_id": s["teacher"], "starts": s["starts"], "minutes": _minutes(s), "enrolled": enrolled.get(s["class"], 0),
                         "present": len(there.get(s["id"], ())), **tally(mine), **did[s["id"]], "explain_again": explain,
@@ -305,7 +305,7 @@ def day(c: psycopg.Connection, me: Person, on: date | None, level: str) -> dict:
     for k in sorted({s["class"] for s in found}, key=lambda k: next(x["class"] for x in lessons if x["class_id"] == k)):
         mine = [x for x in lessons if x["class_id"] == k]
         groups.append({"id": k, "name": mine[0]["class"], **add(mine), "students": len({p for s in found if s["class"] == k for p in there.get(s["id"], ())}),
-                       "explain_again": sorted({e for x in mine for e in x["explain_again"]})})
+                       "explain_again": [{"code": c, "name": n} for c, n in sorted({(e["code"], e["name"]) for x in mine for e in x["explain_again"]})]})
     sent = _sent(c, me, on, level, lessons)
     out = {"practice": practice(), "rules": RULES, "day": on.isoformat(), "level": level, "levels": [x for x in LEVELS if _allowed(c, me, x)], "totals": add(lessons), "sent": sent}
     if level == "trustee":

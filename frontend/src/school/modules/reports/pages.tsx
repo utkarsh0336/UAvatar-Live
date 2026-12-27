@@ -225,6 +225,19 @@ function Lessons({ lessons, own }: { lessons: Lesson[]; own?: boolean }) {
   );
 }
 
+/** A parent who is no trustee: the page says so and asks the service nothing. */
+function NoRight({ title }: { title: string }) {
+  const { t } = useTexts();
+  return (
+    <>
+      <PageHead title={title} />
+      <Notice kind="warning" title={t("kit.no_right")}>
+        <a className="uav-btn uav-btn--secondary" href={link("/reports")}>{t("reports.back")}</a>
+      </Notice>
+    </>
+  );
+}
+
 function Loading({ error, again }: { error?: Refused; again: () => void }) {
   return error ? <Wrong error={error} again={again} /> : <Busy />;
 }
@@ -473,15 +486,18 @@ interface TrusteeData {
   classes: ({ name: string; grade: number; students: number } & (Hidden | Shown))[];
   subjects: ({ name: string } & (Hidden | Shown))[];
   weeks: Week[];
-  topics: { name: string; subject: string; share: number | null; explain_again: boolean; reached: boolean }[];
+  topics: { code: string; name: string; subject: string; share: number | null; explain_again: boolean; reached: boolean }[];
 }
 
 /** Totals only: never a name, never a group of fewer than ten students (task 6.4). */
-function TrusteeReport() {
+function TrusteeReport({ me }: { me: Me }) {
   const { t } = useTexts();
   const { n, pct } = useNumbers();
   const period = usePeriod();
-  const { data, error, again } = useCall<TrusteeData>(`/reports/trustee${period.query ? `?${period.query}` : ""}`);
+  const topic = useTopic();
+  const allowed = me.roles.includes("school_admin") || me.positions.includes("trustee");
+  const { data, error, again } = useCall<TrusteeData>(allowed ? `/reports/trustee${period.query ? `?${period.query}` : ""}` : "");
+  if (!allowed) return <NoRight title={t("reports.trustee_title")} />;
   if (!data) return <><PageHead title={t("reports.trustee_title")} /><Loading error={error} again={again} /></>;
   const hidden = <Pill>{t("reports.hidden", { min: data.rules.smallest_group })}</Pill>;
   const s = data.totals;
@@ -517,7 +533,7 @@ function TrusteeReport() {
       {data.topics.length > 0 && (
         <Card title={t("reports.topics")}>
           <Table title={t("reports.topics")} rows={data.topics} rowKey={(x) => x.subject + x.name} columns={[
-            { title: t("reports.topic"), cell: (x) => <span dir="auto">{x.name}</span> },
+            { title: t("reports.topic"), cell: (x) => <span dir="auto">{topic(x.code, x.name)}</span> },
             { title: t("reports.share"), cell: (x) => pct(x.share), number: true },
             { title: t("reports.state"), cell: (x) => (x.explain_again ? <Pill kind="warning">{t("reports.explain_again")}</Pill> : x.reached ? <Pill kind="good">{t("reports.reached")}</Pill> : <Pill>{t("reports.word.on_the_way")}</Pill>) },
           ]} />
@@ -547,8 +563,8 @@ interface DayData {
   level: Level;
   levels: Level[];
   totals: DayTotals;
-  classes: (Partial<DayTotals> & { id?: string; name: string; shown?: boolean; explain_again?: string[] })[];
-  lessons?: (DayTotals & { id: string; class: string; subject: string; lesson: string; teacher: string; starts: string; minutes: number; explain_again: string[]; missing?: string[] })[];
+  classes: (Partial<DayTotals> & { id?: string; name: string; shown?: boolean; explain_again?: { code: string; name: string }[] })[];
+  lessons?: (DayTotals & { id: string; class: string; subject: string; lesson: string; teacher: string; starts: string; minutes: number; explain_again: { code: string; name: string }[]; missing?: string[] })[];
   sent: { mine: { at: string; note: string } | null; below: { name: string; at: string; note?: string }[]; waiting_for: string[] };
 }
 
@@ -560,8 +576,10 @@ function DayReport({ me }: { me: Me }) {
   const fallback: Level = me.roles.includes("teacher") ? "teacher" : me.roles.includes("school_admin") ? "school" : "trustee";
   const [level, setLevel] = useState<Level>((query.get("level") as Level) || fallback);
   const [on, setOn] = useState(query.get("on") ?? "");
-  const { data, error, again } = useCall<DayData>(`/reports/day?level=${level}${on ? `&on=${on}` : ""}`);
-  const time = (at: string) => date(at, { timeStyle: "short" });
+  const allowed = me.roles.some((r) => r === "teacher" || r === "school_admin") || me.positions.includes("trustee");
+  const { data, error, again } = useCall<DayData>(allowed ? `/reports/day?level=${level}${on ? `&on=${on}` : ""}` : "");
+  const topic = useTopic();
+  if (!allowed) return <NoRight title={t("reports.day_title")} />;
   const body = (d: DayData): ReactNode => {
     const s = d.totals;
     return (
@@ -584,7 +602,7 @@ function DayReport({ me }: { me: Me }) {
               { title: t("reports.present"), cell: (k) => (k.shown === false ? <Pill>{t("reports.hidden", { min: 10 })}</Pill> : t("reports.of", { a: n(k.present ?? 0), b: n(k.enrolled ?? 0) })), number: true },
               { title: t("reports.answers"), cell: (k) => (k.shown === false ? "–" : n(k.answers ?? 0)), number: true },
               { title: t("reports.share"), cell: (k) => (k.shown === false ? "–" : pct(k.share)), number: true },
-              ...(d.level !== "trustee" ? [{ title: t("reports.explain_again"), cell: (k: DayData["classes"][number]) => (k.explain_again?.length ? k.explain_again.join(", ") : "–") }] : []),
+              ...(d.level !== "trustee" ? [{ title: t("reports.explain_again"), cell: (k: DayData["classes"][number]) => (k.explain_again?.length ? k.explain_again.map((e) => topic(e.code, e.name)).join(", ") : "–") }] : []),
             ]} />
           </Card>
         )}
@@ -598,7 +616,7 @@ function DayReport({ me }: { me: Me }) {
               { title: t("reports.present"), cell: (x) => t("reports.of", { a: n(x.present), b: n(x.enrolled) }), number: true },
               { title: t("reports.share"), cell: (x) => pct(x.share), number: true },
               { title: t("reports.taking_part"), cell: (x) => n(x.hands + x.questions), number: true },
-              { title: t("reports.explain_again"), cell: (x) => (x.explain_again.length ? x.explain_again.join(", ") : "–") },
+              { title: t("reports.explain_again"), cell: (x) => (x.explain_again.length ? x.explain_again.map((e) => topic(e.code, e.name)).join(", ") : "–") },
               ...(d.level !== "school" ? [{ title: t("reports.missing"), cell: (x: NonNullable<DayData["lessons"]>[number]) => (x.missing?.length ? <span dir="auto">{x.missing.join(", ")}</span> : t("reports.all_there")) }] : []),
             ]} />
           </Card>
@@ -607,7 +625,7 @@ function DayReport({ me }: { me: Me }) {
       </div>
     );
   };
-  const tabs = (data?.levels ?? [level]).map((l) => ({ id: l, label: t(`reports.level.${l}`), panel: data && data.level === l ? body(data) : <Loading error={error} again={again} /> }));
+  const tabs = (data?.levels ?? [level]).map((l) => ({ id: l, label: t(`reports.level.${l}`), panel: data && data.level === l ? body(data) : l === level ? <Loading error={error} again={again} /> : null }));
   return (
     <>
       <PageHead title={t("reports.day_title")} text={t("reports.day_about")} />
@@ -618,7 +636,7 @@ function DayReport({ me }: { me: Me }) {
       </div>
       {data && <p className="rp-when"><b>{date(data.day, { dateStyle: "full" })}</b></p>}
       {error && !data ? <Wrong error={error} again={again} /> : <Tabs label={t("reports.day_title")} at={level} onAt={setLevel} tabs={tabs} />}
-      {data && <p className="uav-muted rp-time">{t("reports.day_time")} {time(new Date().toISOString())}</p>}
+      {data && <p className="uav-muted rp-time">{t("reports.day_time")}</p>}
     </>
   );
 }

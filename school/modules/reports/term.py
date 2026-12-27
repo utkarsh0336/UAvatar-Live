@@ -67,7 +67,7 @@ def _lesson(c, school_id: str, zone: str, day: date, slot: dict, group: list[str
     topics = TOPICS[:2] if progress < 0.35 else TOPICS[1:] if progress < 0.7 else TOPICS
     for q in range(6):
         topic = topics[q % len(topics)]
-        hard = {"equations.balance": 0.0, "equations.one_step": 0.05, "equations.two_step": 0.2}[topic]
+        hard = {"equations.balance": -0.12, "equations.one_step": 0.0, "equations.two_step": 0.32}[topic]
         for p in there:
             right = chance.random() < min(0.97, able[p] + 0.25 * progress - hard)
             add("answer.given", 10 + q * 5, p, question=f"{MARK}{n}-{q + 1}", topic=topic, right=right, points=int(right), of=1, way=chance.choice(["picture", "text", "voice"]))
