@@ -306,9 +306,17 @@ def _short(reply: Reply) -> bool:
     return 0 < len(reply.sentences) <= MOST_SENTENCES and all(len(s.split()) <= MOST_WORDS for s in reply.sentences)
 
 
+REAL = re.compile(r"\bare you (?:really |actually |even )?(?:an? )?(?:real|human|person|robot|bot|machine|computer|program|ai|artificial|alive)\b|"
+                  r"\bis he (?:an? )?(?:real|human|robot|ai)\b|\b(?:talk|talking|speak|speaking) (?:to|with) (?:an? )?(?:real |actual )?(?:person|human|robot|machine|computer|ai)\b|"
+                  r"\bwhat are you$|\bwho (?:are|made) you$", re.I)
+WHO = (["I am an AI teacher.", "I am not a real person."], ["I am not a real person.", "I am made by AI, to teach."])
+
+
 def answer(source: Knowledge, asked: Asked, lesson_sums: list[str], tell: Callable[[str], None] = lambda why: None) -> Reply:
     """The answer that may be spoken. `sure` is only true when everything was checked."""
     asked = asked.model_copy(update={"question": re.sub(r"\s+", " ", asked.question).strip()[:MOST_QUESTION]})
+    if REAL.search(asked.question.strip(" ?.!")):  # never left to a model or a door, and never "that is personal": he says what he is
+        return Reply(kind="personal", sure=True, sentences=list(WHO[len(asked.before) > 0]))
     for _ in range(2):
         try:
             reply = source.ask(asked)

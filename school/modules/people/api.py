@@ -29,7 +29,7 @@ from . import guard
 
 router = APIRouter()
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
-FACTOR_ROLES = frozenset({"teacher", "school_admin", "platform_admin"})  # PDF 9.1: multi-factor authentication for administrators and staff
+FACTOR_ROLES = frozenset({"teacher", "school_admin", "platform_admin"})  # PDF 9.1: whoever works for a school or for UAvatar signs in with a second factor
 LIFE = {"in": timedelta(hours=12), "factor": timedelta(minutes=5), "enrol": timedelta(minutes=15)}
 IDLE = timedelta(hours=2)  # a session that was not used for so long ends
 START_DAYS = 14  # how long a card or an invitation can be used

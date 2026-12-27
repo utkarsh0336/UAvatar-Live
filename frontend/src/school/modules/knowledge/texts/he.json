@@ -218,5 +218,6 @@
   "knowledge.approve.tick": "סמנו קודם את התיבה: רק אז אווטאר רשאי להשתמש בזה.",
   "knowledge.try.page_n": "עמוד {page}",
   "knowledge.try.comma": ", ",
-  "knowledge.approve.fill": "מלאו את הרישיון ואת מי שמתיר את השימוש, לפחות שני תווים בכל אחד."
+  "knowledge.approve.fill": "מלאו את הרישיון ואת מי שמתיר את השימוש, לפחות שני תווים בכל אחד.",
+  "knowledge.did.avatar_deleted": "אווטאר נמחק: הערכות שלו הוסרו"
 }

@@ -18,10 +18,11 @@ from school import db, events
 from school.people import Person, need
 from school.problems import Refused
 
-from . import build, excel
+from . import build, count, excel
 
 router = APIRouter()
 READERS = ("student", "guardian", "teacher", "school_admin")
+Language = Literal["en", "he", "ar"]  # the names of subjects and topics in the language of the page
 Kind = Literal["student", "class", "subject", "school", "trustee", "day"]
 Level = Literal["teacher", "class", "school", "trustee"]
 
@@ -32,16 +33,16 @@ def _period(since: date | None, until: date | None) -> None:
 
 
 @router.get("/mine")
-def mine(me: Person = need(*READERS)) -> dict:
+def mine(language: Language = "en", me: Person = need(*READERS)) -> dict:
     """What this person may open: the start of the page "Reports"."""
-    with db.school(me) as c:
+    with db.school(me) as c, count.speaking(language):
         return build.mine(c, me)
 
 
 @router.get("/student/{id}")
-def student(id: UUID, since: date | None = None, until: date | None = None, me: Person = need("student", "guardian", "teacher", "school_admin")) -> dict:
+def student(id: UUID, since: date | None = None, until: date | None = None, language: Language = "en", me: Person = need("student", "guardian", "teacher", "school_admin")) -> dict:
     _period(since, until)
-    with db.school(me) as c:
+    with db.school(me) as c, count.speaking(language):
         report = build.student(c, me, str(id), since, until)
         if str(id) != me.id:
             events.audit(c, me, "report.read", report["student"]["uid"], kind="student")
@@ -49,40 +50,40 @@ def student(id: UUID, since: date | None = None, until: date | None = None, me: 
 
 
 @router.get("/class/{id}")
-def klass(id: UUID, since: date | None = None, until: date | None = None, me: Person = need("teacher", "school_admin")) -> dict:
+def klass(id: UUID, since: date | None = None, until: date | None = None, language: Language = "en", me: Person = need("teacher", "school_admin")) -> dict:
     _period(since, until)
-    with db.school(me) as c:
+    with db.school(me) as c, count.speaking(language):
         report = build.klass(c, me, str(id), since, until)
         events.audit(c, me, "report.read", str(id), kind="class")
         return report
 
 
 @router.get("/subject/{id}")
-def subject(id: UUID, since: date | None = None, until: date | None = None, me: Person = need("teacher", "school_admin")) -> dict:
+def subject(id: UUID, since: date | None = None, until: date | None = None, language: Language = "en", me: Person = need("teacher", "school_admin")) -> dict:
     _period(since, until)
-    with db.school(me) as c:
+    with db.school(me) as c, count.speaking(language):
         return build.subject(c, me, str(id), since, until)
 
 
 @router.get("/school")
-def school(since: date | None = None, until: date | None = None, me: Person = need("school_admin")) -> dict:
+def school(since: date | None = None, until: date | None = None, language: Language = "en", me: Person = need("school_admin")) -> dict:
     _period(since, until)
-    with db.school(me) as c:
+    with db.school(me) as c, count.speaking(language):
         return build.school(c, me, since, until)
 
 
 @router.get("/trustee")
-def trustee(since: date | None = None, until: date | None = None, me: Person = need("guardian", "school_admin")) -> dict:
+def trustee(since: date | None = None, until: date | None = None, language: Language = "en", me: Person = need("guardian", "school_admin")) -> dict:
     """Only days that are over count; a later `until` means yesterday. Any period is safe: every number is a sum of blocks of ten students or more."""
     _period(since, until)
-    with db.school(me) as c:
+    with db.school(me) as c, count.speaking(language):
         return build.trustee(c, me, since, until)
 
 
 @router.get("/day")
-def day(on: date | None = None, level: Level = "teacher", me: Person = need("teacher", "school_admin", "guardian")) -> dict:
+def day(on: date | None = None, level: Level = "teacher", language: Language = "en", me: Person = need("teacher", "school_admin", "guardian")) -> dict:
     """The teacher's and the class teacher's levels name who was not there: each reading goes into the audit log."""
-    with db.school(me) as c:
+    with db.school(me) as c, count.speaking(language):
         report = build.day(c, me, on, level)
         events.audit(c, me, "report.read", f"day {level} {report['day']}", kind="day")
         return report
@@ -95,10 +96,10 @@ class Sent(BaseModel):
 
 
 @router.post("/day/send")
-def send(sent: Sent, me: Person = need("teacher", "school_admin")) -> dict:
+def send(sent: Sent, language: Language = "en", me: Person = need("teacher", "school_admin")) -> dict:
     """The report of this day goes one level up. Sent again: the new note replaces the old one. A day that has not come yet, or a day without
     a lesson on this level, cannot be sent."""
-    with db.school(me) as c:
+    with db.school(me) as c, count.speaking(language):
         build.may_see_day(c, me, sent.level)
         if sent.on > build.today(c):
             raise Refused(422, "This day has not come yet.", code="future_day")
@@ -118,7 +119,7 @@ def to_excel(kind: Kind, id: UUID | None = None, on: date | None = None, level: 
     _period(since, until)
     if kind in ("student", "class", "subject") and id is None:
         raise Refused(422, "Which one? The id is missing.", code="wrong_input")
-    with db.school(me) as c:
+    with db.school(me) as c, count.speaking(language):
         if kind == "student":
             report = build.student(c, me, str(id), since, until)
             target = report["student"]["uid"]

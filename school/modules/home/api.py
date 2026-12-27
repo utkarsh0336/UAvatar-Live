@@ -5,6 +5,7 @@
     GET /home/show             the ten steps of the show and the modules that each one needs (practice only)
     GET /home/teacher          the AI teacher of this school with his pictures, clips and voice, from the service of module 1
     GET /home/teacher/file     one of these files, passed on from the service of module 1
+    GET /home/look             the private page "His look", only for UAvatar's own admin and only in practice mode: look.py
 
 On a PC the service builds the third practice school, Cedar Hill, when it starts (practice.py). The tests do not: they keep Haifa and Bergen alone.
 """
@@ -33,6 +34,7 @@ from school.people import Person, need
 from school.problems import Refused
 from school.settings import REPO, practice
 
+from . import look
 from . import practice as cedar
 
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
@@ -55,6 +57,7 @@ async def _start(_):
 
 
 router = APIRouter(lifespan=_start)
+router.include_router(look.router, prefix="/look")
 
 
 # ---------------------------------------------------------------- the start page
@@ -127,6 +130,12 @@ def start(me: Person = need(*EVERYONE)) -> Start:
         return page
 
 
+def _right(e: str = "e") -> str:
+    """Right, wrong or waiting (null) for one answer.given event e: the one place of this page that decides it, by the rule of module 5 (learning.right_sql),
+    as the reports do: an answer to a quiz only by the mark the teacher gave out, his word; before that it waits; an answer without a quiz as it came."""
+    return offers.ask("learning.right_sql", e, stand_in=f"(case {e}.data->>'right' when 'true' then true when 'false' then false end)")
+
+
 def _classes(c, classes: list[str], teacher: str | None = None) -> list[dict]:
     """Each class with its lessons with the AI teacher in the last three weeks: how many students came of those who could, and how many answers were right of
     those that were marked. All counts stay in the rows, so that the totals of a page are the sums of its rows."""
@@ -134,7 +143,7 @@ def _classes(c, classes: list[str], teacher: str | None = None) -> list[dict]:
         with s as (select id, class_id from core.session where state = 'ended' and started_at >= {SINCE} and class_id = any(%(classes)s::uuid[])
                    and (%(teacher)s::uuid is null or teacher_id = %(teacher)s::uuid)),
              came as (select s.class_id, count(distinct (e.session_id, e.person_id)) as n from core.event e join s on s.id = e.session_id where e.kind = 'student.joined' group by 1),
-             answers as (select s.class_id, count(*) filter (where jsonb_typeof(e.data->'right') = 'boolean') as marked, count(*) filter (where e.data->'right' = 'true'::jsonb) as right_n
+             answers as (select s.class_id, count(*) filter (where {_right()} is not null) as marked, count(*) filter (where {_right()}) as right_n
                          from core.event e join s on s.id = e.session_id where e.kind = 'answer.given' group by 1)
         select k.id, k.name, k.grade, coalesce(p.shown_name, '') as in_charge, k.in_charge = %(me)s::uuid as mine,
                (select count(*) from core.class_student x where x.class_id = k.id) as students,
@@ -199,8 +208,8 @@ def _to_mark(c, me: Person) -> int:
 
 
 def _topics(c, students: list[str], sessions_of: str | None = None) -> list[dict]:
-    rows = c.execute(f"""select e.data->>'topic' as topic, count(*) filter (where jsonb_typeof(e.data->'right') = 'boolean') as marked,
-                                count(*) filter (where e.data->'right' = 'true'::jsonb) as right_n
+    rows = c.execute(f"""select e.data->>'topic' as topic, count(*) filter (where {_right()} is not null) as marked,
+                                count(*) filter (where {_right()}) as right_n
                          from core.event e left join core.session s on s.id = e.session_id
                          where e.kind = 'answer.given' and e.at >= {SINCE} and e.person_id = any(%(students)s::uuid[])
                            and (%(teacher)s::uuid is null or s.teacher_id = %(teacher)s::uuid) group by 1 order by 1""", {"students": students, "teacher": sessions_of}).fetchall()
@@ -234,11 +243,11 @@ def _student(c, me: Person, page: Start, school: dict) -> None:
     held = sum(r["sessions"] for r in rows)
     came = c.execute(f"""select count(distinct e.session_id) as n from core.event e join core.session s on s.id = e.session_id
                          where e.kind = 'student.joined' and e.person_id = %s and s.state = 'ended' and s.started_at >= {SINCE}""", (me.id,)).fetchone()["n"]
-    mine_now = c.execute(f"""select count(*) filter (where kind = 'question.asked') as asked,
-                                    count(*) filter (where kind = 'answer.given' and jsonb_typeof(data->'right') = 'boolean') as marked,
-                                    count(*) filter (where kind = 'answer.given' and data->'right' = 'true'::jsonb) as right_n,
-                                    count(*) filter (where kind = 'answer.given' and jsonb_typeof(data->'right') = 'null') as waiting
-                             from core.event where person_id = %s and at >= {SINCE}""", (me.id,)).fetchone()
+    mine_now = c.execute(f"""select count(*) filter (where e.kind = 'question.asked') as asked,
+                                    count(*) filter (where e.kind = 'answer.given' and {_right()} is not null) as marked,
+                                    count(*) filter (where e.kind = 'answer.given' and {_right()}) as right_n,
+                                    count(*) filter (where e.kind = 'answer.given' and {_right()} is null) as waiting
+                             from core.event e where e.person_id = %s and e.at >= {SINCE}""", (me.id,)).fetchone()
     page.numbers = [Number(key="came", n=came, of=held), Number(key="asked", n=mine_now["asked"]),
                     Number(key="my_right", n=_percent(mine_now["right_n"], mine_now["marked"]) or 0, of=mine_now["marked"]), Number(key="waiting", n=mine_now["waiting"])]
     page.may_use = any(rights.students_may_use(c, k) for k in mine)
@@ -257,8 +266,8 @@ def _parent(c, me: Person, page: Start, school: dict) -> None:
                (select count(*) from core.session s where s.class_id in (select m.class_id from mine m where m.person_id = p.id) and s.state = 'ended' and s.started_at >= {SINCE}) as held,
                (select count(distinct e.session_id) from core.event e join core.session s on s.id = e.session_id
                  where e.kind = 'student.joined' and e.person_id = p.id and s.state = 'ended' and s.started_at >= {SINCE}) as came,
-               (select count(*) from core.event e where e.person_id = p.id and e.kind = 'answer.given' and jsonb_typeof(e.data->'right') = 'boolean' and e.at >= {SINCE}) as marked,
-               (select count(*) from core.event e where e.person_id = p.id and e.kind = 'answer.given' and e.data->'right' = 'true'::jsonb and e.at >= {SINCE}) as right_n,
+               (select count(*) from core.event e where e.person_id = p.id and e.kind = 'answer.given' and {_right()} is not null and e.at >= {SINCE}) as marked,
+               (select count(*) from core.event e where e.person_id = p.id and e.kind = 'answer.given' and {_right()} and e.at >= {SINCE}) as right_n,
                (select count(*) from core.event e where e.person_id = p.id and e.kind = 'question.asked' and e.at >= {SINCE}) as asked
         from core.person p where p.id = any(%(children)s::uuid[]) order by p.shown_name""", {"children": children}).fetchall()
     for r in rows:
@@ -317,7 +326,7 @@ def _principal(c, me: Person, page: Start, school: dict) -> None:
     _period(page, c, school)
     subjects = c.execute(f"""with s as (select id, subject_id from core.session where state = 'ended' and started_at >= {SINCE})
         select j.name, (select count(*) from s where s.subject_id = j.id) as sessions,
-               count(*) filter (where jsonb_typeof(e.data->'right') = 'boolean') as marked, count(*) filter (where e.data->'right' = 'true'::jsonb) as right_n
+               count(*) filter (where {_right()} is not null) as marked, count(*) filter (where {_right()}) as right_n
         from core.subject j left join s on s.subject_id = j.id left join core.event e on e.session_id = s.id and e.kind = 'answer.given' group by j.id order by j.name""").fetchall()
     page.steps = [Step(key="school_reports", path="/reports", module=6), Step(key="people", path="/people/accounts", module=3), Step(key="safety", path="/safety", module=14),
                   Step(key="licences", path="/licences", module=12), Step(key="meet", path="/home/teacher", module=17)]

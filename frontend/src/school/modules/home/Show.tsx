@@ -5,7 +5,7 @@ import { setLanguage, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Button, Pill, Wrong } from "../../kit/ui";
 import { CutClip } from "./Clip";
-import { pageFor, STATES, useTeacher, useTeacherName, type State } from "./common";
+import { pageFor, STATES, useLookThere, useTeacher, useTeacherName, type State } from "./common";
 
 interface ShowLink {
   module: number;
@@ -20,6 +20,8 @@ interface ShowStep {
 }
 
 const KEPT = "uav-home-show-step";
+/** The private page with the film, the recording and the clips old and new: a link of step 6 when there is something to see on this PC. */
+const LOOK: ShowLink = { module: 1, path: "/home/look", person: "platform@uavatar", state: "works" };
 /** Who a stand-in is, in words: principal@cedar, teacher4@cedar, student1@cedar, platform@uavatar. */
 const ROLES: Record<string, Me["roles"]> = { platform: ["platform_admin"], admin: ["school_admin"], principal: ["school_admin"], teacher: ["teacher"], student: ["student"],
   parent: ["guardian"], trustee: ["guardian"] };
@@ -30,10 +32,12 @@ export function Show({ me }: { me: Me }) {
   const { t } = useTexts();
   const address = useAddress();
   const { data, error, again } = useCall<ShowStep[]>("/home/show");
+  const look = useLookThere();
   if (error) return <Wrong error={error} again={again} />;
   if (!data) return <Busy />;
   const asked = Number(new URLSearchParams(address.split("?")[1] ?? "").get("step") || sessionStorage.getItem(KEPT) || 1);
-  const step = data.find((s) => s.n === asked) ?? data[0];
+  const found = data.find((s) => s.n === asked) ?? data[0];
+  const step = look && found.key === "start" ? { ...found, links: [...found.links, LOOK] } : found;
   sessionStorage.setItem(KEPT, String(step.n));
   const to = (n: number) => go(`/home/show?step=${n}`);
   const ready = step.links.filter((l) => l.state !== "building" && pageFor(l.path, { ...me, roles: ["student", "teacher", "school_admin", "guardian", "platform_admin"] }));

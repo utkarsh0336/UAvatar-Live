@@ -141,3 +141,75 @@ def cut(sound: np.ndarray, rate: int, parts: list[str]) -> list[np.ndarray]:
         soft = np.minimum(1, np.minimum(np.arange(1, len(part) + 1), np.arange(len(part), 0, -1)) / (0.005 * rate))
         out.append((part * soft).astype(np.float32))
     return out
+
+
+# --- a talk as in a room: nothing begins or ends out of nothing, and nothing is said twice in the same way ---
+SOFT_IN, SOFT_OUT = 0.03, 0.1  # seconds: the silence that `even` leaves before and after a sentence, so no sound of a word is lost
+ROOM = 10 ** (-58 / 20)  # how loud a quiet room is: 40 dB below his voice. The page plays the same (frontend/src/teacher/player/room.ts)
+
+
+def soft_ends(sound: np.ndarray, rate: int) -> np.ndarray:
+    """A sentence begins and ends softly, in the short silence around its words."""
+    out = np.array(sound, np.float32)
+    a, b = min(len(out) // 2, int(SOFT_IN * rate)), min(len(out) // 2, int(SOFT_OUT * rate))
+    out[:a] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(a) / max(1, a))
+    out[len(out) - b:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(1, b + 1) / max(1, b))
+    return out
+
+
+def trimmed(sound: np.ndarray, rate: int) -> tuple[np.ndarray, float]:
+    """Without the silence that a voice leaves before and after a sentence, so that his pauses are the ones that he wants. Also the seconds that went away at the beginning."""
+    loud = np.flatnonzero(level(sound, rate) > 0.006)
+    if not len(loud):
+        return np.asarray(sound, np.float32), 0.0
+    a = max(0, int((loud[0] / 100 - SOFT_IN) * rate))
+    end = int(((loud[-1] + 1) / 100 + SOFT_OUT + 0.02) * rate)
+    out = np.asarray(sound[a:end], np.float32)
+    return np.pad(out, (0, max(0, min(end, a + len(sound)) - a - len(out)))), a / rate
+
+
+def fade_out(sound: np.ndarray, rate: int, at: float, seconds: float) -> np.ndarray:
+    """Interrupted at the second `at`: silent `seconds` later, along a soft line and never in one step."""
+    a = min(len(sound), max(0, int(at * rate)))
+    out = np.array(sound[:a + int(seconds * rate)], np.float32)
+    n = len(out) - a
+    out[a:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(1, n + 1) / max(1, int(seconds * rate)))
+    return out
+
+
+def room(seconds: float, rate: int, seed: int = 5) -> np.ndarray:
+    """The tone of a quiet room, without a seam when it is played again and again: noise with little above 400 Hz, and nothing below 40."""
+    n = max(rate, int(seconds * rate))
+    hertz, rng = np.fft.rfftfreq(n, 1 / rate), np.random.default_rng(seed)
+    size = np.where(hertz > 40, 1 / (1 + (hertz / 400) ** 2) ** 0.75, 0.0)
+    noise = np.fft.irfft(size * np.exp(2j * np.pi * rng.random(len(hertz))), n)
+    return (noise * (ROOM / np.sqrt(np.mean(noise ** 2)))).astype(np.float32)[:int(seconds * rate)]
+
+
+def stretch(sound: np.ndarray, rate: int, by: float) -> np.ndarray:
+    """The same voice at the same height, `by` times as long (1.18: slower): pieces of 40 ms are laid over each other where they fit best (WSOLA)."""
+    size, half, seek = int(0.04 * rate) // 2 * 2, int(0.04 * rate) // 2, int(0.012 * rate)
+    if abs(by - 1) < 0.005 or len(sound) < 3 * size:
+        return np.array(sound, np.float32)
+    window = np.hanning(size + 1)[:size].astype(np.float32)
+    many = int(len(sound) * by)
+    x = np.pad(np.asarray(sound, np.float32), (seek, size + 2 * seek + half))
+    out, weight = np.zeros(many + 2 * size, np.float32), np.zeros(many + 2 * size, np.float32)
+    at, follows = 0, None  # where the piece begins in the old sound, and what would follow the last piece there
+    for to in range(0, many, half):
+        at = min(int(to / by), len(sound) - 1) + seek
+        if follows is not None:
+            near = x[at - seek:at + seek + size]
+            if len(near) >= size + 1 and np.any(follows):
+                fits = np.correlate(near, follows[:size], "valid")
+                power = np.convolve(near ** 2, np.ones(size, np.float32), "valid")
+                at += int(np.argmax(fits / np.sqrt(np.maximum(power, 1e-9)))) - seek
+        piece = x[at:at + size]
+        if len(piece) < size:
+            break
+        out[to:to + size] += piece * window
+        weight[to:to + size] += window
+        follows = x[at + half:at + half + size]
+        if len(follows) < size:
+            follows = np.pad(follows, (0, size - len(follows)))
+    return (out / np.maximum(weight, 0.05))[:many]

@@ -32,6 +32,10 @@
 .cl-screen { box-sizing: border-box; height: 100dvh; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: var(--uav-s-3); padding: var(--uav-s-4); background: var(--uav-stage); }
 .cl-screen__stage { min-height: 0; container-type: size; display: grid; place-items: center; }
 .cl-screen .cl-stage { width: min(100cqw, 100cqh * 16 / 9); box-shadow: var(--uav-shadow-pop); }
+/* A question of a quiz in class (module 5) beside the teacher, never over his face, never with its answer. */
+.cl-screen__stage--quiz { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: var(--uav-s-4); }
+.cl-screen__stage--quiz .cl-stage { width: min(54cqw, 100cqh * 16 / 9); }
+.cl-screen__quiz { width: 100%; max-height: 100cqh; overflow: auto; }
 .cl-screen--wrong { height: auto; min-height: 100dvh; display: block; color: #fff; }
 .cl-screen--wrong a, .cl-screen__over a { color: #fff; }
 .cl-screen__over { margin: 0; color: #fff; font-size: var(--uav-fs-lg); }
@@ -101,6 +105,8 @@
   .cl-keys { display: none; }
   .cl-screen { padding: var(--uav-s-2); height: auto; min-height: 100dvh; overflow: visible; grid-template-rows: auto auto auto; }
   .cl-screen__stage { container-type: normal; }
+  .cl-screen__stage--quiz { grid-template-columns: minmax(0, 1fr); }
+  .cl-screen__quiz { max-height: none; }
   .cl-screen .cl-stage { width: 100%; }
   .cl-join img { width: 88px; height: 88px; }
 }

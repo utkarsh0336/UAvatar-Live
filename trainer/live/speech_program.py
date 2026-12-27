@@ -1,6 +1,6 @@
 """Listens and speaks, in the Python that has faster-whisper and Kokoro (envs/speech), never in the service. One JSON line in, one out:
 
-    {"speak": "Three x plus five.", "speed": 1.0, "shown": "3x + 5."}     → {"wav": base64, "seconds": 1.2, "words": [["3x", 0.0, 0.3], ...]}
+    {"speak": "Three x plus five.", "speed": 1.0, "shown": "3x + 5."}     → {"wav": base64, "seconds": 1.2, "words": [["3x", 0.0, 0.3], ...]}     "voice": another one of Kokoro
     {"hear": base64 of 16 bit, 16,000 a second, "hint": "words of the lesson"}   → {"text": "What does three x mean?"}
 
 Nothing is written to a disk: the speech of students is not stored. Taken over from backend/uav_backend/speech.py: English, int8, a second and larger
@@ -45,8 +45,8 @@ def main(models: Path, voice: str) -> None:
             text, sure = max((text, sure), heard(larger, sound, hint), key=lambda t: t[1])
         return {"text": text if sure > HOPELESS else ""}
 
-    def speak(text: str, speed: float, shown: str) -> dict:
-        sound, rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
+    def speak(text: str, speed: float, shown: str, who: str = "") -> dict:
+        sound, rate = kokoro.create(text, voice=who or voice, speed=speed, lang="en-us")
         sound = even(np.asarray(sound, np.float32).reshape(-1), rate)
         seconds = len(sound) / rate
         return {"wav": base64.b64encode(wav(sound, rate)).decode(), "seconds": round(seconds, 3), "words": without_pauses(times(shown or text, [], seconds), sound, rate)}
@@ -56,7 +56,7 @@ def main(models: Path, voice: str) -> None:
     for line in sys.stdin:
         try:
             m = json.loads(line)
-            out = speak(m["speak"], float(m.get("speed", 1)), m.get("shown", "")) if "speak" in m else hear(base64.b64decode(m["hear"]), m.get("hint", ""))
+            out = speak(m["speak"], float(m.get("speed", 1)), m.get("shown", ""), m.get("voice", "")) if "speak" in m else hear(base64.b64decode(m["hear"]), m.get("hint", ""))
         except Exception as e:  # one bad line must not end the lesson
             out = {"problem": type(e).__name__}
         print(json.dumps(out), flush=True)

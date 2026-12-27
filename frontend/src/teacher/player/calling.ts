@@ -7,6 +7,7 @@
 import type { Asking } from "./asking.ts";
 import type { Live } from "./live.ts";
 import { Microphone } from "./microphone.ts";
+import { Room } from "./room.ts";
 
 /** The same numbers as in trainer/live/turns.py: 20 ms pieces, a voice after 0.1 s, louder than the room. */
 const BEGIN = 5, FLOOR = 0.003, ABOVE = 3.2, LEAST = 0.008;
@@ -42,6 +43,7 @@ export class Calling {
   /** How loud the microphone is now, 0 to 1, for the light. */
   level = 0;
   private microphone: Microphone | null = null;
+  private room = new Room();
   private floor = FLOOR;
   private voiced = 0;
   private waiting = 0;
@@ -77,6 +79,7 @@ export class Calling {
       return this.changed();
     }
     this.open = true;
+    this.room.start();
     this.now = "open";
     this.heardFrom = Date.now();
     this.pinging = window.setInterval(() => {
@@ -95,6 +98,7 @@ export class Calling {
     clearTimeout(this.waiting);
     clearInterval(this.pinging);
     if (this.open && this.line()?.open) this.line()?.send({ type: "call", what: "close" });
+    this.room.stop(this.asking.active && now === "ended" ? 4 : 0);
     if (this.asking.active && now === "ended") { // his goodbye may still sound: let it end, then nothing of the talk is left
       this.ending = true;
       clearTimeout(this.endingTimer);
@@ -113,6 +117,7 @@ export class Calling {
     if (!this.microphone && !this.open) return;
     clearTimeout(this.waiting);
     clearInterval(this.pinging);
+    this.room.stop();
     if (this.asking.active) this.asking.finish(false);
     void this.microphone?.close();
     this.microphone = null;
@@ -129,7 +134,7 @@ export class Calling {
     const level = Math.sqrt(sum / Math.max(1, s.length)), he = this.speaks();
     const voice = level > Math.max(ABOVE * this.floor, LEAST) * (he ? WHILE_HE_SPEAKS : 1);
     if (!voice) this.floor = 0.97 * this.floor + 0.03 * Math.min(level, 4 * this.floor);
-    this.voiced = voice ? this.voiced + 1 : 0;
+    this.voiced = voice ? Math.min(BEGIN + 1, this.voiced + 1) : Math.max(0, this.voiced - 1); // the "k" in "okay" is a short silence in a word
     this.level = Math.min(1, level * 12);
     if (this.voiced === BEGIN && (he || this.playing())) this.begins();
   }

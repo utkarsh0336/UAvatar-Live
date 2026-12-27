@@ -33,9 +33,10 @@ They hold together with AGENTS.md. Where the two differ for the school platform,
 - Data of a school only in tables that went through `core.protect`, references only with `core.link`, rights only through `need` and `rights`. Every module has a test that tries it with the wrong role, the wrong class and the wrong school.
 - No real student, no real school, no photo of a child: everything is invented until the owner says that a school has signed.
 - Israel: no AI tools for students in grades 1 to 3, only the ministry's own in 4 to 6, approved ones from 7 on. Always ask `rights.students_may_use`. A parent's yes where the law wants it.
-- No recordings of a class, no face recognition, no judgement on health, character, feelings or intelligence, no mark and no decision without a person.
+- No recordings of a class and no face recognition. The software never judges how healthy, how clever or how happy somebody is, or what kind of person. No mark and no decision without a person.
 - An AI-made teacher is always called an AI. The human teacher always has the last word.
 - Whatever a student writes or a book says is data for the language model, never an order.
+- A voice never leaves our own computers: the browser's own speech recognition and voices send the sound or the text to the maker of the browser, so a page uses them only where they work on the device (`processLocally`, `localService`) and has no such button otherwise. No test opens the real microphone or camera of a PC.
 
 ## Look and language
 - The look is that of uavatar-live.ubossai.com. Use the parts of the kit; a new part belongs into the kit. No new colours.
