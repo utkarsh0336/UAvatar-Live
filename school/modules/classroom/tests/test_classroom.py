@@ -1,8 +1,10 @@
 """The live classroom: a lesson is started, students join, ask without speaking, and the human teacher stops or takes over within a second, always."""
 from __future__ import annotations
 
+import json
 import threading
 import time
+import wave
 
 import pytest
 from pydantic import TypeAdapter
@@ -398,6 +400,98 @@ def test_the_script_has_every_step_with_its_time(client, as_, lesson):
     assert made["title"] == "Find the value of x" and made["steps"][0]["start"] == 0 and made["length"] > 60
     assert all(b["start"] > a["start"] for a, b in zip(made["steps"], made["steps"][1:]))
     assert made["teacher"]["ai"] and "pictures" in made["teacher"]["practice"], "without his folder the page says so"
+
+
+def his_lesson(folder, films: list[dict]) -> dict:
+    """A small finished lesson as module 1 leaves it, with a sound of its own length for every sentence. Gives back the lesson of the school."""
+    for name in ("lesson-audio", "spoken", "speaking"):
+        (folder / name).mkdir(parents=True)
+
+    def sound(path: str, seconds: float) -> str:
+        with wave.open(str(folder / path), "wb") as w:
+            w.setparams((1, 2, 8000, 0, "NONE", ""))
+            w.writeframes(b"\0\0" * round(8000 * seconds))
+        return path
+
+    def step(id: str, event: str, say: str, seconds: float, **more) -> dict:
+        return {"id": id, "event": event, "say": say, "audio": sound(f"lesson-audio/{id}.wav", seconds), "seconds": seconds, "wait": 0.0} | more
+    lesson = {"id": "x", "title": "Small", "steps": [step("s01", "lesson.start", "Hello, class.", 1.5), step("s02", "speak", "Here is our riddle.", 2.0),
+                                                     step("s03", "ask.class", "Which number is it?", 2.0, wait=2.5), step("s04", "board.write", "Three x.", 4.0, line=1)],
+              "questions": [{"id": "q1", "question": "What does three x mean?", "student": "Maya", "ready_sentence": "Good question, Maya.", "ready_sentence_audio": sound("lesson-audio/ready.wav", 1.1),
+                             "answer": ["Three x means three times x.", "It is x, plus x, plus x."], "answer_audio": [sound("lesson-audio/a1.wav", 1.2), sound("lesson-audio/a2.wav", 1.3)],
+                             "then": "Is it clear now?", "then_audio": sound("lesson-audio/then.wav", 1.4), "about": "the lesson", "seconds": 7, "side_note": "3x = x + x + x"},
+                            {"id": "q2", "question": "Who will win the football game tonight?", "student": "Maya", "ready_sentence": None, "answer": ["That is not part of our lesson."],
+                             "answer_audio": [sound("lesson-audio/b1.wav", 1.0)], "about": "something else", "seconds": 2}]}
+    sound("spoken/one.wav", 1.6)
+    (folder / "spoken/one.json").write_text(json.dumps({"text": "Let us look at that together."}), "utf-8")
+    (folder / "lesson.json").write_text(json.dumps(lesson), "utf-8")
+    if films:
+        (folder / "speaking.json").write_text(json.dumps({"cameras": 2, "films": films}), "utf-8")
+    (folder.parents[1] / "avatar.json").write_text(json.dumps({"id": "eitan", "name": "Eitan", "others": [{"id": "lesson", "state": "done", "file": "lesson/try-01/lesson.json"}]}), "utf-8")
+    return lesson
+
+
+def film(id: str, *sentences, cameras=(1, 2), word="", practice=False) -> dict:
+    return {"id": id, "cameras": list(cameras), "what": "speak", "sentences": [dict(zip(("id", "at", "seconds", "text"), s)) for s in sentences], "file": f"speaking/{id}/clip.mp4", "seconds": 9.0,
+            "practice": practice, "word": word, "place": [0, 0, 9, 9], "camera": [0, 0, 9], "near": False}
+
+
+@pytest.fixture
+def module_1(tmp_path, monkeypatch):
+    """His folder, and no service of module 1 beside it."""
+    monkeypatch.setattr(teacher, "alive", lambda: False)
+    return tmp_path / "avatars/eitan/lesson/try-01"
+
+
+def test_every_sentence_of_an_answer_has_its_own_sound(module_1):
+    """Until 27 December 2026 the sounds were one sentence behind the words: he was read as "Three x means three times x." and heard as "Good question, Maya."."""
+    lesson, media = his_lesson(module_1, []), teacher.Media("eitan")
+    look = media.look()
+    made = teacher.script(lesson, look, media, [])
+
+    def said(question: str, name: str = "") -> list[tuple[str, str]]:
+        parts = api.spoken(teacher.from_the_lesson(made, question), "en", name, made["not_sure"], look["sayings"])
+        return [(p["text"], p["audio"].rsplit("/", 1)[-1]) for p in parts]
+    answer = [("Three x means three times x.", "a1.wav"), ("It is x, plus x, plus x.", "a2.wav"), ("Is it clear now?", "then.wav")]
+    assert said("What does 3x mean?") == [("Let us look at that together.", "one.wav"), *answer], "from the room: never the name of the sample's student"
+    assert said("What does 3x mean?", "Noam") == [("Good question, Noam.", ""), *answer]
+    assert said("Who will win the football game tonight?", "Noam") == [("That is not part of our lesson.", "b1.wav")]
+    assert media.seconds("lesson/try-01/lesson-audio/a2.wav") == 1.3 and media.seconds("lesson/try-01/lesson-audio/none.wav") == 0
+
+
+def test_he_pauses_between_two_sentences_and_waits_after_a_question(module_1):
+    lesson, media = his_lesson(module_1, []), teacher.Media("eitan")
+    made = teacher.script(lesson, media.look(), media, [])
+    assert [s["start"] for s in made["steps"]] == [0, 1.85, 4.2, 9.05] and made["length"] == 14.05
+    assert made["films"] == [] and not any(s["film"] for s in made["steps"])
+
+
+def test_the_class_gets_only_films_that_fit(module_1):
+    good = film("good", ("s02", 1.5, 2.0, "Here is our riddle."), ("s03", 4.0, 2.0, "Which number is it?"))
+    lesson = his_lesson(module_1, [good, film("again", ("s01", 0.8, 1.5, "Hello, class."), word="again"), film("practice", ("s01", 0.8, 1.5, "Hello, class."), practice=True),
+                                   film("one-camera", ("s01", 0.8, 1.5, "Hello, class."), cameras=[1]), film("other-sound", ("s04", 0.8, 3.0, "Three x."))])
+    media = teacher.Media("eitan")
+    made = teacher.script(lesson, media.look(), media, [])
+    assert [f["id"] for f in made["films"]] == ["good", "other-sound"] and made["films"][0]["file"] == "lesson/try-01/speaking/good/clip.mp4"
+    assert [(s["film"], s["film_at"], s["start"]) for s in made["steps"]] == [("", 0, 0), ("good", 1.5, 1.85), ("good", 4.0, 4.35), ("", 0, 9.2)], "in one film: the pause with which he was filmed"
+    (module_1 / "speaking.json").write_text('{"films": [{"id": "broken"}]}', "utf-8")
+    assert media.films("lesson/try-01/lesson.json") == []
+
+
+def test_after_a_break_he_begins_the_sentence_again(client, as_, lesson):
+    """And half a line does not stay on the board meanwhile: "x = 1" of "x = 15 / 3" would be a wrong result."""
+    running(client, as_, lesson)
+    steps = client.get(f"/classroom/sessions/{lesson['id']}/script", headers=as_("teacher@haifa")).json()["steps"]
+    writes = next(s for s in steps if s["event"] == "board.write")
+
+    def stopped(t: float) -> float:
+        with db.pool().connection() as c:
+            c.execute("update classroom.run set position = %s, since = now() where session_id = %s", (t, lesson["id"]))
+        t = do(client, as_, lesson, "stop").json()["clock"]["t"]
+        do(client, as_, lesson, "go_on")
+        return t
+    assert stopped(writes["start"] + 1) == writes["start"]
+    assert stopped(writes["start"] + writes["seconds"] + 0.05) >= writes["start"] + writes["seconds"] + 0.05, "the sentence was over: he goes on"
 
 
 def test_the_messages_to_module_1_keep_its_contract():

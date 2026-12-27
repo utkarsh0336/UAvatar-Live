@@ -4,8 +4,9 @@ import { Offered } from "../../kit/offers";
 import { useTexts } from "../../kit/texts";
 import { moreTime } from "../../kit/parts";
 import { Icon } from "../../kit/ui";
-import { clockNow, fileOf, isHushed, sing, stepAt, unhush, useChannel, voice as newVoice, type Answer, type Clock, type Filmed, type Message, type Script, type Session, type State } from "./live";
-import { Behind, boardAt, change, Clip, drawBoard, drawTitle, Film, filmsSoon, lookFor, noteAt, penAt, room, seenAt, seenSaying, STAGE, Still, type Figure, type Seen } from "./stage";
+import { awake, clockNow, fileOf, isHushed, sing, stepAt, unhush, useChannel, voice as newVoice, type Answer, type Clock, type Filmed, type Message, type Script, type Session, type State } from "./live";
+import { Behind, boardAt, change, Clip, drawBoard, drawTitle, Film, lookFor, noteAt, penAt, room, STAGE, Still, type Figure } from "./stage";
+import { filmsSoon, seenAt, seenSaying, type Seen } from "./films";
 
 /** Everything a screen knows about the running lesson, from the service and from its channel. One channel per page. */
 export interface Lesson {
@@ -73,6 +74,9 @@ export function useLesson(id: string, screen: "board" | "console" | "student", o
   return { session, script, error, ...live, answer, said, listening, line, again: useCallback(() => setTurn((n) => n + 1), []) };
 }
 
+/** A sound that comes so many seconds late begins with its first word all the same: the pause after the sentence is long enough for it. */
+const LATE = 0.34;
+
 /** What the screen shows at this moment, worked out from the lesson and the clock. */
 function momentOf(lesson: Lesson, now: number) {
   const { script, state } = lesson;
@@ -118,7 +122,8 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
   const voice = useRef<HTMLAudioElement | null>(null);
   const playing = useRef("");
   const saying = useRef<{ text: string; heard: boolean; part: number; since: number } | null>(null); // the sentence of an answer that he says now
-  const quiet = !sound || lesson.muted;
+  const quiet = !sound || lesson.muted, open = sound && lesson.state !== "ended";
+  useEffect(() => (open ? awake() : undefined), [open]);
   const lessonRef = useRef(lesson);
   lessonRef.current = lesson;
 
@@ -128,7 +133,7 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
     const ctx = canvas.current.getContext("2d")!, sheet = Object.assign(document.createElement("canvas"), { width: STAGE.width, height: STAGE.height }).getContext("2d")!;
     let frame = 0, last: Figure | null = null, now: Figure | null = null, changed = 0, before = performance.now(), place: [number, number] = [0, 0], left: [number, number] = [0, 0];
     const behind = new Behind(), films = sound && !!script.films?.length; // his films belong to his voice: only a screen on which he is heard shows them
-    let camera: Seen["camera"] = "board", looked = 0;
+    let camera: Seen["camera"] = "board", looked = 0, stood = -1;
     const tick = () => {
       const l = lessonRef.current, m = momentOf(l, performance.now());
       if (m) {
@@ -202,10 +207,11 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
               void fileOf(sessionId, step.audio).then((url) => {
                 if (voice.current !== a || !url) return;
                 a.src = url;
-                a.currentTime = Math.max(0, momentOf(lessonRef.current, performance.now())!.at.t - step.start);
+                const late = momentOf(lessonRef.current, performance.now())!.at.t - step.start;
+                a.currentTime = late < LATE ? 0 : late;
                 void sing(a).catch(() => undefined);
               });
-            } else if (audio && audio.src && !audio.paused && Math.abs(audio.currentTime - into) > 0.35 && into < (audio.duration || 99)) audio.currentTime = into;
+            } else if (audio && audio.src && !audio.paused && audio.currentTime !== stood && Math.abs(audio.currentTime - into) > 0.6 && into < (audio.duration || 99)) audio.currentTime = stood = into; // a sound that does not move yet is waiting for the loudspeaker: it is not sent on again and again
             else if (audio && audio.src && audio.paused && !isHushed() && into < (audio.duration || 0) - 0.2) void sing(audio).catch(() => undefined);
           } else if (audio && playing.current && !playing.current.startsWith("answer:")) {
             audio.pause();

@@ -116,6 +116,24 @@ export function silence() {
   document.querySelectorAll("audio").forEach((a) => a.pause());
 }
 export const unhush = () => void (hushed = false);
+/**
+ * Keeps the loudspeaker of this device awake while a lesson is open, with a sound that nobody hears. Else it needs a moment to wake up at each sentence, and the first syllable is
+ * lost. A browser that wants a click first gets it with the next one. Gives back what ends it.
+ */
+export function awake(): () => void {
+  const context = new AudioContext(), source = context.createConstantSource(), quiet = context.createGain();
+  quiet.gain.value = 0.00001;
+  source.connect(quiet).connect(context.destination);
+  source.start();
+  const on = () => void (context.state === "suspended" && context.resume().catch(() => undefined));
+  addEventListener("pointerdown", on);
+  addEventListener("keydown", on);
+  return () => {
+    removeEventListener("pointerdown", on);
+    removeEventListener("keydown", on);
+    void context.close().catch(() => undefined);
+  };
+}
 /** One voice at a time: before one starts, every other one stops. Nothing starts while the page is silenced. */
 export function sing(a: HTMLAudioElement) {
   if (hushed) return Promise.resolve();
