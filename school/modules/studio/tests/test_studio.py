@@ -75,6 +75,7 @@ def test_from_pictures_to_a_finished_avatar_and_away_with_all_its_files(client, 
     a = client.post(f"/studio/avatars/{a['id']}/train", headers=me).json()
     assert a["state"] == "second_yes" and a["clips"] and a["poses"]
     a = client.post(f"/studio/avatars/{a['id']}/finish", headers=me).json()
+    assert a["in_use"] is False, "no class or lesson can choose it, and the page says why"
     assert a["state"] == "ready"
     assert [x["id"] for x in client.get("/studio/avatars", headers=me).json()["avatars"]][0] == a["id"]
 

@@ -665,6 +665,10 @@ function Look({ a, busy, act }: StepProps) {
   );
 }
 
+/** What the voice says, in one language: a name in Hebrew or Arabic letters does not fit into the English sentence, so the sentence with the name is left out. */
+const OTHER = /[\u0590-\u06ff]/;
+const inOneLanguage = (says = "") => (OTHER.test(says) ? says.split(/(?<=[.!?])\s+/).filter((s) => !OTHER.test(s)).join(" ") : says);
+
 function HearIt({ a }: { a: Detail }) {
   const { t } = useTexts();
   const voice = a.voices.find((v) => v.id === a.voice);
@@ -674,7 +678,7 @@ function HearIt({ a }: { a: Detail }) {
       <Icon name="voice" size={22} />
       <div>
         <b>{t("studio.hear")}</b>
-        <span className="sd-small" dir="auto">{voice?.says}</span>
+        <span className="sd-small" dir="auto">{inOneLanguage(voice?.says)}</span>
       </div>
       <Hear avatar={a.id} path={a.sound} speed={a.speed} />
       {a.language !== "en" && <p className="sd-small sd-hear__note">{t("studio.voice.english")}</p>}
@@ -700,6 +704,7 @@ function Ready({ a }: StepProps) {
       <Card title={t(a.practice ? "studio.ready.title_practice" : "studio.ready.title")}>
         <p className="sd-lead">{t("studio.ready.about")}</p>
         {a.practice && <Notice title={t("studio.ready.practice")}><p>{t("studio.real.needs")}</p><p>{t("studio.ready.now")}</p></Notice>}
+        {!a.in_use && <Notice kind="info" title={t("studio.ready.no_class")}>{t(a.practice ? "studio.ready.no_class.practice" : "studio.ready.no_class.why")}</Notice>}
         <HearIt a={a} />
       </Card>
       <Results a={a} />

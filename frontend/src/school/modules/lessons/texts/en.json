@@ -35,6 +35,7 @@
   "lessons.practice.text": "{n} practice lessons for Class 8 maths were written by an AI from a free book, and a program checked every fact and every sum. They wait for a maths teacher before a class sees them.",
   "lessons.new.title": "Make a lesson",
   "lessons.new.about": "Choose a chapter of a book that UAvatar's knowledge admin attached to your avatar. The lesson is made, checked by a program and waits for your approval.",
+  "lessons.new.avatar_hint": "Here are the avatars that your school uses. One that you made yourself is not among them yet: its page under “My avatars” says why.",
   "lessons.new.avatar": "Avatar",
   "lessons.new.set": "Set of books",
   "lessons.new.set_hint": "Only UAvatar's knowledge admin attaches sets to an avatar. You choose among them.",

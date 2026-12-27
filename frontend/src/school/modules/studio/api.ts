@@ -71,6 +71,8 @@ export interface Detail extends Mine {
   lessons: { name: string; subject: string; grade: number | null; language: string; version: string }[];
   request: { id: string; place: string; state: "waiting" | "yes" | "no" | "withdrawn"; asked_at: string; answer: string } | null;
   stand_in: boolean;
+  /** Can a class or a lesson choose it? */
+  in_use: boolean;
 }
 export interface Upload {
   file: string;

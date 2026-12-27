@@ -241,7 +241,7 @@ function New({ me }: { me: Me }) {
       {sources && (
         <Card>
           <form className="ks-form" onSubmit={make}>
-            <Select label={t("lessons.new.avatar")} value={chosen?.id ?? ""} onChange={(e) => (setAvatar(e.target.value), setSet(""), setBookId(""), setChapter(""))}
+            <Select label={t("lessons.new.avatar")} hint={t("lessons.new.avatar_hint")} value={chosen?.id ?? ""} onChange={(e) => (setAvatar(e.target.value), setSet(""), setBookId(""), setChapter(""))}
               options={sources.map((s) => ({ value: s.id, label: s.name }))} />
             {chosen && !chosen.sets.length && (
               <Notice kind="info" title={t("lessons.new.no_set", { name: chosen.name })}>
