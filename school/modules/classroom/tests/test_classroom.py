@@ -166,9 +166,11 @@ def test_mute_and_one_step_back(client, as_, lesson):
     with db.pool().connection() as c:
         c.execute("update classroom.run set position = 12, since = now() where session_id = %s", (lesson["id"],))
     api._scripts.clear()
+    began = time.monotonic()
     back = do(client, as_, lesson, "back").json()["clock"]["t"]
+    took = time.monotonic() - began  # his clock runs on while the answer is made: a full PC needs longer
     steps = client.get(f"/classroom/sessions/{lesson['id']}/script", headers=as_("teacher@haifa")).json()["steps"]
-    assert any(abs(s["start"] - back) < 0.2 for s in steps) and back <= 12, (back, [s["start"] for s in steps])
+    assert any(-0.2 < back - s["start"] < took + 0.2 for s in steps) and back <= 12, (back, took, [s["start"] for s in steps])
 
 
 def test_the_screens_get_every_message_after_a_broken_line(client, as_, lesson):

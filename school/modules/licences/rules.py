@@ -51,8 +51,8 @@ def keep_days() -> int:
 
 
 def keep_days_decided() -> bool:
-    """False as long as the number is the stand-in: the pages then say so, and never show 365 days as a fact."""
-    return ask("safety.keep_days", "licence_ended", stand_in=None) is not None
+    """False as long as the number is only a proposal (module 14, until the owner and a lawyer have said yes): the pages then say so, and never show 365 days as a fact."""
+    return ask("safety.keep_decided", "licence_ended", stand_in=False)
 
 
 def state_of(starts_on: date | None, ends_on: date | None, ended_on: date | None, today: date) -> str:

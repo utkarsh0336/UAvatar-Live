@@ -443,5 +443,5 @@ def test_a_lesson_planned_before_the_end_cannot_start_after_it(client, as_, monk
 
 
 def test_the_pages_say_that_the_days_of_old_data_are_a_stand_in(client, as_):
-    assert client.get("/licences/overview", headers=as_(ADMIN)).json()["keep_days_decided"] is False, "module 14 is not there yet: the owner decides"
+    assert client.get("/licences/overview", headers=as_(ADMIN)).json()["keep_days_decided"] is False, "module 14's number is a proposal: the owner and a lawyer decide"
     assert client.get("/licences/overview", headers=as_(ADMIN)).json()["switches"] == len(rules.SWITCHES)
