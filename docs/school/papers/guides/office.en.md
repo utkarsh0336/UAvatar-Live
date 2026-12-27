@@ -59,7 +59,7 @@ You keep the lists of your school and give your people their first sign-in. Nobo
 
 ## When the internet is weak or gone <!-- box: Answers that are kept on the device while the internet is gone. -->
 
-- [Connection and sync](#/box): under "Has everything arrived?" you see whether an answer of a student still waits on a device. Answers stay there without a line and are sent once, when it is back.
+- [Connection and answers](#/box): under "Has everything arrived?" you see whether an answer of a student still waits on a device. Answers stay there without a line and are sent once, when it is back.
 
 ## Also in your menu
 

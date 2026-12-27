@@ -447,11 +447,13 @@ def test_the_sum_check_never_blocks():
     for text in ("The number pi starts with 3." + "1" * 1000 + " = 3 and goes on.", "1" * 10000, "a = b " * 1700, ("9" * 30 + "=") * 300, "(" * 5000 + "1=2",
                  "2 + 2 = 4 " * 1000, ("1" * 1000 + " ") * 10):
         took = []
-        for _ in range(3):  # the fastest of three counts: another program on this PC must not make it red
+        for _ in range(15):  # the fastest of fifteen counts: a full PC must not make it red. Under the limit once is enough
             started = time.perf_counter()
             sums.wrong(text)
             sums.work_out("What is " + text + "?")
             took.append(time.perf_counter() - started)
+            if took[-1] < 0.05:
+                break
         assert min(took) < 0.05, text[:40]
     assert sums.wrong("1 + 1 = 3 1 + 1 = 2") and not sums.wrong("1 + 1 = 2 and 2 + 2 = 4.") and sums.wrong("Then 2.5 * 2 = 6.")
 

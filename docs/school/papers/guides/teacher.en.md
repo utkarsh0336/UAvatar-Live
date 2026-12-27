@@ -59,7 +59,7 @@ The AI teacher works for you: you lead the lesson and you decide. First version 
 ## When the internet is weak or gone <!-- box: Answers that are kept on the device while the internet is gone. -->
 
 1. A sign at the top of every page says "Online", "Weak line" or "Offline". Without a line the answers of your students stay on their devices and are sent once, when the line is back.
-2. [Connection and sync](#/box): under "Has everything arrived?" you see whether an answer still waits on a device, and whose device is away.
+2. [Connection and answers](#/box): under "Has everything arrived?" you see whether an answer still waits on a device, and whose device is away.
 3. Try it before you need it: "Cut the line", and afterwards "Normal line".
 
 ## The classroom camera <!-- camera: The classroom camera that counts people and raised hands. -->
