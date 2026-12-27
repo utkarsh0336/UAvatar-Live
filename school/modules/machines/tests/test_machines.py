@@ -27,7 +27,7 @@ ADMIN = {"X-Stand-In": "platform@uavatar"}
 LOOK = look.everything  # the real one; the tests put a stand-in in its place
 EVERYBODY = ["admin@haifa", "principal@haifa", "trustee@haifa", "teacher@haifa", "teacher2@haifa", "parent@haifa", "student1@haifa", "admin@bergen", "teacher@bergen", "student1@bergen"]
 CALLS = [("GET", "/machines/state", None), ("POST", "/machines/check", {}), ("GET", "/machines/alarms", None),
-         ("POST", "/machines/alarms/00000000-0000-0000-0000-000000000000/read", None), ("POST", "/machines/alarms/00000000-0000-0000-0000-000000000000/acknowledge", {"note": ""})]
+         ("POST", "/machines/alarms/over/seen", None), ("POST", "/machines/alarms/00000000-0000-0000-0000-000000000000/acknowledge", {"note": ""})]
 
 
 def seen(**states) -> list[look.Seen]:
@@ -155,7 +155,7 @@ def test_the_page_shows_every_thing_with_its_state_and_since_when(client, monkey
     assert things["acecloud"]["state"] == "not_set_up"
     assert things["school"]["state"] == "works"
     assert state["looks_only"] is True and state["stand_in"] is True
-    assert state["alarms"] == {"open": 1, "unread": 1, "urgent": 1}
+    assert state["alarms"] == {"open": 1, "over": 0, "urgent": 1}
     first = things["trainer"]["since"]
     time.sleep(0.05)
     again = {t["what"]: t for t in client.post("/machines/check", headers=ADMIN, json={}).json()["things"]}
@@ -300,7 +300,7 @@ def test_an_alarm_is_one_event_with_a_beginning_and_an_end(client):
     for _ in range(3):
         watch.save(seen(database="down"))
     assert len(listed(client)) == 1, "acknowledged stays acknowledged while the same fault lasts"
-    assert shows(client)["alarms"] == {"open": 0, "unread": 0, "urgent": 0}
+    assert shows(client)["alarms"] == {"open": 0, "over": 0, "urgent": 0}
     watch.save(seen())
     assert listed(client)[0]["cleared_at"], "over when it is over, also after it was acknowledged"
     watch.save(seen(database="down"))
@@ -308,13 +308,12 @@ def test_an_alarm_is_one_event_with_a_beginning_and_an_end(client):
     assert len(again) == 2 and again[0]["read_at"] is None and again[0]["id"] != first[0]["id"], "a new outage is a new alarm, not read yet"
 
 
-def test_an_alarm_that_was_read_does_not_come_back_as_read(client):
+def test_an_alarm_that_is_over_does_not_begin_again(client):
     watch.save(seen(database="down"))
-    client.post(f"/machines/alarms/{listed(client)[0]['id']}/read", headers=ADMIN)
     watch.save(seen())
     watch.save(seen(database="down"))
     alarms = listed(client)
-    assert len(alarms) == 2 and shows(client)["alarms"] == {"open": 2, "unread": 1, "urgent": 1}
+    assert len(alarms) == 2 and shows(client)["alarms"] == {"open": 2, "over": 1, "urgent": 1}
     with pytest.raises(psycopg.errors.RaiseException), watch.connection() as c:
         c.execute("update machines.alarm set cleared_at = null where cleared_at is not null")
 
@@ -328,25 +327,47 @@ def test_what_is_not_checked_ends_no_alarm(client):
 
 
 def test_a_practice_alarm_is_one_that_the_watch_could_raise(client):
+    assert practice.build() is True
     found = [a for a in client.get("/machines/alarms", headers=ADMIN).json()["alarms"] if a["practice"]]
     assert {(a["kind"], a["about"]) for a in found} >= {("down", "trainer"), ("memory", "memory"), ("disk", "disk")}
     assert all(a["why"] != "trainer_off" for a in found), "normally off is no alarm, so no practice alarm may say so"
 
 
-def test_memory_gets_worse_and_better(client):
-    low = lambda state, share: [look.Seen("memory", "pc", state, "memory_low" if state == "slow" else "memory_very_low" if state == "down" else "", {"free_share": share})]
-    watch.save(low("slow", 0.11))
-    watch.save(low("works", 0.125))
-    watch.save(low("slow", 0.11))
-    assert len(listed(client)) == 1 and listed(client)[0]["cleared_at"] is None, "up and down around the line is one shortage"
+def low(state: str, share: float) -> list[look.Seen]:
+    return [look.Seen("memory", "pc", state, "memory_low" if state == "slow" else "memory_very_low" if state == "down" else "", {"free_share": share})]
+
+
+def test_a_shortage_of_memory_is_an_alarm_after_five_minutes_and_one_alarm(client):
+    began, minute = datetime.now(UTC) - timedelta(hours=2), timedelta(minutes=1)
+    when = lambda m: began + m * minute
+    for m in range(0, 5):
+        watch.save(low("slow" if m % 2 else "down", 0.11), at=when(m))
+    assert listed(client) == [], "four minutes are no alarm yet"
+    watch.save(low("works", 0.2), at=when(5))
+    for m in range(6, 11):
+        watch.save(low("slow", 0.11), at=when(m))
+    assert listed(client) == [], "after a pause the five minutes begin again"
+    watch.save(low("slow", 0.11), at=when(11))
+    assert [(a["level"], datetime.fromisoformat(a["raised_at"])) for a in listed(client)] == [("warn", when(6))], "it says when the trouble really began"
+    for m in range(12, 30):  # up and down, as on a practice PC all day long
+        watch.save(low("works", 0.4) if m % 3 else low("slow", 0.1), at=when(m))
+    assert len(listed(client)) == 1 and listed(client)[0]["cleared_at"] is None, "one trouble is one alarm, not six"
+    for m in range(30, 37):
+        watch.save(low("works", 0.4), at=when(m))
+    assert [datetime.fromisoformat(a["cleared_at"]) for a in listed(client)] == [when(28)], "over after five good minutes"
+    watch.save(low("slow", 0.1), at=when(40))
+    watch.save(low("slow", 0.1), at=when(50))
+    assert len(listed(client)) == 1, "nobody looked for ten minutes: nobody knows whether it lasted"
+
+
+def test_memory_gets_worse_after_the_warning_was_acknowledged(client):
+    began = datetime.now(UTC) - timedelta(hours=1)
+    for m in range(6):
+        watch.save(low("slow", 0.11), at=began + timedelta(minutes=m))
     client.post(f"/machines/alarms/{listed(client)[0]['id']}/acknowledge", headers=ADMIN, json={"note": ""})
-    watch.save(low("down", 0.03))
+    watch.save(low("down", 0.03), at=began + timedelta(minutes=6))
     alarms = listed(client)
-    assert [a["level"] for a in alarms] == ["urgent", "warn"] and alarms[0]["read_at"] is None, "a warning that was acknowledged and gets urgent is news"
-    watch.save(low("slow", 0.10))
-    assert listed(client)[0]["level"] == "urgent", "a level does not sink by itself"
-    watch.save(low("works", 0.4))
-    assert all(a["cleared_at"] for a in listed(client))
+    assert [a["level"] for a in alarms] == ["urgent", "warn"] and alarms[0]["acknowledged_at"] is None, "a warning that was acknowledged and gets urgent is news"
 
 
 def test_the_service_of_the_avatar_is_off_until_it_was_on_and_fell(client, monkeypatch):
@@ -361,15 +382,45 @@ def test_the_service_of_the_avatar_is_off_until_it_was_on_and_fell(client, monke
     assert (fell["state"], fell["why"]) == ("down", "trainer_fell") and fell["answered_at"]
     assert [(a["about"], a["level"]) for a in listed(client)] == [("trainer", "urgent")]
     assert trainer()["state"] == "down", "still down at the next look"
-    watch._before.clear()  # a new start of the service does not forget it
-    assert trainer()["state"] == "down" and len(listed(client)) == 1
     now["trainer"] = "works"
     assert trainer()["state"] == "works" and listed(client)[0]["cleared_at"]
-    with db.pool().connection() as c:
-        c.execute("update machines.state set checked_at = now() - interval '1 day'")
-    watch._before.clear()
+    watch._before.clear()  # a new run of the service, in which it was never on
     now["trainer"] = "off"
-    assert trainer()["state"] == "off", "it was on yesterday: that is no fall of today"
+    assert trainer()["state"] == "off" and len(listed(client)) == 1, "never on in this run of the service: off, no fall"
+
+
+def test_a_service_that_was_ended_on_purpose_is_off_and_no_outage(client, monkeypatch):
+    now = {"trainer": "works"}
+    monkeypatch.setattr(look, "everything", lambda: seen(**now))
+    watch.look_now(counts=True)
+    now["trainer"] = "off"
+    watch.look_now(counts=True)
+    fell = listed(client)[0]
+    client.post(f"/machines/alarms/{fell['id']}/acknowledge", headers=ADMIN, json={"note": "Ended on purpose."})
+    trainer = lambda: {t["what"]: t for t in shows(client)["things"]}["trainer"]
+    assert trainer()["state"] == "off", "at once, not at the next look"
+    for _ in range(3):
+        watch.look_now(counts=True)
+    assert trainer()["state"] == "off" and len(listed(client)) == 1 and listed(client)[0]["cleared_at"]
+    counted = {a["what"]: a for a in shows(client)["availability"]}["trainer"]
+    assert (counted["checks"], counted["good"]) == (2, 1), "the looks after it count for nothing"
+    with db.platform() as c:
+        assert c.execute("select machines.health() as word").fetchone()["word"] == "good", "no school needs a look because of it"
+    now["trainer"] = "works"
+    watch.look_now()
+    now["trainer"] = "off"
+    watch.look_now()
+    assert trainer()["state"] == "down" and len(listed(client)) == 2, "it was on again and fell again: that is new"
+
+
+def test_all_that_is_over_with_one_click(client):
+    watch.save(seen(pages="down", knowledge="down"))
+    watch.save(seen(database="down"))
+    assert [bool(a["cleared_at"]) for a in listed(client)] == [False, True, True], "what still burns stands first"
+    assert client.post("/machines/alarms/over/seen", headers=ADMIN).json() == {"n": 2}
+    left = listed(client)
+    assert [(a["about"], bool(a["acknowledged_at"])) for a in left][0] == ("database", False) and all(a["acknowledged_by"] == "Platform Practice" for a in left[1:])
+    assert client.post("/machines/alarms/over/seen", headers=ADMIN).json() == {"n": 0}
 
 
 def test_no_alarm_for_what_is_not_set_up_or_a_busy_processor(client):
@@ -377,11 +428,9 @@ def test_no_alarm_for_what_is_not_set_up_or_a_busy_processor(client):
     assert client.get("/machines/alarms", headers=ADMIN).json()["total"] == 0
 
 
-def test_read_and_acknowledge_with_a_note_in_the_log(client):
+def test_acknowledge_with_a_note_in_the_log(client):
     watch.save(seen(database="down"))
     alarm = client.get("/machines/alarms", headers=ADMIN).json()["alarms"][0]
-    read = client.post(f"/machines/alarms/{alarm['id']}/read", headers=ADMIN).json()
-    assert read["read_at"] and read["read_by"] == "Platform Practice" and read["acknowledged_at"] is None
     too_long = client.post(f"/machines/alarms/{alarm['id']}/acknowledge", headers=ADMIN, json={"note": "x" * 501})
     assert too_long.status_code == 422
     done = client.post(f"/machines/alarms/{alarm['id']}/acknowledge", headers=ADMIN, json={"note": "  The database was started again.  "}).json()
@@ -392,10 +441,10 @@ def test_read_and_acknowledge_with_a_note_in_the_log(client):
         c.execute("update machines.alarm set note = 'changed later' where id = %s", (alarm["id"],))
     with db.pool().connection() as c:
         log = [r["what"] for r in c.execute("select what from core.platform_audit where target = %s order by n", (alarm["uid"],)).fetchall()]
-    assert log == ["machines.alarm_read", "machines.alarm_acknowledged"]
+    assert log == ["machines.alarm_acknowledged"]
     zero = client.post(f"/machines/alarms/{alarm['id']}/acknowledge", headers=ADMIN, json={"note": "a\u0000b"})
     assert zero.status_code == 422 and zero.json()["field"] == "note", "a sign that the database cannot keep is a wrong note, not a mistake of the service"
-    assert client.post("/machines/alarms/00000000-0000-0000-0000-000000000000/read", headers=ADMIN).json()["code"] == "no_alarm"
+    assert client.post("/machines/alarms/00000000-0000-0000-0000-000000000000/acknowledge", headers=ADMIN, json={"note": ""}).json()["code"] == "no_alarm"
 
 
 def test_of_many_acknowledges_at_once_one_counts(client):
@@ -411,7 +460,7 @@ def test_the_number_of_open_alarms_on_the_start_page(client):
     assert [(s["key"], s["n"]) for s in step()] == [("machines", None)], "nothing there without an alarm"
     watch.save(seen(database="down", pages="down", ledger="down"))
     first = client.get("/home/start", headers=ADMIN).json()["steps"][0]
-    assert (first["key"], first["path"], first["n"]) == ("alarms", "/machines", 2), "the alarm about the ledger is only for the real admin"
+    assert (first["key"], first["path"], first["n"]) == ("alarms", "/machines?tab=alarms", 2), "the alarm about the ledger is only for the real admin"
     admin = two_factors()
     with db.platform() as c:
         assert offers.alarms(c, admin) == 3
@@ -593,6 +642,28 @@ def test_a_run_that_module_1_has_closed_after_its_proof_is_over(tmp_path):
     assert (look.modal().state, look.modal().why) == ("works", "nothing_runs")
 
 
+def test_a_look_without_a_clear_answer_counts_as_may_still_run(tmp_path, monkeypatch, real_checks):
+    book(tmp_path / "trainer/rented/modal", [1.0], 50.0)
+    monkeypatch.setattr(proof, "LONGEST", 0.5)
+    monkeypatch.setenv("MACHINES_PROOF", json.dumps([sys.executable, "-c", "import time; time.sleep(5)"]))
+    state = modal_of(real_look(monkeypatch))
+    assert state == ("down", "look_unclear", "may_run") and rented_alarms() == [("may_run", "look_unclear", False)]
+    monkeypatch.setattr(proof, "LONGEST", 60)
+    modal_says(monkeypatch, runs=False)
+    assert modal_of(real_look(monkeypatch))[0] == "works" and rented_alarms() == [("may_run", "look_unclear", True)], "only a clear look ends it"
+
+
+def test_the_look_at_modal_never_writes_into_module_1s_ledger(tmp_path, monkeypatch):
+    folder = tmp_path / "trainer/rented/modal"
+    book(folder, [1.0], 50.0)
+    before = (folder / "ledger.json").read_bytes()
+    monkeypatch.setenv("TOLD", str(tmp_path / "told"))
+    program = ("import json, os, pathlib; f = pathlib.Path(os.environ['UAVATAR_TRAINER_DATA']) / 'rented/modal'; pathlib.Path(os.environ['TOLD']).write_bytes((f / 'ledger.json').read_bytes()); "
+               "(f / 'ledger.json').write_text('{}'); print(json.dumps(dict(nothing_runs=True, containers=0)))")
+    assert proof._real([sys.executable, "-c", program])["nothing_runs"] is True
+    assert (folder / "ledger.json").read_bytes() == before == (tmp_path / "told").read_bytes(), "it read the same ledger, and in a new month it may begin a new one: on its copy"
+
+
 def test_the_look_at_modal_ends_in_the_service_as_the_app_starts_it(tmp_path):
     """`python -m school` holds a line to the input of the service, which waits on it in a thread. A child that inherits it hangs on Windows until the app ends."""
     program = f"""import json, os, sys, threading, time
@@ -701,8 +772,7 @@ def test_a_stand_in_gets_none_of_the_owners_runs_looks_and_money(tmp_path, clien
     assert (things["modal"]["state"], state["proof"]["last"], state["alarms"]["open"]) == ("not_checked", None, 0)
     with watch.connection() as c:
         id = c.execute("select id from machines.alarm where about = 'modal'").fetchone()["id"]
-    for way in ("read", "acknowledge"):
-        assert client.post(f"/machines/alarms/{id}/{way}", headers=ADMIN, json={"note": ""}).status_code == 404
+    assert client.post(f"/machines/alarms/{id}/acknowledge", headers=ADMIN, json={"note": ""}).status_code == 404
 
 
 def test_a_stand_in_does_not_see_which_rented_machines_module_1_has_at_work(client):

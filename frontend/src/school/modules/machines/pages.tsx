@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { call, Refused, useCall } from "../../kit/api";
 import type { Page } from "../../kit/pages";
+import { useAddress } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { BarChart, Busy, Button, Card, Check, Dialog, Empty, Notice, PageHead, Pager, Pill, Progress, Table, Tabs, tell, TextInput, Wrong } from "../../kit/ui";
-import { apart, ASK_EVERY, GIVE_UP_AFTER, heardGood, heardNothing, lineOf, shown, type Heard, type Line, type StateWord, type Thing } from "./fresh";
+import { TAB_OF, apart, ASK_EVERY, GIVE_UP_AFTER, heardGood, heardNothing, lineOf, shown, tabIn, troubles, unsure, type Heard, type Line, type StateWord, type TabId, type Thing, type Trouble } from "./fresh";
 import "./machines.css";
 
 /**
@@ -46,7 +47,7 @@ interface State {
   availability: Availability[];
   money: Money;
   proof: { running: boolean; practice?: boolean; last: Proof | null };
-  alarms: { open: number; unread: number; urgent: number };
+  alarms: { open: number; over: number; urgent: number };
   stand_in: boolean;
 }
 interface Alarm {
@@ -59,8 +60,6 @@ interface Alarm {
   practice: boolean;
   raised_at: string;
   cleared_at: string | null;
-  read_at: string | null;
-  read_by: string | null;
   acknowledged_at: string | null;
   acknowledged_by: string | null;
   note: string;
@@ -79,8 +78,6 @@ interface Run {
   limit: number;
   over: boolean;
 }
-type TabId = "services" | "gpus" | "pc" | "money" | "alarms";
-
 const KIND: Record<StateWord, "good" | "warning" | "bad" | "info"> = { works: "good", slow: "warning", down: "bad", off: "info", not_checked: "info", not_set_up: "info" };
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
 
@@ -102,14 +99,16 @@ function StateOf({ thing }: { thing: Thing }) {
   const good = thing.state === "works" || thing.state === "slow";
   return (
     <span className="mc-state">
-      <StatePill state={thing.state} />
-      {thing.answered_at && <span className="mc-quiet">{t(good ? "machines.answered" : "machines.last_answer", { at: clock(thing.answered_at) })}</span>}
+      <StatePill state={thing.state} what={thing.what} />
+      {thing.answered_at && <span className="mc-quiet">{t(thing.group === "pc" ? "machines.measured" : good ? "machines.answered" : "machines.last_answer", { at: clock(thing.answered_at) })}</span>}
     </span>
   );
 }
 
-function StatePill({ state }: { state: StateWord }) {
+function StatePill({ state, what = "" }: { state: StateWord; what?: string }) {
   const { t } = useTexts();
+  const own = what === "memory" || what === "disk" ? "fill" : what === "processor" ? "load" : ""; // memory is full, not "down"
+  if (own && (state === "works" || state === "slow" || state === "down")) return <Pill kind={KIND[state]}>{t(`machines.${own}.${state}`)}</Pill>;
   return <Pill kind={KIND[state]}>{t(`machines.state.${state}`)}</Pill>;
 }
 
@@ -165,13 +164,19 @@ function Servers() {
   const { t } = useTexts();
   const when = useWhen(), clock = useClock();
   const { state, heard, error, now, again, good, bad } = useHeard();
-  const [tab, setTab] = useState<TabId>("services");
+  const address = useAddress();
+  const [tab, setTab] = useState<TabId>(() => tabIn(address));
+  useEffect(() => setTab(tabIn(address)), [address]);
+  // the address follows without a "hashchange": the page stays where it is and the focus stays on the tab
+  const show = (id: TabId) => (setTab(id), window.history.replaceState(null, "", `#/machines?tab=${id}`));
+  const tabs = useRef<HTMLDivElement>(null);
+  const lead = (id: TabId) => (show(id), requestAnimationFrame(() => (tabs.current?.querySelector<HTMLElement>("[aria-selected=true]")?.focus(), tabs.current?.scrollIntoView({ block: "nearest" }))));
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<{ error: Refused; at: number }>();
   const [alarmsTurn, setAlarmsTurn] = useState(0);
   // what a click was told goes away by itself once the service has answered again and there was time to read it
   useEffect(() => setWrong((w) => (w && heard && !heard.failed && heard.goodAt - w.at > 10_000 ? undefined : w)), [heard]);
-  const count = `${state?.alarms.open}/${state?.alarms.unread}/${state?.alarms.urgent}`;
+  const count = `${state?.alarms.open}/${state?.alarms.over}/${state?.alarms.urgent}/${!!heard?.failed}`;
   useEffect(() => setAlarmsTurn((n) => n + 1), [count]); // a new alarm comes into the open list too
 
   const check = (proof = false) => {
@@ -189,7 +194,10 @@ function Servers() {
   if (!state || !heard) return <Busy />;
   const line = lineOf(heard, now), things = shown(heard, now);
   const many = (...words: StateWord[]) => things.filter((x) => words.includes(x.state)).length;
-  const attention = many("slow", "down");
+  const wrongs = troubles(things, state.money), fresh = line === "fresh";
+  const in_ = (id: TabId) => wrongs.filter((x) => x.tab === id).length;
+  const named = (id: TabId, n = in_(id)) => (fresh && n ? t("machines.tab_count", { tab: t(`machines.tab.${id}`), n }) : t(`machines.tab.${id}`));
+  const first = (...words: StateWord[]) => TAB_OF[things.find((x) => words.includes(x.state))?.group ?? "school"];
   const changed = () => (again(), setAlarmsTurn((n) => n + 1));
 
   return (
@@ -210,42 +218,72 @@ function Servers() {
           <p>{t(`machines.${line}.text`)}</p>
         </Notice>
       )}
-      {line === "fresh" && <Wrong error={wrong?.error} />}
-      <div className="mc-stats" role="list">
-        <Stat n={many("works")} label={t("machines.stat.works")} />
-        <Stat n={attention} label={t("machines.stat.attention")} kind={attention ? "warning" : undefined} />
-        <Stat n={many("not_checked")} label={t("machines.stat.not_checked")} />
-        <Stat n={line === "fresh" ? state.alarms.open : undefined} label={t("machines.stat.alarms")} kind={line === "fresh" && state.alarms.urgent ? "bad" : undefined} />
-        <Stat n={line === "fresh" ? state.alarms.unread : undefined} label={t("machines.stat.unread")} />
-      </div>
-      {line === "fresh" && state.alarms.urgent > 0 && tab !== "alarms" && (
-        <Notice kind="bad" title={state.alarms.urgent === 1 ? t("machines.urgent_one") : t("machines.urgent", { n: state.alarms.urgent })}>
-          <Button small onClick={() => setTab("alarms")}>{t("machines.show_alarms")}</Button>
-        </Notice>
-      )}
+      {fresh && <Summary wrongs={wrongs} old={unsure(things)} show={lead} />}
+      {fresh && <Wrong error={wrong?.error} />}
+      <ul className="mc-stats">
+        <Stat n={many("works")} label={t("machines.stat.works")} go={() => lead("services")} />
+        <Stat n={wrongs.length} label={t("machines.stat.attention")} kind={wrongs.length ? "warning" : undefined} go={() => lead(wrongs[0]?.tab ?? "services")} />
+        <Stat n={many("not_checked")} label={t("machines.stat.not_checked")} go={() => lead(first("not_checked"))} />
+        <Stat n={fresh ? state.alarms.open : undefined} label={t("machines.stat.alarms")} kind={fresh && state.alarms.urgent ? "bad" : undefined} go={() => lead("alarms")} />
+      </ul>
+      <div ref={tabs}>
       <Tabs<TabId>
         label={t("machines.tabs")}
         at={tab}
-        onAt={setTab}
+        onAt={show}
         tabs={[
-          { id: "services", label: t("machines.tab.services"), panel: <Services things={things} availability={state.availability} /> },
-          { id: "gpus", label: t("machines.tab.gpus"), panel: <Gpus things={things} state={state} line={line} busy={busy} look={() => check(true)} /> },
-          { id: "pc", label: t("machines.tab.pc"), panel: <ThisPc things={things.filter((x) => x.group === "pc")} /> },
-          { id: "money", label: t("machines.tab.money"), panel: <MoneyCard money={state.money} ledger={things.find((x) => x.what === "ledger")} at={when(new Date(heard.goodAt).toISOString())} /> },
-          { id: "alarms", label: `${t("machines.tab.alarms")}${line === "fresh" && state.alarms.open ? ` (${state.alarms.open})` : ""}`, panel: <AlarmList turn={alarmsTurn} changed={changed} standIn={state.stand_in} /> },
+          { id: "services", label: named("services"), panel: <Services things={things} availability={state.availability} /> },
+          { id: "gpus", label: named("gpus"), panel: <Gpus things={things} state={state} line={line} busy={busy} look={() => check(true)} /> },
+          { id: "pc", label: named("pc"), panel: <ThisPc things={things.filter((x) => x.group === "pc")} /> },
+          { id: "money", label: named("money"), panel: <MoneyCard money={state.money} ledger={things.find((x) => x.what === "ledger")} at={when(new Date(heard.goodAt).toISOString())} /> },
+          { id: "alarms", label: named("alarms", state.alarms.open), panel: <AlarmList turn={alarmsTurn} changed={changed} standIn={state.stand_in} over={state.alarms.over} /> },
         ]}
       />
+      </div>
     </>
   );
 }
 
-function Stat({ n, label, kind }: { n?: number; label: string; kind?: "warning" | "bad" }) {
+/** One sentence that says whether all is well, for a reader who is no technician; under it what to do, with the way there. */
+function Summary({ wrongs, old, show }: { wrongs: Trouble[]; old: boolean; show: (id: TabId) => void }) {
+  const { t } = useTexts();
+  if (!wrongs.length) return <Notice kind={old ? "info" : "good"} title={t(old ? "machines.sum.old" : "machines.sum.well")} />;
+  // what the reason itself does not name is named before it
+  const says = (x: Trouble) => (["pc", "money"].includes(x.tab) || x.what === "pages" || x.what === "database" ? t(`machines.why.${x.why}`) : `${t(`machines.what.${x.what}`)}: ${t(`machines.why.${x.why}`)}`);
+  const line = (x: Trouble) => (
+    <span className="mc-sum">
+      <span>{t(`machines.do.${x.why}`)}</span>
+      <Button small onClick={() => show(x.tab)}>
+        {t("machines.sum.show")}
+        <span className="ks-hidden">: {says(x)}</span>
+      </Button>
+    </span>
+  );
+  const kind = wrongs[0].bad ? "bad" : "warning";
+  if (wrongs.length === 1) return <Notice kind={kind} title={`${t("machines.sum.look", { n: 1 })} ${says(wrongs[0])}`}>{line(wrongs[0])}</Notice>;
+  return (
+    <Notice kind={kind} title={t("machines.sum.look", { n: wrongs.length })}>
+      <ul className="mc-wrongs">
+        {wrongs.map((x) => (
+          <li key={x.what}>
+            <b>{says(x)}</b> {line(x)}
+          </li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
+/** A figure that leads to the tab where it comes from. */
+function Stat({ n, label, kind, go }: { n?: number; label: string; kind?: "warning" | "bad"; go: () => void }) {
   const { language } = useTexts();
   return (
-    <div className={`mc-stat${kind ? ` mc-stat--${kind}` : ""}`} role="listitem">
-      <b>{n === undefined ? "–" : new Intl.NumberFormat(language).format(n)}</b>
-      <span>{label}</span>
-    </div>
+    <li>
+      <button type="button" className={`mc-stat${kind ? ` mc-stat--${kind}` : ""}`} onClick={go}>
+        <b>{n === undefined ? "–" : new Intl.NumberFormat(language).format(n)}</b>
+        <span>{label}</span>
+      </button>
+    </li>
   );
 }
 
@@ -326,7 +364,7 @@ function Gpus({ things, state, line, busy, look }: { things: Thing[]; state: Sta
             <p>
               <Means thing={x} />
             </p>
-            {x.why && <p className="mc-do">{t(`machines.do.${x.why}`)}</p>}
+            {x.why && <Todo why={x.why} />}
             {x.what === "graphics" && (x.state === "works" || x.state === "slow") && typeof x.numbers.name === "string" && (
               <p>{t("machines.gpu.card", { name: apart(x.numbers.name), percent: num(x.numbers.percent), used: num(x.numbers.used_gb), total: num(x.numbers.total_gb) })}</p>
             )}
@@ -426,7 +464,7 @@ function ThisPc({ things }: { things: Thing[] }) {
             </div>
             {(x.state === "works" || x.state === "slow" || x.state === "down") && bar(x)}
             <p>{x.why ? t(`machines.why.${x.why}`) : t("machines.pc.fine")}</p>
-            {x.why && <p className="mc-do">{t(`machines.do.${x.why}`)}</p>}
+            {x.why && <Todo why={x.why} />}
           </Card>
         ))}
       </div>
@@ -438,7 +476,10 @@ function ThisPc({ things }: { things: Thing[] }) {
 function MoneyCard({ money, ledger, at }: { money: Money; ledger?: Thing; at: string }) {
   const { t, language, date } = useTexts();
   const when = useWhen();
-  const dollars = (n: number) => new Intl.NumberFormat(language, { style: "currency", currency: "USD" }).format(n);
+  const dollars = (n: number) => {
+    const said = new Intl.NumberFormat(language, { style: "currency", currency: "USD" }).format(n);
+    return language === "ar" ? <bdi dir="ltr">{said.replace(/[\u200e\u200f\u061c]/g, "")}</bdi> : said; // else the browser tears "34.00 US$" apart
+  };
   const month = money.month ? date(`${money.month}-15T12:00:00`, { month: "long", year: "numeric" }) : "";
   const parts = ([["work", money.work], ["storage", money.storage], ["storage_to_come", money.storage_to_come]] as const).filter(([, n]) => n != null);
   return (
@@ -471,6 +512,11 @@ function MoneyCard({ money, ledger, at }: { money: Money; ledger?: Thing; at: st
                 </div>
               )}
             </dl>
+            {money.left != null && (
+              <p className="mc-quiet">
+                {t("machines.money.limit")}: {dollars((money.spent ?? 0) + money.left)}
+              </p>
+            )}
             {money.share != null && <Progress label={t("machines.money.used")} value={money.share} />}
             <dl className="mc-parts">
               {parts.map(([key, n]) => (
@@ -502,7 +548,7 @@ function MoneyCard({ money, ledger, at }: { money: Money; ledger?: Thing; at: st
   );
 }
 
-function AlarmList({ turn, changed, standIn }: { turn: number; changed: () => void; standIn: boolean }) {
+function AlarmList({ turn, changed, standIn, over }: { turn: number; changed: () => void; standIn: boolean; over: number }) {
   const { t } = useTexts();
   const when = useWhen();
   const [page, setPage] = useState(1);
@@ -511,13 +557,18 @@ function AlarmList({ turn, changed, standIn }: { turn: number; changed: () => vo
   const [answering, setAnswering] = useState<Alarm>();
   const [wrong, setWrong] = useState<Refused>();
   useEffect(() => again(), [turn, again]);
-  const read = (a: Alarm) => call("POST", `/machines/alarms/${a.id}/read`).then(() => (again(), changed()), setWrong);
+  const top = useRef<HTMLDivElement>(null);
+  const after = (say: string) => (again(), changed(), tell(say), requestAnimationFrame(() => top.current?.focus())); // the button is gone: the focus goes to the list
+  const allOver = () => call("POST", "/machines/alarms/over/seen").then(() => after(t("machines.alarm.all_over_done")), setWrong);
   return (
     <div className="mc-panel">
       <p>{t("machines.alarm.what")}</p>
       <p className="mc-quiet">{t("machines.alarm.kept")}</p>
       {standIn && <p className="mc-quiet">{t("machines.alarm.real_only")}</p>}
-      <Check label={t("machines.alarm.only_open")} checked={open} onChange={(e) => (setOpen(e.currentTarget.checked), setPage(1))} />
+      <div className="mc-list__do" ref={top} tabIndex={-1}>
+        <Check label={t("machines.alarm.only_open")} checked={open} onChange={(e) => (setOpen(e.currentTarget.checked), setPage(1))} />
+        {over > 0 && <Button small onClick={allOver}>{t("machines.alarm.all_over")}</Button>}
+      </div>
       <Wrong error={wrong ?? error} again={() => (setWrong(undefined), again())} />
       {!data && !error && <Busy />}
       {data && !data.alarms.length && <Empty title={open ? t("machines.alarm.none_open") : t("machines.alarm.none")} />}
@@ -526,22 +577,21 @@ function AlarmList({ turn, changed, standIn }: { turn: number; changed: () => vo
           <p className="mc-quiet">{t("machines.alarm.count", { n: data.total })}</p>
           <ul className="mc-alarms">
             {data.alarms.map((a) => (
-              <li key={a.id} className={`mc-alarm${a.acknowledged_at ? " mc-alarm--done" : ""}`}>
+              <li key={a.id} className={`mc-alarm${a.acknowledged_at || a.cleared_at ? " mc-alarm--done" : ""}`}>
                 <div className="mc-alarm__top">
-                  <Pill kind={a.acknowledged_at ? "info" : a.level === "urgent" ? "bad" : "warning"}>{t(`machines.alarm.${a.level}`)}</Pill>
+                  {a.cleared_at ? <span className="ks-pill mc-over">{t("machines.alarm.over_pill")}</span> : <Pill kind={a.level === "urgent" ? "bad" : "warning"}>{t(`machines.alarm.${a.level}`)}</Pill>}
                   {a.practice && <Pill>{t("machines.alarm.practice")}</Pill>}
                   <h3>{t(`machines.alarm.${a.kind}`, { what: t(`machines.what.${a.about}`) })}</h3>
                 </div>
                 {a.why && a.kind !== "memory" && a.kind !== "disk" && <p>{t(`machines.why.${a.why}`)}</p>}
+                {!a.cleared_at && a.why && <Todo why={a.why} />}
                 <p className="mc-quiet">
                   {t("machines.alarm.number", { uid: apart(a.uid) })} · {t("machines.alarm.raised", { at: when(a.raised_at) })} · {a.cleared_at ? t("machines.alarm.over", { at: when(a.cleared_at) }) : t("machines.alarm.still")}
                 </p>
-                {a.read_at && a.read_by && <p className="mc-quiet">{t("machines.alarm.read_by", { name: apart(a.read_by), at: when(a.read_at) })}</p>}
                 {a.acknowledged_at && <p className="mc-quiet">{t("machines.alarm.done_by", { name: apart(a.acknowledged_by ?? ""), at: when(a.acknowledged_at) })}</p>}
                 {a.note && <blockquote dir="auto">{a.note}</blockquote>}
                 {!a.acknowledged_at && (
                   <div className="mc-actions">
-                    {!a.read_at && <Button small kind="ghost" onClick={() => read(a)}>{t("machines.alarm.read")}</Button>}
                     <Button small onClick={() => setAnswering(a)}>{t("machines.alarm.acknowledge")}</Button>
                   </div>
                 )}
@@ -552,9 +602,19 @@ function AlarmList({ turn, changed, standIn }: { turn: number; changed: () => vo
         </>
       )}
       <Dialog open={!!answering} title={t("machines.alarm.acknowledge")} onClose={() => setAnswering(undefined)}>
-        {answering && <Acknowledge alarm={answering} done={() => (setAnswering(undefined), again(), changed(), tell(t("machines.alarm.done")))} cancel={() => setAnswering(undefined)} />}
+        {answering && <Acknowledge alarm={answering} done={() => (setAnswering(undefined), after(t("machines.alarm.done")))} cancel={() => setAnswering(undefined)} />}
       </Dialog>
     </div>
+  );
+}
+
+/** What the reader can do about it, always under its own title. */
+function Todo({ why }: { why: string }) {
+  const { t } = useTexts();
+  return (
+    <p className="mc-do">
+      <b>{t("machines.todo")}</b> {t(`machines.do.${why}`)}
+    </p>
   );
 }
 
@@ -568,7 +628,11 @@ function Acknowledge({ alarm, done, cancel }: { alarm: Alarm; done: () => void; 
   };
   return (
     <form className="ks-form" onSubmit={send}>
-      <p>{t(`machines.alarm.${alarm.kind}`, { what: t(`machines.what.${alarm.about}`) })}</p>
+      <p>
+        <b>{t(`machines.alarm.${alarm.kind}`, { what: t(`machines.what.${alarm.about}`) })}</b>
+      </p>
+      {alarm.why && <p>{t(`machines.why.${alarm.why}`)}</p>}
+      {!alarm.cleared_at && alarm.why && <Todo why={alarm.why} />}
       <TextInput label={t("machines.alarm.note")} name="note" maxLength={500} hint={t("machines.alarm.note_hint")} optional data-first />
       <Wrong error={wrong} />
       <div className="ks-row">

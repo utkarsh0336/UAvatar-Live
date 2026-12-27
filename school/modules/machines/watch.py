@@ -26,6 +26,7 @@ from psycopg_pool import PoolTimeout
 
 from school import db
 from school.people import Person
+from school.settings import practice
 
 from . import keep, look, money
 from . import proof as proofs
@@ -35,8 +36,10 @@ KEEP_DAYS = 400  # the counts of a day, then they go
 WAS_ON = 600  # seconds: a service that was on so short a while ago and does not answer now has fallen; otherwise it is only off
 OUTAGE = "outage.jsonl"
 COUNTED = ("school", "module1")  # the groups whose answers count for the availability
+SHORT, SHORT_ON_A_SERVER = 300, 60  # seconds without a pause until a shortage of memory is an alarm, and until it is over: on a practice PC it comes and goes all day
+PAUSE = 150  # seconds without any look: then nobody knows whether there was a pause
 MARGIN = 0.03  # memory and disk are well again only a little above the line, so that one shortage is one alarm and not twenty
-MAY_RUN = ("run_too_long", "something_runs", "end_not_proven")
+MAY_RUN = ("run_too_long", "something_runs", "end_not_proven", "look_unclear")
 _lock = threading.RLock()  # one look at a time in this service: the watch and "check now" never write at the same moment
 _before: dict[str, tuple[str, datetime]] = {}  # what -> state and time of the last look, also while the database is away
 
@@ -87,18 +90,42 @@ def over(kind: str, about: str, things: dict[str, look.Seen], near: str | None) 
     return True
 
 
-def _alarms(c: psycopg.Connection, seen: list[look.Seen], near: str | None, at: datetime) -> None:
+def _alarms(c: psycopg.Connection, seen: list[look.Seen], near: str | None, at: datetime, until: datetime | None = None) -> None:
     now, things = wanted(seen, near), {s.what: s for s in seen}
+    if memory := things.get("memory"):  # one trouble is one alarm: it begins after five minutes without a pause, and is over after five good minutes
+        low, well = (_long_enough(memory.numbers.get(k), until or at) for k in ("low_since", "well_since"))
+        if not low:
+            now.pop(("memory", "memory"), None)
     still = {(r["kind"], r["about"]): r for r in c.execute("select id, kind, about, level, acknowledged_at from machines.alarm where cleared_at is null and not practice").fetchall()}
     for key, row in still.items():
         # the same fault got worse after it was acknowledged as a warning: that is news, so the warning ends here and an urgent alarm begins
         worse = key in now and now[key][0] == "urgent" and row["level"] == "warn" and row["acknowledged_at"]
+        if key[0] == "memory" and not worse and not (memory and well):
+            continue
         if worse or (key not in now and over(*key, things, near)):
-            c.execute("update machines.alarm set cleared_at = greatest(%s, raised_at) where id = %s", (at, row["id"]))
+            end = well if key[0] == "memory" and not worse else at
+            c.execute("update machines.alarm set cleared_at = greatest(%s, raised_at) where id = %s", (end, row["id"]))
     for (kind, about), (level, why) in now.items():
         c.execute("""insert into machines.alarm (kind, about, level, why, raised_at) values (%s, %s, %s, %s, %s)
                      on conflict (kind, about) where cleared_at is null and not practice do update
-                       set level = case when excluded.level = 'urgent' then 'urgent' else machines.alarm.level end, why = excluded.why""", (kind, about, level, why, at))
+                       set level = case when excluded.level = 'urgent' then 'urgent' else machines.alarm.level end, why = excluded.why""", (kind, about, level, why, low if kind == "memory" and not any(k[0] == "memory" for k in still) else at))
+
+
+def _long_enough(since: str | None, at: datetime) -> datetime | None:
+    """Since when it lasts, once it has lasted long enough."""
+    if not since or (at - datetime.fromisoformat(since)).total_seconds() < (SHORT if practice() else SHORT_ON_A_SERVER):
+        return None
+    return datetime.fromisoformat(since)
+
+
+def _streak(c: psycopg.Connection, s: look.Seen, at: datetime) -> None:
+    """Since when memory is short, or well, without a pause: kept with its state, so a new start of the service does not begin to count again."""
+    row = c.execute("select numbers, checked_at from machines.state where what = %s", (s.what,)).fetchone()
+    before = row["numbers"] if row and (at - row["checked_at"]).total_seconds() < PAUSE else {}
+    share = s.numbers.get("free_share")
+    low = s.state in ("slow", "down") and s.why != "check_failed"
+    well = s.state == "works" and (share is None or share >= look.MEMORY_LOW + MARGIN)
+    s.numbers = s.numbers | {"low_since": (before.get("low_since") or at.isoformat()) if low else None, "well_since": (before.get("well_since") or at.isoformat()) if well else None}
 
 
 # --- into the database, or beside it ----------------------------------------------------------------------------------------------------------------
@@ -107,6 +134,8 @@ def save(seen: list[look.Seen], near: str | None = "", c: psycopg.Connection | N
     at = at or datetime.now(UTC)
     with _lock, (connection() if c is None else _same(c)) as c:
         for s in seen:
+            if s.what == "memory":
+                _streak(c, s, at)
             c.execute("""insert into machines.state as old (what, state, why, since, checked_at, answered_at, numbers)
                            values (%(what)s, %(state)s, %(why)s, %(at)s, %(until)s, %(answered)s, %(numbers)s)
                          on conflict (what) do update set state = excluded.state, why = excluded.why, numbers = excluded.numbers, checked_at = excluded.checked_at,
@@ -117,7 +146,7 @@ def save(seen: list[look.Seen], near: str | None = "", c: psycopg.Connection | N
                              on conflict (what, day) do update set checks = d.checks + excluded.checks, good = d.good + excluded.good""",
                           {"what": s.what, "at": at, "n": times, "good": 0 if s.state == "down" else times})
         c.execute("delete from machines.day where day < current_date - %s", (KEEP_DAYS,))
-        _alarms(c, seen, near, at)
+        _alarms(c, seen, near, at, until)
 
 
 @contextmanager
@@ -178,19 +207,29 @@ def _take_in(c: psycopg.Connection) -> bool:
     return True
 
 
+def alone() -> threading.RLock:
+    """Held while a state changes by hand: no look writes at the same moment."""
+    return _lock
+
+
 def _fallen(seen: list[look.Seen]) -> None:
-    """A service that is normally off on this PC is "off". It is "down" only when it was on a short while ago, or fell and has not come back since."""
+    """A service that is normally off on this PC is "off". It is "down" only when it was on in this run of the service, a short while ago, or fell and has not come back."""
     for s in seen:
         state, at = _before.get(s.what, ("", datetime.now(UTC)))
         if s.state == "off" and (state == "down" or (state in ("works", "slow") and datetime.now(UTC) - at < timedelta(seconds=WAS_ON))):
             s.state, s.why = "down", "trainer_fell"
 
 
+def ended_on_purpose(c: psycopg.Connection, alarm: dict) -> None:
+    """Our admin has seen that a service of module 1 fell: then it was ended on purpose or he knows it. It is simply off from now on, no outage, until it answers again."""
+    c.execute("update machines.alarm set cleared_at = greatest(now(), raised_at) where id = %s and cleared_at is null", (alarm["id"],))
+    c.execute("update machines.state set state = 'off', why = 'trainer_off', since = now() where what = %s and state = 'down'", (alarm["about"],))
+    _before[alarm["about"]] = ("off", datetime.now(UTC))
+
+
 def look_now(counts: bool = False) -> list[look.Seen]:
     """Everything, saved: the watch (`counts`), "check now" on the page, and after a look at Modal's lists."""
     with _lock:
-        if not _before:
-            _remember_from_database()
         seen, at = look.everything(), datetime.now(UTC)
         _fallen(seen)
         near = money.nearness(bill=proofs.REAL.bill)
@@ -218,16 +257,6 @@ def _fresh_lines() -> None:
         db.pool().check()
     except Exception:  # noqa: BLE001 - then the next try says it
         log.info("machines: the lines to the database are not fresh yet")
-
-
-def _remember_from_database() -> None:
-    if not look.database_there():
-        return
-    try:
-        with connection() as c:
-            _before.update({r["what"]: (r["state"], r["checked_at"]) for r in c.execute("select what, state, checked_at from machines.state").fetchall()})
-    except psycopg.Error:
-        log.info("machines: what was before is not known yet")
 
 
 class Watch:

@@ -1,7 +1,7 @@
 /** node --test: an open page never says "Works" about something that nobody has heard of for a while. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { apart, ASK_EVERY, heardGood, heardNothing, lineOf, OLD_AFTER, shown, type StateWord, type Thing } from "./fresh.ts";
+import { apart, ASK_EVERY, heardGood, heardNothing, lineOf, OLD_AFTER, shown, tabIn, troubles, unsure, type StateWord, type Thing } from "./fresh.ts";
 
 const T = Date.parse("2026-12-27T10:00:00Z");
 const thing = (what: string, state: StateWord = "works", group: Thing["group"] = "school"): Thing =>
@@ -53,4 +53,19 @@ test("after a good answer everything is as before", () => {
 test("a name in a sentence of the other direction stands apart", () => {
   assert.equal(apart("Platform Practice"), "\u2068Platform Practice\u2069");
   assert.equal(apart(""), "");
+});
+
+test("the sentence on top: what needs a look, the worst first, with its tab", () => {
+  assert.deepEqual(troubles(all), []);
+  const busy = { ...thing("processor", "slow", "pc"), why: "processor_busy" }, gone = { ...thing("pages", "down"), why: "pages_off" };
+  assert.deepEqual(troubles([...all, busy, gone]), [{ what: "pages", why: "pages_off", bad: true, tab: "services" }, { what: "processor", why: "processor_busy", bad: false, tab: "pc" }]);
+  assert.deepEqual(troubles(all, { why: "near" }).map((x) => x.tab), ["money"]);
+  assert.equal(unsure(all), false);
+  assert.equal(unsure([{ ...thing("pages", "not_checked"), why: "old_look" }]), true, "an old look is no 'everything works'");
+});
+
+test("the tab stands in the address", () => {
+  assert.equal(tabIn("/machines?tab=alarms"), "alarms");
+  assert.equal(tabIn("/machines"), "services");
+  assert.equal(tabIn("/machines?tab=nothing"), "services");
 });

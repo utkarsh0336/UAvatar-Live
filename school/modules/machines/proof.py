@@ -4,7 +4,7 @@
     python -m trainer.gpu spent     (the same way: Modal's bill of this month beside the ledger, so that the money counter is module 1's own sum)
 
 That is the one thing of this module that reaches a cloud, and only when our admin with the second factor asks for it on the page. One at a time, at most once a
-minute, ended after three minutes. What the proof prints is never logged or kept: only "nothing runs" yes or no, how many apps and containers, and when.
+minute, ended after ten minutes. An end without a clear "nothing runs" counts as "something may still run" (modal.py). What the proof prints is never logged or kept: only "nothing runs" yes or no, how many apps and containers, and when.
 The bill stays in the memory of this service and goes nowhere but into the counter of our admin (money.py).
 
 A stand-in on a PC gets a practice look instead, marked as practice. PRACTICE and REAL are two separate things: what one finds never reaches the other.
@@ -13,10 +13,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -24,7 +27,7 @@ from school.settings import REPO
 
 from . import modal, money
 
-LONGEST = 180  # seconds
+LONGEST = 600  # seconds: when something runs, module 1 asks up to six times, and on a busy PC one call of Modal's command alone can take half a minute
 AGAIN_AFTER = 60  # seconds between two looks
 
 
@@ -106,11 +109,24 @@ def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+@contextmanager
+def _copy() -> Iterator[dict[str, str]]:
+    """Module 1's command gets a copy of its ledger and its limits: in a new month its proof begins a new, empty ledger over the old one, and this page only looks."""
+    with tempfile.TemporaryDirectory(prefix="machines-look-", ignore_cleanup_errors=True) as place:
+        there = Path(place) / "rented/modal"
+        there.mkdir(parents=True)
+        for name in ("ledger.json", "walls.json"):
+            if (own := money.folder() / name).is_file():
+                shutil.copyfile(own, there / name)
+        yield {"UAVATAR_TRAINER_DATA": place, "UAVATAR_TRAINER_BIG": str(money.big())}
+
+
 def _ask(words: list[str], seconds: float) -> object:
     """The JSON that a command of module 1 prints. Its input is closed: the service itself waits on its own input for the end of the app, and on Windows a child
     that inherits it hangs until then."""
-    done = subprocess.run(words, cwd=REPO, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=seconds,
-                          env=os.environ | {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    with _copy() as place:
+        done = subprocess.run(words, cwd=REPO, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=seconds,
+                              env=os.environ | {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"} | place, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return _json(done.stdout)
 
 

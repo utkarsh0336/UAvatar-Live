@@ -23,7 +23,7 @@ _lock = threading.Lock()
 class Facts:
     ledger: str  # none, ok, broken
     runs: list[dict] = field(default_factory=list)  # the open lines of the ledger, without an amount
-    may_run: dict | None = None  # {"why": run_too_long | something_runs | end_not_proven, "since": when it was first known, "at", "ids": the lines of the ledger}
+    may_run: dict | None = None  # {"why": run_too_long | something_runs | end_not_proven | look_unclear, "since": when it was first known, "at", "ids": the lines of the ledger}
     answered: dict | None = None  # the newest real look that got an answer
     asked: dict | None = None  # the newest real look of our admin, also one that failed
 
@@ -36,12 +36,14 @@ def _when(text: object) -> datetime | None:
 
 
 def remember(look: dict) -> None:
-    """A real look at Modal's lists has ended (proof.py). One without an answer is kept as such and changes nothing else."""
+    """A real look at Modal's lists has ended (proof.py). One without a clear answer says nothing good: until a clear one comes, something may still run."""
     with _lock:
         kept = keep.read(FILE)
         kept["asked"] = look
         if look.get("nothing_runs") is not None:
             kept["answered"] = look
+        elif not kept.get("may_run"):
+            kept["may_run"] = {"why": "look_unclear", "since": datetime.now().replace(microsecond=0).isoformat(), "at": look["at"], "ids": []}
         keep.write(FILE, kept)
 
 
