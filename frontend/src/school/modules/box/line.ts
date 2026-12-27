@@ -121,11 +121,23 @@ export function device(): string {
 /** One after the other, also between the pages of this browser. */
 const alone = (name: string, work: () => Promise<void>) => (navigator.locks ? navigator.locks.request(name, work) : work());
 
+/** The practice stand-in for whom the service said that it is this person (kept by kit/App.tsx). Not simply the one chosen now: a page without the sign of the line, as a form
+ * to print, comes here only when the next page is shown, and the next stand-in may have been chosen by then. */
+function chosenFor(me?: Who): string {
+  try {
+    const kept = JSON.parse(tab.get("me") ?? "null") as { as: string; me: Who } | null;
+    if (kept && kept.me.uid === me?.uid) return kept.as;
+  } catch {
+    // nothing that the app wrote
+  }
+  return standIn.get();
+}
+
 /** Begins to watch the line, once for the tab. `me`: whose kept pieces are sent, and in whose name the page speaks; without it nobody's: after a sign-out nothing is sent. */
 export function start(me?: Who) {
   if (me?.uid !== who?.uid) {
     who = me;
-    standsFor = standIn.get();
+    standsFor = chosenFor(me);
     bye = false;
     settled = false;
     spoke = 0;

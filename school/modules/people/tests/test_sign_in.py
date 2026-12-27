@@ -79,7 +79,8 @@ def test_staff_get_in_only_with_the_second_factor(client, as_):
     assert step["next"] == "enrol" and step["uri"].startswith("otpauth://totp/UAvatar:") and "secret=" in step["uri"]
     assert me.get("/me").status_code == 401, "not in before the second factor"
     assert me.post("/people/enrol", json={"code": "000000"}).json()["code"] == "wrong_first_code", "no spare codes exist yet: not the words of wrong_code"
-    done = me.post("/people/enrol", json={"code": code_now(step["key"])}).json()
+    code = code_now(step["key"])
+    done = me.post("/people/enrol", json={"code": code}).json()
     assert done["next"] == "done" and len(done["spare"]) == 10 and len(set(done["spare"])) == 10
     assert me.get("/me").json()["roles"] == ["teacher"]
     with db.door() as c:
@@ -88,7 +89,7 @@ def test_staff_get_in_only_with_the_second_factor(client, as_):
     again = fresh()
     assert again.post("/people/sign-in", json={"login": made["login"], "password": GOOD}).json()["next"] == "factor"
     assert again.get("/me").status_code == 401
-    assert again.post("/people/factor", json={"code": code_now(step["key"])}).status_code == 401, "the code that was used for enrol counts once"
+    assert again.post("/people/factor", json={"code": code}).status_code == 401, "the code that was used for enrol counts once"
     assert again.post("/people/factor", json={"code": code_now(step["key"], 1)}).json()["next"] == "done"
     assert again.get("/me").status_code == 200
 
