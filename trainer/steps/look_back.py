@@ -103,6 +103,61 @@ def make(pose: Path, looking: Path | None, half: Path | None, front: Path, perso
     return to
 
 
+def candidates(job, given: Path, out: Path) -> tuple[dict[str, str], list]:
+    """d: pictures of the middle of a clip that begins and ends in the same pose (both hands open, a hand out, a nod), made from his pose with the picture model, one for each
+    seed. Each is cut out and kept with its measures beside it: nothing is refused here, the owner looks and chooses. TRAINER_CLIPS_STAND_IN=1: the pose itself, moved a
+    little, stands in for the picture model (practice on the processor; never a picture)."""
+    import os
+
+    s = job.settings
+    pose, photos_ = given / job.inputs["first"], [given / job.inputs[k] for k in ("front", *s.get("photos", [])) if k in job.inputs]
+    with Image.open(pose) as p:
+        ready = np.array(p.convert("RGBA"))
+    begin = out / "start.png"
+    f.on_green(f.wider(ready)).save(begin)
+    before, known, files, measures = Image.open(begin).convert("RGB"), photos.face_print(photos.open_photo(given / job.inputs["front"])), {}, {}
+    ends, head0, feet0 = stylus(ready), _head(ready), _feet(ready)
+    for seed in s["seeds"]:
+        raw = out / f"raw-{seed}.png"
+        if os.environ.get("TRAINER_CLIPS_STAND_IN") == "1":
+            Image.fromarray(np.roll(np.asarray(before), seed, axis=1)).save(raw)
+        else:
+            HAND.ask("pictures", {"text": s["text"].format(person=s.get("person", "person")), "pictures": [str(begin), *map(str, photos_[1:])], "seed": seed,
+                                  "width": f.WIDE, "height": f.WIDE, "to": str(raw)})
+        said: dict = {"seed": seed}
+        try:
+            figure, said["background"] = _framed(Image.open(raw).convert("RGB"), before)
+            Image.fromarray(figure).save(out / f"{seed}.png")
+            files[str(seed)] = f"{seed}.png"
+            mine, tip = photos.face_print(f.on_green(figure)), stylus(figure)
+            said |= {"same_face": None if mine is None or known is None else round(float(seeing.same(known, mine)), 3), "stylus": tip is not None,
+                     "tip_moved": None if tip is None or ends is None else round(math.dist(tip[0], ends[0]), 1),
+                     "head_moved": None if head0 is None or (h := _head(figure)) is None else round(math.dist(h, head0), 1),
+                     "feet_moved": None if feet0 is None or (b := _feet(figure)) is None else round(abs(b - feet0), 1)}
+        except (f.Unclear, ValueError, OSError) as e:
+            said["unclear"] = str(e)
+        measures[str(seed)] = said
+    (out / "measures.json").write_text(json.dumps(measures, indent=1), "utf-8")
+    files["measures"] = "measures.json"
+    raw_files = [p for p in out.glob("raw-*.png")]
+    for p in raw_files:
+        p.unlink()
+    return files, []
+
+
+def _head(figure: np.ndarray) -> tuple[float, float] | None:
+    try:
+        o = f.outline(figure)
+    except f.Unclear:
+        return None
+    return o.middle, o.top
+
+
+def _feet(figure: np.ndarray) -> float | None:
+    rows = np.flatnonzero((figure[..., 3] > 127).any(axis=1))
+    return float(rows[-1]) if len(rows) else None
+
+
 def as_begun(start: np.ndarray, figure: np.ndarray) -> bool:
     """The picture model has changed only the mouth and the folds. Of four pictures it gave two a bare forearm, and two an arm in another place: the face says nothing about that."""
     more, place = begun(start, figure)

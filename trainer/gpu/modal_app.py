@@ -226,6 +226,22 @@ def _middles_first(root: Path, watch, said: dict) -> None:
             _say(root, f"{job.name}: no middle picture: {said[job.name + ' middle']}")
 
 
+# --- his speaking films, and those of his waiting and listening, before the lesson begins ---
+@app.function(image=LIVE, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
+def speaking(run: str, deadline: float) -> dict:
+    """trainer/steps/speaking_program.py films every piece of the run, trainer/gpu/speaking.py watches it; here only the watch and the Volume."""
+    from trainer.gpu.speaking import on_the_card
+
+    root, program = Path("/work/runs") / run, []
+    watch = Watch(root, deadline, lambda: [p.kill() for p in program])
+    _say(root, f"start {watch.starts}, {watch.before:.0f} s used before, wall {deadline:.0f} s")
+    try:
+        return on_the_card(root, deadline - SAFE - watch.used(), program, commit, lambda line: _say(root, line))
+    finally:
+        commit()
+        watch.end("ended by the wall" if watch.state == "ended by the wall" else "finished")
+
+
 # --- the live face, the voice and the answers on one card: measured without a person, then the 20 second film ---
 @app.function(image=LIVE, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
 def measure(run: str, deadline: float, minutes: float = 10.0) -> dict:
@@ -419,8 +435,8 @@ def _call(word: str, order: dict):
     options = dict(timeout=int(deadline) + SAFE, env=env)
     if real:
         options |= dict(gpu=GPU, cpu=CPU, memory=MEMORY)
-    function = {"jobs": jobs, "measure": measure}[word].with_options(**options)
-    return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word == "measure" else []))
+    function = {"jobs": jobs, "measure": measure, "speaking": speaking, "speaking_try": speaking, "pictures": jobs, "talk": measure}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
+    return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word in ("measure", "talk") else []))
 
 
 def _order_file(order: dict) -> str:

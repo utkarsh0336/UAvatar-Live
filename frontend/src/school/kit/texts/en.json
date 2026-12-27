@@ -46,5 +46,6 @@
   "problem.mistake": "Something went wrong on our side. Try it again.",
   "problem.wrong_input": "Something in the form is not filled in right. Check the fields and send it again.",
   "problem.wrong_field": "“{field}” is not filled in right. Check it and send it again.",
-  "problem.no_call": "This does not exist."
+  "problem.no_call": "This does not exist.",
+  "problem.not_ready": "This part of the school is not ready yet."
 }

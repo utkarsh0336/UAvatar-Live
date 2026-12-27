@@ -3,6 +3,7 @@ one below, a student who left counts for his time, and nobody sees what is not h
 never one child, also not as the difference of two of his numbers."""
 from __future__ import annotations
 
+import hashlib
 import io
 import itertools
 import json
@@ -19,6 +20,7 @@ from school import db, demo, events
 from school.modules.reports import count, offers, xlsx
 from school.modules.reports.term import MARK, term
 from school.people import Person, by_email
+from school.settings import REPO
 
 
 @pytest.fixture(scope="module")
@@ -28,14 +30,31 @@ def made(haifa):
     _forget_kept_days(haifa)
     with db.school(haifa) as c:
         ids = term(c, haifa.school_id, weeks=4, seed=6)
+        _at_home(c, haifa)
     yield ids
     with db.pool().connection() as c:  # the owner of the tables: events may only grow for the service, so the owner takes the practice term away
-        c.execute("delete from core.event where school_id = %s and (session_id = any(%s::uuid[]) or data->>'homework' like %s)", (haifa.school_id, ids, f"{MARK}%"))
+        c.execute("""delete from core.event where school_id = %s and (session_id = any(%s::uuid[]) or data->>'homework' like %s
+                     or (session_id is null and data->>'question' like %s))""", (haifa.school_id, ids, f"{MARK}%", f"{MARK}%"))
         c.execute("delete from core.session where id = any(%s::uuid[])", (ids,))
         c.execute("delete from reports.sent where school_id = %s", (haifa.school_id,))
         c.execute("delete from reports.trustee_day where school_id = %s", (haifa.school_id,))
         c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table in ('core.event', 'core.session', 'reports.sent', 'reports.trustee_day')",
                   (haifa.school_id, begun))
+
+
+def _at_home(c: psycopg.Connection, haifa) -> None:
+    """Quizzes at home, outside a lesson (module 5): each student of 8A answers two questions of a quiz given to 8A, each of 8B one of a quiz given
+    to 8B, and each of 8A one question he practised for himself, without a class. Each has a topic of its own, so that a report shows where it went."""
+    maths = c.execute("select id::text as id from core.subject where code = 'maths'").fetchone()["id"]
+    for k in c.execute("select id::text as id, name from core.class where name in ('8A', '8B')").fetchall():
+        quiz, n = str(uuid.uuid4()), 2 if k["name"] == "8A" else 1
+        for p in c.execute("select person_id::text as id from core.class_student where class_id = %s", (k["id"],)).fetchall():
+            for q in range(n):
+                events.record(c, haifa, "answer.given", person=p["id"], data={"question": f"{MARK}home-{k['name']}-{q}", "topic": f"home.only_{k['name'].lower()}",
+                                                                              "right": q == 0, "points": int(q == 0), "of": 1, "way": "text", "quiz": quiz, "class": k["id"], "subject": maths})
+            if k["name"] == "8A":
+                events.record(c, haifa, "answer.given", person=p["id"], data={"question": f"{MARK}home-own", "topic": "home.own", "right": True, "points": 1, "of": 1,
+                                                                              "way": "text", "subject": maths})
 
 
 def _forget_kept_days(haifa) -> None:
@@ -82,23 +101,36 @@ def test_the_rule_of_a_level():
 
 
 def test_the_numbers_of_a_report_equal_the_stored_answers(client, as_, made, haifa):
+    """A class counts the answers in its lessons and those to the quizzes its teachers gave it at home: lessons + at home = its total. Its row of a
+    student is the total of the student's own report without the practice he did for himself, which stands only there, named."""
     group = a_class(client, as_, "teacher@haifa", "8A")
     report = client.get(f"/reports/class/{group}", headers=as_("teacher@haifa")).json()
-    with db.school(haifa) as c:  # the second way: straight from the events, without count.py
-        direct = c.execute("""select count(*) as answers, count(*) filter (where e.data->>'right' = 'true') as right, count(*) filter (where e.data->>'right' = 'false') as wrong
-                              from core.event e left join core.session s on s.id = e.session_id
-                              where e.kind = 'answer.given' and s.class_id = %(k)s
-                                and e.person_id in (select person_id from core.class_student where class_id = %(k)s)""", {"k": group}).fetchone()
+    with db.school(haifa) as c:  # the second way: straight from the events, without count.py; the class of the lesson, or outside a lesson the one the answer names
+        # an answer to a quiz: right or wrong only by the mark the teacher gave out (released), its newest; otherwise the right of the event
+        mine_ = """select count(*) as answers, count(*) filter (where g.right) as right, count(*) filter (where not g.right) as wrong
+                   from core.event e left join core.session s on s.id = e.session_id
+                   left join lateral (select case when e.data->>'quiz' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then (
+                       select coalesce(m.correct, m.points >= m.out_of) from learning.answer a join learning.quiz z on z.id = a.quiz_id join learning.mark m on m.answer_id = a.id
+                       where z.released_at is not null and a.quiz_id::text = e.data->>'quiz' and a.question_id::text = e.data->>'question' and a.person_id = e.person_id
+                       order by m.at desc limit 1) else (e.data->>'right')::boolean end as right) g on true
+                   where e.kind = 'answer.given' and coalesce(s.class_id::text, e.data->>'class') = %(k)s::text
+                     and e.person_id in (select person_id from core.class_student where class_id = %(k)s::uuid)"""
+        direct = c.execute(mine_, {"k": group}).fetchone()
+        home = c.execute(mine_ + " and e.session_id is null", {"k": group}).fetchone()
         lessons = c.execute("select count(*) as n from core.session where class_id = %s and started_at is not null", (group,)).fetchone()["n"]
     t = report["totals"]
     assert (t["answers"], t["right"], t["wrong"]) == (direct["answers"], direct["right"], direct["wrong"]) and t["answers"] > 42
+    assert (report["home"]["answers"], report["home"]["right"]) == (home["answers"], home["right"]) and home["answers"] >= 2 * len(report["students"])
     assert t["held"] == lessons == len(report["lessons"])
     assert sum(s["answers"] for s in report["students"]) == t["answers"] == sum(x["answers"] for x in report["topics"]) == sum(w["answers"] for w in report["weeks"])
-    assert sum(x["answers"] for x in report["lessons"]) == t["answers"]
+    assert sum(x["answers"] for x in report["lessons"]) + report["home"]["answers"] == t["answers"], "lessons + at home = total"
     assert [s["name"] for s in report["students"]] == sorted((s["name"] for s in report["students"]), key=str.casefold), "by name, never a ranking"
     one = report["students"][0]
     mine = client.get(f"/reports/student/{one['id']}", headers=as_("teacher@haifa")).json()
-    assert (mine["totals"]["answers"], mine["totals"]["right"]) == (one["answers"], one["right"])
+    own = mine["own"]
+    assert own["answers"] >= 1 and "home.own" not in {x["code"] for x in report["topics"]}, "practice of his own: only in his own report"
+    assert (mine["totals"]["answers"] - own["answers"], mine["totals"]["right"] - own["right"]) == (one["answers"], one["right"])
+    assert sum(x["answers"] for x in mine["lessons"]) + mine["home"]["answers"] + own["answers"] == mine["totals"]["answers"]
     assert sum(x["answers"] for s in mine["subjects"] for x in s["topics"]) == mine["totals"]["answers"]
     for s in mine["subjects"]:
         for x in s["topics"]:
@@ -109,13 +141,37 @@ def test_the_numbers_of_a_report_equal_the_stored_answers(client, as_, made, hai
 
 
 def test_subject_and_school_add_up(client, as_, made):
+    """The school is the sum of its classes, each exactly its class report (lessons and quizzes at home); the practice of a student's own is in none of them."""
     school = client.get("/reports/school", headers=as_("principal@haifa")).json()
     assert school["totals"]["answers"] == sum(k["answers"] for k in school["classes"]) == sum(s["answers"] for s in school["subjects"])
+    for k in school["classes"]:
+        alone = client.get(f"/reports/class/{k['id']}", headers=as_("principal@haifa")).json()["totals"]
+        assert (k["answers"], k["right"], k["wrong"]) == (alone["answers"], alone["right"], alone["wrong"]), k["name"]
+    assert "home.own" not in {x["code"] for x in school["topics"]}
     maths = next(s for s in ids_of(client, as_, "principal@haifa")["subjects"] if s["name"] == "Mathematics")
     subject = client.get(f"/reports/subject/{maths['id']}", headers=as_("principal@haifa")).json()
     assert subject["totals"]["answers"] == sum(k["answers"] for k in subject["classes"]) == school["totals"]["answers"]
     only_mine = client.get(f"/reports/subject/{maths['id']}", headers=as_("teacher2@haifa")).json()
     assert [k["name"] for k in only_mine["classes"]] == ["8B"], "a teacher sees his own classes in a subject"
+
+
+def test_the_quizzes_at_home_of_a_class_never_go_to_another_class_or_school(client, as_, made):
+    """The answers to a quiz at home stand in the class it was given to, its subject and its school, and nowhere else."""
+    a, b = (a_class(client, as_, "teacher@haifa", k) for k in ("8A", "8B"))
+    topics = lambda report: {x["code"] for x in report["topics"]}  # noqa: E731
+    in_a = client.get(f"/reports/class/{a}", headers=as_("teacher@haifa")).json()
+    in_b = client.get(f"/reports/class/{b}", headers=as_("teacher2@haifa")).json()
+    assert "home.only_8a" in topics(in_a) and not {"home.only_8b", "home.own"} & topics(in_a)
+    assert "home.only_8b" in topics(in_b) and not {"home.only_8a", "home.own"} & topics(in_b)
+    assert in_b["home"]["answers"] >= len(in_b["students"]) and in_a["home"]["answers"] >= 2 * len(in_a["students"])
+    maths = next(s for s in ids_of(client, as_, "teacher2@haifa")["subjects"] if s["name"] == "Mathematics")
+    only_b = client.get(f"/reports/subject/{maths['id']}", headers=as_("teacher2@haifa")).json()
+    assert "home.only_8b" in topics(only_b) and "home.only_8a" not in topics(only_b), "the teacher of 8B sees in his subject only 8B"
+    assert {"home.only_8a", "home.only_8b"} <= topics(client.get("/reports/school", headers=as_("principal@haifa")).json())
+    other = client.get("/reports/school", headers=as_("admin@bergen")).json()
+    assert not {"home.only_8a", "home.only_8b", "home.own"} & topics(other), "another school"
+    for k in other["classes"]:
+        assert not {"home.only_8a", "home.only_8b"} & topics(client.get(f"/reports/class/{k['id']}", headers=as_("admin@bergen")).json()), k["name"]
 
 
 def test_who_sees_whom(client, as_, made):
@@ -459,6 +515,61 @@ def test_a_late_mark_or_a_late_answer_never_changes_what_the_trustee_saw(client,
             c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table = 'core.event'", (haifa.school_id, begun))
 
 
+LESSON_KEYS = {"class", "subject", "alone", "places", "present", "answers", "right", "wrong"}
+TOPIC_KEYS = {"subject", "topic", "students", "answers", "right", "wrong"}
+
+
+def _no_way_back(c, text: str) -> None:
+    """No id of an event, a lesson or a student, no uid, and no hash of a student's id (as the first version kept it) is in this text."""
+    secrets = [r["id"] for r in c.execute("select id::text as id from core.event union all select id::text from core.session").fetchall()]
+    for p in c.execute("select id::text as id, uid from core.person where kind = 'student'").fetchall():
+        digest = hashlib.sha256(p["id"].encode()).hexdigest()
+        secrets += [p["id"], p["uid"], digest, digest[:16]]
+    found = [s for s in secrets if s and s in text]
+    assert not found, found[:3]
+
+
+def test_a_kept_day_of_the_trustee_holds_counts_only(client, as_, made, haifa):
+    """Review of module 6: the kept days hold counts per lesson and topic, no id of an answer, a lesson or a student and no mark of one, so that no row
+    of reports.trustee_day can be joined to a child or an event, also not by the school."""
+    report = client.get("/reports/trustee", headers=as_("trustee@haifa")).json()
+    with db.pool().connection() as c:
+        rows = c.execute("select * from reports.trustee_day where school_id = %s", (haifa.school_id,)).fetchall()
+        assert set(rows[0]) == {"id", "school_id", "day", "lessons", "topics", "at", "changed_at"}
+        assert any(r["lessons"] for r in rows) and any(r["topics"] for r in rows), "the practice term was kept"
+        for r in rows:
+            assert all(set(x) == LESSON_KEYS for x in r["lessons"]) and all(set(t) == TOPIC_KEYS for t in r["topics"]), r["day"]
+            assert all(isinstance(x[k], int) for x in r["lessons"] for k in ("places", "present", "answers", "right", "wrong"))
+        _no_way_back(c, json.dumps([[r["lessons"], r["topics"]] for r in rows]))
+        kept = sum(x["answers"] for r in rows for x in r["lessons"])
+    assert report["totals"]["answers"] == kept, "the trustee's total is the sum of the kept counts"
+
+
+def test_the_days_kept_before_lose_their_ids_and_tokens(haifa):
+    """The migration of the review turns a day kept the old way (each answer with its event's id and a token of the student) into counts."""
+    begun = datetime.now(UTC)
+    with db.pool().connection() as c:
+        people = [r["id"] for r in c.execute("select id::text as id from core.person where school_id = %s and kind = 'student' order by id limit 2", (haifa.school_id,)).fetchall()]
+        events_ = [r["id"] for r in c.execute("select id::text as id from core.event where school_id = %s limit 3", (haifa.school_id,)).fetchall()]
+        token = lambda p: hashlib.sha256(p.encode()).hexdigest()[:16]  # noqa: E731
+        old = [{"id": str(uuid.uuid4()), "class": "k", "subject": "j", "day": "2000-01-03", "alone": True, "places": 12, "present": 11,
+                "rows": [{"id": e, "person": token(p), "topic": "equations.one_step", "subject": "j", "right": right, "day": "2000-01-03", "at": "2000-01-03T09:00:00+00:00"}
+                         for e, p, right in zip(events_, [people[0], people[1], people[0]], [True, False, True])]}]
+        c.execute("insert into reports.trustee_day (school_id, day, lessons) values (%s, '2000-01-03', %s)", (haifa.school_id, json.dumps(old)))
+    try:
+        with db.pool().connection() as c:
+            c.execute((REPO / "school/modules/reports/migrations/2026-12-27_2330_trustee_counts.sql").read_text("utf-8"))
+        with db.pool().connection() as c:
+            row = c.execute("select lessons, topics from reports.trustee_day where school_id = %s and day = '2000-01-03'", (haifa.school_id,)).fetchone()
+            assert row["lessons"] == [{"class": "k", "subject": "j", "alone": True, "places": 12, "present": 11, "answers": 3, "right": 2, "wrong": 1}]
+            assert row["topics"] == [{"subject": "j", "topic": "equations.one_step", "students": 2, "answers": 3, "right": 2, "wrong": 1}]
+            _no_way_back(c, json.dumps(row))
+    finally:
+        with db.pool().connection() as c:
+            c.execute("delete from reports.trustee_day where school_id = %s and day = '2000-01-03'", (haifa.school_id,))
+            c.execute("delete from core.tombstone where school_id = %s and at >= %s and of_table = 'reports.trustee_day'", (haifa.school_id, begun))
+
+
 # --- a report counts exactly what it names ---
 
 def test_a_subject_and_a_class_count_only_their_own_lessons(client, as_, made, haifa):
@@ -473,10 +584,11 @@ def test_a_subject_and_a_class_count_only_their_own_lessons(client, as_, made, h
         subject = client.get(f"/reports/subject/{maths['id']}", headers=as_("teacher2@haifa")).json()
         klass = client.get(f"/reports/class/{b}", headers=as_("teacher2@haifa")).json()
         with db.school(haifa) as c:
-            in_b = c.execute("""select count(*) as n from core.event e join core.session s on s.id = e.session_id
-                                where e.kind = 'answer.given' and s.class_id = %s""", (b,)).fetchone()["n"]
-            maths_in_b = c.execute("""select count(*) as n from core.event e join core.session s on s.id = e.session_id
-                                      where e.kind = 'answer.given' and s.class_id = %s and s.subject_id = %s""", (b, maths["id"])).fetchone()["n"]
+            in_b = c.execute("""select count(*) as n from core.event e left join core.session s on s.id = e.session_id
+                                where e.kind = 'answer.given' and coalesce(s.class_id::text, e.data->>'class') = %s""", (b,)).fetchone()["n"]
+            maths_in_b = c.execute("""select count(*) as n from core.event e left join core.session s on s.id = e.session_id
+                                      where e.kind = 'answer.given' and coalesce(s.class_id::text, e.data->>'class') = %s
+                                        and coalesce(s.subject_id::text, e.data->>'subject') = %s""", (b, maths["id"])).fetchone()["n"]
         assert klass["totals"]["answers"] == in_b and subject["totals"]["answers"] == maths_in_b > 0
         one = next(x for x in klass["students"] if x["id"] == student1)
         assert (one["answers"], one["hands"], one["questions"], one["homework"]) == (0, 0, 0, 0), "nothing of 8A in 8B"
@@ -504,8 +616,9 @@ def test_a_student_who_left_counts_for_his_time_only(client, as_, made, haifa):
             assert x["enrolled"] == (4 if date.fromisoformat(x["day"]) < left_on else 1) and x["present"] <= x["enrolled"], x
         assert klass["class"]["students"] == 1 and sum(x["left_on"] == left_on.isoformat() for x in klass["students"]) == 3, "who left is still named, with the day"
         with db.school(haifa) as c:
-            direct = c.execute("""select count(*) as n from core.event e join core.session s on s.id = e.session_id
-                                  where e.kind = 'answer.given' and s.class_id = %s and (e.person_id <> all(%s::uuid[]) or (e.at at time zone %s)::date < %s)""",
+            direct = c.execute("""select count(*) as n from core.event e left join core.session s on s.id = e.session_id
+                                  where e.kind = 'answer.given' and coalesce(s.class_id::text, e.data->>'class') = %s
+                                    and (e.person_id <> all(%s::uuid[]) or (e.at at time zone %s)::date < %s)""",
                                (b, leavers, zone, left_on)).fetchone()["n"]
         assert klass["totals"]["answers"] == direct and klass["totals"]["present"] <= klass["totals"]["expected"]
         school = client.get("/reports/school", headers=as_("principal@haifa")).json()

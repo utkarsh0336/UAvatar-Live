@@ -55,7 +55,7 @@ class TheCodeHasItsNets(unittest.TestCase):
                     self.assertIn(None, words, f"{name}: **LIMITS")  # max_containers=1, scaledown_window=2, retries=0
                     self.assertFalse(words & {"min_containers", "buffer_containers", "region", "keep_warm"}, name)
                     made += 1
-        self.assertEqual(made, 5)  # fill, jobs, measure, idle, Live
+        self.assertEqual(made, 6)  # fill, jobs, speaking, measure, idle, Live
 
     def test_every_processor_has_a_limit(self) -> None:
         """A plain number is a request only: Modal then allows 16 cores more and bills what is used (modal/_resources.py)."""
@@ -722,6 +722,227 @@ class Steps(unittest.TestCase):
         check, copy = text.index("that clip was not made"), text.index('shutil.copyfile(root / "done" / other')
         self.assertLess(check, copy)  # b: to_class_1 ran without the turn of to_board_1 and ffmpeg broke
 
+    def test_the_model_works_at_960_and_every_picture_is_made_small_again_with_an_area_filter(self) -> None:
+        import numpy as np
+
+        from trainer.steps import clips_full_program as full
+
+        self.assertEqual(full.inside(640, [0, 0, 640, 640]), (960, [0, 0, 960, 960]))
+        work, window = full.inside(640, [112, 48, 528, 640])
+        self.assertEqual((work, window), (960, [160, 64, 800, 960]))  # outwards to 16, never beyond 960
+        self.assertTrue(all(e % 16 == 0 for e in window))
+        self.assertEqual(full.inside(640, [112, 48, 528, 640], larger=False), (640, [112, 48, 528, 640]))
+        clip = np.zeros((2, 960, 960, 3), np.uint8)
+        clip[:, :, 1::2] = 255  # lines one pixel wide: an area filter gives their mean, never a jagged pick
+        small = full.smaller(clip, 640)
+        self.assertEqual(small.shape, (2, 640, 640, 3))
+        self.assertTrue(100 < small[0, 10, 10:20, 0].mean() < 155)
+
+    def test_when_960_does_not_fit_the_reader_leaves_then_640_and_the_answer_says_so(self) -> None:
+        import tempfile
+        import types
+
+        import numpy as np
+        from PIL import Image
+
+        from trainer.steps import clips_full_program as full
+
+        class Full(Exception):
+            pass
+
+        sizes = []
+
+        class Pipe:
+            text_encoder = mock.Mock(device="cuda")
+            vae = mock.Mock()
+
+            def encode_prompt(self, **k):
+                return "words", "against"
+
+            def __call__(self, **k):
+                sizes.append((k["height"], k["width"], "prompt_embeds" in k, self.text_encoder is None))
+                if k["height"] > 640:
+                    raise Full("CUDA out of memory")
+                return types.SimpleNamespace(frames=[np.full((k["num_frames"], k["height"], k["width"], 3), 0.5, np.float32)])
+
+        fake = types.SimpleNamespace(Generator=lambda where: mock.Mock(manual_seed=lambda s: s), cuda=types.SimpleNamespace(OutOfMemoryError=Full))
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(full, "torch", fake), mock.patch.object(full, "STAND_IN", False), mock.patch.object(full, "LARGER", True):
+            for name in ("a", "b"):
+                Image.new("RGBA", (960, 960), (200, 150, 120, 255)).save(Path(room) / f"{name}.png")
+            clips = full.Clips.__new__(full.Clips)
+            clips.pipe, clips.load = Pipe(), 1.0
+            said = clips.make({"text": "t", "first": str(Path(room) / "a.png"), "last": str(Path(room) / "b.png"), "frames": 5, "size": 640, "seed": 1,
+                               "to": str(Path(room) / "raw.npy")})
+            made = np.load(Path(room) / "raw.npy")
+        self.assertEqual(sizes, [(960, 960, False, False), (960, 960, True, True), (640, 640, False, False)])  # as it is, then the reader away, then 640
+        self.assertEqual((said["made_at"], made.shape), (640, (5, 640, 640, 3)))
+        self.assertIsNotNone(Pipe.text_encoder)  # the reader is back for the next clip
+        self.assertEqual(len(said["spent"]["not_fitted"]), 2)
+
+    def test_the_plan_counts_a_clip_at_960_for_the_wall(self) -> None:
+        from trainer.jobs import plan
+
+        self.assertGreaterEqual(plan.seconds("clip.make", "modal"), 3 * 115)  # the model at 960: 3 to 3.5 times as long as at 640
+        self.assertEqual(plan.seconds("clip.make", "desktop"), plan.ON_DESKTOP["clip.make"])
+
+    def test_d_pictures_have_their_own_wall_are_no_round_and_keep_the_old_refusals(self) -> None:
+        from trainer.gpu import prompt14
+
+        book = {"steps": [{"step": "c", "word": "measure", "dollars": 1.0, "open": False}], "practice": [], "judged": {"c": "good"}}
+        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "middle_jobs") as jobs, \
+                mock.patch.object(prompt14, "upload_jobs"), mock.patch.object(prompt14.cloud, "ledger", return_value=book), \
+                mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as started:
+            with mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0}}):
+                self.assertRaisesRegex(prompt14.cloud.Refused, "d_pictures", prompt14.step, "d", lambda _: None, pictures=["talk_open"])
+            with mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0, "d_pictures": 2.0}}):
+                prompt14.step("d", lambda _: None, pictures=["talk_open", "ask_1"])
+                self.assertRaisesRegex(prompt14.cloud.Refused, "needs the clips", prompt14.step, "d", lambda _: None)  # as before
+        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("d", "pictures", {"run": "d-pictures"}), {"dollars": 2.0}))
+        book["steps"].append({"step": "d", "word": "pictures", "dollars": 0.2, "open": False})
+        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "middle_jobs"), mock.patch.object(prompt14, "upload_jobs"), \
+                mock.patch.object(prompt14.cloud, "ledger", return_value=book), mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0, "d_pictures": 2.0}}), \
+                mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as again:
+            prompt14.step("d", lambda _: None, pictures=["up_2"])
+        self.assertEqual(again.call_args.args[2], {"run": "d-pictures2"})  # the first candidates stay where they are
+        book["steps"].pop()
+        jobs.assert_called_once()
+        book["steps"].append({"step": "d", "word": "pictures", "dollars": 0.5, "open": False})
+        self.assertEqual(cloud.in_order(book, "d", "jobs"), "")
+        with mock.patch.object(cloud, "walls", return_value={"MONTH": 38.0, "STEPS": {"a": 2, "b": 10, "c": 12, "d": 8, "e": 6, "f": 2}, "PRACTICE": 2.0}):
+            self.assertGreater(cloud.wall("d", 1.5, book, word="jobs"), 0)  # pictures are not one of the two rounds
+        book["judged"] = {}
+        book["steps"] = []
+        self.assertIn("waits for step c", cloud.in_order(book, "d", "pictures"))
+        self.assertRaises(prompt14.cloud.Refused, prompt14.middle_jobs, mock.Mock(), Path("."), ["write2_1"])
+
+    def test_d_talk_has_its_own_wall_is_no_round_and_loads_everything_first(self) -> None:
+        import tempfile
+        from types import SimpleNamespace
+
+        from trainer.gpu import live_measure, prompt14
+
+        book = {"steps": [{"step": "c", "word": "measure", "dollars": 1.0, "open": False}], "practice": [], "judged": {"c": "bad"}}
+        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "upload_avatar") as brought, \
+                mock.patch.object(prompt14.cloud, "ledger", return_value=book), mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as started:
+            with mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0}}):
+                self.assertRaisesRegex(prompt14.cloud.Refused, "d_talk", prompt14.step, "d", lambda _: None, talk=True)
+            brought.assert_not_called()
+            with mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0, "d_talk": 0.5}}):
+                prompt14.step("d", lambda _: None, talk=True)
+        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("d", "talk", {"run": "d-talk", "minutes": 0, "only": "talk"}), {"dollars": 0.5}))
+        book["steps"].append({"step": "d", "word": "talk", "dollars": 0.5, "open": False})
+        with mock.patch.object(cloud, "walls", return_value={"MONTH": 38.0, "STEPS": {"a": 2, "b": 10, "c": 12, "d": 8, "e": 6, "f": 2}, "PRACTICE": 2.0}):
+            self.assertGreater(cloud.wall("d", 1.5, book, word="jobs"), 0)  # not one of the two rounds
+        call = next(n for n in ast.parse(APP.read_text("utf-8")).body if isinstance(n, ast.FunctionDef) and n.name == "_call")  # Modal itself is not installed here
+        on_the_card = mock.Mock()
+        parts = {"jobs": mock.Mock(), "speaking": mock.Mock(), "measure": on_the_card, "GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60}
+        exec(compile(ast.Module([call], []), "modal_app", "exec"), parts)
+        parts["_call"]("talk", {"run": "d-talk", "deadline": 700, "gpu": True, "minutes": 0, "only": "talk"})
+        options = on_the_card.with_options.call_args.kwargs
+        self.assertEqual((options["env"]["TRAINER_MEASURE_ONLY"], options["timeout"]), ("talk", 760))  # it ends by itself
+        on_the_card.with_options.return_value.spawn.assert_called_once_with("d-talk", 700.0, 0)
+
+        a = SimpleNamespace(voice="calm", voices=[SimpleNamespace(id="calm", file="voices/calm/voice.wav", practice=False)], others=[])
+        order: list = []
+        with tempfile.TemporaryDirectory() as room, mock.patch("trainer.contract.Avatar.model_validate_json", return_value=a), \
+                mock.patch.object(live_measure, "STAND_IN", False), mock.patch.object(live_measure, "ONLY", "talk"), \
+                mock.patch.object(live_measure, "_avatar", return_value=Path(room)), mock.patch.object(live_measure, "_answers_ready", side_effect=lambda: order.append("server")), \
+                mock.patch.object(live_measure, "warm", side_effect=lambda *_: order.append("answer model") or {"load": 39.0}), \
+                mock.patch.object(live_measure, "recording", side_effect=lambda folder, root, left, said: order.append(round(left, -1))), \
+                mock.patch.object(live_measure, "answers", side_effect=lambda *_: order.append("answers")):
+            (Path(room) / "avatar.json").write_text("{}")
+            command = live_measure.recorder(Path(room), Path(room) / "out")
+            live_measure.measure(Path(room), 0, 700)
+        self.assertEqual((command[command.index("--only") + 1], "--model" in command), ("talk", True))
+        self.assertEqual(order, ["server", "answer model", 600], "nothing else runs, and everything is loaded first")
+
+    def test_a_chosen_middle_goes_into_the_job_and_the_clip_goes_there_and_back(self) -> None:
+        import tempfile
+
+        from trainer.gpu import prompt14
+
+        with tempfile.TemporaryDirectory() as room:
+            chosen, into = Path(room) / "3.png", Path(room) / "in"
+            chosen.write_bytes(b"png")
+            into.mkdir()
+            settings = {"text": "t"}
+            self.assertEqual(prompt14.with_middle({"middle": str(chosen)}, settings, into), {"middle": "middle.png"})
+            self.assertEqual(((into / "middle.png").read_bytes(), settings["there_and_back"], settings["both_ways"]), (b"png", True, True))
+            self.assertEqual(prompt14.with_middle({}, settings, into), {})
+            self.assertRaises(prompt14.cloud.Refused, prompt14.with_middle, {"middle": str(Path(room) / "none.png")}, {}, into)
+
+    def test_middles_are_planned_for_the_clips_of_round_1(self) -> None:
+        from trainer.gpu import prompt14
+
+        self.assertLessEqual({"talk_open", "ask_1", "listen_3", "to_board_1", "up_2", "point_2", "back_2", "step_aside"}, set(prompt14.MIDDLES))
+        self.assertEqual(prompt14.MIDDLES["to_board_1"][2], ("half", "writing", "last"))  # the same pictures as make_half
+        self.assertIn("out of sight", prompt14.MIDDLES["back_2"][0])
+        self.assertIn("no breast pocket", prompt14.MIDDLES["point_2"][0])
+
+    def test_a_middle_between_two_poses_is_the_place_on_the_way(self) -> None:
+        import tempfile
+
+        from trainer.gpu import prompt14
+        from trainer.steps import clips as clips_
+
+        with tempfile.TemporaryDirectory() as room:
+            chosen, into = Path(room) / "2.png", Path(room) / "in"
+            chosen.write_bytes(b"png")
+            into.mkdir()
+            settings = {}
+            prompt14.with_middle({"middle": str(chosen)}, settings, into, same=False)
+        self.assertEqual(settings, {"through_middle": True})  # no there_and_back: first -> middle -> last
+        job = mock.Mock(item="up_2", settings={"through_middle": True, "frames": 17, "seed": 11}, inputs={"first": "first.png", "last": "last.png", "middle": "middle.png"})
+        with mock.patch.object(clips_, "_through", return_value={"seconds": 1}) as through, mock.patch.object(clips_.HAND, "ask") as asked:
+            clips_.film(job, Path("in"), Path("out/raw.npy"))
+        asked.assert_not_called()
+        self.assertEqual(through.call_args.args[:2], ([Path("in/first.png"), Path("in/middle.png"), Path("in/last.png")], 9))
+
+    def test_choose_says_good_through_the_service_so_a_later_again_leaves_it(self) -> None:
+        import tempfile
+
+        from trainer.gpu import prompt14
+
+        with tempfile.TemporaryDirectory() as room:
+            private, folder = Path(room) / "private", Path(room) / "eitan"
+            out = private / "runs/d1-again/came/done/01-talk_open/out"
+            out.mkdir(parents=True)
+            (out / "clip.mp4").write_bytes(b"mp4")
+            (out / "notes.txt").write_text("Retouched: two spots at the tip.")
+            folder.mkdir()
+            (folder / "avatar.json").write_text(json.dumps({"movements": [{"id": "talk_open", "word": "again"}]}))
+            book = {"steps": [{"step": "b", "word": "jobs", "dollars": 1.0, "open": False}], "judged": {"b": "bad"}, "practice": []}
+            (private / "runs/b-twelve/came").mkdir(parents=True)
+            with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(id="eitan"), folder)), mock.patch.object(prompt14.cloud, "folder", return_value=private), \
+                    mock.patch.object(prompt14.cloud, "ledger", return_value=book), mock.patch.object(prompt14.cloud, "_save"), \
+                    mock.patch.object(prompt14.cloud, "ran", return_value=True), mock.patch.object(prompt14, "_service") as service:
+                said = prompt14.choose(["talk_open=d1-again,wait_1=old"])
+            m = json.loads((folder / "avatar.json").read_text())["movements"][0]
+        self.assertEqual(said["wait_1"], "old")
+        looked = service.return_value.look.call_args_list
+        self.assertEqual([(c.args[0], c.args[1].item, c.args[1].word) for c in looked], [("eitan", "movements/talk_open", "good")])
+        self.assertEqual((m["word"], m["again"]), ("good", "Retouched: two spots at the tip."))
+
+    def test_the_candidates_of_a_middle_are_all_kept_with_their_measures(self) -> None:
+        import tempfile
+
+        from PIL import Image
+
+        from trainer.steps import look_back
+
+        with tempfile.TemporaryDirectory() as room, mock.patch.dict(os.environ, {"TRAINER_CLIPS_STAND_IN": "1"}):
+            given, out = Path(room) / "in", Path(room) / "out"
+            given.mkdir(), out.mkdir()
+            pose = Image.new("RGBA", (960, 960), (0, 0, 0, 0))
+            pose.paste((90, 120, 170, 255), (380, 150, 580, 960))
+            pose.save(given / "first.png")
+            Image.new("RGB", (64, 64), (200, 150, 120)).save(given / "front.png")
+            job = mock.Mock(inputs={"first": "first.png", "front": "front.png"}, settings={"text": "x", "seeds": [1, 2, 3], "candidates": True})
+            files, checks = look_back.candidates(job, given, out)
+            measures = json.loads((out / "measures.json").read_text("utf-8"))
+        self.assertEqual((checks, set(measures)), ([], {"1", "2", "3"}))  # nothing refused, one line of measures for each seed
+        self.assertTrue(all("stylus" in m or "unclear" in m for m in measures.values()))
+
     def test_the_answer_model_is_loaded_apart_and_one_late_answer_hides_no_other(self) -> None:
         import tempfile
 
@@ -881,6 +1102,15 @@ class TalkPage(unittest.TestCase):
         for lang in ("en", "he", "ar"):
             self.assertIn("GPU", talk.TEXTS[lang]["price"])  # a graphics card, not a ticket
             self.assertIn("AI", talk.TEXTS[lang]["ai"] + talk.TEXTS[lang]["photo"]) if lang != "ar" else self.assertIn("الذكاء الاصطناعي", talk.TEXTS[lang]["ai"])
+
+    def test_the_page_says_that_he_is_made_by_ai(self) -> None:
+        from trainer.gpu import talk
+
+        for lang, true, false in (("en", "made by AI, not a real person", ("photos", "consent")), ("he", "נוצר בבינה מלאכותית, לא אדם אמיתי", ("מתמונות", "בהסכמתו")),
+                                  ("ar", "صُنع بالذكاء الاصطناعي، وليس شخصًا حقيقيًا", ("صور", "بموافقته"))):
+            self.assertIn(true, talk.TEXTS[lang]["photo"])
+            for word in false:
+                self.assertNotIn(word, " ".join(talk.TEXTS[lang].values()), lang)
 
     def _ended(self, live, proof=None) -> "talk.Talk":
         import time as clock

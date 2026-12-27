@@ -2,6 +2,7 @@
 
     ask("reports.levels", c, student_id, stand_in={})       the level of each topic, for quizzes (module 5) and the knowledge of the teacher (module 4)
     ask("reports.pdf", html, landscape=False, stand_in=None)  a PDF, A4, through the Chrome or Edge of this PC; None: the browser prints
+    ask("reports.trustee_classes", c, since, until=None, stand_in={})  the trustee's counts per class, from the days as first kept (the start page, module 17)
 """
 from __future__ import annotations
 
@@ -13,7 +14,15 @@ from pathlib import Path
 
 import psycopg
 
-from . import count
+from . import build, count
+
+
+def trustee_classes(c: psycopg.Connection, since: object, until: object = None) -> dict:
+    """{class id: {"lessons", "present", "expected", "answers", "right", "wrong"}} for the ended days from `since` (a date) to `until` (default: yesterday at the
+    school). "lessons": all lessons held; the other counts only of lessons that are a block of their own for the trustee (at least ten students there and ten who
+    answered), as module 6 kept each day the first time it was asked for: a late mark or a late answer never changes them. Sums of these over whole classes
+    never stand for fewer than ten students. `c` is the trustee's or the school's connection."""
+    return build.trustee_classes(c, since, until)
 
 
 def levels(c: psycopg.Connection, student_id: object) -> dict:
