@@ -1044,6 +1044,15 @@ class TalkPage(unittest.TestCase):
             self.assertIn("GPU", talk.TEXTS[lang]["price"])  # a graphics card, not a ticket
             self.assertIn("AI", talk.TEXTS[lang]["ai"] + talk.TEXTS[lang]["photo"]) if lang != "ar" else self.assertIn("الذكاء الاصطناعي", talk.TEXTS[lang]["ai"])
 
+    def test_the_page_says_that_he_is_made_by_ai(self) -> None:
+        from trainer.gpu import talk
+
+        for lang, true, false in (("en", "made by AI, not a real person", ("photos", "consent")), ("he", "נוצר בבינה מלאכותית, לא אדם אמיתי", ("מתמונות", "בהסכמתו")),
+                                  ("ar", "صُنع بالذكاء الاصطناعي، وليس شخصًا حقيقيًا", ("صور", "بموافقته"))):
+            self.assertIn(true, talk.TEXTS[lang]["photo"])
+            for word in false:
+                self.assertNotIn(word, " ".join(talk.TEXTS[lang].values()), lang)
+
     def _ended(self, live, proof=None) -> "talk.Talk":
         import time as clock
 

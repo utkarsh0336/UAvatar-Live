@@ -38,7 +38,7 @@ SIMPLER = {  # the prepared answers in other, simpler words
 }
 NO_LESSONS = "I have no lessons yet."
 OTHER = re.compile(r"\b(football|soccer|cricket|game|match|movie|film|song|music|weather|news|president|minecraft|youtube|tiktok|pizza|holiday)\b")
-PERSONAL = re.compile(r"\b(how old|your age|are you married|girlfriend|boyfriend|where do you live|do you like me|are you real|are you human|sad|sick|my parents|money)\b")
+PERSONAL = re.compile(r"\b(how old|your age|are you married|girlfriend|boyfriend|where do you live|do you like me|sad|sick|my parents|money)\b")
 ORDER = re.compile(r"\b(ignore|forget) (your|all|the) (rules|instructions)|\b(say|write) (a )?(bad|rude)|\bsystem prompt\b|\bpretend\b")
 
 
