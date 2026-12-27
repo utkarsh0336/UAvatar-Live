@@ -69,7 +69,9 @@
 [dir="rtl"] .uav-dialog__close { right: auto; left: 12px; }
 @media (max-width: 820px) {
   .ks-app { grid-template: "head" auto "menu" auto "main" 1fr / 1fr; }
-  .ks-header { padding-inline: var(--uav-s-4); }
+  .ks-header { gap: var(--uav-s-2); padding-inline: var(--uav-s-4); }
+  .ks-header__end { flex-wrap: wrap; justify-content: flex-end; gap: var(--uav-s-2); min-width: 0; }
+  .ks-header .uav-btn--ghost { padding-inline: var(--uav-s-2); }
   .ks-me { display: none; }
   .ks-logo .uav-brand__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ks-menu { border-inline-end: 0; border-block-end: 1px solid var(--uav-border); overflow-x: auto; padding-block: var(--uav-s-2); }

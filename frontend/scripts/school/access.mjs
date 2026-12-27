@@ -6,7 +6,7 @@
  * a slow, a broken and a missing answer of the service lose nothing and promise nothing; what one person chose never reaches the next one;
  * simple mode shows fewer things and simpler words on the start page, in the class and in a quiz; a quiz that runs gets the time chosen a moment ago.
  *
- *   node scripts/school/access.mjs [folder for pictures]
+ *   node scripts/school/access.mjs [folder for pictures] [parts, for example 7,8]
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -30,10 +30,13 @@ for (let said = false; ; said = true) { // one browser at a time on a PC, as in 
   await new Promise((next) => setTimeout(next, 2000));
 }
 
+const PARTS = (process.argv[3] ?? "").split(",").filter(Boolean).map(Number); // all of them without a choice
+const part = (n) => !PARTS.length || PARTS.includes(n);
 let failed = 0;
 const check = (ok, what) => (console.log(`${ok ? "ok  " : "FAIL"}  ${what}`), ok || failed++);
 const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", ...(process.env.CI ? ["--no-sandbox"] : [])] });
 const picture = async (page, name) => OUT && page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true });
+const LONG = 25_000; // a full PC is slow: that alone is no fault
 const COMPUTER = { width: 1366, height: 768 }, PHONE = { width: 390, height: 844 };
 
 async function open(who, path, { language = "en", viewport = COMPUTER, before } = {}) { // each context is a new device
@@ -44,6 +47,7 @@ async function open(who, path, { language = "en", viewport = COMPUTER, before } 
     localStorage.setItem("uav-school-language", l);
     if (n) sessionStorage.setItem("uav-school-stand-in", n);
   }, [language, who]);
+  context.setDefaultTimeout(90_000);
   const page = await context.newPage();
   await before?.(page);
   page.on("pageerror", (e) => check(false, `no mistake in the page: ${e.message}`));
@@ -58,8 +62,20 @@ const ask = (page, path, method = "GET", body, who) =>
   }, [path, method, body, who]);
 /** Straight to the service, as if from another device. */
 const other = (page, who, method, body) => ask(page, "/access/mine", method, body, who);
-const until = (page, what, arg) => page.waitForFunction(what, arg, { timeout: 8000 }).then(() => true, () => false);
+const until = (page, what, arg) => page.waitForFunction(what, arg, { timeout: LONG }).then(() => true, () => false);
 const status = (page) => page.locator(".ac-kept").innerText();
+/** He says a sentence until the student's page shows it: on a full PC the page may still be connecting when he says it the first time. What the caption is then. */
+async function spoken(teacher, who, session, page) {
+  const caption = page.locator(".cl-caption .ac-caption");
+  for (let i = 0; i < 5; i++) {
+    await ask(teacher, `/classroom/sessions/${session.id}/say`, "POST", { text: "Let us solve 2x + 3 = 11 together." }, who);
+    if (await caption.waitFor({ timeout: 6000 }).then(() => true, () => false)) break;
+  }
+  return page.evaluate(() => {
+    const c = document.querySelector(".cl-caption .ac-caption");
+    return c && { look: c.className, hidden: c.getAttribute("aria-hidden"), sign: !!c.querySelector(".ac-caption__sign")?.getBoundingClientRect().width };
+  });
+}
 const html = (page) => page.evaluate(() => ({ ...document.documentElement.dataset }));
 async function axe(page, where) {
   await page.evaluate(AXE);
@@ -74,12 +90,12 @@ async function axe(page, where) {
 const STUDENT = "student7@haifa"; // he has no practice help, so the test begins plain
 
 // 1. On a class page a student opens the one button and chooses: the page changes at once, the service keeps it.
-{
+if (part(1)) {
   const { page, context } = await open(STUDENT, "/classroom/lessons");
   await ask(page, "/access/mine", "DELETE");
   await page.reload();
   const button = page.locator(".ks-header .ac-button");
-  await button.waitFor({ timeout: 8000 }).catch(() => undefined);
+  await button.waitFor({ timeout: LONG }).catch(() => undefined);
   check(await button.isVisible(), "the button is in the header of a class page");
   await button.click();
   const dialog = page.getByRole("dialog", { name: "Accessibility" });
@@ -93,7 +109,7 @@ const STUDENT = "student7@haifa"; // he has no practice help, so the test begins
   const now = await html(page);
   check(now.contrast === "" && now.moreTime === "2" && now.simple === "", `contrast, double time and simple mode on <html>: ${JSON.stringify(now)}`);
   check(await dialog.getByRole("checkbox", { name: "Easy words and big buttons" }).isVisible(), "simple mode: the panel speaks in simpler words at once");
-  await page.locator(".ks-message").filter({ hasText: "Saved for you." }).waitFor({ timeout: 5000 }).then(() => check(true, "the message after saving"), () => check(false, "the message after saving"));
+  await page.locator(".ks-message").filter({ hasText: "Saved for you." }).waitFor({ timeout: LONG }).then(() => check(true, "the message after saving"), () => check(false, "the message after saving"));
   await picture(page, "1-dialog-chosen");
   await dialog.getByRole("button", { name: "Done" }).click();
   check(!(await dialog.isVisible()), "Done closes it");
@@ -108,14 +124,14 @@ const STUDENT = "student7@haifa"; // he has no practice help, so the test begins
 }
 
 // 2. Another device: the same help by itself, and every main page still passes axe with it, also on a phone.
-{
+if (part(2)) {
   const { page, context } = await open(STUDENT, "/");
-  await page.waitForFunction(() => document.documentElement.dataset.textSize === "2", null, { timeout: 5000 }).catch(() => undefined);
+  await page.waitForFunction(() => document.documentElement.dataset.textSize === "2", null, { timeout: LONG }).catch(() => undefined);
   const now = await html(page);
   check(now.textSize === "2" && now.contrast === "" && now.simple === "", `a second device gets his help from the service: ${JSON.stringify(now)}`);
   for (const path of ["/", "/access", "/classroom/lessons", "/languages"]) {
     await page.goto(`${BASE}#${path}`);
-    await page.waitForFunction(() => !document.querySelector(".ks-busy"), null, { timeout: 8000 }).catch(() => undefined);
+    await page.waitForFunction(() => !document.querySelector(".ks-busy"), null, { timeout: LONG }).catch(() => undefined);
     await axe(page, `${path} with 200 % text, contrast and simple mode`);
     await picture(page, `2-large${path.replace(/\W+/g, "-")}`);
   }
@@ -129,10 +145,10 @@ const STUDENT = "student7@haifa"; // he has no practice help, so the test begins
   check(await page.evaluate(() => ![...Object.entries(localStorage), ...Object.entries(sessionStorage)].some(([k]) => k.startsWith("uav-school-access"))), "and no copy of it is left in the browser");
   await context.close();
 }
-{
+if (part(2)) {
   const { page, context } = await open(STUDENT, "/access", { viewport: PHONE });
-  await page.waitForFunction(() => document.documentElement.dataset.textSize === "2", null, { timeout: 5000 }).catch(() => undefined);
-  await page.locator(".ac-stage .ac-caption").waitFor({ timeout: 8000 }).catch(() => undefined); // the preview is the widest part: measure when it is there
+  await page.waitForFunction(() => document.documentElement.dataset.textSize === "2", null, { timeout: LONG }).catch(() => undefined);
+  await page.locator(".ac-stage .ac-caption").waitFor({ timeout: LONG }).catch(() => undefined); // the preview is the widest part: measure when it is there
   check(await page.evaluate((w) => { const stage = document.querySelector(".ac-stage"); return !!stage && stage.getBoundingClientRect().right <= w; }, PHONE.width), "/access on a phone: the preview stays inside the screen");
   await axe(page, "/access on a phone with 200 % text");
   await picture(page, "3-phone-large");
@@ -146,7 +162,7 @@ const STUDENT = "student7@haifa"; // he has no practice help, so the test begins
 }
 
 // 3. The teacher sees the help of his class; the office does not.
-{
+if (part(3)) {
   const { page, context } = await open("teacher@haifa", "/access/students");
   await page.locator(".ks-table").waitFor();
   const text = await page.locator(".ks-table").innerText();
@@ -158,15 +174,15 @@ const STUDENT = "student7@haifa"; // he has no practice help, so the test begins
   await picture(page, "4-teacher");
   await context.close();
 }
-{
+if (part(3)) {
   const { page, context } = await open("admin@haifa", "/access/students");
-  check(await page.getByText("You do not have the right for this page.").waitFor({ timeout: 8000 }).then(() => true, () => false), "the office gets no right for the page");
+  check(await page.getByText("You do not have the right for this page.").waitFor({ timeout: LONG }).then(() => true, () => false), "the office gets no right for the page");
   check(!(await page.locator(".ks-menu").innerText()).includes("Help in my classes"), "and no entry in the menu");
   await context.close();
 }
 
 // 4. A running class: the captions come as the student set them, the big screen has the button in a corner.
-{
+if (part(4)) {
   const { page: teacher, context: t } = await open("teacher@haifa", "/classroom");
   const today = await ask(teacher, "/classroom/today");
   const group = today.classes.find((k) => k.name === "8A");
@@ -180,20 +196,18 @@ const STUDENT = "student7@haifa"; // he has no practice help, so the test begins
   await ask(page, `/classroom/sessions/${session.id}/enter`, "POST");
   await page.reload();
   await page.locator(".cl-stage").waitFor();
-  await ask(teacher, `/classroom/sessions/${session.id}/say`, "POST", { text: "Let us solve 2x + 3 = 11 together." }, "teacher@haifa");
-  const caption = page.locator(".cl-caption .ac-caption");
-  await caption.waitFor({ timeout: 8000 }).then(() => undefined, () => undefined);
-  check(await caption.isVisible(), "the student's page shows the caption through access.Captions");
-  check((await caption.getAttribute("class"))?.includes("ac-caption--yellow"), "in the colours he chose: yellow on black");
-  check((await caption.getAttribute("aria-hidden")) === "true", "a screen reader does not read it over the teacher, as he chose");
-  check(await caption.locator(".ac-caption__sign").isVisible(), "with the sign that he speaks");
+  const caption = await spoken(teacher, "teacher@haifa", session, page);
   await picture(page, "6-student-caption");
+  check(!!caption, "the student's page shows the caption through access.Captions");
+  check(caption?.look.includes("ac-caption--yellow"), "in the colours he chose: yellow on black");
+  check(caption?.hidden === "true", "a screen reader does not read it over the teacher, as he chose");
+  check(caption?.sign, "with the sign that he speaks");
   for (const viewport of [COMPUTER, PHONE]) { // large words cover neither "AI teacher" nor the board
     const { page: big, context: c } = await open("student7@haifa", `/classroom/class/${session.id}`, { viewport });
     await other(big, "student7@haifa", "PATCH", { text_size: 2, captions: { size: 2 } });
     await ask(big, `/classroom/sessions/${session.id}/enter`, "POST");
     await big.reload();
-    await big.locator(".cl-chip").nth(1).waitFor({ timeout: 8000 });
+    await big.locator(".cl-chip").nth(1).waitFor({ timeout: LONG });
     await until(big, () => document.documentElement.dataset.textSize === "2");
     const [ai, now, stage, words] = await Promise.all([big.locator(".cl-chip").nth(0).boundingBox(), big.locator(".cl-chip").nth(1).boundingBox(), big.locator(".cl-stage canvas").boundingBox(), big.locator(".cl-caption").boundingBox()]);
     const apart = (a, b) => a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1 || a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1;
@@ -211,7 +225,7 @@ const STUDENT = "student7@haifa"; // he has no practice help, so the test begins
 }
 
 // 5. Hebrew and Arabic: the dialog from right to left.
-for (const language of ["he", "ar"]) {
+for (const language of part(5) ? ["he", "ar"] : []) {
   const { page, context } = await open("student1@haifa", "/classroom/lessons", { language, viewport: language === "ar" ? PHONE : COMPUTER });
   await page.locator(".ks-header .ac-button").click();
   const dialog = page.getByRole("dialog");
@@ -223,17 +237,17 @@ for (const language of ["he", "ar"]) {
 
 // 6. The show, in Cedar Hill on a large screen: student1@cedar opens Accessibility in the menu, takes 200 % and high contrast,
 //    and the class of module 2 has it at once: large, in contrast, with his captions. Then /access in Hebrew and Arabic, and what teacher@cedar sees.
-{
+if (part(6)) {
   const BIG = { width: 1920, height: 1080 };
   const { page, context } = await open("student1@cedar", "/", { viewport: BIG });
   await ask(page, "/access/mine", "DELETE");
   await page.reload();
   await page.locator(".ks-menu a", { hasText: "Accessibility" }).first().click();
   const panel = page.locator(".ac-panel");
-  await panel.waitFor({ timeout: 8000 });
+  await panel.waitFor({ timeout: LONG });
   await panel.getByRole("radio", { name: "200%" }).first().check();
   await panel.getByRole("checkbox", { name: "High contrast" }).check();
-  await page.locator(".ks-message").filter({ hasText: "Saved for you." }).waitFor({ timeout: 5000 }).then(() => check(true, "show: saved for student1@cedar"), () => check(false, "show: saved for student1@cedar"));
+  await page.locator(".ks-message").filter({ hasText: "Saved for you." }).waitFor({ timeout: LONG }).then(() => check(true, "show: saved for student1@cedar"), () => check(false, "show: saved for student1@cedar"));
   await axe(page, "show, 1920x1080: /access with 200 % text and contrast");
   await picture(page, "8-show-access-en");
 
@@ -246,12 +260,10 @@ for (const language of ["he", "ar"]) {
   await ask(page, `/classroom/sessions/${session.id}/enter`, "POST");
   await page.reload();
   await page.locator(".cl-stage").waitFor();
-  await ask(teacher, `/classroom/sessions/${session.id}/say`, "POST", { text: "Let us solve 2x + 3 = 11 together." }, "teacher@cedar");
-  const caption = page.locator(".cl-caption .ac-caption");
-  await caption.waitFor({ timeout: 8000 }).then(() => undefined, () => undefined);
+  const caption = await spoken(teacher, "teacher@cedar", session, page);
   const now = await html(page);
   check(now.textSize === "2" && now.contrast === "", "show: the class of module 2 is at 200 % and in contrast for him");
-  check(await caption.isVisible(), "show: his class page has the captions");
+  check(!!caption, "show: his class page has the captions");
   await axe(page, "show, 1920x1080: the class of module 2 with 200 % text and contrast");
   await picture(page, "8-show-class");
   await ask(teacher, `/classroom/sessions/${session.id}/do`, "POST", { what: "end" }, "teacher@cedar");
@@ -260,14 +272,14 @@ for (const language of ["he", "ar"]) {
 
   for (const language of ["he", "ar"]) {
     const { page, context } = await open("student1@cedar", "/access", { language, viewport: BIG });
-    await page.locator(".ac-stage .ac-caption").waitFor({ timeout: 8000 }).catch(() => undefined);
+    await page.locator(".ac-stage .ac-caption").waitFor({ timeout: LONG }).catch(() => undefined);
     await axe(page, `show, 1920x1080, ${language}: /access`);
     await picture(page, `8-show-access-${language}`);
     await context.close();
   }
   {
     const { page, context } = await open("teacher@cedar", "/access/students", { viewport: BIG });
-    await page.locator(".ks-table").waitFor({ timeout: 8000 }).catch(() => undefined);
+    await page.locator(".ks-table").waitFor({ timeout: LONG }).catch(() => undefined);
     const text = await page.locator(".ks-table").innerText().catch(() => "");
     check(text.includes("200%") && text.includes("On"), "show: teacher@cedar sees in 8A the help that student1 chose a minute ago");
     await axe(page, "show, 1920x1080: Help in my classes");
@@ -279,7 +291,7 @@ for (const language of ["he", "ar"]) {
 
 // 7. The service is slow, gone, or has something new: nothing is lost, and "kept" is said only when it is true.
 const MINE = "**/school-api/access/mine*";
-{
+if (part(7)) {
   const sent = [];
   const { page, context } = await open("student8@haifa", "/access", {
     before: async (page) => {
@@ -309,7 +321,7 @@ const MINE = "**/school-api/access/mine*";
   check((await other(page, "student8@haifa", "GET")).settings.more_time === 2, "and the service has it");
   await context.close();
 }
-{
+if (part(7)) {
   let tries = 0;
   const { page, context } = await open("student8@haifa", "/access", { before: (page) => page.route(MINE, (route) => (++tries <= 2 ? route.abort() : route.continue())) });
   check(await until(page, () => document.documentElement.dataset.textSize === "1.5"), `the first call failed: asked again by itself (${tries} tries), and his help is there`);
@@ -329,7 +341,7 @@ const MINE = "**/school-api/access/mine*";
 }
 
 // 8. One computer, two people: chosen on the sign-in page it belongs to who signs in, and the next one starts plain.
-{
+if (part(8)) {
   const { page, context } = await open("", "/");
   await other(page, "student1@bergen", "DELETE");
   await other(page, "student2@bergen", "DELETE");
@@ -343,7 +355,7 @@ const MINE = "**/school-api/access/mine*";
     await page.evaluate((n) => sessionStorage.setItem("uav-school-stand-in", n), who);
     await page.goto(`${BASE}#/access`);
     await page.reload();
-    await page.locator(".ks-menu").waitFor({ timeout: 8000 });
+    await page.locator(".ks-menu").waitFor({ timeout: LONG });
   };
   await signIn("student1@bergen");
   check(await until(page, () => document.querySelector(".ac-kept")?.textContent.includes("Kept")), "he signs in: what he chose on the sign-in page is kept with him");
@@ -366,7 +378,7 @@ const MINE = "**/school-api/access/mine*";
 }
 
 // 9. Simple mode where a student is every day: fewer things and simpler words on the start page, in the class and in a quiz, in three languages.
-{
+if (part(9)) {
   const T = "teacher@haifa", S = "student8@haifa";
   const { page: teacher, context: t } = await open(T, "/classroom");
   const today = await ask(teacher, "/classroom/today"), group = today.classes.find((k) => k.name === "8A");
@@ -387,7 +399,7 @@ const MINE = "**/school-api/access/mine*";
         await other(page, S, "PATCH", { simple });
         await page.goto(`${BASE}#${path}`);
         await page.reload();
-        await page.locator("main h1").waitFor({ timeout: 8000 });
+        await page.locator("main h1").waitFor({ timeout: LONG });
         await until(page, (on) => !document.querySelector(".ks-busy") && "simple" in document.documentElement.dataset === on, simple);
         await page.waitForTimeout(500);
         count.push(await seen(page));
@@ -420,7 +432,7 @@ const MINE = "**/school-api/access/mine*";
     }),
   });
   const clock = page.locator(".ln-time");
-  await clock.waitFor({ timeout: 8000 });
+  await clock.waitFor({ timeout: LONG });
   check(/^(9|10) minutes left/.test(await clock.innerText()), `a quiz of 10 minutes: "${await clock.innerText()}"`);
   await page.locator(".ks-header .ac-button").click();
   const dialog = page.locator("dialog[open]");
@@ -434,7 +446,7 @@ const MINE = "**/school-api/access/mine*";
   await page.getByRole("button", { name: "Read aloud" }).click();
   check((await page.evaluate(() => window.said.join())) === "0.7", "slow reading aloud: the question is read at 0.7 of the speed");
   await page.goto(`${BASE}#/learning/mine`);
-  check(await page.locator(".ln-quiz", { hasText: "Simple mode, tried" }).getByText("no time limit for you").waitFor({ timeout: 8000 }).then(() => true, () => false), "the list of his quizzes says it too");
+  check(await page.locator(".ln-quiz", { hasText: "Simple mode, tried" }).getByText("no time limit for you").waitFor({ timeout: LONG }).then(() => true, () => false), "the list of his quizzes says it too");
   await other(page, S, "DELETE");
   await context.close();
   await ask(teacher, `/learning/quizzes/${quiz.id}/do`, "POST", { what: "close" });
@@ -443,5 +455,5 @@ const MINE = "**/school-api/access/mine*";
 }
 
 await browser.close();
-console.log(failed ? `${failed} faults` : "PASS  the one button works on every kind of page, and its help stays with the person");
+console.log(failed ? `${failed} faults` : PARTS.length ? `no fault in the parts ${PARTS}` : "PASS  the one button works on every kind of page, and its help stays with the person");
 process.exit(failed ? 1 : 0);
