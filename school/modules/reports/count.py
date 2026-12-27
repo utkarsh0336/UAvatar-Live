@@ -42,14 +42,16 @@ def zone(c: psycopg.Connection) -> str:
 
 
 def answers(c: psycopg.Connection, people: list[str], since: date | None = None, until: date | None = None) -> list[dict]:
-    """Every answer of these students, once: the last one of each question in each lesson (or each day, for an answer outside a lesson)."""
+    """Every answer of these students, once: the last one of each question in each lesson (outside a lesson: in each quiz, or else each day).
+    Subject and class come from the lesson; an answer outside a lesson (a quiz at home) names them itself (module 5), and one without a class
+    (practice a student does for himself) has class None: it counts only in the student's own report."""
     if not people:
         return []
-    once = "e.person_id, coalesce(e.session_id::text, ((e.at at time zone %(zone)s)::date)::text), coalesce(e.data->>'question', e.id::text)"
+    once = "e.person_id, coalesce(e.session_id::text, e.data->>'quiz', ((e.at at time zone %(zone)s)::date)::text), coalesce(e.data->>'question', e.id::text)"
     return c.execute(f"""select distinct on ({once}) e.id::text as id, e.person_id::text as person, e.session_id::text as session, e.at,
                                 (e.at at time zone %(zone)s)::date as day, coalesce(e.data->>'topic', '') as topic,
                                 case e.data->>'right' when 'true' then true when 'false' then false end as right,
-                                s.subject_id::text as subject, s.class_id::text as class
+                                coalesce(s.subject_id::text, e.data->>'subject') as subject, coalesce(s.class_id::text, e.data->>'class') as class
                          from core.event e left join core.session s on s.id = e.session_id join core.person p on p.id = e.person_id
                          where e.kind = 'answer.given' and e.person_id = any(%(people)s::uuid[])
                            and (p.left_on is null or (e.at at time zone %(zone)s)::date < p.left_on)
@@ -220,6 +222,11 @@ def doings(c: psycopg.Connection, people: list[str], since: date | None = None, 
     for r in rows:
         out[r["person"]][key[r["kind"]]] = r["n"]
     return out
+
+
+def at_home(rows: list[dict]) -> dict:
+    """The answers outside a lesson that belong to a class (quizzes at home): one more line under the lessons, so that lessons and home add up to the total."""
+    return tally([r for r in rows if r["session"] is None and r["class"] is not None])
 
 
 def lessons(found: list[dict], rows: list[dict], seats: dict[str, tuple[set[str], set[str]]]) -> list[dict]:

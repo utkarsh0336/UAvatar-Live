@@ -234,20 +234,24 @@ function Topics({ topics }: { topics: Topic[] }) {
   );
 }
 
-function Lessons({ lessons, own }: { lessons: Lesson[]; own?: boolean }) {
+/** The lessons, and under them the answers outside a lesson: quizzes at home that a teacher gave the class, and in a student's own report
+ * the practice he did for himself. Lessons, home and own practice together are the total at the top. */
+function Lessons({ lessons, own, home, alone }: { lessons: Lesson[]; own?: boolean; home?: Tally; alone?: Tally }) {
   const { t } = useTexts();
   const date = useDay();
   const { n, pct } = useNumbers();
+  const outside = [...(home?.answers ? [{ id: "home", say: t("reports.at_home"), ...home }] : []), ...(alone?.answers ? [{ id: "own", say: t("reports.own_practice"), ...alone }] : [])];
+  const rows: (Lesson & { say?: string })[] = [...lessons.slice(0, 40), ...outside.map((x) => ({ ...x, day: "", class: "", subject: "", lesson: "", present: false }))];
   return (
     <Card title={t("reports.lessons")}>
       <p className="uav-muted">{t("reports.lessons_about")}</p>
-      <Table title={t("reports.lessons")} rows={lessons.slice(0, 40)} rowKey={(x) => x.id} columns={[
-        { title: t("reports.date"), cell: (x) => date(x.day) },
-        { title: t("reports.subject"), cell: (x) => <span dir="auto">{x.subject}</span> },
-        { title: t("reports.lesson"), cell: (x) => <span dir="auto">{x.lesson || "–"}</span> },
+      <Table title={t("reports.lessons")} rows={rows} rowKey={(x) => x.id} columns={[
+        { title: t("reports.date"), cell: (x) => (x.say ? "–" : date(x.day)) },
+        { title: t("reports.subject"), cell: (x) => (x.say ? "–" : <span dir="auto">{x.subject}</span>) },
+        { title: t("reports.lesson"), cell: (x) => (x.say ? <strong>{x.say}</strong> : <span dir="auto">{x.lesson || "–"}</span>) },
         own
-          ? { title: t("reports.there"), cell: (x) => (x.present ? <Pill kind="good">{t("reports.yes")}</Pill> : <Pill kind="warning">{t("reports.no")}</Pill>) }
-          : { title: t("reports.present"), cell: (x) => t("reports.of", { a: n(Number(x.present)), b: n(x.enrolled ?? 0) }), number: true },
+          ? { title: t("reports.there"), cell: (x) => (x.say ? "–" : x.present ? <Pill kind="good">{t("reports.yes")}</Pill> : <Pill kind="warning">{t("reports.no")}</Pill>) }
+          : { title: t("reports.present"), cell: (x) => (x.say ? "–" : t("reports.of", { a: n(Number(x.present)), b: n(x.enrolled ?? 0) })), number: true },
         { title: t("reports.answers"), cell: (x) => n(x.answers), number: true },
         { title: t("reports.share"), cell: (x) => pct(x.share), number: true },
       ]} />
@@ -317,6 +321,8 @@ interface StudentData {
   totals: Tally & { held: number; present: number; hands: number; questions: number; homework: number };
   subjects: (Tally & { id: string | null; name: string; topics: (Tally & { code: string; name: string; level: number | null; word: Word })[] })[];
   lessons: Lesson[];
+  home: Tally;
+  own: Tally;
   weeks: Week[];
 }
 
@@ -356,7 +362,7 @@ function StudentReport({ id }: { id: string }) {
         </Card>
       )) : <Empty title={t("reports.no_answers")}>{t("reports.no_answers_more")}</Empty>}
       <Weeks weeks={data.weeks} />
-      {data.lessons.length > 0 && <Lessons lessons={data.lessons} own />}
+      {(data.lessons.length > 0 || data.home.answers > 0 || data.own.answers > 0) && <Lessons lessons={data.lessons} own home={data.home} alone={data.own} />}
     </>
   );
 }
@@ -370,6 +376,7 @@ interface ClassData {
   topics: Topic[];
   students: (Tally & { id: string; name: string; left_on: string | null; present: number; held: number; hands: number; questions: number; homework: number; sure: number; more_practice: number })[];
   lessons: Lesson[];
+  home: Tally;
   weeks: Week[];
 }
 
@@ -409,7 +416,7 @@ function ClassReport({ params }: { params: Record<string, string> }) {
         ]} />
       </Card>
       <Weeks weeks={data.weeks} />
-      <Lessons lessons={data.lessons} />
+      <Lessons lessons={data.lessons} home={data.home} />
     </>
   );
 }

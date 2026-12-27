@@ -1,8 +1,9 @@
 """The reports themselves (tasks 6.2 and 6.4): a student, a class, a subject, the school, the totals for the trustee, and the report of the day.
 
 Who sees what comes from `rights` and nowhere else: a student himself, a parent his own child, a teacher his classes, the school office and the principal the whole
-school. Each report counts exactly what it names: a class report the lessons of that class, a subject report the lessons of that subject in the classes this
-person sees. A student who left the school counts for the time he was there (count.belongs).
+school. Each report counts exactly what it names: a class report the lessons of that class and the quizzes its teachers gave it at home, a subject report
+the same of that subject in the classes this person sees. Practice a student does for himself, without a class, stands only in his own report, named.
+The trustee and the report of the day count lessons only. A student who left the school counts for the time he was there (count.belongs).
 
 The trustee sees totals only, and no number of his, nor the difference of any two of them on any two pages or for any two times, stands for fewer than ten
 students. That holds because every number he sees is a sum of whole blocks, and each block stands for at least ten students (or for none):
@@ -118,7 +119,8 @@ def student(c: psycopg.Connection, me: Person, student_id: str, since: date | No
     lessons = [{"id": s["id"], "day": s["day"].isoformat(), "class": s["class_name"], "subject": s["subject_name"], "lesson": s["lesson"],
                 "present": student_id in there.get(s["id"], ()), **tally(by_session.get(s["id"], []))} for s in found]
     present = sum(x["present"] for x in lessons)
-    return {"practice": practice(), "rules": RULES, "period": stamp(c, since, until),
+    own = tally([r for r in rows if r["class"] is None])  # practice he does for himself: only here, and named
+    return {"practice": practice(), "rules": RULES, "period": stamp(c, since, until), "home": count.at_home(rows), "own": own,
             "student": {"id": row["id"], "uid": row["uid"], "name": _name(row), "classes": names, "left_on": row["left_on"].isoformat() if row["left_on"] else None},
             "totals": {**tally(rows), "held": len(found), "present": present, **did},
             "subjects": sorted(subjects, key=lambda s: s["name"]), "lessons": lessons[::-1], "weeks": count.weeks(rows)}
@@ -150,7 +152,7 @@ def klass(c: psycopg.Connection, me: Person, class_id: str, since: date | None =
         students.append({**p, **tally(mine), "present": sum(p["id"] in seats[s["id"]][1] for s in found), "held": sum(p["id"] in seats[s["id"]][0] for s in found),
                          **did[p["id"]], "sure": words.count("sure"), "more_practice": words.count("more_practice")})
     lessons = count.lessons(found, rows, seats)
-    return {"practice": practice(), "rules": RULES, "period": stamp(c, since, until), "class": {**info, "students": _now_in(members)},
+    return {"practice": practice(), "rules": RULES, "period": stamp(c, since, until), "class": {**info, "students": _now_in(members)}, "home": count.at_home(rows),
             "totals": {**tally(rows), "held": len(found), "present": sum(x["present"] for x in lessons), "expected": sum(x["enrolled"] for x in lessons),
                        "hands": sum(did[i]["hands"] for i in ids), "questions": sum(did[i]["questions"] for i in ids), "homework": sum(did[i]["homework"] for i in ids)},
             "topics": count.topics_of_class(rows, topic_names, subject_names), "students": students, "lessons": lessons[::-1], "weeks": count.weeks(rows)}
@@ -189,7 +191,7 @@ def school(c: psycopg.Connection, me: Person, since: date | None = None, until: 
     classes = sorted(rights.classes(c, me))
     info = c.execute("select name, language, time_zone from core.school where id = core.this_school()").fetchone()
     members = count.members(c, classes)
-    rows = count.answers(c, [p["id"] for p in _people(members, since)], since, until)
+    rows = [r for r in count.answers(c, [p["id"] for p in _people(members, since)], since, until) if r["class"] in classes]
     found = count.held(c, classes, since, until)
     seats = count.places(found, members, count.present(c, [s["id"] for s in found]))
     subject_names, topic_names = count.subjects(c), count.topic_names(c, {r["subject"] for r in rows})

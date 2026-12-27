@@ -14,7 +14,7 @@ WORDS = {
            "state": "State", "date": "Date", "lesson": "Lesson", "class_": "Class", "teacher": "Teacher", "present": "Present", "there": "There", "held": "Lessons held",
            "expected": "Places in lessons", "enrolled": "Students in the class", "hands": "Hands raised", "questions": "Questions asked", "homework": "Homework done",
            "week": "Week from", "starts": "Starts", "minutes": "Minutes", "missing": "Not there", "explain": "Needs another explanation", "attendance": "Attendance (%)",
-           "sure": "Sure", "on_the_way": "On the way", "more_practice": "More practice", "too_few": "Too few to say", "reached": "Goal reached", "yes": "Yes", "no": "No",
+           "sure": "Sure", "on_the_way": "On the way", "more_practice": "More practice", "too_few": "Too few to say", "reached": "Goal reached", "yes": "Yes", "no": "No", "at_home": "Quizzes at home", "own_practice": "Practice of his own (only in this report)",
            "hidden": "Fewer than 10 students: not shown", "practice": "Practice data: invented names and answers", "rule": "The level of a topic is the share of right answers among the last 10 marked answers in it. With fewer than 5 answers we say: too few to say.",
            "more_practice_n": "Topics with more practice", "sure_n": "Topics sure", "period": "Time", "all": "All",
            "made": "Made", "by": "By", "about": "Report on", "level_": "Level", "all_until": "Everything up to {end}", "counted": "Lessons counted", "left": "Left the school on",
@@ -27,7 +27,7 @@ WORDS = {
            "state": "מצב", "date": "תאריך", "lesson": "שיעור", "class_": "כיתה", "teacher": "מורה", "present": "נוכחים", "there": "נוכחות", "held": "שיעורים שהתקיימו",
            "expected": "מקומות בשיעורים", "enrolled": "תלמידים בכיתה", "hands": "הצבעות", "questions": "שאלות שנשאלו", "homework": "שיעורי בית שהוגשו",
            "week": "שבוע מתאריך", "starts": "התחלה", "minutes": "דקות", "missing": "לא נכחו", "explain": "צריך הסבר נוסף", "attendance": "נוכחות (%)",
-           "sure": "בשליטה", "on_the_way": "בדרך", "more_practice": "צריך עוד תרגול", "too_few": "מוקדם לומר", "reached": "היעד הושג", "yes": "כן", "no": "לא",
+           "sure": "בשליטה", "on_the_way": "בדרך", "more_practice": "צריך עוד תרגול", "too_few": "מוקדם לומר", "reached": "היעד הושג", "yes": "כן", "no": "לא", "at_home": "בחנים בבית", "own_practice": "תרגול עצמי (רק בדוח הזה)",
            "hidden": "פחות מ־10 תלמידים: לא מוצג", "practice": "נתוני תרגול: שמות ותשובות מומצאים", "rule": "רמת נושא היא חלק התשובות הנכונות מתוך 10 התשובות הבדוקות האחרונות בו. עם פחות מ־5 תשובות אנחנו אומרים: מוקדם לומר.",
            "more_practice_n": "נושאים לתרגול נוסף", "sure_n": "נושאים בשליטה", "period": "זמן", "all": "הכול",
            "made": "הופק", "by": "על ידי", "about": "דוח על", "level_": "רמה", "all_until": "הכול עד {end}", "counted": "שיעורים שנספרו", "left": "עזב את בית הספר ב־",
@@ -40,7 +40,7 @@ WORDS = {
            "state": "الحالة", "date": "التاريخ", "lesson": "الدرس", "class_": "الصف", "teacher": "المعلّم", "present": "الحاضرون", "there": "الحضور", "held": "الدروس المنعقدة",
            "expected": "المقاعد في الدروس", "enrolled": "طلاب الصف", "hands": "رفع اليد", "questions": "الأسئلة المطروحة", "homework": "الواجبات المنجزة",
            "week": "الأسبوع من", "starts": "البداية", "minutes": "الدقائق", "missing": "الغائبون", "explain": "يحتاج إلى شرح إضافي", "attendance": "الحضور (%)",
-           "sure": "متمكّن", "on_the_way": "في الطريق", "more_practice": "يحتاج إلى تمرين أكثر", "too_few": "من المبكر القول", "reached": "تحقّق الهدف", "yes": "نعم", "no": "لا",
+           "sure": "متمكّن", "on_the_way": "في الطريق", "more_practice": "يحتاج إلى تمرين أكثر", "too_few": "من المبكر القول", "reached": "تحقّق الهدف", "yes": "نعم", "no": "لا", "at_home": "اختبارات في البيت", "own_practice": "تمرين ذاتي (في هذا التقرير فقط)",
            "hidden": "أقل من 10 طلاب: لا يُعرض", "practice": "بيانات تدريبية: أسماء وإجابات مختلَقة", "rule": "مستوى الموضوع هو نسبة الإجابات الصحيحة من آخر 10 إجابات مصحَّحة فيه. مع أقل من 5 إجابات نقول: من المبكر القول.",
            "more_practice_n": "مواضيع لتمرين أكثر", "sure_n": "مواضيع متمكّن منها", "period": "الفترة", "all": "الكل",
            "made": "أُعدّ في", "by": "بواسطة", "about": "تقرير عن", "level_": "المستوى", "all_until": "الكل حتى {end}", "counted": "الدروس المحسوبة", "left": "غادر المدرسة في",
@@ -91,7 +91,8 @@ def sheets(kind: str, report: dict, language: str, who: str = "") -> tuple[str, 
         out.append((w["topics"], [[w["subject_"], w["topic"], w["answers"], w["right"], w["wrong"], w["waiting"], w["level"], w["state"]],
                                   *[[sub["name"], named(x), x["answers"], x["right"], x["wrong"], x["waiting"], _pct(x["level"]), w[x["word"]]] for sub in report["subjects"] for x in sub["topics"]]]))
         out.append((w["lessons"], [[w["date"], w["subject_"], w["lesson"], w["there"], w["answers"], w["right"], w["wrong"]],
-                                   *[[_day(x["day"]), x["subject"], x["lesson"], w["yes"] if x["present"] else w["no"], x["answers"], x["right"], x["wrong"]] for x in report["lessons"]]]))
+                                   *[[_day(x["day"]), x["subject"], x["lesson"], w["yes"] if x["present"] else w["no"], x["answers"], x["right"], x["wrong"]] for x in report["lessons"]],
+                                   *[["", "", w[key], "", x["answers"], x["right"], x["wrong"]] for key, x in (("at_home", report["home"]), ("own_practice", report["own"])) if x["answers"]]]))
         name = s["name"]
     elif kind == "class":
         k = report["class"]
@@ -103,7 +104,7 @@ def sheets(kind: str, report: dict, language: str, who: str = "") -> tuple[str, 
                                     *[[x["name"], x["present"], x["held"], x["answers"], x["right"], x["wrong"], _pct(x["share"]), x["hands"], x["questions"], x["homework"], x["sure"],
                                        x["more_practice"], _day(x.get("left_on"))] for x in report["students"]]]))
         out.append(_topics(w, report["topics"], named))
-        out.append(_lessons(w, report["lessons"]))
+        out.append(_lessons(w, report["lessons"], report["home"]))
         name = k["name"]
     elif kind == "subject":
         out.append((w["classes"], [[w["class_"], w["enrolled"], w["held"], w["present"], w["expected"], w["answers"], w["right"], w["wrong"], w["share"]],
@@ -170,6 +171,8 @@ def _topics(w: dict, topics: list[dict], named) -> tuple[str, list[list]]:
                              _state(w, x)] for x in topics]])
 
 
-def _lessons(w: dict, lessons: list[dict]) -> tuple[str, list[list]]:
+def _lessons(w: dict, lessons: list[dict], home: dict) -> tuple[str, list[list]]:
+    """The lessons of a class, and under them one line for the quizzes at home: together they are the total of the summary."""
     return (w["lessons"], [[w["date"], w["subject_"], w["lesson"], w["teacher"], w["present"], w["enrolled"], w["answers"], w["right"], w["wrong"]],
-                           *[[_day(x["day"]), x["subject"], x["lesson"], x["teacher"], x["present"], x["enrolled"], x["answers"], x["right"], x["wrong"]] for x in lessons]])
+                           *[[_day(x["day"]), x["subject"], x["lesson"], x["teacher"], x["present"], x["enrolled"], x["answers"], x["right"], x["wrong"]] for x in lessons],
+                           *([["", "", w["at_home"], "", "", "", home["answers"], home["right"], home["wrong"]]] if home["answers"] else [])])
