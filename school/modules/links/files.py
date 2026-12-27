@@ -17,6 +17,7 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from datetime import date
+from functools import lru_cache
 
 from school.problems import Refused
 
@@ -82,6 +83,8 @@ SAY = {
     "delta": "{where}, row {row}, {column}: {value}. Only whole lists (bulk) are read, no changes (delta).",
     "version": "{where}, row {row}, {column}: this is version {value} of OneRoster. Versions 1.2 and 1.1 are read.",
     "two_schools": "{where}, row {row}, {column}: this list is of another school ({value}).",
+    "other_school": "{where}, row {row}: this list has U Avatar IDs that this school does not know, as in the list of another school. Nothing of it can be brought in here.",
+    "not_a_student": "{where}, row {row}, {column}: {value} is not the ID of a student.",
     "many_schools": "{where}: the list must hold exactly one school, but holds {value}.",
     "two_names": "{where}, row {row}, {column}: the ID {value} stands with two different names.",
     "no_students": "{where}: there is no student in this list.",
@@ -98,14 +101,19 @@ class Faults(list):
 
 
 class Clock:
-    """The time that one list may take: seconds of the processor, not of the clock on the wall, so that a full computer refuses nothing."""
+    """The time that one list may take: seconds of the processor, not of the clock on the wall, so that a full computer refuses nothing.
+    Every few hundredths of a second it lets go for a moment, so that the calls of everybody else in this service get their turn."""
 
     def __init__(self, seconds: float | None = None) -> None:
         self.end = time.thread_time() + (MOST_SECONDS if seconds is None else seconds)
+        self.turn = time.perf_counter() + 0.02
 
     def tick(self) -> None:
         if time.thread_time() > self.end:
             raise Refused(422, "This list takes too long to read.", "Send only the list itself, or a part of it.", code="list_too_slow")
+        if time.perf_counter() > self.turn:
+            time.sleep(0.002)
+            self.turn = time.perf_counter() + 0.02
 
 
 BAD = re.compile("[\x00-\x1f\x7f-\x9f\ufffe\uffff\ud800-\udfff]")  # the control signs of Unicode (category Cc), U+FFFE and U+FFFF, and half signs
@@ -152,16 +160,48 @@ def grade_code(grade: int) -> str:
     return "KG" if grade == 0 else f"{grade:02d}"
 
 
-def grade_of(text: str) -> int | None:
-    t = text.strip().upper()
-    if t in ("KG", "K", "0", "00"):
-        return 0
-    return int(t) if re.fullmatch(r"[0-9]{1,2}", t) and 1 <= int(t) <= 13 else None
+INVISIBLE = re.compile("[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")  # signs that only turn or join the line: nobody sees them
+SPACES = re.compile("[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]")  # hard and narrow spaces
 
 
+def visible(text: str) -> str:
+    """What a person sees of a text. A list that was copied out of a web page or a letter is full of signs that nobody sees, and "Dana" with one of them is still Dana."""
+    return text if text.isascii() else SPACES.sub(" ", INVISIBLE.sub("", text))
+
+
+def same_text(*parts: str) -> str:
+    """The name of a class or a year for comparing: without the difference of large and small letters, of spaces, and of two ways to write the same letter."""
+    return " ".join(unicodedata.normalize("NFC", visible(" ".join(parts))).casefold().split())
+
+
+ONE_SIGN = str.maketrans({"\u0649": "\u064a", "\u0629": "\u0647", "\u0640": None} | dict.fromkeys("'`\u00b4\u2018\u2019\u02bc\u05f3\"\u201c\u201d\u05f4") | dict.fromkeys("-\u2010\u2011\u2012\u2013\u2014\u05be_.,", " "))
+
+
+@lru_cache(maxsize=30_000)
 def same_name(*parts: str) -> str:
-    """A name for comparing: without the difference of large and small letters, of spaces, and of two ways to write the same letter."""
-    return " ".join(unicodedata.normalize("NFC", " ".join(parts)).casefold().split())
+    """The name of a person for comparing. Two ways to write one name are one name: also without accents and vowel signs, with another hyphen or apostrophe, or with the
+    other form of an Arabic letter at its end. It only finds who may be meant; how a name is written stays as it is."""
+    text = unicodedata.normalize("NFKD", visible(" ".join(parts))).casefold().translate(ONE_SIGN)
+    return " ".join("".join(x for x in text if unicodedata.category(x) not in ("Mn", "Cf")).split()) or same_text(*parts)
+
+
+def any_order(name: str) -> str:
+    """The words of a name (already for comparing) in one fixed order: given name and family name may stand in each other's column."""
+    return " ".join(sorted(name.split()))
+
+
+# Grades as schools write them: 8, 08, ٨, Grade 8, ח, ז׳, כיתה ח, גן, الثامن
+_HEBREW = ("גן", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט", "י", "יא", "יב", "יג")
+_ARABIC = ("روضة", "الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع", "العاشر", "الحادي عشر", "الثاني عشر", "الثالث عشر")
+GRADES = {same_name(word): n for words in (_HEBREW, _ARABIC) for n, word in enumerate(words)} | {same_name(w): 0 for w in ("KG", "K", "kindergarten", "גן חובה", "גן ילדים", "الروضة", "تمهيدي", "البستان", "بستان")}
+BEFORE_GRADE = re.compile("^(?:%s) +" % "|".join(same_name(w) for w in ("grade", "class", "year", "כיתה", "כתה", "שכבה", "שכבת", "الصف", "صف", "المرحلة")))
+
+
+def grade_of(text: str) -> int | None:
+    t = BEFORE_GRADE.sub("", same_name(text))
+    if t in GRADES:
+        return GRADES[t]
+    return int(t) if re.fullmatch(r"\d{1,2}", t) and 0 <= int(t) <= 13 else None
 
 
 # ---- the zip
@@ -235,7 +275,7 @@ class Klass:
 
     @property
     def key(self) -> str:
-        return self.sid or f"{self.year}|{same_name(self.name)}"
+        return self.sid or f"{self.year}|{same_text(self.name)}"
 
 
 @dataclass
@@ -262,6 +302,7 @@ class Roster:
     classes: list[Klass] = field(default_factory=list)
     students: list[Student] = field(default_factory=list)
     where: str = ""  # users.csv or the name of the sheet
+    titles: dict[str, str] = field(default_factory=dict)  # Excel: the titles as they stand in the sheet, for the faults
     others: int = 0  # people in the file who are not students: left aside
     seats: bool = True  # does the list say who sits in which class? If not (enrollments absent), nobody leaves a class because of it
     notes: dict[str, list[str]] = field(default_factory=dict)  # what the file says and this version does not take over: code -> where it was seen
@@ -382,7 +423,7 @@ def _table(z: zipfile.ZipFile, name: str, faults: Faults, clock: Clock, ours: bo
                 break
             row = {"_row": n}
             for title, i, most in places:
-                value = values[i].strip(" ") if i < len(values) else ""
+                value = visible(values[i]).strip(" ") if i < len(values) else ""
                 if len(value) > most:
                     faults.add(where, n, title, "too_long", value)
                     value = ""

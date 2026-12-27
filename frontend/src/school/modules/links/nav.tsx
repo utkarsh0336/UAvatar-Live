@@ -12,9 +12,9 @@ export function Nav({ me, at }: { me: Me; at: string }) {
   const { t } = useTexts();
   const parts = [
     { path: "/links", label: t("links.nav.start") },
+    ...(isAdmin(me) ? [] : [{ path: "/links/lists", label: t("links.nav.lists") }, { path: "/links/accounts", label: t("links.nav.accounts") }]),
     { path: "/links/keys", label: t("links.nav.keys") },
     { path: "/links/docs", label: t("links.nav.docs") },
-    ...(isAdmin(me) ? [] : [{ path: "/links/lists", label: t("links.nav.lists") }, { path: "/links/accounts", label: t("links.nav.accounts") }]),
   ];
   return (
     <nav className="lk-nav" aria-label={t("links.title")}>

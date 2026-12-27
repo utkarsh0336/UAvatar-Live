@@ -158,6 +158,7 @@ def test_5000_students_come_in_go_out_and_the_service_answers_meanwhile(client, 
     """Before: 17.8 seconds in which nobody of any school got an answer, and 25.7 seconds for the Excel list."""
     sid, office = school("Five Thousand", 0, (), office="office@fivethousand")
     me, (data, book) = as_("office@fivethousand"), big(5000)
+    ours = {"answers": '{"list:school": "yes"}'}  # the zip names a school of its own
     waits, done = [], threading.Event()
 
     def others() -> None:
@@ -171,11 +172,11 @@ def test_5000_students_come_in_go_out_and_the_service_answers_meanwhile(client, 
     watch.start()
     start = time.perf_counter()
     try:
-        shown = client.post("/links/lists/preview", headers=me, files={"file": ("big.zip", data)})
+        shown = client.post("/links/lists/preview", headers=me, files={"file": ("big.zip", data)}, data=ours)
         looked = time.perf_counter() - start
         assert shown.status_code == 200 and shown.json()["ready"] and shown.json()["counts"]["new"] == 5000, shown.text[:500]
         start = time.perf_counter()
-        saved = client.post("/links/lists/import", headers=me, files={"file": ("big.zip", data)}, data={"plan": shown.json()["plan"]})
+        saved = client.post("/links/lists/import", headers=me, files={"file": ("big.zip", data)}, data=ours | {"plan": shown.json()["plan"]})
         saving = time.perf_counter() - start
         assert saved.status_code == 200, saved.text[:500]
         start = time.perf_counter()
@@ -229,3 +230,22 @@ def test_too_many_students_are_a_fault():
     faults = files.Faults()
     files.read_oneroster(data, faults, TODAY)
     assert [f.code for f in faults] == ["too_many_students"]
+
+
+def test_the_answer_is_written_beside_the_other_calls_too(client, as_, monkeypatch):
+    """Before: thousands of names became JSON on the event loop, and everybody else waited."""
+    from school.modules.links import api
+    school("Written Beside", 0, ("8A",), office="office@beside")
+    where, real = [], api.Utf8.render
+    monkeypatch.setattr(api.Utf8, "render", lambda self, content: where.append(threading.current_thread().name) or real(self, content))
+    answer = client.post("/links/lists/preview", headers=as_("office@beside"), files={"file": ("l.xlsx", sheet(["", "Ada", "One", "8A", 8, ""]))})
+    assert answer.json()["counts"]["new"] == 1 and [w.startswith("links-list") for w in where] == [True]
+
+
+def test_a_long_list_lets_the_others_have_their_turn(monkeypatch):
+    slept = []
+    monkeypatch.setattr(files.time, "sleep", slept.append)
+    clock, end = files.Clock(), time.perf_counter() + 0.2
+    while time.perf_counter() < end:
+        clock.tick()
+    assert 3 <= len(slept) <= 11 and max(slept) < 0.01, "a moment every few hundredths of a second"

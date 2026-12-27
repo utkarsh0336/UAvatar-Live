@@ -11,7 +11,7 @@ from openpyxl import Workbook
 
 from school import db
 
-from .test_lists import NOTHING, bring, look, out, parts, school
+from .test_lists import NOTHING, bring, look, of_another_program, out, parts, school
 
 HEAD = ["ID", "Given name", "Family name", "Class", "Grade", "E-mail"]
 
@@ -152,7 +152,12 @@ def test_two_students_may_change_their_emails_and_one_may_take_that_of_one_who_l
     sid, office = school("E-Mails", 0, ("8A",))
     bring(office, sheet(["", "Ada", "One", "8A", 8, "a@example.org"], ["", "Bea", "Two", "8A", 8, "b@example.org"]))
     ada, bea = students(sid)
-    bring(office, sheet([ada, "Ada", "One", "8A", 8, "b@example.org"], [bea, "Bea", "Two", "8A", 8, "a@example.org"]))
+    swap = sheet([ada, "Ada", "One", "8A", 8, "b@example.org"], [bea, "Bea", "Two", "8A", 8, "a@example.org"])
+    p = look(office, swap)
+    assert not p.ready and not p._of("student_change") and [(q["why"], q["holder"]) for q in p.questions] == [("id_email", "Bea Two"), ("id_email", "Ada One")], "the e-mail is the sign-in: only the office gives it to another child"
+    kept = look(office, swap, {f"id:{ada}": f"{ada}|email", f"id:{bea}": f"{bea}|email"})
+    assert kept.ready and kept.counts() == NOTHING | {"same": 2}, "the e-mails of the list left aside"
+    bring(office, swap, {f"id:{ada}": ada, f"id:{bea}": bea})
     assert [s[1] for s in students(sid).values()] == ["b@example.org", "a@example.org"]
 
 
@@ -171,8 +176,12 @@ def test_who_comes_back_does_not_take_the_email_of_somebody_else():
     assert p.ready and p.counts()["back"] == 1
     assert p.shown("excel", "")["changed"][0]["fields"] == [{"field": "email", "before": "shared@example.org", "after": ""}], "it is said that he comes back without it"
     assert bring(office, data)["back"] == 1
-    p = look(office, sheet([ada, "Ada", "One", "8A", 8, "shared@example.org"]))
-    assert [f.code for f in p.faults] == ["email_taken"]
+    data = sheet([ada, "Ada", "One", "8A", 8, "shared@example.org"])
+    (q,) = look(office, data).questions
+    assert (q["why"], q["holder"], [x["aside"] for x in q["choices"]]) == ("id_email", "Bea Two", [[], ["email"]]), "the e-mail is Bea's now: who is meant?"
+    assert [f.code for f in look(office, data, {q["key"]: ada}).faults] == ["email_taken"]
+    p = look(office, data, {q["key"]: f"{ada}|email"})
+    assert p.ready and p.counts() == NOTHING | {"same": 1}, "without it nothing changes for her"
 
 
 def test_two_years_or_two_classes_with_one_title_are_faults():
@@ -286,13 +295,13 @@ def test_the_same_email_with_another_name_or_another_id_is_a_question():
     (ada,) = students(sid)
     data = oneroster([("u1", "Adah", "Uno", "ada@example.org")], [("c1", "8A", "08")], [("u1", "c1")])
     p = look(office, data)
-    assert p.questions[0]["why"] == "email" and not p.ready
+    assert [q["why"] for q in p.questions if q["of"] == "student"] == ["email"] and not p.ready
     assert [f.code for f in look(office, data, {"id:u1": "new"}).faults] == ["email_taken"], "another student cannot have it"
     bring(office, data, {"id:u1": ada})
     assert students(sid) == {ada: ["Adah Uno", "ada@example.org", ["8A"], True]}
     data = oneroster([("u77", "Adah", "Uno", "ada@example.org")], [("c1", "8A", "08")], [("u77", "c1")])
     p = look(office, data)
-    assert p.questions[0]["why"] == "new_id"
+    assert [q["why"] for q in p.questions if q["of"] == "student"] == ["new_id"]
     p = look(office, data, {"id:u77": ada})
     assert p.shown("oneroster", "")["linked"] == [{"uid": ada, "given": "Adah", "family": "Uno", "sid": "u77", "was": "u1"}]
     bring(office, data, {"id:u77": ada})
@@ -397,6 +406,7 @@ def test_an_exported_list_of_a_school_with_namesakes_comes_back_without_a_questi
     a, _ = school("Namesakes", 45, ("8A", "8B"))  # GIVEN repeats: the same given name with other families; and two exactly alike:
     with db.school_by_id(a) as c:
         c.execute("update core.person set given_name = 'Noa', family_name = 'Levi', email = null where kind = 'student' and id in (select id from core.person where kind = 'student' order by uid limit 6)")
+    of_another_program(a)
     b, office = school("Namesakes", 0, ())
     assert bring(office, out(a, "oneroster"))["new"] == 45
     assert bring(office, out(a, "excel"))["same"] == 45

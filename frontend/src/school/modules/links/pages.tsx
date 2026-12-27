@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { call, Refused, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { go, link } from "../../kit/router";
@@ -76,12 +76,15 @@ function StartSchool({ me }: { me: Me }) {
         <>
           <NoInterface s={s} state={data.interface} />
           <div className="lk-tiles">
+            <Tile path="/links/lists" icon="upload" title={t("links.lists.title")} text={t("links.start.lists")}><Pill>{t("links.start.students", { n: data.students })}</Pill></Tile>
+            <Tile path="/links/accounts" icon="compass" title={t("links.accounts.title")} text={t("links.start.accounts")}><Pill kind="warning">{t("links.accounts.building_short")}</Pill></Tile>
+          </div>
+          <h2 className="lk-part">{t("links.start.computers")}</h2>
+          <div className="lk-tiles">
             <Tile path="/links/keys" icon="shield" title={t("links.keys.title")} text={t("links.start.keys")}>
               {data.interface === "on" ? <Pill kind={data.keys_active ? "good" : "info"}>{t("links.start.keys_active", { n: data.keys_active })}</Pill> : <Pill kind="warning">{t("links.interface.short_no")}</Pill>}
             </Tile>
             <Tile path="/links/docs" icon="code" title={t("links.docs.title")} text={t("links.start.docs")}><Pill>{t("links.start.docs_calls", { n: CALLS.length })}</Pill></Tile>
-            <Tile path="/links/lists" icon="upload" title={t("links.lists.title")} text={t("links.start.lists")}><Pill>{t("links.start.students", { n: data.students })}</Pill></Tile>
-            <Tile path="/links/accounts" icon="compass" title={t("links.accounts.title")} text={t("links.start.accounts")}><Pill kind="warning">{t("links.account_needed")}</Pill></Tile>
           </div>
         </>
       )}
@@ -117,7 +120,7 @@ function StartAdmin({ me }: { me: Me }) {
               { title: t("links.school"), cell: (s) => <b dir="auto">{s.name}</b> },
               { title: t("links.admin.interface"), cell: (s) => <a href={link(`/licences/school/${s.id}`)}><Pill kind={s.interface === "on" ? "good" : "warning"}>{t(`links.interface.short_${s.interface}`)}</Pill></a> },
               { title: t("links.admin.keys_active"), cell: (s) => new Intl.NumberFormat(language).format(s.keys_active), number: true },
-              { title: t("links.keys.last_use"), cell: (s) => (s.last_used_at ? date(s.last_used_at, { dateStyle: "medium", timeStyle: "short" }) : t("links.keys.never")) },
+              { title: t("links.keys.last_use"), cell: (s) => (s.last_used_at ? date(s.last_used_at, { dateStyle: "medium", timeStyle: "short", timeZone: s.zone }) : t("links.keys.never")) },
               { title: t("links.admin.linked"), cell: (s) => t(s.linked ? "links.admin.yes" : "links.admin.no") },
               { title: t("links.keys.do"), cell: (s) => <Button small kind="ghost" onClick={() => keysOf(s)} aria-label={t("links.admin.keys_of", { name: s.name })}>{t("links.nav.keys")}</Button> },
             ]}
@@ -153,7 +156,7 @@ function Keys({ me }: { me: Me }) {
   const [made, setMade] = useState<MadeKey>();
   const [ending, setEnding] = useState<Key>();
   const [wrong, setWrong] = useState<Refused>();
-  const when = (at: string | null) => (at ? date(at, { dateStyle: "medium", timeStyle: "short" }) : t("links.keys.never"));
+  const day = (at: string, k: Key) => date(at, { dateStyle: "medium", timeZone: k.zone }); // by the clock of the school, wherever somebody looks at it
   const stateOf = (k: Key) =>
     k.state === "active" ? <Pill kind="good">{t("links.keys.state_active")}</Pill> : k.state === "ended" ? <Pill>{t("links.keys.state_ended")}</Pill> : <Pill kind="bad">{t(k.revoked_why === "in_address" ? "links.keys.state_in_address" : "links.keys.state_revoked")}</Pill>;
   const revoke = (k: Key) =>
@@ -185,12 +188,12 @@ function Keys({ me }: { me: Me }) {
               columns={[
                 { title: t("links.keys.name"), cell: (k) => (<span className="lk-keyname"><b dir="auto">{k.name}</b><code dir="ltr">{k.prefix}…</code>{k.practice && <Pill kind="info">{t("links.practice")}</Pill>}</span>) },
                 { title: t("links.keys.rights"), cell: (k) => <span className="lk-scopes">{k.scopes.map((x) => <span key={x} className="lk-scope">{scopeName(t, x)}</span>)}</span> },
-                { title: t("links.keys.made"), cell: (k) => (<span className="lk-two"><span dir="auto">{k.made_by_name}</span><span className="uav-muted uav-small">{date(k.made_at)}</span></span>) },
-                { title: t("links.keys.until"), cell: (k) => date(k.expires_at) },
-                { title: t("links.keys.last_use"), cell: (k) => when(k.last_used_at) },
+                { title: t("links.keys.made"), cell: (k) => (<span className="lk-two"><span dir="auto">{k.made_by_name}</span><span className="uav-muted uav-small">{day(k.made_at, k)}</span></span>) },
+                { title: t("links.keys.until"), cell: (k) => day(k.expires_at, k) },
+                { title: t("links.keys.last_use"), cell: (k) => (k.last_used_at ? date(k.last_used_at, { dateStyle: "medium", timeStyle: "short", timeZone: k.zone }) : t("links.keys.never")) },
                 { title: t("links.keys.uses"), cell: (k) => new Intl.NumberFormat(language).format(k.uses), number: true },
                 { title: t("links.keys.limit"), cell: (k) => t("links.keys.per_minute", { n: k.per_minute }), number: true },
-                { title: t("links.keys.state"), cell: stateOf },
+                { title: t("links.keys.state"), cell: (k) => <span className="lk-state">{stateOf(k)}</span> },
                 { title: t("links.keys.do"), cell: (k) => (k.state === "active" ? <Button small kind="ghost" onClick={() => setEnding(k)}>{t("links.keys.revoke")}</Button> : <span className="uav-muted uav-small">{k.revoked_by_name || "—"}</span>) },
               ]}
             />
@@ -204,9 +207,7 @@ function Keys({ me }: { me: Me }) {
       <Dialog open={making} title={t("links.keys.new")} onClose={() => setMaking(false)}>
         {making && <NewKey query={s.query} done={(k) => (setMaking(false), setMade(k), again())} cancel={() => setMaking(false)} />}
       </Dialog>
-      <Dialog open={!!made} title={t("links.keys.once_title")} onClose={() => setMade(undefined)}>
-        {made && <ShownOnce made={made} overview={overview} close={() => setMade(undefined)} />}
-      </Dialog>
+      {made && <Held title={t("links.keys.once_title")}><ShownOnce made={made} overview={overview} close={() => setMade(undefined)} /></Held>}
       <Dialog open={!!ending} title={t("links.keys.revoke_title")} onClose={() => setEnding(undefined)}>
         {ending && (
           <div className="lk-step">
@@ -257,6 +258,28 @@ function NewKey({ query, done, cancel }: { query: string; done: (k: MadeKey) => 
   );
 }
 
+/** A window that only its own button closes: Esc, a click beside it and a lost focus would lose a key that is shown once. It has no X. */
+function Held({ title, children }: { title: string; children: ReactNode }) {
+  const box = useRef<HTMLDialogElement>(null), heading = useId();
+  const show = () => {
+    const dialog = box.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>("[data-first]")?.focus();
+  };
+  useEffect(() => {
+    const dialog = box.current;
+    show();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <dialog ref={box} className="uav-dialog" aria-labelledby={heading} closedby="none" onCancel={(e) => e.target === e.currentTarget && e.preventDefault()} onClose={(e) => e.target === e.currentTarget && show()}>
+      <h1 id={heading}>{title}</h1>
+      {children}
+    </dialog>
+  );
+}
+
 /** The key, this one time: copy it, try it, take an example with it; then it is gone from every screen. */
 function ShownOnce({ made, overview, close }: { made: MadeKey; overview?: Overview; close: () => void }) {
   const { t } = useTexts();
@@ -270,25 +293,25 @@ function ShownOnce({ made, overview, close }: { made: MadeKey; overview?: Overvi
       <Notice kind="warning" title={t("links.keys.once")} />
       <code className="lk-secret" dir="ltr" aria-label={t("links.keys.the_key")}>{made.key}</code>
       <div className="ks-row">
-        <Copy text={made.key} label={t("links.keys.copy")} primary />
+        <Copy text={made.key} label={t("links.keys.copy")} primary first />
         <Button icon="play" onClick={() => tryCall(path, made.key).then(setTried)}>{t("links.keys.try")}</Button>
         <Button onClick={close}>{t("links.keys.done")}</Button>
       </div>
       {tried && (tried.status === 200 ? <Notice kind="good" title={first.id === "classes" ? t("links.keys.works", { n }) : t("links.keys.works_plain")} /> : <SaidNo tried={tried} />)}
       <div>
         <b>{t("links.keys.examples")}</b>
-        <Examples address={`${overview?.address ?? ""}/links/v1${path}`} secret={made.key} zip={first.id === "oneroster"} shell={shell} onShell={setShell} />
+        {overview ? <Examples address={`${overview.address}/links/v1${path}`} secret={made.key} zip={first.id === "oneroster"} shell={shell} onShell={setShell} /> : <p className="uav-muted uav-small">{t("links.docs.no_address")}</p>}
       </div>
       <p className="uav-muted uav-small">{t("links.keys.once_where")}</p>
     </div>
   );
 }
 
-function Copy({ text, label, primary }: { text: string; label?: string; primary?: boolean }) {
+function Copy({ text, label, primary, first }: { text: string; label?: string; primary?: boolean; first?: boolean }) {
   const { t } = useTexts();
   const [copied, setCopied] = useState("");
   const copy = () => navigator.clipboard?.writeText(text).then(() => setCopied(text), () => setCopied(""));
-  return <Button kind={primary ? "primary" : "secondary"} small={!primary} icon={copied === text ? "check" : undefined} onClick={copy}>{copied === text ? t("links.keys.copied") : label ?? t("links.docs.copy")}</Button>;
+  return <Button data-first={first || undefined} kind={primary ? "primary" : "secondary"} small={!primary} icon={copied === text ? "check" : undefined} onClick={copy}>{copied === text ? t("links.keys.copied") : label ?? t("links.docs.copy")}</Button>;
 }
 
 /** A call that was refused, in plain words; its status and its code stand behind, for the one who programs. */
@@ -344,8 +367,8 @@ const ANSWERS = [
 function Docs({ me }: { me: Me }) {
   const { t } = useTexts();
   const s = useSchool(me);
-  const { data } = useCall<Overview>(s.ready ? `/links/overview${s.query}` : "");
-  const base = `${data?.address ?? "http://127.0.0.1:8911"}/links/v1`;
+  const { data, error, again } = useCall<Overview>(s.ready ? `/links/overview${s.query}` : "");
+  const base = data ? `${data.address}/links/v1` : ""; // no example with an address that may be wrong
   const klass = data?.example_class || "C-XXXX-XXXX";
   const [secret, setSecret] = useState(""); // only in this page, until it is left
   const [shell, setShell] = useState(usualShell); // chosen once, for all examples
@@ -354,6 +377,8 @@ function Docs({ me }: { me: Me }) {
       <Nav me={me} at="/links/docs" />
       <PageHead title={t("links.docs.title")} text={t("links.docs.about")} />
       <SchoolChoice s={s} />
+      <Wrong error={error} again={again} />
+      {!data && !error && <Busy />}
       <NoInterface s={s} state={data?.interface} />
       <Card title={t("links.docs.how_title")}>
         <ol className="lk-how">
@@ -364,7 +389,7 @@ function Docs({ me }: { me: Me }) {
           </li>
           <li>
             {t("links.docs.how_base")}
-            <pre tabIndex={0} className="lk-code" dir="ltr">{base}</pre>
+            {base ? <pre tabIndex={0} className="lk-code" dir="ltr">{base}</pre> : <p className="uav-muted uav-small">{t("links.docs.no_address")}</p>}
           </li>
           <li>{t("links.docs.how_never")}</li>
           <li>{t("links.docs.how_limit")}</li>
@@ -390,7 +415,7 @@ function Docs({ me }: { me: Me }) {
             <div className="lk-examples">
               <div>
                 <span className="uav-muted uav-small">{t("links.docs.example")}</span>
-                <Examples address={`${base}${c.path.replace(":id", klass)}`} secret={secret} zip={c.id === "oneroster"} shell={shell} onShell={setShell} />
+                {base ? <Examples address={`${base}${c.path.replace(":id", klass)}`} secret={secret} zip={c.id === "oneroster"} shell={shell} onShell={setShell} /> : <p className="uav-muted uav-small">{t("links.docs.no_address")}</p>}
               </div>
               <div>
                 <span className="uav-muted uav-small">{t(c.id === "oneroster" ? "links.docs.files" : "links.docs.shape")}</span>
@@ -458,7 +483,7 @@ function Accounts({ me }: { me: Me }) {
     <>
       <Nav me={me} at="/links/accounts" />
       <PageHead title={t("links.accounts.title")} text={t("links.accounts.about")} />
-      <Notice kind="warning" title={t("links.account_needed")}>
+      <Notice kind="warning" title={t("links.accounts.building")}>
         <p>{t("links.accounts.needed")}</p>
       </Notice>
       <Wrong error={error} again={again} />
@@ -468,9 +493,6 @@ function Accounts({ me }: { me: Me }) {
           {data.map((a) => <Provider key={a.provider} account={a} saved={again} />)}
         </div>
       )}
-      <Card title={t("links.accounts.owner_title")}>
-        <OwnerSteps />
-      </Card>
     </>
   );
 }
@@ -518,7 +540,7 @@ function Provider({ account, saved }: { account: Account; saved: () => void }) {
       <div className="lk-provider">
         <div className="lk-provider__head">
           <h2>{t(`links.accounts.${p}`)}</h2>
-          <Pill kind="warning">{t("links.account_needed")}</Pill>
+          <Pill kind="warning">{t("links.accounts.building_short")}</Pill>
         </div>
         <p className="uav-muted uav-small">{t(`links.accounts.${p}_about`)}</p>
         <form className="ks-form" onSubmit={submit}>
@@ -538,7 +560,7 @@ function Provider({ account, saved }: { account: Account; saved: () => void }) {
             <Button disabled aria-describedby={`lk-test-${p}`}>{t("links.accounts.test")}</Button>
           </div>
           <p id={`lk-test-${p}`} className="uav-muted uav-small">{t("links.accounts.test_later")}</p>
-          {account.saved_at && <p className="uav-muted uav-small">{t("links.accounts.saved_by", { name: account.saved_by_name, date: date(account.saved_at) })}</p>}
+          {account.saved_at && <p className="uav-muted uav-small">{t("links.accounts.saved_by", { name: account.saved_by_name, date: date(account.saved_at, { dateStyle: "medium", timeZone: account.zone }) })}</p>}
         </form>
       </div>
     </Card>

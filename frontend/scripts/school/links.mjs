@@ -2,8 +2,8 @@
  * What the pages "Links" (module 11) DO, tried in the installed Chrome while `python -m school` runs:
  * the office makes a key, sees it once, tries it and revokes it; every example of the page is copied as it stands and run in PowerShell, cmd, bash and
  * Python; the Excel list goes out and comes back, a second student with the name of one who is there is a question to the office, and both come in;
- * a broken list shows its faults and saves nothing; a school without the interface reads why before it makes a key; UAvatar's admin sees which schools
- * may use it; Google and Microsoft keep their settings and say "account needed". Pictures in English, Hebrew and Arabic, on a laptop and on a phone.
+ * a broken list shows its faults and saves nothing; a slipped column and the list of another school are asked about; a school without the interface reads why before it makes a key; UAvatar's admin sees which schools
+ * may use it; Google and Microsoft keep their settings and say that this is being built. Pictures in English, Hebrew and Arabic, on a laptop and on a phone.
  * It adds one student and three keys to the practice data of this PC.
  *
  *   node scripts/school/links.mjs [folder for pictures]
@@ -38,8 +38,8 @@ const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome"
 const picture = async (page, name) => OUT && page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true });
 const PHONE = { width: 390, height: 844 }, LAPTOP = { width: 1366, height: 768 };
 
-async function open(who, language, path, viewport = LAPTOP) {
-  const context = await browser.newContext({ viewport, reducedMotion: "reduce", acceptDownloads: true });
+async function open(who, language, path, viewport = LAPTOP, more = {}) {
+  const context = await browser.newContext({ ...more, viewport, reducedMotion: "reduce", acceptDownloads: true });
   await context.addInitScript(([l, n]) => (localStorage.setItem("uav-school-language", l), sessionStorage.setItem("uav-school-stand-in", n)), [language, who]);
   const page = await context.newPage();
   page.on("pageerror", (e) => check(false, `no mistake in the page: ${e.message}`));
@@ -94,6 +94,12 @@ try {
     await page.getByRole("button", { name: "Make the key" }).click();
     const secret = (await page.locator(".lk-secret").innerText()).trim();
     check(/^uak_[\w-]{43}$/.test(secret), "the key is shown once, in full");
+    check(await page.evaluate(() => document.activeElement?.textContent === "Copy the key"), "the focus begins on Copy");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.mouse.click(4, 4);
+    await page.waitForTimeout(300);
+    check(await page.locator(".lk-secret").isVisible() && !(await page.locator("dialog[open] .uav-dialog__close").count()), "Esc, Esc again and a click beside it do not lose the key, and there is no X");
     await page.getByRole("button", { name: "Try it now" }).click();
     await page.getByText(/It works\. Classes it can read: \d/).waitFor();
     check(true, "the key works from the dialog");
@@ -105,7 +111,7 @@ try {
       return { name: classes[0].name, n: list.length };
     }, secret);
     check(read.n > 0, `another program reads the class list of ${read.name}: ${read.n} students`);
-    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: "I have copied it" }).click();
     check(!(await page.content()).includes(secret), "after the dialog the key is nowhere on the page");
     const row = page.getByRole("row", { name: /Library program \(flow test\)/ });
     await row.getByRole("button", { name: "Revoke" }).click();
@@ -126,7 +132,7 @@ try {
     for (const right of [/Teachers/, /OneRoster list/]) await page.getByRole("checkbox", { name: right }).check();
     await page.getByRole("button", { name: "Make the key" }).click();
     const secret = (await page.locator(".lk-secret").innerText()).trim();
-    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: "I have copied it" }).click();
     await page.goto(`${BASE}#/links/docs`);
     await page.locator(".lk-examples").first().waitFor();
     check((await page.locator("[data-shell=powershell] pre").first().innerText()).includes("PASTE-YOUR-KEY-HERE"), "without a key the example says where it goes");
@@ -154,12 +160,37 @@ try {
       else console.log(`--    ${shell} is not on this PC`);
     }
     await picture(page, "1b-docs-with-key-en");
+    // the key turns up in an address: it ends at once, and the list says it without becoming wider than the page
+    await page.evaluate((key) => fetch(`/school-api/links/v1/classes?key=${key}`, { credentials: "omit" }), secret);
     await page.goto(`${BASE}#/links/keys`);
-    const row = page.getByRole("row", { name: /Examples \(flow test\)/ }).first();
-    await row.getByRole("button", { name: "Revoke" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
-    await page.locator(".ks-message").waitFor();
+    await page.getByText("Revoked: seen outside the header").first().waitFor();
+    check(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth <= 1 && [...document.querySelectorAll("main .ks-card")].every((c) => c.scrollWidth - c.clientWidth <= 1)), "a key that was seen outside the header: the table of the keys is not wider than the page");
+    await picture(page, "1c-keys-seen-outside-en");
     await context.close();
+    // the line is broken: it is said, and no example shows an address that may be wrong
+    const broken = await open("admin@cedar", "en", "/links/keys");
+    await broken.page.route("**/links/overview*", (r) => r.abort());
+    await broken.page.goto(`${BASE}#/links/docs`);
+    await broken.page.getByRole("button", { name: "Try again" }).waitFor();
+    check(!(await broken.page.locator("main").innerText()).includes("127.0.0.1") && !(await broken.page.locator("[data-shell]").count()), "without the service the description says so and shows no example");
+    await picture(broken.page, "1d-docs-broken-line-en");
+    await broken.page.unroute("**/links/overview*");
+    await broken.page.getByRole("button", { name: "Try again" }).click();
+    await broken.page.locator("[data-shell=powershell] pre").first().waitFor();
+    check((await broken.page.locator("[data-shell=powershell] pre").first().innerText()).includes("/links/v1/"), "Try again brings the examples");
+    await broken.context.close();
+    // the clock of the school, wherever somebody looks at it
+    const seen = [];
+    for (const timezoneId of ["Pacific/Auckland", "America/Los_Angeles"]) {
+      const far = await open("admin@cedar", "en", "/links/keys", LAPTOP, { timezoneId });
+      await far.page.locator("tbody tr").first().waitFor();
+      seen.push(await far.page.locator("tbody").innerText());
+      await far.page.goto(`${BASE}#/links/lists`);
+      await far.page.locator(".lk-fact--words").waitFor();
+      seen.push(await far.page.locator(".lk-fact--words").innerText());
+      await far.context.close();
+    }
+    check(seen[0] === seen[2] && seen[1] === seen[3], "the same dates and times in Auckland and in Los Angeles");
   }
 
   // 2. The Excel list goes out in Hebrew, comes back unchanged; a damaged one is refused; then a list with a second student of a name that is there.
@@ -182,6 +213,9 @@ try {
     await page.getByText(/הקובץ פגום/).waitFor();
     check(true, "a damaged file is refused in Hebrew");
     await picture(page, "5-damaged-he");
+    await page.locator("input[type=file]").setInputFiles({ name: "students.csv", mimeType: "text/csv", buffer: Buffer.from("ID,Given name\r\n,Ada\r\n") });
+    await page.getByText(/שמרו אותו/).first().waitFor({ timeout: 10000 }).then(() => check(true, "a .csv: how it becomes a list that can be read"), () => check(false, "a .csv: how it becomes a list that can be read"));
+    await picture(page, "5a-csv-he");
     await context.close();
     // a list with one student who has the name of one who is there: the office says who he is, and only then he comes in
     const office = await open("admin@cedar", "en", "/links/lists");
@@ -243,11 +277,44 @@ try {
     }
   }
 
+  // 2c. A column that slipped, the list of another school: questions and faults. Nothing is saved.
+  {
+    const five = known.students.slice(0, 5), folder = OUT || tmpdir();
+    const users = (ids) => [["sourcedId", "givenName", "familyName", "email", "role"], ...five.map((x, i) => [ids[i], x.given_name, x.family_name, "", "student"])].map((l) => l.join(",")).join("\r\n") + "\r\n";
+    const zip = (name, org, ids) => {
+      const file = join(folder, name);
+      writeFileSync(file, zipOf({
+        "manifest.csv": "propertyName,value\r\noneroster.version,1.2\r\nfile.academicSessions,absent\r\nfile.classes,absent\r\nfile.enrollments,absent\r\n",
+        "orgs.csv": `sourcedId,name,type\r\n${org},school\r\n`, "users.csv": users(ids),
+      }));
+      return file;
+    };
+    const ids = five.map((x) => x.id), slipped = zip("slipped.zip", `${known.school},Cedar Hill`, [ids.at(-1), ...ids.slice(0, -1)]);
+    const theirs = zip("theirs.zip", "org-77,Another School", ids), foreign = zip("foreign.zip", `${known.school},Cedar Hill`, ["S-2222-2222", ...ids.slice(1)]);
+    for (const [language, viewport, screen] of [["en", LAPTOP, "laptop"], ["he", LAPTOP, "laptop"], ["ar", PHONE, "phone"]]) {
+      const { page, context } = await open("admin@cedar", language, "/links/lists", viewport);
+      const fits = async (what) => check(!(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth > 1)), `${language}, ${screen}: ${what} is not wider than the screen`);
+      await page.locator("input[type=file]").setInputFiles(slipped);
+      await page.locator(".lk-question").first().waitFor({ timeout: 30000 });
+      if (language === "en") check((await page.locator(".lk-question").first().innerText()).includes("Was only one column sorted?"), "a slipped column of IDs is one question about the whole list, before each row");
+      check((await page.locator(".lk-question").count()) === 6 && !(await page.locator("main .uav-btn--primary").count()), `${language}, ${screen}: five children with the ID of another are questions, and nothing can be saved`);
+      await picture(page, `5f-slipped-${language}-${screen}`), await fits("a slipped list");
+      await page.locator("input[type=file]").setInputFiles(theirs);
+      await page.locator(".lk-question input").first().waitFor({ timeout: 30000 });
+      await page.waitForFunction(() => document.querySelector("main").innerText.includes("Another School"));
+      await picture(page, `5g-other-school-${language}-${screen}`), await fits("the question about the school");
+      await page.locator("input[type=file]").setInputFiles(foreign);
+      await page.locator(".ks-notice--bad").first().waitFor({ timeout: 30000 });
+      await picture(page, `5h-foreign-ids-${language}-${screen}`), await fits("the refusal of another school's list");
+      await context.close();
+    }
+  }
+
   // 3. Phone, Arabic: the start page, the description and Google and Microsoft.
   {
     const { page, context } = await open("admin@haifa", "ar", "/links", PHONE);
     check((await page.evaluate(() => document.documentElement.dir)) === "rtl", "Arabic from right to left");
-    check(await page.getByText("يلزم حساب").first().isVisible(), "account needed is said on the start page");
+    check(await page.getByText("قيد الإنشاء").first().isVisible(), "being built is said on the start page");
     await picture(page, "6-start-ar-phone");
     await page.goto(`${BASE}#/links/docs`);
     await page.getByText("وصف الواجهة").first().waitFor();

@@ -85,6 +85,7 @@ class School(BaseModel):
     keys_active: int
     last_used_at: datetime | None  # when a program last read this school
     linked: bool  # another program gives it its student list (OneRoster)
+    zone: str  # its dates are shown by the clock of the school, not of the computer that looks at them
 
 
 @router.get("/schools")
@@ -92,7 +93,7 @@ def schools(me: Person = need("platform_admin")) -> list[School]:
     """All schools for UAvatar's admin: which of them other programs may read, and with how many keys. Numbers only, no name of a person."""
     _admin_ok(me)
     with db.platform() as c:
-        rows = c.execute("select id, name from core.school where state = 'active' order by name").fetchall()
+        rows = c.execute("select id, name, time_zone as zone from core.school where state = 'active' order by name").fetchall()
     out = []
     for r in rows:
         with db.school_by_id(str(r["id"])) as c:
@@ -135,14 +136,15 @@ class Key(BaseModel):
     uses: int
     practice: bool
     state: Literal["active", "ended", "revoked"]
+    zone: str
 
 
 class MadeKey(Key):
     key: str  # shown this once
 
 
-KEY_ROW = """select id, name, prefix, scopes, per_minute, expires_at, made_by_name, made_at, revoked_at, revoked_by_name, revoked_why, last_used_at, uses, practice
-             from links.key"""
+KEY_ROW = """select id, name, prefix, scopes, per_minute, expires_at, made_by_name, made_at, revoked_at, revoked_by_name, revoked_why, last_used_at, uses, practice,
+                    (select time_zone from core.school) as zone from links.key"""
 
 
 def _key(row: dict) -> dict:
@@ -291,6 +293,7 @@ class Lists(BaseModel):
     current_year: str
     linked: int  # students with the id of another program
     last_import: datetime | None
+    zone: str
 
 
 @router.get("/lists")
@@ -298,7 +301,7 @@ def lists(me: Person = need("school_admin")) -> Lists:
     with db.school(me) as c:
         row = c.execute("""select (select count(*) from core.person where kind = 'student' and left_on is null) as students, (select count(*) from core.class) as classes,
                                   (select count(*) from core.year) as years, (select count(*) from links.outside where kind = 'person') as linked,
-                                  (select max(at) from core.audit where what = 'roster.imported') as last_import""").fetchone()
+                                  (select max(at) from core.audit where what = 'roster.imported') as last_import, (select time_zone from core.school) as zone""").fetchone()
         return row | {"current_year": roster.current_year(c)}
 
 
@@ -338,7 +341,7 @@ _workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="links-list")
 _busy: set[str] = set()
 
 
-async def _aside(me: Person, work: Callable[[], dict]) -> dict:
+async def _aside(me: Person, work: Callable[[], dict | Response]) -> dict | Response:
     if me.school_id in _busy:  # only ever touched on the event loop
         raise Refused(429, "Another list of this school is being read right now.", "Wait until it is finished and send this one again.", code="list_busy")
     _busy.add(me.school_id)
@@ -364,14 +367,15 @@ def _answers(text: str) -> dict[str, str]:
 async def preview(file: UploadFile = File(...), answers: str = Form("{}", max_length=900_000), me: Person = need("school_admin")) -> dict:
     """What the list would change, name by name and field by field, every question and every fault. Nothing is saved; but a list without faults and open questions has
     been saved for a trial and thrown away again, so what a clean preview shows can be done."""
-    data, said = await _read(file), _answers(answers)
+    data, given = await _read(file), _answers(answers)
 
-    def work() -> dict:
+    def work() -> Response:  # written as JSON here too: thousands of names are not written while everybody else waits
         with db.school(me) as c:
-            p, kind, where, source = _plan(c, data, said)
+            p, kind, where, source = _plan(c, data, given)
             if p.ready and p.ops:
                 roster.tried(c, me, p, kind)
-            return p.shown(kind, where) | {"source": source}  # the school that a OneRoster list names, so that the office sees whose list it is
+            said = p.shown(kind, where) | {"source": source}  # the school that a OneRoster list names, so that the office sees whose list it is
+        return Utf8(said)
 
     return await _aside(me, work)
 
@@ -417,6 +421,7 @@ class Account(BaseModel):
     classes: bool
     saved_by_name: str
     saved_at: datetime | None
+    zone: str
     redirect: str  # the address that the owner enters at Google or Microsoft; on a server always https
 
 
@@ -462,7 +467,8 @@ def ways_back(request: Request, me: Person = need("platform_admin")) -> list[Way
 def _accounts(c: psycopg.Connection, request: Request) -> list[dict]:
     rows = {r["provider"]: r for r in c.execute("select provider, state, domain, tenant, client_id, sign_in, rosters, classes, saved_by_name, saved_at from links.account").fetchall()}
     empty = {"state": "account_needed", "domain": "", "tenant": "", "client_id": "", "sign_in": False, "rosters": False, "classes": False, "saved_by_name": "", "saved_at": None}
-    return [{"provider": p, **(rows.get(p) or empty), "redirect": _redirect(request, p)} for p in PROVIDERS]
+    zone = c.execute("select time_zone from core.school").fetchone()["time_zone"]
+    return [{"provider": p, **(rows.get(p) or empty), "redirect": _redirect(request, p), "zone": zone} for p in PROVIDERS]
 
 
 @router.get("/accounts")

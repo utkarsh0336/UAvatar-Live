@@ -52,6 +52,14 @@ def out(sid: str, kind: str, language: str = "he") -> bytes:
         return files.write_oneroster(r) if kind == "oneroster" else excel.write_excel(r, language)
 
 
+def of_another_program(sid: str) -> None:
+    """Every person, class, year and the school itself get an ID of another program, so that the list may go into another school: one with U Avatar IDs may not."""
+    with db.school_by_id(sid) as c:
+        for kind, sql in (("person_id", "select id, uid from core.person where kind = 'student'"), ("class_id", "select id, uid from core.class"), ("year_id", "select id, 'y-' || name as uid from core.year")):
+            c.execute(f"insert into links.outside (school_id, {kind}, sourced_id) select core.this_school(), x.id, 'x-' || lower(x.uid) from ({sql}) x")
+        c.execute("insert into links.outside (school_id, sourced_id) values (core.this_school(), 'x-org')")
+
+
 def look(me: Person, data: bytes, answers: dict | None = None, today: date = TODAY) -> roster.Plan:
     """The preview: what the list would do. Nothing is saved, also not by the trial."""
     with db.school(me) as c:
@@ -61,7 +69,7 @@ def look(me: Person, data: bytes, answers: dict | None = None, today: date = TOD
 def _look(c, me: Person, data: bytes, answers: dict | None, today: date) -> tuple[roster.Plan, str]:
     kind, faults = files.kind_of(data), files.Faults()
     r = files.read_oneroster(data, faults, today) if kind == "oneroster" else excel.read_excel(data, faults, roster.current_year(c))
-    p = roster.plan(c, r, kind, faults, answers)
+    p = roster.plan(c, r, kind, faults, {"list:school": "yes"} | (answers or {}))  # a list of another program says once that it is of this school
     if p.ready:
         roster.tried(c, me, p, kind)
     return p, kind
@@ -88,6 +96,7 @@ def cells(data: bytes) -> list[list]:
 
 def test_100_students_go_out_and_come_back_unchanged_as_oneroster():
     a, _ = school("Round Trip School", 100, ("8A", "8B", "9A", "9B"))
+    of_another_program(a)
     first = out(a, "oneroster")
     b, office = school("Round Trip School", 0, (), year=False)  # empty: no year, no class, no student
     counts = bring(office, first)
@@ -103,6 +112,7 @@ def test_100_students_go_out_and_come_back_unchanged_as_oneroster():
 
 def test_100_students_go_out_and_come_back_unchanged_as_excel():
     a, _ = school("Excel Round Trip", 100, ("7A", "7B", "8A"))
+    of_another_program(a)
     first = out(a, "excel", "ar")
     b, office = school("Excel Round Trip", 0, ())  # the school year is there, nothing else
     assert bring(office, first)["new"] == 100

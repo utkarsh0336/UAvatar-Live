@@ -4,7 +4,7 @@ import type { Me } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, FileDrop, Notice, PageHead, Pager, pageCount, pageOf, Pill, Progress, Table, tell, Wrong, type Column } from "../../kit/ui";
 import { Nav, refused } from "./nav";
-import { download, MOST_BYTES, type Answers, type Choice, type Fault, type Lists as ListFacts, type Named, type Preview, type Question } from "./parts";
+import { CHOICE_WORDS, download, MOST_BYTES, type Answers, type Choice, type Fault, type Lists as ListFacts, type Named, type Preview, type Question } from "./parts";
 
 /** Student lists in and out: a preview that says name by name and field by field what would happen, the questions that only the office can answer, then all of it or nothing. */
 export function Lists({ me }: { me: Me }) {
@@ -53,7 +53,7 @@ export function Lists({ me }: { me: Me }) {
           <Fact label={t("links.lists.classes")} value={number(f.classes)} />
           <Fact label={t("links.lists.years")} value={number(f.years)} note={f.current_year} />
           <Fact label={t("links.lists.linked")} value={number(f.linked)} note={t("links.lists.linked_note")} />
-          <Fact label={t("links.lists.last_import")} value={f.last_import ? date(f.last_import, { dateStyle: "medium" }) : t("links.keys.never")} note={f.last_import ? date(f.last_import, { timeStyle: "short" }) : undefined} words />
+          <Fact label={t("links.lists.last_import")} value={f.last_import ? date(f.last_import, { dateStyle: "medium", timeZone: f.zone }) : t("links.keys.never")} note={f.last_import ? date(f.last_import, { timeStyle: "short", timeZone: f.zone }) : undefined} words />
         </div>
       )}
       <div className="lk-sides">
@@ -74,7 +74,8 @@ export function Lists({ me }: { me: Me }) {
         </Card>
         <Card title={t("links.lists.in_title")}>
           <p className="uav-muted">{t("links.lists.in_about")}</p>
-          <FileDrop label={t("links.lists.choose")} hint={t("links.lists.choose_hint")} accept={[".zip", ".xlsx"]} max={1} maxTotal={MOST_BYTES} disabled={busy} onFiles={(files) => files[0] && check(files[0])} />
+          {/* .csv and .xls are let through to the service: it says how such a list becomes one that can be read */}
+          <FileDrop label={t("links.lists.choose")} hint={t("links.lists.choose_hint")} accept={[".zip", ".xlsx", ".csv", ".xls"]} max={1} maxTotal={MOST_BYTES} disabled={busy} onFiles={(files) => files[0] && check(files[0])} />
           {busy && <Progress label={saving ? t("links.lists.saving") : t("links.lists.checking")} value={share && share < 1 ? share : undefined} />}
         </Card>
       </div>
@@ -180,40 +181,45 @@ function Faults({ preview }: { preview: Preview }) {
 function FaultText({ fault }: { fault: Fault }) {
   const { t } = useTexts();
   const own = `links.fault.${fault.code}`, said = t(own, { value: fault.value, where: fault.where, column: fault.column, row: fault.row });
-  return <span dir="auto">{said === own ? fault.say : said}</span>;
+  return said === own ? <span dir="ltr">{fault.say}</span> : <span>{said}</span>; // our sentence runs as the page does, also when it begins with "Excel"
 }
 
 /** Who is who, where the list does not say it for certain. Nothing is decided here without the office, and nothing is saved while a question is open. */
 function Questions({ questions, said, busy, send }: { questions: Question[]; said: Answers; busy: boolean; send: (answers: Answers) => void }) {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   const [page, setPage] = useState(1);
   const [now, setNow] = useState<Answers>(() => Object.fromEntries(questions.filter((q) => q.answer).map((q) => [q.key, q.answer])));
   const open = questions.filter((q) => !now[q.key]).length, changed = questions.some((q) => (now[q.key] ?? "") !== q.answer);
   const all = (answer: (q: Question) => string) => setNow((a) => ({ ...a, ...Object.fromEntries(questions.filter((q) => !a[q.key] && answer(q)).map((q) => [q.key, answer(q)])) }));
-  const oneChoice = questions.filter((q) => !now[q.key] && q.choices.length === 1).length;
+  const waits = questions.filter((q) => !now[q.key] && q.other); // about one row each: they may be answered together
+  const oneChoice = waits.filter((q) => q.choices.length === 1).length;
   return (
     <section className="lk-questions" aria-label={t("links.ask.title")}>
       <Notice kind={open ? "warning" : "info"} title={open ? t("links.ask.open", { n: open }) : t("links.ask.none_open")}>
         <p>{t("links.ask.about")}</p>
       </Notice>
-      {open > 1 && (
+      {waits.length > 1 && (
         <div className="ks-row">
-          {oneChoice > 0 && <Button small onClick={() => all((q) => (q.choices.length === 1 ? q.choices[0].id : ""))}>{t("links.ask.all_same", { n: oneChoice })}</Button>}
-          <Button small onClick={() => all(() => "new")}>{t("links.ask.all_new", { n: open })}</Button>
+          {oneChoice > 0 && <Button small onClick={() => all((q) => (q.other && q.choices.length === 1 ? q.choices[0].id : ""))}>{t("links.ask.all_same", { n: oneChoice })}</Button>}
+          <Button small onClick={() => all((q) => (q.other ? "new" : ""))}>{t("links.ask.all_new", { n: waits.length })}</Button>
         </div>
       )}
       {pageOf(questions, page, 10).map((q) => (
         <fieldset key={q.key} className="lk-question">
-          <legend><span dir="auto">{nameOf(q)}</span>{" "}<span className="uav-muted uav-small">{t("links.ask.row", { n: q.row })}</span></legend>
-          <About x={q} />
-          <p>{t(`links.ask.why_${q.why}`)}</p>
+          {q.of === "list" ? <legend>{t("links.ask.whole_list")}</legend> : q.of === "school" ? <legend>{t("links.ask.its_school")}</legend> : (
+            <legend><span dir="auto">{nameOf(q)}</span>{" "}<span className="uav-muted uav-small">{t("links.ask.row", { n: q.row })}</span></legend>
+          )}
+          {q.of !== "list" && <About x={q} named={q.of === "school"} />}
+          <p>{t(`links.ask.why_${q.why}`, { holder: q.holder ?? "" })}</p>
+          {!!q.n && <p className="uav-muted uav-small">{t(q.why === "no_classes" ? "links.ask.students_seen" : "links.ask.rows_seen", { n: new Intl.NumberFormat(language).format(q.n) })}</p>}
           {q.choices.map((c) => (
             <Pick key={c.id} q={q} id={c.id} now={now} set={setNow}>
-              <b>{t(c.row ? "links.ask.same_row" : q.of === "class" ? "links.ask.same_class" : "links.ask.same", { n: c.row ?? 0 })}</b>
+              <b>{t(CHOICE_WORDS.includes(c.id) ? `links.ask.pick_${c.id}` : c.row ? "links.ask.same_row" : q.of === "class" ? "links.ask.same_class" : q.other ? "links.ask.same" : "links.ask.this_one", { n: c.row ?? 0 })}</b>
               <About x={c} named />
+              {c.aside?.map((x) => <span key={x} className="uav-muted uav-small">{t(`links.ask.aside_${x}`)}</span>)}
             </Pick>
           ))}
-          <Pick q={q} id="new" now={now} set={setNow}><b>{t(q.of === "class" ? "links.ask.other_class" : "links.ask.somebody_else")}</b></Pick>
+          {q.other && <Pick q={q} id="new" now={now} set={setNow}><b>{t(q.of === "class" ? "links.ask.other_class" : "links.ask.somebody_else")}</b></Pick>}
         </fieldset>
       ))}
       <Pager page={page} pages={pageCount(questions.length, 10)} onPage={setPage} label={t("links.ask.title")} />
@@ -239,6 +245,7 @@ function Pick({ q, id, now, set, children }: { q: Question; id: string; now: Ans
 function About({ x, named }: { x: Partial<Choice>; named?: boolean }) {
   const { t } = useTexts();
   const parts = [named && nameOf(x), x.classes?.length && x.classes.join(", "), x.email, x.uid, x.sid && x.sid !== x.uid && t("links.ask.outside_id", { id: x.sid })].filter(Boolean) as string[];
+  if (!parts.length) return null;
   return (
     <span className="lk-about uav-small">
       {parts.map((p) => <bdi key={p}>{p}</bdi>)}
@@ -252,8 +259,9 @@ function Plan({ preview }: { preview: Preview }) {
   const c = preview.counts;
   const n = (value: number) => ({ n: new Intl.NumberFormat(language).format(value) });
   const pill = (key: keyof typeof c, kind: "good" | "warning", always = false) => (c[key] || always ? <Pill kind={c[key] ? kind : "info"}>{t(`links.lists.count_${key}`, n(c[key]))}</Pill> : null);
-  const grade = (g: number) => (g === 0 ? "KG" : String(g));
+  const grade = (g: number) => (g === 0 ? t("links.lists.kindergarten") : String(g));
   const name = { title: t("links.lists.name"), cell: ({ row }: { row: Named }) => <Name p={row} /> };
+  const day = (iso: string) => date(iso, { dateStyle: "medium", timeZone: "UTC" }); // a day has no hour: it is the same on every clock
   const links = [...preview.year_links, ...preview.class_links];
   return (
     <>
@@ -302,7 +310,7 @@ function Plan({ preview }: { preview: Preview }) {
       ]} />
       <Section title={t("links.lists.count_years", n(c.years))} rows={preview.years} columns={[
         { title: t("links.lists.year"), cell: ({ row }) => <b dir="auto">{row.name}</b> },
-        { title: t("links.lists.from_to"), cell: ({ row }) => `${date(row.starts)} – ${date(row.ends)}` },
+        { title: t("links.lists.from_to"), cell: ({ row }) => `${day(row.starts)} – ${day(row.ends)}` },
       ]} />
       <Section title={t("links.lists.list_links", n(links.length))} about={t("links.lists.links_about")} rows={links} columns={[
         { title: t("links.lists.name"), cell: ({ row }) => <b dir="auto">{row.name}</b> },

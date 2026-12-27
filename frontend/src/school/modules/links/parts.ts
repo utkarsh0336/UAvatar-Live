@@ -21,6 +21,7 @@ export interface Key {
   uses: number;
   practice: boolean;
   state: "active" | "ended" | "revoked";
+  zone: string;
 }
 export interface MadeKey extends Key {
   key: string;
@@ -44,6 +45,7 @@ export interface School {
   keys_active: number;
   last_used_at: string | null;
   linked: boolean;
+  zone: string;
 }
 export interface Lists {
   students: number;
@@ -52,6 +54,7 @@ export interface Lists {
   current_year: string;
   linked: number;
   last_import: string | null;
+  zone: string;
 }
 export interface Fault {
   where: string;
@@ -69,7 +72,7 @@ export interface Named {
 }
 /** Somebody or something in the school, or another row of the list, that a row may mean. */
 export interface Choice {
-  id: string; // the answer: a U Avatar ID, or "=row:7" for another row
+  id: string; // the answer: a U Avatar ID, "=row:7" for another row, or one of the words of CHOICE_WORDS
   uid?: string;
   row?: number;
   given?: string;
@@ -78,21 +81,29 @@ export interface Choice {
   email?: string;
   classes?: string[];
   left?: boolean;
-  sid: string;
+  sid?: string;
+  aside?: ("id" | "email")[]; // what of the row is then not taken over
 }
+/** Answers to a question about the whole list or its school. */
+export const CHOICE_WORDS = ["rows", "yes", "stay", "leave"];
 export interface Question {
   key: string;
-  of: "student" | "class";
-  why: "name" | "email" | "new_id" | "twice" | "class_id";
-  row: number;
+  of: "student" | "class" | "list" | "school";
+  why:
+    | "name" | "email" | "new_id" | "twice" | "order" | "id_name" | "id_email" | "id_stranger" // who is this student?
+    | "class_id" | "other_school" | "slipped_ids" | "slipped_emails" | "slipped_names" | "names_exchanged" | "no_classes";
+  row: number; // 0: the whole list
   choices: Choice[];
+  other: boolean; // "new" is an answer too: somebody or something else
+  n?: number; // how many rows or students a question about the whole list is about
+  holder?: string; // who has the e-mail of the row
   answer: string; // "" while it is open, "new", or the id of a choice
   given?: string;
   family?: string;
   name?: string;
   email?: string;
   classes?: string[];
-  sid: string;
+  sid?: string;
 }
 export type Answers = Record<string, string>;
 export interface Preview {
@@ -132,6 +143,7 @@ export interface Account {
   classes: boolean;
   saved_by_name: string;
   saved_at: string | null;
+  zone: string;
   redirect: string;
 }
 

@@ -12,7 +12,7 @@ from xml.parsers import expat
 
 from school.problems import Refused
 
-from .files import DAMAGED, LONGEST, MOST_STUDENTS, Clock, Faults, Klass, Roster, Student, bad, check_student, clean_out, grade_of, open_zip, read_part, same_name, unsafe_id
+from .files import DAMAGED, LONGEST, MOST_STUDENTS, Clock, Faults, Klass, Roster, Student, bad, check_student, clean_out, grade_of, open_zip, read_part, same_name, unsafe_id, visible
 
 MOST_ROWS = 10_000  # rows with something in them: a student stands once for each of his classes
 MOST_COLUMNS = 40
@@ -170,7 +170,7 @@ def _text(cell, column: str, add) -> str:
         if column == "id" and abs(value) >= 1e15:
             return add("long_number", value)
         return str(int(value)) if float(value).is_integer() else str(value)
-    text = str(value)
+    text = visible(str(value))
     if len(text) > LONGEST.get({"given": "name", "family": "name"}.get(column, column), LONGEST["other"]):
         return add("too_long", text)
     if bad(text):
@@ -182,7 +182,11 @@ def _text(cell, column: str, add) -> str:
 
 def _rows(where: str, rows, columns: dict[str, tuple[int, str]], faults: Faults, current_year: str, clock: Clock) -> Roster:
     r = Roster(where=where)
-    title = lambda key: columns[key][1] if key in columns else TITLES["en"][key]  # a fault names the column as it stands in the sheet
+    first = columns["given"][1]
+    language = "he" if any("\u05d0" <= x <= "\u05ea" for x in first) else "ar" if any("\u0621" <= x <= "\u064a" for x in first) else "en"
+    # a fault names the column as it stands in the sheet, and one that is not there in the language of the others
+    r.titles = {key: columns[key][1] if key in columns else TITLES[language][key] for key in ORDER}
+    title = r.titles.__getitem__
     if missing := [k for k in ("family", "class") if k not in columns]:
         for key in missing:
             faults.add(where, 1, title(key), "missing_column")

@@ -5,8 +5,10 @@
 .lk-nav a:hover { background: var(--uav-surface); }
 .lk-nav a[aria-current] { background: var(--uav-surface); box-shadow: var(--uav-shadow-card); color: var(--uav-violet-800); }
 .lk-school { max-width: 420px; }
+.lk-state .ks-pill { white-space: normal; text-align: start; max-inline-size: 22ch; } /* "Revoked: seen outside the header" takes two lines, so that the table does not become wider than the page */
 
 .lk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--uav-s-4); }
+.lk-part { margin: var(--uav-s-4) 0 0; font-size: var(--uav-fs-lg); }
 .lk-tile { align-content: start; gap: var(--uav-s-2); padding: var(--uav-s-6); border-radius: var(--uav-r-xl); transition: border-color var(--uav-dur) var(--uav-ease), box-shadow var(--uav-dur) var(--uav-ease), transform var(--uav-dur) var(--uav-ease); }
 .lk-tile:hover { transform: translateY(-2px); }
 .lk-tile__icon { display: inline-grid; place-items: center; inline-size: 48px; block-size: 48px; border-radius: var(--uav-r-md); background: var(--uav-violet-50); }

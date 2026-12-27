@@ -5,8 +5,10 @@ In: first a plan, which changes nothing, names every fault, and says name by nam
 in one transaction. Nobody is deleted because he is missing in a file.
 
 Who is who:
-- An ID decides first: the one of the other program (links.outside) or the U Avatar ID. Classes and school years too are known by their ID; only one without an ID
-  of the other program is found by its title, and never if another row of the same list has it by its ID.
+- An ID decides first, if nothing in its row speaks against it: the one of the other program (links.outside) or the U Avatar ID. If the name or the e-mail beside it
+  is that of another student of the school, the row is a question: a column of the sheet may have been sorted without the others. More than three such rows are also
+  one question about the whole list. Classes and school years too are known by their ID; only one without an ID of the other program is found by its title, and never
+  if another row of the same list has it by its ID.
 - Then the e-mail together with the name.
 - Then the name together with the class, if exactly one student of the school and exactly one row of the list have them and their e-mails do not differ.
 - Everything else that has the name of a student of the school, or of another row, is a question to the office: the same student, or another one with the same name?
@@ -17,7 +19,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from dataclasses import dataclass, field
+import re
+from collections import Counter
+from dataclasses import dataclass, field, replace
+from heapq import nsmallest
 
 import psycopg
 
@@ -25,9 +30,18 @@ from school import events, ids
 from school.offers import ask
 from school.people import Person
 
-from .files import Clock, Faults, Klass, Roster, Student, Year, same_name
+from .files import Clock, Faults, Klass, Roster, Student, Year, any_order, same_name, same_text, visible
 
 SAVED_AT_ONCE = 1000  # rows in one insert
+SLIPPED = 3  # more rows than this that contradict themselves in the same way: then the whole list is a question
+MOST_CHOICES = 8  # students of the school in one question, and as many rows of the list
+OWN_FORM = re.compile("[A-Z]-[0-9A-Z]{4}-[0-9A-Z]{4}")
+
+
+def own_kind(text: str) -> str:
+    """S, T, C ... if this is a U Avatar ID written as U Avatar writes it, else "". An ID of another program that only looks a little like one is none."""
+    text = text.strip().upper()
+    return text[0] if OWN_FORM.fullmatch(text) and ids.tidy(text) == text else ""
 
 
 def _maps(c: psycopg.Connection) -> dict[str, dict]:
@@ -114,6 +128,8 @@ class Plan:
     def shown(self, kind: str, where: str) -> dict:
         """Everything that would happen, name by name and field by field: what stands here is what apply() does, and nothing else."""
         pick = lambda o, *keys: {k: o[k] for k in keys}
+        files = list(dict.fromkeys(f.where for f in self.faults))
+        faults = sorted(self.faults, key=lambda f: (files.index(f.where), f.row))  # as somebody goes through the list to repair it
         return {
             "kind": kind, "where": where, "plan": self.mark, "ready": self.ready, "nothing": not self.ops and not self.questions, "counts": self.counts(),
             "new": [{"uid": "", **pick(o, "given", "family", "email", "classes", "sid")} for o in self._of("student")],
@@ -129,7 +145,7 @@ class Plan:
             "school_link": next((o["sid"] for o in self._of("school")), ""),
             "absent": self.absent, "notes": [{"code": k, "n": len(v), "values": v[:200]} for k, v in self.notes.items()],
             "questions": self.questions, "open": self.open,
-            "faults": [f.said() for f in self.faults[:1000]], "more_faults": max(0, len(self.faults) - 1000),
+            "faults": [f.said() for f in faults[:1000]], "more_faults": max(0, len(self.faults) - 1000),
         }
 
 
@@ -138,6 +154,7 @@ class _Who:
     """One student after all rows that mean him were found."""
     pid: str  # "" for a new one
     rows: list[Student]
+    key: str  # of his first row
 
     def first(self, what: str) -> str:
         return next((v for v in (getattr(s, what) for s in self.rows) if v), "")
@@ -157,33 +174,59 @@ class _Compare:
         self.c, self.r, self.oneroster, self.faults, self.answers, self.clock = c, r, kind == "oneroster", faults, answers, clock
         self.p = Plan(faults=faults, others=r.others, notes=r.notes)
         self.maps = _maps(c)
-        self.school = c.execute("select id, uid from core.school").fetchone()
+        self.school = c.execute("select id, uid, name from core.school").fetchone()
         self.where = r.where or "users.csv"
+        # a fault names the column as it stands in the file: in Excel in the language of the sheet
+        self.title = {"id": "sourcedId", "given": "givenName", "family": "familyName", "class": "title", "grade": "grades", "year": "title", "email": "email"} if self.oneroster else {
+            "id": "ID", "given": "Given name", "family": "Family name", "class": "Class", "grade": "Grade", "year": "School year", "email": "E-mail"} | r.titles
 
     def run(self) -> Plan:
         self._school()
+        if self._strange():
+            return self.p  # every other fault or question would only be the shadow of this one
         self._years()
         self._classes()
         self._people()
         return self.p
 
-    def _ask(self, key: str, of: str, why: str, row: int, choices: list[dict], **about) -> str:
-        """The answer of the office to this question, "" while there is none. An answer that is no choice (any more) is none."""
+    def _ask(self, key: str, of: str, why: str, row: int, choices: list[dict], other: bool = True, **about) -> str:
+        """The answer of the office to this question, "" while there is none. An answer that is no choice (any more) is none. other: "new" is one of them."""
         answer = self.answers.get(key, "")
-        answer = answer if answer == "new" or answer in {x["id"] for x in choices} else ""
-        self.p.questions.append({"key": key, "of": of, "why": why, "row": row, "choices": choices, "answer": answer, **about})
+        answer = answer if answer == "new" and other or answer in {x["id"] for x in choices} else ""
+        self.p.questions.append({"key": key, "of": of, "why": why, "row": row, "choices": choices, "other": other, "answer": answer, **about})
         return answer
 
-    # ---- the school: whose list it is is noted once; a list of another school is refused
+    # ---- the school: whose list it is is asked once and noted; a list with the IDs of another school is refused
 
     def _school(self) -> None:
         sid = self.r.org_sid
-        if self.oneroster and sid and ids.tidy(sid) != self.school["uid"] and sid != self.school["uid"]:
-            own = self.maps["school"].get("school")
-            if own and own != sid:
-                self.faults.add("orgs.csv", 2, "sourcedId", "two_schools", self.r.org_name or sid)
-            elif not own:
-                self.p.add(op="school", sid=sid)
+        if not self.oneroster or not sid or (ids.tidy(sid) or sid) == self.school["uid"]:
+            return
+        own = self.maps["school"].get("school")
+        if own and own != sid:
+            self.faults.add("orgs.csv", 2, "sourcedId", "two_schools", self.r.org_name or sid)
+        elif not own and not own_kind(sid) and self._ask("list:school", "school", "other_school", 0, [{"id": "yes", "uid": self.school["uid"], "name": self.school["name"], "sid": ""}],
+                                                         other=False, name=self.r.org_name, sid=sid):
+            self.p.add(op="school", sid=sid)
+
+    def _strange(self) -> bool:
+        """U Avatar IDs that this school does not have: the list of another school. One fault, which does not say whose they are. An ID of a teacher is a fault of its row."""
+        where = "orgs.csv" if self.oneroster and own_kind(self.r.org_sid) and self.r.org_sid.upper() != self.school["uid"] else ""
+        row = 2 if where else 0
+        known = set(self.maps["person"].values()) | set(self.maps["class"].values())
+        if not where:
+            here = {r["uid"] for r in self.c.execute("select uid from core.person where kind = 'student' union all select uid from core.class").fetchall()}
+            for x, kind, file in [*((s, "S", self.where) for s in self.r.students), *((k, "C", "classes.csv") for k in self.r.classes)]:
+                found = own_kind(x.sid)
+                if not found or x.sid in known or x.sid.upper() in here and found == kind:
+                    continue
+                if found != kind and kind == "S":
+                    self.faults.add(file, x.row, self.title["id"], "not_a_student", x.sid)
+                elif not where:
+                    where, row = file, x.row
+        if where:
+            self.faults.add(where, row, self.title["id"], "other_school")
+        return bool(where)
 
     # ---- school years: by their ID; by their title only when no other row has them by its ID. Names and dates of a year that is there stay as they are.
 
@@ -197,7 +240,7 @@ class _Compare:
                 if k.year in by_name:
                     self.year_ref[k.year] = by_name[k.year]
                 elif k.year not in self.year_ref:
-                    self.faults.add(self.where, k.row, "School year", "unknown_year", k.year or "-")
+                    self.faults.add(self.where, k.row, self.title["year"], "unknown_year", k.year or "-")
                     self.year_ref[k.year] = ""
             return
         by_sid = {sid: yid for yid, sid in self.maps["year"].items()}
@@ -233,9 +276,10 @@ class _Compare:
         self.class_ref: dict[str, str] = {}  # the key of a class in the file -> its id, or new:<key>
         by_sid = {sid: cid for cid, sid in self.maps["class"].items()}
         by_uid = {k["uid"]: cid for cid, k in own.items()}
-        plain = (lambda name: name) if self.oneroster else same_name
+        plain = (lambda name: name) if self.oneroster else same_text
         by_name = {(str(k["year_id"]), plain(k["name"])): cid for cid, k in own.items()}
-        where, column = ("classes.csv", "title") if self.oneroster else (self.where, "Class")
+        where, column = "classes.csv" if self.oneroster else self.where, self.title["class"]
+        said = {f.row for f in self.faults if f.code == "bad_grade"}  # that a grade cannot be read is said once, not also that it is missing
         known: dict[str, str] = {}
         rows: dict[str, Klass] = {}  # which row of the file has this class of the school
         for k in self.r.classes:
@@ -278,7 +322,8 @@ class _Compare:
                     self.p.classes[cid] = name
                 final[cid] = (yid, name)
             elif k.grade is None:
-                self.faults.add(where, k.row, "grades" if self.oneroster else "Grade", "grade_needed", k.name)
+                if k.row not in said:
+                    self.faults.add(where, k.row, self.title["grade"], "grade_needed", k.name)
             else:
                 ref = f"new:{k.key}"
                 self.class_ref[k.key], self.p.classes[ref], final[ref], rows[ref] = ref, k.name, (yid, k.name), k
@@ -300,110 +345,211 @@ class _Compare:
         self.member: dict[str, set[str]] = {}
         for j in self.c.execute("select person_id, class_id from core.class_student").fetchall():
             self.member.setdefault(str(j["person_id"]), set()).add(str(j["class_id"]))
-        self.named: dict[str, list[str]] = {}
-        for pid, s in own.items():
-            self.named.setdefault(same_name(s["given_name"], s["family_name"]), []).append(pid)
+        self.name = {pid: same_name(s["given_name"], s["family_name"]) for pid, s in own.items()}
+        self.named: dict[str, list[str]] = {}  # a name -> who has it
+        self.words: dict[str, list[str]] = {}  # the words of a name in any order -> who has them
+        for pid, name in self.name.items():
+            self.named.setdefault(name, []).append(pid)
+            self.words.setdefault(any_order(name), []).append(pid)
         self.mail = {s["email"]: pid for pid, s in own.items() if s["email"] and not s["left_on"]}
-        self.rows: dict[str, list[Student]] = {}
-        for s in self.r.students:
-            self.rows.setdefault(same_name(s.given, s.family), []).append(s)
+        self.by_key = {s.key: s for s in self.r.students}
         self.who: dict[str, _Who] = {}  # the key of a row -> who it is; a row with an open question is not in it
         self.by_pid: dict[str, _Who] = {}
-        whos: list[_Who] = []
+        self.whos: list[_Who] = []
 
-        # first everybody whose ID the school knows
+        # first everybody whose ID the school knows, if his row does not contradict it
         by_sid = {sid: pid for pid, sid in self.maps["person"].items()}
         by_uid = {s["uid"]: pid for pid, s in own.items()}
+        known: dict[str, Student] = {}
+        others: list[Student] = []
         for s in self.r.students:
-            if s.sid and (pid := by_sid.get(s.sid) or by_uid.get(ids.tidy(s.sid) or s.sid)):
-                if pid in self.by_pid:
-                    self.faults.add(self.where, s.row, "sourcedId" if self.oneroster else "ID", "duplicate_id", s.sid)
-                    continue
-                self.who[s.key] = self.by_pid[pid] = _Who(pid, [s])
-                whos.append(self.by_pid[pid])
-        self.by_id = set(self.by_pid)
-        # then the others, in the order of the list
-        for s in self.r.students:
+            pid = (by_sid.get(s.sid) or by_uid.get(ids.tidy(s.sid) or s.sid)) if s.sid else None
+            if pid is None:
+                others.append(s)
+            elif pid in known:
+                self.faults.add(self.where, s.row, self.title["id"], "duplicate_id", s.sid)
+            else:
+                known[pid] = s
+        doubts = {pid: doubt for pid, s in known.items() if (doubt := self._doubt(s, pid))}
+        self._slipped(known, doubts, others)
+        self.by_id = known.keys() - doubts.keys()
+        for pid, s in known.items():
+            if pid not in doubts:
+                self._is(s, pid)
+        for pid, (why, choices, about) in doubts.items():
+            s = known[pid]
             self.clock.tick()
-            if s.key in self.who or (s.sid and by_sid.get(s.sid, by_uid.get(ids.tidy(s.sid) or s.sid)) in self.by_id):
-                continue
+            answer = self._ask(s.key, "student", why, s.row, choices, other=why == "id_stranger", **about, **self._about(s))
+            if answer == "new":
+                self._is(s, "", ("id",))
+            elif answer:
+                found = next(x for x in choices if x["id"] == answer)
+                self._is(s, by_uid[found["uid"]], tuple(found["aside"]))
+
+        # then the others: who has an ID of the other program first, so that the rows without one can be asked about them
+        self.at: dict[tuple[str, str], list[Student]] = {}  # (name, class) -> the rows
+        for s in others:
+            if not s.off:
+                for ref in self._refs(s):
+                    self.at.setdefault((same_name(s.given, s.family), ref), []).append(s)
+        self.free: dict[tuple[str, str], list[Student]] = {}  # (the words of a name, e-mail or "" or "*" for any) -> the rows so far that are nobody of the school
+        self.seen: dict[tuple, tuple] = {}
+        for s in sorted(others, key=lambda s: not s.sid):
+            self.clock.tick()
             if s.off:  # switched off in the other program and not known here: he does not come in
                 self.r.note("off_new", f"{s.given} {s.family}")
                 continue
             found = self._find(s)
-            if found == "?":
-                continue
             if found.startswith("="):  # the same student as another row
-                w = self.who[found[1:]]
+                w = self.who[s.key] = self.who[found[1:]]
                 w.rows.append(s)
-            elif found in self.by_pid:
-                w = self.by_pid[found]
-                w.rows.append(s)
-            else:
-                w = _Who(found, [s])
-                whos.append(w)
-                if found:
-                    self.by_pid[found] = w
-            self.who[s.key] = w
-        self._ops(whos)
+            elif found != "?":
+                aside = ("email",) if found.endswith("|email") else ()
+                self._is(s, found.removesuffix("|email"), aside)
+            if not found or found == "?":
+                words = any_order(same_name(s.given, s.family))
+                for mail in {s.email, "*"}:
+                    self.free.setdefault((words, mail), []).append(s)
+        self._ops(self.whos)
+        self.p.questions.sort(key=lambda q: (q["of"] != "school", q["of"] != "list", q["of"] != "class", q["row"]))
 
-    def _different(self, s: Student, t: Student) -> bool:
-        """Surely two people: two IDs, or two e-mails."""
-        return bool(s.sid and t.sid) or bool(s.email and t.email and s.email != t.email)
+    def _is(self, s: Student, pid: str, aside: tuple[str, ...] = ()) -> None:
+        """This row is this student of the school, or somebody new (""). aside: what of the row is not his, its ID or its e-mail."""
+        row = replace(s, sid="" if "id" in aside else s.sid, email="" if "email" in aside else s.email) if aside else s
+        if pid and pid in self.by_pid:
+            w = self.by_pid[pid]
+            w.rows.append(row)
+        else:
+            w = _Who(pid, [row], s.key)
+            self.whos.append(w)
+            if pid:
+                self.by_pid[pid] = w
+        self.who[s.key] = w
 
     def _refs(self, s: Student) -> set[str]:
-        return {ref for k in s.classes if (ref := self.class_ref.get(k))}
+        return {ref for k in s.classes if (ref := self.class_ref.get(k)) and ref != "?"}
+
+    def _classes_of(self, refs) -> list[str]:
+        return sorted({self.p.classes[ref] for ref in refs if ref in self.p.classes})
+
+    def _about(self, s: Student) -> dict:
+        return {"given": s.given, "family": s.family, "email": s.email, "classes": self._classes_of(self._refs(s)), "sid": s.sid}
+
+    def _choice(self, pid: str, *aside: str) -> dict:
+        """A student of the school as an answer. aside: what of the row is then not taken over."""
+        x = self.own[pid]
+        return {"id": x["uid"] + ("|email" if "email" in aside else ""), "uid": x["uid"], "row": 0, "given": x["given_name"], "family": x["family_name"], "email": x["email"],
+                "classes": self._classes_of(self.member.get(pid, ())), "left": bool(x["left_on"]), "sid": self.maps["person"].get(pid, ""), "aside": list(aside)}
+
+    def _doubt(self, s: Student, pid: str) -> tuple[str, list[dict], dict] | None:
+        """What in this row speaks against its ID: the name or the e-mail of another student of the school, or a name that has nothing in common with the one he had."""
+        self.clock.tick()
+        had, name = self.name[pid], same_name(s.given, s.family or ("" if self.oneroster else self.own[pid]["family_name"]))
+        holder = self.mail.get(s.email, "") if s.email else ""
+        other = [x for x in self.named.get(name) or self.words.get(any_order(name), ()) if x != pid] if any_order(name) != any_order(had) else []
+        if other:
+            why = "id_name"
+        elif holder and holder != pid:
+            why = "id_email"
+        elif not self.oneroster and holder != pid and not set(name.split()) & set(had.split()):
+            return "id_stranger", [self._choice(pid)], {}  # somebody has written a new child over the row of one who was there
+        else:
+            return None
+        choices = [self._choice(pid)] + ([self._choice(pid, "email")] if holder and holder != pid else [])
+        other = nsmallest(MOST_CHOICES, other, key=lambda x: bool(self.own[x]["left_on"]))
+        choices += [self._choice(x, "id", *(["email"] if holder and holder != x else [])) for x in other]
+        if holder and holder != pid and holder not in other and name != had:
+            choices.append(self._choice(holder, "id"))
+        x = self.own.get(holder if holder != pid else "", {"given_name": "", "family_name": ""})
+        return why, choices, {"holder": f"{x['given_name']} {x['family_name']}".strip()}
+
+    def _slipped(self, known: dict[str, Student], doubts: dict[str, tuple], others: list[Student]) -> None:
+        """One column was sorted and the others were not: then many rows contradict themselves, each in the same way. Asked once for the whole list, before all else."""
+        n: Counter[str] = Counter({"id_name": 0} | Counter(why for why, _, _ in doubts.values()))
+        changed = {pid: s for pid, s in known.items() if pid not in doubts and s.family and same_name(s.given, s.family) != self.name[pid]}
+        for part, now, was in (("given", lambda s: s.given, "given_name"), ("family", lambda s: s.family, "family_name")):
+            moved = {pid: same_name(now(s)) for pid, s in changed.items() if same_name(now(s)) != same_name(self.own[pid][was])}
+            there = {same_name(self.own[pid][was]) for pid in moved}
+            n["part"] = max(n["part"], sum(name in there for name in moved.values()))
+        n["order"] = sum(any_order(same_name(s.given, s.family)) == any_order(self.name[pid]) for pid, s in changed.items())
+        for s in others:  # no ID beside the name: the e-mail of one student and the name of another, or the two names in each other's column
+            name, holder = same_name(s.given, s.family), self.mail.get(s.email, "") if s.email else ""
+            n["id_email"] += bool(holder and self.name[holder] != name and name in self.named)
+            n["order"] += name not in self.named and any_order(name) in self.words
+        why = next((why for why in ("id_name", "id_email", "part", "order") if n[why] > SLIPPED), "")
+        if why:
+            self._ask("list:slipped", "list", {"id_name": "slipped_ids", "id_email": "slipped_emails", "part": "slipped_names", "order": "names_exchanged"}[why], 0, [{"id": "rows"}], other=False, n=n[why])
 
     def _find(self, s: Student) -> str:
-        """Who this row is: the id of a student of the school; "=<key>" the same as another row; "" somebody new; "?" the office has to say it first."""
+        """Who this row without a known ID is: the id of a student of the school (with "|email" if the e-mail of the row is not his); "=<key>" the same as another row;
+        "" somebody new; "?" the office has to say it first."""
         own, name, here = self.own, same_name(s.given, s.family), self._refs(s)
-        foreign = lambda pid: bool(s.sid) and (pid in self.by_id or pid in self.maps["person"])  # he has an ID of his own in the other program, this row has another one
+        words, listed = any_order(name), self.by_id
+        foreign = lambda pid: bool(s.sid) and (pid in listed or pid in self.maps["person"])  # he has an ID of his own in the other program, this row has another one
         mail = self.mail.get(s.email, "") if s.email else ""
         namesakes = self.named.get(name, [])
-        if mail and mail not in self.by_id:
-            if mail in namesakes and not foreign(mail):
-                return mail  # the e-mail and the name
-            return self._answer(s, "new_id" if mail in namesakes else "email", [mail], [])
-        if mail and not s.sid and mail in namesakes:
+        there, pool, alike, place, plain = self._near(name, words, frozenset(here), bool(s.sid))
+        if mail and mail not in listed:
+            if self.name[mail] == name:
+                return mail if not foreign(mail) else self._answer(s, "new_id", [mail], [], mail)  # the e-mail and the name
+            return self._answer(s, "email", [mail, *(pid for pid in pool if pid != mail)], [], mail)
+        if mail and not s.sid and self.name[mail] == name:
             return mail  # an Excel row without an ID for a student who stands in the list with his ID as well
         if s.email and len(back := [pid for pid in namesakes if own[pid]["left_on"] and own[pid]["email"] == s.email and not foreign(pid)]) == 1:
             return back[0]  # he had left, with the same name and e-mail
-        active = [pid for pid in namesakes if not own[pid]["left_on"] and not foreign(pid) and pid != mail]
-        rows = [t for t in self.rows[name] if t is not s]
-        if here:  # the name and the class, if exactly one student of the school and exactly one row have them and nothing speaks against it
-            there = sorted(pid for pid in active if pid not in self.by_id and self.member.get(pid, set()) & here)
-            alike = [t for t in self.rows[name] if not (t.key in self.who and self.who[t.key].pid in self.by_id) and not t.off and self._refs(t) & here]
-            if len(there) == len(alike) == 1 and not (s.email and own[there[0]]["email"]):
+        if there and len(there) == len(alike):  # the name and the class, if exactly one student of the school and exactly one row have them and nothing speaks against it
+            if len(there) == 1 and not (s.email and own[there[0]]["email"]):
                 return there[0]
-            if there and len(there) == len(alike) and not any(t.email or t.sid for t in alike):
-                return there[alike.index(s)]  # as many students of this name in this class as rows that say no more than that: nothing changes for anybody
-        left = [pid for pid in namesakes if own[pid]["left_on"] and not foreign(pid)]
-        earlier = [t for t in rows if not self._different(s, t) and (t.row < s.row or t.sid) and not t.off and not (t.key in self.who and self.who[t.key].pid)]
-        if not (active or left or earlier):
+            if plain:
+                return there[place[s.key]]  # as many students of this name in this class as rows that say no more than that: nothing changes for anybody
+        # with two IDs in one list they are two, unless they sit in the same class and no e-mail tells them apart
+        two = lambda pid: bool(s.sid) and pid in listed and (not self.member.get(pid, set()) & here or bool(s.email and own[pid]["email"] and s.email != own[pid]["email"]))
+        pids = [pid for pid in pool if pid != mail and not two(pid)][:MOST_CHOICES]
+        rows = [] if s.sid else [t for k in ((words, s.email), (words, "")) for t in self.free.get(k, ())[:MOST_CHOICES]] if s.email else self.free.get((words, "*"), [])[:MOST_CHOICES]
+        if not pids and not rows:
             return ""
-        near = lambda pid: (bool(own[pid]["left_on"]), not (self.member.get(pid, set()) & here))  # who is in the school first, and of them who sits in this class
-        return self._answer(s, "name" if active or left else "twice", sorted(active + left, key=near)[:8], earlier[:8])
+        why = "order" if pids and not any(self.name[pid] == name for pid in pids) else "name" if pids else "twice"
+        return self._answer(s, why, pids, sorted(rows, key=lambda t: t.row)[:MOST_CHOICES], mail)
 
-    def _answer(self, s: Student, why: str, pids: list[str], rows: list[Student]) -> str:
-        """Puts the question to the office, or takes the answer that came with the list."""
+    def _near(self, name: str, words: str, here: frozenset[str], with_id: bool) -> tuple:
+        """What all rows with this name in these classes have in common, looked up once: a list may have thousands of rows with one name.
+        -> the students of the school with this name in these classes who may be meant; everybody who has the words of this name, the nearest first; the rows with
+        this name in these classes; the place of each among them; and do these rows say nothing but the name and the class?"""
+        if (key := (name, here, with_id)) not in self.seen:
+            taken = lambda pid: with_id and (pid in self.by_id or pid in self.maps["person"])
+            sits = lambda pid: bool(self.member.get(pid, set()) & here)
+            of = [pid for pid in self.words.get(words, ())]
+            active = [pid for pid in self.named.get(name, ()) if not self.own[pid]["left_on"] and sits(pid) and pid not in self.by_id]
+            there = sorted(active) if not any(map(taken, active)) else []
+            alike = list({t.key: t for ref in here for t in self.at.get((name, ref), ())}.values())
+            near = lambda pid: (pid in self.by_id, self.name[pid] != name, bool(self.own[pid]["left_on"]), not sits(pid))  # who is in the school first, and of them who sits in this class
+            self.seen[key] = (there, nsmallest(8 * MOST_CHOICES, of, key=near), alike, {t.key: i for i, t in enumerate(alike)}, not any(t.email or t.sid for t in alike))
+        return self.seen[key]
+
+    def _answer(self, s: Student, why: str, pids: list[str], rows: list[Student], holder: str) -> str:
+        """Puts the question to the office, or takes the answer that came with the list. holder: whose e-mail stands in the row."""
         said = self.answers.get(s.key, "")
-        if said.startswith("=") and (t := next((t for t in self.rows[same_name(s.given, s.family)] if t.key == said[1:]), None)) and t.key in self.who and t not in rows and not self._different(s, t):
+        if said.startswith("=") and (t := self.by_key.get(said[1:])) and t.key in self.who and t not in rows and not (s.sid and t.sid) and not (s.email and t.email and s.email != t.email) \
+                and any_order(same_name(t.given, t.family)) == any_order(same_name(s.given, s.family)):
             rows = [*rows, t]  # the other row has got its own answer meanwhile
-        names = lambda refs: sorted({self.p.classes[ref] for ref in refs if ref in self.p.classes})
-        choices = [{"id": self.own[pid]["uid"], "uid": self.own[pid]["uid"], "row": 0, "given": self.own[pid]["given_name"], "family": self.own[pid]["family_name"], "email": self.own[pid]["email"],
-                    "classes": names(self.member.get(pid, ())), "left": bool(self.own[pid]["left_on"]), "sid": self.maps["person"].get(pid, "")} for pid in pids]
-        choices += [{"id": f"={t.key}", "uid": "", "row": t.row, "given": t.given, "family": t.family, "email": t.email, "classes": names(self._refs(t)), "left": False, "sid": t.sid} for t in rows]
-        answer = self._ask(s.key, "student", why, s.row, choices, given=s.given, family=s.family, email=s.email, classes=names(self._refs(s)), sid=s.sid)
+        choices = [self._choice(pid, *(["email"] if holder and holder != pid else [])) for pid in pids[:MOST_CHOICES]]
+        choices += [{"id": f"={t.key}", "uid": "", "row": t.row, "given": t.given, "family": t.family, "email": t.email, "classes": self._classes_of(self._refs(t)), "left": False, "sid": t.sid,
+                     "aside": []} for t in rows]
+        answer = self._ask(s.key, "student", why, s.row, choices, **self._about(s))
         if answer == "new":
             return ""
         if answer.startswith("="):
             return answer if answer[1:] in self.who else "?"  # the other row waits for its own answer first
-        return next((pid for pid in pids if self.own[pid]["uid"] == answer), "?")
+        return next((pid + ("|email" if answer.endswith("|email") else "") for pid in pids if self.own[pid]["uid"] == answer.removesuffix("|email")), "?") if answer else "?"
 
     def _ops(self, whos: list[_Who]) -> None:
         """What happens to each student, and the e-mails of the school afterwards: each belongs to one active person."""
-        p, own, columns = self.p, self.own, ("givenName", "familyName", "email") if self.oneroster else ("Given name", "Family name", "E-mail")
+        p, own = self.p, self.own
         years = {ref for ref in self.year_ref.values() if ref and not ref.startswith("new:")} if self.r.seats else set()
+        if years and not any(s.classes for s in self.r.students):  # nobody in the whole list has a class: is that meant, or was it only not written down?
+            sit = sum(any(str(self.own_class[cid]["year_id"]) in years for cid in self.member.get(w.pid, ())) for w in whos if w.pid)
+            if sit and self._ask("list:classes", "list", "no_classes", 0, [{"id": "stay"}, {"id": "leave"}], other=False, n=sit) != "leave":
+                years = set()
         holds: dict[str, str] = {}  # e-mail -> who has it afterwards
         coming = {w.pid for w in whos if w.pid}
         for x in self.c.execute("select id, lower(email) as email from core.person where email is not null and left_on is null").fetchall():
@@ -413,27 +559,27 @@ class _Compare:
         for w in whos:  # those whose e-mail stands in the list come first, then those who keep the one they had
             mails = {s.email for s in w.rows if s.email}
             if len(mails) > 1:
-                self.faults.add(self.where, w.rows[-1].row, columns[2], "two_emails", min(mails - {w.rows[-1].email}))
+                self.faults.add(self.where, w.rows[-1].row, self.title["email"], "two_emails", min(mails - {w.rows[-1].email}))
             after.append((w, w.first("email")))
         email_of: dict[int, str] = {}
         for w, email in sorted(after, key=lambda x: not x[1]):
             row, had = w.rows[0], own.get(w.pid)
             if email:
                 if holds.get(email):
-                    self.faults.add(self.where, next(s.row for s in w.rows if s.email), columns[2], "email_taken", email)
+                    self.faults.add(self.where, next(s.row for s in w.rows if s.email), self.title["email"], "email_taken", email)
             elif had:
                 email = had["email"]
                 if email and holds.get(email):  # somebody else has it now: he had left, or this list gives it away
                     email = ""
             if email:
-                holds[email] = w.pid or row.key
+                holds[email] = w.pid or w.key
             email_of[id(w)] = email
         for w in whos:
             self.clock.tick()
             given, family, email, sid = w.first("given"), w.first("family"), email_of[id(w)], w.first("sid")
             refs = [self.class_ref[k] for k in w.classes if self.class_ref.get(k) not in (None, "", "?")]
             if not w.pid:
-                ref = f"new:{w.rows[0].key}"
+                ref = f"new:{w.key}"
                 p.add(op="student", ref=ref, given=given, family=family, email=email, sid=sid, classes=[p.classes[x] for x in refs])
                 for cid in refs:
                     p.add(op="join", person=ref, **{"class": cid})
@@ -448,6 +594,7 @@ class _Compare:
             family = family if family or self.oneroster else had["family_name"]
             now = {"given": given or had["given_name"], "family": family, "email": email}
             was = {"given": had["given_name"], "family": had["family_name"], "email": had["email"]}
+            now = {f: was[f] if visible(was[f]).strip() == v else v for f, v in now.items()}  # a sign that nobody sees is no change
             if fields := [{"field": f, "before": was[f], "after": now[f]} for f in was if was[f] != now[f]]:
                 p.add(op="student_change", person=w.pid, **now, fields=fields)
             if had["left_on"]:
@@ -464,7 +611,7 @@ class _Compare:
                         p.add(op="leave_class", person=w.pid, **{"class": cid})
             if len(p.ops) == before:
                 p.same += 1
-        asked = {x["id"] for q in p.questions if not q["answer"] for x in q["choices"]}
+        asked = {x.get("uid") for q in p.questions if not q["answer"] for x in q["choices"]}
         p.absent = [{"uid": s["uid"], "given": s["given_name"], "family": s["family_name"]} for pid, s in own.items() if not s["left_on"] and pid not in self.by_pid and s["uid"] not in asked]
         self._seats()
 
