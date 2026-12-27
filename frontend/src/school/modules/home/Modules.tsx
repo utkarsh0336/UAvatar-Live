@@ -4,7 +4,7 @@ import type { Me } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Pill, Wrong } from "../../kit/ui";
-import { pageFor, STATES, type State } from "./common";
+import { LESSON, pageFor, STATES, useLookThere, type State } from "./common";
 
 export interface Part {
   number: number;
@@ -18,14 +18,13 @@ export interface ModuleCard extends Part {
   parts: Part[];
 }
 
-/** The website's lesson with the teacher of module 1 runs only when this PC starts the pages with the service of module 1 (VITE_TRAINER=1). */
-const LESSON = import.meta.env.VITE_TRAINER === "1" ? "index.html#teacher/eitan" : "";
 const two = (n: number) => String(n).padStart(2, "0");
 
 /** 17.2: sixteen cards. Each says honestly what its own status file says, and opens only pages that are there. */
 export function Modules({ me }: { me: Me }) {
   const { t } = useTexts();
   const { data, error, again } = useCall<ModuleCard[]>("/home/modules");
+  const look = useLookThere();
   if (error) return <Wrong error={error} again={again} />;
   if (!data) return <Busy />;
   const count = (s: State) => data.filter((c) => c.state === s).length;
@@ -47,7 +46,7 @@ export function Modules({ me }: { me: Me }) {
       <ol className="ho-mods">
         {data.map((card, i) => (
           <li key={card.number} style={{ "--i": i } as CSSProperties}>
-            <ModuleView card={card} me={me} />
+            <ModuleView card={card} me={me} look={card.number === 1 && look} />
           </li>
         ))}
       </ol>
@@ -55,7 +54,7 @@ export function Modules({ me }: { me: Me }) {
   );
 }
 
-function ModuleView({ card, me }: { card: ModuleCard; me: Me }) {
+function ModuleView({ card, me, look }: { card: ModuleCard; me: Me; look?: boolean }) {
   const { t } = useTexts();
   const opens = card.state === "building" ? [] : card.paths.map((p) => pageFor(p, me)).filter((p) => !!p).slice(0, 1); // the page of this person, the first that fits
   const lesson = card.number === 1 && LESSON && card.parts.find((p) => p.number === 20)?.there;
@@ -94,10 +93,24 @@ function ModuleView({ card, me }: { card: ModuleCard; me: Me }) {
             {t("home.modules.lesson")} <span className="ks-flip" aria-hidden="true">→</span>
           </a>
         )}
-        {!opens.length && !lesson && <ForOthers card={card} me={me} />}
+        {look && <LookLink me={me} />}
+        {!opens.length && !lesson && !look && <ForOthers card={card} me={me} />}
       </div>
     </article>
   );
+}
+
+/** The private page "His look": UAvatar's admin opens it, everybody else opens it as him, like the links of the show. */
+function LookLink({ me }: { me: Me }) {
+  const { t } = useTexts();
+  if (me.roles.includes("platform_admin"))
+    return <a className="ho-textlink" href={link("/home/look")}>{t("home.look.title")} <span className="ks-flip" aria-hidden="true">→</span></a>;
+  const open = () => {
+    standIn.set("platform@uavatar");
+    window.location.hash = "/home/look";
+    window.location.reload();
+  };
+  return <Button small onClick={open}>{t("home.look.as", { person: t("home.person.platform") })}</Button>;
 }
 
 const EVERYBODY: Me["roles"] = ["teacher", "student", "school_admin", "guardian", "platform_admin"];

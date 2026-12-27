@@ -5,6 +5,7 @@
     GET /home/show             the ten steps of the show and the modules that each one needs (practice only)
     GET /home/teacher          the AI teacher of this school with his pictures, clips and voice, from the service of module 1
     GET /home/teacher/file     one of these files, passed on from the service of module 1
+    GET /home/look             the private page "His look", only for UAvatar's own admin and only in practice mode: look.py
 
 On a PC the service builds the third practice school, Cedar Hill, when it starts (practice.py). The tests do not: they keep Haifa and Bergen alone.
 """
@@ -33,6 +34,7 @@ from school.people import Person, need
 from school.problems import Refused
 from school.settings import REPO, practice
 
+from . import look
 from . import practice as cedar
 
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
@@ -55,6 +57,7 @@ async def _start(_):
 
 
 router = APIRouter(lifespan=_start)
+router.include_router(look.router, prefix="/look")
 
 
 # ---------------------------------------------------------------- the start page
