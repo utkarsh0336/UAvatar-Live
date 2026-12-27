@@ -62,11 +62,13 @@ def test_a_student_signs_in_with_the_card_and_the_id(client, as_):
 def test_signing_out_stands_in_the_log(client, as_):
     """PDF 9.5 asks for sign-ins and sign-outs. Without a session there is nothing to write down (module 14, 27 Dec)."""
     made, me = card(client, as_, "student4@haifa"), fresh()
+    with db.school(by_email("admin@haifa.example")) as c:
+        before = c.execute("select coalesce(max(n), 0) as n from core.audit").fetchone()["n"]  # other modules' tests write about this student too
     assert first_time(me, made["uid"], made["code"]).json()["next"] == "done"
     for _ in range(2):  # the second time there is no session any more
         assert me.post("/people/sign-out").status_code == 204
     with db.school(by_email("admin@haifa.example")) as c:
-        lines = c.execute("select what from core.audit where person_id = %s and what like 'people.%%' order by n", (made["id"],)).fetchall()
+        lines = c.execute("select what from core.audit where person_id = %s and what like 'people.%%' and n > %s order by n", (made["id"], before)).fetchall()
     assert [r["what"] for r in lines] == ["people.start_used", "people.signed_in", "people.signed_out"]
 
 

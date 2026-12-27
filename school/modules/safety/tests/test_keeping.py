@@ -232,7 +232,7 @@ def test_uavatar_cleans_its_own_and_sees_no_school(client, as_, old_lesson):
         with db.door() as c:
             assert c.execute("select count(*) as n from people.attempt where address = '203.0.113.9'").fetchone()["n"] == 1
         with db.platform() as c:
-            assert c.execute("select what, detail->'total' as n from core.platform_audit order by n desc limit 1").fetchone()["what"] == "safety.data_deleted"
+            assert c.execute("select what from core.platform_audit order by n desc limit 1").fetchone()["what"] == "safety.data_deleted"
         keep = client.get("/safety/keep", headers=as_("platform@uavatar")).json()
         assert {r["kind"] for r in keep["rules"]} == {"sign_in_try", "sign_in_session", "security_note", "audit"}
         assert client.put("/safety/keep/sign_in_try", headers=as_("platform@uavatar"), json={"days": 60}).status_code == 200
