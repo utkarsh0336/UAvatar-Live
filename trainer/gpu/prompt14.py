@@ -300,12 +300,14 @@ def choose(words: list[str]) -> dict:
 
 
 def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | None = None, changes: dict | None = None, minutes: float = 10,
-         command: list[str] | None = None, compiled: bool = False) -> list[dict]:
+         command: list[str] | None = None, compiled: bool = False, clip_only: bool = False) -> list[dict]:
     """One step of the lead session. Each piece runs in its wall and ends with everything stopped and the proof."""
     a, folder = avatar()
     if name == "a":  # each kind once and very short: the picture model (a middle), the whole video model, the finishing; then in ONE live container the face, two answers, a short film and the bridge
         clip_jobs(a, folder, [SHORT], "a-clip", frames=9)
         upload_jobs("a-clip", shown)
+        if clip_only:  # a again for its clip only, before b: what is left of a's wall (the order allows it only while b has not begun)
+            return [cloud.gpu_step("a", "jobs", {"run": "a-clip"}, shown)]
         upload_avatar(folder, shown)
         return [cloud.gpu_step("a", "jobs", {"run": "a-clip"}, shown, dollars=A_CLIP * cloud.STEPS["a"]),
                 live("a", None, shown, minutes=0, measure={"minutes": 0.5, "compiled": compiled})]

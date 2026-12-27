@@ -637,6 +637,17 @@ class Steps(unittest.TestCase):
         self.assertAlmostEqual(seconds, 1.4, delta=0.15)
         self.assertGreaterEqual(frames, 33)
 
+    def test_a_again_for_its_clip_only_uses_the_rest_of_its_wall_and_no_live_container(self) -> None:
+        from trainer.gpu import prompt14
+
+        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "clip_jobs"), mock.patch.object(prompt14, "upload_jobs"), \
+                mock.patch.object(prompt14, "upload_avatar") as avatar_up, mock.patch.object(prompt14, "live") as live, \
+                mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as started:
+            prompt14.step("a", lambda _: None, clip_only=True)
+        started.assert_called_once()
+        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("a", "jobs", {"run": "a-clip"}), {}))  # no dollars given: the wall of a decides
+        live.assert_not_called(), avatar_up.assert_not_called()
+
     def test_the_film_shows_only_clips_that_passed_and_were_accepted(self) -> None:
         import tempfile
 
