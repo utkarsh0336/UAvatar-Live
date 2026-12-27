@@ -6,8 +6,8 @@ import { around, BODY, hand, LOOK, once, parts, people, type Counted, type Frame
  * The only place where a picture is looked at. It gets one picture, gives back numbers and frames, and forgets the picture.
  * Before the first picture comes, the ways out of here are taken away: no call, no line, no store. So neither our code nor that of a package sends a picture by mistake.
  */
-export type Ask = { models: { people: ArrayBuffer; arms: ArrayBuffer } } | { picture: ImageBitmap; id: number } | { wait: number };
-export type Say = { ready: true } | { id: number; counted: Counted; ms: number } | { waited: true } | { failed: string; id?: number };
+export type Ask = { models: { people: ArrayBuffer; arms: ArrayBuffer } } | { picture: ImageBitmap; id: number };
+export type Say = { ready: true } | { id: number; counted: Counted; ms: number } | { failed: string; id?: number };
 
 const here = self as unknown as { onmessage: (e: { data: Ask }) => void; postMessage: (say: Say) => void };
 ort.env.wasm.numThreads = 1; // more would need a page that is cut off from all others; one is enough for a picture a second
@@ -70,7 +70,6 @@ async function count(picture: ImageBitmap): Promise<Counted> {
 }
 
 here.onmessage = async ({ data }) => {
-  if ("wait" in data) return void setTimeout(() => here.postMessage({ waited: true }), data.wait); // a page in the background gets its own clock only once a minute
   try {
     if ("models" in data) {
       await open(data.models);

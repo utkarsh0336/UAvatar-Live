@@ -19,11 +19,20 @@ class NotReady(Refused, RuntimeError):
     """An offer that is not there yet, on a server: a clean answer 503, never 500."""
 
 
-def ask(what: str, *args: Any, stand_in: Any, **kwargs: Any) -> Any:
+def _function(what: str) -> Any:
     module, _, name = what.partition(".")
     place = f"school.modules.{module}"
     found = importlib.import_module(f"{place}.offers") if importlib.util.find_spec(place) and importlib.util.find_spec(f"{place}.offers") else None
-    if function := getattr(found, name, None):
+    return getattr(found, name, None)
+
+
+def there(what: str) -> bool:
+    """Is this offer built, or would `ask` take the stand-in? For a page that must say so."""
+    return _function(what) is not None
+
+
+def ask(what: str, *args: Any, stand_in: Any, **kwargs: Any) -> Any:
+    if function := _function(what):
         return function(*args, **kwargs)
     if practice():
         return stand_in

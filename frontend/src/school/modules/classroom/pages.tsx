@@ -192,6 +192,7 @@ function Screen({ params }: { params: Record<string, string> }) {
   return (
     <div className="cl-screen">
       <h1 className="ks-hidden">{s ? `${s.lesson_title} · ${s.class_name}` : t("classroom.screen")}</h1>
+      {s && <Offered name="camera.Sign" session={s.id} turn={camera} big />}
       <div className={`cl-screen__stage ${quiz ? "cl-screen__stage--quiz" : ""}`}>
         <Stage lesson={lesson} sound quiz={!!quiz} />
         {quiz && <div className="cl-screen__quiz"><Offered name="learning.Board" question={quiz} /></div>}
@@ -213,7 +214,6 @@ function Screen({ params }: { params: Record<string, string> }) {
             </p>
           )}
           <div className="cl-screen__do">
-            <Offered name="camera.Sign" session={s.id} turn={camera} />
             {s.state !== "ended" && <Button kind="primary" icon="mic" onClick={() => setAsking(true)}>{t("classroom.ask")}</Button>}
             {s.state !== "ended" && <Button kind="ghost" small onClick={() => setShowCode((v) => !v)}>{showCode ? t("classroom.hide_code") : t("classroom.show_code")}</Button>}
             <Button kind="ghost" small icon="fullscreen" onClick={() => void document.documentElement.requestFullscreen?.()}>{t("classroom.full_screen")}</Button>

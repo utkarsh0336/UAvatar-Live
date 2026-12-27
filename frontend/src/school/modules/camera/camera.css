@@ -18,10 +18,16 @@
 .cam-questions > div:last-child { border-block-end: 0; padding-block-end: 0; }
 .cam-questions dt { font-weight: var(--uav-fw-medium); }
 .cam-questions dd { margin: 0; color: var(--uav-ink-2); }
-.cam-why { overflow-wrap: anywhere; }
+.cam-why { display: inline-block; min-width: 7em; overflow-wrap: anywhere; }
+.cam-do { white-space: nowrap; }
+.cam-file { overflow-wrap: anywhere; }
 
 /* The sign on the screens of a lesson, and the hands in the console. */
-.cam-here { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); width: fit-content; padding: var(--uav-s-2) var(--uav-s-4); border-radius: var(--uav-r-pill); border: 1px solid var(--uav-danger); background: var(--uav-danger-bg); color: var(--uav-danger-ink); font-size: var(--uav-fs-sm); }
+.cam-here { display: flex; align-items: baseline; gap: var(--uav-s-3); width: fit-content; max-width: 100%; box-sizing: border-box; margin: 0; padding: var(--uav-s-3) var(--uav-s-4); border-radius: var(--uav-r-md); border: 1px solid var(--uav-border-strong); background: var(--uav-surface); color: var(--uav-ink); }
+.cam-here .cam-dot { width: 0.8em; height: 0.8em; animation: none; }
+.cam-here--big { justify-self: center; border: 0; padding: var(--uav-s-2) var(--uav-s-5); font-size: clamp(20px, 1.6vw, 34px); line-height: 1.35; }
+.cl-screen:has(> .cam-here) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+@media (max-width: 800px) { .cl-screen:has(> .cam-here) { grid-template-rows: auto auto auto auto; } }
 .cam-here a { color: inherit; }
 .cam-console { display: grid; gap: var(--uav-s-2); padding: var(--uav-s-3) var(--uav-s-4); border-radius: var(--uav-r-md); background: var(--uav-warning-bg); color: var(--uav-warning-ink); }
 .cam-console p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); }

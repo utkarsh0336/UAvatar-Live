@@ -5,14 +5,15 @@ Three yeses are needed, and each of them is asked again every few seconds while 
 - UAvatar's switch for the school (module 12, `licences.allows(..., "camera")`);
 - the office of the school for this class (`PUT /camera/classes/{id}`), with a reason: who, when and why stand in the log. Off stops a running count at once;
 - the yes for every student of the class (module 3, `people.agreed(..., "camera")`).
-Then a teacher of the class starts the count with a click and stops it with a click. It also ends by itself: when the lesson is over, when the browser is gone for
-20 seconds, and after 15 minutes without a lesson.
+Then a teacher of the class starts the count with a click, only while a lesson of the class runs: its screens show the sign. He stops it with a click. It also ends by
+itself: when the lesson is over, and when the browser is gone for 30 seconds.
 There is no face recognition, no name, no "attention", no feeling: nothing is built for it and nothing is prepared.
 """
 from __future__ import annotations
 
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -22,9 +23,10 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from school import db, events, rights
-from school.offers import ask
+from school.offers import ask, there
 from school.people import Person, need
 from school.problems import Refused
+from school.settings import practice
 
 from . import models
 
@@ -32,8 +34,8 @@ router = APIRouter()
 
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
 RUNNING = ("running", "paused", "taken_over")
-GONE = 20  # seconds without a sign of life of the browser that counts: the count is over, its numbers are forgotten
-ALONE = 15 * 60  # seconds without a lesson: long enough to see where the camera stands, too short to forget it
+GONE = 30  # seconds without a sign of life of the browser that counts: the count is over and the sign goes. The page closes the camera after 12 (run.ts): never open without the sign
+FORGET = 20  # seconds after which the two numbers are forgotten
 
 # The numbers of the running counts, by the id of the run: (people, hands, when). In memory only: a table would keep them.
 NOW: dict[str, tuple[int, int, float]] = {}
@@ -52,7 +54,7 @@ def _forget() -> None:
     while True:
         time.sleep(1)
         with _lock:
-            for run in [r for r, (_, _, at) in NOW.items() if time.monotonic() - at > GONE]:
+            for run in [r for r, (_, _, at) in NOW.items() if time.monotonic() - at > FORGET]:
                 del NOW[run]
             if not NOW:
                 return
@@ -75,7 +77,7 @@ class Group(BaseModel):
     at: datetime | None
     students: int
     without_yes: int  # students who may not be counted: then the count does not start
-    lesson: Lesson | None  # the running lesson of this class
+    lesson: Lesson | None  # the running lesson of this class; none: the count cannot start
     counting: bool  # a browser counts right now
     mine: bool  # I teach this class and may start the count
 
@@ -83,14 +85,16 @@ class Group(BaseModel):
 class State(BaseModel):
     uavatar_on: bool  # UAvatar's switch for this school (module 12)
     models_ready: bool
+    yes: Literal["asked", "assumed", "missing"]  # the yes of the students: module 3 knows it; assumed, only in practice; not built yet, on a server: then no count starts
     may_switch: bool  # the office of the school
+    time_zone: str  # of the school: the pages show every time by its clock, not by that of the PC
     office: list[str]  # who can switch it on: the names of the office
     classes: list[Group]
 
 
 class Run(BaseModel):
     run: UUID
-    lesson: Lesson | None  # where the numbers go; none: they stay in the browser
+    lesson: Lesson  # where the numbers go
 
 
 class Seen(BaseModel):
@@ -102,7 +106,7 @@ class Seen(BaseModel):
 class Logged(BaseModel):
     at: datetime
     who: str
-    what: Literal["on", "off", "started", "stopped"]
+    what: Literal["on", "off", "started", "stopped", "not_opened"]
     class_name: str
     why: str
 
@@ -132,8 +136,12 @@ class Own(BaseModel):
     run: UUID
 
 
+class Stop(Own):
+    opened: bool = True  # False: the browser got no camera, so nothing was ever counted
+
+
 class Count(Own):
-    """A sign of life of the browser that counts, and the two numbers when a lesson runs."""
+    """A sign of life of the browser that counts, and the two numbers as soon as there are some."""
     people: int | None = Field(None, strict=True, ge=0, le=200)
     hands: int | None = Field(None, strict=True, ge=0, le=200)
 
@@ -155,9 +163,15 @@ def class_on(c, class_id: object) -> bool:
     return bool(c.execute("select 1 from camera.class_yes where class_id = %s and is_on", (str(class_id),)).fetchone())
 
 
+def yes() -> Literal["asked", "assumed", "missing"]:
+    return "asked" if there("people.agreed") else "assumed" if practice() else "missing"
+
+
 def students(c, class_id: object) -> tuple[int, int]:
-    """(students, how many of them may not be counted). Module 3 knows the yes of the school and, where needed, of the parents."""
+    """(students, how many of them may not be counted). Module 3 knows the yes of the school and, where needed, of the parents. Nobody can be asked yet: then nobody said yes."""
     ids = [str(r["person_id"]) for r in c.execute("select person_id from core.class_student where class_id = %s", (str(class_id),)).fetchall()]
+    if yes() == "missing":
+        return len(ids), len(ids)
     return len(ids), sum(1 for s in ids if not ask("people.agreed", c, s, "camera", stand_in=True))
 
 
@@ -167,6 +181,8 @@ def why_not(c, me: Person, class_id: object) -> Refused | None:
         return Refused(409, "UAvatar has not switched the camera on for your school.", "Ask UAvatar, if your school wants it.", code="camera_uavatar_off")
     if not class_on(c, class_id):
         return Refused(409, "Your school has not switched the camera on for this class.", "The office of your school can switch it on.", code="camera_school_off")
+    if yes() == "missing":
+        return Refused(409, "The question for the yes of the students is not built yet.", "Until then the camera cannot be started.", code="camera_no_question")
     if students(c, class_id)[1]:
         return Refused(409, "Not every student of this class may be counted by a camera.", "Without a yes for every student the camera stays off.", code="camera_no_yes")
     return None
@@ -195,18 +211,33 @@ def tell(c, session_id: object, on: bool) -> None:
         ask("classroom.send", c, str(session_id), "camera", {"on": on}, to="all", stand_in=None)
 
 
-def end(c, me: Person, class_id: object, by: Literal["teacher", "school", "uavatar", "no_yes", "lesson_over", "other_place", "gone", "alone"]) -> bool:
-    row = c.execute("delete from camera.run where class_id = %s returning id, session_id", (str(class_id),)).fetchone()
+def end(c, me: Person, class_id: object, by: Literal["teacher", "school", "uavatar", "no_yes", "lesson_over", "other_place", "gone"], opened: bool = True) -> bool:
+    row = c.execute("delete from camera.run where class_id = %s returning id, session_id, person_id, started_at, seen_at, counted", (str(class_id),)).fetchone()
     if not row:
         return False
     with _lock:
         NOW.pop(str(row["id"]), None)
-    events.audit(c, me, "camera.stopped", str(class_id), by=by)
+    counter = replace(me, id=str(row["person_id"]))
+    if not opened and not row["counted"]:
+        events.audit(c, counter, "camera.not_opened", str(class_id))
+    else:
+        if not row["counted"]:  # a camera was open, or may have been, although no number came: that stands in the log too
+            events.audit(c, counter, "camera.started", str(class_id), lesson=str(row["session_id"] or ""), at=row["started_at"].isoformat())
+        if by == "gone":  # whoever looks finds it; it was the count of the teacher, and it ended with his last sign of life
+            events.audit(c, counter, "camera.stopped", str(class_id), by=by, at=row["seen_at"].isoformat())
+        else:
+            events.audit(c, me, "camera.stopped", str(class_id), by=by)
     tell(c, row["session_id"], False)
     return True
 
 
-STOPPED = {"camera_uavatar_off": "uavatar", "camera_school_off": "school", "camera_no_yes": "no_yes"}
+def close_silent(c, me: Person) -> None:
+    """Whoever asks how things stand closes the counts whose browser was not heard any more: so the log always says when a count ended."""
+    for r in c.execute("select class_id from camera.run where seen_at < clock_timestamp() - make_interval(secs => %s) for update skip locked", (GONE,)).fetchall():
+        end(c, me, r["class_id"], "gone")
+
+
+STOPPED = {"camera_uavatar_off": "uavatar", "camera_school_off": "school", "camera_no_yes": "no_yes", "camera_no_question": "no_yes"}
 
 
 @router.post("/classes/{id}/start")
@@ -218,67 +249,55 @@ def start(id: UUID, me: Person = need("teacher")) -> Run:
             raise no
         if not models.ready():
             raise Refused(409, "The two small models of the camera are not on this computer yet.", "Run once: python -m school.modules.camera fetch", code="camera_no_models")
-        c.execute("select pg_advisory_xact_lock(hashtextextended('camera' || %s, 0))", (str(id),))  # two clicks at once: the second one takes over
-        old = c.execute("select seen_at < clock_timestamp() - make_interval(secs => %s) as gone from camera.run where class_id = %s", (GONE, str(id))).fetchone()
-        if old:
-            end(c, me, id, "gone" if old["gone"] else "other_place")
         lesson = lesson_now(c, id)
+        if not lesson:
+            raise Refused(409, "No lesson of this class runs now.", "Start the lesson first: then its screens show that a camera counts.", code="camera_no_lesson")
+        c.execute("select pg_advisory_xact_lock(hashtextextended('camera' || %s, 0))", (str(id),))  # two clicks at once: the second one takes over
+        close_silent(c, me)
+        end(c, me, id, "other_place")
         run = c.execute("insert into camera.run (school_id, class_id, session_id, person_id) values (%s, %s, %s, %s) returning id",
-                        (me.school_id, group["id"], lesson and str(lesson.id), me.id)).fetchone()["id"]
-        events.audit(c, me, "camera.started", str(id), lesson=str(lesson.id) if lesson else "")
-        tell(c, lesson and lesson.id, True)
+                        (me.school_id, group["id"], str(lesson.id), me.id)).fetchone()["id"]
+        tell(c, lesson.id, True)
         return Run(run=run, lesson=lesson)
 
 
 @router.put("/classes/{id}/count")
 def count(id: UUID, seen: Count, me: Person = need("teacher")) -> Run:
-    """Every few seconds from the browser that counts: "I am still here", and the two numbers while a lesson runs. Everything that is needed is asked again:
+    """Every few seconds from the browser that counts: "I am still here", and the two numbers. Everything that is needed is asked again:
     a no ends the count, and the page then closes the camera."""
     refused = None
     with db.school(me) as c:
         taught(c, me, id)
-        row = c.execute("""select r.id, r.session_id, s.state, r.seen_at < clock_timestamp() - make_interval(secs => %s) as gone,
-                                  r.started_at < clock_timestamp() - make_interval(secs => %s) as long
-                           from camera.run r left join core.session s on s.id = r.session_id where r.class_id = %s and r.id = %s and r.person_id = %s for update of r""",
-                        (GONE, ALONE, str(id), str(seen.run), me.id)).fetchone()
+        close_silent(c, me)
+        row = c.execute("""select r.id, r.session_id, r.counted, s.state, coalesce(l.title, '') as title
+                           from camera.run r join core.session s on s.id = r.session_id left join core.lesson l on l.id = s.lesson_id
+                           where r.class_id = %s and r.id = %s and r.person_id = %s for update of r""", (str(id), str(seen.run), me.id)).fetchone()
         if not row:
             other = c.execute("select 1 from camera.run where class_id = %s", (str(id),)).fetchone()
-            raise why_not(c, me, id) or Refused(409, "This count has ended.", "Start it again, if you need it.", code="camera_other_place" if other else "camera_ended")
-        lesson = lesson_now(c, id) if row["session_id"] is None else None
-        if refused := why_not(c, me, id):
+            refused = why_not(c, me, id) or Refused(409, "This count has ended.", "Start it again, if you need it.", code="camera_other_place" if other else "camera_ended")
+        elif refused := why_not(c, me, id):
             end(c, me, id, STOPPED[refused.problem.code])
-        elif row["session_id"] and row["state"] not in RUNNING:
+        elif row["state"] not in RUNNING:
             end(c, me, id, "lesson_over")
             refused = Refused(409, "The lesson is over, so the camera is off.", code="camera_lesson_over")
-        elif row["session_id"] is None and lesson is None and row["long"]:
-            end(c, me, id, "alone")
-            refused = Refused(409, "The camera counted for 15 minutes without a lesson, so it is off.", code="camera_alone")
         else:
-            if lesson:  # it began while the camera was being tried: from now on its screens show the sign and its teacher gets the numbers
-                c.execute("update camera.run set session_id = %s where id = %s", (str(lesson.id), row["id"]))
-                tell(c, lesson.id, True)
-            elif row["session_id"]:
-                lesson = Lesson(**c.execute("select s.id, coalesce(l.title, '') as title from core.session s left join core.lesson l on l.id = s.lesson_id where s.id = %s",
-                                            (row["session_id"],)).fetchone())
-                if row["gone"]:  # the browser was away and is back: the sign too
-                    tell(c, lesson.id, True)
-            c.execute("update camera.run set seen_at = clock_timestamp() where id = %s", (row["id"],))
-            if seen.people is not None and lesson is None:
-                refused = Refused(409, "No lesson runs, so the numbers stay in the browser.", code="camera_no_lesson")
+            if seen.people is not None and not row["counted"]:
+                events.audit(c, me, "camera.started", str(id), lesson=str(row["session_id"]))
+            c.execute("update camera.run set seen_at = clock_timestamp(), counted = counted or %s where id = %s", (seen.people is not None, row["id"]))
     if refused:
         raise refused  # after the transaction, so that what was written stays written
     if seen.people is not None:
         keep(str(row["id"]), seen.people, seen.hands or 0)
-    return Run(run=row["id"], lesson=lesson)
+    return Run(run=row["id"], lesson=Lesson(id=row["session_id"], title=row["title"]))
 
 
 @router.post("/classes/{id}/stop", status_code=204)
-def stop(id: UUID, own: Own, me: Person = need("teacher")) -> None:
+def stop(id: UUID, own: Stop, me: Person = need("teacher")) -> None:
     """The teacher's click, or the page that closes. Only the count of this page: another one that has begun since then goes on."""
     with db.school(me) as c:
         taught(c, me, id)
         if c.execute("select 1 from camera.run where class_id = %s and id = %s", (str(id), str(own.run))).fetchone():
-            end(c, me, id, "teacher")
+            end(c, me, id, "teacher", own.opened)
 
 
 # --- the office switches, everybody sees ----------------------------------------------------------------------------------------------------------------------
@@ -287,6 +306,7 @@ def stop(id: UUID, own: Own, me: Person = need("teacher")) -> None:
 def state(me: Person = need("teacher", "school_admin")) -> State:
     """The office sees all classes of its school, a teacher the own ones."""
     with db.school(me) as c:
+        close_silent(c, me)
         rows = c.execute("""select k.id, k.name, k.grade, coalesce(y.is_on, false) as "on", coalesce(y.why, '') as why, coalesce(p.shown_name, '') as who, y.at,
                                    exists (select from camera.run r where r.class_id = k.id and r.seen_at > clock_timestamp() - make_interval(secs => %s)) as counting,
                                    k.in_charge = %s or exists (select from core.teaches t where t.class_id = k.id and t.person_id = %s) as taught
@@ -299,7 +319,8 @@ def state(me: Person = need("teacher", "school_admin")) -> State:
             groups.append(Group(**r, students=n, without_yes=missing, lesson=lesson_now(c, r["id"]), mine=mine))
         office = c.execute("""select distinct p.shown_name as name, r.position from core.role r join core.person p on p.id = r.person_id
                               where r.role = 'school_admin' and p.left_on is null order by r.position, p.shown_name""").fetchall()
-        return State(uavatar_on=uavatar_on(c, me.school_id), models_ready=models.ready(), may_switch=me.is_a("school_admin"),
+        return State(uavatar_on=uavatar_on(c, me.school_id), models_ready=models.ready(), yes=yes(), may_switch=me.is_a("school_admin"),
+                     time_zone=c.execute("select time_zone from core.school where id = core.this_school()").fetchone()["time_zone"],
                      office=[o["name"] for o in office], classes=groups)
 
 
@@ -328,17 +349,19 @@ def switch(id: UUID, to: Switch, me: Person = need("school_admin")) -> State:
 def log(me: Person = need("school_admin")) -> list[Logged]:
     """Who switched the camera on and off, when and why, and when it counted: from the log of the school, which nobody can change."""
     with db.school(me) as c:
+        close_silent(c, me)
         rows = c.execute("""select a.at, coalesce(p.shown_name, '') as who, a.what, a.detail, coalesce(k.name, a.detail->>'name', '') as class_name from core.audit a
                             left join core.person p on p.id = a.person_id left join core.class k on k.id::text = a.target
                             where a.what like 'camera.%%' order by a.n desc limit 200""").fetchall()
     kind = lambda r: ("on" if r["detail"].get("on") else "off") if r["what"] == "camera.switched" else r["what"].split(".")[1]
-    return [Logged(at=r["at"], who=r["who"], what=kind(r), class_name=r["class_name"], why=r["detail"].get("why") or r["detail"].get("by") or "") for r in rows]
+    return [Logged(at=r["detail"].get("at") or r["at"], who=r["who"], what=kind(r), class_name=r["class_name"], why=r["detail"].get("why") or r["detail"].get("by") or "") for r in rows]
 
 
 @router.get("/sessions/{id}")
 def seen(id: UUID, me: Person = need("teacher", "school_admin", "student")) -> Seen:
     """For the screens of a running lesson: does a camera count here? Everybody in the lesson may know that. The two numbers only for a teacher of the class."""
     with db.school(me) as c:
+        close_silent(c, me)
         row = c.execute("""select s.class_id, r.id as run from core.session s left join camera.run r on r.session_id = s.id and s.state = any(%s)
                              and r.seen_at > clock_timestamp() - make_interval(secs => %s) where s.id = %s""", (list(RUNNING), GONE, str(id))).fetchone()
         if not row or str(row["class_id"]) not in rights.classes(c, me):

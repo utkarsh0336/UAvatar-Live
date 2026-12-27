@@ -278,7 +278,7 @@ def _parent(c, me: Person, page: Start, school: dict) -> None:
     classes = sorted({str(r["class_id"]) for r in c.execute("select class_id from core.class_student where person_id = any(%s::uuid[])", (children,)).fetchall()})
     _lessons_of(page, c, school, "t.class_id = any(%(classes)s::uuid[])", {"classes": classes})
     # Agreements for a child are task 3.5 of module 3, not yet on main: the step says so and opens nothing.
-    page.steps = [Step(key="child_reports", path="/reports", module=6), Step(key="agree", path="/people/agreements", module=3), Step(key="meet", path="/home/teacher", module=17)]
+    page.steps = [Step(key="child_reports", path="/reports", module=6), Step(key="agree", path="/people/agreements", module=3), Step(key="camera", path="/camera/sheet", module=10), Step(key="meet", path="/home/teacher", module=17)]
     page.tables = [Table(kind="children", rows=rows)]
 
 

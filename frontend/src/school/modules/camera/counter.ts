@@ -17,7 +17,6 @@ export class Counter {
   private readonly waiting = new Map<number, { done: (c: Counted) => void; failed: (e: Error) => void }>();
   private readonly ready: Promise<void>;
   private next = 0;
-  private waited = () => {};
 
   constructor() {
     this.ready = new Promise<void>((done, failed) => {
@@ -25,7 +24,6 @@ export class Counter {
       this.worker.onerror = (e) => failed(wrong(e.message || "The counting did not start."));
       this.worker.onmessage = ({ data }: { data: Say }) => {
         if ("ready" in data) return done();
-        if ("waited" in data) return this.waited();
         const one = data.id === undefined ? undefined : this.waiting.get(data.id);
         if ("failed" in data) return one ? one.failed(wrong(data.failed)) : failed(wrong(data.failed));
         this.waiting.delete(data.id);
@@ -49,14 +47,6 @@ export class Counter {
     return new Promise((done, failed) => {
       this.waiting.set(id, { done, failed });
       this.send({ picture, id }, [picture]);
-    });
-  }
-
-  /** Waits, also when another page is in front of this one. */
-  wait(ms: number): Promise<void> {
-    return new Promise((done) => {
-      this.waited = done;
-      this.send({ wait: ms });
     });
   }
 

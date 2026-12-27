@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { call, Refused, standIn } from "../../kit/api";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Button, Card, Check, Icon, Notice, Pill, Select, Wrong } from "../../kit/ui";
-import { settled, type Counted } from "./counting";
+import type { Counted } from "./counting";
 import { Counter } from "./counter";
+import { counting, LOADING, ONE, within, type Eye, type Lesson, type Now, type Numbers, type Run } from "./run";
 import empty from "./practice/empty.webp";
 import five from "./practice/five.webp";
 import quiet from "./practice/five-quiet.webp";
@@ -12,10 +13,6 @@ import one from "./practice/one.webp";
 import two from "./practice/two.webp";
 
 /** The types of the service (school/modules/camera/api.py). */
-export interface Lesson {
-  id: string;
-  title: string;
-}
 export interface Group {
   id: string;
   name: string;
@@ -29,14 +26,6 @@ export interface Group {
   lesson: Lesson | null;
   counting: boolean;
   mine: boolean;
-}
-interface Run {
-  run: string;
-  lesson: Lesson | null;
-}
-interface Numbers {
-  people: number;
-  hands: number;
 }
 
 /** The picture with a frame around each body that was counted, and the word "hand up" where one is. It is drawn on this page only. */
@@ -75,95 +64,75 @@ function TwoNumbers({ people, hands }: Numbers) {
 
 // --- the count of a class -----------------------------------------------------------------------------------------------------------------------------------------
 
-const AWAY = 20_000; // the service forgets a browser that it does not hear for 20 seconds; the browser does not go on without the service either
-
 /** Also when the page is just being closed: keepalive lets the call go out. */
-const stopRun = (group: string, run: string) =>
-  void fetch(`/school-api/camera/classes/${group}/stop`, {
+const stopRun = (group: string, run: string, opened: boolean) =>
+  fetch(`/school-api/camera/classes/${group}/stop`, {
     method: "POST",
     keepalive: true,
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...(standIn.get() && { "X-Stand-In": standIn.get() }) },
-    body: JSON.stringify({ run }),
+    body: JSON.stringify({ run, opened }),
   }).catch(() => undefined);
 
-/** Opens the camera after the yes of the service, counts once a second, and closes it: with the click, with the page, or when the service says no. */
-function useCount(canvas: RefObject<HTMLCanvasElement | null>, shown: RefObject<boolean>, changed: () => void) {
+/** The camera of this PC, without sound. The video starts with the first picture, so that nobody waits for it while the camera is already open and unknown to the page. */
+async function openCamera(gone: () => void): Promise<Eye<ImageBitmap>> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 10 } } }).catch(() => {
+    throw new Refused(400, { say: "The browser did not open a camera.", do: "", code: "camera_closed" });
+  });
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = stream;
+  stream.getVideoTracks()[0]?.addEventListener("ended", gone);
+  let plays: Promise<void> | undefined;
+  return {
+    picture: async () => (await (plays ??= video.play()), createImageBitmap(video)),
+    close: () => (stream.getTracks().forEach((track) => track.stop()), void (video.srcObject = null)),
+  };
+}
+
+/** Opens the camera after the yes of the service, counts once a second, and closes it: with the click, with the page, or when the service says no or nothing (run.ts). */
+function useCount(canvas: RefObject<HTMLCanvasElement | null>, shown: RefObject<boolean>, painted: () => void, changed: () => void) {
   const { t } = useTexts();
-  const [now, setNow] = useState<{ step: "off" | "opening" | "on"; group?: Group; lesson?: Lesson | null; seen?: Numbers }>({ step: "off" });
+  const [now, setNow] = useState<{ step: "off" | Now["step"]; group?: Group; lesson?: Lesson; seen?: Numbers }>({ step: "off" });
   const [ended, setEnded] = useState<Refused | "stopped">();
-  const stop = useRef<((why?: Refused | "stopped") => void) | null>(null);
+  const stop = useRef<((why?: "stopped") => void) | null>(null);
   const word = useRef("");
   word.current = t("camera.hand_up");
 
-  const start = async (group: Group) => {
+  const start = (group: Group) => {
     if (stop.current) return;
-    let over = false, stream: MediaStream | undefined, run = "", lesson: Lesson | null = null, heard = performance.now(), told = 0;
-    let counter: Counter | undefined;
-    const video = document.createElement("video");
-    const finish = (why?: Refused | "stopped") => {
-      if (over) return;
-      over = true;
-      stream?.getTracks().forEach((track) => track.stop());
-      video.srcObject = null;
-      counter?.close();
-      if (run) stopRun(group.id, run);
-      stop.current = null;
-      setNow({ step: "off" });
-      setEnded(why);
-      changed();
-    };
-    stop.current = finish;
-    setEnded(undefined);
-    setNow({ step: "opening", group });
-    try {
-      const begun = await call<Run>("POST", `/camera/classes/${group.id}/start`);
-      if (over) return stopRun(group.id, begun.run);
-      ({ run, lesson } = begun);
-      heard = performance.now();
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 10 } } });
-      } catch {
-        throw new Refused(400, { say: "The browser did not open a camera.", do: "", code: "camera_closed" });
-      }
-      if (over) return stream.getTracks().forEach((track) => track.stop());
-      stream.getVideoTracks()[0]?.addEventListener("ended", () => finish(new Refused(400, { say: "The camera was unplugged or switched off.", do: "", code: "camera_gone" })));
-      video.muted = true;
-      video.playsInline = true;
-      video.srcObject = stream;
-      await video.play();
-      counter = new Counter();
-      const last: Numbers[] = [];
-      while (!over) {
-        const began = performance.now();
-        const picture = await createImageBitmap(video), size = { width: picture.width };
-        if (over) return picture.close();
-        const board = shown.current ? canvas.current : null;
-        if (board) paint(board, picture);
-        const counted = await counter.count(picture); // the picture is gone after this
-        if (over) return;
+    let stopping: Promise<unknown> = Promise.resolve();
+    const counter = new Counter(), clock = new Worker(new URL("./clock.ts", import.meta.url), { type: "module" });
+    const count = counting<ImageBitmap>({
+      now: () => performance.now(),
+      load: counter.opened,
+      begin: () => call<Run>("POST", `/camera/classes/${group.id}/start`),
+      life: (run, seen) => call<Run>("PUT", `/camera/classes/${group.id}/count`, { run, ...seen }),
+      end: (run, opened) => void (stopping = stopRun(group.id, run, opened)),
+      camera: () => openCamera(() => count.finish("camera_gone")),
+      count: async (picture) => {
+        const board = shown.current ? canvas.current : null, size = { width: picture.width };
+        if (board) (paint(board, picture), painted());
+        const counted = await counter.count(picture);
         if (board && shown.current) draw(board, counted.bodies, size, word.current);
-        last.push({ people: counted.people, hands: counted.hands });
-        if (last.length > 3) last.shift();
-        const seen = settled(last);
-        if (performance.now() - told >= 1900) {
-          told = performance.now();
-          try {
-            lesson = (await call<Run>("PUT", `/camera/classes/${group.id}/count`, lesson ? { run, ...seen } : { run })).lesson;
-            heard = performance.now();
-          } catch (e) {
-            const no = e as Refused;
-            if (no.problem?.code === "camera_no_lesson") lesson = null;
-            else if ((no.status !== 0 && no.status < 500) || performance.now() - heard > AWAY) return finish(no);
-          }
-          if (over) return;
-        }
-        setNow({ step: "on", group, lesson, seen });
-        await counter.wait(Math.max(50, 1000 - (performance.now() - began)));
-      }
-    } catch (e) {
-      finish(e instanceof Refused ? e : new Refused(500, { say: String(e), do: "", code: "camera_counting" }));
-    }
+        return counted;
+      },
+      tell: (is) => setNow({ ...is, group }),
+      over: (why) => {
+        clearInterval(second);
+        clock.terminate();
+        counter.close();
+        stop.current = null;
+        setNow({ step: "off" });
+        setEnded(why === undefined || why === "stopped" || why instanceof Refused ? why : new Refused(400, { say: "The camera is off.", do: "", code: typeof why === "string" ? why : why.problem.code }));
+        void within(stopping, 5000, "").catch(() => undefined).then(changed); // the table asks only when the service knows that it is over
+      },
+    });
+    clock.onmessage = count.tick;
+    const second = setInterval(count.tick, 1000); // in case the clock itself does not start
+    stop.current = count.finish;
+    setEnded(undefined);
   };
 
   // closing the page or going to another one closes the camera
@@ -175,41 +144,51 @@ function useCount(canvas: RefObject<HTMLCanvasElement | null>, shown: RefObject<
   return { now, ended, start, stop: useCallback(() => stop.current?.("stopped"), []) };
 }
 
+/** The yes of the students is asked by module 3. As long as that is not built, the pages say what happens instead. */
+export function StudentsYes({ yes }: { yes: "asked" | "assumed" | "missing" }): ReactNode {
+  const { t } = useTexts();
+  if (yes === "asked") return null;
+  return yes === "assumed" ? <p className="cam-small">{t("camera.yes.assumed")}</p> : <Notice kind="warning" title={t("camera.yes.missing")} />;
+}
+
 /** Start and stop for the classes for which the school said yes. It stays on the page when the last yes is taken back, so that the teacher reads why the camera went off. */
-export function CountNow({ groups, changed, running }: { groups: Group[]; changed: () => void; running: (on: boolean) => void }) {
+export function CountNow({ groups, changed, running }: { groups: Group[]; changed: () => void; running: (group?: string) => void }) {
   const { t } = useTexts();
   const canvas = useRef<HTMLCanvasElement>(null), shown = useRef(false);
-  const [show, setShow] = useState(false), [chosen, setChosen] = useState("");
-  const { now, ended, start, stop } = useCount(canvas, shown, changed);
+  const [show, setShow] = useState(false), [drawn, setDrawn] = useState(false), [chosen, setChosen] = useState("");
+  const { now, ended, start, stop } = useCount(canvas, shown, () => setDrawn(true), changed);
   const group = groups.find((g) => g.id === chosen) ?? groups.find((g) => g.lesson) ?? groups[0];
-  const counts = now.step !== "off";
-  useEffect(() => void (!counts && (setShow(false), (shown.current = false))), [counts]); // each start begins without the picture
-  useEffect(() => running(counts), [counts, running]);
+  const counts = now.step !== "off", here = now.group?.id;
+  useEffect(() => void (!counts && (setShow(false), setDrawn(false), (shown.current = false))), [counts]); // each start begins without the picture
+  useEffect(() => running(here), [here, running]);
   if (!group && !counts) return ended && ended !== "stopped" ? <Wrong error={ended} /> : null;
   return (
     <Card title={t("camera.count.title")}>
       {ended === "stopped" ? <Notice kind="good" title={t("camera.stopped")} /> : <Wrong error={ended} />}
       {now.step === "off" && (
-        <form className="ks-form" onSubmit={(e) => (e.preventDefault(), void start(group))}>
+        <form className="ks-form" onSubmit={(e) => (e.preventDefault(), start(group))}>
           {groups.length > 1 && <Select label={t("camera.class")} value={group.id} onChange={(e) => setChosen(e.target.value)} options={groups.map((g) => ({ value: g.id, label: g.lesson ? t("camera.class_with_lesson", { class: g.name, lesson: g.lesson.title }) : g.name }))} />}
-          <p>{group.lesson ? t("camera.start.lesson", { class: group.name, lesson: group.lesson.title }) : t("camera.start.alone", { class: group.name })}</p>
-          <div className="ks-row"><Button kind="primary" type="submit" icon="camera">{t("camera.start")}</Button></div>
+          <p>{group.lesson ? t("camera.start.lesson", { class: group.name, lesson: group.lesson.title }) : t("camera.start.none", { class: group.name })}</p>
+          <div className="ks-row">
+            {group.lesson ? <Button kind="primary" type="submit" icon="camera">{t("camera.start")}</Button> : <a className="uav-btn uav-btn--secondary" href={link("/classroom")}>{t("camera.to_classroom")}</a>}
+          </div>
         </form>
       )}
       {counts && (
         <>
           <div className="cam-sign" role="status">
-            <span className="cam-dot" aria-hidden="true" />
+            {now.step !== "loading" && <span className="cam-dot" aria-hidden="true" />}
             <div>
-              <b>{now.step === "opening" ? t("camera.opening") : t("camera.sign.now")}</b>
-              <p>{now.step === "on" && (now.lesson ? t("camera.goes_to", { class: now.group!.name, lesson: now.lesson.title }) : t("camera.stays_here", { class: now.group!.name }))}</p>
+              <b>{t(now.step === "loading" ? "camera.loading" : now.step === "opening" ? "camera.opening" : "camera.sign.now")}</b>
+              {now.step === "on" && now.lesson && <p>{t("camera.goes_to", { class: now.group!.name, lesson: now.lesson.title })}</p>}
             </div>
             <Button kind="danger" icon="cameraOff" onClick={stop}>{t("camera.stop")}</Button>
           </div>
           {now.seen && <TwoNumbers {...now.seen} />}
           <p className="cam-small">{t("camera.uncertain")} {t("camera.leave")}</p>
-          {now.seen && <Check label={t("camera.show")} checked={show} onChange={(e) => (setShow(e.target.checked), (shown.current = e.target.checked))} />}
-          <canvas ref={canvas} hidden={!show || !now.seen} className="cam-picture" width={960} height={540} role="img" aria-label={t("camera.picture")} />
+          {now.seen && <Check label={t("camera.show")} checked={show} onChange={(e) => (setShow(e.target.checked), setDrawn(false), (shown.current = e.target.checked))} />}
+          {show && !drawn && <p className="cam-small">{t("camera.show.wait")}</p>}
+          <canvas ref={canvas} hidden={!show || !drawn} className="cam-picture" width={960} height={540} role="img" aria-label={t("camera.picture")} />
           {now.lesson && <p><a href={link(`/classroom/console/${now.lesson.id}`)} target="_blank" rel="noopener">{t("camera.console")}</a></p>}
         </>
       )}
@@ -249,14 +228,16 @@ export function TryIt({ disabled }: { disabled: boolean }) {
       if (mine !== turn.current || !canvas.current) return picture.close();
       paint(canvas.current, picture);
       counter.current ??= new Counter();
-      const counted = await counter.current.count(picture);
+      await within(counter.current.opened(), LOADING, "camera_practice");
+      const counted = await within(counter.current.count(picture), ONE, "camera_practice");
       if (mine !== turn.current || !canvas.current) return;
       draw(canvas.current, counted.bodies, size, t("camera.hand_up"));
       setSeen(counted);
     } catch (e) {
       if (mine !== turn.current) return;
       close();
-      setWrong(e instanceof Refused ? e : new Refused(500, { say: String(e), do: "", code: "camera_counting" }));
+      const late = (e as { problem?: { code: string } })?.problem?.code;
+      setWrong(e instanceof Refused ? e : new Refused(400, { say: String(e), do: "", code: late ?? "camera_counting" }));
     }
   };
   const right = at && seen && seen.people === at.people && seen.hands === at.hands;

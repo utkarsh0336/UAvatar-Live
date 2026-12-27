@@ -243,7 +243,8 @@ if (OUT) await bigScreen.screenshot({ path: join(OUT, "9-screen.png") });
 
 // 5. What went out while it counted: two numbers
 const counts = sent.filter((s) => s.to.endsWith("/count")).map((s) => JSON.parse(s.body));
-check(counts.length > 3 && counts.every((c) => Object.keys(c).every((k) => ["run", "people", "hands"].includes(k)) && Number.isInteger(c.people) && Number.isInteger(c.hands)), `${counts.length} calls went out while it counted: two numbers each`, counts.slice(0, 3));
+const withNumbers = counts.filter((c) => "people" in c); // the others only say "I am still here"
+check(withNumbers.length > 3 && counts.every((c) => Object.keys(c).every((k) => ["run", "people", "hands"].includes(k))) && withNumbers.every((c) => Number.isInteger(c.people) && Number.isInteger(c.hands)), `${counts.length} signs of life went out while it counted, ${withNumbers.length} with the two numbers, and nothing else in them`, counts.slice(0, 3));
 const others = sent.filter((s) => s.to.includes("/camera/") && !s.to.endsWith("/count")).map((s) => s.to.split("/").pop());
 check(others.join() === "start", "and nothing else of the camera", others);
 check(Math.max(...sent.map((s) => s.body.length)) < 400, "no call is large enough for a picture", Math.max(...sent.map((s) => s.body.length)));
@@ -296,6 +297,7 @@ await consolePage.close();
 // Playwright tells each of its tabs that it is in front, so these two tabs are opened past it.
 await part("behind", async () => {
   await office.api("PUT", `/camera/classes/${eightA}`, { on: true, why: "Large class" });
+  const lesson = await newLesson(); // without a lesson there is no camera
   const cdp = await browser.newBrowserCDPSession(), waiting = new Map();
   let last = 0;
   cdp.on("Target.receivedMessageFromTarget", ({ message }) => { const m = JSON.parse(message); waiting.get(m.id)?.(m.result); });
@@ -323,6 +325,7 @@ await part("behind", async () => {
   check(await until(camera, says(2), 60) && await until(camera, says(5), 60) && await until(camera, says(2), 60), "behind the other tab it goes on with new pictures");
   check((await camera(`document.visibilityState`)) === "hidden", "and it was behind all the time");
   await cdp.send("Target.disposeBrowserContext", { browserContextId });
+  await teacher.api("POST", `/classroom/sessions/${lesson.id}/do`, { what: "end" });
 });
 
 // 10. Every page in three languages, on a computer and on a phone, off and while it counts

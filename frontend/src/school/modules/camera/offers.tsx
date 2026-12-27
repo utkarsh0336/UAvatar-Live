@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call } from "../../kit/api";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
@@ -26,15 +26,17 @@ function useSeen(session: string, turn: unknown, every: number) {
   return seen;
 }
 
-/** `<Offered name="camera.Sign" session={id} turn={n} />`: for every screen of a lesson. Shows nothing while no camera counts. */
-export function Sign({ session, turn, more }: { session: string; turn?: number; more?: boolean }) {
+/** `<Offered name="camera.Sign" session={id} turn={n} />`: for every screen of a lesson. Shows nothing while no camera counts. `big`: for the big screen, readable from the last row. */
+export function Sign({ session, turn, more, big }: { session: string; turn?: number; more?: boolean; big?: boolean }) {
   const { t } = useTexts();
   if (!useSeen(session, turn, 8_000)?.on) return null;
   return (
-    <p className="cam-here" role="status">
+    <p className={`cam-here ${big ? "cam-here--big" : ""}`} role="status">
       <span className="cam-dot" aria-hidden="true" />
-      <span>{t("camera.sign.class")}</span>
-      {more && <a href={link("/camera/sheet")}>{t("camera.sheet.link")}</a>}
+      <span>
+        {t("camera.sign.class")}
+        {more && <>{" "}<a href={link("/camera/sheet")}>{t("camera.sheet.link")}</a></>}
+      </span>
     </p>
   );
 }
@@ -42,11 +44,12 @@ export function Sign({ session, turn, more }: { session: string; turn?: number; 
 /** `<Offered name="camera.Hands" session={id} turn={n} />`: for the console of the teacher, "3 hands up", and that a camera can be wrong. */
 export function Hands({ session, turn }: { session: string; turn?: number }) {
   const { t } = useTexts();
-  const seen = useSeen(session, turn, 2_000);
-  if (!seen?.on) return null;
+  const seen = useSeen(session, turn, 2_000), had = useRef(false);
+  if (!seen?.on) return ((had.current = false), null);
+  if (seen.people !== null) had.current = true;
   return (
     <div className="cam-console">
-      {seen.people === null || seen.hands === null ? <p><span className="cam-dot" aria-hidden="true" />{t("camera.opening")}</p> : (
+      {seen.people === null || seen.hands === null ? <p><span className="cam-dot" aria-hidden="true" />{t(had.current ? "camera.console.silent" : "camera.opening")}</p> : (
         <p>
           <Icon name="hand" size={20} />
           <b>{t("camera.hands", { n: seen.hands })}</b>

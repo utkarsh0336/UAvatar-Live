@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -98,7 +100,7 @@ def test_off_by_default_and_every_yes_is_needed(client, as_, group):
     client.put(f"/licences/schools/{school_id('haifa')}/switches/camera", headers=as_(ADMIN), json={"on": True})
     assert said(start(client, as_, group)) == (409, "camera_school_off")
     assert switch(client, as_, group).status_code == 200
-    assert start(client, as_, group).status_code == 200
+    assert said(start(client, as_, group)) == (409, "camera_no_lesson"), "the last thing that is missing is a lesson"
 
 
 def test_the_school_switches_with_a_reason_and_the_log_says_who_when_and_why(client, as_, licensed, group):
@@ -133,7 +135,7 @@ def test_only_the_office_switches_and_only_the_teacher_of_the_class_starts(clien
         assert said(client.get("/camera/models/people", headers=as_(who))) == (403, "no_right"), who
 
 
-def test_a_student_without_a_yes_keeps_it_off(client, as_, licensed, group, monkeypatch):
+def test_a_student_without_a_yes_keeps_it_off(client, as_, licensed, group, lesson, monkeypatch):
     """The yes of module 3 (task 3.5) is not there yet: this is how the camera takes it when it comes."""
     no = by_email("student3@haifa.example").id
     asked = api.ask
@@ -208,6 +210,7 @@ def test_the_numbers_are_in_no_table_and_go_after_twenty_seconds(client, as_, co
         for t in tables:
             for row in c.execute(f"select to_jsonb(x) as r from {t['t']} x where to_jsonb(x)::text ~ '\\m(147|113)\\M'").fetchall():
                 assert not {147, 113} & set(leaves(row["r"])), f"{t['t']} keeps a number of the camera"
+    monkeypatch.setattr(api, "FORGET", 1)
     monkeypatch.setattr(api, "GONE", 1)
     until = time.monotonic() + 6
     while api.NOW and time.monotonic() < until:
@@ -232,6 +235,16 @@ def test_the_office_or_uavatar_stops_a_running_count_at_once(client, as_, counti
     assert client.get("/camera/log", headers=as_(OFFICE)).json()[0]["why"] == "uavatar"
 
 
+def test_the_sign_stays_longer_than_the_page_keeps_the_camera_open(client, as_, counting, group, lesson):
+    """The page closes the camera 12 seconds after the last sign of life that was answered (run.ts). Then the sign must still be there."""
+    here = (Path(api.__file__).parents[3] / "frontend/src/school/modules/camera/run.ts").read_text("utf-8")
+    patience, beat = (int(re.search(rf"export const {name} = ([\d_]+);", here)[1]) / 1000 for name in ("PATIENCE", "BEAT"))
+    assert beat <= 5 and 2 * beat <= patience and patience + 15 <= api.GONE
+    with db.pool().connection() as c:
+        c.execute("update camera.run set seen_at = seen_at - make_interval(secs => %s) where id = %s", (patience + 13, counting))
+    assert seen(client, as_, lesson)["on"]
+
+
 def test_it_ends_with_the_lesson(client, as_, counting, group, lesson):
     count(client, as_, group, counting, people=3, hands=1)
     client.post(f"/classroom/sessions/{lesson}/do", headers=as_(T), json={"what": "end"})
@@ -240,26 +253,64 @@ def test_it_ends_with_the_lesson(client, as_, counting, group, lesson):
     assert said(count(client, as_, group, counting)) == (409, "camera_ended")
 
 
-def test_without_a_lesson_no_number_is_taken_and_it_ends_by_itself(client, as_, licensed, group):
-    switch(client, as_, group)
-    begun = start(client, as_, group).json()
-    assert begun["lesson"] is None
-    assert count(client, as_, group, begun["run"]).json() == {"run": begun["run"], "lesson": None}, "a sign of life without numbers"
-    assert said(count(client, as_, group, begun["run"], people=3, hands=1)) == (409, "camera_no_lesson") and not api.NOW
-    assert count(client, as_, group, begun["run"]).status_code == 200, "it goes on, on the page only"
-    with db.pool().connection() as c:
-        c.execute("update camera.run set started_at = started_at - interval '16 minutes' where id = %s", (begun["run"],))
-    assert said(count(client, as_, group, begun["run"])) == (409, "camera_alone")
-    assert client.get("/camera/log", headers=as_(OFFICE)).json()[0]["why"] == "alone"
+def log(client, as_) -> list[tuple]:
+    return [(e["what"], e["who"], e["why"]) for e in client.get("/camera/log", headers=as_(OFFICE)).json()]
 
 
-def test_a_lesson_that_starts_later_gets_the_numbers(client, as_, licensed, group, request):
+def test_no_camera_without_a_lesson(client, as_, licensed, group, request):
+    """The office allows it "in a lesson", and the sign can only stand on the screens of a lesson."""
     switch(client, as_, group)
-    run = start(client, as_, group).json()["run"]
+    before = log(client, as_)
+    assert said(start(client, as_, group)) == (409, "camera_no_lesson")
+    assert log(client, as_) == before and not next(g for g in state(client, as_)["classes"] if g["id"] == group)["counting"]
     lesson = request.getfixturevalue("lesson")
-    assert count(client, as_, group, run).json()["lesson"]["id"] == lesson
-    assert count(client, as_, group, run, people=4, hands=2).status_code == 200
-    assert seen(client, as_, lesson)["hands"] == 2
+    assert start(client, as_, group).json()["lesson"]["id"] == lesson
+    assert seen(client, as_, lesson)["on"]
+
+
+def test_the_log_says_that_it_began_only_when_it_did(client, as_, counting, group):
+    before = log(client, as_)
+    assert before[0][0] == "on", "the click alone is not yet a count"
+    client.post(f"/camera/classes/{group}/stop", headers=as_(T), json={"run": counting, "opened": False})
+    assert log(client, as_)[:2] == [("not_opened", "Dana Levi", ""), before[0]]
+    run = start(client, as_, group).json()["run"]
+    count(client, as_, group, run)
+    assert log(client, as_)[0][0] == "not_opened"
+    for _ in range(2):
+        count(client, as_, group, run, people=2, hands=1)
+    assert log(client, as_)[:2] == [("started", "Dana Levi", ""), ("not_opened", "Dana Levi", "")], "with the first number, once"
+    client.post(f"/camera/classes/{group}/stop", headers=as_(T), json={"run": run, "opened": False})
+    assert log(client, as_)[0] == ("stopped", "Dana Levi", "teacher"), "it did count, whatever the page says"
+    run = start(client, as_, group).json()["run"]
+    client.post(f"/camera/classes/{group}/stop", headers=as_(T), json={"run": run, "opened": True})
+    assert [e[0] for e in log(client, as_)[:2]] == ["stopped", "started"], "a camera was open, although no number came"
+
+
+@pytest.mark.parametrize("who, path", [(T, "/camera/state"), (OFFICE, "/camera/state"), (OFFICE, "/camera/log"), (T, "/camera/sessions/{}"), ("student1@haifa", "/camera/sessions/{}")])
+def test_whoever_looks_closes_a_count_that_is_silent(client, as_, counting, group, lesson, who, path):
+    """The browser was gone without a word: the log says when the count ended, with the time of the last sign of life, and that it was the count of the teacher."""
+    count(client, as_, group, counting, people=2, hands=1)
+    with db.pool().connection() as c:
+        last = c.execute("update camera.run set seen_at = seen_at - interval '40 seconds' where id = %s returning seen_at", (counting,)).fetchone()["seen_at"]
+    assert client.get(path.format(lesson), headers=as_(who)).status_code == 200
+    with db.pool().connection() as c:
+        assert not c.execute("select 1 from camera.run where id = %s", (counting,)).fetchone()
+        assert c.execute("select data from classroom.message where session_id = %s and kind = 'camera' order by n desc limit 1", (lesson,)).fetchone()["data"] == {"on": False}
+    first = client.get("/camera/log", headers=as_(OFFICE)).json()[0]
+    assert (first["what"], first["who"], first["why"]) == ("stopped", "Dana Levi", "gone") and datetime.fromisoformat(first["at"]) == last
+    assert said(count(client, as_, group, counting, people=2, hands=1)) == (409, "camera_ended"), "a browser that comes back later does not count without a new click"
+
+
+def test_the_pages_know_whether_the_yes_of_the_students_is_asked_or_only_assumed(client, as_, licensed, group, lesson, monkeypatch):
+    switch(client, as_, group)
+    monkeypatch.setattr(api, "there", lambda what: False)
+    assert state(client, as_)["yes"] == state(client, as_, OFFICE)["yes"] == "assumed"
+    monkeypatch.setattr(api, "practice", lambda: False)  # a server: nobody is assumed, and the page says why it cannot start
+    now = state(client, as_, OFFICE)
+    assert now["yes"] == "missing" and all(g["without_yes"] == g["students"] for g in now["classes"])
+    assert said(start(client, as_, group)) == (409, "camera_no_question")
+    monkeypatch.setattr(api, "there", lambda what: True)
+    assert state(client, as_)["yes"] == "asked"
 
 
 def test_a_second_window_takes_over(client, as_, counting, group, lesson):
