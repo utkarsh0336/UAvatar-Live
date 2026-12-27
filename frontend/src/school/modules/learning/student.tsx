@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, Refused, useCall } from "../../kit/api";
+import type { Me } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { nextTab } from "../../kit/parts";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Dialog, Empty, Notice, PageHead, Pill, Progress, Wrong, tell } from "../../kit/ui";
+import { keep, mine, onKept } from "../box/offers";
 import { Answered, named, number, Question, ready, Said, type Given, type Item, type Marked, type Way } from "./parts";
 import type { QuizRow } from "./teacher";
 import { MarkPill } from "./teacher";
@@ -12,7 +14,7 @@ import { MarkPill } from "./teacher";
 interface Mine {
   quiz: QuizRow;
   items: Item[];
-  answers: Record<string, { given: Given; way: Way }>;
+  answers: Record<string, { given: Given; way: Way; late?: boolean }>;
   until: string | null;
   started_at: string | null;
   more_time: number | null; // null: no time limit for this student (module 8)
@@ -25,14 +27,6 @@ interface Result {
   marks: Record<string, Marked>;
   points: number;
   out_of: number;
-}
-interface Outgoing {
-  id: string;
-  question_id: string;
-  way: Way;
-  given: Given;
-  made_after?: number; // seconds since the start the service gave, when the student saved it
-  language?: string;
 }
 /** An answer that the service did not take: it stays on this device and the page says so, never dropped without a word. */
 interface Refusal {
@@ -80,38 +74,38 @@ export function MyQuizzes() {
   );
 }
 
-const KEPT = (quiz: string) => `uav-learning-${quiz}`;
-/** What this device keeps of a quiz until the service has it: the answers being written, and the ones not yet sent. A reload loses nothing. */
-function kept(quiz: string): { drafts: Record<string, { given: Given; way: Way }>; outbox: Outgoing[]; refused: Refusal[]; late: string[] } {
+type Drafts = Record<string, { given: Given; way: Way }>;
+/** What is being written on this device, for this student only: two students at one PC never see each other's words. What is saved goes into the box of module 9. */
+const DRAFTS = (uid: string, quiz: string) => `uav-learning-${uid}-${quiz}`;
+function draftsOf(uid: string, quiz: string): Drafts {
   try {
-    return { drafts: {}, outbox: [], refused: [], late: [], ...JSON.parse(localStorage.getItem(KEPT(quiz)) ?? "{}") };
+    return JSON.parse(localStorage.getItem(DRAFTS(uid, quiz)) ?? "{}");
   } catch {
-    return { drafts: {}, outbox: [], refused: [], late: [] };
-  }
-}
-function keep(quiz: string, value: ReturnType<typeof kept>) {
-  try {
-    localStorage.setItem(KEPT(quiz), JSON.stringify(value));
-  } catch {
-    // a browser that keeps nothing: the answers go at once or are typed again
+    return {};
   }
 }
 
-export function Play({ params }: { params: Record<string, string> }) {
+export function Play({ params, me }: { params: Record<string, string>; me: Me }) {
   const { t, language } = useTexts();
   const { data, error, again } = useCall<Mine>(`/learning/quizzes/${params.id}/play`);
   const [at, setAt] = useState(0);
-  const [drafts, setDrafts] = useState(() => kept(params.id).drafts);
-  const [waiting, setWaiting] = useState(() => kept(params.id).outbox);
-  const [refused, setRefused] = useState(() => kept(params.id).refused);
-  const [late, setLate] = useState(() => kept(params.id).late);
+  const [drafts, setDrafts] = useState(() => draftsOf(me.uid, params.id));
+  const [waiting, setWaiting] = useState<string[]>([]); // the questions whose answers still wait on this device
+  const [refused, setRefused] = useState<Refusal[]>([]);
+  const [given, setGiven] = useState<string[]>([]); // answered on this page: also in the moment between this device and the list of the service
   const [wrong, setWrong] = useState<Refused>();
   const [handing, setHanding] = useState(false);
   const [tick, setTick] = useState(Date.now());
   const offset = useRef(0);
   const q = data?.quiz;
   useEffect(() => void (data && (offset.current = new Date(data.now).getTime() - Date.now())), [data]);
-  useEffect(() => keep(params.id, { drafts, outbox: waiting, refused, late }), [params.id, drafts, waiting, refused, late]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRAFTS(me.uid, params.id), JSON.stringify(drafts));
+    } catch {
+      // a browser that keeps nothing: what is only being written is typed again after a reload
+    }
+  }, [me.uid, params.id, drafts]);
   // in class the teacher shows the next question: the page looks every three seconds
   useEffect(() => {
     if (q?.place !== "class" || q.state !== "open") return;
@@ -126,28 +120,23 @@ export function Play({ params }: { params: Record<string, string> }) {
   const shown = data?.items.length ?? 0;
   useEffect(() => void (q?.place === "class" && shown && setAt(shown - 1)), [q?.place, shown]);
 
-  const flush = useCallback(async (list: Outgoing[]) => {
-    for (const one of list) {
-      try {
-        const saved = await call<{ late: boolean }>("POST", `/learning/quizzes/${params.id}/answers`, one);
-        setWaiting((w) => w.filter((x) => x.id !== one.id));
-        if (saved?.late) setLate((l) => (l.includes(one.id) ? l : [...l, one.id]));
-      } catch (e) {
-        const r = e as Refused;
-        if (r.status === 0) return; // no line: it stays on this device and goes later
-        // refused: it stays on this device, and the page says which and why, so that the student can show it to the teacher
-        setWaiting((w) => w.filter((x) => x.id !== one.id));
-        setRefused((l) => [...l.filter((x) => x.id !== one.id), { id: one.id, question_id: one.question_id, code: r.problem.code ?? "", say: r.problem.say ?? "" }]);
-      }
-    }
-    again();
-  }, [params.id, again]);
+  // Module 9 keeps every answer on this device until the service has it, with the id made here, and sends it to the call of this module, also from another page.
+  const path = `/learning/quizzes/${params.id}/answers`;
+  const look = useCallback(async () => {
+    const here = (await mine(me.uid, "learning")).filter((k) => k.call === path);
+    setWaiting(here.filter((k) => !k.refused).map((k) => k.question));
+    setRefused(here.filter((k) => k.refused).map((k) => ({ id: k.id, question_id: k.question, code: k.refused!, say: k.say ?? "" })));
+  }, [me.uid, path]);
   useEffect(() => {
-    if (waiting.length) void flush(waiting);
-    const back = () => void flush(kept(params.id).outbox);
-    window.addEventListener("online", back);
-    return () => window.removeEventListener("online", back);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    void look();
+    return onKept(() => void look());
+  }, [look]);
+  // something of this quiz has left the device: the service says what it has
+  const before = useRef(0);
+  useEffect(() => {
+    if (waiting.length < before.current) again();
+    before.current = waiting.length;
+  }, [waiting.length, again]);
 
   if (!data || !q) return error ? <><PageHead title={t("learning.play.title")} /><Wrong error={error} again={again} /></> : <Busy />;
   const left = data.until ? new Date(data.until).getTime() - (tick + offset.current) : null;
@@ -173,25 +162,28 @@ export function Play({ params }: { params: Record<string, string> }) {
     );
   }
   const item = data.items[Math.min(at, data.items.length - 1)];
-  const sent = (id: string) => !!data.answers[id] || waiting.some((w) => w.question_id === id);
+  const sent = (id: string) => !!data.answers[id] || waiting.includes(id) || (given.includes(id) && !refused.some((r) => r.question_id === id));
+  const late = Object.values(data.answers).filter((a) => a.late).length;
   const done = data.items.filter((i) => sent(i.id)).length;
   const closed = q.state !== "open" || q.sent || over;
   const draft = item ? (data.answers[item.id] ?? drafts[item.id] ?? { given: {}, way: "text" as Way }) : null;
-  const save = () => {
+  const save = async () => {
     if (!item || !draft) return;
     const since = data.started_at ? (Date.now() + offset.current - new Date(data.started_at).getTime()) / 1000 : undefined;
-    const one: Outgoing = { id: crypto.randomUUID(), question_id: item.id, way: draft.way, given: draft.given, language, made_after: since !== undefined ? Math.max(0, Math.round(since * 10) / 10) : undefined };
-    setWaiting((w) => [...w, one]);
-    void flush([one]).then(() => {
-      tell(t("learning.play.saved"));
-      const next = data.items.findIndex((i, n) => n > at && !sent(i.id));
-      if (next >= 0) setAt(next);
+    await keep(me, {
+      to: "learning", call: path, question: item.id,
+      answer: { question_id: item.id, way: draft.way, given: draft.given, language, ...(since !== undefined && { made_after: Math.max(0, Math.round(since * 10) / 10) }) },
     });
+    setGiven((g) => [...g, item.id]);
+    await look();
+    tell(t("learning.play.saved"));
+    const next = data.items.findIndex((i, n) => n > at && i.id !== item.id && !sent(i.id));
+    if (next >= 0) setAt(next);
   };
   return (
     <>
       <PageHead title={q.title} text={`${q.class_name} · ${t(`learning.place.${q.place}`)}`}>
-        {!closed && q.place === "home" && <Button kind={done === q.questions ? "primary" : "secondary"} icon="check" onClick={() => setHanding(true)}>{t("learning.play.hand_in")}</Button>}
+        {!closed && q.place === "home" && <Button kind={done === q.questions ? "primary" : "secondary"} icon="check" disabled={waiting.length > 0} title={waiting.length ? t("learning.play.on_device", { n: waiting.length }) : undefined} onClick={() => setHanding(true)}>{t("learning.play.hand_in")}</Button>}
       </PageHead>
       {q.practice && <Notice title={t("learning.practice")} />}
       <div className="ln-play">
@@ -201,7 +193,7 @@ export function Play({ params }: { params: Record<string, string> }) {
         {q.sent && <Notice kind="good" title={t("learning.play.handed_in")}><p>{t("learning.play.no_marks_yet")}</p><a className="uav-btn uav-btn--secondary" href={link("/learning/mine")}>{t("learning.play.back")}</a></Notice>}
         {q.state === "closed" && !q.sent && <Notice kind="info" title={t("learning.play.closed")} />}
         {waiting.length > 0 && <Notice kind="warning" title={t("learning.play.on_device", { n: waiting.length })} />}
-        {late.length > 0 && <Notice kind="info" title={t("learning.play.late", { n: late.length })} />}
+        {late > 0 && <Notice kind="info" title={t("learning.play.late", { n: late })} />}
         {refused.length > 0 && (
           <Notice kind="warning" title={t("learning.play.refused", { n: refused.length })}>
             <ul>{refused.map((r) => <li key={r.id}>{t("learning.play.n", { n: data.items.find((i) => i.id === r.question_id)?.n ?? 0 })}: {t(`problem.${r.code}`) === `problem.${r.code}` ? r.say : t(`problem.${r.code}`)}</li>)}</ul>
@@ -230,7 +222,7 @@ export function Play({ params }: { params: Record<string, string> }) {
             <Wrong error={wrong} />
             <div className="ks-row ln-steps">
               {at > 0 && <Button onClick={() => setAt(at - 1)}>{t("learning.play.previous")}</Button>}
-              {!sent(item.id) && !closed && <Button kind="primary" icon="check" disabled={!ready(item.kind, draft.given, item)} onClick={save}>{t("learning.play.save")}</Button>}
+              {!sent(item.id) && !closed && <Button kind="primary" icon="check" disabled={!ready(item.kind, draft.given, item)} onClick={() => void save()}>{t("learning.play.save")}</Button>}
               {sent(item.id) && <Pill kind="good">{t("learning.play.is_saved")}</Pill>}
               {at < data.items.length - 1 && <Button onClick={() => setAt(at + 1)}>{t("learning.play.next")}</Button>}
             </div>

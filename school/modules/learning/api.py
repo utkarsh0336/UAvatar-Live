@@ -632,9 +632,9 @@ def attempt(c: psycopg.Connection, me: Person, quiz: dict) -> dict | None:
 def mine(c: psycopg.Connection, me: Person, quiz: dict) -> Mine:
     turn = attempt(c, me, quiz)
     up_to = quiz["shown"] if quiz["place"] == "class" and quiz["state"] == "open" else None
-    given = c.execute("select question_id, given, way, at from learning.answer where quiz_id = %s and person_id = %s", (str(quiz["id"]), me.id)).fetchall()
+    given = c.execute("select question_id, given, way, at, late from learning.answer where quiz_id = %s and person_id = %s", (str(quiz["id"]), me.id)).fetchall()
     row = QuizRow(**quiz, started=bool(turn) or bool(given), sent=bool(turn and turn["sent_at"]))
-    return Mine(quiz=row, items=items(c, quiz["id"], keys=False, up_to=up_to), answers={str(g["question_id"]): {"given": g["given"], "way": g["way"]} for g in given},
+    return Mine(quiz=row, items=items(c, quiz["id"], keys=False, up_to=up_to), answers={str(g["question_id"]): {"given": g["given"], "way": g["way"], "late": g["late"] is not None} for g in given},
                 until=turn["until"] if turn else None, started_at=turn["started_at"] if turn else None, more_time=more_time(c, me), now=datetime.now(UTC))
 
 
