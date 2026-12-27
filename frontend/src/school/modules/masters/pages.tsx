@@ -3,9 +3,10 @@ import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Page, Role } from "../../kit/pages";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, Wrong } from "../../kit/ui";
+import { pageCount, pageOf } from "../../kit/parts";
+import { Busy, Button, Card, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pager, Pill, Progress, Select, Table, Wrong, type Column } from "../../kit/ui";
 import { LISTS, ListForm, ListPage, type ListKey } from "./lists";
-import { API, dayName, download, Form, fullName, hhmm, LANGS, Sure, until, useLookups, type Field, type Group, type Person, type Slot } from "./parts";
+import { API, dayName, download, Form, fullName, hhmm, LANGS, Sure, until, useLookups, zoneName, zoneOptions, type Field, type Group, type Person, type Slot } from "./parts";
 import "./masters.css";
 
 interface Summary {
@@ -43,7 +44,7 @@ function Overview() {
           <dl className="ms-facts">
             <div><dt>{t("masters.school.id")}</dt><dd className="ms-id">{data.school.uid}</dd></div>
             <div><dt>{t("masters.school.language")}</dt><dd>{t(`masters.language.${data.school.language}`)}</dd></div>
-            <div><dt>{t("masters.school.zone")}</dt><dd dir="ltr">{data.school.time_zone}</dd></div>
+            <div><dt>{t("masters.school.zone")}</dt><dd>{zoneName(data.school.time_zone, language)}</dd></div>
             <div><dt>{t("masters.school.country")}</dt><dd>{new Intl.DisplayNames(language, { type: "region" }).of(data.school.country)}</dd></div>
           </dl>
         </div>
@@ -78,14 +79,14 @@ function Overview() {
 }
 
 function SchoolForm({ start, done, cancel }: { start: Summary["school"]; done: (state: string) => void; cancel: () => void }) {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   const zones = useCall<string[]>(`${API}/zones`);
   if (zones.error) return <Wrong error={zones.error} />;
   if (!zones.data) return <Busy />;
   const fields: Field[] = [
     { name: "name", kind: "text", label: t("masters.school.name") },
     { name: "language", kind: "select", label: t("masters.school.language"), options: LANGS.map((l) => ({ value: l, label: t(`masters.language.${l}`) })) },
-    { name: "time_zone", kind: "select", label: t("masters.school.zone"), options: zones.data.map((z) => ({ value: z, label: z })) },
+    { name: "time_zone", kind: "select", label: t("masters.school.zone"), options: zoneOptions(zones.data, language, start.time_zone) },
   ];
   return <Form fields={fields} start={start} cancel={cancel} done={(s) => done(s.state)} save={(body) => call<{ state: string }>("PATCH", `${API}/school`, body).then((s) => ({ id: "", state: s.state }))} />;
 }
@@ -104,6 +105,9 @@ function ClassPage({ params }: { params: Record<string, string> }) {
   const [lesson, setLesson] = useState<Slot>();
   const [said, setSaid] = useState("");
   const [wrong, setWrong] = useState<Refused>();
+  const [out, setOut] = useState<Person>();
+  if (error && error.status === 404)  // a link to a class that is not there: trying again cannot help
+    return <><Back /><Wrong error={error} /><Button onClick={() => go("/masters/classes")}>{t("masters.back_classes")}</Button></>;
   if (error) return <><Back /><Wrong error={error} again={again} /></>;
   if (!data) return <Busy />;
   const ok = (text = t("masters.saved")) => (setOpen(undefined), setLesson(undefined), setWrong(undefined), setSaid(text), again());
@@ -130,7 +134,7 @@ function ClassPage({ params }: { params: Record<string, string> }) {
             { title: t("masters.col.name"), cell: (s) => <b dir="auto">{fullName(s)}</b> },
             { title: t("masters.col.id"), cell: (s) => <span className="ms-id">{s.uid}</span> },
             { title: t("masters.field.seat"), cell: (s) => s.seat || "–" },
-            { title: t("masters.actions"), cell: (s) => <Button kind="ghost" small onClick={() => call("DELETE", `${API}/classes/${data.id}/students/${s.id}`).then(() => ok(), fail)}>{t("masters.class.remove")}</Button> },
+            { title: t("masters.actions"), cell: (s) => <Button kind="ghost" small onClick={() => setOut(s)}>{t("masters.class.remove")}</Button> },
           ]} />
         ) : <Empty title={t("masters.class.empty_students")} />}
       </Card>
@@ -163,6 +167,8 @@ function ClassPage({ params }: { params: Record<string, string> }) {
       <Dialog open={open === "lesson" || !!lesson} title={lesson ? t("masters.change") : t("masters.class.new_lesson")} onClose={() => (setOpen(undefined), setLesson(undefined))}>
         {(open === "lesson" || lesson) && <LessonForm classId={data.id} row={lesson} done={(text) => ok(text)} cancel={() => (setOpen(undefined), setLesson(undefined))} />}
       </Dialog>
+      <Sure open={!!out} title={out ? t("masters.class.sure_remove", { name: fullName(out) }) : ""} yesLabel={t("masters.class.remove")} no={() => setOut(undefined)}
+            yes={() => { const s = out!; setOut(undefined); call("DELETE", `${API}/classes/${data.id}/students/${s.id}`).then(() => ok(), fail); }} />
     </>
   );
 }
@@ -307,12 +313,13 @@ function ExcelPage() {
   const [wrong, setWrong] = useState<Refused>();
   const [sent, setSent] = useState(0);
   const [stop, setStop] = useState<AbortController>();
+  const [stopped, setStopped] = useState(false);
 
   const send = (path: "check" | "save", chosen: File, then: (r: Checked) => void) => {
     const line = new AbortController();
-    setSent(0), setStop(line), setWrong(undefined);
+    setSent(0), setStop(line), setWrong(undefined), setStopped(false);
     upload<Checked>(`${API}/excel/${path}`, [chosen], { name: "file", progress: setSent, signal: line.signal })
-      .then(then, (e: Refused) => (e.problem.code !== "stopped" && setWrong(e), setPhase("idle")))
+      .then(then, (e: Refused) => (e.problem.code === "stopped" ? setStopped(true) : setWrong(e), setPhase("idle")))
       .finally(() => setStop(undefined));
   };
   const check = (chosen?: File) => {
@@ -340,8 +347,28 @@ function ExcelPage() {
         </div>
       )}
       <Wrong error={wrong} />
-      {phase === "saved" && <Notice kind="good" title={t("masters.excel.done", { new: String(total("new")), changed: String(total("changed")) })}><a href={link("/masters")}>{t("masters.back_to")}</a></Notice>}
+      {stopped && phase === "idle" && <Notice kind="info" title={t("masters.excel.stopped")} />}
+      {phase === "saved" && (
+        <Notice kind="good" title={t("masters.excel.done", { new: String(total("new")), changed: String(total("changed")) })}>
+          <Button small onClick={() => go("/masters")}>{t("masters.back_to")}</Button>
+        </Notice>
+      )}
       {result && phase !== "saved" && file && <Preview result={result} name={file.name} save={save} again={() => (setFile(undefined), setResult(undefined))} busy={phase !== "idle"} />}
+    </>
+  );
+}
+
+/** Every fault of a file, a hundred on each page: none is left out without a word. */
+function Faults({ title, rows, columns }: { title: string; rows: Fault[]; columns: Column<Fault>[] }) {
+  const { t, language } = useTexts();
+  const [page, setPage] = useState(1);
+  const size = 100, number = (n: number) => new Intl.NumberFormat(language).format(n);
+  const pages = pageCount(rows.length, size);
+  return (
+    <>
+      {pages > 1 && <p className="ms-muted" role="status">{t("masters.excel.part", { from: number((page - 1) * size + 1), to: number(Math.min(page * size, rows.length)), all: number(rows.length) })}</p>}
+      <Table title={title} rows={pageOf(rows, page, size)} rowKey={(f) => `${f.sheet}-${f.row}-${f.column}-${f.code}-${f.values.title ?? ""}`} columns={columns} />
+      <Pager page={page} pages={pages} onPage={setPage} />
     </>
   );
 }
@@ -349,7 +376,7 @@ function ExcelPage() {
 function Preview({ result, name, save, again, busy }: { result: Checked; name: string; save: () => void; again: () => void; busy: boolean }) {
   const { t } = useTexts();
   const say = (f: Fault) => {
-    for (const key of [`masters.fault.${f.code}`, `problem.${f.code}`]) {
+    for (const key of [...(f.code === "wrong_value" && f.column ? [`masters.wrong.${f.column}`] : []), `masters.fault.${f.code}`, `problem.${f.code}`]) {
       const text = t(key, f.values);
       if (text !== key) return text;
     }
@@ -357,7 +384,7 @@ function Preview({ result, name, save, again, busy }: { result: Checked; name: s
   };
   const column = (c: string | null) => (c ? t(c === "uid" ? "masters.col.id" : `masters.field.${c}`) : "–");
   const faultColumns = [
-    { title: t("masters.excel.sheet"), cell: (f: Fault) => t(`masters.sheet.${f.sheet}`) },
+    { title: t("masters.excel.sheet"), cell: (f: Fault) => (f.sheet ? t(`masters.sheet.${f.sheet}`) : <bdi>{f.values.title}</bdi>) },
     { title: t("masters.excel.row"), cell: (f: Fault) => String(f.row), number: true },
     { title: t("masters.excel.column"), cell: (f: Fault) => column(f.column) },
     { title: t("masters.excel.what"), cell: (f: Fault) => <span dir="auto">{say(f)}</span> },
@@ -366,7 +393,7 @@ function Preview({ result, name, save, again, busy }: { result: Checked; name: s
   return (
     <>
       <Card title={t("masters.excel.preview", { file: name })}>
-        {bad ? <Notice kind="bad" title={t("masters.excel.not_ready", { n: String(bad) })} /> : <Notice kind="good" title={t("masters.excel.ready")} />}
+        {bad ? <Notice kind="bad" title={t("masters.excel.not_ready", { n: bad })} /> : <Notice kind="good" title={t("masters.excel.ready")} />}
         <Table title={t("masters.excel.preview", { file: name })} rows={result.sheets} rowKey={(s) => s.sheet} columns={[
           { title: t("masters.excel.sheet"), cell: (s) => <b>{t(`masters.sheet.${s.sheet}`)}</b> },
           { title: t("masters.excel.rows"), cell: (s) => String(s.rows), number: true },
@@ -382,12 +409,12 @@ function Preview({ result, name, save, again, busy }: { result: Checked; name: s
       </Card>
       {result.faults.length > 0 && (
         <Card title={t("masters.excel.faults_title")}>
-          <Table title={t("masters.excel.faults_title")} rows={result.faults.slice(0, 300)} rowKey={(f) => `${f.sheet}-${f.row}-${f.column}-${f.code}`} columns={faultColumns} />
+          <Faults title={t("masters.excel.faults_title")} rows={result.faults} columns={faultColumns} />
         </Card>
       )}
       {result.warnings.length > 0 && (
         <Card title={t("masters.excel.warnings")}>
-          <Table title={t("masters.excel.warnings")} rows={result.warnings.slice(0, 300)} rowKey={(f) => `${f.sheet}-${f.row}-${f.code}`} columns={faultColumns} />
+          <Faults title={t("masters.excel.warnings")} rows={result.warnings} columns={faultColumns} />
         </Card>
       )}
     </>

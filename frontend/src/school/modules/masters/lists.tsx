@@ -42,7 +42,7 @@ const personFields = (t: T): Field[] => [
 
 export const LISTS: Record<ListKey, Def> = {
   years: {
-    icon: "compass",
+    icon: "again",
     read: `${API}/years`,
     write: `${API}/years`,
     columns: (t, date) => [
@@ -60,7 +60,7 @@ export const LISTS: Record<ListKey, Def> = {
     remove: (r) => String(r.name),
   },
   subjects: {
-    icon: "sparkle",
+    icon: "menu",
     read: `${API}/subjects`,
     write: `${API}/subjects`,
     columns: (t) => [
@@ -77,7 +77,7 @@ export const LISTS: Record<ListKey, Def> = {
     remove: (r) => String(r.name),
   },
   curriculum: {
-    icon: "captions",
+    icon: "check",
     read: `${API}/topics`,
     write: `${API}/topics`,
     needs: { subjects: true },
@@ -98,7 +98,7 @@ export const LISTS: Record<ListKey, Def> = {
     remove: (r) => String(r.name),
   },
   classes: {
-    icon: "hand",
+    icon: "layout",
     read: `${API}/classes`,
     write: `${API}/classes`,
     needs: { years: true, staff: true },
@@ -205,7 +205,7 @@ export const LISTS: Record<ListKey, Def> = {
       { title: t("masters.col.last_seen"), cell: (r) => (r.last_seen ? date(String(r.last_seen), { dateStyle: "medium", timeStyle: "short" }) : t("masters.never")) },
     ],
     fields: (t) => [
-      { name: "name", kind: "text", label: t("masters.field.name"), hint: "Room 12" },
+      { name: "name", kind: "text", label: t("masters.field.name"), hint: t("masters.field.device_hint") },
       { name: "kind", kind: "select", label: t("masters.field.kind"), options: ["classroom", "student", "box"].map((v) => ({ value: v, label: t(`masters.kind.${v}`) })) },
       { name: "blocked", kind: "check", label: t("masters.field.blocked") },
     ],
@@ -279,7 +279,7 @@ export function ListPage({ list }: { list: ListKey }) {
       <span className="ms-actions">
         {def.fields && !(def.people && left) && <Button kind="ghost" small onClick={() => setForm(r)}>{t("masters.change")}</Button>}
         {def.extra?.(r, t, () => ok(t("masters.saved")), fail)}
-        {def.people && !left && <Button kind="ghost" small onClick={() => setGone(r)}>{t("masters.left")}</Button>}
+        {def.people && !left && <Button kind="ghost" small onClick={() => setGone(r)}>{t("masters.left.mark")}</Button>}
         {def.people && left && <Button kind="ghost" small onClick={() => call("POST", `${API}/people/${r.id}/left`, { on: null }).then(() => ok(t("masters.saved")), fail)}>{t("masters.back")}</Button>}
         {def.remove && <Button kind="ghost" small onClick={() => setRemove(r)}>{t("kit.delete")}</Button>}
       </span>
@@ -325,9 +325,11 @@ export function ListForm({ list, row, start, done, cancel }: { list: ListKey; ro
   const { t } = useTexts();
   const def = LISTS[list];
   const look = useLookups(def.needs ?? {});
+  const school = useCall<{ language: string }>(row ? "" : `${API}/school`);  // a new person speaks the language of the school at first
   if (look.error) return <Wrong error={look.error} />;
-  if (!look.ready) return <Busy />;
-  const values = row ? (def.start ?? ((r: Row) => r))(row) : { language: "en", languages: ["en"], active: true, ...start };
+  if (!look.ready || (!row && !school.data && !school.error)) return <Busy />;
+  const spoken = school.data?.language ?? "en";
+  const values = row ? (def.start ?? ((r: Row) => r))(row) : { language: spoken, languages: [spoken], active: true, ...start };
   return (
     <Form fields={def.fields!(t, look)} start={values} kind={def.people} cancel={cancel} done={done}
           save={(body) => call(row ? "PATCH" : "POST", row ? `${def.write}/${row.id}` : def.write, body)} />
