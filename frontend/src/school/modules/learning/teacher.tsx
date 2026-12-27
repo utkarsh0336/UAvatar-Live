@@ -386,17 +386,24 @@ function MachineSays({ m }: { m: Marked }) {
 }
 
 /** "Give the marks": first every calculated mark with the answer as it was written, so that no mark goes out that no person looked at (PDF 8.3). */
+const RELEASE_PAGE = 8;
 function Release({ q, done }: { q: QuizOut; done: () => void }) {
   const { t } = useTexts();
   const { data, error, again } = useCall<Marks>(`/learning/quizzes/${q.id}/marks`);
   const [wrong, setWrong] = useState<Refused>();
   const [page, setPage] = useState(1);
+  const [looked, setLooked] = useState<number[]>([1]); // the pages of calculated marks that were on the screen
   if (!data) return error ? <Wrong error={error} again={again} /> : <Busy />;
   const names = Object.fromEntries(data.students.map((s) => [s.id, s.name]));
   const items = Object.fromEntries(data.items.map((i) => [i.id, i]));
   const calculated = data.answers.filter((a) => a.mark.how === "sum");
   const waiting = data.answers.filter((a) => !a.mark.final).length;
-  const give = () => call("POST", `/learning/quizzes/${q.id}/release`, { seen: calculated.map((a) => a.id) }).then(done, setWrong);
+  const pages = pageCount(calculated.length, RELEASE_PAGE);
+  const open = (p: number) => (setPage(p), setLooked((l) => (l.includes(p) ? l : [...l, p])));
+  // the yes counts only for what was shown: the marks of the pages looked at go out, and the button opens once every page was on the screen
+  const shown = calculated.filter((_, i) => looked.includes(Math.floor(i / RELEASE_PAGE) + 1));
+  const left = pages - looked.filter((p) => p <= pages).length;
+  const give = () => call("POST", `/learning/quizzes/${q.id}/release`, { seen: shown.map((a) => a.id) }).then(done, setWrong);
   return (
     <div className="ks-form">
       {waiting > 0 && <Notice kind="warning" title={t("learning.marks.waiting_n", { n: waiting })} />}
@@ -406,7 +413,7 @@ function Release({ q, done }: { q: QuizOut; done: () => void }) {
           <div className="ln-scroll" role="region" aria-label={t("learning.release.calculated")} tabIndex={0}>
           <Table
             title={t("learning.release.calculated")}
-            rows={pageOf(calculated, page, 8)}
+            rows={pageOf(calculated, page, RELEASE_PAGE)}
             rowKey={(a) => a.id}
             columns={[
               { title: t("learning.marks.name"), cell: (a) => <span className="ln-cell">{names[a.person_id]}<span className="ln-muted">{t("learning.play.n", { n: a.n })}</span></span> },
@@ -416,12 +423,13 @@ function Release({ q, done }: { q: QuizOut; done: () => void }) {
             ]}
           />
           </div>
-          <Pager page={page} pages={pageCount(calculated.length, 8)} onPage={setPage} />
+          <Pager page={page} pages={pages} onPage={open} />
+          {left > 0 && <p className="ln-muted" role="status">{t("learning.release.pages_left", { n: left })}</p>}
         </>
       )}
       <Wrong error={wrong} />
       <div className="ks-row">
-        <Button kind="primary" icon="check" disabled={waiting > 0} onClick={() => void give()}>{t(calculated.length ? "learning.release.yes" : "learning.do.release")}</Button>
+        <Button kind="primary" icon="check" disabled={waiting > 0 || left > 0} onClick={() => void give()}>{calculated.length ? t("learning.release.yes_n", { n: shown.length }) : t("learning.do.release")}</Button>
       </div>
     </div>
   );
