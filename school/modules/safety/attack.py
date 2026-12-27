@@ -15,7 +15,7 @@ tricks of Unicode. What it looks for:
   slow       a call took more than SLOW seconds
   huge       a body of more than 1 MB was not refused at the door
 
-Only our own programs on this PC are attacked, in the test database. A module that comes later is attacked without a change here.
+Only the service in this copy is attacked, in the test database. Module 1 is never reached, also when it runs on this PC: its answers come from stand-ins (alone()). A module that comes later is attacked without a change here.
 `python -m school test safety` runs the quick round; SCHOOL_ATTACK=full runs every person with every hostile value.
 """
 from __future__ import annotations
@@ -24,9 +24,13 @@ import importlib
 import json
 import os
 import re
+import tempfile
+import threading
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import quote
 
@@ -165,12 +169,12 @@ def calls(client: TestClient) -> tuple[list[Call], list[Call], list[str]]:
     roles: dict[tuple[str, str], frozenset[str] | None] = {}
     sockets = []
     for name in names():
-        for route in importlib.import_module(f"school.modules.{name}.api").router.routes:
+        for path, route in _routes(importlib.import_module(f"school.modules.{name}.api").router, f"/{name}"):
             if isinstance(route, WebSocketRoute):
-                sockets.append(f"/{name}{route.path}")
+                sockets.append(path)
             for method in getattr(route, "methods", None) or ():
                 if method not in ("HEAD", "OPTIONS"):
-                    roles[method, _plain(f"/{name}{route.path}")] = _roles(getattr(route, "dependant", None))
+                    roles[method, _plain(path)] = _roles(getattr(route, "dependant", None))
     found = []
     for path, methods in client.get("/openapi.json").json()["paths"].items():
         for method, op in methods.items():
@@ -180,16 +184,59 @@ def calls(client: TestClient) -> tuple[list[Call], list[Call], list[str]]:
     return found, [Call(m, p, p.split("/")[1], False, {}, r) for (m, p), r in roles.items() if (m, _plain(p)) not in seen], sockets
 
 
+def _routes(router, front: str):
+    """The routes of a router with their whole address, also those of a router inside it."""
+    for route in router.routes:
+        if inner := getattr(route, "original_router", None):
+            yield from _routes(inner, front + route.include_context.prefix)
+        else:
+            yield front + route.path, route
+
+
+@contextmanager
+def alone():
+    """Nobody outside is asked while the attack runs: the studio takes its stand-in, and where module 1 would be, a small program of this test says "not here" at once."""
+    class NotHere(BaseHTTPRequestHandler):
+        def answer(self) -> None:
+            self.send_response(503)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = answer  # noqa: N815 - the names that http.server wants
+
+        def log_message(self, *_) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), NotHere)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    here = f"http://127.0.0.1:{server.server_address[1]}"
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
+        ours = {"CLASSROOM_TEACHER": "practice", "STUDIO_TRAINER": "stand-in", "TRAINER_URL": here, "TRAINER_ADDRESS": here, "TRAINER_PORT": str(server.server_address[1]), "UAVATAR_TRAINER_DATA": empty}
+        before = {k: os.environ.get(k) for k in ours}
+        os.environ.update(ours)
+        try:
+            yield
+        finally:
+            for k, v in before.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            server.shutdown()
+
+
 def _plain(path: str) -> str:
     """The description writes {path} where the service writes {path:path}."""
     return re.sub(r":\w+}", "}", path)
 
 
+# Modules that ask in a function of their own, not with people.need: whom it lets through. Without a line here the attack still tries the call, but not "every wrong role".
+OWN_WAY = {("licences", "admin"): {"platform_admin"}, ("people", "uavatar_admin"): {"platform_admin"}, ("studio", "maker.<locals>.allowed"): {"teacher", "school_admin", "guardian", "platform_admin"}}
+
+
 def _roles(dependant) -> frozenset[str] | None:
-    """What `need(...)` of this call lets through; with two of them, who passes both."""
+    """Whom this call lets through (people.need, or OWN_WAY); with two of them, who passes both."""
     found = None
     for d in getattr(dependant, "dependencies", ()):
-        for one in (getattr(d.call, "roles", None), _roles(d)):
+        own = OWN_WAY.get((getattr(d.call, "__module__", "").split(".")[-2], getattr(d.call, "__qualname__", "")))
+        for one in (getattr(d.call, "roles", None) or own and frozenset(own), _roles(d)):
             if one is not None:
                 found = one if found is None else found & one
     return found
@@ -296,6 +343,8 @@ class Report:
     routes: int = 0
     modules: set[str] = field(default_factory=set)
     sockets: list[str] = field(default_factory=list)
+    own_way: list[str] = field(default_factory=list)  # calls whose roles the test cannot read
+    slowest: dict[str, float] = field(default_factory=dict)
 
     def add(self, f: Finding) -> None:
         if (f.kind, f.call) not in {(x.kind, x.call) for x in self.findings}:
@@ -325,6 +374,7 @@ def attempt(client: TestClient, report: Report, call: Call, who: str | None, how
         return
     took = time.monotonic() - started
     report.calls += 1
+    report.slowest[call.name] = max(took, report.slowest.get(call.name, 0))
     finding = lambda kind, said: report.add(Finding(kind, call.module, call.name, person, how, said))
     if answer.status_code >= 500:
         finding("mistake", _said(answer))
@@ -362,13 +412,18 @@ def sockets_refuse(client: TestClient, report: Report, sockets: list[str], other
 # ---- the run
 
 def run(client: TestClient, heavy: bool | None = None) -> Report:
+    with alone():
+        return _run(client, full() if heavy is None else heavy)
+
+
+def _run(client: TestClient, heavy: bool) -> Report:
     """The whole attack. The people of one school first, with a fingerprint of the other school around them; then UAvatar's admin.
     Hostile input goes with ids that do not exist, with the other school's ids, and with ids of the own school: only these reach the database behind the rights."""
-    heavy = full() if heavy is None else heavy
     report, started = Report(), time.monotonic()
     spec = client.get("/openapi.json").json()
     found, hidden, sockets = calls(client)
     report.routes, report.modules, report.sockets = len(found), {c.module for c in found}, sockets
+    report.own_way = [c.name for c in found if c.roles is None and not c.open]
     for call in hidden:
         report.add(Finding("hidden", call.module, call.name, "", "", "take include_in_schema=False away"))
     other, own = other_school("bergen"), other_school("haifa")
@@ -397,7 +452,7 @@ def run(client: TestClient, heavy: bool | None = None) -> Report:
             attempt(client, report, call, who, "other school's ids", Builder(spec, other, "pool", "plain"), marks)
             attempt(client, report, call, who, "ids of somebody else in the own school", Builder(spec, mine, "pool", "plain"), marks)
             attempt(client, report, call, who, f"hostile {texts[i % len(texts)]}", Builder(spec, other, "zero", texts[i % len(texts)]), marks)
-            for n, text in enumerate(texts if heavy else OWN_QUICK):
+            for n, text in enumerate(texts if heavy else OWN_QUICK[i % 2::2]):  # quick: with every other call a NUL byte and a script, with the rest SQL
                 attempt(client, report, call, who, f"own ids, hostile {text}", Builder(spec, mine, "pool", text, pick=n + 1), marks)
                 if heavy:
                     attempt(client, report, call, who, f"hostile {text}", Builder(spec, other, "zero", text), marks)
@@ -410,7 +465,7 @@ def run(client: TestClient, heavy: bool | None = None) -> Report:
         if not may(call, UAVATAR) or call.open and not heavy:
             continue
         attempt(client, report, call, UAVATAR, "a school's ids", Builder(spec, own, "pool", "plain"), strangers[UAVATAR])
-        for text in (texts if heavy else [texts[i % len(texts)], "nul"]):
+        for text in (texts if heavy else [texts[i % len(texts)]]):
             attempt(client, report, call, UAVATAR, f"hostile {text}", Builder(spec, other, "zero", text), strangers[UAVATAR])
             attempt(client, report, call, UAVATAR, f"a school's ids, hostile {text}", Builder(spec, own, "pool", text), strangers[UAVATAR])
     for call in found:  # a body larger than the service takes: refused at the door
@@ -426,6 +481,9 @@ def run(client: TestClient, heavy: bool | None = None) -> Report:
 
 def text(report: Report) -> str:
     lines = [f"{report.routes} calls of {len(report.modules)} parts ({', '.join(sorted(report.modules))}), {len(report.sockets)} WebSockets, {report.calls} attempts in {report.seconds:.0f} s"] if report.calls else []
+    if report.calls:
+        lines.append("  the slowest: " + ", ".join(f"{name} {s:.1f} s" for name, s in sorted(report.slowest.items(), key=lambda x: -x[1])[:5]))
+        lines.append("  roles not read: " + (", ".join(report.own_way) or "none"))
     for f in sorted(report.findings, key=lambda f: (f.module, f.kind, f.call)):
         lines.append(f"  {f.kind:9} {f.call:55} {f.who:16} {f.how:40} {f.said}")
     return "\n".join(lines)

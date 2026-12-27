@@ -1,9 +1,26 @@
-"""The practice entries: once, labelled, on a PC only. In a database of its own way: everything is put into one check here and stays, as on a PC."""
+"""The practice entries: once, labelled, on a PC only; and they make the pages worth looking at."""
 from __future__ import annotations
 
-from school.modules.safety import practice
+from school import db
+from school.modules.safety import logbook, practice
 
 
 def test_never_on_a_server(monkeypatch):
     monkeypatch.setenv("SCHOOL_LIVE", "1")
     assert practice.build() == []
+
+
+def test_once_for_each_school_and_for_uavatar(client, as_):
+    assert practice.build() == ["haifa", "bergen", "uavatar"]
+    assert practice.build() == [], "a second start of the app adds nothing"
+    for who, kinds in (("admin@bergen", {"wrong_sign_ins", "refused", "rights"}), ("platform@uavatar", {"wrong_from_address", "refused", "knowledge"})):
+        found = client.get("/safety/log/unusual", headers=as_(who)).json()
+        assert kinds <= {u["kind"] for u in found if u["practice"]}, who
+        lines = client.get("/safety/log", headers=as_(who)).json()["lines"]
+        assert any(l["practice"] for l in lines) and client.get("/safety/log/check", headers=as_(who)).json()["whole"]
+        look = client.get("/safety/clean-up", headers=as_(who)).json()
+        assert look["total"] > 0 and look["mark"], who
+    going = {g["what"]["en"] for g in client.get("/safety/clean-up", headers=as_("admin@bergen")).json()["going"]}
+    assert {"People", "Lessons held", "What happened in a lesson"} <= going
+    with db.platform() as c:
+        assert logbook.whole(c, True)

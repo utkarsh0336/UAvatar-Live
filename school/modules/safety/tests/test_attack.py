@@ -13,13 +13,8 @@ KNOWN: dict[tuple[str, str], str] = {
 
 
 @pytest.fixture(scope="module")
-def report(client, tmp_path_factory):
-    """Module 1 is never asked: the practice teacher of module 2 answers, as in its own tests."""
-    with pytest.MonkeyPatch.context() as m:
-        m.setenv("CLASSROOM_TEACHER", "practice")
-        m.setenv("UAVATAR_TRAINER_DATA", str(tmp_path_factory.mktemp("trainer")))
-        m.setenv("TRAINER_URL", "http://127.0.0.1:9")
-        return attack.run(client)
+def report(client):
+    return attack.run(client)
 
 
 def test_every_module_was_attacked(report):
@@ -37,6 +32,18 @@ def test_what_was_repaired_leaves_the_list(report):
     found = {f.key for f in report.findings}
     gone = [k for k in KNOWN if k not in found]
     assert not gone or attack.full(), f"Repaired, take it out of KNOWN: {gone}"
+
+
+def test_nobody_outside_is_asked(monkeypatch):
+    """Module 1 may run on this PC with real avatars: no hostile call may ever reach it."""
+    import os
+
+    from school.modules.classroom import teacher
+    from school.modules.studio import trainer
+    monkeypatch.setenv("TRAINER_URL", "http://127.0.0.1:8788")
+    with attack.alone():
+        assert trainer.door().practice and ":8788" not in teacher.trainer_url()
+    assert os.environ["TRAINER_URL"] == "http://127.0.0.1:8788" and "STUDIO_TRAINER" not in os.environ
 
 
 def test_it_would_find_a_hole(client, monkeypatch):

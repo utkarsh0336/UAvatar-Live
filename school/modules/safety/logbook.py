@@ -227,11 +227,14 @@ def _addresses(values: dict) -> list[Unusual]:
 def count_refused(person: Person, method: str, path: str) -> None:
     """One more for this person, this hour and this call. Only the address as the service writes it, never an id or what was sent."""
     call = f"{method} {path or '?'}"[:200]
+    soon = "set local synchronous_commit = off"  # nobody waits for the disk: after a power cut a few of these may be missing
     if person.school_id:
         with db.school(person) as c:
+            c.execute(soon)
             c.execute("""insert into safety.refused (school_id, person_id, hour, call) values (%s, %s, date_trunc('hour', now()), %s)
                          on conflict (school_id, person_id, hour, call) do update set n = safety.refused.n + 1""", (person.school_id, person.id, call))
     elif person.is_a("platform_admin"):
         with db.platform() as c:
+            c.execute(soon)
             c.execute("""insert into safety.platform_refused (person_id, hour, call) values (%s, date_trunc('hour', now()), %s)
                          on conflict (person_id, hour, call) do update set n = safety.platform_refused.n + 1""", (person.id, call))
