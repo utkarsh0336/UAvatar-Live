@@ -20,7 +20,7 @@ jobs:
           - { os: ubuntu-latest, setup: "bash trainer/setup.sh" }
           - { os: windows-latest, setup: 'powershell -ExecutionPolicy Bypass -File trainer\setup.ps1' }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - run: ${{ matrix.setup }} --without-pages

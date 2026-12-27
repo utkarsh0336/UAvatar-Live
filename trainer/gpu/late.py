@@ -430,6 +430,11 @@ def on_the_card(root: Path, left: float, programs: list, commit: Callable[[], No
                 else:
                     out = _ask(running, o, root, to, left_now() - 10)
                     if out is None:  # it is gone: ended by the wall, or it broke as a whole
+                        try:
+                            running.wait(timeout=10)  # its pipe closes a moment before it has ended: without this the next film goes to a program that is gone
+                        except subprocess.TimeoutExpired:
+                            running.kill()
+                            running.wait()
                         out = {"word": "broken", "problem": "The time of this run was over" if left_now() <= 20 else
                                f"The program ended in this film. Its last words: {speaking.last_words(root / 'program.log')}"}
                 part = to / "result.json.part"

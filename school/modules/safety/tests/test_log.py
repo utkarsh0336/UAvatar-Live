@@ -145,7 +145,7 @@ def test_a_school_and_uavatar_see_only_their_own(client, as_, lines):
     haifa, bergen, own = all_of("admin@haifa"), all_of("admin@bergen"), all_of("platform@uavatar")
     assert "Haifa" in haifa and not any(w in haifa for w in ("bergen", "Bergen", "uavatar-mark", platform.uid))
     assert "bergen-mark" in bergen and not any(w in bergen for w in ("haifa", "uavatar-mark", "practice.done"))
-    assert "uavatar-mark" in own and not any(w in own for w in ("practice.done", "bergen-mark", "Ruth Halevi"))
+    assert "uavatar-mark" in own and not any(w in own for w in ("practice.named", "bergen-mark", "Ruth Halevi"))  # practice.done: UAvatar has such lines of its own, from school/tests
 
 
 def test_what_is_unusual_stands_on_top(client, as_, lines, haifa):
