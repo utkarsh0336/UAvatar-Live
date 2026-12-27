@@ -14,7 +14,7 @@ The AI teacher works for you: you lead the lesson and you decide. First version 
 
 1. Open [Classroom](#/classroom) and press "Prepare the lesson". Only an approved lesson can be prepared.
 2. Sign in on the computer of the smart board too, and open "Big screen" there. It shows the AI teacher at the board, the code of the lesson and a QR code.
-3. Open "Console" on your own computer and press "Start the lesson".
+3. Open "Console" on your own computer and press "Start the lesson". With only one computer: open the big screen first, the same button is there.
 4. Students join with the QR code, the code or their own sign-in. You can also mark a student as here yourself. The AI teacher uses a name only after a sign-in or your yes.
 5. While the lesson runs, you can press "Stop", "Mute" or "Take over" in the console at any moment.
 6. Students type a question on their own page and press "Ask", or choose a picture. On the big screen it is the other way round: first "Ask", then the question.

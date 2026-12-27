@@ -174,20 +174,22 @@ function Screen({ params }: { params: Record<string, string> }) {
     fetch(`/school-api/classroom/sessions/${s.id}/qr?address=${encodeURIComponent(address)}`, { headers: { "X-Stand-In": sessionStorage.getItem("uav-school-stand-in") ?? "" } })
       .then((r) => (r.ok ? r.blob() : null)).then((b) => b && setQr(URL.createObjectURL(b))).catch(() => undefined);
   }, [s]);
-  // The teacher at the big screen: the space bar stops him at once, here first.
-  const stop = useCallback(() => {
+  // The teacher at the big screen: the button or the space bar starts him, so that the class hears his first word too; then the space bar stops him at once, here first.
+  const [wrong, setWrong] = useState<Refused>();
+  const turn = useCallback(() => {
     if (!s) return;
-    silence();
-    void call("POST", `/classroom/sessions/${s.id}/do`, { what: lesson.state === "running" ? "stop" : "go_on" }).catch(() => undefined);
+    const begins = lesson.state === "planned";
+    if (!begins) silence();
+    void call("POST", `/classroom/sessions/${s.id}/do`, { what: begins ? "start" : lesson.state === "running" ? "stop" : "go_on" }).then(() => setWrong(undefined), (e: Refused) => begins && setWrong(e));
   }, [s, lesson.state]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.code === "Space") (e.preventDefault(), stop());
+      if (e.code === "Space") (e.preventDefault(), turn());
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [stop]);
+  }, [turn]);
   if (lesson.error) return <div className="cl-screen cl-screen--wrong"><h1>{t("classroom.screen")}</h1><Refusal error={lesson.error} again={lesson.again} /></div>;
   return (
     <div className="cl-screen">
@@ -197,6 +199,7 @@ function Screen({ params }: { params: Record<string, string> }) {
         <Stage lesson={lesson} sound quiz={!!quiz} />
         {quiz && <div className="cl-screen__quiz"><Offered name="learning.Board" question={quiz} /></div>}
       </div>
+      <Wrong error={wrong} />
       {s && (
         <div className="cl-screen__bar">
           {showCode && s.state !== "ended" && (
@@ -214,7 +217,8 @@ function Screen({ params }: { params: Record<string, string> }) {
             </p>
           )}
           <div className="cl-screen__do">
-            {s.state !== "ended" && <Button kind="primary" icon="mic" onClick={() => setAsking(true)}>{t("classroom.ask")}</Button>}
+            {lesson.state === "planned" ? <Button key="start" kind="primary" icon="play" onClick={turn} aria-keyshortcuts="Space">{t("classroom.do.start")}</Button>
+              : s.state !== "ended" && <Button key="ask" kind="primary" icon="mic" onClick={() => setAsking(true)}>{t("classroom.ask")}</Button>}
             {s.state !== "ended" && <Button kind="ghost" small onClick={() => setShowCode((v) => !v)}>{showCode ? t("classroom.hide_code") : t("classroom.show_code")}</Button>}
             <Button kind="ghost" small icon="fullscreen" onClick={() => void document.documentElement.requestFullscreen?.()}>{t("classroom.full_screen")}</Button>
           </div>
