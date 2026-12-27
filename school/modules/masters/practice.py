@@ -19,13 +19,35 @@ SUBJECTS = [("maths", "Mathematics"), ("english", "English"), ("hebrew", "Hebrew
             ("geography", "Geography"), ("sport", "Sport")]
 TOPICS = {7: ["integers", "fractions", "ratios"], 8: ["equations.balance", "equations.one_step", "equations.two_step"], 9: ["linear.functions", "systems", "powers"],
           10: ["quadratics", "probability", "statistics"], 11: ["trigonometry", "sequences", "vectors"]}
+# The words of the practice school in the language of the file, so that a Hebrew or Arabic school reads its own language.
+WORDS: dict[str, dict[str, str]] = {
+    "en": {"maths": "Mathematics", "english": "English", "hebrew": "Hebrew", "arabic": "Arabic", "science": "Science", "history": "History", "geography": "Geography",
+           "sport": "Sport", "integers": "Integers", "fractions": "Fractions", "ratios": "Ratios", "equations.balance": "Equations: the balance",
+           "equations.one_step": "Equations in one step", "equations.two_step": "Equations in two steps", "linear.functions": "Linear functions",
+           "systems": "Systems of equations", "powers": "Powers", "quadratics": "Quadratic equations", "probability": "Probability", "statistics": "Statistics",
+           "trigonometry": "Trigonometry", "sequences": "Sequences", "vectors": "Vectors", "teacher_of": "Teacher of {subject}", "office": "Office",
+           "principal": "Principal", "room": "Room {name}", "box": "Classroom box {n}"},
+    "he": {"maths": "מתמטיקה", "english": "אנגלית", "hebrew": "עברית", "arabic": "ערבית", "science": "מדעים", "history": "היסטוריה", "geography": "גאוגרפיה",
+           "sport": "חינוך גופני", "integers": "מספרים שלמים", "fractions": "שברים", "ratios": "יחס", "equations.balance": "משוואות: שיווי משקל",
+           "equations.one_step": "משוואות בצעד אחד", "equations.two_step": "משוואות בשני צעדים", "linear.functions": "פונקציות קוויות",
+           "systems": "מערכות משוואות", "powers": "חזקות", "quadratics": "משוואות ריבועיות", "probability": "הסתברות", "statistics": "סטטיסטיקה",
+           "trigonometry": "טריגונומטריה", "sequences": "סדרות", "vectors": "וקטורים", "teacher_of": "מורה ל{subject}", "office": "מזכירות",
+           "principal": "מנהל/ת בית הספר", "room": "חדר {name}", "box": "קופסת כיתה {n}"},
+    "ar": {"maths": "الرياضيات", "english": "اللغة الإنجليزية", "hebrew": "اللغة العبرية", "arabic": "اللغة العربية", "science": "العلوم", "history": "التاريخ",
+           "geography": "الجغرافيا", "sport": "التربية البدنية", "integers": "الأعداد الصحيحة", "fractions": "الكسور", "ratios": "النسب",
+           "equations.balance": "المعادلات: التوازن", "equations.one_step": "معادلات بخطوة واحدة", "equations.two_step": "معادلات بخطوتين",
+           "linear.functions": "الدوال الخطية", "systems": "أنظمة المعادلات", "powers": "القوى", "quadratics": "المعادلات التربيعية", "probability": "الاحتمالات",
+           "statistics": "الإحصاء", "trigonometry": "حساب المثلثات", "sequences": "المتتاليات", "vectors": "المتجهات", "teacher_of": "معلم/ة {subject}",
+           "office": "السكرتارية", "principal": "مدير/ة المدرسة", "room": "غرفة {name}", "box": "صندوق الصف {n}"},
+}
 DAYS = [7, 1, 2, 3, 4]  # Sunday to Thursday
 PERIODS = [time(8, 0), time(8, 50), time(9, 40), time(10, 40), time(11, 30)]
 YEAR = "2027-2028"
 CLASSES = [f"{grade}{letter}" for grade in range(7, 12) for letter in "ABCD"]
 
 
-def school() -> dict[str, list[dict]]:
+def school(language: str = "en") -> dict[str, list[dict]]:
+    word = WORDS.get(language, WORDS["en"])
     chance = random.Random(18)
     used: set[tuple[str, str]] = set()
 
@@ -43,12 +65,12 @@ def school() -> dict[str, list[dict]]:
     for i in range(24):  # three teachers for each subject
         given, family = name(ADULTS)
         staff.append({"given_name": given, "family_name": family, "email": mail(given, family), "language": "he" if i % 3 else "ar", "rights": "teacher",
-                      "position": "class_in_charge" if i in leads else "", "job_title": f"Teacher of {SUBJECTS[i // 3][1]}", "phone": f"04-{8_100_000 + i * 37}",
+                      "position": "class_in_charge" if i in leads else "", "job_title": word["teacher_of"].format(subject=word[SUBJECTS[i // 3][0]]), "phone": f"04-{8_100_000 + i * 37}",
                       "started_on": date(2015 + i % 10, 9, 1)})
     for position in ("office", "principal"):
         given, family = name(ADULTS)
         staff.append({"given_name": given, "family_name": family, "email": mail(given, family), "language": "he", "rights": "school_admin", "position": position,
-                      "also_teaches": position == "principal", "job_title": position.title(), "started_on": date(2012, 9, 1)})
+                      "also_teaches": position == "principal", "job_title": word[position], "started_on": date(2012, 9, 1)})
     teacher = lambda k, s: staff[s * 3 + k // 8]["email"]  # noqa: E731  no teacher has two classes at the same time
     in_charge = [staff[(k * 7) % 24]["email"] for k in range(len(CLASSES))]
     students, parents = [], []
@@ -61,8 +83,8 @@ def school() -> dict[str, list[dict]]:
             parents.append({"given_name": adult, "family_name": family, "language": "he" if seat % 2 else "ar", "children": f"{given} {family}, {group}"})
     return {
         "years": [{"name": YEAR, "starts_on": date(2027, 9, 1), "ends_on": date(2028, 6, 30)}],
-        "subjects": [{"code": code, "name": title} for code, title in SUBJECTS],
-        "curriculum": [{"subject": "maths", "grade": grade, "code": code, "name": code.replace(".", " ").replace("_", " ").capitalize(), "place": place}
+        "subjects": [{"code": code, "name": word[code]} for code, _ in SUBJECTS],
+        "curriculum": [{"subject": "maths", "grade": grade, "code": code, "name": word[code], "place": place}
                        for grade, codes in TOPICS.items() for place, code in enumerate(codes, 1)],
         "staff": staff,
         "classes": [{"year": YEAR, "name": group, "grade": int(group[:-1]), "in_charge": in_charge[k]} for k, group in enumerate(CLASSES)],
@@ -71,7 +93,7 @@ def school() -> dict[str, list[dict]]:
         "parents": parents,
         "timetable": [{"class": group, "day": str(day), "starts": start, "minutes": 45, "subject": SUBJECTS[(k + d + p) % 8][0], "teacher": teacher(k, (k + d + p) % 8)}
                       for k, group in enumerate(CLASSES) for d, day in enumerate(DAYS) for p, start in enumerate(PERIODS)],
-        "devices": [{"name": f"Room {group}", "kind": "classroom"} for group in CLASSES] + [{"name": f"Classroom box {n}", "kind": "box"} for n in (1, 2)],
+        "devices": [{"name": word["room"].format(name=group), "kind": "classroom"} for group in CLASSES] + [{"name": word["box"].format(n=n), "kind": "box"} for n in (1, 2)],
         "avatars": [{"name": "Eitan", "trainer_id": "eitan", "languages": ["en"], "active": True}],
     }
 

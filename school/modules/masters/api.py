@@ -31,7 +31,10 @@ class Saved(BaseModel):
     state: s.State
 
 
-def _saved(done: tuple[str, s.State]) -> Saved:
+def _saved(c, me: Person, what: str, done: tuple[str, s.State]) -> Saved:
+    """Every change is written into the audit log in the same transaction: who, what, which row."""
+    if done[1] != "same":
+        events.audit(c, me, f"masters.{what}_{'added' if done[1] == 'new' else 'changed'}", done[0])
     return Saved(id=done[0], state=done[1])
 
 
@@ -39,7 +42,7 @@ class Left(BaseModel):
     on: date | None = None  # None: back again
 
 
-class Place(BaseModel):
+class Place(s.In):
     person_id: UUID
     seat: str = ""
 
@@ -89,13 +92,13 @@ def years(me: Person = need(*ADMIN)) -> list[dict]:
 @router.post("/years", status_code=201)
 def add_year(new: s.YearIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_year(c, new))
+        return _saved(c, me, "year", s.save_year(c, new))
 
 
 @router.patch("/years/{id}")
 def change_year(id: UUID, new: s.YearIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_year(c, new, id))
+        return _saved(c, me, "year", s.save_year(c, new, id))
 
 
 @router.delete("/years/{id}", status_code=204)
@@ -116,13 +119,13 @@ def subjects(me: Person = need(*ADMIN)) -> list[dict]:
 @router.post("/subjects", status_code=201)
 def add_subject(new: s.SubjectIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_subject(c, new))
+        return _saved(c, me, "subject", s.save_subject(c, new))
 
 
 @router.patch("/subjects/{id}")
 def change_subject(id: UUID, new: s.SubjectIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_subject(c, new, id))
+        return _saved(c, me, "subject", s.save_subject(c, new, id))
 
 
 @router.delete("/subjects/{id}", status_code=204)
@@ -143,13 +146,13 @@ def topics(subject_id: UUID | None = None, me: Person = need(*ADMIN)) -> list[di
 @router.post("/topics", status_code=201)
 def add_topic(new: s.TopicIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_topic(c, new))
+        return _saved(c, me, "topic", s.save_topic(c, new))
 
 
 @router.patch("/topics/{id}")
 def change_topic(id: UUID, new: s.TopicIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_topic(c, new, id))
+        return _saved(c, me, "topic", s.save_topic(c, new, id))
 
 
 @router.delete("/topics/{id}", status_code=204)
@@ -157,6 +160,7 @@ def remove_topic(id: UUID, me: Person = need(*ADMIN)) -> None:
     with s.school(me) as c:
         if not c.execute("delete from masters.topic where id = %s", (id,)).rowcount:
             raise Refused(404, "This topic does not exist.", code="no_row")
+        events.audit(c, me, "masters.topic_deleted", str(id))
 
 
 # ---------------------------------------------------------------- classes
@@ -192,14 +196,14 @@ def one_class(id: UUID, me: Person = need(*ADMIN)) -> dict:
 @router.post("/classes", status_code=201)
 def add_class(new: s.ClassIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_class(c, new))
+        return _saved(c, me, "class", s.save_class(c, new))
 
 
 @router.patch("/classes/{id}")
 def change_class(id: UUID, new: s.ClassIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
         s.year_of(c, id)
-        return _saved(s.save_class(c, new, id))
+        return _saved(c, me, "class", s.save_class(c, new, id))
 
 
 @router.delete("/classes/{id}", status_code=204)
@@ -213,7 +217,10 @@ def add_to_class(id: UUID, place: Place, me: Person = need(*ADMIN)) -> dict:
     with s.school(me) as c, s.plain():
         if not c.execute("select 1 from core.person where id = %s and kind = 'student'", (place.person_id,)).fetchone():
             raise Refused(404, "There is no such student.", code="no_student")
-        return {"changed": s.place_in_class(c, str(place.person_id), id, place.seat)}
+        changed = s.place_in_class(c, str(place.person_id), id, place.seat)
+        if changed:
+            events.audit(c, me, "masters.student_placed", str(place.person_id), class_id=str(id), seat=place.seat)
+        return {"changed": changed}
 
 
 @router.delete("/classes/{id}/students/{person_id}", status_code=204)
@@ -221,12 +228,13 @@ def remove_from_class(id: UUID, person_id: UUID, me: Person = need(*ADMIN)) -> N
     with s.school(me) as c:
         if not c.execute("delete from core.class_student where class_id = %s and person_id = %s", (id, person_id)).rowcount:
             raise Refused(404, "This student is not in this class.", code="no_student")
+        events.audit(c, me, "masters.student_unplaced", str(person_id), class_id=str(id))
 
 
 @router.post("/teaching", status_code=201)
 def add_teaching(new: s.TeachIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.add_teaching(c, new))
+        return _saved(c, me, "teaching", s.add_teaching(c, new))
 
 
 @router.delete("/teaching/{id}", status_code=204)
@@ -234,6 +242,7 @@ def remove_teaching(id: UUID, me: Person = need(*ADMIN)) -> None:
     with s.school(me) as c:
         if not c.execute("delete from core.teaches where id = %s", (id,)).rowcount:
             raise Refused(404, "This does not exist (any more).", code="no_row")
+        events.audit(c, me, "masters.teaching_deleted", str(id))
 
 
 # ---------------------------------------------------------------- timetable
@@ -255,13 +264,13 @@ def slots(class_id: UUID | None = None, person_id: UUID | None = None, me: Perso
 @router.post("/slots", status_code=201)
 def add_slot(new: s.SlotIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_slot(c, new))
+        return _saved(c, me, "lesson", s.save_slot(c, new))
 
 
 @router.patch("/slots/{id}")
 def change_slot(id: UUID, new: s.SlotIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_slot(c, new, id))
+        return _saved(c, me, "lesson", s.save_slot(c, new, id))
 
 
 @router.delete("/slots/{id}", status_code=204)
@@ -269,6 +278,7 @@ def remove_slot(id: UUID, me: Person = need(*ADMIN)) -> None:
     with s.school(me) as c:
         if not c.execute("delete from core.slot where id = %s", (id,)).rowcount:
             raise Refused(404, "This does not exist (any more).", code="no_row")
+        events.audit(c, me, "masters.lesson_deleted", str(id))
 
 
 # ---------------------------------------------------------------- people
@@ -313,6 +323,10 @@ def list_people(list_name: str, left: bool = False, me: Person = need(*ADMIN)) -
 
 @router.get("/alike")
 def look_alike(kind: str, given_name: str, family_name: str = "", but: UUID | None = None, me: Person = need(*ADMIN)) -> list[dict]:
+    try:
+        s.no_nul([kind, given_name, family_name])
+    except ValueError as e:  # PydanticCustomError is a ValueError
+        raise Refused(422, "A text holds an invisible NUL character.", code="nul_character") from e
     with s.school(me) as c:
         return s.alike(c, kind, given_name, family_name, but)
 
@@ -320,37 +334,37 @@ def look_alike(kind: str, given_name: str, family_name: str = "", but: UUID | No
 @router.post("/people/students", status_code=201)
 def add_student(new: s.StudentIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_student(c, me, new))
+        return _saved(c, me, "student", s.save_student(c, me, new))
 
 
 @router.patch("/people/students/{id}")
 def change_student(id: UUID, new: s.StudentIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_student(c, me, new, id))
+        return _saved(c, me, "student", s.save_student(c, me, new, id))
 
 
 @router.post("/people/staff", status_code=201)
 def add_staff(new: s.StaffIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_staff(c, me, new))
+        return _saved(c, me, "staff", s.save_staff(c, me, new))
 
 
 @router.patch("/people/staff/{id}")
 def change_staff(id: UUID, new: s.StaffIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_staff(c, me, new, id))
+        return _saved(c, me, "staff", s.save_staff(c, me, new, id))
 
 
 @router.post("/people/parents", status_code=201)
 def add_parent(new: s.GuardianIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_guardian(c, me, new))
+        return _saved(c, me, "parent", s.save_guardian(c, me, new))
 
 
 @router.patch("/people/parents/{id}")
 def change_parent(id: UUID, new: s.GuardianIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_guardian(c, me, new, id))
+        return _saved(c, me, "parent", s.save_guardian(c, me, new, id))
 
 
 @router.post("/people/{id}/left")
@@ -371,13 +385,13 @@ def devices(me: Person = need(*ADMIN)) -> list[dict]:
 @router.post("/devices", status_code=201)
 def add_device(new: s.DeviceIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_device(c, me, new))
+        return _saved(c, me, "device", s.save_device(c, me, new))
 
 
 @router.patch("/devices/{id}")
 def change_device(id: UUID, new: s.DeviceIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_device(c, me, new, id))
+        return _saved(c, me, "device", s.save_device(c, me, new, id))
 
 
 @router.get("/avatars")
@@ -395,7 +409,7 @@ def avatars(me: Person = need(*ADMIN)) -> list[dict]:
 def _knows(c, avatar_id: str) -> list[dict] | None:
     """Only to show it. None: module 4 does not tell it yet. A missing list never stops the page of the avatars."""
     try:
-        return ask("knowledge.sets_of", c, avatar_id, stand_in=None)
+        return ask("knowledge.sets", c, avatar_id, stand_in=None)
     except RuntimeError:
         return None
 
@@ -403,11 +417,11 @@ def _knows(c, avatar_id: str) -> list[dict] | None:
 @router.post("/avatars", status_code=201)
 def add_avatar(new: s.AvatarIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_avatar(c, me, new))
+        return _saved(c, me, "avatar", s.save_avatar(c, me, new))
 
 
 @router.patch("/avatars/{id}")
 def change_avatar(id: UUID, new: s.AvatarIn, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(s.save_avatar(c, me, new, id))
+        return _saved(c, me, "avatar", s.save_avatar(c, me, new, id))
 

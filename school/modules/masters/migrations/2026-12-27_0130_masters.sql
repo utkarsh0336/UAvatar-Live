@@ -17,7 +17,7 @@ create table masters.staff (id uuid primary key default core.uuid7(), school_id 
   job_title text not null default '', phone text not null default '', started_on date);
 select core.protect('masters.staff'), core.link('masters.staff', 'person_id', 'core.person', 'cascade');
 
--- The curriculum: the topics of a subject in one grade, in their order (PDF 2.3: assign educational curricula).
+-- The curriculum: the topics of a subject in one grade, in their order (task 3.3 of module 3).
 create table masters.topic (id uuid primary key default core.uuid7(), school_id uuid not null references core.school, subject_id uuid not null,
   grade int not null check (grade between 0 and 13), code text not null check (code ~ '^[a-z0-9_.-]+$'), name text not null check (name <> ''), place int not null default 0,
   unique (school_id, subject_id, grade, code));

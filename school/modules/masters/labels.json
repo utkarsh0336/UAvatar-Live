@@ -79,7 +79,7 @@
       "Every sheet is optional. Row 1 holds the titles; every further row is one entry. Columns marked * must be filled.",
       "A new person has no U Avatar ID: the school gives one when saving. A row with an ID changes that person; the ID itself never changes.",
       "Classes, subjects and teachers are named as in their own sheet: class by its name (8A) or its ID, subject by its code or name, a teacher by e-mail or ID.",
-      "Children of a parent: their IDs, or 'Given Family, Class', separated by ;",
+      "Children of a parent: their IDs, or 'Given Family, Class', separated by ; (for example: Lea Oren, 7A; Ido Toma, 7A)",
       "Who has left gets a date in 'Left on'. Nobody is deleted.",
       "UMaster first shows a preview with every fault by sheet and row. Nothing is saved until you say so, and then everything or nothing.",
       "What an avatar knows is decided only by the knowledge admin of UAvatar, never in this file."
@@ -89,7 +89,7 @@
       "כל גיליון הוא רשות. בשורה 1 הכותרות; כל שורה נוספת היא רשומה אחת. עמודות המסומנות ב-* חובה למלא.",
       "לאדם חדש אין מזהה U Avatar: בית הספר נותן אותו בשמירה. שורה עם מזהה משנה את האדם הזה; המזהה עצמו לעולם לא משתנה.",
       "כיתות, מקצועות ומורים נכתבים כמו בגיליון שלהם: כיתה לפי שם (8A) או מזהה, מקצוע לפי קוד או שם, מורה לפי דוא\"ל או מזהה.",
-      "ילדים של הורה: המזהים שלהם, או 'שם פרטי שם משפחה, כיתה', מופרדים ב-;",
+      "ילדים של הורה: המזהים שלהם, או 'שם פרטי שם משפחה, כיתה', מופרדים ב-; (למשל: Lea Oren, 7A; Ido Toma, 7A)",
       "מי שעזב מקבל תאריך ב'תאריך עזיבה'. אף אחד לא נמחק.",
       "UMaster מראה קודם תצוגה מקדימה עם כל טעות לפי גיליון ושורה. שום דבר לא נשמר עד שתאשרו, ואז הכול או כלום.",
       "מה שאווטאר יודע נקבע רק על ידי מנהל הידע של UAvatar, לעולם לא בקובץ הזה."
@@ -99,7 +99,7 @@
       "كل ورقة اختيارية. في السطر 1 العناوين؛ وكل سطر بعده إدخال واحد. الأعمدة المعلّمة بـ * إلزامية.",
       "الشخص الجديد ليس له معرّف U Avatar: تعطيه المدرسة عند الحفظ. السطر الذي فيه معرّف يغيّر ذلك الشخص؛ والمعرّف نفسه لا يتغيّر أبدًا.",
       "تُكتب الصفوف والمواد والمعلمون كما في ورقتهم: الصف باسمه (8A) أو معرّفه، المادة برمزها أو اسمها، المعلم ببريده الإلكتروني أو معرّفه.",
-      "أبناء ولي الأمر: معرّفاتهم، أو 'الاسم الأول اسم العائلة، الصف'، مفصولة بـ ;",
+      "أبناء ولي الأمر: معرّفاتهم، أو 'الاسم الأول اسم العائلة، الصف'، مفصولة بـ ; أو ؛ (مثلًا: Lea Oren، 7A؛ Ido Toma، 7A)",
       "من غادر يحصل على تاريخ في 'غادر في'. لا يُحذف أحد.",
       "يعرض UMaster أولًا معاينة فيها كل خطأ حسب الورقة والسطر. لا يُحفظ شيء حتى توافق، ثم يُحفظ كل شيء أو لا شيء.",
       "ما يعرفه الأفاتار يقرّره فقط مسؤول المعرفة في UAvatar، وليس هذا الملف أبدًا."

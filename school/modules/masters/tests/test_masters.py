@@ -52,7 +52,10 @@ def test_a_class_with_its_teachers_students_and_timetable(ask, undo):
     year = ask("POST", "/years", name="2030-2031", starts_on="2030-09-01", ends_on="2031-06-30")
     assert year.status_code == 201 and year.json()["state"] == "new"
     assert ask("POST", "/years", name="2030-2031", starts_on="2030-09-01", ends_on="2031-06-30").json()["code"] == "twice"
-    assert ask("POST", "/years", name="Back", starts_on="2031-09-01", ends_on="2031-06-30").json()["code"] == "wrong_input"
+    back = ask("POST", "/years", name="Back", starts_on="2031-09-01", ends_on="2031-06-30").json()
+    assert back["code"] == "year_order" and back["field"] == "ends_on", "its own code and the field, never the words of pydantic"
+    mail = ask("POST", "/people/students", given_name="Dana", family_name="X", language="he", email="dana@school").json()
+    assert mail["code"] == "wrong_input" and mail["field"] == "email" and "pattern" not in mail["say"]
     art = ask("POST", "/subjects", code="Art", name="Art").json()
     staff = ask("GET", "/people/staff").json()
     dana, karim = first(staff, given_name="Dana"), first(staff, given_name="Karim")
@@ -70,7 +73,10 @@ def test_a_class_with_its_teachers_students_and_timetable(ask, undo):
     other = ask("POST", "/classes", name="9E", grade=9, year_id=year.json()["id"]).json()["id"]
     assert ask("POST", "/slots", **lesson | {"class_id": other, "starts": "10:15"}).json()["code"] == "clash", "the same teacher in two classes at one time"
     assert ask("POST", "/slots", **lesson | {"class_id": other, "starts": "10:45"}).status_code == 201
-    assert ask("POST", "/slots", **lesson | {"starts": "23:30", "minutes": 60}).json()["code"] == "wrong_input"
+    assert ask("POST", "/slots", **lesson | {"starts": "23:30", "minutes": 60}).json()["code"] == "lesson_past_midnight"
+    late = lesson | {"class_id": other, "person_id": None, "weekday": 7, "starts": "23:00", "minutes": 60}
+    assert ask("POST", "/slots", **late).status_code == 201
+    assert ask("POST", "/slots", **late | {"starts": "23:30", "minutes": 30}).json()["code"] == "clash", "a lesson until midnight is checked too"
     seen = ask("GET", f"/classes/{group}").json()
     assert seen["in_charge_name"] == "Dana Levi" and seen["students"] == 3 and {s["id"] for s in seen["students_list"]} == set(three)
     assert [t["teacher"] for t in seen["teaching"]] == ["Karim Mansour"] and len(seen["timetable"]) == 1
@@ -158,7 +164,9 @@ def test_devices_and_avatars_but_never_what_an_avatar_knows(ask, undo, client):
     made = ask("POST", "/avatars", name="Nour", trainer_id="nour-practice", languages=["ar", "he"])
     nour = first(ask("GET", "/avatars").json(), id=made.json()["id"])
     assert nour["made_by_name"] == "Ruth Halevi" and nour["uid"].startswith("A-") and nour["active"] is True
-    off = ask("PATCH", f"/avatars/{nour['id']}", name="Nour", trainer_id="someone-else", languages=["ar"], active=False, knowledge=["all books"])
+    other = ask("PATCH", f"/avatars/{nour['id']}", name="Nour", trainer_id="someone-else", languages=["ar"], active=False)
+    assert other.status_code == 409 and other.json()["code"] == "trainer_id_fixed", "the name in the trainer is given once: said, not ignored"
+    off = ask("PATCH", f"/avatars/{nour['id']}", name="Nour", trainer_id="nour-practice", languages=["ar"], active=False, knowledge=["all books"])
     assert off.json()["state"] == "changed"
     nour = first(ask("GET", "/avatars").json(), id=nour["id"])
     assert nour["trainer_id"] == "nour-practice" and nour["active"] is False, "the name in the trainer is given once"
@@ -182,3 +190,53 @@ def test_the_school_and_its_curriculum(ask, undo):
     with store.school(by_email("teacher@haifa.example")) as c:
         assert [t["code"] for t in offer("masters.curriculum", c, maths["id"], 8, stand_in=[])] == ["equations.balance", "equations.one_step"]
     assert ask("POST", "/topics", subject_id=maths["id"], grade=14, code="x", name="x").json()["code"] == "wrong_input"
+
+
+def test_a_class_that_changes_its_year_takes_its_students_and_its_week_along(ask, undo):
+    classes = ask("GET", "/classes").json()
+    a8, b8 = first(classes, name="8A"), first(classes, name="8B")
+    later = ask("POST", "/years", name="2031-2032", starts_on="2031-09-01", ends_on="2032-06-30").json()["id"]
+    r1z = ask("POST", "/classes", name="R1Z", grade=8, year_id=later).json()["id"]
+    pupil = ask("GET", f"/classes/{b8['id']}").json()["students_list"][0]["id"]
+    assert ask("POST", f"/classes/{r1z}/students", person_id=pupil).status_code == 201
+    moved = ask("PATCH", f"/classes/{r1z}", name="R1Z", grade=8, year_id=b8["year_id"])
+    assert moved.status_code == 409 and moved.json()["code"] == "student_twice", "a student of 8B would be in two classes of one year"
+    assert ask("DELETE", f"/classes/{r1z}/students/{pupil}").status_code == 204
+    karim = first(ask("GET", "/people/staff").json(), given_name="Karim")
+    maths = first(ask("GET", "/subjects").json(), code="maths")
+    assert ask("POST", "/slots", class_id=a8["id"], subject_id=maths["id"], person_id=karim["id"], weekday=6, starts="13:00", minutes=45).status_code == 201
+    assert ask("POST", "/slots", class_id=r1z, subject_id=maths["id"], person_id=karim["id"], weekday=6, starts="13:15", minutes=45).status_code == 201, "another year"
+    moved = ask("PATCH", f"/classes/{r1z}", name="R1Z", grade=8, year_id=a8["year_id"])
+    assert moved.status_code == 409 and moved.json()["code"] == "clash", "Karim would teach 8A and R1Z at once"
+    assert ask("PATCH", f"/classes/{r1z}", name="R1Z", grade=8, year_id=later).json()["state"] == "same"
+
+
+def test_every_change_and_deletion_is_audited(ask, undo):
+    def audited() -> list[str]:
+        with db.pool().connection() as c:
+            return [r["what"] for r in c.execute("select what from core.audit where what like %s order by n", ("masters.%",)).fetchall()]
+
+    before = len(audited())
+    made = ask("POST", "/people/staff", given_name="Audit", family_name="Invented", email="audit-invented@haifa.example", rights="school_admin", position="office")
+    assert made.status_code == 201, made.text
+    maths = first(ask("GET", "/subjects").json(), code="maths")
+    topic = ask("POST", "/topics", subject_id=maths["id"], grade=8, code="audit", name="Audit").json()["id"]
+    assert ask("DELETE", f"/topics/{topic}").status_code == 204
+    a8 = first(ask("GET", "/classes").json(), name="8A")
+    karim = first(ask("GET", "/people/staff").json(), given_name="Karim")
+    lesson = ask("POST", "/slots", class_id=a8["id"], subject_id=maths["id"], person_id=karim["id"], weekday=6, starts="15:00", minutes=45).json()["id"]
+    assert ask("DELETE", f"/slots/{lesson}").status_code == 204
+    teaching = first(ask("GET", f"/classes/{a8['id']}").json()["teaching"], teacher="Karim Mansour")
+    assert ask("DELETE", f"/teaching/{teaching['id']}").status_code == 204
+    pupil = ask("POST", "/people/students", given_name="Audit", family_name="Pupil", class_id=a8["id"]).json()["id"]
+    assert ask("DELETE", f"/classes/{a8['id']}/students/{pupil}").status_code == 204
+    done = audited()[before:]
+    for what in ("masters.staff_added", "masters.rights_given", "masters.topic_added", "masters.topic_deleted", "masters.lesson_added", "masters.lesson_deleted",
+                 "masters.teaching_deleted", "masters.student_added", "masters.student_unplaced"):
+        assert what in done, (what, done)
+
+
+def test_a_nul_character_is_refused_cleanly(ask):
+    assert ask("POST", "/years", name="A\x00B", starts_on="2040-09-01", ends_on="2041-06-30").json()["code"] == "nul_character"
+    assert ask("POST", "/devices", name="Room\x00", kind="box").json()["code"] == "nul_character"
+    assert ask("GET", "/alike?kind=student&given_name=A%00B").json()["code"] == "nul_character"

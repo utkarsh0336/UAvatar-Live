@@ -9,12 +9,13 @@ from __future__ import annotations
 import json
 import re
 import zipfile
+import zlib
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from functools import cache
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import psycopg
 from fastapi import APIRouter, File, Response, UploadFile
@@ -23,6 +24,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.datavalidation import DataValidation
 from pydantic import ValidationError
+from pydantic_core.core_schema import ErrorType
 
 from school import events, ids
 from school.limits import takes_files
@@ -33,6 +35,7 @@ from school.settings import practice
 from . import store as s
 
 router = APIRouter()
+BUILT_IN = frozenset(get_args(ErrorType))  # the checks of pydantic itself
 MOST_MB, MOST_ROWS = 5, 5000
 MOST_BYTES = MOST_MB * 1024 * 1024
 LANGUAGES = ("en", "he", "ar")
@@ -97,20 +100,39 @@ class Fault(Exception):
 # ---------------------------------------------------------------- reading
 
 
+NOT_EXCEL = ("This is not an Excel file, or it is damaged.", "Save it as .xlsx and choose it again.")
+# A packed file can unpack to far more than it weighs: every part is limited before a byte of it is read, and so is every cell.
+MOST_PART, MOST_UNPACKED, MOST_CELL = 24 * 1024 * 1024, 64 * 1024 * 1024, 2000
+BROKEN = (zipfile.BadZipFile, zlib.error, InvalidFileException, KeyError, OSError, ValueError, EOFError, SyntaxError)  # SyntaxError: XML cut in half
+
+
 def read(data: bytes) -> tuple[dict[str, list[tuple[int, dict]]], list[dict]]:
     """The rows of every known sheet: {sheet: [(row number, {column: value})]}, and what is wrong with the file itself."""
     if len(data) > MOST_BYTES:
         raise Refused(413, "The file is larger than 5 MB.", "Split it into two files.", code="too_large")
     try:
+        with zipfile.ZipFile(BytesIO(data)) as packed:
+            parts = packed.infolist()  # the sizes of the header; reading never gives more than they say
+    except BROKEN as e:
+        raise Refused(422, *NOT_EXCEL, code="not_excel") from e
+    if any(p.file_size > MOST_PART for p in parts) or sum(p.file_size for p in parts) > MOST_UNPACKED:
+        raise Refused(413, "Unpacked, this file is far larger than the lists of a school.", "Save it again from the template, or split it into two files.", code="too_large_unpacked")
+    try:
         book = load_workbook(BytesIO(data), read_only=True, data_only=True)
-    except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError, ValueError) as e:
-        raise Refused(422, "This is not an Excel file.", "Save it as .xlsx and choose it again.", code="not_excel") from e
+    except BROKEN as e:
+        raise Refused(422, *NOT_EXCEL, code="not_excel") from e
     found: dict[str, list[tuple[int, dict]]] = {}
     faults: list[dict] = []
+    readme = {_plain(t) for t in labels()["sheets"]["readme"].values()}
     try:
         for sheet in book.worksheets:
             key = _known("sheets").get(_plain(sheet.title))
             if key not in SHEETS:
+                if _plain(sheet.title) not in readme:
+                    faults.append(_fault("", 1, None, "unknown_sheet", f"UMaster does not know the sheet {sheet.title}.", title=sheet.title))
+                continue
+            if key in found:
+                faults.append(_fault(key, 1, None, "two_sheets", f"Two sheets hold the same list: {sheet.title}.", title=sheet.title))
                 continue
             rows = sheet.iter_rows(values_only=True)
             titles = next(rows, None) or ()
@@ -120,17 +142,26 @@ def read(data: bytes) -> tuple[dict[str, list[tuple[int, dict]]], list[dict]]:
                     faults.append(_fault(key, 1, name, "no_column", f"The column {labels()['columns'][name]['en']} is missing."))
             got = []
             for n, values in enumerate(rows, start=2):
-                row = {c: v for c, v in zip(columns, values, strict=False) if c in dict(SHEETS[key]) and v not in (None, "")}
+                row = {}
+                for column, v in zip(columns, values, strict=False):
+                    if column not in dict(SHEETS[key]) or v in (None, ""):
+                        continue
+                    if isinstance(v, str) and len(v) > MOST_CELL:
+                        faults.append(_fault(key, n, column, "too_long", f"More than {MOST_CELL} letters in one cell.", most=MOST_CELL))
+                        continue
+                    row[column] = v
                 if not row:
                     continue
                 if len(got) >= MOST_ROWS:
-                    faults.append(_fault(key, n, None, "too_many", f"More than {MOST_ROWS} rows in one sheet."))
+                    faults.append(_fault(key, n, None, "too_many", f"More than {MOST_ROWS} rows in one sheet.", most=MOST_ROWS))
                     break
                 got.append((n, row))
             found[key] = got
+    except BROKEN as e:
+        raise Refused(422, *NOT_EXCEL, code="not_excel") from e
     finally:
         book.close()
-    if not found and not faults:
+    if not found and all(f["code"] == "unknown_sheet" for f in faults):
         raise Refused(422, "The file has no sheet that UMaster knows.", "Download the template and fill it in.", code="no_sheets")
     return found, faults
 
@@ -238,13 +269,18 @@ def _year(c: psycopg.Connection, v: object) -> str:
     return str(row["id"])
 
 
+# Between children ";" (also the Arabic "؛"), between name and class "," (also the Arabic "،" and the full-width "，"), as the read-me teaches.
+BETWEEN_CHILDREN, BEFORE_CLASS = re.compile(r"[;؛]"), re.compile(r"[,،，]")
+
+
 def _children(c: psycopg.Connection, v: object) -> list[str]:
     found = []
-    for part in filter(None, (p.strip() for p in _text(v).split(";"))):
+    for part in filter(None, (p.strip() for p in BETWEEN_CHILDREN.split(_text(v)))):
         if uid := ids.tidy(part):
             rows = c.execute("select id from core.person where kind = 'student' and uid = %s", (uid,)).fetchall()
         else:
-            name, _, group = part.rpartition(",") if "," in part else (part, "", "")
+            *names, group = BEFORE_CLASS.split(part) if BEFORE_CLASS.search(part) else (part, "")
+            name = ",".join(names)
             rows = c.execute("""select p.id from core.person p where p.kind = 'student' and lower(trim(p.given_name || ' ' || p.family_name)) = lower(%(name)s)
                                 and (%(group)s = '' or exists (select from core.class_student s join core.class k on k.id = s.class_id where s.person_id = p.id and lower(k.name) = lower(%(group)s)))""",
                              {"name": re.sub(r"\s+", " ", name.strip()), "group": group.strip()}).fetchall()
@@ -257,14 +293,14 @@ def _children(c: psycopg.Connection, v: object) -> list[str]:
 
 
 def _person_id(c: psycopg.Connection, kind: str, row: dict) -> str | None:
-    """The person a row means: by the ID, or else by the e-mail of an active person of the same kind."""
+    """The person a row means: by the ID, or else by the e-mail of a person of the same kind; who has left counts too, so that nobody comes twice."""
     if row.get("uid"):
         try:
             return s.by_uid(c, "core.person", _text(row["uid"]))
         except Refused as e:
             raise Fault("uid", e.problem.code, e.problem.say, value=_text(row["uid"])) from e
     if email := _text(row.get("email")):
-        found = c.execute("select id from core.person where kind = %s and lower(email) = lower(%s) and left_on is null", (kind, email)).fetchone()
+        found = c.execute("select id from core.person where kind = %s and lower(email) = lower(%s) order by left_on is not null, uid limit 1", (kind, email)).fetchone()
         return str(found["id"]) if found else None
     return None
 
@@ -290,26 +326,32 @@ def _curriculum(c, me, r, warn):
 
 
 def _same_student(c: psycopg.Connection, f: dict) -> str | None:
-    """A student without ID and e-mail: the one active student of the same name in the same class. So a file brought a second time
+    """A student without ID and e-mail: the one student of the same name in the same class (who has left counts too). So a file brought a second time
     changes the students it names instead of making them twice."""
     if not f.get("class_id"):
         return None
-    rows = c.execute("""select p.id from core.person p join core.class_student k on k.person_id = p.id
-                        where k.class_id = %s and p.kind = 'student' and p.left_on is null
+    rows = c.execute("""select p.id, p.left_on from core.person p join core.class_student k on k.person_id = p.id
+                        where k.class_id = %s and p.kind = 'student'
                           and lower(trim(p.given_name)) = lower(trim(%s)) and lower(trim(p.family_name)) = lower(trim(%s))""",
                      (f["class_id"], f["given_name"], f["family_name"])).fetchall()
-    return str(rows[0]["id"]) if len(rows) == 1 else None
+    return _one(rows)
+
+
+def _one(rows: list[dict]) -> str | None:
+    """The one person meant: the only one, or else the only one who has not left."""
+    here = [r for r in rows if r["left_on"] is None]
+    return str(rows[0]["id"]) if len(rows) == 1 else str(here[0]["id"]) if len(here) == 1 else None
 
 
 def _same_parent(c: psycopg.Connection, f: dict) -> str | None:
-    """A parent without ID and e-mail: the one active parent of the same name who is already the parent of one of the children of the row."""
+    """A parent without ID and e-mail: the one parent of the same name who is already the parent of one of the children of the row (who has left counts too)."""
     if not f.get("children"):
         return None
-    rows = c.execute("""select distinct p.id from core.person p join core.guardian_of g on g.guardian_id = p.id
-                        where g.student_id = any(%s::uuid[]) and p.kind = 'guardian' and p.left_on is null
+    rows = c.execute("""select distinct p.id, p.left_on from core.person p join core.guardian_of g on g.guardian_id = p.id
+                        where g.student_id = any(%s::uuid[]) and p.kind = 'guardian'
                           and lower(trim(p.given_name)) = lower(trim(%s)) and lower(trim(p.family_name)) = lower(trim(%s))""",
                      (f["children"], f["given_name"], f["family_name"])).fetchall()
-    return str(rows[0]["id"]) if len(rows) == 1 else None
+    return _one(rows)
 
 
 def _people(c, me, r, warn, kind: str, model, save) -> s.State:
@@ -382,7 +424,7 @@ def _devices(c, me, r, warn):
 
 def _avatars(c, me, r, warn):
     id = s.by_uid(c, "core.avatar", _text(r["uid"])) if r.get("uid") else None
-    languages = [_choice("language", part) for part in re.split(r"[,;\s]+", _text(r.get("languages")) or "en") if part]
+    languages = [_choice("language", part) for part in re.split(r"[,;،؛\s]+", _text(r.get("languages")) or "en") if part]
     avatar = s.AvatarIn(name=_text(r.get("name")), trainer_id=_text(r.get("trainer_id")), languages=languages, active=_yes("active", r.get("active"), True))
     return s.save_avatar(c, me, avatar, id, match=id is None)[1]
 
@@ -404,12 +446,19 @@ def run(c: psycopg.Connection, me: Person, data: bytes, save: bool) -> dict:
     warnings: list[dict] = []
     counts = {key: {"sheet": key, "rows": 0, "new": 0, "changed": 0, "same": 0, "faults": 0} for key in SHEETS if key in found}
     result = {"sheets": list(counts.values()), "faults": faults, "warnings": warnings, "saved": False}
+    if any(f["code"] == "too_many" for f in faults):  # a file far too long is named at once, not worked through
+        for line in counts.values():
+            line["faults"] = sum(f["sheet"] == line["sheet"] for f in faults)
+        return result
     try:
         with c.transaction():
             for key in SHEETS:
                 for n, row in found.get(key, []):
                     counts[key]["rows"] += 1
                     warn: list[dict] = []
+                    if empty := [name for name, must in SHEETS[key] if must and name not in row]:  # every cell marked * of a row, named one by one
+                        faults.extend(_fault(key, n, name, "missing", "This cell has to be filled.") for name in empty)
+                        continue
                     try:
                         with c.transaction(), s.plain():
                             state = ROWS[key](c, me, row, warn)
@@ -421,7 +470,8 @@ def run(c: psycopg.Connection, me: Person, data: bytes, save: bool) -> dict:
                         first = e.errors()[0]
                         field = str(first["loc"][0]) if first["loc"] else None
                         column = {"class_id": "class", "subject_id": "subject", "person_id": "teacher", "year_id": "year", "weekday": "day"}.get(field, field)
-                        faults.append(_fault(key, n, column, "wrong_value", f"{first['msg']}.", value=_text(row.get(column or "", ""))))
+                        code = first["type"] if first["type"] not in BUILT_IN else "wrong_value"  # pydantic's own words are never shown: the page says it per column
+                        faults.append(_fault(key, n, column, code, f"{first['msg']}.", value=_text(row.get(column or "", ""))))
                     except Refused as e:
                         code = e.problem.code
                         column = "in_charge" if code == "no_teacher" and key == "classes" else COLUMN_OF.get(code)
@@ -491,28 +541,40 @@ def write(rows: dict[str, list[dict]], language: str) -> bytes:
             letter = sheet.cell(1, i).column_letter
             sheet.column_dimensions[letter].width = max(14, len(labels()["columns"][name][language]) + 4)
             if name in CHOICES:
-                words = [word(v, language) if name != "language" else v for v in CHOICES[name]]
-                if name == "day":
-                    words = [word(v, language) for v in CHOICES[name]]
+                words = [word(v, language) for v in CHOICES[name]]  # in the language of the file: English, עברית, العربية
                 rule = DataValidation(type="list", formula1='"' + ",".join(words) + '"', allow_blank=True, showErrorMessage=False)
                 rule.add(f"{letter}2:{letter}{MOST_ROWS}")
                 sheet.add_data_validation(rule)
         for row in rows.get(key, []):
             sheet.append([_out(row.get(name), name, language) for name, _ in columns])
+            for cell in sheet[sheet.max_row]:
+                _as_text(cell)
     out = BytesIO()
     book.save(out)
     return out.getvalue()
 
 
+RISKY = ("=", "+", "-", "@", "\t", "\r")  # how a formula begins in Excel and its cousins
+
+
+def _as_text(cell) -> None:
+    """A name is never a formula: every text is written as text, and one that looks like a formula also carries the quote prefix of Excel,
+    so that =HYPERLINK(...) in a name stays words, also after the cell is edited."""
+    if isinstance(cell.value, str):
+        cell.data_type = "s"
+        if cell.value.startswith(RISKY):
+            cell.quotePrefix = True
+
+
 def _out(v: object, column: str, language: str) -> object:
     if isinstance(v, bool):
         return word("yes" if v else "no", language)
-    if column in ("rights", "position", "kind", "day") and v not in (None, ""):
+    if column in ("rights", "position", "kind", "day", "language") and v not in (None, ""):
         return word(str(v), language)
     if isinstance(v, time):
         return v.strftime("%H:%M")
     if isinstance(v, list):
-        return ", ".join(map(str, v))
+        return ", ".join(word(str(x), language) if column == "languages" else str(x) for x in v)
     return v
 
 
@@ -578,4 +640,4 @@ def practice_file(language: str = "en", me: Person = need("school_admin")) -> Re
     if not practice():
         raise Refused(404, "There is no such call.", code="no_call")
     from .practice import school as invented
-    return _file(write(invented(), language), "umaster-practice-school.xlsx")
+    return _file(write(invented(language), language), "umaster-practice-school.xlsx")

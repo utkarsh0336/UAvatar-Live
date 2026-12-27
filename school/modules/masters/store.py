@@ -13,7 +13,8 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import psycopg
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, ValidationInfo, field_validator
+from pydantic_core import PydanticCustomError
 
 from school import db, events, ids
 from school.people import Person
@@ -44,30 +45,46 @@ def school(me: Person) -> Iterator[psycopg.Connection]:
 
 
 
-class SchoolIn(BaseModel):
+def no_nul(v: object) -> None:
+    """The database takes no NUL character (0x00) in a text: it is refused as a fault of the form, never as a mistake of the service."""
+    texts = [v] if isinstance(v, str) else [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    if any("\x00" in t for t in texts):
+        raise PydanticCustomError("nul_character", "A text holds an invisible NUL character")
+
+
+class In(BaseModel):
+    @field_validator("*", mode="before")
+    @classmethod
+    def _no_nul(cls, v: object) -> object:
+        no_nul(v)
+        return v
+
+
+class SchoolIn(In):
     name: Name
     language: Language
     time_zone: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
-class YearIn(BaseModel):
+class YearIn(In):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
     starts_on: date
     ends_on: date
 
-    @model_validator(mode="after")
-    def _order(self) -> YearIn:
-        if self.ends_on <= self.starts_on:
-            raise ValueError("The year has to end after it begins")
-        return self
+    @field_validator("ends_on")
+    @classmethod
+    def _order(cls, v: date, info: ValidationInfo) -> date:
+        if "starts_on" in info.data and v <= info.data["starts_on"]:
+            raise PydanticCustomError("year_order", "The year has to end after it begins")
+        return v
 
 
-class SubjectIn(BaseModel):
+class SubjectIn(In):
     code: Code
     name: Name
 
 
-class TopicIn(BaseModel):
+class TopicIn(In):
     subject_id: UUID
     grade: Grade
     code: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=60, pattern=r"^[a-z0-9_.-]+$")]
@@ -75,39 +92,37 @@ class TopicIn(BaseModel):
     place: Annotated[int, Field(ge=0, le=999)] = 0
 
 
-class ClassIn(BaseModel):
+class ClassIn(In):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]
     grade: Grade
     year_id: UUID
     in_charge: UUID | None = None
 
 
-class TeachIn(BaseModel):
+class TeachIn(In):
     class_id: UUID
     subject_id: UUID
     person_id: UUID
 
 
-class SlotIn(BaseModel):
+class SlotIn(In):
     class_id: UUID
     subject_id: UUID
     person_id: UUID | None = None
-    weekday: int
+    weekday: Annotated[int, Field(ge=1, le=7)]
     starts: time
-    minutes: int
+    minutes: Annotated[int, Field(ge=5, le=240)]
 
-    @model_validator(mode="after")
-    def _fits(self) -> SlotIn:
-        if not 1 <= self.weekday <= 7:
-            raise ValueError("The day is a number from 1 (Monday) to 7 (Sunday)")
-        if not 5 <= self.minutes <= 240:
-            raise ValueError("A lesson has 5 to 240 minutes")
-        if self.starts.hour * 60 + self.starts.minute + self.minutes > 24 * 60:
-            raise ValueError("The lesson has to end on the same day")
-        return self
+    @field_validator("minutes")
+    @classmethod
+    def _same_day(cls, v: int, info: ValidationInfo) -> int:
+        starts = info.data.get("starts")
+        if starts and starts.hour * 60 + starts.minute + v > 24 * 60:
+            raise PydanticCustomError("lesson_past_midnight", "The lesson has to end on the same day")
+        return v
 
 
-class PersonIn(BaseModel):
+class PersonIn(In):
     given_name: Name
     family_name: Short = ""
     shown_name: Short = ""  # what the avatar says to this person; empty: the given name for a student, the whole name for the others
@@ -137,13 +152,13 @@ class GuardianIn(PersonIn):
     trustee: bool = False
 
 
-class DeviceIn(BaseModel):
+class DeviceIn(In):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
     kind: Literal["classroom", "student", "box"] = "classroom"
     blocked: bool = False
 
 
-class AvatarIn(BaseModel):
+class AvatarIn(In):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
     trainer_id: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=60, pattern=r"^[a-z0-9_-]+$")]
     languages: list[Language] = ["en"]
@@ -153,7 +168,7 @@ class AvatarIn(BaseModel):
     @classmethod
     def _some(cls, v: list[str]) -> list[str]:
         if not v:
-            raise ValueError("At least one language")
+            raise PydanticCustomError("no_language", "Choose at least one language")
         return list(dict.fromkeys(v))
 
 
@@ -263,7 +278,37 @@ def save_class(c: psycopg.Connection, k: ClassIn, id: object = None, match: bool
     if k.in_charge:
         staff_member(c, k.in_charge)
     values = {"name": k.name, "grade": k.grade, "year_id": k.year_id, "in_charge": k.in_charge}
+    if id is not None and str(year_of(c, id)["year_id"]) != str(k.year_id):
+        _may_move(c, id, k.year_id)
     return _put(c, "core.class", values, id, {"year_id": k.year_id, "name": k.name} if match else None)
+
+
+def _may_move(c: psycopg.Connection, class_id: object, year_id: object) -> None:
+    """A class that goes into another school year takes its students and its week with it: neither may then be twice in that year."""
+    twice = c.execute("""select p.given_name || ' ' || p.family_name as name, k.name as other from core.class_student s join core.person p on p.id = s.person_id
+                         join core.class_student t on t.person_id = s.person_id and t.class_id <> s.class_id join core.class k on k.id = t.class_id
+                         where s.class_id = %s and k.year_id = %s limit 1""", (str(class_id), str(year_id))).fetchone()
+    if twice:
+        raise Refused(409, f"{twice['name']} is already in {twice['other']} of that school year.", "Take the student out of one of the two classes first.", code="student_twice")
+    for lesson in c.execute("select weekday, starts, minutes, person_id from core.slot where class_id = %s", (str(class_id),)).fetchall():
+        _clash(c, class_id, year_id, lesson["weekday"], lesson["starts"], lesson["minutes"], lesson["person_id"], but=None, others_only=True)
+
+
+def _clash(c: psycopg.Connection, class_id: object, year_id: object, day: int, starts: time, minutes: int, person: object, but: object, others_only: bool = False) -> None:
+    """No class and no teacher has two lessons at once in one school year. Minutes of the day, so that a lesson until midnight is checked too."""
+    clash = c.execute("""select k.name as class_name, p.shown_name as teacher, to_char(s.starts, 'HH24:MI') as starts, s.class_id = %(class)s as same_class
+                         from core.slot s join core.class k on k.id = s.class_id left join core.person p on p.id = s.person_id
+                         where s.weekday = %(day)s and s.id is distinct from %(id)s::uuid and k.year_id = %(year)s
+                           and ((s.class_id = %(class)s and not %(others)s) or (%(person)s::uuid is not null and s.person_id = %(person)s::uuid and s.class_id <> %(class)s)
+                                or (%(person)s::uuid is not null and s.person_id = %(person)s::uuid and not %(others)s))
+                           and extract(epoch from s.starts) / 60 < extract(epoch from %(starts)s::time) / 60 + %(minutes)s
+                           and extract(epoch from %(starts)s::time) / 60 < extract(epoch from s.starts) / 60 + s.minutes
+                         order by s.starts limit 1""",
+                      {"class": str(class_id), "year": str(year_id), "day": day, "id": str(but) if but else None, "person": str(person) if person else None,
+                       "starts": starts, "minutes": minutes, "others": others_only}).fetchone()
+    if clash:
+        who = clash["class_name"] if clash["same_class"] else f"{clash['teacher']} ({clash['class_name']})"
+        raise Refused(409, f"At this time {who} has another lesson, from {clash['starts']}.", "Choose another time or another teacher.", code="clash")
 
 
 def remove_class(c: psycopg.Connection, me: Person, id: object) -> None:
@@ -297,17 +342,7 @@ def save_slot(c: psycopg.Connection, s: SlotIn, id: object = None, match: bool =
     if match and id is None:
         row = c.execute("select id from core.slot where class_id = %s and weekday = %s and starts = %s", (str(s.class_id), s.weekday, s.starts)).fetchone()
         found = row and row["id"]
-    clash = c.execute("""select k.name as class_name, p.shown_name as teacher, to_char(s.starts, 'HH24:MI') as starts, s.class_id = %(class)s as same_class
-                         from core.slot s join core.class k on k.id = s.class_id left join core.person p on p.id = s.person_id
-                         where s.weekday = %(day)s and s.id is distinct from %(id)s::uuid and k.year_id = (select year_id from core.class where id = %(class)s)
-                           and (s.class_id = %(class)s or (%(person)s::uuid is not null and s.person_id = %(person)s::uuid))
-                           and s.starts < %(starts)s::time + make_interval(mins => %(minutes)s) and %(starts)s::time < s.starts + make_interval(mins => s.minutes)
-                         order by s.starts limit 1""",
-                      {"class": str(s.class_id), "day": s.weekday, "id": str(id or found) if (id or found) else None, "person": str(s.person_id) if s.person_id else None,
-                       "starts": s.starts, "minutes": s.minutes}).fetchone()
-    if clash:
-        who = clash["class_name"] if clash["same_class"] else f"{clash['teacher']} ({clash['class_name']})"
-        raise Refused(409, f"At this time {who} has another lesson, from {clash['starts']}.", "Choose another time or another teacher.", code="clash")
+    _clash(c, s.class_id, year_of(c, s.class_id)["year_id"], s.weekday, s.starts, s.minutes, s.person_id, but=id or found)
     values = {"class_id": s.class_id, "subject_id": s.subject_id, "person_id": s.person_id, "weekday": s.weekday, "starts": s.starts, "minutes": s.minutes}
     done = _put(c, "core.slot", values, id or found)
     if s.person_id:  # who has a lesson in a class teaches its subject there
@@ -352,8 +387,7 @@ def _role(c: psycopg.Connection, me: Person, person_id: str, wanted: dict[str, s
     for role, position in wanted.items():
         c.execute("""insert into core.role (person_id, school_id, role, position) values (%s, core.this_school(), %s, %s)
                      on conflict (person_id, role) do update set position = excluded.position""", (person_id, role, position))
-    if have:
-        events.audit(c, me, "masters.rights_changed", person_id, before=have, after=wanted)
+    events.audit(c, me, "masters.rights_changed" if have else "masters.rights_given", person_id, before=have, after=wanted)
     _admins_left(c)
     return True
 
@@ -452,6 +486,8 @@ def save_avatar(c: psycopg.Connection, me: Person, a: AvatarIn, id: object = Non
     if id is None and match:
         row = c.execute("select id from core.avatar where trainer_id = %s", (a.trainer_id,)).fetchone()
         found = row and row["id"]
+    if id is not None and _exists(c, "select trainer_id from core.avatar where id = %s", id, Refused(404, "There is no such avatar.", code="no_avatar"))["trainer_id"] != a.trainer_id:
+        raise Refused(409, "The name in the Avatar Trainer is given once and never changes.", "Add a new avatar for another one.", code="trainer_id_fixed", field="trainer_id")
     if found is None:
         values |= {"trainer_id": a.trainer_id, "made_by": me.id}
     done = _put(c, "core.avatar", values, found)
