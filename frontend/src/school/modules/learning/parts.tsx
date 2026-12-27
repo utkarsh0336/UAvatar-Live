@@ -136,12 +136,21 @@ type Ear = { lang: string; processLocally?: boolean; interimResults: boolean; st
 type EarClass = { new (): Ear; available?: (o: { langs: string[]; processLocally: boolean }) => Promise<string> };
 
 /**
- * Reading aloud uses the voice of the browser, on this device. Listening only where the browser listens ON this device (processLocally):
+ * Reading aloud uses only a voice that speaks ON this device (localService): others send the text to the maker of the browser. Listening only where the browser listens ON this device (processLocally):
  * the voice of a child never leaves it. Where that is not possible, there is no button for it; the answer is typed or chosen.
  */
 export function useVoice(language: string) {
   const [can, setCan] = useState(false);
+  const [reads, setReads] = useState(false);
   const ear = useRef<Ear | null>(null);
+  const own = () => speechSynthesis.getVoices().find((v) => v.localService && v.lang.toLowerCase().startsWith(language));
+  useEffect(() => {
+    if (!("speechSynthesis" in window)) return;
+    const look = () => setReads(!!own());
+    look(); // Chrome knows its voices a moment later
+    speechSynthesis.addEventListener("voiceschanged", look);
+    return () => speechSynthesis.removeEventListener("voiceschanged", look);
+  }, [language]);
   useEffect(() => {
     const Kind = ((window as unknown as { SpeechRecognition?: EarClass }).SpeechRecognition) as EarClass | undefined;
     if (!Kind?.available) return void setCan(false);
@@ -164,13 +173,14 @@ export function useVoice(language: string) {
       one.start();
     });
   const say = (text: string) => {
-    if (!("speechSynthesis" in window)) return;
+    const voice = "speechSynthesis" in window && own();
+    if (!voice) return;
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = VOICE[language] ?? "en-US";
+    [u.voice, u.lang] = [voice, voice.lang];
     speechSynthesis.speak(u);
   };
-  return { can, listen, say, stop: () => ear.current?.stop(), reads: typeof window !== "undefined" && "speechSynthesis" in window };
+  return { can, listen, say, stop: () => ear.current?.stop(), reads };
 }
 
 // --- one question with every way to answer ----------------------------------------------------------------------------------------------------------------------
