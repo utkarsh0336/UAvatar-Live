@@ -135,6 +135,7 @@ class Invoice(BaseModel):
     paid_on: date | None
     paid_note: str
     state: Literal["open", "paid"]
+    today: date  # the latest day a payment can have: today, by the clock of UAvatar or of the school, whichever is later
 
 
 class School(BaseModel):
@@ -164,6 +165,7 @@ class OneSchool(BaseModel):
     invoices: list[Invoice]
     keep_days: int
     keep_days_decided: bool
+    today: date  # the school's own day: the forms begin with it
 
 
 class Extra(BaseModel):
@@ -194,6 +196,7 @@ class Logged(BaseModel):
     what: str
     target: str
     detail: dict[str, Any]
+    time_zone: str | None  # of the school it is about: the page shows the time by its clock
 
 
 class Overview(BaseModel):
@@ -232,7 +235,8 @@ def _school(c: psycopg.Connection, id: object) -> dict:
 
 
 INVOICE = """select i.id, i.number, i.school_id, s.name as school, i.licence_id, i.issued_on, i.period_from, i.period_to, i.currency, i.lines, i.total, i.practice,
-                    i.paid_on, i.paid_note, case when i.paid_on is null then 'open' else 'paid' end as state
+                    i.paid_on, i.paid_note, case when i.paid_on is null then 'open' else 'paid' end as state,
+                    greatest(current_date, (now() at time zone s.time_zone)::date) as today
              from licences.invoice i join core.school s on s.id = i.school_id"""
 
 
@@ -274,7 +278,7 @@ def one_school(id: UUID, me: Person = Depends(admin)) -> OneSchool:
         months = c.execute("select * from licences.months(%s, 6)", (str(id),)).fetchall()
         invoices = c.execute(f"{INVOICE} where i.school_id = %s order by i.year desc, i.n desc", (str(id),)).fetchall()
         return OneSchool(school=school, licences=[_licence(r) for r in licences], months=months, switches=_switches(c, id, rules.licence(c, id)), invoices=invoices,
-                         keep_days=rules.keep_days(), keep_days_decided=rules.keep_days_decided())
+                         keep_days=rules.keep_days(), keep_days_decided=rules.keep_days_decided(), today=rules.today(c, id))
 
 
 # ---- plans
@@ -458,8 +462,9 @@ def new_invoice(new: InvoiceIn, me: Person = Depends(admin)) -> Invoice:
 
 
 def _paid_on(c: psycopg.Connection, id: UUID, paid_on: date) -> dict:
-    """The day of payment lies between the day of the invoice and today (UAvatar's own day: the money comes to UAvatar)."""
-    row = c.execute("select number, school_id, issued_on, paid_on, current_date as today from licences.invoice where id = %s", (str(id),)).fetchone()
+    """The day of payment lies between the day of the invoice and today, by the clock of UAvatar or of the school, whichever is later."""
+    row = c.execute("""select i.number, i.school_id, i.issued_on, i.paid_on, greatest(current_date, (now() at time zone s.time_zone)::date) as today
+                       from licences.invoice i join core.school s on s.id = i.school_id where i.id = %s""", (str(id),)).fetchone()
     if not row:
         raise Refused(404, "There is no such invoice.", code="no_invoice")
     if not row["issued_on"] <= paid_on <= row["today"]:
@@ -513,7 +518,7 @@ def invoice(id: UUID, me: Person = Depends(signed_in)) -> Invoice:
 @router.get("/log")
 def log(me: Person = Depends(admin)) -> list[Logged]:
     with db.platform() as c:
-        return c.execute("""select a.n, a.at, coalesce(p.shown_name, '') as who, a.what, coalesce(s.name, a.target) as target, a.detail
+        return c.execute("""select a.n, a.at, coalesce(p.shown_name, '') as who, a.what, coalesce(s.name, a.target) as target, a.detail, s.time_zone
                             from core.platform_audit a left join core.platform_person p on p.id = a.person_id
                             left join core.school s on s.id::text = a.target where a.what like any(%s) order by a.n desc limit 300""", (list(LOGGED),)).fetchall()
 

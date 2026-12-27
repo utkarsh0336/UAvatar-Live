@@ -400,7 +400,7 @@ def test_one_invoice_per_licence_and_time(client, as_):
 
 def test_paid_is_paid_and_its_day_can_be_corrected(client, as_):
     p = plan(client, as_)
-    TODAY, office = day("haifa"), office_day()
+    TODAY, office = day("haifa"), max(office_day(), day("haifa"))
     made = licence(client, as_, "haifa", p["id"], TODAY - timedelta(days=10), TODAY + timedelta(days=100))
     bill = client.post("/licences/invoices", headers=as_(ADMIN), json={"licence_id": made["id"], "period_from": str(TODAY), "period_to": str(TODAY)}).json()
     url = f"/licences/invoices/{bill['id']}/paid"

@@ -26,6 +26,8 @@
 .lc-invoice { gap: var(--uav-s-5); box-shadow: var(--uav-shadow-card); }
 .lc-invoice__top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--uav-s-4); }
 .lc-invoice__top h2 { font-size: var(--uav-fs-xl); }
+/* Hebrew and Arabic have no capitals: a Latin name in them keeps its own form (UAvatar, not UAVATAR). */
+.lc-head .uav-eyebrow:is(:lang(he), :lang(ar)) { text-transform: none; letter-spacing: normal; }
 .lc-total { display: flex; justify-content: flex-end; gap: var(--uav-s-5); font-size: var(--uav-fs-lg); font-weight: var(--uav-fw-semibold); padding-block-start: var(--uav-s-3); border-block-start: 2px solid var(--uav-ink); }
 .lc-number { font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 820px) {
