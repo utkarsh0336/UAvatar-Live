@@ -2,7 +2,8 @@
  * What the page "Servers and GPUs" (module 15) DOES, tried in the installed Chrome while `python -m school` runs, as the stand-in of UAvatar's admin:
  * every tab opens; the places for GPUs say "not connected", "connected" or "running"; the money counter of a stand-in is marked as practice;
  * "Check now" looks again; "Look at Modal's lists" gives a stand-in a practice proof without any cloud; an alarm is read and acknowledged with a note,
- * and the service keeps who did it. In English on a laptop, in Hebrew on a large screen and in Arabic on a phone.
+ * and the service keeps who did it. "Works" always has the time of its answer; when the database or the service falls silent (here: only for this page), the open page
+ * says so within a minute and never goes on with "Works". In English on a laptop, in Hebrew on a large screen and in Arabic on a phone.
  *
  *   node scripts/school/machines.mjs [folder for pictures]
  */
@@ -65,10 +66,10 @@ const narrow = (page, width) => page.evaluate((w) => document.documentElement.sc
   const places = await gpus.locator(".mc-places .ks-card, .mc-places > *").count();
   check(places >= 5, `a card for each place for GPUs: Modal, RunPod, AMD, AceCloud, this PC's card (${places})`);
   const said = await gpus.innerText();
-  check(/Not connected|Connected|Running/.test(said) && said.includes("RunPod"), "each place says not connected, connected or running");
+  check(/Not connected|Set up, not asked/.test(said) && said.includes("RunPod"), "each place says not connected, set up, connected, running or may still run");
   check(!/\$\s?\d/.test(said), "no dollars on the places");
   await page.getByRole("button", { name: "Look at Modal's lists" }).click();
-  await gpus.getByText("practice", { exact: false }).first().waitFor({ timeout: 15000 });
+  await gpus.getByText("Practice: invented, no cloud was asked.").first().waitFor({ timeout: 15000 });
   check(true, "a stand-in gets a practice proof, without any cloud");
   await picture(page, "1-gpus-en");
 
@@ -77,7 +78,9 @@ const narrow = (page, width) => page.evaluate((w) => document.documentElement.sc
   await picture(page, "1-pc-en");
 
   const money = await tab(page, 3);
-  check((await money.innerText()).toLowerCase().includes("practice"), "the money of a stand-in is marked as practice numbers");
+  const counted = await money.innerText();
+  check(counted.toLowerCase().includes("practice") && !counted.includes("from its ledger"), "the money of a stand-in is marked as practice numbers, and nothing says it was read from a ledger");
+  check(/Storage of the models until now/.test(counted) && /Storage still to come/.test(counted), "the storage stands in the sum by name");
   await picture(page, "1-money-en");
 
   const alarms = await tab(page, 4);
@@ -106,7 +109,30 @@ const narrow = (page, width) => page.evaluate((w) => document.documentElement.sc
   await context.close();
 }
 
-// 2. Hebrew on a large screen, Arabic on a phone: the places and the alarms, nothing wider than the screen.
+// 2. The line falls silent while the page is open: first the database, then everything. Only this page is cut off, the service of the others runs on.
+{
+  const { page, context } = await open("en");
+  const first = page.locator(".mc-panel").first(), table = () => first.innerText();
+  check(/Works\s+answered/.test(await table()), '"Works" stands with the time of its answer');
+  const until = async (say, what) => {
+    const began = Date.now();
+    await page.getByText(say, { exact: false }).first().waitFor({ timeout: 60000 }).catch(() => {});
+    const seconds = Math.round((Date.now() - began) / 1000), seen = await table();
+    return { seconds, seen, there: await page.getByText(say, { exact: false }).count(), what };
+  };
+  await page.route("**/machines/state", (r) => r.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ say: "", do: "", code: "no_database" }) }));
+  const gone = await until("The database of the school has not answered since");
+  check(gone.there && gone.seconds < 60 && /Database\s+Down/.test(gone.seen) && /School service\s+Works/.test(gone.seen) && /School pages\s+Not checked/.test(gone.seen), `without the database: down, the rest not checked (${gone.seconds} s)`);
+  await picture(page, "3-no-database-en");
+  await page.unroute("**/machines/state");
+  await page.route("**/machines/state", () => {}); // never an answer, as from a computer that is gone
+  const silent = await until("The school's service has not answered since");
+  check(silent.there && silent.seconds < 60 && !/Works|Slow/.test(silent.seen), `without the service nothing "Works" any more (${silent.seconds} s)`);
+  await picture(page, "3-silent-en");
+  await context.close();
+}
+
+// 3. Hebrew on a large screen, Arabic on a phone: the places and the alarms, nothing wider than the screen.
 for (const [language, viewport, name] of [["he", { width: 1920, height: 1080 }, "large"], ["ar", { width: 390, height: 844 }, "phone"]]) {
   const { page, context } = await open(language, viewport);
   check((await page.evaluate(() => document.documentElement.dir)) === "rtl", `${language}: from right to left`);

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useCall } from "../../kit/api";
 import type { Me } from "../../kit/pages";
 import { link } from "../../kit/router";
@@ -51,6 +51,12 @@ const ICON = { lessons: "play", steps: "sparkle" } as const;
 export function Start({ me }: { me: Me }) {
   const { t, date } = useTexts();
   const { data, error, again } = useCall<StartPage>("/home/start");
+  const watches = data?.who === "platform"; // UAvatar's admin leaves this page open: a new alarm of the servers has to come onto it by itself
+  useEffect(() => {
+    if (!watches) return;
+    const every = window.setInterval(() => document.visibilityState === "visible" && again(), 60_000);
+    return () => window.clearInterval(every);
+  }, [watches, again]);
   if (error) return <Wrong error={error} again={again} />;
   if (!data) return <Busy />;
   const hour = Number(data.clock.slice(0, 2));
