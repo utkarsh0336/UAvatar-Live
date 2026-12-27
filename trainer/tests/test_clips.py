@@ -30,6 +30,19 @@ from .test_jobs import avatar, finish_all
 TORCH = store.python("clips")  # before a test puts another folder in its place
 
 
+class NothingFromTheInternet(unittest.TestCase):
+    """Step a on Modal, 27 December: transformers 5 turns hub kernels on by itself and, offline, stopped at the reader of the text of the video model."""
+
+    def test_every_program_with_transformers_keeps_its_kernels_at_home(self):
+        steps = Path(__file__).resolve().parents[1] / "steps"
+        for program in sorted(steps.glob("*_program.py")):
+            text = program.read_text("utf-8")
+            if "from transformers" in text:
+                with self.subTest(program.name):
+                    self.assertIn('"HF_HUB_OFFLINE": "1"', text)
+                    self.assertIn('"USE_HUB_KERNELS": "NO"', text)
+
+
 class TheNames(unittest.TestCase):
     """The model is written with the names of its makers, the add-on too, and diffusers has others."""
 
