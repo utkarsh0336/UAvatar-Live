@@ -46,7 +46,7 @@
 .uav-btn--danger { background: var(--uav-danger); color: #fff; }
 .uav-btn--danger:hover:not(:disabled) { background: var(--uav-danger-hover); }
 .ks-check { display: flex; align-items: center; gap: var(--uav-s-3); min-height: 44px; }
-.ks-check input { width: 22px; height: 22px; accent-color: var(--uav-violet-700); }
+.ks-check input { flex: none; width: max(22px, 1.1rem); height: max(22px, 1.1rem); accent-color: var(--uav-violet-700); }
 .ks-pill { display: inline-flex; align-items: center; gap: var(--uav-s-1); padding: 2px var(--uav-s-3) 2px var(--uav-s-2); border-radius: var(--uav-r-pill); font-size: var(--uav-fs-sm); font-weight: var(--uav-fw-medium); white-space: nowrap; background: var(--uav-violet-50); color: var(--uav-violet-900); }
 .ks-pill--good { background: var(--uav-success-bg); color: var(--uav-success); }
 .ks-pill--warning { background: var(--uav-warning-bg); color: var(--uav-warning-ink); }

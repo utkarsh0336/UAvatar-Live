@@ -57,7 +57,7 @@
 .cl-ask__text .uav-field { flex: 1 1 14rem; }
 .cl-pictures { border: 0; padding: 0; margin: 0; display: grid; gap: var(--uav-s-2); }
 .cl-pictures legend { font-weight: var(--uav-fw-medium); margin-block-end: var(--uav-s-2); }
-.cl-pictures__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--uav-s-3); }
+.cl-pictures__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); gap: var(--uav-s-3); }
 .cl-picture { display: grid; justify-items: center; gap: var(--uav-s-2); min-height: 6rem; padding: var(--uav-s-3); border: 1px solid var(--uav-border-strong); border-radius: var(--uav-r-md); background: var(--uav-surface); color: var(--uav-ink); font: inherit; text-align: center; cursor: pointer; }
 .cl-picture svg { color: var(--uav-violet-700); }
 .cl-picture:hover { border-color: var(--uav-violet-400); background: var(--uav-violet-50); }
@@ -89,7 +89,7 @@
 .cl-question__head .ks-pill { margin-inline-start: auto; }
 .cl-proposal { margin: 0; padding: var(--uav-s-3) var(--uav-s-4); border-inline-start: 4px solid var(--uav-violet-400); background: var(--uav-violet-50); border-radius: var(--uav-r-sm); }
 .cl-hands { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-3) var(--uav-s-4); border-radius: var(--uav-r-md); background: var(--uav-warning-bg); color: var(--uav-warning-ink); }
-.cl-seats { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--uav-s-3); }
+.cl-seats { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); gap: var(--uav-s-3); }
 .cl-seat { position: relative; display: grid; gap: 2px; align-content: start; padding: var(--uav-s-3); border: 1px dashed var(--uav-border-strong); border-radius: var(--uav-r-md); background: var(--uav-bg); }
 .cl-seat--here { border-style: solid; border-color: var(--uav-success); background: var(--uav-success-bg); }
 .cl-seat--hand { border-color: var(--uav-warning-ink); box-shadow: 0 0 0 2px var(--uav-warning-bg); }
