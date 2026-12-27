@@ -5,7 +5,7 @@
  *
  *   node scripts/school/camera.mjs [folder for pictures]
  *   MEASURE=<folder> node scripts/school/camera.mjs      first measures: counts the pictures of scripts/school/camera/room.py and compares with truth.json
- *   PARTS=measure,flow,pages                             only these parts
+ *   PARTS=measure,flow,behind,pages                            only these parts
  *
  * IT NEVER OPENS A REAL CAMERA. Chrome gets a camera that is a file: the practice pictures of the page, drawn by a computer. Without that file it does not start.
  */
@@ -21,7 +21,7 @@ const here = dirname(fileURLToPath(import.meta.url)), repo = join(here, "../../.
 const fromFile = () => { try { return Number(Buffer.from(readFileSync(join(repo, ".module")).filter((b) => b !== 0)).toString("latin1").match(/\d{1,2}/)?.[0] ?? 0); } catch { return 0; } };
 const number = Number(basename(repo).match(/^M(\d\d)/)?.[1] ?? fromFile());
 const BASE = process.env.BASE_URL ?? `http://127.0.0.1:${process.env.SCHOOL_PAGE ?? 5300 + number}/school.html`, ORIGIN = new URL(BASE).origin;
-const OUT = process.argv[2] ?? "", PARTS = (process.env.PARTS ?? "measure,flow,pages").split(",");
+const OUT = process.argv[2] ?? "", PARTS = (process.env.PARTS ?? "measure,flow,behind,pages").split(",");
 if (OUT) mkdirSync(OUT, { recursive: true });
 const WORK = mkdtempSync(join(OUT || tmpdir(), "camera-"));
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -215,7 +215,7 @@ await teacher.picture("6-teacher-counting");
 await consolePage.bringToFront();
 check(await numbers("5 people", "3 hands up", consolePage, ".cam-console"), "the console of the lesson shows 3 hands up");
 if (OUT) await consolePage.screenshot({ path: join(OUT, "7-console.png"), fullPage: true });
-check(await numbers("2 people", "1 hand up", consolePage, ".cam-console"), "the console follows: two people, one hand, while the page of the camera is behind it");
+check(await numbers("2 people", "1 hand up", consolePage, ".cam-console"), "the console follows: two people, one hand");
 check(await student.see("A camera counts people and raised hands here"), "the student sees the sign");
 check((await student.api("GET", `/camera/sessions/${lesson.id}`)).data.people === null, "the student gets no number");
 await student.picture("8-student");
@@ -272,7 +272,38 @@ await bigScreen.close();
 await consolePage.close();
 });
 
-// 9. Every page in three languages, on a computer and on a phone, off and while it counts
+// 9. The teacher has the console in front and the page of the camera behind it: it must go on counting new pictures there.
+// Playwright tells each of its tabs that it is in front, so these two tabs are opened past it.
+await part("behind", async () => {
+  await office.api("PUT", `/camera/classes/${eightA}`, { on: true, why: "Large class" });
+  const cdp = await browser.newBrowserCDPSession(), waiting = new Map();
+  let last = 0;
+  cdp.on("Target.receivedMessageFromTarget", ({ message }) => { const m = JSON.parse(message); waiting.get(m.id)?.(m.result); });
+  const { browserContextId } = await cdp.send("Target.createBrowserContext");
+  const tab = async (url) => {
+    const { targetId } = await cdp.send("Target.createTarget", { url, browserContextId }), { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: false });
+    return (expression) => new Promise((done) => {
+      waiting.set(++last, (r) => done(r?.result?.value));
+      void cdp.send("Target.sendMessageToTarget", { sessionId, message: JSON.stringify({ id: last, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }) });
+    });
+  };
+  const until = async (run, expression, seconds) => { for (let i = 0; i < seconds * 2; i++) { if (await run(expression)) return true; await new Promise((next) => setTimeout(next, 500)); } return false; };
+  const camera = await tab(BASE);
+  await until(camera, `document.readyState === "complete"`, 60);
+  await camera(`sessionStorage.setItem("uav-school-stand-in", "teacher@haifa"); localStorage.setItem("uav-school-language", "en"); location.hash = "#/camera"; location.reload()`);
+  const button = `[...document.querySelectorAll("button")].find((b) => b.innerText.includes("Start the camera"))`;
+  await until(camera, `!!${button}`, 60);
+  await camera(`${button}.click()`);
+  const says = (people) => `!!document.querySelector(".cam-numbers")?.innerText.includes("${people} people")`;
+  check(await until(camera, says(5), 120), "in front: it counts");
+  await tab("about:blank");
+  check(await until(camera, `document.visibilityState === "hidden"`, 10), "now another tab stands in front of it");
+  check(await until(camera, says(2), 60) && await until(camera, says(5), 60) && await until(camera, says(2), 60), "behind the other tab it goes on with new pictures");
+  check((await camera(`document.visibilityState`)) === "hidden", "and it was behind all the time");
+  await cdp.send("Target.disposeBrowserContext", { browserContextId });
+});
+
+// 10. Every page in three languages, on a computer and on a phone, off and while it counts
 await part("pages", async () => {
   const lesson = await newLesson(), text = Object.fromEntries(["en", "he", "ar"].map((l) => [l, JSON.parse(readFileSync(join(PRACTICE, `../texts/${l}.json`), "utf8"))]));
   const look = async (page, where, width) => {
