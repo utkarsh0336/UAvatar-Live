@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { MINE } from "../../kit/leave";
 import type { Me, Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
 import { pageCount, pageOf } from "../../kit/parts";
@@ -344,7 +345,7 @@ interface Memory {
   /** lessons that have ended and that the student put aside */
   done: string[];
 }
-const MEMORY = "uav-mine-box-questions";
+const MEMORY = `${MINE}box-questions`;
 function remembered(uid: string): Memory {
   try {
     const kept = JSON.parse(sessionStorage.getItem(MEMORY) ?? "null") as Memory | null;

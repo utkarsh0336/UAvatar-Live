@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Brand } from "../../components/Brand";
 import { Icon } from "../../components/Icon";
 import { call, Refused, standIn } from "./api";
-import { Leaving, nextAsk, WISH } from "./leave";
+import { Leaving, MINE, nextAsk, WISH } from "./leave";
 import { Offered } from "./offers";
 import { PAGES, type Me } from "./pages";
 import { go, link, match, useAddress } from "./router";
@@ -10,8 +10,6 @@ import { setLanguage, useTexts } from "./texts";
 import { LANGUAGES, type Language } from "./texts-core";
 import { Button, Busy, Card, Empty, Messages, Notice, Wrong } from "./ui";
 
-/** What a tab remembers of the person who is signed in begins with this, and goes when he signs out. */
-export const MINE = "uav-mine-";
 const leaving = new Leaving(() => localStorage, () => fetch("/school-api/people/sign-out", { method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(5000) }).then((r) => r.status));
 /** A practice stand-in has no session at the service: a sign-out in another tab of this browser is not his. */
 const hasLeft = () => leaving.wished && !standIn.get();

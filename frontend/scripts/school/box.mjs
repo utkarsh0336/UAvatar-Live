@@ -229,6 +229,52 @@ const answer = async (page, n, choice) => page.locator(".box-question").nth(n).l
   await made.close();
 }
 
+// 5b. A quiz at home (module 5) goes through the same box.
+{
+  const made = await context("student6@haifa"), page = await open(made, "/learning/mine");
+  const of = (path) => again(() => page.evaluate(async (path) => (await fetch(`/school-api${path}`, { headers: { "X-Stand-In": "student6@haifa" } })).json(), path));
+  const quiz = (await of("/learning/quizzes")).find((q) => q.place === "home" && q.state === "open" && !q.sent);
+  if (!quiz) console.log("skip  5b. a quiz at home: none is open for student6@haifa");
+  else {
+    await page.goto(`${BASE}#/learning/play/${quiz.id}`);
+    if (!quiz.started) await page.getByRole("button", { name: "Start" }).click();
+    await page.locator(".ln-dot").first().waitFor();
+    const before = Object.keys((await of(`/learning/quizzes/${quiz.id}/play`)).answers).length;
+    await made.setOffline(true);
+    await sign(page, "Offline");
+    let given = 0;
+    for (let i = 0; i < quiz.questions && given < 2; i++) {
+      const dot = page.locator(".ln-dot").nth(i);
+      if (await dot.evaluate((d) => d.classList.contains("ln-dot--done"))) continue;
+      await dot.click();
+      const field = page.locator(".ln-number"), one = page.locator(".ln-options input:not([disabled])");
+      if (await field.count()) await field.fill("4");
+      else if (await one.count()) await one.first().check();
+      else continue;
+      await page.getByRole("button", { name: "Save answer" }).click();
+      given++;
+      await sleep(400);
+    }
+    check(given === 2 && await seen(page.getByText("2 answers are kept on this device")), `a quiz at home without a line: ${given} answers are kept on this device`);
+    await page.reload().catch(() => undefined);
+    check(await seen(page.locator(".ln-dot")) && await seen(page.getByText("2 answers are kept on this device")), "after a reload without a line the quiz is there, and both answers still wait");
+    await picture(page, "5b-quiz-offline");
+    const other = await made.newPage(); // the next student at the same PC opens the same quiz
+    await other.addInitScript(() => { try { sessionStorage.setItem("uav-school-stand-in", "student5@haifa"); } catch { /* not our page */ } });
+    await made.setOffline(false);
+    await other.goto(`${BASE}#/learning/play/${quiz.id}`);
+    await sleep(3000);
+    check(await other.getByText("kept on this device").count() === 0, "another student at the same PC neither sees nor sends them");
+    await other.close();
+    let there = 0;
+    for (let i = 0; i < 20 && there !== before + 2; i++) (await sleep(1000), there = Object.keys((await of(`/learning/quizzes/${quiz.id}/play`)).answers).length);
+    check(there === before + 2, `the line is back: both answers are in the quiz, once (${there - before} new)`);
+    check(await seen(page.getByRole("button", { name: "Hand in" })) && await page.getByText("kept on this device").count() === 0, "and nothing waits on the device");
+    await picture(page, "5b-quiz-back");
+  }
+  await made.close();
+}
+
 // 6. The service is stopped by the number of its process, and started again.
 if (process.env.SCHOOL_PYTHON) {
   const listening = () => {

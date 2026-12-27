@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, Refused, useCall } from "../../kit/api";
+import { MINE } from "../../kit/leave";
 import type { Me } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { nextTab } from "../../kit/parts";
@@ -85,9 +86,21 @@ function draftsOf(uid: string, quiz: string): Drafts {
   }
 }
 
+/** The questions as this tab last had them from the service: a reload without a line still shows them. They go when the student signs out. */
+function remembered(uid: string, quiz: string): { uid: string; said: Mine; offset: number } | undefined {
+  try {
+    const had = JSON.parse(sessionStorage.getItem(`${MINE}quiz-${quiz}`) ?? "null");
+    return had?.uid === uid ? had : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function Play({ params, me }: { params: Record<string, string>; me: Me }) {
   const { t, language } = useTexts();
-  const { data, error, again } = useCall<Mine>(`/learning/quizzes/${params.id}/play`);
+  const { data: said, error, again } = useCall<Mine>(`/learning/quizzes/${params.id}/play`);
+  const [had] = useState(() => remembered(me.uid, params.id));
+  const data = said ?? (error?.status === 0 || (error?.status ?? 0) >= 500 ? had?.said : undefined);
   const [at, setAt] = useState(0);
   const [drafts, setDrafts] = useState(() => draftsOf(me.uid, params.id));
   const [waiting, setWaiting] = useState<string[]>([]); // the questions whose answers still wait on this device
@@ -96,9 +109,23 @@ export function Play({ params, me }: { params: Record<string, string>; me: Me })
   const [wrong, setWrong] = useState<Refused>();
   const [handing, setHanding] = useState(false);
   const [tick, setTick] = useState(Date.now());
-  const offset = useRef(0);
+  const offset = useRef(had?.offset ?? 0);
   const q = data?.quiz;
-  useEffect(() => void (data && (offset.current = new Date(data.now).getTime() - Date.now())), [data]);
+  useEffect(() => {
+    if (!said) return;
+    offset.current = new Date(said.now).getTime() - Date.now();
+    try {
+      sessionStorage.setItem(`${MINE}quiz-${params.id}`, JSON.stringify({ uid: me.uid, said, offset: offset.current }));
+    } catch {
+      // then a reload without a line shows no questions; what was answered is kept all the same
+    }
+  }, [said, me.uid, params.id]);
+  // without a line at the first asking: it is asked again, also when the line is back
+  useEffect(() => {
+    if (!error || (error.status !== 0 && error.status < 500)) return;
+    const i = setTimeout(again, 5000);
+    return () => clearTimeout(i);
+  }, [error, again]);
   useEffect(() => {
     try {
       localStorage.setItem(DRAFTS(me.uid, params.id), JSON.stringify(drafts));

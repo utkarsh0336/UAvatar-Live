@@ -11,7 +11,8 @@
  *
  * "Cut the line" is the practice of the page: in the show every page talks to the same laptop, so pulling the cable cuts nothing (box.mjs cuts it for real).
  *
- *   node scripts/school/box-show.mjs [folder for pictures] [right|wrong]
+ *   node scripts/school/box-show.mjs [folder for pictures] [right|wrong|both] [en,he,ar]
+ *   SCHOOL_OF=cedar: with the people of the school that the show has
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -24,7 +25,7 @@ const fromFile = () => { try { return Number(Buffer.from(readFileSync(join(repo,
 const number = Number(basename(repo).match(/^M(\d\d)/)?.[1] ?? fromFile());
 const PAGE = Number(process.env.SCHOOL_PAGE ?? 5300 + number);
 const BASE = process.env.BASE_URL ?? `http://127.0.0.1:${PAGE}/school.html`;
-const OUT = process.argv[2] ?? "", ONLY = process.argv[3] ?? "";
+const OUT = process.argv[2] ?? "", ONLY = process.argv[3] ?? "", SPEAK = (process.argv[4] ?? "en,he,ar").split(","), AT = process.env.SCHOOL_OF ?? "haifa";
 if (OUT) mkdirSync(OUT, { recursive: true });
 const SIZES = { laptop: { width: 1366, height: 768 }, wide: { width: 1920, height: 1080 }, phone: { width: 390, height: 844 } };
 const words = (language) => Object.assign({}, ...["../kit", "box", "classroom"].map((m) => JSON.parse(readFileSync(join(repo, `frontend/src/school/modules/${m}/texts/${language}.json`), "utf8"))));
@@ -67,7 +68,7 @@ const say = (t, language, key, values = {}) => {
 };
 const seen = (where, seconds = 20) => where.first().waitFor({ timeout: seconds * 1000 }).then(() => true, () => false);
 
-for (const language of ["en", "he", "ar"]) {
+for (const language of SPEAK) {
   const t = words(language), says = (key, values) => say(t, language, key, values);
   /** The teacher prepares the lesson of 8A; `start` starts it. */
   const prepare = async (page) => {
@@ -104,7 +105,7 @@ for (const language of ["en", "he", "ar"]) {
   if (ONLY !== "wrong")
     for (const size of Object.keys(SIZES)) {
       const name = `${language}-${size}`;
-      const teacher = await person("teacher@haifa", language, size), student = await person("student1@haifa", language, size);
+      const teacher = await person(`teacher@${AT}`, language, size), student = await person(`student1@${AT}`, language, size);
       let lesson = "";
       try {
         lesson = await prepare(teacher.page);
@@ -153,7 +154,7 @@ for (const language of ["en", "he", "ar"]) {
   if (ONLY !== "right")
     for (const size of ["laptop", "phone"]) {
       const name = `${language}-${size} in the wrong order`, file = `${language}-${size}-x`;
-      const teacher = await person("teacher@haifa", language, size), student = await person("student2@haifa", language, size);
+      const teacher = await person(`teacher@${AT}`, language, size), student = await person(`student2@${AT}`, language, size);
       let lesson = "";
       try {
         const s = student.page, lessonLine = s.getByText(says("box.answers.lesson", { name: "8A" }));
@@ -200,7 +201,7 @@ for (const language of ["en", "he", "ar"]) {
 
         // three pages of the teacher: one cut is one cut
         const others = [await teacher.made.newPage(), await teacher.made.newPage()];
-        for (const p of others) await p.goto(`${BASE}#/box`);
+        for (const p of others) await p.goto(`${BASE}#/box`).catch(() => p.goto(`${BASE}#/box`));
         for (const p of [teacher.page, ...others]) await sign(p, "online");
         const count = async () => (await ask(teacher.page, "GET", "/box/overview")).changes.filter((c) => c.practice);
         const before = await count();
@@ -238,9 +239,9 @@ for (const language of ["en", "he", "ar"]) {
           await s.reload();
           await seen(s.locator(".box-question"));
         };
-        await as("student3@haifa");
+        await as(`student3@${AT}`);
         check(await seen(s.getByText(says("box.device.others", { n: 1 }))) && await question(s, 5).getByText(t["box.answer.waits"]).count() === 0, `${name}: the next student sees that one answer of somebody else waits, and not which`);
-        await as("student2@haifa");
+        await as(`student2@${AT}`);
         const came = async () => (await ask(s, "GET", "/box/questions")).mine.find((m) => m.question === "box-6" && Date.now() - new Date(m.came_at) < 60000);
         let there; for (let i = 0; i < 15 && !(there = await came()); i++) await new Promise((later) => setTimeout(later, 1000));
         check(!!there, `${name}: the first student signs in again: the answer is sent as his`);
@@ -256,5 +257,5 @@ for (const language of ["en", "he", "ar"]) {
     }
 }
 await browser.close();
-console.log(failed ? `${failed} FAILED` : "step 9 walked in three languages, in the right and in the wrong order");
+console.log(failed ? `${failed} FAILED` : "step 9 walked, every check is ok");
 process.exit(failed ? 1 : 0);

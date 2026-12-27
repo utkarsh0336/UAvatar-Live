@@ -11,6 +11,8 @@ export interface Drawer {
   removeItem(key: string): void;
 }
 export const WISH = "uav-school-sign-out";
+/** What a tab remembers of the person who is signed in (sessionStorage) begins with this, and goes when he signs out. */
+export const MINE = "uav-mine-";
 
 export class Leaving {
   private here = false; // for a browser that keeps nothing: then it holds in this page
