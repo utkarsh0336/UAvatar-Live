@@ -30,6 +30,10 @@
 .ks-card--link:hover { border-color: var(--uav-violet-300); box-shadow: var(--uav-shadow-card); }
 .ks-form { display: grid; gap: var(--uav-s-4); max-width: 520px; }
 .ks-btn--small { min-height: 40px; padding-inline: var(--uav-s-4); font-size: var(--uav-fs-sm); }
+.ks-btn--busy { cursor: progress; opacity: 0.75; }
+.ks-spin { width: 16px; height: 16px; flex: none; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: ks-spin 0.8s linear infinite; }
+@keyframes ks-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ks-spin { animation: none; border-style: dotted; } }
 .uav-btn--danger { background: var(--uav-danger); color: #fff; }
 .uav-btn--danger:hover:not(:disabled) { background: var(--uav-danger-hover); }
 .ks-check { display: flex; align-items: center; gap: var(--uav-s-3); min-height: 44px; }

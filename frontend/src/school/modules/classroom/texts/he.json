@@ -194,5 +194,6 @@
   "classroom.not_here": "עדיין לא כאן",
   "classroom.mark_here": "סימון כנוכח/ת",
   "classroom.mark_here_named": "סימון כנוכח/ת: {name}",
-  "classroom.status.at_end": "השיעור הסתיים · ממתין למורה"
+  "classroom.status.at_end": "השיעור הסתיים · ממתין למורה",
+  "classroom.status.quiz": "שאלה לכיתה"
 }

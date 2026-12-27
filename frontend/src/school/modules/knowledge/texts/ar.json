@@ -228,5 +228,6 @@
   "knowledge.approve.tick": "ضع العلامة أولًا: عندها فقط يجوز للأفاتار استخدامه.",
   "knowledge.try.page_n": "صفحة {page}",
   "knowledge.try.comma": "، ",
-  "knowledge.approve.fill": "اكتب الترخيص ومن يسمح بالاستخدام، حرفين على الأقل في كل منهما."
+  "knowledge.approve.fill": "اكتب الترخيص ومن يسمح بالاستخدام، حرفين على الأقل في كل منهما.",
+  "knowledge.did.avatar_deleted": "حُذف أفاتار: فُصلت مجموعاته"
 }

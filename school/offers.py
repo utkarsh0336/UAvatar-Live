@@ -11,7 +11,12 @@ import importlib
 import importlib.util
 from typing import Any
 
+from .problems import Refused
 from .settings import practice
+
+
+class NotReady(Refused, RuntimeError):
+    """An offer that is not there yet, on a server: a clean answer 503, never 500."""
 
 
 def ask(what: str, *args: Any, stand_in: Any, **kwargs: Any) -> Any:
@@ -22,4 +27,4 @@ def ask(what: str, *args: Any, stand_in: Any, **kwargs: Any) -> Any:
         return function(*args, **kwargs)
     if practice():
         return stand_in
-    raise RuntimeError(f"{what} is not there. A server does not go on with a stand-in.")
+    raise NotReady(503, f"{what} is not there. A server does not go on with a stand-in.", "This part of the school is not ready yet.", code="not_ready")

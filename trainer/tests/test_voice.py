@@ -314,6 +314,18 @@ class TheSpeech(Folder):
             self.base.of(self.speech.own).speak("Look at the scale.", own=False)
             self.assertEqual(len(stand_in.asked), 2 + speech.MOST_KEPT + 5 + 1, "another lesson makes its own")
 
+    def test_another_reading_is_made_anew_and_slower_is_longer(self):
+        own = Drawn()
+        with (mock.patch.object(speech.Speech, "_ask", side_effect=lambda kind, q: own(q)), mock.patch.object(speech.Speech, "there", return_value=True),
+              mock.patch.object(speech.Speech, "_works", return_value=True)):
+            first = self.speech.speak("Think of the scale.")
+            self.speech.speak("Think of the scale.", take=1)
+            self.speech.speak("Think of the scale.", take=1)
+            self.assertEqual([q["seed"] for q in own.asked], [1, 11], "another seed, and that reading is kept too")
+            slow = self.speech.speak("Think of the scale.", pace=1.18)
+        self.assertAlmostEqual(slow.seconds / first.seconds, 1.18, 1)
+        self.assertEqual([w for w, _, _ in slow.words], [w for w, _, _ in first.words])
+
     def test_the_card_is_left_alone(self):
         self.assertEqual(self.base.warm(), "There is no own voice.")
         for works, says in ((True, "A job works"), (False, "Another program")):  # drawn, so that the real card of this PC does not count
