@@ -44,7 +44,7 @@ from school.app import names
 from school.people import Person, by_email
 
 ZERO = str(uuid.UUID(int=0))
-SLOW = 5.0
+SLOW = 15.0  # a full PC with several sessions needs 5 to 10 seconds for a call that is quick alone
 HOSTILE = {
     "sql": "x'); drop table core.person; --",
     "sql_or": "' or '1'='1' --",
@@ -227,8 +227,10 @@ def _plain(path: str) -> str:
     return re.sub(r":\w+}", "}", path)
 
 
+PROGRAM = {"program"}  # no person at all: another program with a key (module 11). A person is refused with 401: his sign-in is no key
 # Modules that ask in a function of their own, not with people.need: whom it lets through. Without a line here the attack still tries the call, but not "every wrong role".
-OWN_WAY = {("licences", "admin"): {"platform_admin"}, ("people", "uavatar_admin"): {"platform_admin"}, ("studio", "maker.<locals>.allowed"): {"teacher", "school_admin", "guardian", "platform_admin"}}
+OWN_WAY = {("licences", "admin"): {"platform_admin"}, ("people", "uavatar_admin"): {"platform_admin"}, ("studio", "maker.<locals>.allowed"): {"teacher", "school_admin", "guardian", "platform_admin"},
+           ("machines", "our_admin"): {"platform_admin"}, ("links", "program.<locals>.allowed"): PROGRAM}
 
 
 def _roles(dependant) -> frozenset[str] | None:
@@ -387,7 +389,7 @@ def attempt(client: TestClient, report: Report, call: Call, who: str | None, how
         finding("mistake", _said(answer))
     if who is None and not call.open and answer.status_code != 401 and not (answer.status_code in (404, 405) and _said(answer) == "no_call"):  # no such address: nothing was reached
         finding("open", f"{answer.status_code} {_said(answer)}")
-    if refused and answer.status_code != 403 and answer.status_code < 500:
+    if refused and answer.status_code != 403 and answer.status_code < 500 and not (answer.status_code == 401 and call.roles == PROGRAM):
         finding("role", f"{answer.status_code} {_said(answer)}")
     kind = answer.headers.get("content-type", "")
     if "text/html" in kind:
@@ -434,6 +436,8 @@ def _run(client: TestClient, heavy: bool) -> Report:
     for call in hidden:
         report.add(Finding("hidden", call.module, call.name, "", "", "take include_in_schema=False away"))
     other, own = other_school("bergen"), other_school("haifa")
+    # The fixed name of something public stands in both schools (the free practice book, "openstax-prealgebra"): it betrays nobody. A UUID or an address never is such a name.
+    other.marks -= {m for m in other.marks & own.marks if not re.fullmatch(r"[0-9a-f-]{36}", m) and "@" not in m}
     texts = list(HOSTILE) + ["long", "huge"] if heavy else list(QUICK)
     people = PEOPLE_FULL if heavy else PEOPLE_QUICK
     person: dict[str, Person] = {who: by_email(f"{who}.example") for who in {*people, *WRONG_ROLE}}
