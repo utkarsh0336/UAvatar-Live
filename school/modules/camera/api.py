@@ -246,7 +246,7 @@ def count(id: UUID, seen: Count, me: Person = need("teacher")) -> Run:
             raise why_not(c, me, id) or Refused(409, "This count has ended.", "Start it again, if you need it.", code="camera_other_place" if other else "camera_ended")
         lesson = lesson_now(c, id) if row["session_id"] is None else None
         if refused := why_not(c, me, id):
-            end(c, me, id, STOPPED[refused.code])
+            end(c, me, id, STOPPED[refused.problem.code])
         elif row["session_id"] and row["state"] not in RUNNING:
             end(c, me, id, "lesson_over")
             refused = Refused(409, "The lesson is over, so the camera is off.", code="camera_lesson_over")
