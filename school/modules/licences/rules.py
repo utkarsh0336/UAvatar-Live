@@ -1,0 +1,117 @@
+"""What a licence allows. The one place that decides it: the service of module 12 and its offers both ask here.
+
+- A school with a current licence may start lessons with the avatar, up to the hours of its plan this month, and add students up to its seats.
+- A licence that has ended closes new lessons and new students. Old data, reports and the export stay open: nothing here ever closes them.
+- A function of the switch list works only when the plan has it (where a plan decides) and UAvatar switched it on for the school. No row: off.
+- Practice only: a school that never had a licence (the practice schools of the tests) may work, except for what stays off until it is switched on. A server refuses it.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Any
+
+import psycopg
+
+from school.offers import ask
+from school.settings import practice
+
+
+@dataclass(frozen=True)
+class Function:
+    module: int  # the module that asks for it
+    in_plan: bool  # a plan says whether it is in it
+    guarded: bool  # off until switched on, also in practice: it costs money, sees the class, opens a door, or moves a right
+
+
+# Every switch of a school, all off until somebody switches them on (task 12.2).
+SWITCHES: dict[str, Function] = {
+    "quizzes": Function(5, True, False),
+    "reports": Function(6, True, False),
+    "offline": Function(9, True, False),
+    "assistant": Function(2, True, True),  # the second avatar as assistant (task 2.6)
+    "camera": Function(10, True, True),  # counts people and raised hands; the school itself switches it on as well (module 10)
+    "api": Function(11, True, True),  # keys for other programs (module 11)
+    "knowledge_office": Function(4, False, True),  # the office of the school decides what its avatars know (PDF 2.3); the owner's decision: later
+}
+IN_PLAN = [k for k, f in SWITCHES.items() if f.in_plan]
+WHATS = ("session", "student", *SWITCHES)
+ENDING_DAYS = 30  # "ends soon" this many days before the end
+
+
+def keep_days() -> int:
+    """How long old data stays open after a licence has ended: the owner decides it (module 14 keeps the number). Until then its stand-in."""
+    return int(ask("safety.keep_days", "licence_ended", stand_in=365))
+
+
+def state_of(starts_on: date | None, ends_on: date | None, ended_on: date | None, today: date) -> str:
+    """none, future, active, ending or ended."""
+    if starts_on is None or ends_on is None:
+        return "none"
+    end = ended_on or ends_on
+    if today < starts_on:
+        return "future"
+    if today > end:
+        return "ended"
+    return "ending" if (end - today).days < ENDING_DAYS else "active"
+
+
+def open_until(ends_on: date, ended_on: date | None) -> date:
+    return (ended_on or ends_on) + timedelta(days=keep_days())
+
+
+LICENCE = """select l.id, l.school_id, l.plan_id, p.code as plan_code, p.name as plan_name, p.functions, p.hours_month, l.starts_on, l.ends_on, l.ended_on, l.seats, l.note,
+                    current_date as today, (l.starts_on <= current_date and current_date <= coalesce(l.ended_on, l.ends_on)) as now_
+             from licences.licence l join licences.plan p on p.id = l.plan_id"""
+
+
+def licence(c: psycopg.Connection, school_id: object) -> dict[str, Any] | None:
+    """The licence that counts today: the current one, otherwise the newest that has begun, otherwise the next one."""
+    return c.execute(f"""{LICENCE} where l.school_id = %s
+                         order by (l.starts_on <= current_date and current_date <= coalesce(l.ended_on, l.ends_on)) desc, (l.starts_on <= current_date) desc, l.starts_on desc limit 1""",
+                     (str(school_id),)).fetchone()
+
+
+def switched(c: psycopg.Connection, school_id: object, key: str) -> bool:
+    if key not in SWITCHES:
+        raise ValueError(f"There is no switch {key}. Known: {', '.join(SWITCHES)}")
+    row = c.execute("select is_on from licences.switch where school_id = %s and key = %s", (str(school_id), key)).fetchone()
+    return bool(row and row["is_on"])
+
+
+def students(c: psycopg.Connection, school_id: object) -> int:
+    """Only with a connection of the school itself: UAvatar's own role sees no person."""
+    return c.execute("select count(*) as n from core.person where school_id = %s and kind = 'student' and left_on is null", (str(school_id),)).fetchone()["n"]
+
+
+def minutes_this_month(c: psycopg.Connection, school_id: object) -> int:
+    return c.execute("""select coalesce(round(sum(extract(epoch from (coalesce(ended_at, least(now(), started_at + interval '4 hours')) - started_at)) / 60)), 0)::int as n
+                        from core.session where school_id = %s and started_at >= date_trunc('month', now())""", (str(school_id),)).fetchone()["n"]
+
+
+def allows(c: psycopg.Connection, school_id: object, what: str) -> bool:
+    """`c` is a connection of that school (db.school or db.school_by_id). True for session, student and each key of SWITCHES."""
+    if what not in WHATS:
+        raise ValueError(f"licences.allows knows {', '.join(WHATS)}, not {what}")
+    function = SWITCHES.get(what)
+    if function and function.guarded and not switched(c, school_id, what):
+        return False
+    found = licence(c, school_id)
+    if found is None:
+        return practice()  # a practice school without any licence; a server never lets it in
+    if not found["now_"]:
+        return False  # ended, or not begun yet: no new lesson, no new student, no function. Old data stays open.
+    if function:
+        return (not function.in_plan or what in found["functions"]) and switched(c, school_id, what)
+    if what == "student":
+        return students(c, school_id) < found["seats"]
+    return found["hours_month"] is None or minutes_this_month(c, school_id) < found["hours_month"] * 60
+
+
+def summary(c: psycopg.Connection, school_id: object) -> dict[str, Any]:
+    """For the start pages of other modules: the state of the licence of this school, without a price."""
+    found = licence(c, school_id)
+    if found is None:
+        return {"state": "none", "plan": "", "until": None, "seats": 0, "students": students(c, school_id), "open_until": None, "practice": practice()}
+    return {"state": state_of(found["starts_on"], found["ends_on"], found["ended_on"], found["today"]), "plan": found["plan_name"], "until": found["ended_on"] or found["ends_on"],
+            "seats": found["seats"], "students": students(c, school_id), "open_until": open_until(found["ends_on"], found["ended_on"]), "practice": practice()}
