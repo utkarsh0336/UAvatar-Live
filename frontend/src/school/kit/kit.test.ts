@@ -36,6 +36,15 @@ test("numbers choose their form, and nothing is ever empty", () => {
   assert.equal(text({ en: { a: "Hello {name}" }, he: {}, ar: {} }, "he", "a", { name: "Dana" }), "Hello Dana");
 });
 
+test("simple mode (module 8): simpler words where a module gives them, else the text itself", () => {
+  const all = { en: { a: "Choose the class of the lesson", "a.simple": "Pick a class", b: "{n} files", "b.simple.one": "One file", "b.simple.other": "{n} files" }, he: { a: "בחרו כיתה" }, ar: {} } as Record<Language, Texts>;
+  assert.equal(text(all, "en", "a", {}, true), "Pick a class");
+  assert.equal(text(all, "en", "a"), "Choose the class of the lesson", "without simple mode nothing changes");
+  assert.equal(text(all, "he", "a", {}, true), "Pick a class", "a simple text that is missing in a language comes in English, like every text");
+  assert.equal(text(all, "en", "b", { n: 1 }, true), "One file");
+  assert.equal(text(all, "en", "c", {}, true), "c");
+});
+
 test("no page names left or right: it has to work in both directions", () => {
   for (const folder of folders)
     for (const file of readdirSync(folder, { recursive: true }) as string[])
@@ -166,6 +175,22 @@ test("Messages after saving go by themselves, a mistake stays longer", (t) => {
   told.close(told.now()[0].id);
   assert.equal(told.now().length, 2);
   assert.ok(changes >= 8);
+});
+
+test("More time (module 8): a message stays as much longer as the person chose, or until it is closed", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const double = messages(5000, () => 2);
+  double.tell("Saved.");
+  t.mock.timers.tick(9999);
+  assert.equal(double.now().length, 1);
+  t.mock.timers.tick(1);
+  assert.deepEqual(double.now(), []);
+  const open = messages(5000, () => null);
+  open.tell("Saved.");
+  t.mock.timers.tick(10 ** 7);
+  assert.equal(open.now().length, 1, "no time limit: it waits for the close button");
+  open.close(open.now()[0].id);
+  assert.deepEqual(open.now(), []);
 });
 
 test("every part of the kit is used on a page, so that everybody sees how", () => {

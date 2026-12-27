@@ -38,8 +38,16 @@ export function setLanguage(code: Language) {
   listeners.forEach((l) => l());
 }
 
+/** The simple mode of module 8 (PDF A1.4): simpler words wherever a module has given them, as `<key>.simple` in its texts. */
+let simple = false;
+export function setSimpleWords(on: boolean) {
+  if (simple === on) return;
+  simple = on;
+  listeners.forEach((l) => l());
+}
+
 /** `const { t, language } = useTexts();  t("quizzes.left", { n: 3 })` */
 export function useTexts() {
-  const now = useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => language);
-  return { language: now, t: (key: string, values?: Values) => text(all, now, key, values), date: (at: string | Date, form: Intl.DateTimeFormatOptions = { dateStyle: "medium" }) => new Intl.DateTimeFormat(now, form).format(new Date(at)) };
+  const [now, plain] = useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => (simple ? `${language} simple` : language)).split(" ") as [Language, string?];
+  return { language: now, t: (key: string, values?: Values) => text(all, now, key, values, !!plain), date: (at: string | Date, form: Intl.DateTimeFormatOptions = { dateStyle: "medium" }) => new Intl.DateTimeFormat(now, form).format(new Date(at)) };
 }

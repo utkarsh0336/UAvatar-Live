@@ -12,8 +12,13 @@ export type Language = (typeof LANGUAGES)[number]["code"];
 /**
  * One text. `{name}` is filled in. A number `n` chooses the form of the language: `quiz.left.one`, `.two`, `.few`, `.many`, `.other`.
  * What is missing in a language is shown in English, and what is missing there too shows its key: so nothing is ever empty.
+ * simple: the simple mode of module 8 (PDF A1.4). Where a module gives `<key>.simple` in simpler words, that one is shown; else the text itself.
  */
-export function text(all: Record<Language, Texts>, language: Language, key: string, values: Values = {}): string {
+export function text(all: Record<Language, Texts>, language: Language, key: string, values: Values = {}, simple = false): string {
+  if (simple) {
+    const plain = `${key}.simple`;
+    if ([all[language], all.en].some((texts) => plain in texts || `${plain}.other` in texts)) key = plain;
+  }
   const forms = "n" in values ? [`${key}.${new Intl.PluralRules(language).select(Number(values.n))}`, `${key}.other`, key] : [key];
   const found = [all[language], all.en].flatMap((texts) => forms.map((f) => texts[f])).find((t) => t !== undefined);
   return (found ?? key).replace(/\{(\w+)\}/g, (whole, name: string) => {

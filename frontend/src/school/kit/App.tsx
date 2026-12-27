@@ -38,7 +38,8 @@ export function SchoolApp() {
     );
   else if (found) content = <found.page.view params={found.params!} me={me} />;
   else if (address !== "/") content = <Empty title={t("kit.not_found")} />;
-  if (found?.page.bare && own.includes(found.page)) return <><main ref={main} tabIndex={-1}>{content}</main><Messages /></>;
+  // The one button of module 8 for captions, text size, contrast, more time and simple mode: in the header of every page, in a corner of the big screen.
+  if (found?.page.bare && own.includes(found.page)) return <><main ref={main} tabIndex={-1}>{content}</main><Offered name="access.Button" me={me} floating /><Messages /></>;
 
   return (
     <div className="ks-app">
@@ -57,6 +58,7 @@ function Head({ me }: { me?: Me }) {
     <header className="ks-header">
       <a className="ks-logo" href={link("/")}><Brand tone="dark" /></a>
       <div className="ks-header__end">
+        <Offered name="access.Button" me={me} />
         <select className="ks-language" aria-label={t("kit.language")} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
           {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
         </select>

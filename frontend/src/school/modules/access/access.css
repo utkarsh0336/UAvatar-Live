@@ -1,0 +1,146 @@
+/* Module 8: the one button, its choices, the captions, and what the choices do to every page (store.ts puts them onto <html>).
+   Only the colours of the website (theme.css), only inline-start and inline-end. */
+
+/* ---------- The button in the header, and in a corner of the big screen ---------- */
+.ac-button { position: relative; display: inline-flex; align-items: center; gap: var(--uav-s-2); min-height: 40px; padding-inline: var(--uav-s-3) var(--uav-s-4); border: 1px solid var(--uav-border-strong);
+  border-radius: var(--uav-r-pill); background: var(--uav-surface); color: var(--uav-violet-800); font: var(--uav-fw-medium) var(--uav-fs-sm) / 1 var(--uav-font); white-space: nowrap; cursor: pointer; }
+.ac-button:hover { background: var(--uav-violet-50); border-color: var(--uav-violet-300); }
+.ac-button:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
+.ac-button svg { flex: none; }
+/* chosen help: the sign is filled, so it is seen without colour too */
+.ac-button--on { background: var(--uav-violet-700); border-color: var(--uav-violet-700); color: var(--uav-on-violet); }
+.ac-button--on:hover { background: var(--uav-violet-800); }
+.ac-button--floating { position: fixed; z-index: 15; inset-block-end: var(--uav-s-4); inset-inline-end: var(--uav-s-4); min-width: 48px; min-height: 48px; justify-content: center; padding: 0;
+  border-color: var(--uav-glass-border); background: rgba(17, 24, 39, 0.72); color: #fff; opacity: 0.7; backdrop-filter: blur(6px); }
+.ac-button--floating:hover, .ac-button--floating:focus-visible { opacity: 1; background: rgba(17, 24, 39, 0.9); }
+.ac-button--floating .ac-button__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 820px) {
+  .ac-button { min-width: 44px; min-height: 44px; justify-content: center; padding: 0; }
+  .ac-button__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* ---------- The choices ---------- */
+.uav-dialog:has(.ac-panel) { width: min(94vw, 38rem); }
+.ac-panel { display: grid; gap: var(--uav-s-5); margin-block-start: var(--uav-s-4); }
+.ac-part { display: grid; gap: var(--uav-s-3); padding-block-end: var(--uav-s-5); border-block-end: 1px solid var(--uav-border); }
+.ac-part h2 { font-size: var(--uav-fs-lg); }
+.ac-note { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.ac-muted { color: var(--uav-muted); }
+.ac-group { display: grid; gap: var(--uav-s-3); margin: 0; padding: 0; border: 0; min-width: 0; }
+.ac-group:disabled { opacity: 0.55; }
+.ac-choice { display: grid; gap: var(--uav-s-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.ac-choice legend { padding: 0; margin-block-end: var(--uav-s-2); font-weight: var(--uav-fw-medium); }
+.ac-choice__row { display: flex; flex-wrap: wrap; gap: var(--uav-s-2); }
+.ac-option { position: relative; display: inline-flex; }
+.ac-option input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.ac-option > span { display: inline-flex; align-items: center; gap: var(--uav-s-2); min-height: 44px; padding: var(--uav-s-2) var(--uav-s-4); border: 1px solid var(--uav-border-strong);
+  border-radius: var(--uav-r-pill); background: var(--uav-surface); color: var(--uav-ink-2); font-weight: var(--uav-fw-medium); line-height: 1.2; }
+.ac-option:hover > span { border-color: var(--uav-violet-600); }
+.ac-option input:checked + span { border-color: var(--uav-ink); background: var(--uav-ink); color: var(--uav-on-violet); }
+.ac-option input:focus-visible + span { box-shadow: var(--uav-focus-ring); }
+.ac-option input:disabled { cursor: default; }
+.ac-size { line-height: 1; }
+.ac-swatch { display: inline-grid; place-items: center; min-width: 2.2em; padding: 2px 6px; border-radius: var(--uav-r-sm); font-style: normal; font-weight: var(--uav-fw-bold); }
+.ac-kept { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.ac-panel__end { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--uav-s-3); }
+/* in the dialog "Done" never scrolls away, also with 200 % text */
+.uav-dialog .ac-panel__end { position: sticky; bottom: calc(-1 * var(--uav-s-8)); margin-block-end: calc(-1 * var(--uav-s-8)); padding-block: var(--uav-s-3) var(--uav-s-8); background: var(--uav-surface); border-block-start: 1px solid var(--uav-border); }
+
+/* ---------- The page /access ---------- */
+.ac-page { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--uav-s-5); align-items: start; }
+.ac-page .ac-panel { margin: 0; }
+.ac-side { display: grid; gap: var(--uav-s-5); }
+/* in the flow, not on top of each other: with large text the stage grows, and "AI teacher" is never covered by the caption */
+.ac-stage { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--uav-s-3); margin: 0; padding: var(--uav-s-3);
+  box-sizing: border-box; inline-size: 100%; min-inline-size: 0; aspect-ratio: 16 / 9; /* the width is the column's: a tall caption makes it taller, never wider than the phone */
+  border-radius: var(--uav-r-lg); background: var(--uav-stage); }
+.ac-stage__tag { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--uav-r-pill);
+  background: rgba(17, 24, 39, 0.72); color: #fff; font-size: var(--uav-fs-sm); font-weight: var(--uav-fw-semibold); }
+.ac-stage__caption { display: flex; justify-content: center; width: 90%; margin-block: auto 2%; }
+.ac-stage[data-place="top"] .ac-stage__caption { margin-block: 4% auto; }
+.ac-stage__off { padding: 4px 12px; border-radius: var(--uav-r-md); background: rgba(17, 24, 39, 0.72); color: #fff; font-size: var(--uav-fs-sm); }
+.ac-pick { max-width: 360px; }
+@media (max-width: 1100px) { .ac-page { grid-template-columns: 1fr; } }
+
+/* ---------- Captions, as each person set them. Three classes beat the classroom's own `.cl-caption > *`, whatever comes first. ---------- */
+.ac-caption.ac-caption.ac-caption { display: inline; max-width: 100%; margin: 0; padding: 0.3em 0.8em; border-radius: var(--uav-r-md); font-size: calc(clamp(0.95rem, 2vw, 2.2rem) * var(--ac-size, 1));
+  line-height: 1.35; text-align: center; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.cl-stage--small .ac-caption.ac-caption.ac-caption, .ac-stage .ac-caption.ac-caption.ac-caption { font-size: calc(clamp(0.85rem, 1.6vw, 1.1rem) * var(--ac-size, 1)); }
+.ac-caption--light, .ac-caption.ac-caption--light.ac-caption { background: rgba(0, 0, 0, 0.82); color: #fff; }      /* 16:1 */
+.ac-caption--yellow, .ac-caption.ac-caption--yellow.ac-caption { background: #000; color: #ffe14d; }              /* 16:1 */
+.ac-caption--dark, .ac-caption.ac-caption--dark.ac-caption { background: #fff; color: var(--uav-ink); }            /* 17:1 */
+.ac-caption__sign { display: inline-grid; place-items: center; margin-inline-end: 0.4em; vertical-align: -0.1em; opacity: 0.9; }
+.ac-caption__sign svg { width: 0.85em; height: 0.85em; }
+.ac-caption__who { font-weight: var(--uav-fw-semibold); }
+/* the place: the box of the classroom follows the caption inside it */
+.cl-caption:has(> .ac-caption[data-place="top"]) { bottom: auto; top: 12%; }
+
+/* ---------- Text size: everything is in rem, so the whole page grows with it ---------- */
+html[data-text-size="1.25"] { font-size: 125%; }
+html[data-text-size="1.5"] { font-size: 150%; }
+html[data-text-size="2"] { font-size: 200%; }
+/* With large text the page needs its room earlier: the menu goes above it and a table becomes cards, as on a phone (WCAG 1.4.4, 1.4.10). */
+@media (max-width: 1100px) { html[data-text-size="1.25"] .ac-page { grid-template-columns: 1fr; } }
+/* Where the menu stays at the side, its column grows with the words in it (15.5rem is the kit's 248 px at the normal size) */
+@media (min-width: 821px) { html[data-text-size="1.25"] .ks-app:not(.ks-app--plain) { grid-template-columns: 15.5rem 1fr; } }
+@media (min-width: 1681px) { html:is([data-text-size="1.5"], [data-text-size="2"]) .ks-app:not(.ks-app--plain) { grid-template-columns: 15.5rem 1fr; } }
+@media (max-width: 1680px) {
+  html[data-text-size="2"] .ks-app, html[data-text-size="1.5"] .ks-app { grid-template: "head" auto "menu" auto "main" 1fr / 1fr; }
+  html:is([data-text-size="2"], [data-text-size="1.5"]) .ks-menu { border-inline-end: 0; border-block-end: 1px solid var(--uav-border); overflow-x: auto; padding-block: var(--uav-s-2); }
+  html:is([data-text-size="2"], [data-text-size="1.5"]) .ks-menu ul { display: flex; }
+  html:is([data-text-size="2"], [data-text-size="1.5"]) .ks-menu a { white-space: nowrap; }
+  html:is([data-text-size="2"], [data-text-size="1.5"]) .ks-main { padding: var(--uav-s-5) var(--uav-s-4) var(--uav-s-12); }
+  html:is([data-text-size="2"], [data-text-size="1.5"]) .ks-me { display: none; }
+  html[data-text-size="2"] .ks-header { flex-wrap: wrap; padding-inline: var(--uav-s-4); }
+  html[data-text-size="2"] .ac-page { grid-template-columns: 1fr; }
+  html[data-text-size="2"] .ks-table, html[data-text-size="2"] .ks-table tbody, html[data-text-size="2"] .ks-table tr, html[data-text-size="2"] .ks-table td { display: block; }
+  html[data-text-size="2"] .ks-table { position: relative; }
+  html[data-text-size="2"] .ks-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  html[data-text-size="2"] .ks-table tr + tr { border-block-start: 8px solid var(--uav-bg); }
+  html[data-text-size="2"] :is(.ks-table td, .ks-table .ks-number) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--uav-s-4); text-align: end; }
+  html[data-text-size="2"] .ks-table td::before { content: attr(data-title); color: var(--uav-muted); font-size: var(--uav-fs-sm); text-align: start; }
+}
+html[data-text-size="2"] .uav-dialog:has(.ac-panel) { width: min(96vw, 60rem); }
+/* the signs grow with the text; the link "to the content" stays out of sight until it has the focus */
+html[data-text-size] :is(.ks-menu, .ks-card--link, .ks-head, .ks-notice) svg { width: 1.25em; height: 1.25em; }
+html[data-text-size] .ks-skip:not(:focus) { top: -20em; }
+
+/* ---------- High contrast: the colours of the website, darker and with firmer lines (all text at least 7:1) ---------- */
+html[data-contrast] {
+  --uav-ink: #000000;
+  --uav-ink-2: #111827;
+  --uav-muted: #1f2937;
+  --uav-border: #4b5563;
+  --uav-border-strong: #111827;
+  --uav-bg: #ffffff;
+  --uav-violet-600: #5b21b6;
+  --uav-violet-700: #5b21b6;
+  --uav-violet-800: #4c1d95;
+  --uav-violet-900: #2e1065;
+  --uav-violet-100: #e4dcfd;
+  --uav-violet-50: #f1ecfe;
+  --uav-success: #14532d;
+  --uav-warning-ink: #713f12;
+  --uav-danger: #b91c1c;
+  --uav-danger-ink: #7f1d1d;
+  --uav-shadow-card: none;
+  --uav-focus-ring: 0 0 0 3px #ffffff, 0 0 0 6px #000000;
+}
+html[data-contrast] :is(.ks-card, .ks-table, .uav-input, .ks-tab, .ks-pager button, .ac-option span, .ks-language) { border-width: 2px; }
+html[data-contrast] .uav-btn--secondary { border: 2px solid var(--uav-violet-800); }
+html[data-contrast] .uav-btn--ghost { text-decoration: underline; text-underline-offset: 3px; }
+html[data-contrast] :is(.ks-main, .uav-dialog) a:not(.uav-btn, .ks-card--link) { text-decoration: underline; text-underline-offset: 3px; }
+html[data-contrast] .ks-pill { box-shadow: inset 0 0 0 1px currentColor; }
+html[data-contrast] .uav-input::placeholder { color: #374151; }
+html[data-contrast] .ks-menu a[aria-current] { box-shadow: inset 0 0 0 2px var(--uav-violet-900); }
+
+/* ---------- Simple mode: simpler words (texts "<key>.simple"), fewer things, larger targets, nothing that moves. Every function stays. ---------- */
+html[data-simple] { --uav-dur: 0ms; }
+html[data-simple] *, html[data-simple] *::before, html[data-simple] *::after { animation: none !important; transition: none !important; }
+/* `.ks-more`: what is only more to read, never a button or a field. Any module may mark its extra notes with it. */
+html[data-simple] .ks-more { display: none !important; }
+html[data-simple] .uav-btn { min-height: 52px; font-size: var(--uav-fs-lg); }
+html[data-simple] .ks-menu a { min-height: 52px; font-size: var(--uav-fs-lg); }
+html[data-simple] .ks-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+html[data-simple] .ks-card--link { padding: var(--uav-s-6); font-size: var(--uav-fs-lg); }
+html[data-simple] .ks-head p { font-size: var(--uav-fs-lg); }
