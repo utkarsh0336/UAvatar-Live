@@ -34,6 +34,8 @@ select core.protect('learning.quiz'), core.link('learning.quiz', 'class_id', 'co
 
 `core.protect` builds the wall between the schools and notes changes and deletions for the classroom boxes. `core.link` instead of `references`: it also makes sure that both rows belong to the same school. For what may only grow: `core.append_only`. The tests check all tables of all modules.
 
+**Every column goes into the data map** (module 14, PDF 9.2 to 9.4): `school/modules/<name>/data.json`, in the form of `docs/school/security/data.json`: for each table its group, where it lives, how long it stays (`keep`, and the `clock` column the days count from), and each column with its kind of data. `python -m school.modules.safety draft` prints a start; `python -m school test safety` says what is missing.
+
 **Common tables** (`school/core/migrations/0001_core.sql`): school, person, role, guardian_of, year, subject, class, class_student, teaches, slot, avatar, device, lesson, session, event, audit. Everybody may read them; module 3 writes the lists, module 2 writes `session`, module 4 writes `lesson`.
 
 **Practice schools** (`school/demo.py`): Haifa and Bergen, each with two classes, twelve students, one given lesson with 42 answers. Stand for somebody with the header `X-Stand-In: teacher@haifa`, or choose him on the sign-in page. `teacher` leads 8A and teaches there, `teacher2` teaches only 8B, `parent` belongs to `student1`, `trustee` sees nobody.
@@ -59,7 +61,7 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `box.mode(c, session_id)` | M09, 9.3 | `online`, `weak` or `offline` | `"online"` |
 | `licences.allows(c, school_id, what)` | M12, 12.1 | True for `session`, `student`, `camera`, `assistant`, `api` | `True` in practice |
 | `machines.face(c, session_id)` | M15, 15.2 | `{"state": "starting", "ready", "waiting" or "none", "address": str, "wait": seconds}` | `{"state": "none", "address": "", "wait": 0}`: the practice teacher |
-| `safety.keep_days(kind)` | M14, 14.1 | days until deletion | `365` |
+| `safety.keep_days(kind)` | M14, 14.1 | days until deletion; `None` when it has no fixed end (it goes with the person, the contract or the licence). The kinds stand under `keep` in docs/school/security/data.json, e.g. `sign_in_try` 90, `learning_record` 730, `audit` 730 | `365` |
 | `languages.of(c, person_id)` | M07, 7.1 | `"en"`, `"he"` or `"ar"`: the language in which this person reads the pages and the avatar speaks with him (his choice on the page "Languages", else his own, else that of the school) | `"en"` |
 | `<module>.export_person(c, person_id)` | every module with data of a person | a dictionary with everything it holds about him | `{}` |
 | `classroom.send(c, session_id, kind, data, to="all")` | M02, 2.1 | sends to the screens of a session: `all`, `teacher`, `students` or one person's id | `None` |

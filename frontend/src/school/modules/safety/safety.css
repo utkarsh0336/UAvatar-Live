@@ -1,0 +1,27 @@
+/* The pages of module 14, in the look of the website. Only inline-start and inline-end: every page also works from right to left. */
+.sf-jump { display: flex; flex-wrap: wrap; gap: var(--uav-s-2); }
+.sf-jump a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--uav-s-4); border-radius: var(--uav-r-pill); background: var(--uav-violet-50); border: 1px solid var(--uav-violet-100); color: var(--uav-violet-900); font-weight: var(--uav-fw-semibold); text-decoration: none; }
+.sf-jump a:hover { border-color: var(--uav-violet-300); }
+.sf-group { scroll-margin-top: 90px; }
+.sf-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--uav-s-4); margin: 0; }
+.sf-facts div { display: grid; gap: var(--uav-s-1); padding: var(--uav-s-4); background: var(--uav-violet-50); border-radius: var(--uav-r-md); }
+.sf-facts dt { font-size: var(--uav-fs-sm); font-weight: var(--uav-fw-semibold); color: var(--uav-violet-900); }
+.sf-facts dd { margin: 0; }
+.sf-kinds { display: flex; flex-wrap: wrap; gap: var(--uav-s-1); }
+.sf-mono { font-family: var(--uav-mono); font-size: var(--uav-fs-sm); }
+.sf-break { word-break: break-word; }
+.sf-muted, .sf-where { color: var(--uav-muted); }
+.sf-where { font-size: var(--uav-fs-sm); }
+.sf-columns { display: grid; gap: var(--uav-s-3); padding: var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); }
+.sf-columns h3, .sf-small-head { font-size: var(--uav-fs-md); }
+.sf-columns ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--uav-s-2) var(--uav-s-5); padding: 0; margin: 0; list-style: none; }
+.sf-columns li { display: flex; justify-content: space-between; gap: var(--uav-s-3); padding-block: var(--uav-s-1); border-block-end: 1px dashed var(--uav-border); }
+.sf-file { display: grid; gap: var(--uav-s-1); padding: var(--uav-s-4); border-inline-start: 4px solid var(--uav-violet-300); background: var(--uav-surface); border-radius: var(--uav-r-sm); }
+.sf-file span { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.sf-lead { font-size: var(--uav-fs-lg); font-weight: var(--uav-fw-semibold); }
+.sf-checks { display: grid; gap: var(--uav-s-1); padding-inline-start: var(--uav-s-5); margin: 0; }
+.sf-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--uav-s-4); align-items: end; }
+.sf-filters__do { grid-column: 1 / -1; }
+.sf-detail { display: block; max-width: 42ch; font-size: var(--uav-fs-sm); color: var(--uav-muted); word-break: break-word; }
+.sf-kinds .ks-pill { white-space: normal; }
+.sf-what { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2); }
