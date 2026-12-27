@@ -379,6 +379,42 @@ class TheOrder(unittest.TestCase):
         count, why, error = self.tries_of_the_middle(bare[:4] + [(1.05, 0.83)] + bare[:3])
         self.assertEqual((count, error), (8, ""))  # the fifth is good: the clip goes on
 
+    def test_one_unclear_try_of_the_half_turn_does_not_end_the_others(self):
+        asked = []
+
+        def ask(what, how):
+            asked.append(how)
+            Image.new("RGB", (1024, 1024), (0, 177, 64)).save(how["to"])
+
+        figure_ = np.zeros((960, 960, 4), np.uint8)
+        framed = [figure.Unclear("the head and the shoulders are not clear"), (figure_, 0.0), (figure_, 0.0), (figure_, 0.0)]
+        with tempfile.TemporaryDirectory() as folder:
+            room = Path(folder)
+            front = room / "front.jpg"
+            front.write_bytes(drawn())
+            with mock.patch.object(look_back, "half_turned", return_value=(figure_, (500, 400))), mock.patch.object(look_back, "_cut_out", return_value=figure_), \
+                    mock.patch.object(look_back, "_framed", side_effect=framed), mock.patch.object(look_back, "good_half", side_effect=[None, 0.71, None]), \
+                    mock.patch.object(look_back.HAND, "ask", side_effect=ask), mock.patch.object(look_back.photos, "face_print", return_value=np.ones(4)), \
+                    mock.patch.multiple(figure, outline=mock.DEFAULT, down=mock.DEFAULT, move=mock.DEFAULT, on_green=mock.DEFAULT, wider=mock.DEFAULT, clean=mock.DEFAULT) as fake:
+                fake["on_green"].return_value = Image.new("RGB", (1024, 1024), (0, 177, 64))
+                fake["down"].return_value = figure_
+                made = look_back.make_half(front, front, front, front, "man", 2, room)
+                why = json.loads((room / "why.json").read_text("utf-8"))
+            self.assertEqual((made.name, len(asked)), ("middle.png", 4))
+        self.assertEqual([w["refused"] for w in why], ["unclear: the head and the shoulders are not clear", "not good as a half turn (stylus, face or left edge)",
+                                                       "not good as a half turn (stylus, face or left edge)"])
+
+    def test_both_ways_makes_the_way_back_and_does_not_play_the_way_there_backwards(self):
+        from ..steps import clips as clips_
+
+        job = mock.Mock(item="back_2", settings={"there_and_back": True, "both_ways": True, "back_text": "He turns back.", "frames": 81, "seed": 11, "person": "man"},
+                        inputs={"first": "first.png", "last": "last.png", "middle": "middle.png", "front": "front.png"})
+        with mock.patch.object(clips_, "_through", return_value={"seconds": 1}) as through, mock.patch.object(clips_.HAND, "ask") as asked:
+            clips_.film(job, Path("in"), Path("out/raw.npy"))
+        asked.assert_not_called()
+        self.assertEqual(through.call_args.args[:2], ([Path("in/first.png"), Path("in/middle.png"), Path("in/last.png")], 41))
+        self.assertEqual(through.call_args.kwargs, {"end": "He turns back."})
+
     def test_the_text_keeps_the_sleeve(self):
         for text in (look_back.TEXT, look_back.TURN):
             self.assertIn("not rolled up", text)

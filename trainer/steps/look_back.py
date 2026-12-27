@@ -82,10 +82,14 @@ def make(pose: Path, looking: Path | None, half: Path | None, front: Path, perso
         HAND.ask("pictures", {"text": text.format(person=person), "pictures": given, "seed": 100 * seed + n, "width": f.WIDE, "height": f.WIDE, "to": str(raw)})
         with Image.open(raw) as p:
             picture = p.convert("RGB")
-        figure, around = f.pieces(f.cut(picture))
-        edge = (f.WIDE - f.SIDE) // 2
-        figure = f.coloured_like(f.soft(f.clean(figure), picture), before)[:f.SIDE, edge:edge + f.SIDE]
-        now, mine, head = tip_of(figure), photos.face_print(f.on_green(figure)), f.face(figure)
+        try:  # one try in which nobody, no face or no stylus can be found is one refused try, not the end of the middle
+            figure, around = f.pieces(f.cut(picture))
+            edge = (f.WIDE - f.SIDE) // 2
+            figure = f.coloured_like(f.soft(f.clean(figure), picture), before)[:f.SIDE, edge:edge + f.SIDE]
+            now, mine, head = tip_of(figure), photos.face_print(f.on_green(figure)), f.face(figure)
+        except f.Unclear as e:
+            why.append({"try": n + 1, "refused": f"unclear: {e}"})
+            continue
         if wrong := refused(now, wanted, mine, head, around, None if text == TURN else begun(start, figure)):
             why.append({"try": n + 1} | wrong)
             continue
@@ -292,19 +296,29 @@ def make_half(ready: Path, writing: Path, half: Path, front: Path, person: str, 
         with Image.open(file) as p:
             pictures.append(np.array(p.convert("RGBA")))
     start, wanted = half_turned(*pictures, f.clean(_cut_out(half, folder)))
-    begin, known, good = folder / "middle-start.png", photos.face_print(photos.open_photo(half)), []
+    begin, known, good, why = folder / "middle-start.png", photos.face_print(photos.open_photo(half)), [], []
     f.on_green(f.wider(start)).save(begin)
     before = Image.open(begin).convert("RGB")
-    for n in range(TRIES):
+    for n in range(TRIES + MORE):
+        if n == TRIES and good:
+            break
         raw = folder / f"middle-{n + 1}.png"
         HAND.ask("pictures", {"text": HALF.format(person=person), "pictures": [str(begin)], "seed": 100 * seed + n + 1, "width": f.WIDE, "height": f.WIDE, "to": str(raw)})
-        with Image.open(raw) as p:
-            figure = _framed(p.convert("RGB"), before)[0]  # what the model painted beside the person, a board, is gone here
-        figure = f.down(f.move(figure, 1, 0, f.outline(start).top - f.outline(figure).top), 0.05)
-        if (score := good_half(start, figure, wanted, known)) is not None:
-            good.append((score, n, figure))
+        try:  # in step b (27 December) the second try had no clear head and shoulders, and that ended the whole middle after two of four tries
+            with Image.open(raw) as p:
+                figure = _framed(p.convert("RGB"), before)[0]  # what the model painted beside the person, a board, is gone here
+            figure = f.down(f.move(figure, 1, 0, f.outline(start).top - f.outline(figure).top), 0.05)
+            score = good_half(start, figure, wanted, known)
+        except f.Unclear as e:
+            why.append({"try": n + 1, "refused": f"unclear: {e}"})
+            continue
+        if score is None:
+            why.append({"try": n + 1, "refused": "not good as a half turn (stylus, face or left edge)"})
+            continue
+        good.append((score, n, figure))
+    (folder / "why.json").write_text(json.dumps(why, indent=1), "utf-8")
     if not good:
-        raise ValueError("No picture of the middle of this turn is good enough")
+        raise ValueError(f"No picture of the middle of this turn is good enough: {said(why)}")
     Image.fromarray(max(good, key=lambda g: g[0])[2]).save(to := folder / "middle.png")
     return to
 
