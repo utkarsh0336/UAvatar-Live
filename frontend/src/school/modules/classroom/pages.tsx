@@ -155,7 +155,9 @@ function JoinByQr({ params }: { params: Record<string, string> }) {
 
 function Screen({ params }: { params: Record<string, string> }) {
   const { t } = useTexts();
-  const lesson = useLesson(params.id, "board");
+  // a question of a quiz in class (module 5) comes with kind "quiz" to the board too: shown over the stage, never with its answer
+  const [quiz, setQuiz] = useState<Record<string, unknown> | null>(null);
+  const lesson = useLesson(params.id, "board", (m) => void (m.kind === "quiz" && setQuiz((m.data.question as Record<string, unknown>) ?? null)));
   const [asking, setAsking] = useState(false);
   const [qr, setQr] = useState("");
   const [showCode, setShowCode] = useState(true);
@@ -184,7 +186,10 @@ function Screen({ params }: { params: Record<string, string> }) {
   return (
     <div className="cl-screen">
       <h1 className="ks-hidden">{s ? `${s.lesson_title} · ${s.class_name}` : t("classroom.screen")}</h1>
-      <div className="cl-screen__stage"><Stage lesson={lesson} sound /></div>
+      <div className="cl-screen__stage">
+        <Stage lesson={lesson} sound />
+        {quiz && <div className="cl-screen__quiz"><Offered name="learning.Board" question={quiz} /></div>}
+      </div>
       {s && (
         <div className="cl-screen__bar">
           {showCode && s.state !== "ended" && (

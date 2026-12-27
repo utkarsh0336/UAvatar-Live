@@ -32,6 +32,9 @@
 .cl-screen { box-sizing: border-box; height: 100dvh; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: var(--uav-s-3); padding: var(--uav-s-4); background: var(--uav-stage); }
 .cl-screen__stage { min-height: 0; container-type: size; display: grid; place-items: center; }
 .cl-screen .cl-stage { width: min(100cqw, 100cqh * 16 / 9); box-shadow: var(--uav-shadow-pop); }
+/* A question of a quiz in class (module 5) over the stage, never with its answer. */
+.cl-screen__stage > * { grid-area: 1 / 1; }
+.cl-screen__quiz { z-index: 1; width: min(100%, 1100px); max-height: 100%; overflow: auto; }
 .cl-screen--wrong { height: auto; min-height: 100dvh; display: block; color: #fff; }
 .cl-screen--wrong a, .cl-screen__over a { color: #fff; }
 .cl-screen__over { margin: 0; color: #fff; font-size: var(--uav-fs-lg); }
