@@ -103,6 +103,8 @@ def student(c: psycopg.Connection, me: Person, student_id: str, since: date | No
     found = [s for s in count.held(c, classes, since, until) if count.belongs(row, s["day"])]
     there = count.present(c, [s["id"] for s in found])
     did = count.doings(c, [student_id], since, until)[student_id]
+    if not did["homework"] and not count.homework_given(c, classes, since, until):
+        did["homework"] = None  # nothing was given: no number
     subject_names, topic_names = count.subjects(c), count.topic_names(c, {r["subject"] for r in rows})
     by_subject: dict[str | None, list[dict]] = defaultdict(list)
     for r in rows:
@@ -140,6 +142,7 @@ def klass(c: psycopg.Connection, me: Person, class_id: str, since: date | None =
     rows = [r for r in count.answers(c, ids, since, until) if r["class"] == class_id]
     seats = count.places(found, members, count.present(c, [s["id"] for s in found]))
     did = count.doings(c, ids, since, until, classes=[class_id])
+    homework = sum(did[i]["homework"] for i in ids) if count.homework_given(c, [class_id], since, until) else None  # nothing was given: no number
     subject_names, topic_names = count.subjects(c), count.topic_names(c, {r["subject"] for r in rows})
     by_person = defaultdict(list)
     for r in rows:
@@ -156,7 +159,7 @@ def klass(c: psycopg.Connection, me: Person, class_id: str, since: date | None =
     lessons = count.lessons(found, rows, seats)
     return {"practice": practice(), "rules": RULES, "period": stamp(c, since, until), "class": {**info, "students": _now_in(members)}, "home": count.at_home(rows),
             "totals": {**tally(rows), "held": len(found), "present": sum(x["present"] for x in lessons), "expected": sum(x["enrolled"] for x in lessons),
-                       "hands": sum(did[i]["hands"] for i in ids), "questions": sum(did[i]["questions"] for i in ids), "homework": sum(did[i]["homework"] for i in ids)},
+                       "hands": sum(did[i]["hands"] for i in ids), "questions": sum(did[i]["questions"] for i in ids), "homework": homework},
             "topics": count.topics_of_class(rows, topic_names, subject_names), "students": students, "lessons": lessons[::-1], "weeks": count.weeks(rows)}
 
 
@@ -397,7 +400,7 @@ def last_day(c: psycopg.Connection, me: Person, level: str, classes: list[str]) 
     """The last day with a lesson that this person sees on this level (for a teacher his own lessons), up to latest(); without one, latest()."""
     zone, end = count.zone(c), latest(c, level)
     row = c.execute("""select max((started_at at time zone %(z)s)::date) as last from core.session
-                       where started_at is not null and class_id = any(%(classes)s::uuid[]) and (%(teacher)s::uuid is null or teacher_id = %(teacher)s::uuid)
+                       where started_at is not null and state = 'ended' and class_id = any(%(classes)s::uuid[]) and (%(teacher)s::uuid is null or teacher_id = %(teacher)s::uuid)
                          and (started_at at time zone %(z)s)::date <= %(end)s""",
                     {"z": zone, "classes": classes, "teacher": me.id if level == "teacher" else None, "end": end}).fetchone()
     return row["last"] or end
@@ -463,7 +466,7 @@ def day(c: psycopg.Connection, me: Person, on: date | None, level: str) -> dict:
     def add(items: list[dict]) -> dict:
         right, wrong = sum(x["right"] for x in items), sum(x["wrong"] for x in items)
         return {"lessons": len(items), "enrolled": sum(x["enrolled"] for x in items), "present": sum(x["present"] for x in items), "answers": sum(x["answers"] for x in items),
-                "right": right, "wrong": wrong, "waiting": sum(x["waiting"] for x in items), "share": round(right / (right + wrong), 2) if right + wrong else None,
+                "right": right, "wrong": wrong, "waiting": sum(x["waiting"] for x in items), "paper": sum(x["paper"] for x in items), "share": round(right / (right + wrong), 2) if right + wrong else None,
                 "hands": sum(x["hands"] for x in items), "questions": sum(x["questions"] for x in items)}
 
     groups = []

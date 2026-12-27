@@ -34,6 +34,7 @@ test("numbers choose their form, and nothing is ever empty", () => {
   assert.match(text(all, "ar", "kit.entries", { n: 3 }), /عناصر/);
   assert.equal(text(all, "ar", "no.such.key"), "no.such.key");
   assert.equal(text({ en: { a: "Hello {name}" }, he: {}, ar: {} }, "he", "a", { name: "Dana" }), "Hello Dana");
+  assert.equal(text({ en: {}, he: { a: "המורה ה-AI" }, ar: {} }, "he", "a"), "המורה ה-\u2060AI", "no line breaks between the article and AI");
 });
 
 test("simple mode (module 8): simpler words where a module gives them, else the text itself", () => {

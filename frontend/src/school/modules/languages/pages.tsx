@@ -149,7 +149,8 @@ function Texts() {
   const { t, language } = useTexts();
   const { data, error, again } = useCall<{ module: string; en: number; he: number; ar: number }[]>("/languages/texts");
   if (!data) return error ? <Wrong error={error} again={again} /> : <Busy />;
-  const name = (module: string) => (module === "kit" ? t("languages.texts.kit") : t(`${module}.title`) === `${module}.title` ? module : t(`${module}.title`));
+  /** The title of the module, or that of its start page (home has only pages). */
+  const name = (module: string) => (module === "kit" ? t("languages.texts.kit") : t([`${module}.title`, `${module}.start.title`].find((key) => t(key) !== key) ?? module));
   const sum = (code: "en" | "he" | "ar") => data.reduce((all, m) => all + m[code], 0);
   return (
     <>

@@ -278,7 +278,9 @@ def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
     suggestion = next(a for a in marks["answers"] if a["question_id"] == text["id"])
     assert (suggestion["mark"]["how"], suggestion["mark"]["final"], suggestion["mark"]["points"]) == ("rubric", False, 1)
     assert suggestion["mark"]["why"]["found"][0]["words"] == "subtract 5"
-    student = next(s for s in marks["students"] if s["name"] == "Noam")
+    student = next(s for s in marks["students"] if s["name"].startswith("Noam "))
+    in_report = client.get(f"/reports/class/{klass(client, as_, T, '8A')}", headers=as_(T)).json()["students"]
+    assert {s["name"] for s in marks["students"]} == {s["name"] for s in in_report}, "the full names, as in the reports: two of the same first name are told apart"
     assert (student["answered"], student["waiting"]) == (2, 1)
     no = client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T)).json()
     assert no["code"] == "marks_waiting", "a suggestion without a yes stops it"
@@ -320,7 +322,7 @@ def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
 
 
 
-def test_the_reports_count_a_mark_only_when_the_teacher_gave_it_out(client, as_, made):
+def test_the_reports_count_a_mark_only_when_the_teacher_gave_it_out(client, as_, made, haifa):
     """Module 6 and the start pages of module 1: an answer of a quiz counts in every report and on every start page as answered and waiting until the
     teacher gives the marks out; then by his word: a calculated right answer he set to 0 points is wrong, a written answer he marked by hand is right.
     The trustee never sees a quiz at home; the start pages of the teacher, the office and the trustee count lessons only, and the teacher's names the answers
@@ -358,6 +360,9 @@ def test_the_reports_count_a_mark_only_when_the_teacher_gave_it_out(client, as_,
     (s_marked, s_waiting, s_right), (child_marked, child_right) = start_before["student"], start_before["parent"]
     start_open = home()
     assert start_open["student"] == (s_marked, s_waiting + 2, s_right) and start_open["parent"] == (child_marked, child_right), "start page: answered and waiting"
+    assert start_open["student"][1] == open_["student"][3], "his start page and his report name the same number"
+    with db.school(haifa) as c:  # an answer on paper without a mark: no page here gives it one, so it waits for nobody here
+        assert c.execute(f"select {offers.waits_sql('e')} as waits from (select '{{\"quiz\": \"Maths quiz on paper\", \"right\": null}}'::jsonb as data, null::uuid as person_id) e").fetchone()["waits"] is False
     assert all(start_open[who] == start_before[who] for who in ("admin@haifa", "trustee@haifa"))
     assert start_open[T] == [n | ({"n": n["n"] + 1} if n["key"] == "to_mark" else {}) for n in start_before[T]], "only the written answer waits for the teacher's mark"
     do(client, as_, quiz, "close")

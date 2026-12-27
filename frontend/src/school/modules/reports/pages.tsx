@@ -19,7 +19,9 @@ interface Tally {
   answers: number;
   right: number;
   wrong: number;
+  /** without a mark: `waiting` for the teacher in this app, `paper` where no page here could give one */
   waiting: number;
+  paper: number;
   share: number | null;
 }
 interface Week extends Tally {
@@ -319,7 +321,8 @@ interface StudentData {
   rules: Rules;
   period: Stamp;
   student: { id: string; name: string; classes: string; left_on: string | null };
-  totals: Tally & { held: number; present: number; hands: number; questions: number; homework: number };
+  /** homework null: nothing was given, so no number */
+  totals: Tally & { held: number; present: number; hands: number; questions: number; homework: number | null };
   subjects: (Tally & { id: string | null; name: string; topics: (Tally & { code: string; name: string; level: number | null; word: Word })[] })[];
   lessons: Lesson[];
   home: Tally;
@@ -344,10 +347,10 @@ function StudentReport({ id }: { id: string }) {
       <Tools excel={`/reports/excel/student?id=${id}${period.query ? `&${period.query}` : ""}`} period={period} />
       <Stats items={[
         { label: t("reports.answers"), value: n(s.answers), hint: t("reports.right_wrong", { right: n(s.right), wrong: n(s.wrong) }) },
-        { label: t("reports.share"), value: pct(s.share), hint: s.waiting ? t("reports.waiting", { n: s.waiting }) : undefined },
+        { label: t("reports.share"), value: pct(s.share), hint: [s.waiting && t("reports.waiting", { n: s.waiting }), s.paper && t("reports.paper", { n: s.paper })].filter(Boolean).join(" · ") || undefined },
         { label: t("reports.present"), value: t("reports.of", { a: n(s.present), b: n(s.held) }), hint: t("reports.lessons_held") },
         { label: t("reports.taking_part"), value: n(s.hands + s.questions), hint: t("reports.hands_questions", { hands: n(s.hands), questions: n(s.questions) }) },
-        { label: t("reports.homework"), value: n(s.homework) },
+        ...(s.homework === null ? [] : [{ label: t("reports.homework"), value: n(s.homework) }]),
       ]} />
       <Rule rules={data.rules} />
       {data.subjects.length ? data.subjects.map((sub) => (
@@ -373,7 +376,7 @@ interface ClassData {
   rules: Rules;
   period: Stamp;
   class: { id: string; name: string; grade: number; in_charge: string; students: number };
-  totals: Tally & { held: number; present: number; expected: number; hands: number; questions: number; homework: number };
+  totals: Tally & { held: number; present: number; expected: number; hands: number; questions: number; homework: number | null };
   topics: Topic[];
   students: (Tally & { id: string; name: string; left_on: string | null; present: number; held: number; hands: number; questions: number; homework: number; sure: number; more_practice: number })[];
   lessons: Lesson[];
@@ -400,7 +403,7 @@ function ClassReport({ params }: { params: Record<string, string> }) {
         { label: t("reports.share"), value: pct(s.share) },
         { label: t("reports.attendance"), value: pct(s.expected ? s.present / s.expected : null), hint: t("reports.lessons_n", { n: s.held }) },
         { label: t("reports.taking_part"), value: n(s.hands + s.questions), hint: t("reports.hands_questions", { hands: n(s.hands), questions: n(s.questions) }) },
-        { label: t("reports.homework"), value: n(s.homework) },
+        ...(s.homework === null ? [] : [{ label: t("reports.homework"), value: n(s.homework) }]),
       ]} />
       <Rule rules={data.rules} />
       <Topics topics={data.topics} />

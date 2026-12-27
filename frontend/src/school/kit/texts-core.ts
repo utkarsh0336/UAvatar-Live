@@ -21,9 +21,11 @@ export function text(all: Record<Language, Texts>, language: Language, key: stri
   }
   const forms = "n" in values ? [`${key}.${new Intl.PluralRules(language).select(Number(values.n))}`, `${key}.other`, key] : [key];
   const found = [all[language], all.en].flatMap((texts) => forms.map((f) => texts[f])).find((t) => t !== undefined);
-  return (found ?? key).replace(/\{(\w+)\}/g, (whole, name: string) => {
+  const said = (found ?? key).replace(/\{(\w+)\}/g, (whole, name: string) => {
     const value = values[name];
     if (value === undefined) return whole;
     return typeof value === "number" ? new Intl.NumberFormat(language).format(value) : value;
   });
+  // Hebrew joins its article to "AI" with a hyphen, and a line must not break there: a word joiner, which nobody sees, holds the two together
+  return said.replace(/([\u05d0-\u05ea]-)(?=AI\b)/g, "$1\u2060");
 }

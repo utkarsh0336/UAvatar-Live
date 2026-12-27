@@ -49,6 +49,12 @@ def to_mark(c: psycopg.Connection, person_id: str) -> int:
 QUIZ_ID = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"  # a quiz of this module is named by its id
 
 
+def waits_sql(e: str = "e") -> str:
+    """Whether one answer.given event named e waits for a mark that a teacher can give on the pages of this module: an answer to a quiz of module 5 without the
+    mark of right_sql. An answer on paper that came without a mark (the practice school of module 1) waits for nobody here, as in to_mark()."""
+    return f"({e}.data->>'quiz' ~* '{QUIZ_ID}' and {right_sql(e)} is null)"
+
+
 def right_sql(e: str = "e") -> str:
     """The rule of marks() as SQL for one answer.given event named e, for pages that count many answers at once (the start pages of module 1):
     true or false only by the newest mark of a quiz whose marks the teacher gave out, null while it waits; an answer without a quiz of this module (none,

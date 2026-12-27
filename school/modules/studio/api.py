@@ -141,6 +141,8 @@ class Detail(Mine):
     trainer: bool
     """False: module 1 does not answer. Then this holds what the school itself knows: the name, the language, the speed, the state of the last time, the lessons, the request."""
     avatar_id: UUID
+    in_use: bool = False
+    """Can a class or a lesson choose it (core.avatar.active)? A new one cannot, and the page says why."""
     look: str
     voice_words: str
     voice: str
@@ -307,7 +309,8 @@ def _detail(c: psycopg.Connection, row: dict, there: dict | None, t: trainer.Tra
     voice = next((v for v in a.get("voices", []) if v["id"] == a.get("voice")), None)
     progress = a.get("progress") or {}
     return Detail(
-        **_mine(row, there, bool(request and request["state"] == "waiting")).model_dump(), trainer=there is not None, avatar_id=row["avatar_id"], look=a.get("look", "man"), voice_words=a.get("voice_words", ""),
+        **_mine(row, there, bool(request and request["state"] == "waiting")).model_dump(), trainer=there is not None, avatar_id=row["avatar_id"],
+        in_use=bool((c.execute("select active from core.avatar where id = %s", (row["avatar_id"],)).fetchone() or {}).get("active")), look=a.get("look", "man"), voice_words=a.get("voice_words", ""),
         voice=a.get("voice", ""), first_yes=bool((a.get("yes") or {}).get("first")), consent_at=row["consent_at"], rented=row["rented"],
         seconds_left=progress.get("seconds_left"), working=progress.get("now", []), problem=((a.get("problem") or {}).get("say", "")),
         stopped=words.stopped((a.get("problem") or {}).get("say", "")), photos=[_photo(p) for p in a.get("photos", [])],

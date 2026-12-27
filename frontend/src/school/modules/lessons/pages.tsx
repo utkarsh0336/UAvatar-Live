@@ -78,7 +78,7 @@ interface Chapter {
 }
 
 const STATE_KIND = { draft: "warning", checked: "info", approved: "good", withdrawn: "bad" } as const;
-const REVIEW_KIND = { waits: "warning", yes: "good", no: "bad" } as const;
+const REVIEW_KIND = { waits: "warning", not_read: "info", yes: "good", no: "bad" } as const;
 const CHECK_NAMES = ["form", "rules", "timeline", "movements", "board", "sums", "check after each step", "short sentences", "facts", "words"];
 const LOOK = ["right", "sums", "level", "facts", "questions"] as const;
 const isTeacher = (me: Me) => me.roles.includes("teacher");
@@ -87,9 +87,13 @@ function StatePill({ state }: { state: State }) {
   const { t } = useTexts();
   return <Pill kind={STATE_KIND[state]}>{t(`lessons.state.${state}`)}</Pill>;
 }
-function ReviewPill({ reviewed }: { reviewed: Reviewed }) {
+/** What the maths teacher said. "waits" only where the lesson really waits for him: sentences that are not in the book, or one of the ten that an AI wrote.
+ * All others need only the approval; he can read them all the same, so until then they are "not read". */
+type Read = Pick<Row, "reviewed" | "words_ok" | "maker_kind" | "state">;
+const review = (r: Read) => (r.reviewed !== "waits" ? r.reviewed : r.state !== "approved" && (!r.words_ok || r.maker_kind === "written") ? "waits" : "not_read");
+function ReviewPill({ lesson }: { lesson: Read }) {
   const { t } = useTexts();
-  return <Pill kind={REVIEW_KIND[reviewed]}>{t(`lessons.reviewed.${reviewed}`)}</Pill>;
+  return <Pill kind={REVIEW_KIND[review(lesson)]}>{t(`lessons.reviewed.${review(lesson)}`)}</Pill>;
 }
 const checkName = (name: string) => `lessons.check.${name.replace(/ /g, "_")}`;
 const WHY = new Set(["made", "changed", "practice"]);
@@ -167,7 +171,7 @@ function Lessons({ me }: { me: Me }) {
               { title: t("lessons.col.source"), cell: (r) => <span className="ls-muted"><span dir="ltr" lang="en">{r.book}</span> · <span className="ls-nowrap">{t("lessons.pages", { pages: ltr(r.pages) })}</span></span> },
               { title: t("lessons.col.state"), cell: (r) => (r.book_here ? <StatePill state={r.state} /> : <Pill kind="bad">{t("lessons.book_gone")}</Pill>) },
               { title: t("lessons.col.checks"), cell: (r) => <ChecksPill r={r} /> },
-              { title: t("lessons.col.reviewed"), cell: (r) => (r.practice || !r.words_ok || r.reviewed !== "waits" ? <ReviewPill reviewed={r.reviewed} /> : <span className="ls-muted">—</span>) },
+              { title: t("lessons.col.reviewed"), cell: (r) => <ReviewPill lesson={r} /> },
               { title: t("lessons.col.changed"), cell: (r) => date(r.changed_at) },
             ]}
           />
@@ -237,7 +241,7 @@ function New({ me }: { me: Me }) {
       {sources && (
         <Card>
           <form className="ks-form" onSubmit={make}>
-            <Select label={t("lessons.new.avatar")} value={chosen?.id ?? ""} onChange={(e) => (setAvatar(e.target.value), setSet(""), setBookId(""), setChapter(""))}
+            <Select label={t("lessons.new.avatar")} hint={t("lessons.new.avatar_hint")} value={chosen?.id ?? ""} onChange={(e) => (setAvatar(e.target.value), setSet(""), setBookId(""), setChapter(""))}
               options={sources.map((s) => ({ value: s.id, label: s.name }))} />
             {chosen && !chosen.sets.length && (
               <Notice kind="info" title={t("lessons.new.no_set", { name: chosen.name })}>
@@ -460,12 +464,13 @@ function Lesson({ params, me }: { params: Record<string, string>; me: Me }) {
       </PageHead>
       <div className="ls-status">
         {lesson.book_here ? <StatePill state={lesson.state} /> : <Pill kind="bad">{t("lessons.book_gone")}</Pill>}
-        <ReviewPill reviewed={lesson.reviewed} />
+        {review(lesson) !== "not_read" && <ReviewPill lesson={lesson} />}
         <Pill kind="info">{t("lessons.in_language", { language: languageName(lesson.language) })}</Pill>
         <span className="ls-muted">{t("lessons.version", { n: lesson.version })}</span>
         <span className="ls-muted">{t("lessons.minutes", { n: lesson.body.sound_minutes })}</span>
         {lesson.approved_by && lesson.approved_at && <span className="ls-muted">{t("lessons.approved_by", { name: lesson.approved_by, date: date(lesson.approved_at) })}</span>}
       </div>
+      {lesson.state === "approved" && lesson.book_here && review(lesson) === "not_read" && <p className="ls-muted">{t("lessons.approved.not_read")}</p>}
       <p className="ls-source"><From lesson={lesson} /> · <Licence lesson={lesson} /></p>
       <Wrong error={wrong} />
       {blocked && mine && (
@@ -572,7 +577,7 @@ function Review({ params, me }: { params: Record<string, string>; me: Me }) {
           <section className="ks-card ls-review" aria-labelledby="ls-review-title">
             <div className="ls-review__head">
               <h2 id="ls-review-title" dir="auto">{lesson.title}</h2>
-              <ReviewPill reviewed={lesson.reviewed} />
+              <ReviewPill lesson={lesson} />
             </div>
             <h3>{t("lessons.goals")}</h3>
             <ul className="ls-goals" dir="ltr" lang={lesson.language}>{lesson.goals.map((g) => <li key={g}>{g}</li>)}</ul>
