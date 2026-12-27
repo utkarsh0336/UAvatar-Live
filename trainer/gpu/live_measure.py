@@ -187,15 +187,17 @@ def recording(folder: Path, root: Path, left: float, said: dict) -> None:
 
     if not RECORDER.is_file():
         raise RuntimeError("the recorder of HIS TALK (trainer/live/students.py of M20) is not in this copy")
-    a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
-    voice = next((v for v in a.voices if v.id == a.voice and v.file and not v.practice), None)
-    if voice is None:
-        raise RuntimeError("Eitan has no chosen voice of his own")
-    addon = next((r for r in a.others if r.id == "voice_addon" and r.file), None)
     out = root / "recording"
-    command = [sys.executable, "-X", "utf8", "-m", "trainer.live.students", "--voices", "gpu", "--voice-file", str(folder / voice.file), "--only", "step c", "--out", str(out)]
-    if addon:
-        command += ["--addon", str(folder / addon.file)]
+    command = [sys.executable, "-X", "utf8", "-m", "trainer.live.students", "--only", "step c", "--out", str(out)]
+    if STAND_IN:  # practice without a card: the same way, a hum for each word and an ear that knows the words
+        command.append("--text")
+    else:
+        a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
+        voice = next((v for v in a.voices if v.id == a.voice and v.file and not v.practice), None)
+        if voice is None:
+            raise RuntimeError("Eitan has no chosen voice of his own")
+        addon = next((r for r in a.others if r.id == "voice_addon" and r.file), None)
+        command += ["--voices", "gpu", "--voice-file", str(folder / voice.file)] + (["--addon", str(folder / addon.file)] if addon else [])
     done = subprocess.run(command, cwd=REPO, timeout=max(60.0, left), stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
     totals = out / "totals.json"
     said["recording"] = {"exit": done.returncode, "files": sorted(str(f.relative_to(root)) for f in out.rglob("*") if f.is_file())[:40]} | \
@@ -218,6 +220,8 @@ def measure(root: Path, minutes: float, left: float) -> dict:
             parts.append(("recording", lambda: recording(folder, root, time_left() - 60, said)))
     else:
         said["answers"] = said["film"] = "left out in practice: no card"
+        if RECORD:
+            parts.append(("recording", lambda: recording(folder, root, time_left() - 30, said)))
     if ONLY:
         parts = [(name, part) for name, part in parts if name == ONLY]
     for name, part in parts:

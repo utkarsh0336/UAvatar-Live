@@ -180,7 +180,8 @@ def practise(shown: Callable[[str], None] = print, parts: tuple[str, ...] = ("cl
     if "measure" in parts or "live" in parts:
         upload_avatar(folder, shown)
     if "measure" in parts:
-        done.append(cloud.cpu_step("practice: the drawn face for half a minute", "measure", {"run": "practice-measure", "minutes": 0.5}, shown))
+        done.append(cloud.cpu_step("practice: the way of c without a card (the drawn face, the recorder with text only)", "measure",
+                                   {"run": "practice-measure", "minutes": 0.5, "record": True}, shown))
     if "live" in parts:
         done.append(practise_live(shown))
     return done

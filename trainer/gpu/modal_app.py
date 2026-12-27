@@ -57,6 +57,8 @@ def _image(*pythons: str, ollama: bool = False) -> modal.Image:
              .run_commands("python -m pip install --quiet --disable-pip-version-check -r /opt/req/requirements.txt"))
     for name in pythons:
         image = image.add_local_file(REPO / f"trainer/requirements-{name}.txt", f"/opt/req/requirements-{name}.txt", copy=True).run_commands(*_python(name))
+        if name == "voice":  # the ear and Kokoro look for it as envs/speech (voice_models.py, live/speech.py): the service of e and the recorder of c
+            image = image.run_commands("ln -sfn /big/envs/voice /big/envs/speech")
     if ollama:
         version, sha = OLLAMA
         image = image.run_commands(f"curl -fsSL -o /tmp/ollama.tar.zst https://github.com/ollama/ollama/releases/download/{version}/ollama-linux-amd64.tar.zst",

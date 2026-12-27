@@ -540,6 +540,30 @@ class Steps(unittest.TestCase):
             self.assertIn("choose", str(said.exception))
         started.assert_not_called()
 
+    def test_c_records_his_talk_in_the_same_container(self) -> None:
+        import subprocess
+        import tempfile
+        from types import SimpleNamespace
+
+        from trainer.gpu import live_measure
+
+        self.assertTrue(live_measure.RECORDER.is_file())  # M20's recorder is in this copy
+        seen = []
+        a = SimpleNamespace(voice="calm", voices=[SimpleNamespace(id="calm", file="voices/calm/voice.wav", practice=False)], others=[])
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(subprocess, "run", side_effect=lambda c, **k: seen.append(c) or SimpleNamespace(returncode=0, stdout="")), \
+                mock.patch("trainer.contract.Avatar.model_validate_json", return_value=a):
+            (Path(room) / "avatar.json").write_text("{}")
+            said: dict = {}
+            with mock.patch.object(live_measure, "STAND_IN", False):
+                live_measure.recording(Path(room), Path(room) / "run", 300, said)
+            with mock.patch.object(live_measure, "STAND_IN", True):
+                live_measure.recording(Path(room), Path(room) / "run", 300, said)
+        real, practice = seen
+        self.assertEqual(real[real.index("--only") + 1], "step c")
+        self.assertEqual((real[real.index("--voices") + 1], Path(real[real.index("--voice-file") + 1]).name), ("gpu", "voice.wav"))
+        self.assertIn("--text", practice)
+        self.assertNotIn("--voices", practice)
+
     def test_f_says_why_the_look_waits(self) -> None:
         from trainer import tools
         from trainer.gpu import prompt14

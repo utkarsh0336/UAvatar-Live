@@ -234,9 +234,10 @@ def clean(what: str) -> dict:
     if what == "practice":  # what the stand-ins made is never a clip: it goes when the check is done, here and on Modal
         import shutil
 
-        gone = []
-        for run in PRACTICE_RUNS:
-            if any(e.get("filename", "").strip("/") == f"runs/{run}" for e in _listing("/runs")):
+        gone, there = [], {e.get("filename", "").strip("/").removeprefix("runs/") for e in _listing("/runs")}
+        mine = {d.name for d in (cloud.folder() / "runs").glob("practice-*")} | {r for r in there if r.startswith("practice-")}
+        for run in sorted(set(PRACTICE_RUNS) | mine):  # every practice run: practice-a, practice-e, ... too
+            if run in there:
                 cloud.cli("volume", "rm", "-r", "uavatar-work", f"/runs/{run}", seconds=600)
                 gone.append(f"uavatar-work/runs/{run}")
             here = cloud.folder() / "runs" / run
