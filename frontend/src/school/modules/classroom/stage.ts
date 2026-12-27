@@ -2,7 +2,7 @@
  * The picture of the big screen: the smart board, what he has written on it, and Eitan himself, cut out of the clips and pictures of module 1.
  * The frame is that of module 1 (trainer/data/poses.json): a stage of 1536 x 864, he stands at the left, the board hangs at the right.
  */
-import type { Script, Step } from "./live";
+import { stepAt, type Filmed, type Script, type Step } from "./live";
 
 export const STAGE = { width: 1536, height: 864 };
 const BOARD = { left: 451, top: 69, right: 1501, bottom: 646 };
@@ -59,28 +59,34 @@ export class Still implements Figure {
 
 /** A clip as module 1 makes it: colour above, its mask below (white is the teacher). Each new picture of the video is cut out once. */
 export class Clip implements Figure {
-  private video = document.createElement("video");
-  private cut = document.createElement("canvas");
+  protected video = document.createElement("video");
+  protected cut = document.createElement("canvas");
   private work = this.cut.getContext("2d", { willReadFrequently: true })!;
-  private shown = -1;
-  constructor(src: Promise<string>) {
-    Object.assign(this.video, { muted: true, playsInline: true, loop: true, preload: "auto" });
+  protected shown = -1;
+  /** The video has a picture that is not cut out yet. A browser that does not tell it: every time is a new picture. */
+  private fresh = true;
+  private tells = "requestVideoFrameCallback" in this.video;
+  constructor(src: Promise<string>, loop = true) {
+    Object.assign(this.video, { muted: true, playsInline: true, loop, preload: "auto" });
     Object.assign(this.cut, { width: CUT, height: CUT });
+    const next = () => void this.video.requestVideoFrameCallback(() => ((this.fresh = true), next()));
+    if (this.tells) next();
     void src.then((url) => url && (this.video.src = url));
   }
   ready() {
     return this.shown >= 0 || this.video.readyState >= 2;
   }
-  private take() {
+  protected take() {
     const v = this.video;
-    if (v.readyState < 2 || !v.videoWidth || v.currentTime === this.shown) return;
-    const half = v.videoHeight / 2, c = this.work;
-    c.drawImage(v, 0, half, v.videoWidth, half, 0, 0, CUT, CUT);
-    const mask = c.getImageData(0, 0, CUT, CUT).data;
-    c.drawImage(v, 0, 0, v.videoWidth, half, 0, 0, CUT, CUT);
-    const colour = c.getImageData(0, 0, CUT, CUT);
+    if (v.readyState < 2 || !v.videoWidth || (this.tells ? !this.fresh && this.shown >= 0 : v.currentTime === this.shown)) return;
+    const half = v.videoHeight / 2, c = this.work, { width: W, height: H } = this.cut;
+    c.drawImage(v, 0, half, v.videoWidth, half, 0, 0, W, H);
+    const mask = c.getImageData(0, 0, W, H).data;
+    c.drawImage(v, 0, 0, v.videoWidth, half, 0, 0, W, H);
+    const colour = c.getImageData(0, 0, W, H);
     for (let i = 3; i < colour.data.length; i += 4) colour.data[i] = mask[i - 3];
     c.putImageData(colour, 0, 0);
+    this.fresh = false;
     this.shown = v.currentTime;
   }
   draw(ctx: CanvasRenderingContext2D, alpha: number, at: Place = HOME) {
@@ -104,6 +110,115 @@ export class Clip implements Figure {
     this.video.pause();
     this.video.removeAttribute("src");
     this.video.load();
+  }
+}
+
+type Camera = readonly [left: number, top: number, width: number];
+/** The board without him, a little closer. */
+const BOARD_ALONE: Camera = [410, 40, 1116];
+
+/** A film in which he speaks. It follows the sound of his voice, so his lips fit the words. */
+export class Film extends Clip {
+  private at: [number, number, number, number];
+  constructor(src: Promise<string>, readonly film: Filmed) {
+    super(src, film.what !== "speak");
+    const [x, y, w, h] = film.place, [left, top, wide] = film.camera, k = STAGE.width / wide;
+    this.at = film.near ? [(x - left) * k, (y - top) * k, w * k, h * k] : [x, y, w, h];
+    this.video.addEventListener("loadedmetadata", () => Object.assign(this.cut, { width: this.video.videoWidth, height: this.video.videoHeight / 2 }), { once: true });
+  }
+  /** Before its time comes: it stands at the second at which it will begin. */
+  prepare(second: number) {
+    const v = this.video;
+    if (!v.paused) v.pause();
+    if (v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - second) > 0.05) v.currentTime = second;
+  }
+  /** It has the picture of this second, or nearly. */
+  holds(second: number) {
+    return this.video.readyState >= 2 && !this.video.seeking && Math.abs(this.video.currentTime - second) < 0.35;
+  }
+  /** This second now. A little late or early comes back quickly; for more than that it goes there. */
+  follow(second: number, running: boolean) {
+    const v = this.video, want = Math.min(second, (v.duration || second) - 0.04), late = want - v.currentTime;
+    if (v.readyState < 1 || v.seeking) return;
+    if (!running) return this.prepare(want);
+    if (Math.abs(late) > 0.35) v.currentTime = want;
+    v.playbackRate = 1 + (late < 0 ? Math.max(-0.9, 12 * late) : Math.min(0.4, 6 * late)); // the sound begins a moment late: he almost holds still until it is there
+    if (v.paused && !v.ended) void v.play().catch(() => undefined);
+  }
+  draw(ctx: CanvasRenderingContext2D, alpha: number) {
+    this.take();
+    if (this.shown < 0) return;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(this.cut, ...this.at);
+    ctx.globalAlpha = 1;
+  }
+  reset() {}
+}
+
+/** What the camera shows. board: he beside the board. near: head and chest. alone: the board a little closer, because he says something here that nobody filmed. */
+export interface Seen {
+  camera: "board" | "near" | "alone";
+  film: Filmed | null;
+  second: number;
+}
+const WRITES_NOW = ["board.write", "board.underline"];
+/** The camera changes in the middle of the pause before a sentence, but at most so long before it. */
+const EARLY = 0.25;
+/** So long the last picture of a film may stay. */
+const STAYS = 0.6;
+
+/**
+ * What is seen of a lesson in which module 1 has filmed him: his films where he speaks to the class, himself at the board where he writes, and the board alone where he only
+ * explains it. So nobody hears him speak while his lips stand still. null: he is seen as without films.
+ */
+export function seenAt(script: Script, t: number): Seen | null {
+  const { steps, films = [] } = script, i = stepAt(steps, t), step = steps[i], next = steps[i + 1];
+  if (!films.length || !step) return null;
+  const of = (s: Step, second: number): Seen | null => {
+    const film = films.find((f) => f.id === s.film);
+    if (!film) return s.say && !WRITES_NOW.includes(s.event) ? { camera: "alone", film: null, second: 0 } : null;
+    return second <= film.seconds + STAYS ? { camera: film.near ? "near" : "board", film, second: Math.min(second, film.seconds) } : null;
+  };
+  if (next?.say && next.film !== step.film && next.start - t <= Math.min(EARLY, (next.start - step.start - step.seconds) / 2)) return of(next, (next.film_at ?? 0) + t - next.start);
+  if (!step.say && i > 0 && steps[i - 1].film) return of(steps[i - 1], (steps[i - 1].film_at ?? 0) + t - steps[i - 1].start); // without words (a new page): he goes on looking at the class
+  return step.say ? of(step, (step.film_at ?? 0) + t - step.start) : null;
+}
+
+/** The same for a sentence of an answer: its film, found by the words. Nobody filmed it, and he is heard: the board alone. */
+export function seenSaying(script: Script, text: string, heard: boolean, second: number): Seen | null {
+  for (const film of script.films ?? [])
+    for (const s of film.sentences)
+      if (s.text.trim() === text.trim() && film.what === "speak") return { camera: film.near ? "near" : "board", film, second: Math.min(film.seconds, s.at + second) };
+  return script.films?.length && heard ? { camera: "alone", film: null, second: 0 } : null;
+}
+
+/** The films that begin in the next seconds, each with the second at which it does: they are made ready before their time. */
+export function filmsSoon(script: Script, t: number, seconds = 12): { film: Filmed; second: number }[] {
+  const out: { film: Filmed; second: number }[] = [];
+  for (const s of script.steps) {
+    const film = script.films?.find((f) => f.id === s.film);
+    if (film && s.start > t - 0.01 && s.start < t + seconds && !out.some((o) => o.film === film)) out.push({ film, second: Math.max(0, (s.film_at ?? 0) - 0.18) });
+  }
+  return out;
+}
+
+/** The room and the board as a camera sees them, drawn once for each state of the board. Near him they lie a little out of focus, as behind a person who is filmed. */
+export class Behind {
+  private made = "";
+  private sheet = Object.assign(document.createElement("canvas"), STAGE);
+  draw(ctx: CanvasRenderingContext2D, back: HTMLCanvasElement, written: Written[], rtl: boolean, film: Filmed | null) {
+    const [left, top, wide] = film?.camera ?? BOARD_ALONE, soft = film ? 3 : 0, over = soft * 3, k = STAGE.width / wide, name = JSON.stringify([left, top, wide, soft, rtl, written]);
+    if (name !== this.made) {
+      const whole = Object.assign(document.createElement("canvas"), { width: Math.round(STAGE.width * k), height: Math.round(STAGE.height * k) }), w = whole.getContext("2d")!;
+      w.scale(k, k);
+      w.drawImage(back, 0, 0);
+      drawBoard(w, written, rtl);
+      const o = this.sheet.getContext("2d")!;
+      o.filter = soft ? `blur(${soft}px)` : "none";
+      o.drawImage(whole, -left * k - over, -top * k - over, whole.width + 2 * over, whole.height + 2 * over); // beyond the edges, else they would be darker
+      this.made = name;
+    }
+    ctx.drawImage(this.sheet, 0, 0);
   }
 }
 
@@ -255,6 +370,13 @@ export function lookFor(script: Script, step: Step | null, moment: "lesson" | "a
   if (moment === "lesson" && step) return { clip: step.clip, pose: step.pose };
   if (moment === "answer") return { clip: ["talk_open", "wait_1"].find((c) => clips[c]) ?? "", pose: "ready" };
   return (moment !== "lesson" && script.still[moment]) || { clip: "", pose: "ready" };
+}
+
+/** What he adds on the board while he answers ("3x = x + x + x"): in blue on the next free line, letter by letter, and gone with the answer. A long one does not fit. */
+export function noteAt(written: { line: number }[], note: string, seconds: number): Written | null {
+  const line = Math.max(0, ...written.map((w) => w.line)) + 1;
+  if (!note || note.length > 26 || line > TEXT.lines.length || seconds <= 0) return null;
+  return { line, text: note.slice(0, Math.ceil(seconds / 0.13)), color: "blue", underline: 0, glow: "" };
 }
 
 /** Before the start: the title of the lesson on the empty board. */

@@ -4,8 +4,8 @@ import { Offered } from "../../kit/offers";
 import { useTexts } from "../../kit/texts";
 import { moreTime } from "../../kit/parts";
 import { Icon } from "../../kit/ui";
-import { clockNow, fileOf, isHushed, sing, stepAt, unhush, useChannel, voice as newVoice, type Answer, type Clock, type Message, type Script, type Session, type State } from "./live";
-import { boardAt, change, Clip, drawBoard, drawTitle, lookFor, penAt, room, STAGE, Still, type Figure } from "./stage";
+import { clockNow, fileOf, isHushed, sing, stepAt, unhush, useChannel, voice as newVoice, type Answer, type Clock, type Filmed, type Message, type Script, type Session, type State } from "./live";
+import { Behind, boardAt, change, Clip, drawBoard, drawTitle, Film, filmsSoon, lookFor, noteAt, penAt, room, seenAt, seenSaying, STAGE, Still, type Figure, type Seen } from "./stage";
 
 /** Everything a screen knows about the running lesson, from the service and from its channel. One channel per page. */
 export interface Lesson {
@@ -106,11 +106,18 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
     }
     return figures.current.get(key)!;
   }, [script, sessionId]);
+  /** The film in which he says these sentences. */
+  const filmed = useCallback((film: Filmed): Film => {
+    const key = `film:${film.id}`;
+    if (!figures.current.has(key)) figures.current.set(key, new Film(fileOf(sessionId, film.file), film));
+    return figures.current.get(key) as Film;
+  }, [sessionId]);
   useEffect(() => () => figures.current.forEach((f) => f.dispose()), []);
 
   // The voice: the sound of the step at its place, or the sentences of an answer one after the other.
   const voice = useRef<HTMLAudioElement | null>(null);
   const playing = useRef("");
+  const saying = useRef<{ text: string; heard: boolean; part: number; since: number } | null>(null); // the sentence of an answer that he says now
   const quiet = !sound || lesson.muted;
   const lessonRef = useRef(lesson);
   lessonRef.current = lesson;
@@ -120,37 +127,68 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
     if (!script || !canvas.current) return;
     const ctx = canvas.current.getContext("2d")!, sheet = Object.assign(document.createElement("canvas"), { width: STAGE.width, height: STAGE.height }).getContext("2d")!;
     let frame = 0, last: Figure | null = null, now: Figure | null = null, changed = 0, before = performance.now(), place: [number, number] = [0, 0], left: [number, number] = [0, 0];
+    const behind = new Behind(), films = sound && !!script.films?.length; // his films belong to his voice: only a screen on which he is heard shows them
+    let camera: Seen["camera"] = "board", looked = 0;
     const tick = () => {
       const l = lessonRef.current, m = momentOf(l, performance.now());
       if (m) {
         // Just before he writes he turns to the board already, so that his hand is there before the first letter.
-        const soon = m.kind === "lesson" ? script.steps.find((s) => s.event === "board.write" && s.start > m.at.t && s.start - m.at.t < 0.45) : undefined, shown = soon ?? m.step;
+        const soon = m.kind === "lesson" ? script.steps.find((s) => s.event === "board.write" && s.start > m.at.t && s.start - m.at.t < 0.35) : undefined, shown = soon ?? m.step;
         const look = lookFor(script, shown, m.kind === "lesson" ? "lesson" : m.kind, m.kind === "lesson" ? penAt(ctx, script, shown, soon ? soon.start : m.at.t) : null);
         // He goes along with his pen, and back to his place when the line is written: quickly to the letter, calmly on the way back.
         const time = performance.now(), to = look.at ?? [0, 0], k0 = 1 - Math.exp(-(time - before) / (look.at ? 70 : 260));
         before = time;
-        const f = figure(look.clip, look.pose);
-        if (f !== now) {
+        const moving = (l.state === "running" || m.kind === "listen") && !isHushed(), rtl = script.direction === "rtl", a = voice.current, heard = a && !a.paused ? a.currentTime : 0;
+        // Where module 1 has filmed him speaking: his film, with the second from the sound itself.
+        let seen: Seen | null = null;
+        if (films && moving && m.kind === "lesson" && !soon) {
+          seen = seenAt(script, m.at.t);
+          if (seen?.film && heard && m.step?.film === seen.film.id && playing.current === m.step.audio) seen.second = (m.step.film_at ?? 0) + heard;
+        } else if (films && moving && m.kind === "answer" && saying.current) seen = seenSaying(script, saying.current.text, saying.current.heard, heard);
+        const film = seen?.film ? filmed(seen.film) : null;
+        if (film && film !== now && !film.holds(seen!.second)) { // it is not there yet: he is seen as without films until it is
+          film.prepare(seen!.second + 0.2);
+          seen = null;
+        }
+        if (time - looked > 200) { // what comes next is made ready before its time
+          looked = time;
+          if (films) for (const s of filmsSoon(script, m.at.t)) if (filmed(s.film) !== now && filmed(s.film) !== last && filmed(s.film) !== film) filmed(s.film).prepare(s.second);
+          if (!quiet) for (const s of script.steps) if (s.audio && s.start > m.at.t && s.start < m.at.t + 12) void fileOf(sessionId, s.audio);
+        }
+        const cut = (seen?.camera ?? "board") !== camera;
+        camera = seen?.camera ?? "board";
+        const f = seen?.film ? film : camera === "alone" ? null : figure(look.clip, look.pose);
+        if (f !== now || cut) {
           last?.pause();
-          last = now;
+          last = cut ? null : now; // between two cameras there is no soft change
+          if (cut && now !== f) now?.pause();
           left = place;
+          if (cut) place = [to[0], to[1]];
+          if (f !== now) f?.reset();
           now = f;
-          now?.reset();
           changed = performance.now();
         }
         place = [place[0] + (to[0] - place[0]) * k0, place[1] + (to[1] - place[1]) * k0];
-        const moving = (l.state === "running" || m.kind === "listen") && !isHushed();
-        if (moving) now?.play();
+        if (now === film && film) film.follow(seen!.second, moving);
+        else if (moving) now?.play();
         else now?.pause();
-        ctx.drawImage(back, 0, 0);
-        drawBoard(ctx, boardAt(script, m.at.t), script.direction === "rtl");
-        if (l.state === "planned") drawTitle(ctx, script.title, script.direction === "rtl");
+        const written = boardAt(script, m.at.t), s = saying.current;
+        const note = m.answering && s && s.part > 0 ? noteAt(written, m.answering.a.side_note, (time - s.since) / 1000) : null;
+        if (note) written.push(note);
+        if (camera === "board") {
+          ctx.drawImage(back, 0, 0);
+          drawBoard(ctx, written, rtl);
+        } else behind.draw(ctx, back, written, rtl, camera === "near" ? seen!.film : null);
+        if (l.state === "planned") drawTitle(ctx, script.title, rtl);
         const wait = !!last && !!now && !now.ready(); // the next picture is still on its way: he stays as he is
         if (wait) changed = performance.now();
         const k = Math.min(1, (performance.now() - changed) / 280);
         if (wait) last!.draw(ctx, l.state === "taken_over" ? 0.55 : 1, left);
         else if (last && now && k < 1 && l.state !== "taken_over") ctx.drawImage(change(sheet, last, now, k, left, place), 0, 0);
-        else now?.draw(ctx, l.state === "taken_over" ? 0.55 : 1, place);
+        else {
+          now?.draw(ctx, l.state === "taken_over" ? 0.55 : 1, place);
+          if (last && k >= 1) last = (last.pause(), null);
+        }
         // The voice of the lesson follows the clock.
         const step = m.kind === "lesson" ? m.step : null, audio = voice.current;
         if (!m.answering) {
@@ -188,7 +226,9 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [script, back, figure, quiet, sessionId]);
+  }, [script, back, figure, filmed, quiet, sound, sessionId]);
+  // His pictures at the board are there before he turns to it.
+  useEffect(() => void Object.keys(script?.teacher.poses ?? {}).filter((p) => p.startsWith("write")).forEach((p) => figure("", p)), [script, figure]);
 
   // Stop, take over, mute: the voice is silent in this very moment, before anything else.
   useEffect(() => {
@@ -210,6 +250,8 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
         setCaption(part.text);
         setShown({ kind: "answer", part: i });
         const url = part.audio && !quiet ? await fileOf(sessionId, part.audio) : "";
+        if (gone) return;
+        saying.current = { text: part.text, heard: !!url, part: i, since: i > 1 && saying.current ? saying.current.since : performance.now() };
         if (url) {
           const s = newVoice(url);
           voice.current = s;
@@ -225,11 +267,13 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
       }
       if (!gone) {
         playing.current = "";
+        saying.current = null;
         if (moreTime() === 1) setCaption("");
       }
     })();
     return () => {
       gone = true;
+      saying.current = null;
       voice.current?.pause();
     };
   }, [lesson.answer, lesson.state, quiet, sessionId]);

@@ -51,6 +51,23 @@ export interface Step {
   target: string;
   clip: string;
   pose: string;
+  /** The film in which he says this sentence, and the second of the film at which it begins. Empty: nobody filmed it. */
+  film?: string;
+  film_at?: number;
+}
+/** A film in which he speaks, waits or listens (module 1, speaking.json): colour above, mask below. All places are pixels of the stage. */
+export interface Filmed {
+  id: string;
+  what: "speak" | "wait" | "listen";
+  file: string;
+  seconds: number;
+  /** Head and chest: only the near camera shows it. */
+  near: boolean;
+  /** Where it lies on the stage: left, top, width, height. */
+  place: [number, number, number, number];
+  /** The part of the stage that the near camera shows: left, top, width. */
+  camera: [number, number, number];
+  sentences: { id: string; at: number; seconds: number; text: string }[];
 }
 export interface Script {
   title: string;
@@ -58,6 +75,7 @@ export interface Script {
   direction: "ltr" | "rtl";
   length: number;
   steps: Step[];
+  films?: Filmed[];
   still: Record<"listen" | "wait" | "aside", { clip: string; pose: string }>;
   not_sure: { say: string; audio: string };
   own_lesson: boolean;

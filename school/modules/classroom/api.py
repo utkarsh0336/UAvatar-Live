@@ -40,6 +40,8 @@ PICTURES = {"again": "Please say that again.", "example": "Can you show me an ex
 GREETING = {"en": ("Good question, {name}.", "Good question, thank you for asking."), "he": ("שאלה טובה, {name}.", "שאלה טובה, תודה ששאלת."),
             "ar": ("سؤال جيد يا {name}.", "سؤال جيد، شكرًا لأنك سألت.")}
 AGAIN = {"en": "Of course, once more.", "he": "בטח, עוד פעם.", "ar": "بالتأكيد، مرة أخرى."}
+# What he says before an answer when he may not say a name: a sentence that he has a sound for. Without a sound: GREETING.
+HELLO = {"en": ("That is an important question.", "Let us look at that together.")}
 NOT_SURE = {"en": "I am not sure about that. I will pass your question on to your teacher.", "he": "אני לא בטוח בזה. אעביר את השאלה שלך למורה.",
             "ar": "لست متأكدًا من ذلك. سأنقل سؤالك إلى معلمك."}
 
@@ -228,6 +230,15 @@ def clock(row: dict, at: datetime | None = None) -> Clock:
     return Clock(t=round(t, 3), playing=playing and t < length, wait=round(wait, 3))
 
 
+def taken_up(row: dict, t: float) -> float:
+    """Where he takes the lesson up again after a break at this second: at the beginning of the sentence in which he was interrupted, as a person does. So half a line never
+    stays on the board meanwhile ("x = 1" of "x = 15 / 3" would be a wrong result). A sentence that is all but over counts as said."""
+    step = next((s for s in reversed(the_script(row)["steps"]) if s["start"] <= t), None)
+    if not step or t >= step["start"] + step["seconds"]:
+        return t
+    return step["start"] if t < step["start"] + step["seconds"] - 0.3 else step["start"] + step["seconds"]
+
+
 def find(c, me: Person, session_id: object, lead: bool = False) -> dict:
     """The session, if this person may see it. lead: only a teacher of its class. What may not be seen is answered like what does not exist."""
     row = c.execute(f"{READ} where s.id = %s", (str(session_id),)).fetchone()
@@ -260,6 +271,8 @@ def change(c, me: Person, row: dict, to: str, by: Literal["teacher", "avatar", "
         raise Refused(409, f"A lesson that is {was.replace('_', ' ')} cannot become {to.replace('_', ' ')}.", code="not_now")
     now = datetime.now(UTC)
     t = clock(row, now).t
+    if was == "running" and to in ("paused", "taken_over"):
+        t = taken_up(row, t)
     since = now if to == "running" else None
     try:
         c.execute("""update core.session set state = %s, started_at = coalesce(started_at, case when %s = 'running' then %s end), ended_at = case when %s = 'ended' then %s end
@@ -450,7 +463,9 @@ def lesson_script(id: UUID, me: Person = need("teacher", "school_admin", "studen
         row = find(c, me, id)
     made = the_script(row)
     look = made["look"]
-    practice = [w for w, on in (("clock", row["teacher"] == "practice"), ("voice", not look["own_voice"]), ("lips", True), ("pictures", not look["found"])) if on]
+    filmed = {s["text"] for f in made["films"] for s in f["sentences"]}
+    practice = [w for w, on in (("clock", row["teacher"] == "practice"), ("voice", not look["own_voice"]), ("lips", not made["films"]), ("films", bool(made["films"])),
+                                ("answers", bool(made["films"]) and not all(a in filmed for q in made["questions"] for a in q["answer"])), ("pictures", not look["found"])) if on]
     return {k: v for k, v in made.items() if k not in ("look", "questions")} | {
         "teacher": {"name": row["avatar_name"] or look["name"], "ai": True, "kind": row["teacher"], "clips": look["clips"], "poses": look["poses"], "tips": look.get("tips", {}), "practice": practice}}
 
@@ -635,21 +650,30 @@ def asker(c, me: Person, row: dict) -> tuple[str | None, str]:
     return None, ""
 
 
-def spoken(reply: Reply, language: str, name: str, not_sure: dict) -> list[dict]:
+def spoken(reply: Reply, language: str, name: str, not_sure: dict, sayings: dict[str, str] | None = None) -> list[dict]:
     """What he says, sentence by sentence: with his own sound where module 1 has made one, otherwise the sentence is shown. Sure: a greeting first, with the name
-    only when he may say it. Not sure: the sentence that he passes the question on to the teacher."""
+    only when he may say it. Not sure: the sentence that he passes the question on to the teacher. `sayings`: what module 1 has spoken for this lesson already."""
+    sayings = sayings or {}
     if not reply.sure:
         return [{"text": not_sure.get("say") or NOT_SURE.get(language, NOT_SURE["en"]), "audio": not_sure.get("audio", "")}]
     hello = GREETING.get(language, GREETING["en"])
-    said = [{"text": hello[0].format(name=name) if name else hello[1], "audio": ""}]
-    return said + [{"text": s, "audio": reply.audio[i] if i < len(reply.audio) else ""} for i, s in enumerate(reply.sentences)]
+    text = hello[0].format(name=name) if name else hello[1]
+    first = {"text": text, "audio": sayings.get(text, "")}
+    if reply.audio and not first["audio"] and not name:  # an answer with his voice does not begin with a silent sentence
+        fits = [s for s in HELLO.get(language, ()) if s in sayings]
+        if reply.ready_audio and not (reply.student and reply.student in reply.ready):
+            first = {"text": reply.ready, "audio": reply.ready_audio}
+        elif fits:
+            first = {"text": fits[-1], "audio": sayings[fits[-1]]}
+    return ([first] if reply.greet else []) + [{"text": s, "audio": (reply.audio[i] if i < len(reply.audio) else "") or sayings.get(s, "")} for i, s in enumerate(reply.sentences)]
 
 
 def deliver(c, row: dict, qid: str, answer: dict, shown: str) -> None:
     """He answers on the big screen. The lesson stands still meanwhile and goes on by itself afterwards."""
-    seconds = round(sum(max(1.6, len(p["text"].split()) / 2.4) for p in answer["parts"]) + 0.8, 2)
+    media = Media(row["trainer_id"]) if row["trainer_id"] else None
+    seconds = round(sum((media.seconds(p["audio"]) if media and p.get("audio") else 0) or max(1.6, len(p["text"].split()) / 2.4) for p in answer["parts"]) + 0.8, 2)
     if row["state"] == "running":
-        t = clock(row).t
+        t = taken_up(row, clock(row).t)
         c.execute("update classroom.run set position = %s, since = clock_timestamp() + make_interval(secs => %s) where session_id = %s", (t, seconds, row["id"]))
     live.send(c, row["id"], "answer", {"question": qid, "asked": shown, "parts": answer["parts"], "sure": answer["sure"], "side_note": answer.get("side_note", ""),
                                        "sources": answer.get("sources", []), "practice": answer.get("practice", ""), "seconds": seconds})
@@ -699,7 +723,7 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
         if reply is not None:
             if reply.heard and not text:
                 text = reply.heard[:500]
-            answer = {"parts": spoken(reply, language, name, made["not_sure"]), "sure": reply.sure, "side_note": reply.side_note, "sources": reply.sources,
+            answer = {"parts": spoken(reply, language, name, made["not_sure"], made["look"].get("sayings")), "sure": reply.sure, "side_note": reply.side_note, "sources": reply.sources,
                       "practice": reply.practice}
 
     with db.school(me) as c:

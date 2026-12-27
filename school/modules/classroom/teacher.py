@@ -16,6 +16,7 @@ import socket
 import threading
 import time
 import uuid
+import wave
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -34,6 +35,9 @@ TALK = ["talk_open", "wait_1"]
 POSES = {"board.write": "write2", "board.underline": "write2", "board.point": "aside", "board.circle": "aside", "board.show": "aside"}
 # The moments without a lesson step: he listens, waits, or steps aside for the human teacher.
 STILL = {"listen": (["listen_3"], "ready"), "wait": (["wait_1"], "ready"), "aside": ([], "aside")}
+# Seconds between two sentences and after the last one. After a question to the class the lesson says itself how long he waits. So module 1 plays it, and so he was filmed.
+REST, END = 0.35, 1.0
+SAME = 0.1  # a film of a sentence fits a sound that is as long as this, in seconds: with another sound his lips would not fit
 SHOWN = re.compile(r"^(poses|clips|lesson|cutouts)/[\w./-]+\.(png|webp|jpg|mp4|wav|mp3|json)$")
 STAND_IN = {"kind": "about the lesson", "sure": False, "sentences": [], "side_note": "", "sources": []}
 
@@ -123,6 +127,40 @@ class Media:
                 return None
         return None
 
+    def seconds(self, path: str) -> float:
+        """How long a sound of his is. 0: it does not lie on this PC."""
+        try:
+            with wave.open(str(self.path(path))) as sound:
+                return round(sound.getnframes() / sound.getframerate(), 2)
+        except (OSError, EOFError, wave.Error, ZeroDivisionError):
+            return 0.0
+
+    def sayings(self, lesson: str) -> dict[str, str]:
+        """Every sentence that module 1 has already spoken in his voice for this lesson: the words -> the sound."""
+        folder = lesson.rsplit("/", 1)[0] + "/spoken"
+        out = {}
+        for file in sorted((trainer_data() / "avatars" / self.id / folder).glob("*.json")):
+            try:
+                text = str(json.loads(file.read_text("utf-8")).get("text", ""))
+            except (OSError, ValueError, AttributeError):
+                continue
+            if text and self.path(sound := f"{folder}/{file.stem}.wav") is not None:
+                out[text] = sound
+        return out
+
+    def films(self, lesson: str) -> list[dict]:
+        """The films in which he speaks the sentences of his finished lesson (speaking.json beside it, made by module 1). []: there are none, and the screens show his clips and poses.
+        What was sent back and what is only practice stays out; so do the films for another number of cameras than the lesson was filmed with."""
+        folder = lesson.rsplit("/", 1)[0] + "/"
+        data = self.read_json(folder + "speaking.json") or {}
+        try:
+            return [{"id": f["id"], "what": f["what"], "file": folder + f["file"], "seconds": f["seconds"], "near": bool(f["near"]), "place": f["place"], "camera": f["camera"],
+                     "sentences": [{k: s[k] for k in ("id", "at", "seconds", "text")} for s in f["sentences"]]}
+                    for f in data.get("films", []) if f["file"] and f["word"] != "again" and not f["practice"] and data["cameras"] in f["cameras"]]
+        except (KeyError, TypeError, AttributeError):
+            log.warning("speaking.json of %s is not as expected: his films are left out", self.id)
+            return []
+
     def tips(self, lesson: str) -> dict:
         """Where the point of his pen is in each of his writing poses, on the stage: module 1 has measured it in the pictures. {}: the pages take what poses.json asks for."""
         key, now = f"{self.id} {lesson}", time.monotonic()
@@ -146,7 +184,7 @@ class Media:
         voice = next((r for r in avatar.get("others", []) if r.get("id") == "voice"), {})
         lesson = next((r for r in avatar.get("others", []) if r.get("id") == "lesson" and r.get("state") == "done" and r.get("file")), None)
         return {"name": avatar.get("name", ""), "ai": avatar.get("person", "ai") == "ai", "clips": clips, "poses": poses, "lesson": lesson["file"] if lesson else "",
-                "tips": self.tips(lesson["file"] if lesson else ""),
+                "tips": self.tips(lesson["file"] if lesson else ""), "sayings": self.sayings(lesson["file"]) if lesson else {}, "films": self.films(lesson["file"]) if lesson else [],
                 "own_voice": voice.get("state") == "done", "found": bool(avatar)}
 
 
@@ -156,7 +194,10 @@ def script(body: dict, look: dict, media: Media | None, skipped: list[str]) -> d
     if own and own.get("id") != body.get("id"):
         own = None  # his finished lesson is another one: the words of the school's lesson, without his sounds
     folder = look["lesson"].rsplit("/", 1)[0] + "/" if own else ""
+    sound = lambda file: folder + file if own and file else ""  # noqa: E731
     theirs = {s["id"]: s for s in (own or {}).get("steps", [])}
+    films = look.get("films", []) if own else []
+    filmed = {s["id"]: (f, s) for f in films if f["what"] == "speak" for s in f["sentences"]}
     steps, start = [], 0.0
     for step in body.get("steps", []):
         if step["id"] in skipped:
@@ -165,17 +206,27 @@ def script(body: dict, look: dict, media: Media | None, skipped: list[str]) -> d
         seconds = float(mine.get("seconds") or step.get("seconds") or 2)
         parts = mine.get("parts") or step.get("parts") or []
         move = next((m for m in MOVES.get(step["event"], TALK if step["event"].startswith("speak") or step["event"].startswith("lesson") else ["wait_1"]) if m in look["clips"]), "")
-        steps.append({"id": step["id"], "event": step["event"], "say": step.get("say") or " ".join(p.get("say", "") for p in parts), "start": round(start, 3), "seconds": seconds,
+        said = step.get("say") or " ".join(p.get("say", "") for p in parts)
+        film, sentence = filmed.get(step["id"], (None, None))
+        if sentence and (abs(sentence["seconds"] - seconds) > SAME or sentence["text"].split() != said.split()):
+            film = None
+        if steps and film and steps[-1]["film"] == film["id"]:  # the next sentence of the same film: the pause is the one with which he was filmed
+            start = max(steps[-1]["start"] + steps[-1]["seconds"], steps[-1]["start"] + sentence["at"] - steps[-1]["film_at"])
+        steps.append({"id": step["id"], "event": step["event"], "say": said, "start": round(start, 3), "seconds": seconds, "film": film["id"] if film else "", "film_at": sentence["at"] if film else 0,
                       "audio": folder + mine["audio"] if own and mine.get("audio") else "", "parts": [{"say": p.get("say", ""), "write": p.get("write", ""), "at": p.get("at", 0), "seconds": p.get("write_seconds", 0)} for p in parts],
                       "line": step.get("line"), "color": step.get("color") or "white", "target": step.get("target", ""), "clip": move,
                       "pose": POSES.get(step["event"], "ready")})
-        start += seconds
+        start += seconds + (float(mine.get("wait") or step.get("wait") or 0) + REST if said else 0)
+    if steps:
+        start = steps[-1]["start"] + steps[-1]["seconds"] + END
     sure = (own or body).get("when_not_sure") or {}
     still = {k: {"clip": next((m for m in moves if m in look["clips"]), ""), "pose": pose} for k, (moves, pose) in STILL.items()}
-    return {"title": body.get("title", ""), "language": body.get("language", "en"), "direction": body.get("direction", "ltr"), "length": round(start, 3), "steps": steps,
+    return {"title": body.get("title", ""), "language": body.get("language", "en"), "direction": body.get("direction", "ltr"), "length": round(start, 3), "steps": steps, "films": films,
             "still": still, "not_sure": {"say": sure.get("say", ""), "audio": folder + sure["audio"] if own and sure.get("audio") else ""},
-            "questions": [{"id": q["id"], "question": q["question"], "ready": q.get("ready_sentence") or "", "answer": q.get("answer", []), "side_note": q.get("side_note", ""),
-                           "then": q.get("then") or "", "audio": [folder + a for a in ([q.get("ready_sentence_audio")] if q.get("ready_sentence_audio") else []) + q.get("answer_audio", []) + ([q["then_audio"]] if q.get("then_audio") else [])] if own else [],
+            # "audio": one sound for each sentence of the answer, in the same order; what he says before and after it has a sound of its own
+            "questions": [{"id": q["id"], "question": q["question"], "student": q.get("student") or "", "ready": q.get("ready_sentence") or "", "ready_audio": sound(q.get("ready_sentence_audio")),
+                           "answer": q.get("answer", []), "audio": [sound(a) for a in q.get("answer_audio", [])] if own else [], "side_note": q.get("side_note", ""),
+                           "then": q.get("then") or "", "then_audio": sound(q.get("then_audio")),
                            "seconds": q.get("seconds", 0), "about": q.get("about", "the lesson")} for q in (own or body).get("questions", [])],
             "own_lesson": bool(own)}
 
@@ -203,7 +254,12 @@ class Reply:
     heard: str = ""
     ready: str = ""
     audio: list[str] = field(default_factory=list)
-    """Sounds of his own voice for the sentences, as paths in his folder. Empty: the sentences are shown, not spoken."""
+    """Sounds of his own voice, as paths in his folder: the first one belongs to the first sentence, and so on. Empty: the sentences are shown, not spoken."""
+    ready_audio: str = ""
+    greet: bool = True
+    """False: nothing friendly before it, because the question has nothing to do with the lesson."""
+    student: str = ""
+    """The name that stands in `ready` (the student of the sample lesson): only that student may be called so."""
     seconds: float = 0
     side_note: str = ""
     sources: list[str] = field(default_factory=list)
@@ -265,7 +321,12 @@ def prepared(lesson: dict, text: str) -> dict | None:
 def from_the_lesson(lesson: dict, text: str, heard: str = "") -> Reply | None:
     """The lesson's own answer, with his sounds. It was approved together with the lesson, so it goes before the books. The label says that it was prepared."""
     q = prepared(lesson, text)
-    return Reply(q["answer"], True, heard=heard, ready=q["ready"], audio=q["audio"], seconds=q["seconds"], side_note=q["side_note"], practice="prepared") if q else None
+    if not q:
+        return None
+    then = [q["then"]] if q.get("then") else []
+    sounds = [*q["audio"], *[""] * (len(q["answer"]) - len(q["audio"])), *([q.get("then_audio", "")] if then else [])]
+    return Reply([*q["answer"], *then], True, heard=heard, ready=q["ready"], ready_audio=q.get("ready_audio", ""), student=q.get("student", ""), greet=q.get("about", "the lesson") == "the lesson", audio=sounds if any(sounds) else [],
+                 seconds=q["seconds"], side_note=q["side_note"], practice="prepared")
 
 
 class Practice:
