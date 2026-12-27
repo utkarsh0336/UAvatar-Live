@@ -3,6 +3,7 @@ Module 1 is its stand-in here (trainer.StandIn): the tests need no GPU, no model
 from __future__ import annotations
 
 import io
+import uuid
 
 import pytest
 
@@ -215,27 +216,30 @@ def test_a_picture_bomb_never_goes_on(client, as_, make, stand_in):
     assert large[0]["code"] == "too_large"
 
 
-def test_lessons_that_the_knowledge_admin_attaches(client, as_, make, monkeypatch):
-    from school.modules.knowledge import offers as knowledge
+def test_lessons_that_the_knowledge_admin_attaches(client, as_, make, monkeypatch, haifa):
+    from school.modules.knowledge import offers as knowledge, store
     me, admin, a = as_("teacher@haifa"), as_("platform@uavatar"), make()
     key = next(x["avatar"] for x in client.get("/knowledge/admin/avatars", headers=admin).json() if x["name"] == "Ms Rivka")
-    sets = client.get("/knowledge/admin/sets", headers=admin).json()
-    if maths := next((x for x in sets if "Maths" in x["name"]), None):  # with the practice books of module 4
-        assert client.post(f"/knowledge/admin/avatars/{key}/sets", headers=admin, json={"set_id": maths["id"]}).status_code == 200
-    else:  # without them: what module 4 gives for an attached set, as CONTRACTS.md says, with its version as a number
-        maths = {"id": "0", "name": "Maths class 8 (practice)", "subject": "Maths", "grade": 8, "language": "en", "version": 3, "books": [{"id": "1", "title": "Algebra", "pages": 12}]}
-        monkeypatch.setattr(knowledge, "sets", lambda c, avatar_id: [maths])
+    name = f"Studio test set {uuid.uuid4().hex[:6]}"  # a set of module 4, as its admin makes it; module 4 never deletes a set, so each run has its own
+    with store.admin() as c:
+        set_id = str(c.execute("insert into knowledge.kset (name, subject, grade, language, made_by) values (%s, 'Maths', 8, 'en', %s) returning id", (name, haifa.id)).fetchone()["id"])
+    assert client.post(f"/knowledge/admin/avatars/{key}/sets", headers=admin, json={"set_id": set_id}).status_code == 200
+    assert [x for x in client.get("/knowledge/admin/avatars", headers=admin).json() if x["avatar"] == key and x["sets"]]
+    # what module 4 gives for an attached set with approved books, as CONTRACTS.md says: its version is a number (review 1: it broke the page)
+    maths = {"id": set_id, "name": "Maths class 8 (practice)", "subject": "Maths", "grade": 8, "language": "en", "version": 3, "books": [{"id": "1", "title": "Algebra", "pages": 12}]}
+    real = knowledge.sets
+    monkeypatch.setattr(knowledge, "sets", lambda c, avatar_id: [maths] + real(c, avatar_id))
     seen = client.get(f"/studio/avatars/{a['id']}", headers=me)
     assert seen.status_code == 200 and [x["name"] for x in seen.json()["lessons"]] == [maths["name"]], seen.text
     assert client.patch(f"/studio/avatars/{a['id']}", headers=me, json={"speed": 0.9}).status_code == 200
-    asked = []
-    if not hasattr(knowledge, "forget_avatar"):  # module 4's part; until it is there, the studio asks for it
-        monkeypatch.setattr(knowledge, "forget_avatar", lambda avatar: asked.append(avatar) or 1, raising=False)
     assert client.request("DELETE", f"/studio/avatars/{a['id']}", headers=me, json={"name": "Ms Rivka"}).status_code == 204
-    if asked:
-        assert asked == [key]
-    else:
-        assert not [x for x in client.get("/knowledge/admin/avatars", headers=admin).json() if x["avatar"] == key and x["sets"]]
+    assert not [x for x in client.get("/knowledge/admin/avatars", headers=admin).json() if x["avatar"] == key], "deleted: not listed any more, nor its sets"
+    with store.admin() as c:
+        assert not c.execute("select 1 from knowledge.attached where avatar = %s", (key,)).fetchall()
+        line = c.execute("select person_id, target, detail from core.platform_audit where what = 'knowledge.avatar_deleted' order by n desc limit 1").fetchone()
+    assert line["target"] == a["id"] and line["detail"] == {"set": name, "sets": 1, "by": "Dana Levi"} and str(line["person_id"]) == haifa.id
+    assert "rivka" not in str(line).lower(), "the log says which sets, not the name of the deleted avatar"
+    assert not [r for r in client.app.routes if "forget" in getattr(r, "path", "")], "no route of its own: only the studio's delete"
 
 
 def test_the_words_about_the_voice_only_before_the_check(client, as_, make):

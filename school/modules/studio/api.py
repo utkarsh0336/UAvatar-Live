@@ -388,8 +388,9 @@ def change(id: UUID, new: Change, me: Person = maker()) -> Detail:
     return _show(me, id, t)
 
 
-def _erase(row: dict, t: trainer.Trainer) -> None:
-    """Everything of it: in module 1 the photos, the signed form, every picture, voice and clip; here its rows and the copy of the form; the sets attached to it (module 4)."""
+def _erase(row: dict, t: trainer.Trainer, me: Person) -> None:
+    """Everything of it: in module 1 the photos, the signed form, every picture, voice and clip; here its rows and the copy of the form; and in the same transaction
+    the sets attached to it (module 4), with a line in the knowledge log. Only by its maker or by UAvatar's admin."""
     try:
         t.delete(row["trainer_id"], t.avatar(row["trainer_id"])["name"])
     except Refused as e:
@@ -402,11 +403,8 @@ def _erase(row: dict, t: trainer.Trainer) -> None:
                 c.execute("delete from core.avatar where id = %s", (row["avatar_id"],))
         except psycopg.errors.ForeignKeyViolation:  # another module still points to it: it stays, without a name, and can never be used
             c.execute("update core.avatar set active = false, name = '-' where id = %s", (row["avatar_id"],))
+        ask("knowledge.forget_avatar", c, row["trainer_id"], by="UAvatar" if me.is_a("platform_admin") else me.name, person_id=me.id, ref=str(row["id"]), stand_in=0)
     kept.forget(row["id"])
-    try:
-        ask("knowledge.forget_avatar", row["trainer_id"], stand_in=0)  # module 4 takes away the sets attached to it
-    except Refused:  # not there yet on a server: the deletion here and in module 1 does not wait for it
-        pass
 
 
 @router.delete("/avatars/{id}", status_code=204)
@@ -417,7 +415,7 @@ def delete(id: UUID, gone: Gone, me: Person = maker()) -> None:
         row = _row(c, me, id)
     if gone.name.strip() != row["name"]:
         raise Refused(409, "This is not the name of the avatar. Type it exactly, then everything of it is deleted.", code="wrong_name")
-    _erase(row, t)
+    _erase(row, t, me)
     with db.school(me) as c:
         events.audit(c, me, "consent.withdrawn" if gone.why == "consent_withdrawn" else "avatar.deleted", str(id), person=row["person"])
 
@@ -640,7 +638,7 @@ def answer(id: UUID, said: Answer, me: Person = need("platform_admin")) -> Queue
         _audit(c, r["school_id"], me, "training.answered", str(id), yes=said.yes, checked=said.checked)
     if not said.yes:
         row = _by_id(r["school_id"], r["studio_id"])
-        _erase(row, t)
+        _erase(row, t, me)
         with db.school_by_id(r["school_id"]) as c:
             _audit(c, r["school_id"], me, "avatar.deleted", str(r["studio_id"]), person=r["who"], by="uavatar", why="training refused")
     return queued
@@ -677,6 +675,6 @@ def erase(id: UUID, gone: Erase, me: Person = need("platform_admin")) -> None:
         raise Refused(404, "There is no such avatar.", code="no_avatar")
     if gone.name.strip() != row["name"]:
         raise Refused(409, "This is not the name of the avatar. Type it exactly, then everything of it is deleted.", code="wrong_name")
-    _erase(row, trainer.door())
+    _erase(row, trainer.door(), me)
     with db.school_by_id(row["school_id"]) as c:
         _audit(c, row["school_id"], me, "consent.withdrawn" if gone.why == "consent_withdrawn" else "avatar.deleted", str(id), person=row["person"], by="uavatar", say=gone.say.strip())
