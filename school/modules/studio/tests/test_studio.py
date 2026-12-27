@@ -446,3 +446,15 @@ def test_the_avatar_of_the_show_is_made_however_late_module_1_starts(client, as_
     assert set(asked) == {10, 30} and asked[-1] == 30, "after ten minutes it asks less often"
     assert show.make() == "", "only one"
     assert client.request("DELETE", f"/studio/avatars/{made}", headers=me, json={"name": show.NAME}).status_code == 204
+
+
+def test_one_word_for_ai_in_hebrew_and_no_form_where_there_is_none():
+    import json
+
+    from school.settings import REPO
+    texts = {l: json.loads((REPO / f"frontend/src/school/modules/studio/texts/{l}.json").read_text("utf-8")) for l in ("en", "he", "ar")}
+    assert not {k: v for k, v in texts["he"].items() if "AI" in v}, "GLOSSARY.md: בינה מלאכותית"
+    form = {"en": "signed form", "he": "הטופס החתום", "ar": "النموذج الموقّع"}
+    for language, t in texts.items():
+        for key in ("studio.delete.text", "studio.queue.no.text", "studio.everyone.erase.text"):
+            assert form[language] not in t[key] and form[language] in t[f"{key}_real"], (language, key)

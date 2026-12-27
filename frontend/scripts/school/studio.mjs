@@ -69,6 +69,7 @@ try {
     ok("bad pictures: three stored (blurred, nobody, two people), every one red, none good", (await page.locator(".sd-photos li[data-state=bad]").count()) === 3 && !(await page.locator(".sd-photos li[data-state=good]").count()));
     ok("bad pictures: only what was not stored is 'not taken' (too small, not a picture)", await page.getByText("2 pictures were not taken").isVisible() && (await page.locator(".ks-notice .sd-list li").count()) === 2);
     ok("bad pictures: blurred and without a person say so", await page.getByText("Too blurred").first().isVisible() && await page.getByText("No person can be seen").first().isVisible());
+    ok("bad pictures: nobody is asked what such a picture shows", (await page.locator(".sd-photos select").count()) === 0 && !(await page.getByText("Which side?").count()));
     ok("bad pictures: a blurred front picture never opens the check", await page.getByRole("button", { name: "Check and make four voices" }).isDisabled());
     await shot(page, "3a-bad-pictures-en");
     for (const language of ["he", "ar"]) {
@@ -111,7 +112,7 @@ try {
     const ids = [...document.querySelectorAll(".sd-speed input[type=range]")].map((r) => r.id);
     return { rate: audio.playbackRate, seconds: audio.duration, shown: [...document.querySelectorAll(".sd-speed output")].map((o) => o.textContent), ids };
   });
-  ok(`one speed on the page (${speedSet.shown.join(" / ")}), each slider with its own id`, speedSet.shown.length === 2 && new Set(speedSet.shown).size === 1 && speedSet.shown[0] === "80%" && new Set(speedSet.ids).size === 2);
+  ok(`one slider for the speed on the page (${speedSet.shown.join(" / ")})`, speedSet.shown.length === 1 && speedSet.shown[0] === "80%" && speedSet.ids.length === 1);
   ok(`a voice can be heard (${speedSet.seconds.toFixed(1)} s), at the speed chosen (${speedSet.rate})`, speedSet.seconds > 0.2 && Math.abs(speedSet.rate - 0.8) < 0.01);
   await shot(page, "4-voice-en");
   await page.locator(".sd-voices .sd-choice").nth(1).click();
@@ -144,6 +145,19 @@ try {
   await page.getByRole("heading", { name: "Your avatar is ready" }).waitFor({ timeout: 30000 });
   await page.waitForFunction(() => document.querySelectorAll(".sd-clip video").length > 0 && [...document.querySelectorAll(".sd-clip video")].every((v) => v.readyState >= 2), null, { timeout: 30000 }).catch(() => undefined);
   ok("ready: its movements play", await page.evaluate(() => [...document.querySelectorAll(".sd-clip video")].filter((v) => v.readyState >= 2).length >= 4));
+  // cut out: the corner of a movement is empty, he himself is not, and nowhere is the bright green of module 1's film
+  const cut = await page.evaluate(() => [...document.querySelectorAll(".sd-clip canvas")].map((c) => {
+    const { data, width, height } = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+    let full = 0, green = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200) (full++, data[i + 1] > 150 && data[i] < 90 && data[i + 2] < 90 && green++);
+    return { corner: data[3], full: full / (width * height), green: green / Math.max(1, full) };
+  }));
+  ok(`ready: the movements stand cut out before the classroom (${cut.slice(0, 3).map((c) => `${Math.round(c.full * 100)} % him, ${(c.green * 100).toFixed(1)} % green`).join("; ")})`, cut.length > 0 && cut.every((c) => c.full > 0.05 && c.green < 0.005) && cut[0].corner < 20);
+  const moving = page.locator(".sd-clip").first();
+  await moving.getByRole("button").click();
+  ok("ready: a movement can be started and stopped", await page.waitForFunction(() => !document.querySelector(".sd-clip video").paused, null, { timeout: 5000 }).then(() => true, () => false));
+  await moving.getByRole("button").click();
+  ok("ready: one slider for the speed", (await page.locator(".sd-speed input[type=range]").count()) === 1);
   ok("ready: it can be heard", await page.evaluate(() => document.querySelector(".sd-hear audio")?.src.startsWith("blob:")));
   ok("no lessons until the knowledge admin attaches some", await page.getByText("No lessons yet").isVisible());
   await shot(page, "8-ready-en");
@@ -204,16 +218,29 @@ try {
   await phone.waitForTimeout(1200);
   ok("en phone: nothing wider than the screen", await phone.evaluate(() => document.documentElement.scrollWidth <= 390));
   await shot(phone, "14-ready-en-phone");
+  await go(phone, "/studio");
+  const box = await phone.locator("a.sd-new").boundingBox();
+  ok(`en phone: the card "New avatar" is one line (${Math.round(box?.height ?? 0)} px)`, box && box.height >= 44 && box.height < 100);
+  await go(phone, "/studio/example");
+  await phone.waitForTimeout(800);
+  const said = await phone.locator(".ks-notice").evaluateAll((all) => all.map((n) => n.innerText.trim()).filter((s) => /later training/.test(s)).join(" ").match(/later training/g)?.length ?? 0);
+  ok(`the example says once what comes later (${said})`, said <= 1);
+  await shot(phone, "14a-example-en-phone");
   await phone.context().close();
 
   await go(page, `/studio/avatar/${id}`);
   await page.getByRole("button", { name: "Delete with all files" }).click();
+  ok("the dialog names no signed form: this avatar is made by AI", !/signed form/.test(await page.locator("dialog[open]").innerText()));
   await page.getByLabel(`Type the name: ${NAME}`).fill("Someone else");
   await page.getByRole("button", { name: "Delete everything" }).click();
   ok("a wrong name deletes nothing", await page.getByText("This is not the name of the avatar").waitFor({ timeout: 10000 }).then(() => true, () => false));
   await page.getByLabel(`Type the name: ${NAME}`).fill(NAME);
   await shot(page, "15-delete-en");
+  await page.route("**/studio/avatars/*", async (r) => (r.request().method() === "DELETE" && (await new Promise((next) => setTimeout(next, 1500))), r.continue()));
   await page.getByRole("button", { name: "Delete everything" }).click();
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Escape");
+  ok("while it deletes, the dialog stays and cannot be left", await page.locator("dialog[open]").isVisible() && await page.locator("dialog[open] .uav-dialog__close").isDisabled() && await page.locator("dialog[open]").getByRole("button", { name: "Cancel" }).isDisabled());
   await page.waitForURL(/#\/studio$/, { timeout: 20000 });
   await page.waitForTimeout(800);
   ok("deleted: gone from the list", !(await page.getByText(NAME).count()));

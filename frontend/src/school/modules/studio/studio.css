@@ -89,9 +89,12 @@
 .sd-gallery figure, .sd-clip { display: grid; gap: var(--uav-s-2); margin: 0; }
 .sd-gallery .sd-face { inline-size: 100%; block-size: auto; aspect-ratio: 1; }
 .sd-gallery figcaption, .sd-clip figcaption { font-size: var(--uav-fs-sm); color: var(--uav-ink-2); }
-/* A clip of module 1 holds the colour picture above and its mask below: only the upper half is shown. */
-.sd-clip__frame { display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: var(--uav-r-md); background: var(--uav-violet-50); color: var(--uav-violet-400); }
-.sd-clip__frame video { inline-size: 100%; align-self: start; display: block; }
+/* The room of the big screen in the classroom (classroom/stage.ts: its wall and its board, in the frame of a clip), so the avatar is seen where he will stand. */
+.sd-clip__room { position: relative; display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: var(--uav-r-md); color: var(--uav-violet-400);
+  background: linear-gradient(135deg, #1b1e23, #0d0f12) 100% 28.4% / 53% 60% no-repeat, linear-gradient(#2b2e34, #2b2e34) 100% 27% / 54.3% 62.6% no-repeat, linear-gradient(#e9e6e1, #cfcac3); }
+.sd-clip__room canvas { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+.sd-clip__room video { position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: 1px; block-size: 2px; opacity: 0; pointer-events: none; }
+.sd-clip__do { position: absolute; inset-block-end: var(--uav-s-2); inset-inline-end: var(--uav-s-2); display: grid; place-items: center; inline-size: 40px; block-size: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--uav-surface); color: var(--uav-violet-800); box-shadow: var(--uav-shadow-card); cursor: pointer; }
 .sd-hear { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-4); border-radius: var(--uav-r-lg); background: var(--uav-violet-50); color: var(--uav-violet-900); }
 .sd-hear > div { display: grid; gap: var(--uav-s-1); }
 .sd-hear .sd-play, .sd-hear__note { grid-column: 1 / -1; }
@@ -127,6 +130,7 @@
   .sd-top { gap: var(--uav-s-4); }
   .sd-face--big { inline-size: 80px; block-size: 80px; }
   .sd-photos { grid-template-columns: 1fr; }
+  .sd-new { grid-auto-flow: column; place-content: center start; align-items: center; min-block-size: 0; padding: var(--uav-s-4); }
 }
 @media (prefers-reduced-motion: reduce) {
   .sd-bar span, .sd-card, .sd-drop { transition: none; }
