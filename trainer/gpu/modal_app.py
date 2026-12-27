@@ -184,13 +184,15 @@ def jobs(run: str, deadline: float) -> dict:
             if watch.over():
                 said[job.name] = "not begun: the wall of this step"
                 continue
+            needs = json.loads((job / "needs.json").read_text("utf-8")) if (job / "needs.json").is_file() else {}
+            if missing := [other for other in needs.values() if not (root / "done" / other).is_file()]:  # b: to_class_1 ran without the turn of to_board_1, and ffmpeg broke
+                said[job.name] = f"not begun: it is {missing[0].split('/')[0]} backwards, and that clip was not made"
+                continue
             here = Path("/tmp/jobs") / job.name
             shutil.rmtree(here, ignore_errors=True)
             shutil.copytree(job, here)
-            for name, other in json.loads((job / "needs.json").read_text("utf-8")).items() if (job / "needs.json").is_file() else []:
-                made = root / "done" / other
-                if made.is_file():  # a turn that the job before made: this one is the same backwards
-                    shutil.copyfile(made, here / "in" / name)
+            for name, other in needs.items():  # a turn that the job before made: this one is the same backwards
+                shutil.copyfile(root / "done" / other, here / "in" / name)
             began = time.monotonic()
             result = run_job.run(here)
             shutil.rmtree(done, ignore_errors=True)

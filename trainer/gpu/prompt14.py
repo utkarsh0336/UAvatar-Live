@@ -57,6 +57,22 @@ def twelve() -> list[str]:
     return ids
 
 
+CHANGEABLE = ("both_ways", "back_text")  # settings that a --changes file may set for a clip: the way back made too, instead of the way there backwards
+
+
+def changed(settings: dict, wanted: dict) -> dict:
+    """The settings of a clip with what a --changes file wants: a sentence (ended as the plan ends every sentence), a seed, and only the settings of CHANGEABLE."""
+    rest, settings = load("movements")["add_to_every_text"], dict(settings)  # camera, wall, light, closed mouth, the last picture
+    ended = lambda text: text if rest in text else f"{text.rstrip()} {rest}"  # noqa: E731
+    if wanted.get("text"):
+        settings["text"] = ended(wanted["text"])
+    settings["seed"] = int(wanted.get("seed", settings.get("seed", 1)))
+    settings |= {k: v for k, v in wanted.get("settings", {}).items() if k in CHANGEABLE}
+    if settings.get("back_text"):
+        settings["back_text"] = ended(settings["back_text"])
+    return settings
+
+
 def clip_jobs(a: Avatar, folder: Path, ids: list[str], run: str, changes: dict | None = None, frames: int | None = None) -> Path:
     """The folders of the jobs, as trainer/service/runs.py makes them, in <private>/rented/modal/runs/<run>/jobs. `changes`: {clip: {"text": ..., "first": file, "last": file}}
     for a new try with a better sentence or pose picture."""
@@ -69,9 +85,7 @@ def clip_jobs(a: Avatar, folder: Path, ids: list[str], run: str, changes: dict |
     for id in ids:
         step, kind, r, needs, inputs, settings = rows[id]
         inputs, settings, wanted = dict(inputs), dict(settings), (changes or {}).get(id, {})
-        if wanted.get("text"):
-            settings["text"] = wanted["text"]
-        settings["seed"] = int(wanted.get("seed", settings.get("seed", 1)))
+        settings = changed(settings, wanted)
         if frames:  # step a: the same kind of clip, very short
             settings["frames"] = min(int(settings.get("frames", frames)), frames)
         later = {}
@@ -299,13 +313,37 @@ def choose(words: list[str]) -> dict:
     return said
 
 
+def send_back(reasons: dict[str, str]) -> dict:
+    """The owner's rule after the judges: what one of them recognises as made goes back, and what does not pass is not shown. Each clip gets "again" with the judges' reason
+    through the trainer's own word on one result (Service.look, as the page of module 1 sends it): it waits for a new try and is no longer "good", so the school pages,
+    the film and the lesson leave it out. Its file stays on the disk. Only the store of the service is used: no run starts, nothing unfinished is thrown away."""
+    from ..contract import Look
+    from ..service.avatars import Service
+    from ..service.store import Store
+
+    a, _ = avatar()
+    service = Service.__new__(Service)
+    service.store = Store()
+    service.store.build()
+    said = {}
+    for clip, why in reasons.items():
+        try:
+            service.look(a.id, Look(item=f"movements/{clip}", word="again", wrong=why.strip()[:300]))
+            said[clip] = "again"
+        except Exception as e:  # noqa: BLE001 - one that is refused is said, the others go on
+            said[clip] = f"refused: {getattr(getattr(e, 'problem', None), 'say', '') or e}"
+    return said
+
+
 def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | None = None, changes: dict | None = None, minutes: float = 10,
-         command: list[str] | None = None, compiled: bool = False) -> list[dict]:
+         command: list[str] | None = None, compiled: bool = False, clip_only: bool = False) -> list[dict]:
     """One step of the lead session. Each piece runs in its wall and ends with everything stopped and the proof."""
     a, folder = avatar()
     if name == "a":  # each kind once and very short: the picture model (a middle), the whole video model, the finishing; then in ONE live container the face, two answers, a short film and the bridge
         clip_jobs(a, folder, [SHORT], "a-clip", frames=9)
         upload_jobs("a-clip", shown)
+        if clip_only:  # a again for its clip only, before b: what is left of a's wall (the order allows it only while b has not begun)
+            return [cloud.gpu_step("a", "jobs", {"run": "a-clip"}, shown)]
         upload_avatar(folder, shown)
         return [cloud.gpu_step("a", "jobs", {"run": "a-clip"}, shown, dollars=A_CLIP * cloud.STEPS["a"]),
                 live("a", None, shown, minutes=0, measure={"minutes": 0.5, "compiled": compiled})]

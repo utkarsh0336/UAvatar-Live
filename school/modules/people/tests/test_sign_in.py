@@ -278,7 +278,8 @@ def test_no_password_and_no_code_is_ever_written_down(client, as_):
 def test_the_page_knows_the_way(monkeypatch):
     ways = fresh().get("/people/ways").json()
     assert ways | {"people": []} == {"practice": True, "shortest": 12, "factor_for": ["platform_admin", "school_admin", "teacher"], "people": []}
-    assert len(ways["people"]) == 17 and ways["people"][0] == {"stand_in": "admin@haifa", "name": "Ruth Halevi", "school": "Haifa Practice School", "role": "school_admin", "position": "office"}
+    cedar = [p for p in ways["people"] if p["stand_in"].endswith("@cedar")]  # Cedar Hill of module 17, when its tests have built it
+    assert len(ways["people"]) - len(cedar) == 17 and len(cedar) in (0, 8) and ways["people"][0] == {"stand_in": "admin@haifa", "name": "Ruth Halevi", "school": "Haifa Practice School", "role": "school_admin", "position": "office"}
     assert ways["people"][-1] | {"name": ""} == {"stand_in": "platform@uavatar", "name": "", "school": "", "role": "platform_admin", "position": ""}
     monkeypatch.setenv("SCHOOL_LIVE", "1")
     monkeypatch.setenv("SCHOOL_KEY", base64.b64encode(b"k" * 32).decode())

@@ -637,6 +637,127 @@ class Steps(unittest.TestCase):
         self.assertAlmostEqual(seconds, 1.4, delta=0.15)
         self.assertGreaterEqual(frames, 33)
 
+    def test_a_again_for_its_clip_only_uses_the_rest_of_its_wall_and_no_live_container(self) -> None:
+        from trainer.gpu import prompt14
+
+        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "clip_jobs"), mock.patch.object(prompt14, "upload_jobs"), \
+                mock.patch.object(prompt14, "upload_avatar") as avatar_up, mock.patch.object(prompt14, "live") as live, \
+                mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as started:
+            prompt14.step("a", lambda _: None, clip_only=True)
+        started.assert_called_once()
+        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("a", "jobs", {"run": "a-clip"}), {}))  # no dollars given: the wall of a decides
+        live.assert_not_called(), avatar_up.assert_not_called()
+
+    def test_the_film_shows_only_clips_that_passed_and_were_accepted(self) -> None:
+        import tempfile
+
+        from trainer.gpu import live_measure
+
+        def clip(id, **more):
+            return mock.Mock(**({"id": id, "file": f"clips/{id}/try-01/clip.mp4", "practice": False, "wrong": "", "word": "good", "state": "done", "checks": []} | more))
+
+        movements = [clip("to_board_1", word="", file="clips/to_board_1/try-04/clip.mp4"), clip("write2_1")]  # try-04 waits for the owner (he refused it)
+        with tempfile.TemporaryDirectory() as room:
+            folder = Path(room)
+            for m in movements:
+                (folder / m.file).parent.mkdir(parents=True)
+                (folder / m.file).write_bytes(b"x")
+            (folder / "avatar.json").write_text("{}")
+            said, used = {}, []
+            avatar = mock.Mock(movements=movements)
+            with mock.patch("trainer.contract.Avatar.model_validate_json", return_value=avatar), mock.patch("trainer.steps.face.spoken", return_value=([], "his own")), \
+                    mock.patch("trainer.steps.face.film", return_value={"seconds": 1.0}), mock.patch.object(live_measure, "joined", side_effect=lambda s, c, *a: used.extend(c)):
+                live_measure.film(folder, folder, said)
+            self.assertEqual(used, [folder / "clips/write2_1/try-01/clip.mp4"])
+            self.assertEqual(said["film"]["left_out"], {"to_board_1": "not accepted: waits for the owner"})
+            for bad, why in ((dict(wrong="green strips"), "not accepted: green strips"), (dict(practice=True), "a stand-in of practice"),
+                             (dict(checks=[mock.Mock(ok=False)]), "a check did not pass"), (dict(file="clips/none.mp4"), "no file")):
+                self.assertEqual(live_measure.not_for_the_film(clip("write2_1", **bad), folder), why)
+
+    def test_without_the_turn_and_the_writing_he_waits_instead_and_the_film_says_so(self) -> None:
+        import tempfile
+
+        from trainer.gpu import live_measure
+
+        def clip(id, **more):
+            return mock.Mock(**({"id": id, "file": f"clips/{id}/try-01/clip.mp4", "practice": False, "wrong": "", "word": "good", "state": "done", "checks": []} | more))
+
+        movements = [clip("to_board_1", word="again", wrong="green strips", state="waiting"), clip("write2_1", word="again", wrong="frozen", state="waiting"), clip("wait_1")]
+        with tempfile.TemporaryDirectory() as room:
+            folder = Path(room)
+            for m in movements:
+                (folder / m.file).parent.mkdir(parents=True)
+                (folder / m.file).write_bytes(b"x")
+            (folder / "avatar.json").write_text("{}")
+            said, used = {}, []
+            with mock.patch("trainer.contract.Avatar.model_validate_json", return_value=mock.Mock(movements=movements)), mock.patch("trainer.steps.face.spoken", return_value=([], "his own")), \
+                    mock.patch("trainer.steps.face.film", return_value={"seconds": 1.0}), mock.patch.object(live_measure, "joined", side_effect=lambda s, c, *a: used.extend(c)):
+                live_measure.film(folder, folder, said)
+        self.assertEqual(used, [folder / "clips/wait_1/try-01/clip.mp4"])
+        self.assertIn("wait_1", said["film"]["instead"])
+        self.assertEqual(set(said["film"]["left_out"]), {"to_board_1", "write2_1"})
+
+    def test_what_the_judges_saw_as_made_goes_back_through_the_trainers_own_word(self) -> None:
+        from trainer.gpu import prompt14
+
+        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(id="eitan"), Path("."))), mock.patch("trainer.service.store.Store") as store, \
+                mock.patch("trainer.service.avatars.Service.look", autospec=True) as look:
+            said = prompt14.send_back({"back_2": "forward, then exactly backwards", "ask_1": "mittens"})
+        self.assertEqual(said, {"back_2": "again", "ask_1": "again"})
+        words = [(c.args[1], c.args[2].item, c.args[2].word, c.args[2].wrong) for c in look.call_args_list]
+        self.assertEqual(words, [("eitan", "movements/back_2", "again", "forward, then exactly backwards"), ("eitan", "movements/ask_1", "again", "mittens")])
+        store.return_value.begin.assert_not_called()  # nothing unfinished of a running service is thrown away
+
+    def test_a_changed_clip_ends_its_sentences_as_the_plan_does_and_may_make_its_way_back(self) -> None:
+        from trainer.gpu import prompt14
+        from trainer.lists import load
+
+        rest = load("movements")["add_to_every_text"]
+        got = prompt14.changed({"text": "old", "seed": 1, "frames": 81}, {"text": "The man turns slowly.", "seed": 11,
+                                                                          "settings": {"both_ways": True, "back_text": "He turns back.", "frames": 999}})
+        self.assertEqual((got["text"], got["back_text"], got["seed"], got["both_ways"], got["frames"]), (f"The man turns slowly. {rest}", f"He turns back. {rest}", 11, True, 81))
+
+    def test_a_clip_that_is_another_backwards_does_not_begin_without_it(self) -> None:
+        text = APP.read_text("utf-8")
+        check, copy = text.index("that clip was not made"), text.index('shutil.copyfile(root / "done" / other')
+        self.assertLess(check, copy)  # b: to_class_1 ran without the turn of to_board_1 and ffmpeg broke
+
+    def test_the_answer_model_is_loaded_apart_and_one_late_answer_hides_no_other(self) -> None:
+        import tempfile
+
+        from trainer.gpu import live_measure
+        from trainer.live import knowledge
+
+        reply = mock.Mock(sentences=["Five is taken away first."], sure=True)
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(live_measure, "QUICK", True), \
+                mock.patch.object(live_measure, "warm", return_value={"load": 41.0, "on_card": True}) as warmed, \
+                mock.patch.object(knowledge.Local, "ask", side_effect=[knowledge.NoAnswer("timed out"), reply]), \
+                mock.patch("trainer.contract.Avatar.model_validate_json"), mock.patch("trainer.steps.face._own_voice", return_value=b"RIFF"):
+            (Path(room) / "avatar.json").write_text("{}")
+            said = {}
+            live_measure.answers(Path(room), said)
+        warmed.assert_called_once()
+        a = said["answers"]
+        self.assertEqual((a["model"], a["answered"], a["rows"][0]["problem"]), ({"load": 41.0, "on_card": True}, 1, "NoAnswer: timed out"))
+        self.assertEqual(a["rows"][1]["first_sentence"], "Five is taken away first.")
+
+    def test_warm_waits_long_for_the_first_load_and_says_where_the_model_sits(self) -> None:
+        import io
+
+        from trainer.gpu import live_measure
+
+        waited = []
+
+        def opened(request, timeout):
+            waited.append(timeout)
+            body = b'{"models": [{"name": "qwen3.5:4b", "size_vram": 3400000000}]}' if str(getattr(request, "full_url", request)).endswith("/api/ps") else b"{}"
+            return mock.MagicMock(__enter__=lambda s: io.BytesIO(body), __exit__=lambda *a: False)
+
+        with mock.patch.object(live_measure.urllib.request, "urlopen", side_effect=opened):
+            out = live_measure.warm("qwen3.5:4b")
+        self.assertEqual((waited[0], out["on_card"]), (live_measure.LOAD_SECONDS, True))
+        self.assertGreater(live_measure.LOAD_SECONDS, 30)  # longer than the 30 s that the door of the lesson waits for one answer
+
     def test_f_reads_then_trains_100_steps_in_one_run(self) -> None:
         import tempfile
         from types import SimpleNamespace

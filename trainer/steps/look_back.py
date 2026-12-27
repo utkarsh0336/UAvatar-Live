@@ -10,6 +10,7 @@ Pointing is the same: between two pictures with hanging arms the video model inv
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 from pathlib import Path
 
@@ -24,14 +25,16 @@ from .finish import finger, stylus
 from .poses import CLASS
 
 TRIES = 4
+MORE = 4  # when none of the first four keeps the arm as begun, so many more: in step a (Modal, 27 December) all four rolled the long sleeve up to a bare forearm (skin 1.37 to 1.55)
 MORE_SKIN, SAME_PLACE = 1.12, 0.8  # good pictures of Eitan had 1.02 and 0.85, those with a bare arm 1.24 and 1.35, those with a moved arm 0.72 and 0.73
 NEARER = 130  # pixels. The feet do not walk: further than this the body does not come
 EASY = 90, 20, 20  # so many pixels of the body are as much as so many degrees of the upper arm and of the forearm
 LOOK = (" Eyes straight into the camera, calm, friendly face with a soft smile, the lips are closed and touch each other, no teeth can be seen. Keep the {person}, the face, the hair and the"
         " beard exactly as they are.")
 STAYS = (" The background stays one single completely flat green colour without any shadow. Photo of a real camera, sharp, natural skin with fine pores, natural hair. There is exactly one"
-         " right arm, one hand with five fingers and only one white stylus. The left arm hangs down behind the body and cannot be seen.")
-TEXT = ("Change the mouth: a calm, soft smile with closed lips instead of the laugh." + LOOK + " The right arm was moved a little: make it one real arm in its sleeve, with natural folds at the elbow and"
+         " right arm, one hand with five fingers and only one white stylus. The left arm hangs down behind the body and cannot be seen. The sleeves keep exactly the length they have"
+         " in the first picture and are not rolled up: where a sleeve covers the forearm, no skin of that forearm can be seen.")
+TEXT = ("Change the mouth: a calm, soft smile with closed lips instead of the laugh." + LOOK + " The right arm was moved a little: make it one real arm in its long sleeve, with natural folds of the cloth at the elbow and"
         " at the shoulder. Keep the upper body half turned to the camera, the clothes, the arm, the hand and the white stylus exactly at the same place and size as in the first picture." + STAYS)
 TURN = ("The {person} of the first picture stands at a board, writes and looks back at the class: the upper body and the head have turned together to the camera, so the chest is half seen"
         " and the neck is natural. The face is the one of the second picture." + LOOK + " Keep the size and the place of the head, the clothes, the hand and the tip of the white stylus exactly where they"
@@ -71,32 +74,73 @@ def make(pose: Path, looking: Path | None, half: Path | None, front: Path, perso
         except f.Unclear:
             start, text, given = behind, TURN, [str(begin), str(half)]
     f.on_green(f.wider(start)).save(begin)
-    before, known, good = Image.open(begin).convert("RGB"), photos.face_print(face), []
-    for n in range(TRIES):
+    before, known, good, why = Image.open(begin).convert("RGB"), photos.face_print(face), [], []
+    for n in range(TRIES + MORE):
+        if n == TRIES and good:
+            break  # one of the first four keeps the arm: no more are needed
         raw = folder / f"middle-{n + 1}.png"
         HAND.ask("pictures", {"text": text.format(person=person), "pictures": given, "seed": 100 * seed + n, "width": f.WIDE, "height": f.WIDE, "to": str(raw)})
         with Image.open(raw) as p:
             picture = p.convert("RGB")
-        figure, around = f.pieces(f.cut(picture))
-        edge = (f.WIDE - f.SIDE) // 2
-        figure = f.coloured_like(f.soft(f.clean(figure), picture), before)[:f.SIDE, edge:edge + f.SIDE]
-        now, mine, head = tip_of(figure), photos.face_print(f.on_green(figure)), f.face(figure)
-        if now is None or mine is None or head is None or math.dist(now[0], wanted) > limit("pose", "tip of the stylus").max or around > limit("pose", "background").max \
-                or head.open > limit("pose", "mouth").max or text != TURN and not as_begun(start, figure):
+        try:  # one try in which nobody, no face or no stylus can be found is one refused try, not the end of the middle
+            figure, around = f.pieces(f.cut(picture))
+            edge = (f.WIDE - f.SIDE) // 2
+            figure = f.coloured_like(f.soft(f.clean(figure), picture), before)[:f.SIDE, edge:edge + f.SIDE]
+            now, mine, head = tip_of(figure), photos.face_print(f.on_green(figure)), f.face(figure)
+        except f.Unclear as e:
+            why.append({"try": n + 1, "refused": f"unclear: {e}"})
+            continue
+        if wrong := refused(now, wanted, mine, head, around, None if text == TURN else begun(start, figure)):
+            why.append({"try": n + 1} | wrong)
             continue
         good.append((seeing.same(known, mine), n, figure))
+    if good and max(good, key=lambda g: g[0])[0] < limit("pose", "same face").min:
+        why.append({"same face": round(float(max(good, key=lambda g: g[0])[0]), 3), "at least": limit("pose", "same face").min})
+    (folder / "why.json").write_text(json.dumps(why, indent=1), "utf-8")  # which check refused which try, with its number
     if not good or max(good, key=lambda g: g[0])[0] < limit("pose", "same face").min:
-        raise ValueError("No picture of the middle of this clip is good enough")
+        raise ValueError(f"No picture of the middle of this clip is good enough: {said(why)}")
     Image.fromarray(max(good, key=lambda g: g[0])[2]).save(to := folder / "middle.png")
     return to
 
 
 def as_begun(start: np.ndarray, figure: np.ndarray) -> bool:
     """The picture model has changed only the mouth and the folds. Of four pictures it gave two a bare forearm, and two an arm in another place: the face says nothing about that."""
+    more, place = begun(start, figure)
+    return more <= MORE_SKIN and place >= SAME_PLACE
+
+
+def begun(start: np.ndarray, figure: np.ndarray) -> tuple[float, float]:
+    """How much more skin than at the start (a bare forearm), and how much of the person lies where it lay (an arm in another place)."""
     def skin(p: np.ndarray) -> int:
         return int(((f._apart(cv2.GaussianBlur(p[..., :3], (0, 0), 1.5).astype(np.float32), f.tone(p, skin=True)) < 0.2) & (p[..., 3] > 127)).sum())
     a, b = start[..., 3] > 127, figure[..., 3] > 127
-    return skin(figure) <= MORE_SKIN * skin(start) and (a & b).sum() >= SAME_PLACE * (a | b).sum()
+    return skin(figure) / max(1, skin(start)), float((a & b).sum() / max(1, (a | b).sum()))
+
+
+def refused(now, wanted, mine, head, around: float, arm: tuple[float, float] | None) -> dict:
+    """Why a try is not good, with the numbers against the limits; {} when it is. `arm`: what `begun` says, None where the pose itself turned."""
+    tip = None if now is None else math.dist(now[0], wanted)
+    for wrong, bad in (("no stylus", now is None), ("no face", mine is None or head is None),
+                       ("tip of the stylus", tip is not None and tip > limit("pose", "tip of the stylus").max), ("background", around > limit("pose", "background").max),
+                       ("mouth", head is not None and head.open > limit("pose", "mouth").max), ("arm not as begun", arm is not None and (arm[0] > MORE_SKIN or arm[1] < SAME_PLACE))):
+        if bad:
+            return {"refused": wrong, "tip": None if tip is None else round(tip, 1), "background": round(float(around), 4), "mouth": None if head is None else round(float(head.open), 3)} \
+                | ({} if arm is None else {"skin": round(arm[0], 2), "most skin": MORE_SKIN, "place": round(arm[1], 3), "least place": SAME_PLACE})
+    return {}
+
+
+def said(why: list[dict]) -> str:
+    """In one line: how many tries each check refused, and the closest one to its limit."""
+    tries = [w for w in why if "try" in w]
+    counts = {}
+    for w in tries:
+        counts[w["refused"]] = counts.get(w["refused"], 0) + 1
+    line = ", ".join(f"{n} of {len(tries)} {wrong}" for wrong, n in counts.items())
+    if arms := [w for w in tries if w["refused"] == "arm not as begun"]:
+        line += f" (skin {min(w['skin'] for w in arms)} to {max(w['skin'] for w in arms)}, at most {MORE_SKIN}; place {min(w['place'] for w in arms)} to {max(w['place'] for w in arms)}, at least {SAME_PLACE})"
+    if faces := [w for w in why if "same face" in w]:
+        line += f"; the best face {faces[0]['same face']} of at least {faces[0]['at least']}"
+    return line or "no try"
 
 
 def _cut_out(photo: Path, folder: Path) -> np.ndarray:
@@ -252,19 +296,29 @@ def make_half(ready: Path, writing: Path, half: Path, front: Path, person: str, 
         with Image.open(file) as p:
             pictures.append(np.array(p.convert("RGBA")))
     start, wanted = half_turned(*pictures, f.clean(_cut_out(half, folder)))
-    begin, known, good = folder / "middle-start.png", photos.face_print(photos.open_photo(half)), []
+    begin, known, good, why = folder / "middle-start.png", photos.face_print(photos.open_photo(half)), [], []
     f.on_green(f.wider(start)).save(begin)
     before = Image.open(begin).convert("RGB")
-    for n in range(TRIES):
+    for n in range(TRIES + MORE):
+        if n == TRIES and good:
+            break
         raw = folder / f"middle-{n + 1}.png"
         HAND.ask("pictures", {"text": HALF.format(person=person), "pictures": [str(begin)], "seed": 100 * seed + n + 1, "width": f.WIDE, "height": f.WIDE, "to": str(raw)})
-        with Image.open(raw) as p:
-            figure = _framed(p.convert("RGB"), before)[0]  # what the model painted beside the person, a board, is gone here
-        figure = f.down(f.move(figure, 1, 0, f.outline(start).top - f.outline(figure).top), 0.05)
-        if (score := good_half(start, figure, wanted, known)) is not None:
-            good.append((score, n, figure))
+        try:  # in step b (27 December) the second try had no clear head and shoulders, and that ended the whole middle after two of four tries
+            with Image.open(raw) as p:
+                figure = _framed(p.convert("RGB"), before)[0]  # what the model painted beside the person, a board, is gone here
+            figure = f.down(f.move(figure, 1, 0, f.outline(start).top - f.outline(figure).top), 0.05)
+            score = good_half(start, figure, wanted, known)
+        except f.Unclear as e:
+            why.append({"try": n + 1, "refused": f"unclear: {e}"})
+            continue
+        if score is None:
+            why.append({"try": n + 1, "refused": "not good as a half turn (stylus, face or left edge)"})
+            continue
+        good.append((score, n, figure))
+    (folder / "why.json").write_text(json.dumps(why, indent=1), "utf-8")
     if not good:
-        raise ValueError("No picture of the middle of this turn is good enough")
+        raise ValueError(f"No picture of the middle of this turn is good enough: {said(why)}")
     Image.fromarray(max(good, key=lambda g: g[0])[2]).save(to := folder / "middle.png")
     return to
 

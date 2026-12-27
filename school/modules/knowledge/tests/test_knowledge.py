@@ -181,6 +181,20 @@ def test_a_school_reads_only_approved_and_attached(client, haifa, bergen):
         assert offers.search(c, "variable", None, None, "en")[0]["page"] == 1, "UAvatar's own books are for every school"
 
 
+
+def test_a_set_names_the_licence_of_each_book(client, haifa):
+    """For the lessons of module 21: the licence and who allows the use, as the admin approved the book; nothing else of the book."""
+    book = upload(client, files.pdf())
+    client.post(f"/knowledge/admin/books/{book['id']}/check", headers=ADMIN)
+    done = client.post(f"/knowledge/admin/books/{book['id']}/approve", headers=ADMIN,
+                       json={"licence": "CC BY-NC-SA 4.0 (OpenStax, Prealgebra 2e)", "allowed_by": "OpenStax, by its licence", "sure": True})
+    assert done.status_code == 200, done.text
+    attach(client, a_set(client, book))
+    with db.school(haifa) as c:
+        eitan = c.execute("select id from core.avatar where trainer_id = 'eitan'").fetchone()["id"]
+        assert offers.sets(c, eitan)[0]["books"] == [{"id": book["id"], "title": "Practice Maths 8", "pages": book["pages"],
+                                                      "licence": "CC BY-NC-SA 4.0 (OpenStax, Prealgebra 2e)", "allowed_by": "OpenStax, by its licence"}]
+
 def test_a_teacher_proposes_and_only_his_school_ever_reads_it(client, haifa, bergen):
     teacher = {"X-Stand-In": "teacher@haifa"}
     made = client.post("/knowledge/proposals", headers=teacher, params={"title": "My worksheet on ratios", "subject": "maths", "grade": 8, "note": "For 8A"},

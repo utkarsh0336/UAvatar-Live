@@ -13,7 +13,8 @@
     fill [ids]           the models into the Volume, without a GPU
     practise [parts]     the way of every step without a GPU, with the stand-ins: clips, measure, live
     step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall; only when nothing runs at Modal; the same step again while it still runs follows it.
-                         a [--compiled]: each kind once, very short; d: --clips wait_1,ask_1 [--changes file.json], then d --clips film: the film again
+                         a [--compiled | --clip-only]: each kind once, very short (--clip-only: its clip again with the rest of its wall, before b); d: --clips wait_1,ask_1 [--changes file.json], then d --clips film: the film again
+    again reasons.json   every clip in it gets "again" with its reason (the judges'), through the trainer's own word: no longer shown, made again in d
     choose clip=run|old,...  after b (or d) is fetched and judged: the new try of that run goes into the avatar as its next try and is used (the old ones stay)
     judge c good|bad     what the judges said: e begins only after "c good"
     talk [port] [--practice]  the page "Talk with Eitan" for our admin on http://127.0.0.1:8797: price, what is left, one button (step e);
@@ -94,7 +95,7 @@ def plan() -> dict:
                       "then the video model loaded once", "seconds": 4000},
         "c": {"what": "ONE run: ten minutes of the live face (compiled), ten answers, the same face, the 20 second film (face, turn, writing), "
                       "the recording of HIS TALK (two minutes, two questions, one interruption)", "seconds": 1100 + 350},
-        "d": {"what": "new tries of about four clips in one run (two rounds at most); then the film again whenever one of its clips was made again", "seconds": 1500 + 300},
+        "d": {"what": "new tries of the clips sent back (eleven after b) in one run, two rounds at most; then the film again whenever one of its clips was made again", "seconds": 2100 + 300},
         "e": {"what": "Talk with Eitan: at most 20 minutes and 4 for starting", "seconds": 1440},
         "f": {"what": "the voice add-on: the training text in his voice, then exactly 100 steps (about six rounds over his sentences); the look add-on waits (no tool runs look.train)", "seconds": 900},
     }
@@ -177,9 +178,11 @@ def main(words: list[str]) -> int:
             clips = next((rest[i + 1].split(",") for i, w in enumerate(rest) if w == "--clips"), None)
             changes = next((json.loads(Path(rest[i + 1]).read_text("utf-8")) for i, w in enumerate(rest) if w == "--changes"), None)
             command = rest[rest.index("--record") + 1:] if "--record" in rest else None
-            _say(prompt14.step(rest[0], clips=clips, changes=changes, command=command, compiled="--compiled" in rest))
+            _say(prompt14.step(rest[0], clips=clips, changes=changes, command=command, compiled="--compiled" in rest, clip_only="--clip-only" in rest))
         elif word == "choose" and rest:
             _say(prompt14.choose(rest))
+        elif word == "again" and len(rest) == 1:  # a file {clip: the judges' reason}: each goes back through the trainer's own word on one result
+            _say(prompt14.send_back(json.loads(Path(rest[0]).read_text("utf-8"))))
         elif word == "judge" and len(rest) == 2:
             _say(cloud.judge(*rest))
         elif word == "fetch" and rest:

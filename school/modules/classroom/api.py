@@ -13,6 +13,7 @@ from typing import Literal
 from uuid import UUID
 
 import httpx
+import psycopg
 from fastapi import APIRouter, Query, Request, WebSocket
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from psycopg.types.json import Jsonb
@@ -260,8 +261,11 @@ def change(c, me: Person, row: dict, to: str, by: Literal["teacher", "avatar", "
     now = datetime.now(UTC)
     t = clock(row, now).t
     since = now if to == "running" else None
-    c.execute("""update core.session set state = %s, started_at = coalesce(started_at, case when %s = 'running' then %s end), ended_at = case when %s = 'ended' then %s end
-                 where id = %s""", (to, to, now, to, now, row["id"]))
+    try:
+        c.execute("""update core.session set state = %s, started_at = coalesce(started_at, case when %s = 'running' then %s end), ended_at = case when %s = 'ended' then %s end
+                     where id = %s""", (to, to, now, to, now, row["id"]))
+    except psycopg.errors.CheckViolation:  # module 21's wall (lessons.only_approved): the lesson was withdrawn or is not approved
+        raise Refused(409, "This lesson is not approved (any more).", "Choose an approved lesson, or approve this one on the page Lessons.", code="lesson_not_approved") from None
     c.execute("update classroom.run set position = %s, since = %s where session_id = %s", (t, since, row["id"]))
     if was == "planned" and to == "running":
         events.record(c, me, "session.started", session=str(row["id"]), data={"mode": row["mode"]})
