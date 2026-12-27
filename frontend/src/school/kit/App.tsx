@@ -72,8 +72,12 @@ function Menu({ pages, address }: { pages: typeof PAGES; address: string }) {
   const shown = pages.filter((p) => p.menu).sort((a, b) => a.menu!.order - b.menu!.order);
   // only the item with the longest path that the address begins with is current: /reports/day is not also /reports
   const current = shown.filter((p) => address.startsWith(p.path)).sort((a, b) => b.path.length - a.path.length)[0]?.path;
+  const strip = useRef<HTMLElement>(null);
+  useEffect(() => { // on a phone the menu is a strip that scrolls sideways: bring the current item into it
+    if (strip.current && strip.current.scrollWidth > strip.current.clientWidth) strip.current.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [current]);
   return (
-    <nav className="ks-menu" aria-label={t("kit.menu")}>
+    <nav className="ks-menu" aria-label={t("kit.menu")} ref={strip}>
       <ul>
         {shown.map((p) => (
           <li key={p.path}>
