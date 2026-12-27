@@ -64,7 +64,7 @@
   "professions.note": "Good to know",
   "professions.print": "Free to try · No sign-in · Interrupt him at any time",
   "professions.how": "From the riddle to your own question",
-  "professions.note.text": "These pages run inside this app on this computer, not on the live website. The demo class plays a sample lesson with a practice voice. Its teacher is an AI: his face, voice and movements are made by a computer. Sofia, who will greet visitors, is still being made.",
+  "professions.note.text": "These pages run inside this app on this computer, not on the live website. The demo class plays a sample lesson with a practice voice. Its teacher is an AI: his face, voice and movements are made by a computer.",
   "professions.portrait.chip": "AI teacher",
   "professions.portrait.lesson": "Sample lesson: {title}",
   "professions.portrait.none": "The pictures of the teacher are not on this computer.",
