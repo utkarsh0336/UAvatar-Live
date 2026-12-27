@@ -12,14 +12,15 @@ students. That holds because every number he sees is a sum of whole blocks, and 
 - a block is one lesson with at least ten students there and at least ten who answered (or none);
 - the smaller lessons of a day are put together into one block of that day; if that block is still under ten, the next smallest lesson joins it;
   if all lessons of a day together are still under ten, the day is left out;
-- a class, a subject: the sum of its own whole-lesson blocks; the school, a week: the sum of all blocks of its days.
+- a class, a subject: the sum of its own whole-lesson blocks; the school, a week: the sum of all blocks of its days;
+- a topic: the sum of its groups of one day that at least ten students answered;
+- the kept day holds counts only, no id of an answer, a lesson or a student and no mark of one: the school cannot link a row back to a child either.
 So a period's total minus another period's, the school minus its classes, or the day minus one class, is again a sum of blocks.
 """
 from __future__ import annotations
 
-import hashlib
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -220,23 +221,29 @@ def last_ended(c: psycopg.Connection) -> date:
     return today(c) - timedelta(days=1)
 
 
-def blocks(c: psycopg.Connection, since: date | None, until: date | None) -> list[dict]:
-    """The lessons of ended days as the trustee may count them. Each has "alone": a block of its own (True), or part of the block of its day (False).
+def kept_days(c: psycopg.Connection, since: date | None, until: date | None) -> list[dict]:
+    """The ended days of this period as the trustee may count them, oldest first: {"day", "lessons", "topics"}, counts only (see _keep).
     A day whose lessons together stand for fewer than ten students counts nothing. Each day comes as it was kept the first time (see the top of this file)."""
     until = min(until, last_ended(c)) if until else last_ended(c)
     if since and since > until:
         return []
     window = {"since": since, "until": until}
-    read = "select day, lessons from reports.trustee_day where (%(since)s::date is null or day >= %(since)s::date) and day <= %(until)s::date"
-    kept = {r["day"]: r["lessons"] for r in c.execute(read, window).fetchall()}
+    read = "select day, lessons, topics from reports.trustee_day where (%(since)s::date is null or day >= %(since)s::date) and day <= %(until)s::date"
+    kept = {r["day"]: r for r in c.execute(read, window).fetchall()}
     classes = [r["id"] for r in c.execute("select id::text as id from core.class").fetchall()]
     new = [s for s in count.held(c, classes, since, until) if s["day"] not in kept]
     if new:
         for day, items in _count_days(c, classes, new).items():
-            c.execute("insert into reports.trustee_day (school_id, day, lessons) values (core.this_school(), %s, %s) on conflict (school_id, day) do nothing",
-                      (day, Jsonb([_keep(x) for x in items])))
-        kept = {r["day"]: r["lessons"] for r in c.execute(read, window).fetchall()}  # another request may have kept the same day first: its version counts
-    return [_unkeep(x) for day in sorted(kept) for x in kept[day]]
+            lessons, topics = _keep(items)
+            c.execute("""insert into reports.trustee_day (school_id, day, lessons, topics) values (core.this_school(), %s, %s, %s)
+                         on conflict (school_id, day) do nothing""", (day, Jsonb(lessons), Jsonb(topics)))
+        kept = {r["day"]: r for r in c.execute(read, window).fetchall()}  # another request may have kept the same day first: its version counts
+    return [{"day": day, "lessons": [{**x, "day": day} for x in kept[day]["lessons"]], "topics": kept[day]["topics"]} for day in sorted(kept)]
+
+
+def blocks(c: psycopg.Connection, since: date | None, until: date | None) -> list[dict]:
+    """The lessons of ended days as the trustee may count them. Each has "alone": a block of its own (True), or part of the block of its day (False)."""
+    return [x for d in kept_days(c, since, until) for x in d["lessons"]]
 
 
 def _count_days(c: psycopg.Connection, classes: list[str], found: list[dict]) -> dict[date, list[dict]]:
@@ -271,26 +278,60 @@ def _count_days(c: psycopg.Connection, classes: list[str], found: list[dict]) ->
     return out
 
 
-def _keep(x: dict) -> dict:
-    """What the trustee's numbers need of one lesson, and no more: counts, and each answer under a one-way token instead of the student's id."""
-    token = lambda person: hashlib.sha256(person.encode()).hexdigest()[:16]  # noqa: E731
-    return {"id": x["id"], "class": x["class"], "subject": x["subject"], "day": x["day"].isoformat(), "alone": x["alone"], "places": x["places"], "present": len(x["there"]),
-            "rows": [{"id": r["id"], "person": token(r["person"]), "topic": r["topic"], "subject": r["subject"], "right": r["right"], "day": r["day"].isoformat(),
-                      "at": r["at"].isoformat()} for r in x["rows"]]}
+def _keep(items: list[dict]) -> tuple[list[dict], list[dict]]:
+    """What the trustee's numbers need of one day, and no more: counts per lesson, and per topic its answers and how many students answered it that day.
+    No id of an answer, a lesson or a student, and no mark of one: no row can be joined to a child or an event (review of module 6)."""
+    lessons = [{"class": x["class"], "subject": x["subject"], "alone": x["alone"], "places": x["places"], "present": len(x["there"]),
+                **{k: v for k, v in tally(x["rows"]).items() if k in ("answers", "right", "wrong")}} for x in items]
+    by = defaultdict(list)
+    for r in (r for x in items for r in x["rows"]):
+        by[(r["subject"], r["topic"])].append(r)
+    topics = [{"subject": subject, "topic": topic, "students": len({r["person"] for r in rows}), **{k: v for k, v in tally(rows).items() if k in ("answers", "right", "wrong")}}
+              for (subject, topic), rows in sorted(by.items(), key=lambda kv: (kv[0][0] or "", kv[0][1]))]
+    return lessons, topics
 
 
-def _unkeep(x: dict) -> dict:
-    return {**x, "day": date.fromisoformat(x["day"]), "rows": [{**r, "day": date.fromisoformat(r["day"]), "at": datetime.fromisoformat(r["at"])} for r in x["rows"]]}
+def _share(right: int, wrong: int) -> float | None:
+    return round(right / (right + wrong), 2) if right + wrong else None
 
 
 def _block(items: list[dict]) -> dict:
     """The numbers of some whole blocks, or only "not shown" without one."""
     if not items:
         return {"shown": False}
-    t = tally([r for x in items for r in x["rows"]])
+    right, wrong = sum(x["right"] for x in items), sum(x["wrong"] for x in items)
     present, places = sum(x["present"] for x in items), sum(x["places"] for x in items)
-    return {"shown": True, "counted": len(items), "answers": t["answers"], "right": t["right"], "wrong": t["wrong"], "share": t["share"],
+    return {"shown": True, "counted": len(items), "answers": sum(x["answers"] for x in items), "right": right, "wrong": wrong, "share": _share(right, wrong),
             "present": present, "expected": places, "attendance": round(present / places, 2) if places else None}
+
+
+def _weeks(lessons: list[dict]) -> list[dict]:
+    """Answers and right ones for each week (from Monday) of these blocks, oldest first."""
+    by = defaultdict(list)
+    for x in lessons:
+        by[count.week(x["day"])].append(x)
+    out = []
+    for w in sorted(by):
+        right, wrong, answers = sum(x["right"] for x in by[w]), sum(x["wrong"] for x in by[w]), sum(x["answers"] for x in by[w])
+        if answers:
+            out.append({"week": w.isoformat(), "answers": answers, "right": right, "wrong": wrong, "share": _share(right, wrong)})
+    return out
+
+
+def _topics(days: list[dict], topic_names: dict[str, str], subject_names: dict[str, str]) -> list[dict]:
+    """The topics of these days: a topic of a day counts only when at least ten students answered it that day, so that each topic is a sum of groups of ten."""
+    by: dict[tuple, dict] = defaultdict(lambda: {"right": 0, "wrong": 0})
+    for d in days:
+        for t in d["topics"]:
+            if t["students"] >= count.SMALLEST_GROUP:
+                by[(t["subject"], t["topic"])]["right"] += t["right"]
+                by[(t["subject"], t["topic"])]["wrong"] += t["wrong"]
+    out = []
+    for (subject, topic), t in by.items():
+        share, enough = _share(t["right"], t["wrong"]), t["right"] + t["wrong"] >= count.TOO_FEW
+        out.append({"code": topic, "name": count.named(topic, topic_names), "subject": subject_names.get(subject or "", ""), "share": share,
+                    "explain_again": enough and share < count.EXPLAIN, "reached": enough and share >= count.REACHED})
+    return sorted(out, key=lambda x: (x["subject"], x["name"]))
 
 
 def trustee(c: psycopg.Connection, me: Person, since: date | None = None, until: date | None = None) -> dict:
@@ -302,20 +343,36 @@ def trustee(c: psycopg.Connection, me: Person, since: date | None = None, until:
     info = c.execute("select name from core.school where id = core.this_school()").fetchone()
     classes = c.execute("select id::text as id, name, grade from core.class order by grade, name").fetchall()
     members = count.members(c, [k["id"] for k in classes])
-    counted = blocks(c, since, until)
+    days = kept_days(c, since, until)
+    counted = [x for d in days for x in d["lessons"]]
     held = count.held(c, [k["id"] for k in classes], since, until) if not since or since <= until else []
     groups = [{"name": k["name"], "grade": k["grade"], "students": _now_in(members, k["id"]), "held": sum(s["class"] == k["id"] for s in held),
                **_block([x for x in counted if x["class"] == k["id"] and x["alone"]])} for k in classes]
     subject_names = count.subjects(c)
     subjects = sorted(({"name": subject_names.get(j, ""), "held": sum(s["subject"] == j for s in held), **_block([x for x in counted if x["subject"] == j and x["alone"]])}
                        for j in sorted({s["subject"] for s in held})), key=lambda s: s["name"])
-    rows = [r for x in counted for r in x["rows"]]
-    weeks = [{k: w[k] for k in ("week", "answers", "right", "wrong", "share")} for w in count.weeks(rows)]
-    topic_names = count.topic_names(c, {r["subject"] for r in rows})
-    topics = [{"code": t["code"], "name": t["name"], "subject": t["subject"], "share": t["share"], "explain_again": t["explain_again"], "reached": t["reached"]}
-              for t in count.topics_of_class(rows, topic_names, subject_names) if t["students"] >= count.SMALLEST_GROUP]
+    topics = _topics(days, count.topic_names(c, {t["subject"] for d in days for t in d["topics"]}), subject_names)
     return {"practice": practice(), "rules": RULES, "period": stamp(c, since, until), "school": info["name"],
-            "totals": {"students": _now_in(members), "held": len(held), **_block(counted)}, "classes": groups, "subjects": subjects, "weeks": weeks, "topics": topics}
+            "totals": {"students": _now_in(members), "held": len(held), **_block(counted)}, "classes": groups, "subjects": subjects, "weeks": _weeks(counted), "topics": topics}
+
+
+def trustee_classes(c: psycopg.Connection, since: date | None, until: date | None = None) -> dict[str, dict]:
+    """The offer reports.trustee_classes, for the trustee's start page (module 17): for each class the lessons held on the ended days of this period, and the
+    counts of those of them that are a block of their own, as the days were kept the first time. A late mark or answer never changes them."""
+    until = min(until, last_ended(c)) if until else last_ended(c)
+    classes = [r["id"] for r in c.execute("select id::text as id from core.class").fetchall()]
+    out = {k: {"lessons": 0, "present": 0, "expected": 0, "answers": 0, "right": 0, "wrong": 0} for k in classes}
+    if since and since > until:
+        return out
+    for s in count.held(c, classes, since, until):
+        out[s["class"]]["lessons"] += 1
+    for x in blocks(c, since, until):
+        if x["alone"] and x["class"] in out:
+            mine = out[x["class"]]
+            mine["present"], mine["expected"] = mine["present"] + x["present"], mine["expected"] + x["places"]
+            for k in ("answers", "right", "wrong"):
+                mine[k] += x[k]
+    return out
 
 
 # The report of the day (UTemplates, task 6.4): the teacher, the class in charge, the principal, the trustee. Each level adds up the one below.
