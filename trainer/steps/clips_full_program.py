@@ -1,0 +1,150 @@
+"""Makes clips with the whole Wan2.2 I2V A14B on a large rented card: not 4 bit, 20 steps with guidance instead of four with the add-on (the owner's decision of
+27 December 2026: some clips of the 4 bit way look robotic). The same lines of JSON as clips_program.py, so trainer/steps/clips.py does not know the difference:
+
+    {"text": "...", "first": "in/a.png", "last": "in/b.png", "frames": 81, "size": 640, "seed": 1, "to": "out/raw.npy", "window": [l, t, r, b]}   → {"seconds", "memory_gb", "spent"}
+
+trainer/tools.py takes this program instead of the other one when TRAINER_CLIPS=full (on Modal). It needs about 75 GB of graphics memory: both halves of the model
+stay on the card, in 16 bit. Only the window in which he moves is made; around it the green wall goes on, as in clips_program.py.
+
+TRAINER_CLIPS_STAND_IN=1: the same way with a tiny model of random numbers, on the processor, 5 pictures and 2 steps. For practice only: it proves the way, never a clip.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+os.environ |= {"HF_HUB_OFFLINE": "1", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "TOKENIZERS_PARALLELISM": "false"}
+import numpy as np
+import torch
+from PIL import Image
+
+STEPS, GUIDE = 20, 3.5  # always these: "steps" of a job is the folder of the 4-bit program for going on after a power cut, never a number here. The makers: 40 steps and 3.5 for both halves (Wan2.2 configs/wan_i2v_A14B.py); the owner wants 20
+# The makers' own words against what nobody wants in a clip (Wan2.2, wan/configs/shared_config.py, sample_neg_prompt), word for word
+AGAINST = ("色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，"
+           "毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走")
+GREEN = (0, 0xB1, 0x40)
+OFF = 4  # pixels at the edge of a window that are not kept, as in clips_program.py
+STAND_IN = os.environ.get("TRAINER_CLIPS_STAND_IN") == "1"
+CARD = "cpu" if STAND_IN or not torch.cuda.is_available() else "cuda"
+
+
+def _plain_text() -> None:
+    """The pipeline cleans the sentence with the package ftfy, which the environment of the clips does not have (its own program never needed it). Our sentences are
+    plain English: only entities and spaces are cleaned, as the pipeline does after ftfy."""
+    import html
+    import re
+
+    from diffusers.pipelines.wan import pipeline_wan_i2v as wan
+
+    wan.basic_clean = lambda text: html.unescape(html.unescape(text)).strip()
+    wan.prompt_clean = lambda text: re.sub(r"\s+", " ", wan.basic_clean(text)).strip()
+
+
+def pipeline(model: Path):
+    """Each part goes straight from the disk to the card, in 16 bit; the pages of the model are 32 bit, and the main memory never holds it as a whole."""
+    from diffusers import AutoencoderKLWan, WanImageToVideoPipeline, WanTransformer3DModel
+    _plain_text()
+    from transformers import UMT5EncoderModel
+
+    if STAND_IN:
+        return stand_in(model)
+    halves = [WanTransformer3DModel.from_pretrained(model / name, torch_dtype=torch.bfloat16, device_map=CARD) for name in ("transformer", "transformer_2")]
+    reader = UMT5EncoderModel.from_pretrained(model / "text_encoder", torch_dtype=torch.bfloat16, device_map=CARD)
+    vae = AutoencoderKLWan.from_pretrained(model / "vae", torch_dtype=torch.float32).to(CARD)  # the makers decode in 32 bit
+    return WanImageToVideoPipeline.from_pretrained(model, transformer=halves[0], transformer_2=halves[1], text_encoder=reader, vae=vae, torch_dtype=torch.bfloat16)
+
+
+def stand_in(model: Path):
+    """The parts of the real pipeline with the settings of Wan2.2 A14B, but tiny and of random numbers. The reader of the text and the scheduler are the real ones."""
+    from diffusers import AutoencoderKLWan, UniPCMultistepScheduler, WanImageToVideoPipeline, WanTransformer3DModel
+    from transformers import AutoTokenizer, UMT5Config, UMT5EncoderModel
+    _plain_text()
+
+    torch.manual_seed(0)
+    half = dict(patch_size=(1, 2, 2), num_attention_heads=2, attention_head_dim=12, in_channels=36, out_channels=16, text_dim=32, freq_dim=256, ffn_dim=32, num_layers=2,
+                cross_attn_norm=True, qk_norm="rms_norm_across_heads", rope_max_seq_len=1024)  # as long as the real one: the window is up to 40 patches high
+    halves = [WanTransformer3DModel(**half).eval() for _ in range(2)]
+    vae = AutoencoderKLWan(base_dim=3, z_dim=16, dim_mult=[1, 1, 1, 1], num_res_blocks=1, temperal_downsample=[False, True, True]).eval()
+    reader = UMT5EncoderModel(UMT5Config(d_model=32, d_ff=37, num_layers=2, num_heads=4, vocab_size=256384, d_kv=8, relative_attention_num_buckets=8)).eval()
+    words = AutoTokenizer.from_pretrained(model / "tokenizer")
+    when = UniPCMultistepScheduler.from_pretrained(model / "scheduler")
+    return WanImageToVideoPipeline(tokenizer=words, text_encoder=reader, vae=vae, scheduler=when, transformer=halves[0], transformer_2=halves[1], boundary_ratio=0.9,
+                                   image_encoder=None, image_processor=None)
+
+
+def picture(file: str, size: int) -> Image.Image:
+    """A cut-out in front of the green wall, as clips_program.py makes it."""
+    with Image.open(file) as p:
+        cut = p.convert("RGBA")
+    wall = Image.new("RGBA", cut.size, (*GREEN, 255))
+    wall.alpha_composite(cut)
+    return wall.convert("RGB").resize((size, size), Image.BICUBIC)
+
+
+def whole(clip: np.ndarray, size: int, window: list[int]) -> np.ndarray:
+    """number x height x width x 3 of the window → of the whole picture: around the window the wall goes on as it is near its edge (clips_program.whole)."""
+    left, top, right, bottom = window
+    cut = [OFF * (edge > 0) for edge in (left, size - right, top, size - bottom)]
+    clip = clip[:, cut[2]:clip.shape[1] - cut[3], cut[0]:clip.shape[2] - cut[1]]
+    return np.pad(clip, ((0, 0), (top + cut[2], size - bottom + cut[3]), (left + cut[0], size - right + cut[1]), (0, 0)), mode="edge")
+
+
+class Clips:
+    def __init__(self, model: Path) -> None:
+        began = time.monotonic()
+        self.pipe = pipeline(model)
+        self.pipe.set_progress_bar_config(disable=True)
+        self.load = round(time.monotonic() - began, 1)
+
+    def make(self, m: dict) -> dict:
+        began = time.monotonic()
+        if CARD == "cuda":
+            torch.cuda.empty_cache()
+            torch.cuda.reset_peak_memory_stats()
+        size = m["size"]
+        left, top, right, bottom = window = m.get("window") or [0, 0, size, size]
+        if m["frames"] % 4 != 1 or any(edge % 16 for edge in (size, *window)):
+            raise ValueError("A clip has 4 times something plus 1 pictures, and its size is 16 times something")
+        first, last = (picture(m[k], size).crop((left, top, right, bottom)) for k in ("first", "last"))
+        made = self.pipe(image=first, last_image=last, prompt=m["text"], negative_prompt=AGAINST, height=bottom - top, width=right - left, num_frames=5 if STAND_IN else m["frames"],
+                         num_inference_steps=2 if STAND_IN else STEPS, guidance_scale=GUIDE, guidance_scale_2=GUIDE,
+                         generator=torch.Generator("cpu").manual_seed(m["seed"]), output_type="np").frames[0]
+        if not np.isfinite(made).all():
+            raise ValueError("The clip is broken: it has places without a colour")
+        clip = (np.clip(made, 0, 1) * 255).round().astype(np.uint8)
+        if STAND_IN:  # random numbers cannot be cut out: what goes on is the first picture fading into the last, so that the rest of the way runs. Never a clip.
+            ends = [np.asarray(e, dtype=np.float32) for e in (first, last)]
+            clip = np.stack([(ends[0] * (1 - t) + ends[1] * t).round().astype(np.uint8) for t in np.linspace(0, 1, 5)])  # 5 pictures: the finishing on a processor is slow
+        np.save(m["to"], whole(clip, size, window))
+        gb = torch.cuda.max_memory_reserved() / 2**30 if CARD == "cuda" else 0
+        return {"seconds": round(time.monotonic() - began, 1), "memory_gb": round(gb, 2), "spent": {"load": self.load, "steps": STEPS}}
+
+
+def main(model: Path, answer) -> None:
+    torch.set_grad_enabled(False)
+    clips = Clips(model)
+    answer({"ready": True, "gpu": torch.cuda.get_device_name(0) if CARD == "cuda" else "stand-in on the processor"})
+    for line in sys.stdin:
+        try:
+            out = clips.make(json.loads(line))
+        except torch.cuda.OutOfMemoryError:
+            out = {"problem": "The graphics memory is not enough"}
+        except Exception as e:  # one bad clip must not end the program
+            import traceback
+
+            traceback.print_exc()  # into the log of the container
+            where = traceback.extract_tb(e.__traceback__)[-1]
+            out = {"problem": f"{type(e).__name__}: {e}".splitlines()[0] + f" ({Path(where.filename).name}, line {where.lineno})"}
+        if CARD == "cuda":
+            torch.cuda.empty_cache()
+        answer(out)
+
+
+if __name__ == "__main__":
+    sys.stdin.reconfigure(encoding="utf-8")
+    to_caller = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    os.dup2(2, 1)  # what a library prints does not go into the answers
+    main(Path(sys.argv[1]), lambda m: (to_caller.write(json.dumps(m) + "\n"), to_caller.flush()))
