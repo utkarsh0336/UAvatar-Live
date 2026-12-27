@@ -1,5 +1,5 @@
 /** The store of outbox.ts in the browser: IndexedDB, so that what was kept survives a reload, a closed tab and a closed browser. One store for all tabs. */
-import { Memory, type Kept, type Store } from "./outbox.ts";
+import { Memory, Safe, type Kept, type Store } from "./outbox.ts";
 
 const NAME = "uav-school-box", TABLE = "kept";
 let opened: Promise<IDBDatabase> | undefined;
@@ -9,7 +9,7 @@ function open(): Promise<IDBDatabase> {
     const asked = indexedDB.open(NAME, 1);
     asked.onupgradeneeded = () => asked.result.createObjectStore(TABLE, { keyPath: "id" });
     asked.onsuccess = () => done(asked.result);
-    asked.onerror = () => failed(asked.error);
+    asked.onerror = () => ((opened = undefined), failed(asked.error)); // the next piece tries it again
   });
   return opened;
 }
@@ -31,6 +31,7 @@ const idb: Store = {
   drop: (ids) => work("readwrite", (t) => ids.forEach((id) => t.delete(id))),
 };
 
-/** false: this browser keeps nothing (a private window of some browsers): the pages say that what is kept is lost when the tab closes. */
-export const lasting = typeof indexedDB !== "undefined";
-export const kept: Store = lasting ? idb : new Memory();
+/** Without IndexedDB, or when it does not write, the pieces live in this page only: `kept.lasting` is then false, and the pages say it. */
+const disk = typeof indexedDB !== "undefined";
+export const kept = new Safe(disk ? idb : new Memory());
+export const isLasting = () => disk && kept.lasting;

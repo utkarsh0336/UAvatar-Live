@@ -1,8 +1,10 @@
 /** node --test: the line is judged without jumping, and what a device kept reaches the service once, never twice, never lost, also when the line is cut. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BATCH, Memory, sendAll, uuid7, type Kept, type Round, type Taken } from "./outbox.ts";
-import { Hold, judge, LIMITS, measure, type Probe } from "./watch.ts";
+import { BATCH, isDue, Memory, rests, Safe, sendAll, uuid7, type Kept, type Outcome, type Round, type Store, type Taken } from "./outbox.ts";
+import { asksFor, nextShown, stateOf, type Arrived, type Questions, type Shown } from "./view.ts";
+import { add, Hold, judge, LIMITS, measure, Pause, practised, PRACTISED, type Probe } from "./watch.ts";
+import { Leaving, nextAsk, WISH, type Drawer } from "../../kit/leave.ts";
 
 const fine = (ms = 40): Probe => ({ ok: true, ms }), lost: Probe = { ok: false, ms: 2500 };
 
@@ -107,7 +109,7 @@ test("a round the service cannot read is tried piece by piece, and only the bad 
     if (round.items.some((i) => i.id === broken.id)) throw unreadable;
     return { saved: round.items.map((i) => i.id), had: [], later: [], refused: [] };
   };
-  await sendAll(store, post, "S-1", "d-test", "online", (e) => e === unreadable);
+  await sendAll(store, post, "S-1", "d-test", "online", { bad: (e) => e === unreadable });
   assert.deepEqual((await store.all()).map((k) => [k.id, k.refused]), [[broken.id, "wrong_input"]]);
 });
 
@@ -118,4 +120,201 @@ test("the line breaks: nothing is deleted, and the round says why it stopped", a
   assert.equal(done.sent, 0);
   assert.ok(done.failed);
   assert.equal((await store.all()).length, 1);
+});
+
+test("a piece the service cannot take yet rests longer each time; \"Send now\" wakes it, and it is known to have waited", async () => {
+  const store = new Memory(), one = piece("S-1", 1);
+  await store.put(one);
+  let now = 1_000_000, calls = 0;
+  const post = async (round: Round): Promise<Taken> => (calls++, { saved: [], had: [], later: round.items.map((i) => i.id), refused: [] });
+  const go = (all = false) => sendAll(store, post, "S-1", "d-test", "online", { all, clock: () => now });
+  await go();
+  for (let s = 0; s < 25; s++) (now += 1000), await go(); // a probe every second for 25 seconds
+  assert.equal(calls, 1, "not at every probe");
+  now += 10_000;
+  await go();
+  assert.equal(calls, 2, "after half a minute once more");
+  now += 45_000;
+  await go();
+  assert.equal(calls, 2, "then after a minute");
+  await go(true);
+  assert.equal(calls, 3, "the person pressed the button");
+  const kept = (await store.all())[0];
+  assert.equal(kept.waited, true);
+  assert.equal(kept.later?.n, 3);
+  assert.equal(isDue(kept, now), false);
+  assert.ok(rests(1) < rests(2) && rests(50) <= 3_600_000, "never longer than an hour");
+});
+
+test("a sending that broke is marked as waited, and the round says so to the service with the clock of the device", async () => {
+  const store = new Memory();
+  await store.put(piece("S-1", 1));
+  await sendAll(store, async () => Promise.reject(new Error("no line")), "S-1", "d-test", "online");
+  assert.equal((await store.all())[0].waited, true);
+  let got: Round | undefined;
+  await sendAll(store, async (round) => ((got = round), { saved: round.items.map((i) => i.id), had: [], later: [], refused: [] }), "S-1", "d-test", "online", { practice: "cut", clock: () => 5000 });
+  assert.equal(got?.items[0].waited, true);
+  assert.equal(got?.now, new Date(5000).toISOString());
+  assert.equal(got?.practice, "cut");
+});
+
+test("a sending ends by itself after its time, so that one page never holds up the others", async () => {
+  const store = new Memory();
+  for (let n = 0; n < BATCH * 5; n++) await store.put(piece("S-1", n));
+  let now = 0;
+  const post = async (round: Round): Promise<Taken> => ((now += 9000), { saved: round.items.map((i) => i.id), had: [], later: [], refused: [] });
+  const done = await sendAll(store, post, "S-1", "d-test", "weak", { until: 20_000, clock: () => now });
+  assert.equal(done.sent, BATCH * 3);
+  assert.equal((await store.all()).length, BATCH * 2, "the rest is still there for the next go");
+});
+
+test("a piece with the call of its own module goes there, once; its no stays with its words, and no line keeps it", async () => {
+  const store = new Memory(), quiz = (n: number): Kept => ({ ...piece("S-1", n), to: "learning", call: "/learning/quizzes/q/answers" });
+  const [a, b, c] = [quiz(1), quiz(2), quiz(3)];
+  for (const k of [a, b, c]) await store.put(k);
+  const asked: string[] = [];
+  let line = false;
+  const own = async (k: Kept): Promise<Outcome> => {
+    asked.push(k.id);
+    if (!line) throw new Error("no line");
+    return k.id === a.id ? { state: "saved" } : k.id === b.id ? { state: "had" } : { state: "refused", code: "too_late", say: "The time was over." };
+  };
+  const nobody = async () => Promise.reject(new Error("the box itself is not asked"));
+  assert.ok((await sendAll(store, nobody, "S-1", "d-test", "online", { own })).failed);
+  assert.equal((await store.all()).length, 3);
+  line = true;
+  const done = await sendAll(store, nobody, "S-1", "d-test", "online", { own });
+  assert.equal(done.sent, 2);
+  assert.deepEqual((await store.all()).map((k) => [k.id, k.refused, k.say]), [[c.id, "too_late", "The time was over."]]);
+  assert.deepEqual(asked, [a.id, a.id, b.id, c.id]);
+});
+
+test("a browser that cannot write loses nothing: the answer is held in the page, is sent, and the page knows that it is not lasting", async () => {
+  for (const way of ["throws", "hangs"]) {
+    const never = () => (way === "throws" ? Promise.reject(new Error("QuotaExceededError")) : new Promise<never>(() => undefined));
+    const disk: Store = { all: async () => [], put: never, drop: never }, store = new Safe(disk, 20), one = piece("S-1", 1);
+    await store.put(one);
+    assert.equal(store.lasting, false, way);
+    assert.deepEqual((await store.all()).map((k) => k.id), [one.id], way);
+    const server = service();
+    await sendAll(store, server.post, "S-1", "d-test", "online");
+    assert.equal(server.stored.size, 1, way);
+    assert.equal((await store.all()).length, 0, way);
+  }
+  const whole = new Safe(new Memory(), 20);
+  await whole.put(piece("S-1", 1));
+  assert.equal(whole.lasting, true);
+});
+
+test("after a sending that broke the next goes wait longer, never over a minute, and a good one ends the wait", () => {
+  const pause = new Pause();
+  const waits: number[] = [];
+  for (let n = 0; n < 8; n++) (pause.failed(0, 0.5), waits.push(pause.until));
+  assert.ok(waits[0] >= 1000 && waits[0] <= 3000);
+  assert.ok(waits.every((w, i) => i === 0 || w >= waits[i - 1]), "it grows");
+  assert.ok(waits[7] <= 72_000);
+  pause.good();
+  assert.equal(pause.until, 0);
+});
+
+test("a practised cut is held for a quarter of an hour, also after a reload, and what is no practice is none", () => {
+  assert.deepEqual(practised(JSON.stringify({ what: "cut", until: 5000 }), 4000), { what: "cut", until: 5000 });
+  assert.equal(practised(JSON.stringify({ what: "cut", until: 5000 }), 5000).what, "", "it ends by itself");
+  assert.equal(practised(JSON.stringify({ what: "cut", until: 5000 + 10 * PRACTISED }), 5000).what, "", "a clock that was put back does not make it endless");
+  for (const nothing of [null, "", "{", "7", JSON.stringify({ what: "fire", until: 9e15 })]) assert.equal(practised(nothing, 0).what, "");
+});
+
+test("the line is back: the probes lost during the cut do not make it look weak", () => {
+  const probes: Probe[] = Array(10).fill(lost);
+  add(probes, fine(), "offline");
+  add(probes, fine(), "offline");
+  assert.equal(judge(probes), "online");
+});
+
+// ---- signing out without a line
+
+class Drawers implements Drawer {
+  rows = new Map<string, string>();
+  broken: boolean;
+  constructor(broken = false) {
+    this.broken = broken;
+  }
+  getItem(key: string) {
+    return this.rows.get(key) ?? null;
+  }
+  setItem(key: string, value: string) {
+    if (this.broken) throw new Error("QuotaExceededError");
+    this.rows.set(key, value);
+  }
+  removeItem(key: string) {
+    this.rows.delete(key);
+  }
+}
+
+test("signing out without a line: the wish stays on the device, also after a reload, until the service has ended the session", async () => {
+  const drawer = new Drawers();
+  let status = 0, asked = 0;
+  const ask = async () => (asked++, status ? status : Promise.reject(new Error("no line")));
+  const page = new Leaving(() => drawer, ask);
+  assert.equal(page.wished, false);
+  page.wish();
+  assert.equal(await page.tell(), false, "no line");
+  const reloaded = new Leaving(() => drawer, ask);
+  assert.equal(reloaded.wished, true, "the page that opens next shows nobody's pages");
+  for (status of [500, 502, 429]) assert.equal(await reloaded.tell(), false, String(status));
+  assert.ok(drawer.rows.has(WISH));
+  status = 204;
+  assert.equal(await reloaded.tell(), true);
+  assert.equal(drawer.rows.has(WISH), false);
+  const before = asked;
+  assert.equal(await reloaded.tell(), true);
+  assert.equal(asked, before, "said once");
+});
+
+test("a browser that keeps nothing still signs out in this page", async () => {
+  const page = new Leaving(() => new Drawers(true), async () => Promise.reject(new Error("no line")));
+  page.wish();
+  assert.equal(page.wished, true);
+  assert.equal(await page.tell(), false);
+  assert.deepEqual([0, 1, 2, 9].map(nextAsk), [1000, 2000, 4000, 10_000]);
+});
+
+// ---- what the page of the student shows
+
+const NOW = Date.parse("2026-12-27T10:00:00Z"), LESSON = { id: "L1", class_name: "8A", ended_at: null };
+const said = (more: Partial<Questions>): Questions => ({ lesson: null, ended: null, questions: [], mine: [], ...more });
+const came = (id: string, question: string, choice: number, session_id: string | null, after: string | null = null): Arrived => ({ id, question, choice, session_id, after, came_at: new Date(NOW - 5000).toISOString() });
+const kept = (n: number, choice: number, session_id: string | null, more: Partial<Kept> = {}): Kept => ({ ...piece("S-1", n), question: `box-${n}`, answer: { choice }, session_id, ...more });
+
+test("the page was opened before the lesson: it names the lesson when it starts and says when it has ended", () => {
+  let shown: Shown | null = nextShown(null, said({}));
+  assert.equal(shown, null);
+  shown = nextShown(shown, said({ lesson: LESSON }));
+  assert.deepEqual(shown, { id: "L1", class_name: "8A", over: false, ended_at: null });
+  const ended = said({ ended: { ...LESSON, ended_at: "2026-12-27T09:59:00Z" } });
+  shown = nextShown(shown, ended);
+  assert.equal(shown?.over, true);
+  assert.equal(nextShown(shown, ended)?.id, "L1", "it stays on the page until the student goes on");
+  assert.equal(nextShown(shown, said({ lesson: { ...LESSON, id: "L2" } }))?.id, "L2", "the next lesson takes its place");
+});
+
+test("the line was cut before the page knew of the lesson: afterwards it asks for the lesson of its answers", () => {
+  assert.equal(asksFor(null, null, [], [], NOW), null);
+  assert.equal(asksFor(null, said({ mine: [came("a", "box-1", 0, "L1")] }), [], [], NOW), "L1");
+  assert.equal(asksFor(null, said({ mine: [came("a", "box-1", 0, "L1")] }), [], ["L1"], NOW), null, "the student put it aside");
+  assert.equal(asksFor(null, said({ mine: [came("a", "box-1", 0, "L1")] }), [], [], NOW + 3_600_000), null, "an old lesson does not come back");
+  assert.equal(asksFor({ id: "L2", class_name: "", over: false, ended_at: null }, said({ mine: [came("a", "box-1", 0, "L1")] }), [], [], NOW), "L2");
+});
+
+test("an answer is never blank again: kept on the device, on its way, saved, or saved after the end", () => {
+  const lesson: Shown = { id: "L1", class_name: "8A", over: false, ended_at: null };
+  assert.deepEqual(stateOf("box-1", lesson, [], [], []), { is: "open" });
+  assert.deepEqual(stateOf("box-1", lesson, [], [kept(1, 2, "L1")], []), { is: "waits", choice: 2 });
+  assert.deepEqual(stateOf("box-1", lesson, [], [kept(1, 2, null)], []), { is: "waits", choice: 2 }, "kept before the page knew of the lesson");
+  assert.deepEqual(stateOf("box-1", lesson, [], [], [{ id: "x", question: "box-1", choice: 1 }]), { is: "on_way", choice: 1 });
+  assert.deepEqual(stateOf("box-1", lesson, [came("x", "box-1", 1, "L1")], [], [{ id: "x", question: "box-1", choice: 1 }]), { is: "saved", choice: 1 });
+  assert.deepEqual(stateOf("box-1", { ...lesson, over: true }, [came("x", "box-1", 1, null, "L1")], [], []), { is: "after", choice: 1 }, "it does not count in the lesson, and the page says so");
+  assert.deepEqual(stateOf("box-1", null, [came("x", "box-1", 1, "L1")], [], []), { is: "open" }, "another lesson's answer is not this one's");
+  const no = kept(1, 2, "L1", { refused: "not_your_lesson" });
+  assert.deepEqual(stateOf("box-1", lesson, [], [no], []), { is: "refused", choice: 2, piece: no }, "also after a reload");
 });

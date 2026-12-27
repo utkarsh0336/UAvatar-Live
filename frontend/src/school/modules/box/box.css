@@ -8,13 +8,20 @@ a.box-sign:hover { border-color: var(--uav-violet-300); }
 a.box-sign:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 .box-sign--weak { border-color: var(--uav-warning-ink); background: var(--uav-warning-bg); color: var(--uav-warning-ink); }
 .box-sign--offline { border-color: var(--uav-danger); background: var(--uav-danger-bg); color: var(--uav-danger-ink); }
+/* a practised cut never looks like a real one: its own colour, a dashed edge, and the word */
+.box-sign--practice, .box-now--practice { border-style: dashed; border-color: var(--uav-violet-600); background: var(--uav-violet-50); color: var(--uav-violet-900); }
+.box-sign--checking .box-dot { animation: box-checking 1s ease-in-out infinite alternate; }
+@keyframes box-checking { to { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .box-sign--checking .box-dot { animation: none; opacity: 0.5; } }
 .box-dot, .box-now__dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--uav-success); }
 .box-sign--weak .box-dot, .box-now--weak .box-now__dot { background: var(--uav-warning-ink); }
 .box-sign--offline .box-dot, .box-now--offline .box-now__dot { background: var(--uav-danger); }
+.box-sign--practice .box-dot, .box-now--practice .box-now__dot { background: var(--uav-violet-600); }
 
 .box-now { display: grid; gap: var(--uav-s-3); padding: var(--uav-s-5) var(--uav-s-6); border: 1px solid var(--uav-border); border-inline-start: 6px solid var(--uav-success); border-radius: var(--uav-r-lg); background: var(--uav-surface); }
 .box-now--weak { border-inline-start-color: var(--uav-warning-ink); background: var(--uav-warning-bg); }
 .box-now--offline { border-inline-start-color: var(--uav-danger); background: var(--uav-danger-bg); }
+.box-now--practice { border-width: 1px; border-inline-start: 6px dashed var(--uav-violet-600); background: var(--uav-violet-50); }
 .box-now__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); }
 .box-now__head h2 { font-size: var(--uav-fs-2xl); line-height: var(--uav-lh-tight); }
 .box-now__dot { width: 16px; height: 16px; }
@@ -27,6 +34,11 @@ a.box-sign:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 
 .box-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--uav-s-5); align-items: start; }
 .box-big { font-size: var(--uav-fs-lg); font-weight: var(--uav-fw-medium); }
+.box-big--unknown { color: var(--uav-warning-ink); font-weight: var(--uav-fw-semibold); }
+.box-list { display: grid; gap: var(--uav-s-2); margin: 0; padding: 0; list-style: none; }
+.box-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--uav-s-2); padding: var(--uav-s-2) var(--uav-s-3); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); }
+.box-list li.box-list__away { border-inline-start: 4px solid var(--uav-warning-ink); }
+.box-no__title { font-size: var(--uav-fs-md); }
 .box-muted { color: var(--uav-muted); font-size: var(--uav-fs-sm); max-width: 70ch; }
 
 .box-questions { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--uav-s-4); }

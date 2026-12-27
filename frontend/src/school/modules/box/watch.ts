@@ -73,3 +73,37 @@ export function measure(probes: Probe[]): { ms?: number; loss: number; kbps?: nu
     kbps: [...recent].reverse().find((p) => p.ok && p.kbps !== undefined)?.kbps,
   };
 }
+
+/** How long to rest after a sending that broke: two seconds, then longer and longer, at most a minute; a little different on each device, so that a whole class
+ * does not come at the same moment. A sending that works, or a line that comes back, begins again. */
+export class Pause {
+  n = 0;
+  until = 0;
+  failed(now: number, chance = Math.random()) {
+    this.n++;
+    this.until = now + Math.min(60_000, 1000 * 2 ** this.n) * (0.8 + 0.4 * chance);
+  }
+  good() {
+    this.n = this.until = 0;
+  }
+}
+
+/** A practised cut or slow line, as it stands in the browser for all pages of one person. It ends by itself: a forgotten one would look like an outage. */
+export const PRACTISED = 15 * 60_000;
+export type Practice = "" | "cut" | "slow";
+export function practised(text: string | null, now: number): { what: Practice; until: number } {
+  try {
+    const { what, until } = JSON.parse(text ?? "{}");
+    if ((what === "cut" || what === "slow") && until > now && until <= now + PRACTISED) return { what, until };
+  } catch {
+    // written by something else
+  }
+  return { what: "", until: 0 };
+}
+
+/** The sign of a page follows the probes; when the line comes back after a cut, what was lost in the cut no longer counts. */
+export function add(probes: Probe[], probe: Probe, shown: Mode) {
+  if (probe.ok && shown === "offline") probes.length = 0;
+  probes.push(probe);
+  if (probes.length > 20) probes.shift();
+}
