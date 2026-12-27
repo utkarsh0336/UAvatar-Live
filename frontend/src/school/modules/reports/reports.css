@@ -18,6 +18,10 @@
 .rp-day { display: grid; gap: var(--uav-s-5); }
 .rp-when { font-size: var(--uav-fs-lg); color: var(--uav-ink); }
 .rp-time { font-size: var(--uav-fs-sm); }
+.rp-made { display: none; }
+.rp-nowrap, .rp-left { white-space: nowrap; }
+.rp-names { display: inline-flex; flex-wrap: wrap; column-gap: 0.6ch; }
+.rp-names > span:not(:last-child)::after { content: ","; }
 
 @media (max-width: 720px) {
   .rp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -26,14 +30,31 @@
   .rp-tools .uav-field { min-width: 0; flex: 1 1 100%; }
 }
 
-/* On paper: only the report, black on white, without menu, header and buttons. */
+/* On paper: only the report, black on white, without menu, header and buttons, with a line that says what it covers and when it was made.
+   A4 is narrower than the phone width of the kit (820px): here a table stays a table, with its heading again on every page, and only a row or a tile
+   is kept whole, never a whole card, so that no page is left half empty. */
 @media print {
+  @page { size: A4; margin: 12mm; }
   .ks-header, .ks-menu, .ks-skip, .ks-messages, .rp-no-print, .ks-chart__switch, .ks-tabs__row { display: none !important; }
   .ks-app { display: block; }
   .ks-main { max-width: none; padding: 0; gap: 4mm; }
+  .rp-made { display: block; margin: 0; font-size: 10pt; color: #000; }
   html, body, .ks-card, .rp-stat { background: #fff !important; box-shadow: none !important; }
-  .ks-card, .rp-stat { border-color: #999; break-inside: avoid; }
-  .rp-stat b { color: #000; }
-  .ks-table { font-size: 10pt; }
+  .ks-card, .rp-stat { border-color: #999; }
+  .ks-card { break-inside: auto; padding: 4mm; }
+  .ks-card > h2 { break-after: avoid; }
+  .rp-stat { break-inside: avoid; padding: 2mm 3mm; }
+  .rp-stats { grid-template-columns: repeat(auto-fit, minmax(30mm, 1fr)); gap: 2mm; }
+  .rp-stat b { color: #000; font-size: 16pt; }
   a { color: #000; text-decoration: none; }
+  .ks-main .ks-table { display: table; font-size: 9pt; overflow: visible; border-radius: 0; }
+  .ks-main .ks-table thead { display: table-header-group; position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .ks-main .ks-table tbody { display: table-row-group; }
+  .ks-main .ks-table tr { display: table-row; break-inside: avoid; }
+  .ks-main .ks-table tr + tr { border-block-start: 0; }
+  .ks-main .ks-table th, .ks-main .ks-table td { display: table-cell; padding: 1.2mm 2mm; }
+  .ks-main .ks-table td { text-align: start; }
+  .ks-main .ks-table td.ks-number, .ks-main .ks-table th.ks-number { text-align: end; }
+  .ks-main .ks-table td::before { content: none; }
+  .ks-chart { break-inside: avoid; }
 }

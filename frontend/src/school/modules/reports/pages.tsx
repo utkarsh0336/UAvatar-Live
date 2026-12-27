@@ -6,7 +6,7 @@ import { useTexts } from "../../kit/texts";
 import { BarChart, Busy, Button, Card, Empty, Icon, Notice, PageHead, Pill, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
 import "./reports.css";
 
-/** Module 6: what was really learned, counted from the events (PDF 8.1 and 8.2), and the report of the day up to the trustee (UTemplates, 6.4). */
+/** Module 6: what was really learned, counted from the events (tasks 6.1 and 6.2), and the report of the day up to the trustee (UTemplates, 6.4). */
 type Word = "sure" | "on_the_way" | "more_practice" | "too_few";
 interface Rules {
   last: number;
@@ -58,6 +58,14 @@ interface Mine {
   days: Level[];
 }
 type Level = "teacher" | "class" | "school" | "trustee";
+/** What a report says about itself: the time zone of the school, when it was made, and the period (dates of the school, or null). */
+interface Stamp {
+  zone: string;
+  made: string;
+  made_local: string;
+  since: string | null;
+  until: string | null;
+}
 
 const LEVEL_WORD: Record<Word, "good" | "info" | "warning"> = { sure: "good", on_the_way: "info", more_practice: "warning", too_few: "info" };
 
@@ -79,11 +87,32 @@ function useTopic() {
   };
 }
 
+/** A date of the school (2026-12-26) as the language writes it. A day has no hour: it is read as it stands, on every clock of the world. */
+function useDay() {
+  const { date } = useTexts();
+  return (iso: string, form: Intl.DateTimeFormatOptions = { dateStyle: "medium" }) => date(`${iso.slice(0, 10)}T00:00:00Z`, { ...form, timeZone: "UTC" });
+}
+
 /** The time of a report: everything, the last four weeks, or the last week. */
 function usePeriod() {
+  const { t } = useTexts();
   const [period, setPeriod] = useState("all");
   const since = period === "all" ? "" : new Date(Date.now() - (period === "4w" ? 28 : 7) * 86400000).toISOString().slice(0, 10);
-  return { period, setPeriod, query: since ? `since=${since}` : "" };
+  return { period, setPeriod, query: since ? `since=${since}` : "", label: t(`reports.period.${period}`) };
+}
+
+/** On paper: what the report covers, on which level, and when it was made, at the clock of the school. The file for Excel says the same in its first lines. */
+function Made({ stamp, period, level }: { stamp: Stamp; period?: string; level?: Level }) {
+  const { t, date } = useTexts();
+  const day = useDay();
+  const end = stamp.until ?? stamp.made_local.slice(0, 10);
+  const range = stamp.since && stamp.since === end ? day(end) : stamp.since ? t("reports.from_to", { from: day(stamp.since), to: day(end) }) : t("reports.all_until", { to: day(end) });
+  return (
+    <p className="rp-made">
+      {level && <>{t("reports.level_word")}: <b>{t(`reports.level.${level}`)}</b> · </>}
+      {t("reports.period")}: <b>{period ? `${period} (${range})` : range}</b> · {t("reports.made_at", { at: date(stamp.made, { dateStyle: "medium", timeStyle: "short", timeZone: stamp.zone }) })}
+    </p>
+  );
 }
 
 /** Sends the file for Excel of a report to the browser, in the language of the page. */
@@ -123,8 +152,8 @@ function Tools({ excel, period }: { excel: string; period?: ReturnType<typeof us
         ]} />
       )}
       <div className="ks-row">
-        <Button icon="upload" onClick={fetchIt} disabled={busy} aria-busy={busy}>{busy ? t("reports.excel_busy") : t("reports.excel")}</Button>
-        <Button icon="layout" onClick={() => window.print()}>{t("reports.print")}</Button>
+        <Button onClick={fetchIt} disabled={busy} aria-busy={busy}>{busy ? t("reports.excel_busy") : t("reports.excel")}</Button>
+        <Button onClick={() => window.print()}>{t("reports.print")}</Button>
       </div>
       <Wrong error={wrong} />
     </div>
@@ -161,13 +190,14 @@ function Level({ word }: { word: Word }) {
 }
 
 function Weeks({ weeks, title }: { weeks: Week[]; title?: string }) {
-  const { t, date } = useTexts();
+  const { t } = useTexts();
+  const day = useDay();
   if (!weeks.length) return null;
   return (
     <Card title={title ?? t("reports.over_time")}>
       <p className="uav-muted">{t("reports.over_time_about")}</p>
-      <BarChart title={t("reports.share_by_week")} label={t("reports.week")} value={t("reports.share_pct")}
-        rows={weeks.filter((w) => w.share !== null).map((w) => ({ label: t("reports.week_of", { day: date(w.week, { day: "numeric", month: "short" }) }), value: Math.round((w.share ?? 0) * 100) }))} />
+      <BarChart title={t("reports.share_by_week")} label={t("reports.week")} value={t("reports.share")} percent
+        rows={weeks.filter((w) => w.share !== null).map((w) => ({ label: t("reports.week_of", { day: day(w.week, { day: "numeric", month: "short" }) }), value: Math.round((w.share ?? 0) * 100) }))} />
     </Card>
   );
 }
@@ -205,7 +235,8 @@ function Topics({ topics }: { topics: Topic[] }) {
 }
 
 function Lessons({ lessons, own }: { lessons: Lesson[]; own?: boolean }) {
-  const { t, date } = useTexts();
+  const { t } = useTexts();
+  const date = useDay();
   const { n, pct } = useNumbers();
   return (
     <Card title={t("reports.lessons")}>
@@ -281,7 +312,8 @@ function Start({ me }: { me: Me }) {
 interface StudentData {
   practice: boolean;
   rules: Rules;
-  student: { id: string; name: string; classes: string };
+  period: Stamp;
+  student: { id: string; name: string; classes: string; left_on: string | null };
   totals: Tally & { held: number; present: number; hands: number; questions: number; homework: number };
   subjects: (Tally & { id: string | null; name: string; topics: (Tally & { code: string; name: string; level: number | null; word: Word })[] })[];
   lessons: Lesson[];
@@ -290,6 +322,7 @@ interface StudentData {
 
 function StudentReport({ id }: { id: string }) {
   const { t } = useTexts();
+  const day = useDay();
   const { n, pct } = useNumbers();
   const topic = useTopic();
   const period = usePeriod();
@@ -298,7 +331,8 @@ function StudentReport({ id }: { id: string }) {
   const s = data.totals;
   return (
     <>
-      <PageHead title={data.student.name} text={t("reports.student_about", { classes: data.student.classes || "–" })} />
+      <PageHead title={data.student.name} text={`${t("reports.student_about", { classes: data.student.classes || "–" })}${data.student.left_on ? ` ${t("reports.left_on", { day: day(data.student.left_on) })}` : ""}`} />
+      <Made stamp={data.period} period={period.label} />
       <Practice shown={data.practice} />
       <Tools excel={`/reports/excel/student?id=${id}${period.query ? `&${period.query}` : ""}`} period={period} />
       <Stats items={[
@@ -330,16 +364,18 @@ function StudentReport({ id }: { id: string }) {
 interface ClassData {
   practice: boolean;
   rules: Rules;
+  period: Stamp;
   class: { id: string; name: string; grade: number; in_charge: string; students: number };
   totals: Tally & { held: number; present: number; expected: number; hands: number; questions: number; homework: number };
   topics: Topic[];
-  students: (Tally & { id: string; name: string; present: number; held: number; hands: number; questions: number; homework: number; sure: number; more_practice: number })[];
+  students: (Tally & { id: string; name: string; left_on: string | null; present: number; held: number; hands: number; questions: number; homework: number; sure: number; more_practice: number })[];
   lessons: Lesson[];
   weeks: Week[];
 }
 
 function ClassReport({ params }: { params: Record<string, string> }) {
   const { t } = useTexts();
+  const day = useDay();
   const { n, pct } = useNumbers();
   const period = usePeriod();
   const { data, error, again } = useCall<ClassData>(`/reports/class/${params.id}${period.query ? `?${period.query}` : ""}`);
@@ -348,6 +384,7 @@ function ClassReport({ params }: { params: Record<string, string> }) {
   return (
     <>
       <PageHead title={t("reports.card.class", { name: data.class.name })} text={t("reports.class_about", { n: data.class.students, who: data.class.in_charge || "–" })} />
+      <Made stamp={data.period} period={period.label} />
       <Practice shown={data.practice} />
       <Tools excel={`/reports/excel/class?id=${params.id}${period.query ? `&${period.query}` : ""}`} period={period} />
       <Stats items={[
@@ -362,7 +399,7 @@ function ClassReport({ params }: { params: Record<string, string> }) {
       <Card title={t("reports.students")}>
         <p className="uav-muted">{t("reports.students_about")}</p>
         <Table title={t("reports.students")} rows={data.students} rowKey={(x) => x.id} columns={[
-          { title: t("reports.name"), cell: (x) => <a href={link(`/reports/student/${x.id}`)} dir="auto">{x.name}</a> },
+          { title: t("reports.name"), cell: (x) => <><a href={link(`/reports/student/${x.id}`)} dir="auto">{x.name}</a>{x.left_on && <small className="uav-muted rp-left"> {t("reports.left_on", { day: day(x.left_on) })}</small>}</> },
           { title: t("reports.present"), cell: (x) => t("reports.of", { a: n(x.present), b: n(x.held) }), number: true },
           { title: t("reports.answers"), cell: (x) => n(x.answers), number: true },
           { title: t("reports.share"), cell: (x) => pct(x.share), number: true },
@@ -380,6 +417,7 @@ function ClassReport({ params }: { params: Record<string, string> }) {
 interface SubjectData {
   practice: boolean;
   rules: Rules;
+  period: Stamp;
   subject: { id: string; name: string };
   totals: Tally & { held: number };
   classes: (Tally & { id: string; name: string; students: number; held: number; present: number; expected: number })[];
@@ -396,6 +434,7 @@ function SubjectReport({ params }: { params: Record<string, string> }) {
   return (
     <>
       <PageHead title={data.subject.name} text={t("reports.subject_about")} />
+      <Made stamp={data.period} period={period.label} />
       <Practice shown={data.practice} />
       <Tools excel={`/reports/excel/subject?id=${params.id}${period.query ? `&${period.query}` : ""}`} period={period} />
       <Stats items={[
@@ -404,7 +443,7 @@ function SubjectReport({ params }: { params: Record<string, string> }) {
         { label: t("reports.lessons_held"), value: n(data.totals.held) },
       ]} />
       <Card title={t("reports.classes")}>
-        <BarChart title={t("reports.share_by_class")} label={t("reports.class")} value={t("reports.share_pct")} rows={data.classes.map((k) => ({ label: k.name, value: Math.round((k.share ?? 0) * 100) }))} />
+        <BarChart title={t("reports.share_by_class")} label={t("reports.class")} value={t("reports.share")} percent rows={data.classes.map((k) => ({ label: k.name, value: Math.round((k.share ?? 0) * 100) }))} />
         <Table title={t("reports.classes")} rows={data.classes} rowKey={(k) => k.id} columns={[
           { title: t("reports.class"), cell: (k) => <a href={link(`/reports/class/${k.id}`)}>{k.name}</a> },
           { title: t("reports.students"), cell: (k) => n(k.students), number: true },
@@ -422,6 +461,7 @@ function SubjectReport({ params }: { params: Record<string, string> }) {
 interface SchoolData {
   practice: boolean;
   rules: Rules;
+  period: Stamp;
   school: string;
   totals: Tally & { students: number; held: number; present: number; expected: number };
   classes: (Tally & { id: string; name: string; grade: number; students: number; held: number; present: number; expected: number; explain_again: number; reached: number })[];
@@ -442,6 +482,7 @@ function SchoolReport() {
       <PageHead title={t("reports.school_title")} text={t("reports.school_about", { name: data.school })}>
         <a className="uav-btn uav-btn--secondary rp-no-print" href={link("/reports/trustee")}>{t("reports.see_trustee")}</a>
       </PageHead>
+      <Made stamp={data.period} period={period.label} />
       <Practice shown={data.practice} />
       <Tools excel={`/reports/excel/school${period.query ? `?${period.query}` : ""}`} period={period} />
       <Stats items={[
@@ -451,7 +492,7 @@ function SchoolReport() {
         { label: t("reports.attendance"), value: pct(s.expected ? s.present / s.expected : null), hint: t("reports.lessons_n", { n: s.held }) },
       ]} />
       <Card title={t("reports.classes")}>
-        <BarChart title={t("reports.share_by_class")} label={t("reports.class")} value={t("reports.share_pct")} rows={data.classes.map((k) => ({ label: k.name, value: Math.round((k.share ?? 0) * 100) }))} />
+        <BarChart title={t("reports.share_by_class")} label={t("reports.class")} value={t("reports.share")} percent rows={data.classes.map((k) => ({ label: k.name, value: Math.round((k.share ?? 0) * 100) }))} />
         <Table title={t("reports.classes")} rows={data.classes} rowKey={(k) => k.id} columns={[
           { title: t("reports.class"), cell: (k) => <a href={link(`/reports/class/${k.id}`)}>{k.name}</a> },
           { title: t("reports.students"), cell: (k) => n(k.students), number: true },
@@ -476,15 +517,16 @@ function SchoolReport() {
   );
 }
 
-type Hidden = { shown: false; held: number };
-type Shown = Tally & { shown: true; held: number; attendance: number | null };
+type Hidden = { shown: false };
+type Shown = { shown: true; counted: number; answers: number; right: number; wrong: number; share: number | null; present: number; expected: number; attendance: number | null };
 interface TrusteeData {
   practice: boolean;
   rules: Rules;
+  period: Stamp;
   school: string;
-  totals: { students: number } & (Hidden | Shown);
-  classes: ({ name: string; grade: number; students: number } & (Hidden | Shown))[];
-  subjects: ({ name: string } & (Hidden | Shown))[];
+  totals: { students: number; held: number } & (Hidden | Shown);
+  classes: ({ name: string; grade: number; students: number; held: number } & (Hidden | Shown))[];
+  subjects: ({ name: string; held: number } & (Hidden | Shown))[];
   weeks: Week[];
   topics: { code: string; name: string; subject: string; share: number | null; explain_again: boolean; reached: boolean }[];
 }
@@ -504,6 +546,7 @@ function TrusteeReport({ me }: { me: Me }) {
   return (
     <>
       <PageHead title={t("reports.trustee_title")} text={t("reports.trustee_about", { name: data.school, min: data.rules.smallest_group })} />
+      <Made stamp={data.period} period={period.label} />
       <Practice shown={data.practice} />
       <Tools excel={`/reports/excel/trustee${period.query ? `?${period.query}` : ""}`} period={period} />
       {s.shown ? (
@@ -511,9 +554,10 @@ function TrusteeReport({ me }: { me: Me }) {
           { label: t("reports.students"), value: n(s.students) },
           { label: t("reports.answers"), value: n(s.answers), hint: t("reports.right_wrong", { right: n(s.right), wrong: n(s.wrong) }) },
           { label: t("reports.share"), value: pct(s.share) },
-          { label: t("reports.attendance"), value: pct(s.attendance), hint: t("reports.lessons_n", { n: s.held }) },
+          { label: t("reports.attendance"), value: pct(s.attendance), hint: t("reports.counted_n", { count: n(s.counted), all: n(s.held) }) },
         ]} />
       ) : <Notice title={t("reports.hidden_all", { min: data.rules.smallest_group })} />}
+      <p className="rp-rule"><Icon name="shield" size={18} /> {t("reports.trustee_rule", { min: data.rules.smallest_group })}</p>
       <Card title={t("reports.classes")}>
         <Table title={t("reports.classes")} rows={data.classes} rowKey={(k) => k.name} columns={[
           { title: t("reports.class"), cell: (k) => k.name },
@@ -526,6 +570,7 @@ function TrusteeReport({ me }: { me: Me }) {
       <Card title={t("reports.subjects")}>
         <Table title={t("reports.subjects")} rows={data.subjects} rowKey={(x) => x.name} columns={[
           { title: t("reports.subject"), cell: (x) => <span dir="auto">{x.name || t("reports.no_subject")}</span> },
+          { title: t("reports.lessons_held"), cell: (x) => n(x.held), number: true },
           { title: t("reports.answers"), cell: (x) => (x.shown ? n(x.answers) : hidden), number: true },
           { title: t("reports.share"), cell: (x) => (x.shown ? pct(x.share) : "–"), number: true },
         ]} />
@@ -546,7 +591,8 @@ function TrusteeReport({ me }: { me: Me }) {
 
 interface DayTotals {
   lessons: number;
-  enrolled: number;
+  enrolled?: number;
+  expected?: number;
   present: number;
   answers: number;
   right: number;
@@ -559,6 +605,9 @@ interface DayTotals {
 }
 interface DayData {
   practice: boolean;
+  rules: Rules;
+  period: Stamp;
+  latest: string;
   day: string;
   level: Level;
   levels: Level[];
@@ -570,7 +619,8 @@ interface DayData {
 
 /** The report of the day (UTemplates): the teacher, the class in charge, the principal, the trustee. Each level adds up the one below. */
 function DayReport({ me }: { me: Me }) {
-  const { t, date } = useTexts();
+  const { t } = useTexts();
+  const date = useDay();
   const { n, pct } = useNumbers();
   const query = new URLSearchParams(window.location.hash.split("?")[1]);
   const fallback: Level = me.roles.includes("teacher") ? "teacher" : me.roles.includes("school_admin") ? "school" : "trustee";
@@ -584,10 +634,10 @@ function DayReport({ me }: { me: Me }) {
     const s = d.totals;
     return (
       <div className="rp-day">
-        {s.shown === false ? <Notice title={t("reports.hidden_all", { min: 10 })} /> : (
+        {s.shown === false ? <Notice title={t("reports.hidden_all", { min: d.rules.smallest_group })} /> : (
           <Stats items={[
             { label: t("reports.lessons"), value: n(s.lessons) },
-            { label: t("reports.present"), value: t("reports.of", { a: n(s.present), b: n(s.enrolled) }) },
+            { label: t("reports.present"), value: t("reports.of", { a: n(s.present), b: n(s.enrolled ?? s.expected ?? 0) }) },
             { label: t("reports.answers"), value: n(s.answers), hint: t("reports.right_wrong", { right: n(s.right), wrong: n(s.wrong) }) },
             { label: t("reports.share"), value: pct(s.share) },
             ...(d.level !== "trustee" ? [{ label: t("reports.taking_part"), value: n(s.hands + s.questions), hint: t("reports.hands_questions", { hands: n(s.hands), questions: n(s.questions) }) }] : []),
@@ -599,7 +649,7 @@ function DayReport({ me }: { me: Me }) {
             <Table title={t("reports.classes")} rows={d.classes} rowKey={(k) => k.name} columns={[
               { title: t("reports.class"), cell: (k) => k.name },
               { title: t("reports.lessons"), cell: (k) => n(k.lessons ?? 0), number: true },
-              { title: t("reports.present"), cell: (k) => (k.shown === false ? <Pill>{t("reports.hidden", { min: 10 })}</Pill> : t("reports.of", { a: n(k.present ?? 0), b: n(k.enrolled ?? 0) })), number: true },
+              { title: t("reports.present"), cell: (k) => (k.shown === false ? <Pill>{t("reports.hidden", { min: d.rules.smallest_group })}</Pill> : t("reports.of", { a: n(k.present ?? 0), b: n(k.enrolled ?? k.expected ?? 0) })), number: true },
               { title: t("reports.answers"), cell: (k) => (k.shown === false ? "–" : n(k.answers ?? 0)), number: true },
               { title: t("reports.share"), cell: (k) => (k.shown === false ? "–" : pct(k.share)), number: true },
               ...(d.level !== "trustee" ? [{ title: t("reports.explain_again"), cell: (k: DayData["classes"][number]) => (k.explain_again?.length ? k.explain_again.map((e) => topic(e.code, e.name)).join(", ") : "–") }] : []),
@@ -609,15 +659,15 @@ function DayReport({ me }: { me: Me }) {
         {d.lessons && d.lessons.length > 0 && (
           <Card title={t("reports.lessons")}>
             <Table title={t("reports.lessons")} rows={d.lessons} rowKey={(x) => x.id} columns={[
-              { title: t("reports.time"), cell: (x) => t("reports.time_of", { at: x.starts, n: x.minutes }) },
+              { title: t("reports.time"), cell: (x) => <span className="rp-nowrap">{t("reports.time_of", { at: x.starts, n: x.minutes })}</span> },
               { title: t("reports.class"), cell: (x) => x.class },
               { title: t("reports.lesson"), cell: (x) => <span dir="auto">{x.lesson || x.subject}</span> },
-              ...(d.level !== "teacher" ? [{ title: t("reports.teacher"), cell: (x: NonNullable<DayData["lessons"]>[number]) => <span dir="auto">{x.teacher}</span> }] : []),
-              { title: t("reports.present"), cell: (x) => t("reports.of", { a: n(x.present), b: n(x.enrolled) }), number: true },
+              ...(d.level !== "teacher" ? [{ title: t("reports.teacher"), cell: (x: NonNullable<DayData["lessons"]>[number]) => <span dir="auto" className="rp-nowrap">{x.teacher}</span> }] : []),
+              { title: t("reports.present"), cell: (x) => t("reports.of", { a: n(x.present), b: n(x.enrolled ?? 0) }), number: true },
               { title: t("reports.share"), cell: (x) => pct(x.share), number: true },
               { title: t("reports.taking_part"), cell: (x) => n(x.hands + x.questions), number: true },
               { title: t("reports.explain_again"), cell: (x) => (x.explain_again.length ? x.explain_again.map((e) => topic(e.code, e.name)).join(", ") : "–") },
-              ...(d.level !== "school" ? [{ title: t("reports.missing"), cell: (x: NonNullable<DayData["lessons"]>[number]) => (x.missing?.length ? <span dir="auto">{x.missing.join(", ")}</span> : t("reports.all_there")) }] : []),
+              ...(d.level !== "school" ? [{ title: t("reports.missing"), cell: (x: NonNullable<DayData["lessons"]>[number]) => (x.missing?.length ? <span dir="auto" className="rp-names">{x.missing.map((m) => <span key={m} className="rp-nowrap">{m}</span>)}</span> : t("reports.all_there")) }] : []),
             ]} />
           </Card>
         )}
@@ -631,10 +681,11 @@ function DayReport({ me }: { me: Me }) {
       <PageHead title={t("reports.day_title")} text={t("reports.day_about")} />
       {data && <Practice shown={data.practice} />}
       <div className="rp-tools rp-no-print">
-        <TextInput label={t("reports.date")} type="date" value={on || data?.day || ""} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setOn(e.target.value)} optional />
+        <TextInput label={t("reports.date")} type="date" value={on || data?.day || ""} max={data?.latest} onChange={(e) => setOn(e.target.value)} />
         {data && <Tools excel={`/reports/excel/day?level=${level}&on=${data.day}`} />}
       </div>
       {data && <p className="rp-when"><b>{date(data.day, { dateStyle: "full" })}</b></p>}
+      {data && <Made stamp={data.period} level={data.level} />}
       {error && !data ? <Wrong error={error} again={again} /> : <Tabs label={t("reports.day_title")} at={level} onAt={setLevel} tabs={tabs} />}
       {data && <p className="uav-muted rp-time">{t("reports.day_time")}</p>}
     </>
@@ -644,12 +695,19 @@ function DayReport({ me }: { me: Me }) {
 const UP: Record<Level, string> = { teacher: "reports.send.teacher", class: "reports.send.class", school: "reports.send.school", trustee: "" };
 
 /** Sends the report of the day one level up, with a note for the level above. The principal's report goes to the trustee without a note: he sees totals only. */
+let toldAt = 0; // one message "sent" at a time, also when the button is pressed twice
+
 function Send({ data, done }: { data: DayData; done: () => void }) {
   const { t, date } = useTexts();
   const [wrong, setWrong] = useState<Refused>();
   const [note, setNote] = useState(data.sent.mine?.note ?? "");
-  const at = (x: string) => date(x, { dateStyle: "short", timeStyle: "short" });
-  const send = () => call("POST", "/reports/day/send", { on: data.day, level: data.level, note }).then(() => (tell(t("reports.sent")), done()), setWrong);
+  const at = (x: string) => date(x, { dateStyle: "short", timeStyle: "short", timeZone: data.period.zone }); // the clock of the school
+  const send = () =>
+    call("POST", "/reports/day/send", { on: data.day, level: data.level, note }).then(() => {
+      if (Date.now() - toldAt > 6000) tell(t("reports.sent"));
+      toldAt = Date.now();
+      done();
+    }, setWrong);
   return (
     <>
       {data.sent.below.length > 0 && (
