@@ -287,6 +287,86 @@ def test_without_module_1_it_says_so(client, as_, make, monkeypatch):
     monkeypatch.setenv("STUDIO_TRAINER", "stand-in")
 
 
+@pytest.fixture
+def nobody(monkeypatch):
+    """nobody() stops module 1: from then on nothing listens at its address."""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        address = f"http://127.0.0.1:{s.getsockname()[1]}"
+    yield lambda: monkeypatch.setenv("STUDIO_TRAINER", address)
+    monkeypatch.setenv("STUDIO_TRAINER", "stand-in")
+
+
+def test_a_page_that_only_opens_never_gets_a_503(client, as_, make, nobody):
+    """Without module 1 (as on GitHub) the pages show what the school itself knows and say that the Avatar Trainer does not run. 503 comes only after a click that needs it."""
+    import time
+    me, a = as_("teacher@haifa"), make()
+    client.post(f"/studio/avatars/{a['id']}/practice-photos", headers=me)
+    client.post(f"/studio/avatars/{a['id']}/check", headers=me)
+    client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "modal"})
+    nobody()
+    began = time.monotonic()
+    e = client.get("/studio/example", headers=me)
+    assert e.status_code == 200 and (e.json()["trainer"], e.json()["there"], e.json()["photos"]) == (False, False, [])
+    b = client.get(f"/studio/avatars/{a['id']}", headers=me)
+    assert b.status_code == 200
+    b = b.json()
+    assert (b["trainer"], b["name"], b["language"], b["state"], b["waiting"], b["photos"], b["voices"]) == (False, "Ms Rivka", "en", "first_yes", True, [], []), "the state of the last time"
+    q = client.get("/studio/queue", headers=as_("platform@uavatar"))
+    assert q.status_code == 200 and [(x["avatar"], x["trainer"], x["photos"]) for x in q.json()] == [("Ms Rivka", False, [])]
+    assert time.monotonic() - began < 6, "a page does not wait for a port where nobody listens"
+    c = client.patch(f"/studio/avatars/{a['id']}", headers=me, json={"name": "Ms Rivka", "language": "ar", "speed": 0.9})
+    assert c.status_code == 200 and (c.json()["language"], c.json()["speed"]) == ("ar", 0.9), "the language and the speed belong to the school"
+    for method, path, body in (("PATCH", "", {"name": "Ms Other"}), ("POST", "/train", None), ("POST", "/practice-photos", None), ("DELETE", "", {"name": "Ms Rivka"})):
+        no = client.request(method, f"/studio/avatars/{a['id']}{path}", headers=me, json=body)
+        assert no.status_code == 503 and no.json()["code"] == "no_trainer", (method, path)
+    assert client.get(f"/studio/avatars/{a['id']}", headers=me).json()["name"] == "Ms Rivka", "a click that was refused changed nothing"
+
+
+def test_uavatar_answers_no_request_while_the_pictures_cannot_be_seen(client, as_, make, nobody, stand_in):
+    """A no deletes the pictures in module 1 and a yes needs a look at them. Before: a no without module 1 was noted, and every picture stayed."""
+    me, admin, a = as_("teacher@haifa"), as_("platform@uavatar"), make()
+    client.post(f"/studio/avatars/{a['id']}/practice-photos", headers=me)
+    client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "modal"})
+    asked = next(q for q in client.get("/studio/queue", headers=admin).json() if q["avatar"] == "Ms Rivka")
+    nobody()
+    for yes in (True, False):
+        no = client.post(f"/studio/queue/{asked['id']}", headers=admin, json={"yes": yes, "checked": True})
+        assert no.status_code == 503 and no.json()["code"] == "no_trainer"
+        assert client.get(f"/studio/avatars/{a['id']}", headers=me).json()["request"]["state"] == "waiting", "it goes on waiting"
+
+
+def test_another_program_at_the_address_is_not_module_1(client, as_, make, monkeypatch):
+    """A web page at the port of module 1 answers 200 with HTML: the studio says that module 1 is not there, never a mistake of its own."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200), self.send_header("Content-Type", "text/html"), self.end_headers()
+            self.wfile.write(b"<!doctype html><p>Hello</p>")
+
+        def log_message(self, *_): ...
+
+    me, a = as_("teacher@haifa"), make()
+    with HTTPServer(("127.0.0.1", 0), Page) as other:
+        threading.Thread(target=other.serve_forever, daemon=True).start()
+        monkeypatch.setenv("STUDIO_TRAINER", f"http://127.0.0.1:{other.server_address[1]}")
+        for path in ("avatars", f"avatars/{a['id']}", "example"):
+            answer = client.get(f"/studio/{path}", headers=me)
+            assert answer.status_code == 200 and answer.json()["trainer"] is False, path
+        other.shutdown()
+    monkeypatch.setenv("STUDIO_TRAINER", "stand-in")
+
+
+def test_no_example_in_module_1_is_no_mistake(client, as_, stand_in, monkeypatch):
+    monkeypatch.setitem(stand_in.kept["eitan"], "example", False)
+    e = client.get("/studio/example", headers=as_("teacher@haifa"))
+    assert e.status_code == 200 and (e.json()["trainer"], e.json()["there"]) == (True, False)
+    assert client.get("/studio/example/files/photos/head_front.png", headers=as_("teacher@haifa")).json()["code"] == "no_sample"
+
+
 def test_module_1s_sentences_never_reach_a_page(client, as_, make, stand_in):
     """Module 1 writes English for its own pages: the studio turns each sentence into a code, and the pages say it in the person's language."""
     from school.modules.studio import trainer, words

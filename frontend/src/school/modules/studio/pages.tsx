@@ -4,7 +4,7 @@ import type { Me, Page, Role } from "../../kit/pages";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, TextInput, Wrong } from "../../kit/ui";
-import { fileOf, forget, RUNNING, useAvatar, useFile, type Detail, type Example, type From, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
+import { AWAY, fileOf, forget, RUNNING, useAgain, useAvatar, useFile, type Detail, type Example, type From, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
 import "./studio.css";
 
 /** The studio (module 19): every adult makes avatars from pictures and sees only his own. Module 1 makes them; these pages talk only to the school's service. */
@@ -37,13 +37,9 @@ function Bar({ percent, label }: { percent: number; label: string }) {
 function List({ me }: { me: Me }) {
   const { t } = useTexts();
   const { data, error, again } = useCall<Shelf>("/studio/avatars");
-  const sample = useCall<Example>("/studio/example");
-  const running = data?.avatars.some((a) => RUNNING.includes(a.state));
-  useEffect(() => {
-    if (!running) return;
-    const every = window.setInterval(again, 3000);
-    return () => window.clearInterval(every);
-  }, [running, again]);
+  const sample = useCall<Example>(data?.trainer ? "/studio/example" : ""); // also when the Avatar Trainer comes back
+  useAgain(data?.trainer && data.avatars.some((a) => RUNNING.includes(a.state)), again, 3000);
+  useAgain(data && !data.trainer, again, AWAY);
   return (
     <>
       <section className="sd-hero">
@@ -69,7 +65,7 @@ function List({ me }: { me: Me }) {
         </ol>
       </section>
       {data?.practice && <Notice title={t("studio.practice")}>{t("studio.practice.text")}</Notice>}
-      {data && !data.trainer && <Notice kind="warning" title={t("problem.no_trainer")}>{t("studio.no_trainer.text")}</Notice>}
+      {data && !data.trainer && <Notice kind="warning" title={t("studio.no_trainer")}>{t("studio.no_trainer.text")}</Notice>}
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
       {data && (
@@ -87,7 +83,7 @@ function List({ me }: { me: Me }) {
           <p className="sd-note"><Icon name="shield" size={16} />{t("studio.only_you", { name: me.name })}</p>
         </section>
       )}
-      {sample.data && (
+      {sample.data?.there && (
         <section className="sd-section" aria-labelledby="sd-example">
           <h2 id="sd-example">{t("studio.example.title")}</h2>
           <a className="sd-card sd-card--example" href={link("/studio/example")}>
@@ -130,6 +126,8 @@ const PICTURES_AT_ONCE = 27, PICTURE_BYTES = 25_000_000, PICTURES_BYTES = 300 * 
 /* ---------- A new avatar ---------- */
 function New() {
   const { t } = useTexts();
+  const { data: shelf, again } = useCall<Shelf>("/studio/avatars"); // is the Avatar Trainer there? Said before the form is filled in, not after it
+  useAgain(shelf && !shelf.trainer, again, AWAY);
   const [person, setPerson] = useState<"ai" | "real">("ai");
   const [paper, setPaper] = useState<File>();
   const [speed, setSpeed] = useState(1);
@@ -153,6 +151,7 @@ function New() {
     <>
       <a className="sd-back" href={link("/studio")}><Icon name="arrowLeft" size={16} />{t("studio.title")}</a>
       <PageHead title={t("studio.new.title")} text={t("studio.new.about")} />
+      {shelf && !shelf.trainer && <Notice kind="warning" title={t("studio.no_trainer")}>{t("studio.no_trainer.new")}</Notice>}
       <form className="sd-new-form" onSubmit={make}>
         <Card title={t("studio.new.who")}>
           <div className="sd-choices" role="radiogroup" aria-label={t("studio.new.who")}>
@@ -229,13 +228,14 @@ const moves = (t: Words, e: Example) => (!e.made ? t("studio.example.none") : e.
 function ExamplePage() {
   const { t } = useTexts();
   const { data: e, error, again } = useCall<Example>("/studio/example");
+  useAgain(e && !e.trainer, again, AWAY);
   return (
     <>
       <a className="sd-back" href={link("/studio")}><Icon name="arrowLeft" size={16} />{t("studio.title")}</a>
-      {!e ? (
+      {!e?.there ? (
         <>
           <PageHead title={t("studio.example.title")} />
-          {error ? <Wrong error={error} again={again} /> : <Busy />}
+          {error ? <Wrong error={error} again={again} /> : !e ? <Busy /> : <Notice kind={e.trainer ? "info" : "warning"} title={t(e.trainer ? "studio.example.nobody" : "studio.example.away")}>{!e.trainer && t("studio.example.away.text")}</Notice>}
         </>
       ) : (
         <>
@@ -367,19 +367,21 @@ function One({ params }: { params: Record<string, string> }) {
           </div>
         </div>
       </header>
-      <ol className="sd-stepper" aria-label={t("studio.steps")}>
-        {STEPS.map((s, i) => (
-          <li key={s} data-at={i === now ? "now" : i < now ? "done" : undefined} aria-current={i === now ? "step" : undefined}>
-            <span>{i < now ? <Icon name="check" size={14} /> : i + 1}</span>
-            {t(`studio.step.${s}`)}
-          </li>
-        ))}
-      </ol>
+      {a.trainer && (
+        <ol className="sd-stepper" aria-label={t("studio.steps")}>
+          {STEPS.map((s, i) => (
+            <li key={s} data-at={i === now ? "now" : i < now ? "done" : undefined} aria-current={i === now ? "step" : undefined}>
+              <span>{i < now ? <Icon name="check" size={14} /> : i + 1}</span>
+              {t(`studio.step.${s}`)}
+            </li>
+          ))}
+        </ol>
+      )}
       {a.practice && <Notice title={t("studio.practice")}>{t(a.stand_in ? "studio.practice.stand_in" : "studio.practice.text")}</Notice>}
       <Wrong error={wrong ?? error} again={() => (setWrong(undefined), load())} />
       <div className="sd-two">
         <div className="sd-main">
-          {["stopped", "failed"].includes(a.state) ? <Stopped a={a} busy={busy} act={act} /> : <Step a={a} busy={busy} act={act} set={set} />}
+          {!a.trainer ? <Away a={a} busy={busy} act={act} /> : ["stopped", "failed"].includes(a.state) ? <Stopped a={a} busy={busy} act={act} /> : <Step a={a} busy={busy} act={act} set={set} />}
         </div>
         <aside className="sd-side" aria-label={t("studio.side")}>
           <Lessons a={a} />
@@ -474,6 +476,22 @@ function Pictures({ a, busy, act, set }: StepProps) {
         {!front && <span className="sd-small">{t("studio.pictures.need_front")}</span>}
         <Button kind="primary" disabled={!front || busy} onClick={() => act("POST", "check")} icon="sparkle">{t("studio.check.start")}</Button>
       </div>
+    </Card>
+  );
+}
+
+/** The Avatar Trainer does not run: what the school knows stays on the page, and the rest comes back by itself. */
+function Away({ a, busy, act }: Omit<StepProps, "set">) {
+  const { t } = useTexts();
+  return (
+    <Card title={t("studio.away")}>
+      <Notice kind="warning" title={t("studio.away.why")}>{t("studio.away.text")}</Notice>
+      {a.request?.state === "waiting" && (
+        <div className="ks-row">
+          <Pill kind="warning">{t("studio.request.waiting")}</Pill>
+          <Button small disabled={busy} onClick={() => act("DELETE", "request")}>{t("studio.request.withdraw")}</Button>
+        </div>
+      )}
     </Card>
   );
 }
@@ -717,15 +735,15 @@ function Settings({ a, set }: { a: Detail; set: (a: Detail) => void }) {
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    call<Detail>("PATCH", `/studio/avatars/${a.id}`, { name: String(f.get("name")), language: f.get("language"), speed, ...(a.state === "draft" ? { voice_words: String(f.get("voice_words") ?? "") } : {}) }).then((d) => (set(d), setSaid("saved")), setSaid);
+    call<Detail>("PATCH", `/studio/avatars/${a.id}`, { ...(a.trainer ? { name: String(f.get("name")) } : {}), language: f.get("language"), speed, ...(a.trainer && a.state === "draft" ? { voice_words: String(f.get("voice_words") ?? "") } : {}) }).then((d) => (set(d), setSaid("saved")), setSaid);
   };
   return (
     <Card title={t("studio.settings")}>
       <form className="ks-form" onSubmit={save} onChange={() => setSaid(undefined)} key={`${a.name}|${a.language}`}>
-        <TextInput label={t("studio.name")} name="name" defaultValue={a.name} maxLength={20} autoComplete="off" />
+        {a.trainer && <TextInput label={t("studio.name")} name="name" defaultValue={a.name} maxLength={20} autoComplete="off" />}
         <Select label={t("studio.language")} name="language" defaultValue={a.language} options={LANGUAGES.map((l) => ({ value: l, label: t(`studio.language.${l}`) }))} />
         <Speed value={speed} onChange={(n) => (setSpeed(n), setSaid(undefined))} />
-        {a.state === "draft" && <TextInput label={t("studio.voice_words")} name="voice_words" defaultValue={a.voice_words} maxLength={80} optional />}
+        {a.trainer && a.state === "draft" && <TextInput label={t("studio.voice_words")} name="voice_words" defaultValue={a.voice_words} maxLength={80} optional />}
         {said === "saved" ? <Notice kind="good" title={t("studio.saved")} /> : <Wrong error={said} />}
         <Button type="submit">{t("kit.save")}</Button>
       </form>
@@ -781,6 +799,8 @@ interface Queued {
   rented: boolean;
   form: boolean;
   photos: { id: string; place: string; file: string }[];
+  /** False: the Avatar Trainer does not run, so the pictures cannot be looked at now and nothing can be answered. */
+  trainer: boolean;
 }
 interface Everyone {
   id: string;
@@ -828,15 +848,19 @@ function Asked({ q, again }: { q: Queued; again: () => void }) {
           })}
         </ul>
       ) : (
-        <Notice kind="warning" title={t("studio.pictures.none")} />
+        <Notice kind="warning" title={t(q.trainer ? "studio.pictures.none" : "studio.queue.away")}>{!q.trainer && t("studio.queue.away.text")}</Notice>
       )}
-      <Check label={<><b>{t("studio.queue.checked")}</b> {t(q.who === "real" ? "studio.queue.checked.real" : "studio.queue.checked.ai")}</>} checked={checked} onChange={(e) => setChecked(e.currentTarget.checked)} />
-      <TextInput label={t("studio.queue.say")} value={say} onChange={(e) => setSay(e.currentTarget.value)} maxLength={300} optional />
-      <Wrong error={wrong} />
-      <div className="sd-foot">
-        <Button kind="danger" onClick={() => setNo(true)}>{t("studio.queue.no")}</Button>
-        <Button kind="primary" disabled={!checked} onClick={() => answer(true)}>{t("studio.queue.yes")}</Button>
-      </div>
+      {q.trainer && (
+        <>
+          <Check label={<><b>{t("studio.queue.checked")}</b> {t(q.who === "real" ? "studio.queue.checked.real" : "studio.queue.checked.ai")}</>} checked={checked} onChange={(e) => setChecked(e.currentTarget.checked)} />
+          <TextInput label={t("studio.queue.say")} value={say} onChange={(e) => setSay(e.currentTarget.value)} maxLength={300} optional />
+          <Wrong error={wrong} />
+          <div className="sd-foot">
+            <Button kind="danger" onClick={() => setNo(true)}>{t("studio.queue.no")}</Button>
+            <Button kind="primary" disabled={!checked} onClick={() => answer(true)}>{t("studio.queue.yes")}</Button>
+          </div>
+        </>
+      )}
       <Dialog open={no} title={t("studio.queue.no.title", { name: q.avatar })} onClose={() => setNo(false)}>
         <p>{t("studio.queue.no.text")}</p>
         <div className="sd-foot">
@@ -876,6 +900,7 @@ function Queue() {
   const { t, date } = useTexts();
   const { data, error, again } = useCall<Queued[]>("/studio/queue");
   const all = useCall<Everyone[]>("/studio/everyone");
+  useAgain(data?.some((q) => !q.trainer), again, AWAY);
   return (
     <>
       <PageHead title={t("studio.queue.title")} text={t("studio.queue.about")} />
