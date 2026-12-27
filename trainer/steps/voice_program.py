@@ -145,7 +145,7 @@ def main(folder: Path, small: bool, answer) -> None:
         styles = m["styles"]
         try:
             out = voice_train.train(voice, Path(m["train"]), Path(m["to"]), m.get("rounds", 3), m.get("batch", 8), m.get("most", 0), lambda tone: styles.get(tone, styles["calm"]),
-                                    lambda say: print(say, file=sys.stderr, flush=True))
+                                    lambda say: print(say, file=sys.stderr, flush=True), m.get("exact", 0))
         finally:
             del voice
             forget()

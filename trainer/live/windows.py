@@ -94,7 +94,8 @@ def shared() -> Windows:
     return _shared
 
 
-SOUNDS_LIKE = ((r"^high\b", "hi"), (r"\bby\W*$", "bye"), (r"\b(ex|eggs|axe)\b", "x"), (r"^im\b", "I'm"), (r"\bhigh im\b", "hi I'm"), (r"\bthank u5\b", "thank you bye"))
+SOUNDS_LIKE = ((r"^high\b", "hi"), (r"\bby\W*$", "bye"), (r"\b(ex|eggs|axe)\b", "x"), (r"^im\b", "I'm"), (r"\bhigh im\b", "hi I'm"), (r"\bthank u5\b", "thank you bye"),
+               (r"^story\b(?= what)", "sorry"), (r"^weight(?: of)?\b(?= w)", "wait"), (r"\bwith as\b(?= (three|x))", "what does"), (r"\bslow or\b", "slower"), (r"^felt a(?: th)?\b", "okay"))
 
 
 def homophones(text: str) -> str:

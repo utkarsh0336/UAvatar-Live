@@ -1,0 +1,3 @@
+{
+  "answer.marked": {"who": "module 5", "fields": {"answer": "id in learning.answer", "question": "id in learning.question", "topic": "code of the topic", "right": "true or false", "points": "number", "of": "number", "quiz": "id in learning.quiz"}}
+}

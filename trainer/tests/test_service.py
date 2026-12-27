@@ -452,6 +452,9 @@ class PhotosAndFiles(WithService):
         self.assertEqual({p["tip"] for p in got["poses"].values()}, {None})  # only the cut-outs of the kit have their tips
         self.assertEqual(got["stage"]["size"], [1536, 864])
         self.assertFalse((folder / "timeline.json").exists())  # worked out, never stored
+        self.assertNotIn("films", got)
+        (folder / "speaking.json").write_text('{"cameras": 2, "films": [{"id": "s17-close"}]}', "utf-8")  # his speaking films come with it, always as they are now
+        self.assertEqual(self.ask("file", id, "lesson/try-01/timeline.json")["films"], {"cameras": 2, "films": [{"id": "s17-close"}]})
         with self.refused(404, "There is no such file."):
             self.ask("file", id, "timeline.json")  # without a lesson beside it
 
@@ -715,6 +718,14 @@ class TheIndex(WithService):
         self.ask = self.started()
         self.nothing_unfinished()
         self.assertEqual(list((self.data / "work/jobs").iterdir()), [])
+
+    def test_a_deleted_name_is_gone_while_the_service_still_runs(self):
+        id = self.ask.new("Yolanda")
+        self.ask("delete", id, json={"name": "Yolanda"})
+        for file in self.data.rglob("*"):
+            if file.is_file() and file.name.startswith("index.sqlite"):
+                self.assertNotIn(b"yolanda", file.read_bytes().lower(), file)
+                self.assertNotIn(id.encode(), file.read_bytes(), file)
 
     def test_a_deleted_name_is_not_in_it_any_more(self):
         id = self.ask.new("Zebulon")

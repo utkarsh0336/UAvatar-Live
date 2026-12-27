@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import uuid
 
 import psycopg
@@ -46,12 +47,13 @@ def answer(c: psycopg.Connection, question: str, lesson_id: object = None, langu
 
 
 def sets(c: psycopg.Connection, avatar_id: object) -> list[dict]:
-    """The sets attached to that avatar, each with its approved books: for the lesson maker (module 21) and the choice of a teacher."""
+    """The sets attached to that avatar, each with its approved books: for the lesson maker (module 21) and the choice of a teacher. Each book with
+    its licence and who allows its use, as the knowledge admin wrote them when he approved it (module 21 shows them with each lesson)."""
     ids = _sets(c, avatar_id) or []
     if not ids:
         return []
     rows = c.execute("""select k.id, k.name, k.subject, k.grade, k.language, k.version,
-                               coalesce(json_agg(json_build_object('id', b.id, 'title', b.title, 'pages', b.pages) order by b.title) filter (where b.id is not null), '[]') as books
+                               coalesce(json_agg(json_build_object('id', b.id, 'title', b.title, 'pages', b.pages, 'licence', b.licence, 'allowed_by', b.allowed_by) order by b.title) filter (where b.id is not null), '[]') as books
                         from knowledge.kset k left join knowledge.set_book sb on sb.set_id = k.id
                         left join knowledge.book b on b.id = sb.book_id and b.state = 'approved' and (b.owner_school is null or b.owner_school = core.this_school())
                         where k.id = any(%s::uuid[]) group by k.id order by k.name""", (ids,)).fetchall()
@@ -71,3 +73,22 @@ def chapter(c: psycopg.Connection, book_id: object, first_page: int | None = Non
                           and (%(sets)s::uuid[] is null or exists (select from knowledge.set_book sb where sb.book_id = b.id and sb.set_id = any(%(sets)s::uuid[])))
                         order by p.page, p.paragraph""", {"book": str(book_id), "first": first_page, "last": last_page, "sets": ids}).fetchall()
     return [dict(r) for r in rows]
+
+
+def forget_avatar(c: psycopg.Connection, avatar: str, *, by: str, person_id: object = None, ref: str = "") -> int:
+    """Only for the delete of an avatar in the studio (module 19), by its maker or by UAvatar's admin, inside that delete's transaction: every set attached to it
+    is detached, and one line goes into the knowledge log ("avatar deleted: its sets detached", who, when). No page and no route of its own calls it.
+    `avatar` is its name in module 1 (knowledge.attached.avatar); `ref` names it in the log without its name. Gives the number of sets detached."""
+    key = str(avatar or "").strip().lower()
+    if not key:
+        return 0
+    was = c.execute("select current_setting('role') as role").fetchone()["role"]
+    c.execute("select set_config('role', 'school_knowledge', true)")  # only for these lines, inside the caller's transaction; the rights of knowledge.attached stay as they are
+    try:
+        gone = c.execute("""delete from knowledge.attached a using knowledge.kset k where a.avatar = %s and k.id = a.set_id returning k.name""", (key,)).fetchall()
+        if gone:
+            c.execute("insert into core.platform_audit (person_id, what, target, detail, n, before_hash, hash) values (%s, 'knowledge.avatar_deleted', %s, %s::jsonb, 0, '', '')",
+                      (person_id, ref, json.dumps({"set": ", ".join(sorted(r["name"] for r in gone)), "sets": len(gone), "by": by})))
+        return len(gone)
+    finally:
+        c.execute("select set_config('role', %s, true)", (was,))

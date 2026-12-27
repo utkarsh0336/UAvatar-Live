@@ -181,6 +181,20 @@ def test_a_school_reads_only_approved_and_attached(client, haifa, bergen):
         assert offers.search(c, "variable", None, None, "en")[0]["page"] == 1, "UAvatar's own books are for every school"
 
 
+
+def test_a_set_names_the_licence_of_each_book(client, haifa):
+    """For the lessons of module 21: the licence and who allows the use, as the admin approved the book; nothing else of the book."""
+    book = upload(client, files.pdf())
+    client.post(f"/knowledge/admin/books/{book['id']}/check", headers=ADMIN)
+    done = client.post(f"/knowledge/admin/books/{book['id']}/approve", headers=ADMIN,
+                       json={"licence": "CC BY-NC-SA 4.0 (OpenStax, Prealgebra 2e)", "allowed_by": "OpenStax, by its licence", "sure": True})
+    assert done.status_code == 200, done.text
+    attach(client, a_set(client, book))
+    with db.school(haifa) as c:
+        eitan = c.execute("select id from core.avatar where trainer_id = 'eitan'").fetchone()["id"]
+        assert offers.sets(c, eitan)[0]["books"] == [{"id": book["id"], "title": "Practice Maths 8", "pages": book["pages"],
+                                                      "licence": "CC BY-NC-SA 4.0 (OpenStax, Prealgebra 2e)", "allowed_by": "OpenStax, by its licence"}]
+
 def test_a_teacher_proposes_and_only_his_school_ever_reads_it(client, haifa, bergen):
     teacher = {"X-Stand-In": "teacher@haifa"}
     made = client.post("/knowledge/proposals", headers=teacher, params={"title": "My worksheet on ratios", "subject": "maths", "grade": 8, "note": "For 8A"},
@@ -411,10 +425,13 @@ def test_the_sum_check_never_blocks():
     """A long run of digits (pi) or a very long sentence: every check stays far below 50 ms."""
     for text in ("The number pi starts with 3." + "1" * 1000 + " = 3 and goes on.", "1" * 10000, "a = b " * 1700, ("9" * 30 + "=") * 300, "(" * 5000 + "1=2",
                  "2 + 2 = 4 " * 1000, ("1" * 1000 + " ") * 10):
-        started = time.perf_counter()
-        sums.wrong(text)
-        sums.work_out("What is " + text + "?")
-        assert time.perf_counter() - started < 0.05, text[:40]
+        took = []
+        for _ in range(3):  # the fastest of three counts: another program on this PC must not make it red
+            started = time.perf_counter()
+            sums.wrong(text)
+            sums.work_out("What is " + text + "?")
+            took.append(time.perf_counter() - started)
+        assert min(took) < 0.05, text[:40]
     assert sums.wrong("1 + 1 = 3 1 + 1 = 2") and not sums.wrong("1 + 1 = 2 and 2 + 2 = 4.") and sums.wrong("Then 2.5 * 2 = 6.")
 
 

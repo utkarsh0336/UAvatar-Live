@@ -58,7 +58,7 @@ def _not_needed() -> None:
 class FlashHead:
     name = "SoulX-FlashHead-1.3B Model_Pro"
 
-    def __init__(self, model: Path, ear: Path, seed: int = 42, live: bool = True) -> None:
+    def __init__(self, model: Path, ear: Path, seed: int = 42, live: bool = True, compile: bool | None = None) -> None:
         """`live`: everything stays on the card and is compiled for it, which takes a minute or two. Else the network waits in the main memory while pictures are unpacked."""
         began, code = time.time(), model / "code"
         _not_needed()
@@ -67,7 +67,7 @@ class FlashHead:
         import torch
         from flash_head.src.pipeline import flash_head_pipeline as made
 
-        made.COMPILE_MODEL = made.COMPILE_VAE = live
+        made.COMPILE_MODEL = made.COMPILE_VAE = live if compile is None else compile  # compiling takes a minute or two: a short test leaves it out
         made.get_cond_image_dict = lambda pictures, crop: pictures  # they come as pictures, not as files
         match, network = made.match_and_blend_colors_torch, made.WanModelAudioProject
         # In 16 bit this turns an even wall green by 4 steps of 255 and lets the light flicker, because colours are rounded to a few coarse values. In 32 bit nothing moves.
