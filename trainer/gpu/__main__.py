@@ -13,7 +13,7 @@
     fill [ids]           the models into the Volume, without a GPU
     practise [parts]     the way of every step without a GPU, with the stand-ins: clips, measure, live
     step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall; only when nothing runs at Modal; the same step again while it still runs follows it.
-                         a [--compiled | --clip-only]: each kind once, very short (--clip-only: its clip again with the rest of its wall, before b); d: --clips wait_1,ask_1 [--changes file.json], then d --clips film: the film again
+                         a [--compiled | --clip-only]: each kind once, very short (--clip-only: its clip again with the rest of its wall, before b); d: --pictures talk_open,ask_1,listen_3 (pictures of the middle, its own wall), --clips wait_1,ask_1 [--changes file.json], then d --clips film: the film again
     again reasons.json   every clip in it gets "again" with its reason (the judges'), through the trainer's own word: no longer shown, made again in d
     choose clip=run|old,...  after b (or d) is fetched and judged: the new try of that run goes into the avatar as its next try and is used (the old ones stay)
     judge c good|bad     what the judges said: e begins only after "c good"
@@ -178,7 +178,8 @@ def main(words: list[str]) -> int:
             clips = next((rest[i + 1].split(",") for i, w in enumerate(rest) if w == "--clips"), None)
             changes = next((json.loads(Path(rest[i + 1]).read_text("utf-8")) for i, w in enumerate(rest) if w == "--changes"), None)
             command = rest[rest.index("--record") + 1:] if "--record" in rest else None
-            _say(prompt14.step(rest[0], clips=clips, changes=changes, command=command, compiled="--compiled" in rest, clip_only="--clip-only" in rest))
+            _say(prompt14.step(rest[0], clips=clips, changes=changes, command=command, compiled="--compiled" in rest, clip_only="--clip-only" in rest,
+                                     pictures=next((rest[i + 1].split(",") for i, w in enumerate(rest) if w == "--pictures"), None)))
         elif word == "choose" and rest:
             _say(prompt14.choose(rest))
         elif word == "again" and len(rest) == 1:  # a file {clip: the judges' reason}: each goes back through the trainer's own word on one result
