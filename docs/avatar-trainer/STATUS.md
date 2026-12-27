@@ -61,7 +61,7 @@ No step is started twice: the same command while it runs follows it. After each 
 
 **Waits for:** the look part of step f (no trainer for `look.train` yet, prompt 15). Step c waits for the choice after b; the recorder of builder 20 (`trainer/live/students.py`, on main since 33e6d0d) is in this copy and runs in the container of c. AceCloud: code and tests only (`trainer/gpu/byhand.py`, `trainer/tests/test_byhand.py`), no machine: the account is under review. Open for prompt 15: `gone()` there only checks that the address no longer answers; a stopped machine and its kept volumes still cost money, so before the first machine it must ask the portal's own list that machine and volumes are deleted. RunPod and AMD: unchanged from prompt 13.
 
-Module M20 (the live talk, laptop, 27 December 2026, branch of its own): his talk as on a video call in `trainer/live/call.py` and `turns.py`, the button "Talk with him" on `#teacher/<avatar>`; practice with the voice and ear of Windows; for step c of prompt 14 `python -m trainer.live.students --voices gpu --only "step c"`. Status: `docs/school/status/M20.md`.
+Module M20 (the live talk, laptop, 27 December 2026, branch of its own): his talk as on a video call in `trainer/live/call.py` and `turns.py`, the button "Talk with him" on `#teacher/<avatar>`; practice with the voice and ear of Windows; for step c of prompt 14 `python -m trainer.live.students --voices gpu --only "step c"`. Status: `docs/school/status/M20.md`. Second round (27 December): the points of three judges repaired, each with a test; `python -m trainer gpu step d --talk` is ready and not started: three talks of a minute for fresh judges, own wall (`d_talk` in the private walls file), not one of d's two rounds.
 
 ## Waits for the desktop
 
