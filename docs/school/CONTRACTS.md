@@ -7,11 +7,11 @@ Read this once completely. It saves you from building something that is there, a
 | For | Use | Where |
 |---|---|---|
 | Rows of the own school | `with db.school(me) as c:` one transaction, rows are dictionaries, values always as parameters | `school/db.py` |
-| Work without a person (at night) | `db.school_by_id(id)`; for UAvatar itself `db.platform()` | `school/db.py` |
+| Work without a person (at night) | `db.school_by_id(id)`; for UAvatar itself `db.platform()`; for an open call without a sign-in (`openapi_extra={"x-open": True}`) `db.visitor()`, which reaches only the tables that a migration gives to `school_visitor` | `school/db.py` |
 | Who may call | `me: Person = need("teacher", "school_admin")` | `school/people.py` |
 | How much a call may send | Every call at most 1 MB (JSON, a short recording). A call that takes files declares it: `@takes_files(megabytes=30)` under `@router.post(…)`; then the person must be signed in before a byte is read, and the door adds 1 MB for the form around the files; more is refused with 413 `body_too_large` at once (Content-Length) or while it streams, and `upload()` of the pages tells it. Pages: `<FileDrop maxTotal={…}>` says it before sending | `school/limits.py`; tests in `school/tests/test_limits.py` |
 | Which class, which student | `rights.classes`, `students`, `sees_class`, `sees_student`, `students_may_use` | `school/rights.py` |
-| Saying no | `raise Refused(404, "There is no such quiz.", code="no_quiz")`; the page shows the text `problem.no_quiz` of its language | `school/problems.py` |
+| Saying no | `raise Refused(404, "There is no such quiz.", code="no_quiz")`; the page shows the text `problem.no_quiz` of its language. With `wait=seconds` the answer has `Retry-After`, and the text gets the minutes as `{n}` | `school/problems.py` |
 | What happened | `events.record(c, me, "answer.given", session=…, person=…, data={…})`; kinds in `events.json` | `school/events.py` |
 | The log of rights and data | `events.audit(c, me, "report.exported", target)` in the same transaction | `school/events.py` |
 | The log of UAvatar's own people | the same `events.audit`: a person without a school is written into `core.platform_audit`, with the same chain of hashes | `school/events.py` |
