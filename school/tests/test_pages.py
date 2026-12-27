@@ -120,3 +120,8 @@ def test_it_sees_a_dead_button(service):
     assert dead("""call("DELETE", "/languages/mine")""", service, []) == ["DELETE /languages/mine"] and not dead("""call("PUT", "/languages/mine")""", service, [])
     assert dead("""call("POST", `/lessons/${lesson.id}/board/${a ? `x` : "y"}/z`)""", service, []) == ["POST /lessons/${}/board/${}/z"]
     assert dead("""go("/lessons/news")""", service, ["/lessons/new"]) == ["/lessons/news"] and not dead("""link(`/lessons/${id}`)""", set(), ["/lessons/:id"])
+
+
+def test_no_page_gives_a_voice_away():
+    """The browser's own ear and voices send the sound or the text to the maker of the browser. A voice goes to our own ear on this computer, or there is no such button."""
+    assert not [f.relative_to(PAGES).as_posix() for f in files() if re.search(r"SpeechRecognition|speechSynthesis", f.read_text("utf-8"))]
