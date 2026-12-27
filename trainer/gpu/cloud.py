@@ -57,7 +57,7 @@ class NoWalls(Refused):
 
 def walls() -> dict:
     """The dollar walls, read at every use from the private folder (or TRAINER_MODAL_WALLS): {"month": all on Modal this month, from its free credit only;
-    "steps": the own wall of each step a to f, never used by another step; "practice": all functions
+    "steps": the wall of each step a to f (what a to d leave goes to the next, e stays the owner's); "practice": all functions
     without a GPU together}. Without the file nothing starts."""
     file = Path(os.environ.get("TRAINER_MODAL_WALLS") or folder() / "walls.json")
     try:
@@ -312,20 +312,27 @@ def of_step(book: dict, step: str) -> float:
     return sum(s.get("dollars", 0.0) or 0.0 for s in book["steps"] if s.get("step") == step)
 
 
+CHAIN = ("a", "b", "c", "d")  # ORDERS part 4: "a wall for each step; what is left over goes to the next one"; e and f stand apart
+
+
 def wall(step: str, so_far: float, book: dict, stored: float = 0.0, word: str = "") -> float:
-    """Dollars that this step may use now; 0: it does not begin. Each step has its own wall from the owner: it never uses the money of another step,
-    and what one leaves does not go to another. The month is the wall over all, with the Volumes (`stored`: all they cost this month, also what is
-    still to come) and practice; it always keeps what is left of e, the owner's "Talk with Eitan". f only if its whole wall is left of the month."""
+    """Dollars that this step may use now; 0: it does not begin. In the owner's order (in_order) each of a to d has its own wall plus what the steps
+    before it left over; never the other way. e has its own wall, kept for the owner the whole time: no other step touches what is left of it.
+    f only if its wall is left of the month beyond e's reservation, and then what is left. The month is the wall over all, with the Volumes
+    (`stored`: all they cost this month, also what is still to come) and practice."""
     w = walls()
-    own = max(0.0, w["STEPS"][step] - of_step(book, step))
     keep = 0.0 if step == "e" else max(0.0, w["STEPS"]["e"] - of_step(book, "e"))
     left = w["MONTH"] - keep - so_far - stored
     if step == "f":
-        return min(own, left) if left >= w["STEPS"]["f"] else 0.0
+        return max(0.0, left) if left >= w["STEPS"]["f"] else 0.0
     if step == "d" and word == "jobs" and sum(s["step"] == "d" and s["word"] == "jobs" for s in book["steps"]) >= D_ROUNDS:
-        return 0.0  # at most two rounds of new tries; the film again stays possible within d's own wall
-    if step == "e" and book.get("judged", {}).get("c") != "good":
-        return 0.0
+        return 0.0  # at most two rounds of new tries; the film again stays possible within d's wall
+    if step == "e":
+        if book.get("judged", {}).get("c") != "good":
+            return 0.0
+        own = w["STEPS"]["e"] - of_step(book, "e")
+    else:
+        own = sum(w["STEPS"][s] - of_step(book, s) for s in CHAIN[:CHAIN.index(step) + 1])  # its own wall and what the steps before it left
     return max(0.0, min(own, left))
 
 

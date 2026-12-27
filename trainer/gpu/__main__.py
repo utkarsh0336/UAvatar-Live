@@ -112,7 +112,7 @@ def plan() -> dict:
 
 From Modal's prices of {cloud.datetime.now():%Y-%m-%d %H:%M}: {hourly:.3f} dollars an hour for one RTX-PRO-6000 with 4 cores and 48 GiB (the most it may take),
 {small:.3f} without a card. The wall of the month: {cloud.MONTH:.0f} dollars for everything on Modal; practice without a card at most {cloud.PRACTICE:.2f}.
-A step may use {cloud.SHARE:.0%} of its wall for work; the rest pays starting and what the bill shows late. Each step has its own wall and never uses another's; what one leaves stays unused. What is left of e's {cloud.STEPS['e']:.2f} dollars always stays for e.
+A step may use {cloud.SHARE:.0%} of its wall for work; the rest pays starting and what the bill shows late. Each step has its wall; what a, b and c leave goes to the next one in the order. e's {cloud.STEPS['e']:.2f} dollars always stay for the owner; f only if its wall is left beyond them.
 The order: a, b, fetch, judge and choose from b's tries, then c; d, e and f after c (cloud.in_order).
 
 | Step | What | Seconds (estimate) | Dollars (estimate) | Wall | Longest seconds |

@@ -98,15 +98,16 @@ class Walls(unittest.TestCase):
     def book(self, **more) -> dict:
         return {"month": "2026-12", "start": 0.0, "steps": [], "practice": [], "judged": {}} | more
 
-    def test_each_step_its_own_wall_and_never_another_ones_money(self) -> None:
-        a = {"step": "a", "word": "jobs", "dollars": 0.4}
+    def test_what_a_step_leaves_goes_to_the_next_never_back(self) -> None:
+        a, b, c = ({"step": s, "word": "jobs", "dollars": d} for s, d in (("a", 0.4), ("b", 9.5), ("c", 14.0)))
         self.assertEqual(cloud.wall("a", 0, self.book()), 2.0)
-        self.assertEqual(cloud.wall("a", 0.4, self.book(steps=[a])), 1.6)  # what a used is gone from a
-        self.assertEqual(cloud.wall("b", 0.4, self.book(steps=[a])), 10.0)  # what a left does not go to b
-        self.assertEqual(cloud.wall("c", 0.4, self.book(steps=[a])), 12.0)  # nor to c: never 13.6
-        b = {"step": "b", "word": "jobs", "dollars": 9.5}
-        self.assertEqual(cloud.wall("b", 9.9, self.book(steps=[a, b])), 0.5)
-        self.assertEqual(cloud.wall("d", 9.9, self.book(steps=[a, b])), 8.0)
+        self.assertAlmostEqual(cloud.wall("a", 0.4, self.book(steps=[a])), 1.6)
+        self.assertAlmostEqual(cloud.wall("b", 0.4, self.book(steps=[a])), 11.6)  # b's 10 and what a left
+        self.assertAlmostEqual(cloud.wall("b", 9.9, self.book(steps=[a, b])), 2.1)
+        self.assertAlmostEqual(cloud.wall("c", 9.9, self.book(steps=[a, b])), 14.1)  # c's 12, and 1.6 + 0.5 left by a and b
+        self.assertAlmostEqual(cloud.wall("b", 23.9, self.book(steps=[a, b, c])), 2.1)  # never back: c's use does not change b
+        self.assertAlmostEqual(cloud.wall("d", 23.9, self.book(steps=[a, b, c])), 8.1)  # 8 and what a to c left: 32 - 23.9
+        self.assertEqual(cloud.wall("e", 23.9, self.book(steps=[a, b, c], judged={"c": "good"})), 6.0)  # e's wall alone, nothing of the others
 
     def test_the_wall_of_e_always_stays(self) -> None:
         book = self.book(start=0.0, practice=[{"dollars": 0.6}])
@@ -153,9 +154,10 @@ class Walls(unittest.TestCase):
         self.assertIn("step b", str(said.exception))
         started.assert_not_called()
 
-    def test_f_only_with_its_wall_left(self) -> None:
-        self.assertEqual(cloud.wall("f", 30.1, self.book()), 0.0)
+    def test_f_only_with_its_wall_left_beyond_e_and_then_what_is_left(self) -> None:
+        self.assertEqual(cloud.wall("f", 30.1, self.book()), 0.0)  # 38 - 6 kept for e - 30.1 = 1.9
         self.assertEqual(cloud.wall("f", 30.0, self.book()), 2.0)
+        self.assertEqual(cloud.wall("f", 20.0, self.book()), 12.0)  # what is left of the month beyond e
 
     def test_a_wall_that_is_no_finite_number_stops_everything(self) -> None:
         import tempfile
@@ -184,9 +186,9 @@ class Walls(unittest.TestCase):
             self.assertNotIn(real, text)  # the owner's walls are not in the code
 
     def test_d_at_most_two_rounds_and_the_film_after_them(self) -> None:
-        done = [{"step": "d", "word": "jobs", "dollars": 0.1}] * 2
-        self.assertEqual(cloud.wall("d", 10, self.book(steps=done), word="jobs"), 0.0)
-        self.assertAlmostEqual(cloud.wall("d", 10, self.book(steps=done), word="measure"), 7.8)  # the film again, within d's own wall
+        done = [{"step": s, "word": "jobs", "dollars": d} for s, d in (("a", 1.0), ("b", 9.0), ("c", 11.0), ("d", 0.1), ("d", 0.1))]
+        self.assertEqual(cloud.wall("d", 21.2, self.book(steps=done), word="jobs"), 0.0)
+        self.assertAlmostEqual(cloud.wall("d", 21.2, self.book(steps=done), word="measure"), 10.8)  # the film again, within d's wall: 32 - 21.2
 
     def test_nothing_beyond_the_month(self) -> None:
         self.assertEqual(cloud.wall("b", 38.5, self.book()), 0.0)
@@ -389,7 +391,7 @@ class OneAtATime(unittest.TestCase):
         during = seen["during"][-1]
         self.assertTrue(during["open"])
         self.assertEqual(during["dollars"], during["reserved"])
-        self.assertEqual(during["dollars"], 10.0)  # b's own wall: what a left does not go on to b
+        self.assertEqual(during["dollars"], 11.5)  # b's 10 and the 1.5 that a left
         self.assertFalse(done["open"])
         self.assertLess(done["dollars"], 0.01)
         self.assertEqual(done["call_id"], "fc-123")
