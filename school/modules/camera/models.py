@@ -1,9 +1,12 @@
-"""The two small models that count in the browser, and where they lie on this PC. They are never in git: `python -m school.modules.camera fetch` loads them once,
-from the official source that Google's MediaPipe pages name, and checks every byte against its SHA-256. The pages get them from this service, never from the internet.
+"""The two small models that count in the browser, and where they lie on this PC. They are never in git: `python -m school.modules.camera fetch` loads them once
+(school/setup does it too), and every byte is checked against its SHA-256. The pages get them from this service, never from the internet.
 
-- people: EfficientDet-Lite0 (int8), finds the people in a picture. Apache-2.0.
-- arms: Pose Landmarker Lite (BlazePose GHUM), finds shoulders, elbows and wrists of one person. Apache-2.0. Its model card says it is made for one person
-  in a picture, so the page gives it one person at a time: the part of the picture that the first model found.
+- people: NanoDet-Plus-m 1.5x (416), finds the people in a picture. OpenCV Zoo; code and weights Apache-2.0 (from RangiLyu/nanodet, Apache-2.0).
+- arms: the pose network of MediaPipe (BlazePose), finds shoulders, elbows and wrists of one person at a time. OpenCV Zoo; code and weights Apache-2.0 (Google).
+  Module 1 checks photos with the same file.
+
+They run in the browser with onnxruntime-web (MIT). Not with @mediapipe/tasks-vision: version 1.5.0 reports its use to a server of Google every minute
+(https://odml.pa.googleapis.com/v1/log in vision_bundle.mjs), and we found no switch for that. Here nothing goes to another company.
 """
 from __future__ import annotations
 
@@ -27,15 +30,12 @@ class Model:
     card: str
 
 
+ZOO, CARD = "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/", "https://github.com/opencv/opencv_zoo/tree/main/models/"
 MODELS = {
-    "people": Model("people", "efficientdet_lite0_int8.tflite",
-                    "https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0/resolve/main/efficientdet_lite0_int8.tflite",
-                    "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb", 4602795, "Apache-2.0",
-                    "https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0"),
-    "arms": Model("arms", "pose_landmarker_lite.task",
-                  "https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite/resolve/main/pose_landmarker_lite.task",
-                  "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a", 5777746, "Apache-2.0",
-                  "https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite"),
+    "people": Model("people", "object_detection_nanodet_2022nov.onnx", ZOO + "object_detection_nanodet/object_detection_nanodet_2022nov.onnx",
+                    "4b82da9944b88577175ee23a459dce2e26e6e4be573def65b1055dc2d9720186", 3800954, "Apache-2.0", CARD + "object_detection_nanodet"),
+    "arms": Model("arms", "pose_estimation_mediapipe_2023mar.onnx", ZOO + "pose_estimation_mediapipe/pose_estimation_mediapipe_2023mar.onnx",
+                  "9d89c599319a18fb7d2e28451a883476164543182bafca5f09eb2cf767ed2f3f", 5557238, "Apache-2.0", CARD + "pose_estimation_mediapipe"),
 }
 
 _checked: dict[str, tuple[float, bool]] = {}
