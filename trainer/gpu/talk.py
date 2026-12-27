@@ -32,7 +32,7 @@ TEXTS = {
            "why_judges": "the judges have not said yet that step c was good.", "why_wall": "this month's limit is reached.",
            "why_numbers": "Modal's numbers cannot be read now.", "why_refused": "the start was refused.", "why_lost": "the line to the graphics card is lost.",
            "why_broken": "the start broke off.", "why_time": "the 20 minutes are over.",
-           "why_walls": "the file with the dollar limits (walls.json) is missing or broken.",
+           "why_walls": "the file with the dollar limits (walls.json) is missing or broken.", "why_order": "step c has not run yet.",
            "title_p": "Talk with Eitan: practice", "pill_p": "Practice", "ready_p": "The practice is ready: a drawn stand-in, not Eitan",
            "starting_p": "Starting the practice on Modal's processors (no graphics card). This can take a minute.",
            "banner": "Practice: no graphics card is rented. A drawn stand-in takes Eitan's place; it runs on Modal's processors and costs a few cents of the practice budget, "
@@ -50,7 +50,7 @@ TEXTS = {
            "why_judges": "השופטים עוד לא אמרו ששלב c היה טוב.", "why_wall": "הגענו לגבול של החודש.",
            "why_numbers": "אי אפשר לקרוא עכשיו את המספרים של Modal.", "why_refused": "ההתחלה נדחתה.", "why_lost": "הקשר לכרטיס המסך אבד.",
            "why_broken": "ההתחלה נקטעה.", "why_time": "20 הדקות נגמרו.",
-           "why_walls": "הקובץ עם גבולות הדולרים (walls.json) חסר או פגום.",
+           "why_walls": "הקובץ עם גבולות הדולרים (walls.json) חסר או פגום.", "why_order": "שלב c עוד לא רץ.",
            "title_p": "לדבר עם איתן: תרגול", "pill_p": "תרגול", "ready_p": "התרגול מוכן: דמות מצוירת, לא איתן",
            "starting_p": "התרגול מתחיל על המעבדים של Modal (בלי כרטיס מסך). זה יכול לקחת דקה.",
            "banner": "תרגול: לא נשכר כרטיס מסך. דמות מצוירת במקום איתן; זה רץ על המעבדים של Modal ועולה כמה סנטים מתקציב התרגול, ולכן לא מוצג כאן מחיר."},
@@ -67,7 +67,7 @@ TEXTS = {
            "why_judges": "لم يقل الحكّام بعد إن الخطوة c كانت جيدة.", "why_wall": "تم بلوغ حدّ هذا الشهر.",
            "why_numbers": "لا يمكن قراءة أرقام Modal الآن.", "why_refused": "رُفض البدء.", "why_lost": "انقطع الاتصال ببطاقة الرسوميات.",
            "why_broken": "توقف البدء قبل اكتماله.", "why_time": "انتهت الدقائق العشرون.",
-           "why_walls": "ملف حدود الدولارات (walls.json) مفقود أو تالف.",
+           "why_walls": "ملف حدود الدولارات (walls.json) مفقود أو تالف.", "why_order": "لم تُنفَّذ الخطوة c بعد.",
            "title_p": "تحدّث مع إيتان: تدريب", "pill_p": "تدريب", "ready_p": "التدريب جاهز: شخصية مرسومة، وليس إيتان",
            "starting_p": "يبدأ التدريب على معالجات Modal (بلا بطاقة رسوميات). قد يستغرق ذلك دقيقة.",
            "banner": "تدريب: لا تُستأجر بطاقة رسوميات. شخصية مرسومة بدل إيتان؛ يعمل على معالجات Modal ويكلّف بضعة سنتات من ميزانية التدريب، لذلك لا يظهر هنا أي سعر."},
@@ -165,7 +165,8 @@ class Talk:
             so_far = cloud.spent(book, parts["all"], parts["volumes"])
             allowed = cloud.wall("e", so_far, book, stored)
             hourly = cloud.per_hour(r, gpu=True)
-            why = "" if allowed > 0.1 else ("judges" if book.get("judged", {}).get("c") != "good" else "wall")
+            why = "order" if cloud.in_order(book, "e") else "" if allowed > 0.1 else ("judges" if book.get("judged", {}).get("c") != "good" else "wall")
+            allowed = 0.0 if why == "order" else allowed
             return {"hourly": hourly, "spent": so_far + stored, "left": max(0.0, cloud.MONTH - so_far - stored), "allowed": allowed > 0.1, "why": why,
                     "most": min(allowed, (cloud.LIVE_MINUTES * 60 + 240) / 3600 * hourly / cloud.SHARE) if allowed > 0.1 else 0.0}  # as prompt14.live books it
         except Exception as e:  # noqa: BLE001 - shown on the page, without any key
@@ -174,7 +175,7 @@ class Talk:
     def show(self) -> dict:
         n = self.numbers()
         on = self.state in ("starting", "ready")
-        why, detail = (n.get("why", ""), n.get("detail", "")) if self.state == "off" else (self.why, self.detail)
+        why, detail = (n.get("why", ""), n.get("detail", "")) if self.state == "off" and not self.practice else (self.why, self.detail)
         return {k: n.get(k) for k in ("hourly", "spent", "left", "most")} | {
             "allowed": bool(n.get("allowed")) or (self.practice and self.state not in ("starting", "ready", "ending")), "state": self.state,
             "page": self.page if self.state == "ready" else "", "why": why, "detail": detail, "proof": self.proof,

@@ -245,7 +245,7 @@ def voice_jobs(a: Avatar, folder: Path, run: str) -> Path:
         to = root / f"{n:02d}-{r.id}"
         (to / "in").mkdir(parents=True)
         job = Job(id=f"{a.id}.{step}.{r.id}.{run}", avatar=a.id, place="modal", kind=kind, step=step, item=r.id, name=r.name, attempt=r.tries + 1, needs=[], inputs={},
-                  settings=dict(settings) | ({"most": 100} if kind == "voice.train" else {}), memory_gb=80, minutes=round(plan.seconds(kind, "modal") / 60, 2))
+                  settings=dict(settings) | ({"exact": 100} if kind == "voice.train" else {}), memory_gb=80, minutes=round(plan.seconds(kind, "modal") / 60, 2))
         for name, file in inputs.items():
             if name == "sound":  # made by the first job of this run
                 job.inputs[name] = "reading.zip"
@@ -264,6 +264,9 @@ def choose(words: list[str]) -> dict:
     The old tries stay. Then c and e use what is chosen (it goes up with the avatar)."""
     a, folder = avatar()
     book, said = cloud.ledger(), {}
+    if not cloud.ran(book, "b", "jobs") or not (cloud.folder() / "runs/b-twelve/came").is_dir() or "b" not in book.get("judged", {}):
+        raise cloud.Refused("First b, its fetch and the judges: python -m trainer gpu fetch b-twelve, then python -m trainer gpu judge b good|bad. "
+                            "None of the clips of prompt 10 is final, so the old ones never stand in for b.")
     raw = json.loads((folder / "avatar.json").read_text("utf-8"))
     for word in ",".join(words).split(","):
         clip, _, run = word.partition("=")
@@ -289,7 +292,9 @@ def choose(words: list[str]) -> dict:
                     m["preview"] = f"clips/{clip}/{to.name}/clip.webp"
         said[clip] = f"{run} as {to.name}"
     (folder / "avatar.json").write_text(json.dumps(raw, indent=1, ensure_ascii=False), "utf-8")
+    book = cloud.ledger()
     book.setdefault("chosen", {}).update(said)
+    book["chosen_from_b"] = True  # c may begin: the choice was made from b's tries
     cloud._save(book)
     return said
 
@@ -311,8 +316,8 @@ def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | Non
     if name == "c":  # ONE run: ten minutes of the face, the answers, the same face, the film, and the recording of HIS TALK
         if not (REPO / "trainer/live/students.py").is_file():
             raise cloud.Refused("Step c waits for the recorder of HIS TALK (trainer/live/students.py of M20): merge main into this copy first.")
-        if not cloud.ledger().get("chosen"):
-            raise cloud.Refused("Step c puts the face over the best clips: first fetch b, let the judges look, then: python -m trainer gpu choose up_2=b-twelve,down_2=old,...")
+        if why := cloud.in_order(cloud.ledger(), "c"):  # the face over the best clips: only after b, its fetch, the judges and the choice
+            raise cloud.Refused(why)
         upload_avatar(folder, shown)
         return [cloud.gpu_step("c", "measure", {"run": "c-live", "minutes": minutes, "record": True, "compiled": True}, shown)]
     if name == "d":

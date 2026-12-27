@@ -94,9 +94,9 @@ def plan() -> dict:
                       "then the video model loaded once", "seconds": 4000},
         "c": {"what": "ONE run: ten minutes of the live face (compiled), ten answers, the same face, the 20 second film (face, turn, writing), "
                       "the recording of HIS TALK (two minutes, two questions, one interruption)", "seconds": 1100 + 350},
-        "d": {"what": "new tries of about four clips in one run; then the film again if one of them is in it", "seconds": 1500 + 300},
+        "d": {"what": "new tries of about four clips in one run (two rounds at most); then the film again whenever one of its clips was made again", "seconds": 1500 + 300},
         "e": {"what": "Talk with Eitan: at most 20 minutes and 4 for starting", "seconds": 1440},
-        "f": {"what": "the voice add-on: the training text in his voice, then 100 steps; the look add-on waits (no tool runs look.train)", "seconds": 700},
+        "f": {"what": "the voice add-on: the training text in his voice, then exactly 100 steps (about six rounds over his sentences); the look add-on waits (no tool runs look.train)", "seconds": 900},
     }
     for s, e in expected.items():
         e |= {"wall": cloud.STEPS[s], "dollars": round(e["seconds"] / 3600 * hourly, 2), "longest_s": cloud.seconds_for(cloud.STEPS[s], hourly)}
@@ -112,7 +112,8 @@ def plan() -> dict:
 
 From Modal's prices of {cloud.datetime.now():%Y-%m-%d %H:%M}: {hourly:.3f} dollars an hour for one RTX-PRO-6000 with 4 cores and 48 GiB (the most it may take),
 {small:.3f} without a card. The wall of the month: {cloud.MONTH:.0f} dollars for everything on Modal; practice without a card at most {cloud.PRACTICE:.2f}.
-A step may use {cloud.SHARE:.0%} of its wall for work; the rest pays starting and what the bill shows late. What a step leaves goes to the next; {cloud.STEPS['e']:.2f} dollars always stay for e.
+A step may use {cloud.SHARE:.0%} of its wall for work; the rest pays starting and what the bill shows late. Each step has its own wall and never uses another's; what one leaves stays unused. What is left of e's {cloud.STEPS['e']:.2f} dollars always stays for e.
+The order: a, b, fetch, judge and choose from b's tries, then c; d, e and f after c (cloud.in_order).
 
 | Step | What | Seconds (estimate) | Dollars (estimate) | Wall | Longest seconds |
 |---|---|---|---|---|---|

@@ -34,7 +34,7 @@ GPU_RATE = "gpu_hour_cost_rtx6000"
 CPU, MEMORY_GIB, SMALL_MEMORY_GIB = 4.0, 48.0, 12.0  # as in modal_app.py, where they are limits too: the walls count the most that a container may take
 FILL_CPU, FILL_MEMORY_GIB = 2.0, 4.0
 IDLE_CPU, IDLE_MEMORY_GIB = 0.25, 0.5
-WALLS = ("MONTH", "STEPS", "UP_TO", "PRACTICE")  # the owner's budget: only in <private>/rented/modal/walls.json, never in git (the repository is public)
+WALLS = ("MONTH", "STEPS", "PRACTICE")  # the owner's budget: only in <private>/rented/modal/walls.json, never in git (the repository is public)
 SHARE = 0.85  # of a wall the work may use: the rest pays starting, loading and saving, and what the bill shows late
 STORAGE_DAYS = 5  # the Volumes stay at most until 31 December
 STORED = {  # GiB on the Volumes, and when each part is deleted at the latest: Wan right after d (`gpu clean wan`), the rest after e (`gpu clean all`)
@@ -57,15 +57,14 @@ class NoWalls(Refused):
 
 def walls() -> dict:
     """The dollar walls, read at every use from the private folder (or TRAINER_MODAL_WALLS): {"month": all on Modal this month, from its free credit only;
-    "steps": the wall of each step a to f, what one leaves goes to the next; "up_to": what may be spent in all when a to e end; "practice": all functions
+    "steps": the own wall of each step a to f, never used by another step; "practice": all functions
     without a GPU together}. Without the file nothing starts."""
     file = Path(os.environ.get("TRAINER_MODAL_WALLS") or folder() / "walls.json")
     try:
         w = json.loads(file.read_text("utf-8"))
-        said = {"MONTH": float(w["month"]), "STEPS": {k: float(v) for k, v in w["steps"].items()}, "UP_TO": {k: float(v) for k, v in w["up_to"].items()},
-                "PRACTICE": float(w["practice"])}
-        numbers = [said["MONTH"], said["PRACTICE"], *said["STEPS"].values(), *said["UP_TO"].values()]
-        if not all(math.isfinite(n) and n >= 0 for n in numbers) or not (set("abcdef") <= set(said["STEPS"]) and set("abcde") <= set(said["UP_TO"])):  # JSON takes NaN, Infinity and 1e400: a wall of NaN would let a step through
+        said = {"MONTH": float(w["month"]), "STEPS": {k: float(v) for k, v in w["steps"].items()}, "PRACTICE": float(w["practice"])}
+        numbers = [said["MONTH"], said["PRACTICE"], *said["STEPS"].values()]
+        if not all(math.isfinite(n) and n >= 0 for n in numbers) or not set("abcdef") <= set(said["STEPS"]):  # JSON takes NaN, Infinity and 1e400: a wall of NaN would let a step through
             raise ValueError("a wall that is not a finite number of dollars")
         return said
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
@@ -308,21 +307,48 @@ def spent(book: dict | None = None, now: float | None = None, volumes: float = 0
     return max((bill() if now is None else now) - volumes, counted(book))
 
 
-def wall(step: str, so_far: float, book: dict, stored: float = 0.0) -> float:
-    """Dollars that this step may use now; 0: it does not begin. The steps count from what was spent before them and on practice, the month counts everything,
-    the Volumes too (`stored`: all they cost this month, also what is still to come). The wall of e always stays, the owner's "Talk with Eitan"."""
-    before = book.get("start", 0.0) + sum(p.get("dollars", 0) for p in book["practice"])
-    steps = max(0.0, so_far - before)
+def of_step(book: dict, step: str) -> float:
+    """What this step has used: every line of it, an open one with its whole reservation."""
+    return sum(s.get("dollars", 0.0) or 0.0 for s in book["steps"] if s.get("step") == step)
+
+
+def wall(step: str, so_far: float, book: dict, stored: float = 0.0, word: str = "") -> float:
+    """Dollars that this step may use now; 0: it does not begin. Each step has its own wall from the owner: it never uses the money of another step,
+    and what one leaves does not go to another. The month is the wall over all, with the Volumes (`stored`: all they cost this month, also what is
+    still to come) and practice; it always keeps what is left of e, the owner's "Talk with Eitan". f only if its whole wall is left of the month."""
     w = walls()
-    keep = 0.0 if step == "e" else w["STEPS"]["e"]
+    own = max(0.0, w["STEPS"][step] - of_step(book, step))
+    keep = 0.0 if step == "e" else max(0.0, w["STEPS"]["e"] - of_step(book, "e"))
     left = w["MONTH"] - keep - so_far - stored
     if step == "f":
-        return w["STEPS"]["f"] if left >= w["STEPS"]["f"] else 0.0
-    if step == "d" and sum(s["step"] == "d" and s["word"] == "jobs" for s in book["steps"]) >= D_ROUNDS:
-        return 0.0
+        return min(own, left) if left >= w["STEPS"]["f"] else 0.0
+    if step == "d" and word == "jobs" and sum(s["step"] == "d" and s["word"] == "jobs" for s in book["steps"]) >= D_ROUNDS:
+        return 0.0  # at most two rounds of new tries; the film again stays possible within d's own wall
     if step == "e" and book.get("judged", {}).get("c") != "good":
         return 0.0
-    return max(0.0, min(w["UP_TO"][step] - steps, left))
+    return max(0.0, min(own, left))
+
+
+def ran(book: dict, step: str, word: str = "") -> bool:
+    """A finished line of this step (and word) in the ledger."""
+    return any(s.get("step") == step and not s.get("open") and (not word or s.get("word") == word) for s in book["steps"])
+
+
+def in_order(book: dict, step: str, word: str = "") -> str:
+    """The owner's order: a, then b (all twelve clips again), fetch, judge and choose from b's tries, then c; d, e and f after c. Empty: it may begin."""
+    if step == "b" and not ran(book, "a"):
+        return "Step b waits for step a."
+    if step == "c":
+        if not ran(book, "b", "jobs"):
+            return "Step c waits for step b: all twelve clips are made again first (none of prompt 10 is final)."
+        if "b" not in book.get("judged", {}) or not book.get("chosen_from_b"):
+            return ("Step c waits for the choice from b's tries: python -m trainer gpu fetch b-twelve, the judges look "
+                    "(python -m trainer gpu judge b good|bad), then python -m trainer gpu choose up_2=b-twelve,...")
+    if step in ("d", "e", "f") and not ran(book, "c"):
+        return f"Step {step} waits for step c."
+    if step == "d" and word == "measure" and not ran(book, "d", "jobs"):
+        return "The film of d comes after new tries of d."
+    return ""
 
 
 def judge(step: str, verdict: str) -> dict:
@@ -530,7 +556,9 @@ def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = p
         stored = stored_dollars(book, r, parts)
         so_far = spent(book, parts["all"], parts["volumes"])
         hourly = per_hour(r, gpu=True)
-        most = wall(step, so_far, book, stored) if dollars is None else min(dollars, wall(step, so_far, book, stored))
+        if why := in_order(book, step, word):
+            raise Refused(why)
+        most = wall(step, so_far, book, stored, word) if dollars is None else min(dollars, wall(step, so_far, book, stored, word))
         deadline = seconds_for(most, hourly)
         if deadline < 120:
             raise Refused(f"Step {step} does not begin: its wall leaves {most:.2f} dollars; {so_far:.2f} of {walls()['MONTH']:.0f} are spent this month, the Volumes take {stored:.2f}.")

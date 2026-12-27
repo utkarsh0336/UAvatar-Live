@@ -98,18 +98,60 @@ class Walls(unittest.TestCase):
     def book(self, **more) -> dict:
         return {"month": "2026-12", "start": 0.0, "steps": [], "practice": [], "judged": {}} | more
 
-    def test_each_step_its_wall_and_the_rest_goes_on(self) -> None:
+    def test_each_step_its_own_wall_and_never_another_ones_money(self) -> None:
+        a = {"step": "a", "word": "jobs", "dollars": 0.4}
         self.assertEqual(cloud.wall("a", 0, self.book()), 2.0)
-        self.assertAlmostEqual(cloud.wall("b", 0.4, self.book()), 11.6)  # what a left over goes to b
-        self.assertAlmostEqual(cloud.wall("c", 12.0, self.book()), 12.0)
-        self.assertAlmostEqual(cloud.wall("d", 28.0, self.book()), 4.0)
+        self.assertEqual(cloud.wall("a", 0.4, self.book(steps=[a])), 1.6)  # what a used is gone from a
+        self.assertEqual(cloud.wall("b", 0.4, self.book(steps=[a])), 10.0)  # what a left does not go to b
+        self.assertEqual(cloud.wall("c", 0.4, self.book(steps=[a])), 12.0)  # nor to c: never 13.6
+        b = {"step": "b", "word": "jobs", "dollars": 9.5}
+        self.assertEqual(cloud.wall("b", 9.9, self.book(steps=[a, b])), 0.5)
+        self.assertEqual(cloud.wall("d", 9.9, self.book(steps=[a, b])), 8.0)
 
     def test_the_wall_of_e_always_stays(self) -> None:
         book = self.book(start=0.0, practice=[{"dollars": 0.6}])
         self.assertAlmostEqual(cloud.wall("d", 31.6, book), 0.4)  # 38 - 6 - 31.6
         self.assertEqual(cloud.wall("e", 31.6, book), 0.0)  # not before the judges said "c good"
         book["judged"]["c"] = "good"
-        self.assertAlmostEqual(cloud.wall("e", 31.6, book), 6.4)
+        self.assertAlmostEqual(cloud.wall("e", 31.6, book), 6.0)  # its own wall, not what the month leaves
+        book["steps"] = [{"step": "e", "word": "live", "dollars": 4.0}]
+        self.assertAlmostEqual(cloud.wall("d", 31.6, book), 4.4)  # 38 - (6 - 4) - 31.6: only what is left of e is kept
+
+    def test_the_owners_order(self) -> None:
+        done = lambda step, word="jobs": {"step": step, "word": word, "dollars": 0.1, "open": False}  # noqa: E731
+        book = self.book()
+        self.assertIn("waits for step a", cloud.in_order(book, "b"))
+        for step in ("c", "d", "e", "f"):
+            self.assertTrue(cloud.in_order(book, step), step)
+        book["steps"] = [done("a")]
+        self.assertEqual(cloud.in_order(book, "b"), "")
+        self.assertIn("waits for step b", cloud.in_order(book, "c"))
+        book["chosen"] = {"up_2": "old"}  # the old ones never stand in for b
+        self.assertIn("waits for step b", cloud.in_order(book, "c"))
+        book["steps"].append(done("b"))
+        self.assertIn("choose", cloud.in_order(book, "c"))
+        book["judged"]["b"] = "good"
+        self.assertIn("choose", cloud.in_order(book, "c"))
+        book["chosen_from_b"] = True
+        self.assertEqual(cloud.in_order(book, "c"), "")
+        self.assertIn("waits for step c", cloud.in_order(book, "d"))
+        book["steps"].append(done("c", "measure"))
+        for step in ("d", "e", "f"):
+            self.assertEqual(cloud.in_order(book, step), "", step)
+        self.assertIn("after new tries", cloud.in_order(book, "d", "measure"))
+
+    def test_c_never_starts_before_b_even_with_its_wall(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(cloud, "folder", return_value=Path(room)), mock.patch.object(cloud, "run_app") as started, \
+                mock.patch.object(cloud, "proof", return_value={"nothing_runs": True, "apps_running": [], "containers": 0}), \
+                mock.patch.object(cloud, "bill_parts", return_value={"all": 0.0, "volumes": 0.0}), \
+                mock.patch.object(cloud, "rates", return_value={"gpu": 3.39, "cpu": 0.0473, "memory": 0.008, "storage": 0.09}):
+            cloud._save(self.book(month=f"{cloud.datetime.now():%Y-%m}", steps=[{"step": "a", "word": "jobs", "dollars": 0.5, "open": False}], chosen={"up_2": "old"}))
+            with self.assertRaises(cloud.Refused) as said:
+                cloud.gpu_step("c", "measure", {"run": "c-live"}, lambda _: None)
+        self.assertIn("step b", str(said.exception))
+        started.assert_not_called()
 
     def test_f_only_with_its_wall_left(self) -> None:
         self.assertEqual(cloud.wall("f", 30.1, self.book()), 0.0)
@@ -141,9 +183,10 @@ class Walls(unittest.TestCase):
         for real in ("MONTH = 27", '"b": 8.0', '"e": 3.0'):
             self.assertNotIn(real, text)  # the owner's walls are not in the code
 
-    def test_d_at_most_two_rounds(self) -> None:
+    def test_d_at_most_two_rounds_and_the_film_after_them(self) -> None:
         done = [{"step": "d", "word": "jobs", "dollars": 0.1}] * 2
-        self.assertEqual(cloud.wall("d", 10, self.book(steps=done)), 0.0)
+        self.assertEqual(cloud.wall("d", 10, self.book(steps=done), word="jobs"), 0.0)
+        self.assertAlmostEqual(cloud.wall("d", 10, self.book(steps=done), word="measure"), 7.8)  # the film again, within d's own wall
 
     def test_nothing_beyond_the_month(self) -> None:
         self.assertEqual(cloud.wall("b", 38.5, self.book()), 0.0)
@@ -336,14 +379,17 @@ class OneAtATime(unittest.TestCase):
             return {"result": {}}
 
         quiet = {"nothing_runs": True, "apps_running": [], "containers": 0}
+        book = cloud.ledger()
+        book["steps"].append({"id": "a-jobs-0", "step": "a", "word": "jobs", "dollars": 0.5, "open": False})  # a came first
+        cloud._save(book)
         with mock.patch.object(cloud, "proof", return_value=quiet), mock.patch.object(cloud, "stop_all", return_value=[]), \
                 mock.patch.object(cloud, "bill_parts", return_value={"all": 0.5, "volumes": 0.0}), mock.patch.object(cloud, "rates", return_value=self._rates()), \
                 mock.patch.object(cloud, "run_app", side_effect=run):
             done = cloud.gpu_step("b", "jobs", {"run": "b-twelve"}, lambda _: None)
-        during = seen["during"][0]
+        during = seen["during"][-1]
         self.assertTrue(during["open"])
         self.assertEqual(during["dollars"], during["reserved"])
-        self.assertEqual(during["dollars"], 12.0 - 0.5)  # what a left over goes on to b
+        self.assertEqual(during["dollars"], 10.0)  # b's own wall: what a left does not go on to b
         self.assertFalse(done["open"])
         self.assertLess(done["dollars"], 0.01)
         self.assertEqual(done["call_id"], "fc-123")
@@ -397,6 +443,7 @@ class OneAtATime(unittest.TestCase):
 
         book = cloud.ledger()
         book["judged"] = {"c": "good"}
+        book["steps"] = [{"id": "c-measure-0", "step": "c", "word": "measure", "dollars": 0.0, "open": False}]  # e comes after c
         cloud._save(book)
         stops = []
         quiet = {"nothing_runs": True, "apps_running": [], "containers": 0}
@@ -533,10 +580,18 @@ class Steps(unittest.TestCase):
             with mock.patch.object(prompt14.plan, "_training", return_value=rows), mock.patch.object(cloud, "folder", return_value=Path(room) / "modal"):
                 root = prompt14.voice_jobs(a, folder, "f-voice")
             second = json.loads((root / "02-voice_addon/job.json").read_text("utf-8"))
-            self.assertEqual(second["settings"]["most"], 100)
+            self.assertEqual(second["settings"]["exact"], 100)
             self.assertEqual(second["inputs"]["sound"], "reading.zip")
             self.assertEqual(json.loads((root / "02-voice_addon/needs.json").read_text("utf-8")), {"reading.zip": "01-voice_text/out/reading.zip"})
             self.assertTrue((root / "01-voice_text/in/voice.wav").is_file())
+        from trainer.steps import voice_train
+
+        lessons, rounds, batch = 124, 3, 8  # Eitan: 135 sentences, 124 to learn from
+        self.assertEqual(voice_train.count(lessons, rounds, batch, most=100), 48)  # a cap alone gave 48 steps
+        self.assertEqual(voice_train.count(lessons, rounds, batch, **{k: v for k, v in second["settings"].items() if k in ("most", "exact")}), 100)
+        said = (Path(voice_train.__file__).parent / "voice.py").read_text("utf-8") + (Path(voice_train.__file__).parent / "voice_program.py").read_text("utf-8")
+        self.assertIn('"exact": job.settings.get("exact", 0)', said)  # it reaches the training
+        self.assertIn('m.get("exact", 0))', said)
 
     def test_c_waits_for_the_recorder_and_for_the_choice(self) -> None:
         import tempfile
@@ -551,6 +606,10 @@ class Steps(unittest.TestCase):
             (Path(room) / "trainer/live").mkdir(parents=True)
             (Path(room) / "trainer/live/students.py").write_text("")
             with mock.patch.object(cloud, "ledger", return_value={"steps": [], "practice": []}), self.assertRaises(cloud.Refused) as said:
+                prompt14.step("c")
+            self.assertIn("step b", str(said.exception))
+            b_done = {"steps": [{"step": "a", "word": "jobs", "open": False}, {"step": "b", "word": "jobs", "open": False}], "practice": [], "judged": {"b": "good"}}
+            with mock.patch.object(cloud, "ledger", return_value=b_done), self.assertRaises(cloud.Refused) as said:
                 prompt14.step("c")
             self.assertIn("choose", str(said.exception))
         started.assert_not_called()
@@ -622,7 +681,7 @@ class TalkPage(unittest.TestCase):
         self.assertEqual(set(talk.TEXTS["en"]), set(talk.TEXTS["he"]))
         self.assertEqual(set(talk.TEXTS["en"]), set(talk.TEXTS["ar"]))
         code = Path(talk.__file__).read_text("utf-8")
-        for why in set(re.findall(r'"(judges|walls|wall|numbers|refused|lost|broken|time)"', code)):
+        for why in set(re.findall(r'"(judges|walls|wall|order|numbers|refused|lost|broken|time)"', code)):
             self.assertIn(f"why_{why}", talk.TEXTS["he"])
         for lang in ("en", "he", "ar"):
             self.assertIn("GPU", talk.TEXTS[lang]["price"])  # a graphics card, not a ticket
