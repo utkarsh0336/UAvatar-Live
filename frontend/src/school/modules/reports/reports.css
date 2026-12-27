@@ -1,0 +1,62 @@
+/* Module 6, reports: tiles with the numbers, the tools above a report, and a page that prints clean on A4. Only colours of the website. */
+.rp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--uav-s-3); }
+.rp-stat { display: grid; gap: var(--uav-s-1); align-content: start; padding: var(--uav-s-4) var(--uav-s-5); background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); box-shadow: var(--uav-shadow-card); }
+.rp-stat b { font-size: var(--uav-fs-2xl); line-height: 1.1; color: var(--uav-violet-700); font-variant-numeric: tabular-nums; }
+.rp-stat span { color: var(--uav-ink-2); font-weight: var(--uav-fw-medium); }
+.rp-stat small { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.rp-tools { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--uav-s-4); }
+.rp-tools .uav-field { min-width: 200px; }
+.rp-tools > .ks-notice { flex-basis: 100%; }
+.rp-rule { display: flex; gap: var(--uav-s-2); align-items: flex-start; color: var(--uav-ink-2); max-width: 75ch; }
+.rp-rule svg { flex: none; margin-block-start: 3px; color: var(--uav-violet-700); }
+.rp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--uav-s-4); }
+.rp-list { list-style: none; padding: 0; display: grid; gap: var(--uav-s-2); }
+.rp-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2); }
+.rp-note { flex-basis: 100%; margin: 0; padding: var(--uav-s-2) var(--uav-s-3); background: var(--uav-violet-50); border-radius: var(--uav-r-md); color: var(--uav-ink); }
+.rp-card { display: grid; gap: var(--uav-s-2); align-content: start; }
+.rp-card b { font-size: var(--uav-fs-lg); }
+.rp-day { display: grid; gap: var(--uav-s-5); }
+.rp-when { font-size: var(--uav-fs-lg); color: var(--uav-ink); }
+.rp-time { font-size: var(--uav-fs-sm); }
+.rp-made { display: none; }
+.rp-nowrap, .rp-left { white-space: nowrap; }
+.rp-lesson { display: inline-block; min-inline-size: 14ch; }
+.rp-names { display: inline-flex; flex-wrap: wrap; column-gap: 0.6ch; }
+.rp-names > span:not(:last-child)::after { content: ","; }
+
+@media (max-width: 720px) {
+  .rp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rp-stat { padding: var(--uav-s-3) var(--uav-s-4); }
+  .rp-stat b { font-size: var(--uav-fs-xl); }
+  .rp-tools .uav-field { min-width: 0; flex: 1 1 100%; }
+}
+
+/* On paper: only the report, black on white, without menu, header and buttons, with a line that says what it covers and when it was made.
+   A4 is narrower than the phone width of the kit (820px): here a table stays a table, with its heading again on every page, and only a row or a tile
+   is kept whole, never a whole card, so that no page is left half empty. */
+@media print {
+  @page { size: A4; margin: 12mm; }
+  .ks-header, .ks-menu, .ks-skip, .ks-messages, .rp-no-print, .ks-chart__switch, .ks-tabs__row { display: none !important; }
+  .rp-time { display: none; } /* the line under the title already says the times are the school's */
+  .ks-app { display: block; }
+  .ks-main { max-width: none; padding: 0; gap: 4mm; }
+  .rp-made { display: block; margin: 0; font-size: 10pt; color: #000; }
+  html, body, .ks-card, .rp-stat { background: #fff !important; box-shadow: none !important; }
+  .ks-card, .rp-stat { border-color: #999; }
+  .ks-card { break-inside: auto; padding: 4mm; }
+  .ks-card > h2 { break-after: avoid; }
+  .rp-stat { break-inside: avoid; padding: 2mm 3mm; }
+  .rp-stats { grid-template-columns: repeat(auto-fit, minmax(30mm, 1fr)); gap: 2mm; }
+  .rp-stat b { color: #000; font-size: 16pt; }
+  a { color: #000; text-decoration: none; }
+  .ks-main .ks-table { display: table; font-size: 9pt; overflow: visible; border-radius: 0; }
+  .ks-main .ks-table thead { display: table-header-group; position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .ks-main .ks-table tbody { display: table-row-group; }
+  .ks-main .ks-table tr { display: table-row; break-inside: avoid; }
+  .ks-main .ks-table tr + tr { border-block-start: 0; }
+  .ks-main .ks-table th, .ks-main .ks-table td { display: table-cell; padding: 1.2mm 2mm; }
+  .ks-main .ks-table td { text-align: start; }
+  .ks-main .ks-table td.ks-number, .ks-main .ks-table th.ks-number { text-align: end; }
+  .ks-main .ks-table td::before { content: none; }
+  .ks-chart { break-inside: avoid; }
+}

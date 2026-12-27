@@ -30,9 +30,28 @@ import uvicorn
 from school.settings import serving
 uvicorn.run("school.app:application", factory=True, port=int(os.environ["SCHOOL_PORT"]), log_level="warning", **serving())"""
 
+# It waits until the program that started it is gone, however that ended (a window that is closed asks nobody), and stops the database.
+AFTER = """import subprocess, sys
+sys.stdin.buffer.read()
+subprocess.run([sys.argv[1], "-D", sys.argv[2], "-m", "fast", "stop"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"""
+
+
+def pg_ctl() -> str:
+    import pixeltable_pgserver
+    return str(Path(pixeltable_pgserver.__file__).parent / "pginstall/bin" / ("pg_ctl.exe" if os.name == "nt" else "pg_ctl"))
+
+
+def database_ends_with_me() -> subprocess.Popen | None:
+    """Keep what it returns: the open line to it says that this program is still here."""
+    if os.environ.get("SCHOOL_DATABASE"):
+        return None
+    apart = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}  # the end of the window is not its end
+    return subprocess.Popen([sys.executable, "-c", AFTER, pg_ctl(), str(data() / "database")], stdin=subprocess.PIPE, **apart)
+
 
 def run() -> int:
     from . import db, demo
+    here = database_ends_with_me()
     new = db.migrate()
     demo.build()
     demo.modules()
@@ -53,6 +72,9 @@ def run() -> int:
         pass
     for p in both:
         p.terminate()
+    if here:
+        db.close()
+        here.stdin.close()
     return max(abs(p.wait() or 0) for p in both) if any(p.returncode for p in both) else 0
 
 

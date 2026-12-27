@@ -181,11 +181,12 @@ export interface Bar {
  * A simple chart: one bar for each row, in the colour of the brand, the number at its end, a scale with round numbers, and the same numbers as a table.
  * One series only: more than one would need colours that the website does not have. For more, show two charts or a table.
  */
-export function BarChart({ title, rows, label, value }: { title: string; rows: Bar[]; label?: string; value?: string }) {
+export function BarChart({ title, rows, label, value, percent }: { title: string; rows: Bar[]; label?: string; value?: string; percent?: boolean }) {
   const { t, language } = useTexts();
   const [table, setTable] = useState(false);
   const { end, ticks } = scale(rows.map((r) => r.value));
-  const number = (n: number) => new Intl.NumberFormat(language).format(n);
+  // percent: the values are 0 to 100 and are written with the sign of percent of the language, on the bars, the axis and in the table
+  const number = (n: number) => new Intl.NumberFormat(language, percent ? { style: "percent", maximumFractionDigits: 0 } : {}).format(percent ? n / 100 : n);
   const at = (n: number) => `${share(n, end) * 100}%`;
   return (
     <figure className="ks-chart">

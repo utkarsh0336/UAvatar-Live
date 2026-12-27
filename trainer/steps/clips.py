@@ -120,12 +120,17 @@ def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
         files.append(given / job.inputs["middle"] if "middle" in job.inputs else
                      look_back.make(files[0], *(given / job.inputs[n] if n in job.inputs else None for n in ("looking", "half")), given / job.inputs["front"], str(s.get("person", "person")), s["seed"], to.parent,
                                     s.get("point", 0)))
+        last, back = given / job.inputs.get("last", job.inputs["first"]), s.get("back_text", "")  # the same pose at both ends
         if "low" in job.inputs:  # straight up from the hanging arm his hand flies out of the picture. So both hands come together in front of the belly first
             files.insert(1, given / job.inputs["low"])
+            if s.get("both_ways"):  # down again through the same place, made and not played backwards
+                return _through([*files, files[1], last], (s["frames"] + 3) // 4, job, to, TOGETHER.format(person=s.get("person", "person")) + load("movements")["add_to_every_text"], back)
             said = _through(files, (s["frames"] + 3) // 4, job, to, TOGETHER.format(person=s.get("person", "person")) + load("movements")["add_to_every_text"])
             way = np.load(to)
             np.save(to, np.concatenate([way, way[-2::-1]]))
             return said
+        if s.get("both_ways"):  # the way back is made too, not the way there backwards: the judges of b saw back_2 play forward and then exactly backwards
+            return _through([*files, last], (s["frames"] + 1) // 2, job, to, end=back)
     frames = (s["frames"] + 1) // 2 if there else s["frames"]
     HAND.small.put_down()  # the finishing of the clip before: this one needs nearly the whole card
     said = HAND.ask("clips", {"text": s["text"], "first": str(files[0]), "last": str(files[1]), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(to),
@@ -163,8 +168,8 @@ def _two_halves(job: Job, given: Path, to: Path) -> dict:
     return _through([files["first"], middle, files["last"]], (s["frames"] + 1) // 2, job, to)
 
 
-def _through(files: list[Path], frames: int, job: Job, to: Path, begin: str = "") -> dict:
-    """From picture to picture, so many pictures for each part. `begin`: another sentence for the first part."""
+def _through(files: list[Path], frames: int, job: Job, to: Path, begin: str = "", end: str = "") -> dict:
+    """From picture to picture, so many pictures for each part. `begin`: another sentence for the first part, `end`: for the last one (the way back)."""
     HAND.small.put_down()
     s, parts, said = job.settings, [], {}
     pairs = [(a, b, tight(a, b)) for a, b in zip(files, files[1:])]
@@ -172,7 +177,7 @@ def _through(files: list[Path], frames: int, job: Job, to: Path, begin: str = ""
     box = window([*files, *(file for a, b, _ in pairs for file in (a, b))], s["size"], job.item, s.get("wrong", ""))
     for n, (a, b, small) in enumerate(pairs):
         part = to.with_name(f"half-{n + 1}.npy")
-        one = HAND.ask("clips", {"text": begin if begin and n == 0 else s["text"], "first": str(a), "last": str(b), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(part), "window": box})
+        one = HAND.ask("clips", {"text": begin if begin and n == 0 else end if end and n == len(pairs) - 1 else s["text"], "first": str(a), "last": str(b), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(part), "window": box})
         said = {"seconds": said.get("seconds", 0) + one["seconds"], "memory_gb": max(said.get("memory_gb", 0), one["memory_gb"])}
         parts.append(back_to_his_place(np.load(part)) if small else np.load(part))
         part.unlink()

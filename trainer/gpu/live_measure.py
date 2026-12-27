@@ -156,8 +156,12 @@ def film(folder: Path, root: Path, said: dict) -> None:
     picture = next(folder.glob("poses/face/try-*/pose.png"), None) or folder / "photos/board_closeup.png"
     speaking = root / "film-face.mp4"
     said["film"] = {"voice": voice} | faces.film(sounds, picture, speaking)
-    why = {m.id: not_for_the_film(m, folder) for m in a.movements if m.id in FILM_CLIPS}
+    why = {m.id: not_for_the_film(m, folder) for m in a.movements if m.id in (*FILM_CLIPS, INSTEAD)}
     clips = [(id, folder / m.file) for id in FILM_CLIPS for m in a.movements if m.id == id and not why[id]]
+    if not clips and not why.get(INSTEAD, "none"):  # neither the turn nor the writing passed: he stands and waits instead, and the film says so
+        clips = [(INSTEAD, folder / m.file) for m in a.movements if m.id == INSTEAD]
+        said["film"]["instead"] = f"{INSTEAD}: the turn and the writing did not pass and are left out"
+    why.pop(INSTEAD, None)
     joined(speaking, [file for _, file in clips], data() / "classroom/classroom.png", root / "film-20-seconds.mp4")
     said["film"]["clips"] = {id: str(file.relative_to(folder)) for id, file in clips}  # d makes the film again when one of these is made again
     said["film"]["left_out"] = {id: w for id, w in why.items() if w} | {id: "not in the avatar" for id in FILM_CLIPS if id not in why}
@@ -177,7 +181,8 @@ def not_for_the_film(m, folder: Path) -> str:
     return ""
 
 
-FILM_CLIPS = ("to_board_1", "write2_1")  # prompt 14, 5: he speaks and looks into the camera, then turns to the board and writes
+FILM_CLIPS = ("to_board_1", "write2_1")
+INSTEAD = "wait_1"  # the one clip that all three judges of b took as real  # prompt 14, 5: he speaks and looks into the camera, then turns to the board and writes
 WIDE, HIGH, RATE = 1280, 720, 25
 
 

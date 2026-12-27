@@ -674,6 +674,54 @@ class Steps(unittest.TestCase):
                              (dict(checks=[mock.Mock(ok=False)]), "a check did not pass"), (dict(file="clips/none.mp4"), "no file")):
                 self.assertEqual(live_measure.not_for_the_film(clip("write2_1", **bad), folder), why)
 
+    def test_without_the_turn_and_the_writing_he_waits_instead_and_the_film_says_so(self) -> None:
+        import tempfile
+
+        from trainer.gpu import live_measure
+
+        def clip(id, **more):
+            return mock.Mock(**({"id": id, "file": f"clips/{id}/try-01/clip.mp4", "practice": False, "wrong": "", "word": "good", "state": "done", "checks": []} | more))
+
+        movements = [clip("to_board_1", word="again", wrong="green strips", state="waiting"), clip("write2_1", word="again", wrong="frozen", state="waiting"), clip("wait_1")]
+        with tempfile.TemporaryDirectory() as room:
+            folder = Path(room)
+            for m in movements:
+                (folder / m.file).parent.mkdir(parents=True)
+                (folder / m.file).write_bytes(b"x")
+            (folder / "avatar.json").write_text("{}")
+            said, used = {}, []
+            with mock.patch("trainer.contract.Avatar.model_validate_json", return_value=mock.Mock(movements=movements)), mock.patch("trainer.steps.face.spoken", return_value=([], "his own")), \
+                    mock.patch("trainer.steps.face.film", return_value={"seconds": 1.0}), mock.patch.object(live_measure, "joined", side_effect=lambda s, c, *a: used.extend(c)):
+                live_measure.film(folder, folder, said)
+        self.assertEqual(used, [folder / "clips/wait_1/try-01/clip.mp4"])
+        self.assertIn("wait_1", said["film"]["instead"])
+        self.assertEqual(set(said["film"]["left_out"]), {"to_board_1", "write2_1"})
+
+    def test_what_the_judges_saw_as_made_goes_back_through_the_trainers_own_word(self) -> None:
+        from trainer.gpu import prompt14
+
+        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(id="eitan"), Path("."))), mock.patch("trainer.service.store.Store") as store, \
+                mock.patch("trainer.service.avatars.Service.look", autospec=True) as look:
+            said = prompt14.send_back({"back_2": "forward, then exactly backwards", "ask_1": "mittens"})
+        self.assertEqual(said, {"back_2": "again", "ask_1": "again"})
+        words = [(c.args[1], c.args[2].item, c.args[2].word, c.args[2].wrong) for c in look.call_args_list]
+        self.assertEqual(words, [("eitan", "movements/back_2", "again", "forward, then exactly backwards"), ("eitan", "movements/ask_1", "again", "mittens")])
+        store.return_value.begin.assert_not_called()  # nothing unfinished of a running service is thrown away
+
+    def test_a_changed_clip_ends_its_sentences_as_the_plan_does_and_may_make_its_way_back(self) -> None:
+        from trainer.gpu import prompt14
+        from trainer.lists import load
+
+        rest = load("movements")["add_to_every_text"]
+        got = prompt14.changed({"text": "old", "seed": 1, "frames": 81}, {"text": "The man turns slowly.", "seed": 11,
+                                                                          "settings": {"both_ways": True, "back_text": "He turns back.", "frames": 999}})
+        self.assertEqual((got["text"], got["back_text"], got["seed"], got["both_ways"], got["frames"]), (f"The man turns slowly. {rest}", f"He turns back. {rest}", 11, True, 81))
+
+    def test_a_clip_that_is_another_backwards_does_not_begin_without_it(self) -> None:
+        text = APP.read_text("utf-8")
+        check, copy = text.index("that clip was not made"), text.index('shutil.copyfile(root / "done" / other')
+        self.assertLess(check, copy)  # b: to_class_1 ran without the turn of to_board_1 and ffmpeg broke
+
     def test_the_answer_model_is_loaded_apart_and_one_late_answer_hides_no_other(self) -> None:
         import tempfile
 
