@@ -8,7 +8,7 @@ Attacked: every call of the service on `main` that day, found by itself in `/ope
 
 | | Fault | Where | Danger | State |
 |---|---|---|---|---|
-| F1 | A text with a certain control sign reaches PostgreSQL, which refuses it, and the service answers 500 "mistake" instead of 422. Nothing is read or changed; the try to sign in is not counted for the slow-down, but no password is checked either. | [core] (every module that stores text: seen in `POST /people/sign-in`, `POST /people/start` of M03 and `POST /pattern/notices`); one repair at the door of the core covers all | low | open: told to the lead; M03 under Faults |
+| F1 | A text with a NUL byte reached PostgreSQL, which refuses it, and the service answered 500 "mistake" instead of 422. Nothing was read or changed. | [core] (every module that stores text) | low | closed 27 Dec: `school/app.py` answers 422 `wrong_input` to every `psycopg.DataError`, with a test in `school/tests/test_core.py`; tried again in round 2 |
 | F2 | The service logs in to the database as its owner and only then becomes `school_app`. If SQL of an attacker ever ran, it could take the owner's rights back or choose another school. No call let SQL in (81 calls, every hostile value): this is the second fence. | [core], `school/db.py`; a server needs a login of its own that is only a member of the service's roles | medium | open, known: M03 "Next", module 15 for the server |
 
 Not a fault, on purpose:
@@ -17,4 +17,14 @@ Not a fault, on purpose:
 
 Found nothing: no call answers without a sign-in that does not say so, no answer to the people of one school holds an id, U Avatar ID, e-mail or name of the other school, no row of the other school changed, no answer is a page that a browser would run, every body above 1 MB is refused with 413, every table with a school's rows has its wall, and `school_app` has no right that it does not need.
 
-Not attacked yet (round 2): the websocket of the classroom (`/classroom/live/{session}`), the service of module 1 (`trainer/`, its own port and its own tests), uploads that unpack to far more than they weigh, orders hidden in books for the language model, old packages (`pip-audit`, `npm audit`), secrets in the whole history of git.
+## Round 2, 27 December 2026, afternoon (still task 14.3, first round, after the merge with nine more modules)
+
+New in the attack: the calls and the roles that may use them are read from the app itself, so that every wrong role is tried at every call and must get 403; a call that the service's description hides is a fault; the WebSocket of the classroom without a ticket, with a wrong one and with the other school's lesson; ids of somebody else in the own school; no U Avatar ID and no e-mail of a student may stand in an answer to another student, to somebody else's parent, to the trustee or to UAvatar's admin. Module 1 is closed off: no hostile call can reach a real avatar on the same PC. The test proves itself on a module with four holes built in: it finds all four.
+
+Attacked: 226 calls of classroom, home, knowledge, languages, learning, lessons, licences, masters, pattern, people, reports, safety, studio and the core, and 1 WebSocket. The quick round: 3,149 attempts.
+
+Found: nothing new. F1 did not come back.
+
+Roles that the test cannot read from the call and so does not try one by one: `POST /knowledge/teacher/lesson` and `POST /knowledge/teacher/ask` (a key of module 1, not a person), `GET /licences/invoices/{id}` (asks in the call itself), `GET /me` (everybody).
+
+Not attacked yet (round 3): the full round with every person and every hostile value on the new modules, the service of module 1 (`trainer/`, its own port and its own tests), uploads that unpack to far more than they weigh, orders hidden in books for the language model, old packages (`pip-audit`, `npm audit`), secrets in the whole history of git.

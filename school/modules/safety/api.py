@@ -18,8 +18,7 @@ from __future__ import annotations
 import csv
 import io
 import json
-import logging
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -27,7 +26,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from starlette.concurrency import run_in_threadpool
 
 from school import db, events, people
 from school.people import Person, need, signed_in
@@ -35,21 +33,8 @@ from school.problems import Refused
 from school.settings import practice
 
 from . import datamap, keeping, logbook
-from . import practice as examples
 
-
-@asynccontextmanager
-async def _start(_):
-    """On a PC: practice entries also for the third practice school, which module 17 builds a moment before (its lifespan runs first). A mistake here never stops the service."""
-    if practice():
-        try:
-            await run_in_threadpool(examples.build)
-        except Exception:  # noqa: BLE001
-            logging.getLogger("school.safety").exception("the practice entries of module 14 could not be made")
-    yield
-
-
-router = APIRouter(lifespan=_start)
+router = APIRouter()
 people.NO_RIGHT.append(logbook.count_refused)
 
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
