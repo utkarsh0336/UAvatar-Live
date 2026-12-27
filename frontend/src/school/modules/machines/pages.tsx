@@ -445,7 +445,7 @@ function AlarmList({ turn, changed }: { turn: number; changed: () => void }) {
                 <p className="mc-quiet">
                   {t("machines.alarm.number", { uid: a.uid })} · {t("machines.alarm.raised", { at: when(a.raised_at) })} · {a.cleared_at ? t("machines.alarm.over", { at: when(a.cleared_at) }) : t("machines.alarm.still")}
                 </p>
-                {a.read_at && a.read_by && !a.acknowledged_at && <p className="mc-quiet">{t("machines.alarm.read_by", { name: a.read_by, at: when(a.read_at) })}</p>}
+                {a.read_at && a.read_by && <p className="mc-quiet">{t("machines.alarm.read_by", { name: a.read_by, at: when(a.read_at) })}</p>}
                 {a.acknowledged_at && <p className="mc-quiet">{t("machines.alarm.done_by", { name: a.acknowledged_by ?? "", at: when(a.acknowledged_at) })}</p>}
                 {a.note && <blockquote dir="auto">{a.note}</blockquote>}
                 {!a.acknowledged_at && (
