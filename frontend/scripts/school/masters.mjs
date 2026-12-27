@@ -40,6 +40,7 @@ const open = async (path) => (await page.goto(`${BASE}#${path}`), await page.rel
 const picture = async (name, full = true) => OUT && page.screenshot({ path: join(OUT, `${name}.png`), fullPage: full });
 const dialog = () => page.locator("dialog[open]");
 const run = Date.now().toString(36).slice(-4).toUpperCase();
+const AT = "13:05"; // an hour at which Karim Mansour teaches nowhere in the practice data
 
 // 1. A class with a class teacher
 await as("admin@haifa");
@@ -74,11 +75,17 @@ check(true, "a teacher is assigned to the class");
 await page.getByRole("button", { name: "New lesson in the week" }).click();
 await dialog().getByLabel("Subject").selectOption({ label: "Mathematics" });
 await dialog().getByLabel("Teacher").selectOption({ label: "Karim Mansour" });
-await dialog().getByLabel("Begins at").fill("12:15");
+await dialog().getByLabel("Begins at").fill(AT);
 await dialog().getByRole("button", { name: "Save" }).click();
-await page.waitForSelector(".ms-lesson:has-text('12:15')");
+await page.waitForSelector(`.ms-lesson:has-text('${AT}')`);
 check(true, "the lesson stands in the week of the class");
 await picture("2-class-with-three-students");
+// It goes again, so that Karim Mansour is free at that hour the next time this runs (a second lesson of his at the same hour is refused).
+await page.locator(".ms-lesson", { hasText: AT }).click();
+await dialog().getByRole("button", { name: "Delete" }).click();
+await page.locator("dialog[open]").last().getByRole("button", { name: "Delete" }).click();
+await page.waitForSelector(`.ms-lesson:has-text('${AT}')`, { state: "detached" });
+check(true, "the lesson can be deleted again");
 
 // 4. A whole school from Excel, with its preview
 await open("/masters/excel");
