@@ -58,3 +58,9 @@ def test_the_overview(client, as_):
     seen = client.get("/links/overview", headers=as_("admin@haifa")).json()
     assert seen["students"] == 12 and seen["accounts_needed"] == 2 and seen["example_class"].startswith("C-")
     assert client.get("/links/overview", headers=as_("teacher@haifa")).status_code == 403
+
+
+def test_our_admin_reads_the_addresses_that_he_enters_at_google_and_microsoft(client, as_):
+    ways = client.get("/links/ways-back", headers=as_("platform@uavatar")).json()
+    assert ways == [{"provider": a["provider"], "redirect": a["redirect"]} for a in client.get("/links/accounts", headers=as_("admin@haifa")).json()]
+    assert client.get("/links/ways-back", headers=as_("admin@haifa")).status_code == 403

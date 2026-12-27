@@ -448,6 +448,17 @@ def _redirect(request: Request, provider: str) -> str:
     return f"{'http' if practice() else 'https'}://{host}/links/accounts/{provider}/back"
 
 
+class WayBack(BaseModel):
+    provider: Literal["google", "microsoft"]
+    redirect: str
+
+
+@router.get("/ways-back")
+def ways_back(request: Request, me: Person = need("platform_admin")) -> list[WayBack]:
+    """The two addresses that UAvatar enters once at Google and at Microsoft: the same for every school."""
+    return [{"provider": p, "redirect": _redirect(request, p)} for p in PROVIDERS]
+
+
 def _accounts(c: psycopg.Connection, request: Request) -> list[dict]:
     rows = {r["provider"]: r for r in c.execute("select provider, state, domain, tenant, client_id, sign_in, rosters, classes, saved_by_name, saved_at from links.account").fetchall()}
     empty = {"state": "account_needed", "domain": "", "tenant": "", "client_id": "", "sign_in": False, "rosters": False, "classes": False, "saved_by_name": "", "saved_at": None}

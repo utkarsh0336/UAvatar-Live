@@ -309,7 +309,7 @@
   "links.accounts.saved_by": "Saved by {name} on {date}",
   "links.accounts.owner_title": "What UAvatar's owner does once",
   "links.accounts.owner_1": "Make the free developer entries: an OAuth client of type web application in the Google Cloud console, and an app registration in the Microsoft Entra admin center.",
-  "links.accounts.owner_2": "Enter there the address shown in each box as the way back.",
+  "links.accounts.owner_2": "Enter there the way back, the address that this page shows for each of the two.",
   "links.accounts.owner_3": "Put the secret of each entry into the key store of the server, never into a page or a chat.",
   "links.accounts.owner_4": "Then the state here changes from \"Account needed\", and the test of the connection can begin.",
 

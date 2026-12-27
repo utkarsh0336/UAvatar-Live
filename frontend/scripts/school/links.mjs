@@ -272,6 +272,7 @@ try {
     const bergen = admin.page.getByRole("row", { name: /Bergen/ });
     await bergen.waitFor();
     check(await bergen.getByText("Switched off").isVisible(), "our admin sees at once which school may not use the interface");
+    check((await admin.page.locator(".lk-redirect code").allInnerTexts()).filter((a) => a.endsWith("/back")).length === 2, "our admin sees the two addresses that he enters at Google and Microsoft");
     await picture(admin.page, "9b-start-admin-en");
     await admin.page.getByRole("button", { name: /Keys of Cedar Hill/ }).click();
     check(await admin.page.locator(".lk-school select").evaluate((s) => s.selectedOptions[0].text).then((n) => n.startsWith("Cedar Hill")), "from a row to the keys of that school");
@@ -305,7 +306,7 @@ try {
             if (seen.wide > 1) bad.push(`${path} is ${seen.wide}px wider than the screen`);
             if (seen.unfilled.length) bad.push(`${path} shows ${seen.unfilled.join(", ")}`);
             if (seen.dir !== (language === "en" ? "ltr" : "rtl")) bad.push(`${path} runs ${seen.dir}`);
-            await picture(page, `walk-${who.split("@")[0]}-${language}-${screen}${path.replaceAll("/", "-")}`);
+            await picture(page, `walk-${who.replace("@", "-")}-${language}-${screen}${path.replaceAll("/", "-")}`);
           }
           check(!bad.length, `${who}, ${language}, ${screen} ${viewport.width}x${viewport.height}: ${paths.length} pages${bad.length ? `: ${bad.join("; ")}` : ""}`);
           await context.close();

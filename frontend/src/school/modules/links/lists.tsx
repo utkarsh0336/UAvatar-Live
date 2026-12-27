@@ -110,7 +110,7 @@ function Fact({ label, value, note }: { label: string; value: ReactNode; note?: 
     <div className="lk-fact">
       <span className="uav-muted uav-small">{label}</span>
       <b>{value}</b>
-      {note && <span className="uav-muted uav-small" dir="auto">{note}</span>}
+      {note && <span className="uav-muted uav-small"><bdi>{note}</bdi></span>}
     </div>
   );
 }
@@ -134,8 +134,8 @@ function Section<T>({ title, about, rows, columns }: { title: string; about?: st
 const nameOf = (p: { given?: string; family?: string; name?: string }) => p.name ?? `${p.given ?? ""} ${p.family ?? ""}`.trim();
 const Name = ({ p }: { p: Partial<Named> & { name?: string } }) => (
   <span className="lk-two">
-    <b dir="auto">{nameOf(p)}</b>
-    {p.uid && <span className="uav-muted uav-small" dir="ltr">{p.uid}</span>}
+    <b><bdi>{nameOf(p)}</bdi></b>
+    {p.uid && <span className="uav-muted uav-small"><bdi dir="ltr">{p.uid}</bdi></span>}
   </span>
 );
 const Auto = ({ children }: { children: ReactNode }) => <span dir="auto">{children || "—"}</span>;

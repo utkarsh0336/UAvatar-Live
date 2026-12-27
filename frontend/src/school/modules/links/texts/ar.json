@@ -309,7 +309,7 @@
   "links.accounts.saved_by": "حفظه {name} في {date}",
   "links.accounts.owner_title": "ما يفعله مالك UAvatar مرة واحدة",
   "links.accounts.owner_1": "ينشئ تسجيلات المطوّرين المجانية: عميل OAuth من نوع تطبيق ويب في وحدة تحكّم Google Cloud، وتسجيل تطبيق في مركز إدارة Microsoft Entra.",
-  "links.accounts.owner_2": "يُدخل هناك العنوان الظاهر في كل مربع كطريق العودة.",
+  "links.accounts.owner_2": "يُدخل هناك طريق العودة: العنوان الذي تعرضه هذه الصفحة لكل منهما.",
   "links.accounts.owner_3": "يضع سرّ كل تسجيل في مخزن المفاتيح على الخادم، ولا يضعه أبدًا في صفحة أو في محادثة.",
   "links.accounts.owner_4": "عندها تتغير الحالة هنا من «يلزم حساب»، ويمكن أن يبدأ فحص الاتصال.",
 

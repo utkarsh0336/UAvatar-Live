@@ -30,6 +30,7 @@
 .lk-how li { padding-inline-start: var(--uav-s-1); }
 .lk-code { margin: var(--uav-s-2) 0 0; padding: var(--uav-s-3) var(--uav-s-4); font-family: var(--uav-mono); font-size: var(--uav-fs-sm); line-height: 1.55; text-align: start;
   background: var(--uav-ink); color: #fff; border-radius: var(--uav-r-md); overflow-x: auto; white-space: pre; }
+.lk-code--shape { white-space: pre-wrap; overflow-wrap: anywhere; }
 .lk-code--answer { max-height: 320px; overflow-y: auto; }
 .lk-call { display: grid; gap: var(--uav-s-3); }
 .lk-call__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); font-size: var(--uav-fs-lg); }

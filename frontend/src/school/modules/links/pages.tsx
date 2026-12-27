@@ -6,7 +6,7 @@ import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
 import { Lists } from "./lists";
 import { Nav, isAdmin, refused } from "./nav";
-import { CALLS, chosenSchool, example, NO_KEY, SCOPES, SHELLS, tryCall, type Account, type Interface, type Key, type MadeKey, type Overview, type School, type Scope, type Tried } from "./parts";
+import { CALLS, chosenSchool, example, NO_KEY, SCOPES, SHELLS, tryCall, type Account, type Interface, type Key, type MadeKey, type Overview, type School, type Scope, type Shell, type Tried } from "./parts";
 import "./links.css";
 
 /** Module 11 (PDF section 14): keys for other programs with their description, student lists in and out (OneRoster 1.2 and Excel), Google and Microsoft prepared. */
@@ -16,7 +16,8 @@ function useSchool(me: Me) {
   const admin = isAdmin(me);
   const schools = useCall<School[]>(admin ? "/links/schools" : "");
   const [own, setOwn] = useState(chosenSchool.get());
-  const id = admin ? (schools.data?.some((s) => s.id === own) ? own : schools.data?.[0]?.id ?? "") : "";
+  const first = schools.data?.find((s) => s.interface === "on") ?? schools.data?.[0]; // until he chooses: a school with which the examples work
+  const id = admin ? (schools.data?.some((s) => s.id === own) ? own : first?.id ?? "") : "";
   const choose = (value: string) => (chosenSchool.set(value), setOwn(value));
   return { admin, id, query: admin ? (id ? `?school=${id}` : "") : "", ready: !admin || !!id, schools, choose };
 }
@@ -98,6 +99,7 @@ function StartSchool({ me }: { me: Me }) {
 function StartAdmin({ me }: { me: Me }) {
   const { t, date, language } = useTexts();
   const { data, error, again } = useCall<School[]>("/links/schools");
+  const ways = useCall<Pick<Account, "provider" | "redirect">[]>("/links/ways-back").data;
   const keysOf = (s: School) => (chosenSchool.set(s.id), go("/links/keys"));
   return (
     <>
@@ -129,6 +131,7 @@ function StartAdmin({ me }: { me: Me }) {
       <Card title={t("links.accounts.owner_title")}>
         <Notice kind="warning" title={t("links.account_needed")}><p>{t("links.admin.needed")}</p></Notice>
         <OwnerSteps />
+        {ways?.map((w) => <WayBack key={w.provider} {...w} named />)}
       </Card>
     </>
   );
@@ -258,6 +261,7 @@ function NewKey({ query, done, cancel }: { query: string; done: (k: MadeKey) => 
 function ShownOnce({ made, overview, close }: { made: MadeKey; overview?: Overview; close: () => void }) {
   const { t } = useTexts();
   const [tried, setTried] = useState<Tried>();
+  const [shell, setShell] = useState(usualShell);
   const first = CALLS.find((c) => c.id === "classes" && made.scopes.includes(c.scope)) ?? CALLS.find((c) => made.scopes.includes(c.scope))!;
   const path = first.path.replace(":id", overview?.example_class || "C-XXXX-XXXX");
   const n = tried?.status === 200 && first.id === "classes" ? (JSON.parse(tried.body) as unknown[]).length : 0;
@@ -273,7 +277,7 @@ function ShownOnce({ made, overview, close }: { made: MadeKey; overview?: Overvi
       {tried && (tried.status === 200 ? <Notice kind="good" title={first.id === "classes" ? t("links.keys.works", { n }) : t("links.keys.works_plain")} /> : <SaidNo tried={tried} />)}
       <div>
         <b>{t("links.keys.examples")}</b>
-        <Examples address={`${overview?.address ?? ""}/links/v1${path}`} secret={made.key} zip={first.id === "oneroster"} />
+        <Examples address={`${overview?.address ?? ""}/links/v1${path}`} secret={made.key} zip={first.id === "oneroster"} shell={shell} onShell={setShell} />
       </div>
       <p className="uav-muted uav-small">{t("links.keys.once_where")}</p>
     </div>
@@ -298,12 +302,16 @@ function SaidNo({ tried }: { tried: Tried }) {
   );
 }
 
+const usualShell: Shell = navigator.userAgent.includes("Windows") ? "powershell" : "bash";
+
 /** The same call for four shells, each ready to be copied as it stands. */
-function Examples({ address, secret, zip }: { address: string; secret: string; zip: boolean }) {
+function Examples({ address, secret, zip, shell, onShell }: { address: string; secret: string; zip: boolean; shell: Shell; onShell: (shell: Shell) => void }) {
   const { t } = useTexts();
   return (
     <Tabs
       label={t("links.docs.example")}
+      at={shell}
+      onAt={onShell}
       tabs={SHELLS.map(({ id, label }) => {
         const text = example(id, address, secret, zip);
         return {
@@ -340,6 +348,7 @@ function Docs({ me }: { me: Me }) {
   const base = `${data?.address ?? "http://127.0.0.1:8911"}/links/v1`;
   const klass = data?.example_class || "C-XXXX-XXXX";
   const [secret, setSecret] = useState(""); // only in this page, until it is left
+  const [shell, setShell] = useState(usualShell); // chosen once, for all examples
   return (
     <>
       <Nav me={me} at="/links/docs" />
@@ -381,11 +390,11 @@ function Docs({ me }: { me: Me }) {
             <div className="lk-examples">
               <div>
                 <span className="uav-muted uav-small">{t("links.docs.example")}</span>
-                <Examples address={`${base}${c.path.replace(":id", klass)}`} secret={secret} zip={c.id === "oneroster"} />
+                <Examples address={`${base}${c.path.replace(":id", klass)}`} secret={secret} zip={c.id === "oneroster"} shell={shell} onShell={setShell} />
               </div>
               <div>
                 <span className="uav-muted uav-small">{t(c.id === "oneroster" ? "links.docs.files" : "links.docs.shape")}</span>
-                <pre tabIndex={0} className="lk-code" dir="ltr">{c.shape}</pre>
+                <pre tabIndex={0} className="lk-code lk-code--shape" dir="ltr">{c.shape}</pre>
               </div>
             </div>
           </div>
@@ -466,6 +475,18 @@ function Accounts({ me }: { me: Me }) {
   );
 }
 
+/** The address that is entered at Google or Microsoft, where a person comes back after signing in there. */
+function WayBack({ provider, redirect, named }: { provider: Account["provider"]; redirect: string; named?: boolean }) {
+  const { t } = useTexts();
+  return (
+    <div className="lk-redirect">
+      {named && <b>{t(`links.accounts.${provider}`)}</b>}
+      <span className="uav-muted uav-small">{t("links.accounts.redirect")}</span>
+      <code dir="ltr">{redirect}</code>
+    </div>
+  );
+}
+
 function OwnerSteps() {
   const { t } = useTexts();
   return (
@@ -510,10 +531,7 @@ function Provider({ account, saved }: { account: Account; saved: () => void }) {
             <Check name="rosters" defaultChecked={account.rosters} label={t("links.accounts.rosters")} />
             <Check name="classes" defaultChecked={account.classes} label={t(`links.accounts.classes_${p}`)} />
           </fieldset>
-          <div className="lk-redirect">
-            <span className="uav-muted uav-small">{t("links.accounts.redirect")}</span>
-            <code dir="ltr">{account.redirect}</code>
-          </div>
+          <WayBack provider={p} redirect={account.redirect} />
           <Wrong error={wrong} />
           <div className="ks-row">
             <Button kind="primary" type="submit" disabled={busy}>{t("links.accounts.save")}</Button>

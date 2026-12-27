@@ -309,7 +309,7 @@
   "links.accounts.saved_by": "נשמר על ידי {name} ב-{date}",
   "links.accounts.owner_title": "מה הבעלים של UAvatar עושה פעם אחת",
   "links.accounts.owner_1": "יוצר את רישומי המפתחים החינמיים: לקוח OAuth מסוג אפליקציית אינטרנט במסוף Google Cloud, ורישום אפליקציה במרכז הניהול של Microsoft Entra.",
-  "links.accounts.owner_2": "מזין שם את הכתובת שמופיעה בכל תיבה כדרך החזרה.",
+  "links.accounts.owner_2": "מזין שם את דרך החזרה: הכתובת שהדף הזה מראה לכל אחד מהשניים.",
   "links.accounts.owner_3": "שם את הסוד של כל רישום במאגר המפתחות של השרת, אף פעם לא בדף ולא בצ׳אט.",
   "links.accounts.owner_4": "אז המצב כאן משתנה מ\"נדרש חשבון\", ואפשר להתחיל לבדוק את החיבור.",
 
