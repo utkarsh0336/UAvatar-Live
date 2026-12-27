@@ -13,7 +13,7 @@ from school import db
 from school.people import by_email
 from school.settings import practice
 
-from . import api, bank
+from . import api, bank, worker
 
 
 def _students(key: str, n: int):
@@ -40,6 +40,13 @@ def _answer(item: dict, good: bool, chance: random.Random) -> dict:
 def build() -> bool:
     if not practice():
         return False
+    try:
+        return _build()
+    finally:
+        worker.stop()  # the marking processes are not needed in this program any more
+
+
+def _build() -> bool:
     done = False
     for key in ("haifa", "bergen"):
         teacher = by_email(f"teacher@{key}.example")
@@ -89,7 +96,8 @@ def _given(teacher, group, everything: list[uuid.UUID]) -> None:
     for a in api.marks(made.id, me=teacher).answers:
         if not a.mark.final:
             api.give_mark(a.id, api.MarkIn(points=a.mark.points, note=""), me=teacher)
-    api.release(made.id, me=teacher)
+    calculated = [a.id for a in api.marks(made.id, me=teacher).answers if a.mark.how == "sum"]  # the page shows them to the teacher
+    api.release(made.id, api.ReleaseIn(seen=calculated), me=teacher)
 
 
 TO_MARK = "Explain your steps"

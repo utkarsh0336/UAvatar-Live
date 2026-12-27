@@ -2,6 +2,9 @@
 the wrong class and the wrong school."""
 from __future__ import annotations
 
+import json
+import threading
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -10,7 +13,7 @@ import pytest
 import sympy
 
 from school import db
-from school.modules.learning import api, bank, mark, offers
+from school.modules.learning import api, bank, mark, offers, worker
 from school.people import by_email
 
 T, S = "teacher@haifa", "student1@haifa"
@@ -62,9 +65,9 @@ def right_answer(item: dict) -> dict:
             "number": {"value": key.get("value")}, "text": {"text": " and ".join(i["words"][0] for i in key.get("ideas", []))}}[kind]
 
 
-def give(client, as_, quiz, item, who=S, given=None, id=None):
+def give(client, as_, quiz, item, who=S, given=None, id=None, **more):
     return client.post(f"/learning/quizzes/{quiz['id']}/answers", headers=as_(who),
-                       json={"id": id or str(uuid.uuid4()), "question_id": item["id"], "way": "text", "given": given if given is not None else right_answer(item)})
+                       json={"id": id or str(uuid.uuid4()), "question_id": item["id"], "way": "text", "given": given if given is not None else right_answer(item)} | more)
 
 
 # --- the bank -------------------------------------------------------------------------------------------------------------------------------------------------
@@ -101,12 +104,28 @@ def test_a_question_is_approved_by_a_person_and_never_changed(client, as_, topic
     assert q["state"] == "draft" and q["made_by"] == "Dana Levi"
     assert client.post(f"/learning/questions/{q['id']}/approve", headers=as_("teacher@bergen")).status_code == 409, "another school does not see it"
     assert client.post(f"/learning/questions/{q['id']}/approve", headers=as_(T)).json()["state"] == "approved"
-    with pytest.raises(psycopg.errors.CheckViolation), db.school(by_email("teacher@haifa.example")) as c:
-        c.execute("update learning.question set text = 'Solve: x + 1 = 4' where id = %s", (q["id"],))
+    teacher = by_email("teacher@haifa.example")
+    # never changed, also not in steps (back to a draft, change it, approve it again), and never deleted
+    for change in ("state = 'draft'", "text = 'Solve: x + 1 = 4'", "key = '{\"value\": \"7\"}'", "marks = 5", "state = 'draft', key = '{\"value\": \"7\"}'"):
+        with pytest.raises(psycopg.errors.CheckViolation), db.school(teacher) as c:
+            c.execute(f"update learning.question set {change} where id = %s", (q["id"],))
+    with pytest.raises(psycopg.errors.CheckViolation), db.school(teacher) as c:
+        c.execute("delete from learning.question where id = %s", (q["id"],))
+    with db.school(teacher) as c:
+        assert c.execute("select state, key from learning.question where id = %s", (q["id"],)).fetchone() == {"state": "approved", "key": {"value": "2"}}
     assert client.delete(f"/learning/questions/{q['id']}", headers=as_(T)).json()["code"] == "not_draft"
     assert client.post(f"/learning/questions/{q['id']}/withdraw", headers=as_(T)).json()["state"] == "withdrawn"
     with pytest.raises(psycopg.errors.CheckViolation), db.school(by_email("teacher@haifa.example")) as c:
         c.execute("update learning.question set state = 'approved' where id = %s", (q["id"],))
+    with pytest.raises(psycopg.errors.CheckViolation), db.school(teacher) as c:
+        c.execute("update learning.question set state = 'draft' where id = %s", (q["id"],))
+    # a draft that nobody used can still be changed, and deleting it leaves a line in the audit log
+    draft = client.post("/learning/questions", headers=as_(T), json=new | {"text": "Solve: x + 2 = 3", "key": {"value": "1"}}).json()
+    with db.school(teacher) as c:
+        c.execute("update learning.question set text = 'Solve: x + 2 = 4', key = '{\"value\": \"2\"}' where id = %s", (draft["id"],))
+    assert client.delete(f"/learning/questions/{draft['id']}", headers=as_(T)).status_code == 204
+    with db.school(teacher) as c:
+        assert c.execute("select detail from core.audit where what = 'question.deleted' and target = %s", (draft["id"],)).fetchone()["detail"]["text"] == "Solve: x + 2 = 4"
     shown = client.get("/learning/questions", headers=as_(T), params={"state": "withdrawn"}).json()
     assert q["id"] in [r["id"] for r in shown] and q["id"] not in [r["id"] for r in client.get("/learning/questions", headers=as_("teacher@bergen")).json()]
     assert client.get("/learning/questions", headers=as_(S)).status_code == 403
@@ -128,12 +147,48 @@ def test_numbers_are_checked_by_calculation():
     assert mark.judge("number", {}, {"value": "2x + 6"}, {"value": "2(x+3)"}, 1).correct is True
     assert mark.judge("number", {}, {"value": "0.5"}, {"value": "1/2"}, 1).correct is True
     assert mark.judge("number", {}, {"value": "5"}, {"value": "٥"}, 1).correct is True, "Arabic digits"
-    assert mark.judge("number", {}, {"value": "2.5"}, {"value": "2,5"}, 1).correct is True, "a decimal comma"
+    assert mark.judge("number", {}, {"value": "2.5"}, {"value": "2,5"}, 1, "ar").correct is True, "a decimal comma in Arabic"
+    assert mark.judge("number", {}, {"value": "2.5"}, {"value": "2٫5"}, 1, "ar").correct is True
     assert mark.judge("number", {}, {"value": "3.14", "within": 0.01}, {"value": "3.141"}, 1).correct is True
     assert mark.judge("number", {}, {"value": "5"}, {"value": "6"}, 1).correct is False
     for strange in ["__import__('os')", "2^99999999", "x**2", "abc", "", "9" * 20]:
         j = mark.judge("number", {}, {"value": "5"}, {"value": strange}, 1)
         assert (j.how, j.final, j.points) == ("nobody", False, 0), f"{strange}: the teacher looks at it"
+
+
+def test_a_number_is_read_by_the_language_of_the_page_and_never_two_ways():
+    """Group signs (space, thin space, comma, ٬) and decimal signs (. , ٫) by the language; what can be read in two ways goes to the teacher."""
+    for written, language in [("1 000", "en"), ("1,000", "en"), ("1,000", "he"), ("1\u2009000", "en"), ("1\u202f000", "he"), ("1 000", "ar"), ("1٬000", "ar"), ("١٬٠٠٠", "ar")]:
+        j = mark.judge("number", {}, {"value": "1000"}, {"value": written}, 1, language)
+        assert (j.correct, j.how, j.final, j.why["read"]) == (True, "sum", True, "1000"), (written, language)
+    for written, language in [("1,000", "ar"), ("2,5", "en"), ("2,5", "he"), ("2 3", "en"), ("1.000,5", "en"), ("12 34", "ar"), ("1 0 0 0", "en")]:
+        j = mark.judge("number", {}, {"value": "1000"}, {"value": written}, 1, language)
+        assert (j.how, j.final, j.points, j.why["reason"], j.why["written"]) == ("nobody", False, 0, "two_ways", written), (written, language)
+    assert mark.judge("number", {}, {"value": "6"}, {"value": "2 3"}, 1).correct is None, "two numbers side by side are never multiplied"
+    assert mark.judge("number", {}, {"value": "6"}, {"value": "2(3)"}, 1).correct is True, "a written multiplication is"
+    assert mark.judge("number", {}, {"value": "1000.5"}, {"value": "1,000.5"}, 1, "en").correct is True
+    assert mark.judge("number", {}, {"value": "1000.5"}, {"value": "1 000,5"}, 1, "ar").correct is True
+
+
+def test_a_huge_or_strange_number_is_refused_before_anything_is_calculated():
+    for huge in ["9^9^9", "9^9^7", "9^9^4", "9 ^ 9 ^ 9", "9^(9^9)", "(9^9)^9", "((9)^9)^9", "9^99", "2^-1", "1" * 40, "x" * 61, "(" * 30 + "1" + ")" * 30]:
+        began = time.perf_counter()
+        j = mark.judge("number", {}, {"value": "5"}, {"value": huge}, 1)
+        assert time.perf_counter() - began < 0.05 and (j.how, j.final, j.points) == ("nobody", False, 0) and j.why["reason"] in ("too_big", "unreadable"), huge
+        assert mark.plain(huge)[1], "the service sees it without SymPy"
+    j = mark.judge("number", {}, {"value": "2", "within": 0.1}, {"value": "(-8)^0.5"}, 1)
+    assert (j.how, j.final) == ("nobody", False), "a root of a negative number is no TypeError"
+    assert mark.same(sympy.sqrt(-8), sympy.Integer(2), 0.1) in (False, None)
+    assert mark.judge("number", {}, {"value": "512"}, {"value": "2^9"}, 1).correct is True, "a small power is calculated"
+
+
+def test_the_marking_process_has_a_hard_limit_of_time_and_memory():
+    began = time.monotonic()
+    assert worker.call("sleep", 60, seconds=1) == (False, "time")
+    assert time.monotonic() - began < 10, "the process is killed, not waited for"
+    assert worker.call("grow", 3_000_000_000) == (False, "memory")
+    done, j = worker.call("judge", "number", {}, {"value": "1000"}, {"value": "1 000"}, 1, "en")
+    assert done and (j.correct, j.how) == (True, "sum"), "a new process after a kill"
 
 
 def test_short_answers_by_a_rubric_with_the_place_in_the_text():
@@ -146,6 +201,19 @@ def test_short_answers_by_a_rubric_with_the_place_in_the_text():
     j = mark.judge("text", {}, he, {"text": "קודם מחסירים 5, ואז מחלקים ב־3."}, 2)
     assert j.points == 2 and [f["idea"] for f in j.why["found"]] == [0, 1]
     assert mark.judge("text", {}, key, {"text": "minus5"}, 2).points == 0, "a word inside another word does not count"
+
+
+def test_a_rubric_does_not_count_an_idea_said_with_not():
+    key = {"ideas": [{"says": "Subtract 5", "words": ["subtract 5"]}, {"says": "Divide by 3", "words": ["divide by 3"]}]}
+    j = mark.judge("text", {}, key, {"text": "I did NOT subtract 5 and did NOT divide by 3."}, 2)
+    assert j.points == 0 and [t["idea"] for t in j.why["turned"]] == [0, 1]
+    assert mark.judge("text", {}, key, {"text": "I did not guess. I subtract 5, then divide by 3."}, 2).points == 2, "a not in another sentence"
+    he, ar = bank.QUESTIONS[9][5]["he"][2], bank.QUESTIONS[9][5]["ar"][2]
+    assert mark.judge("text", {}, he, {"text": "ומחסירים 5 ואז מחלקים ב3"}, 2, "he").points == 2, "Hebrew letters before a word and no maqaf"
+    j = mark.judge("text", {}, he, {"text": "לא מחסירים 5, רק מחלקים ב־3"}, 2, "he")
+    assert j.points == 1 and j.why["turned"][0]["idea"] == 0
+    assert mark.judge("text", {}, ar, {"text": "فنطرح 5 ثم نقسم علي 3"}, 2, "ar").points == 2, "Arabic letters before a word and a different ي"
+    assert mark.judge("text", {}, ar, {"text": "لا نطرح 5 ولا نقسم على 3"}, 2, "ar").points == 0
 
 
 def test_choices_by_the_key():
@@ -217,16 +285,26 @@ def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
     assert client.post(f"/learning/answers/{suggestion['id']}/mark", headers=as_(T), json={"points": 3}).json()["code"] == "too_many_points"
     yes = client.post(f"/learning/answers/{suggestion['id']}/mark", headers=as_(T), json={"points": 1, "note": "Say also: divide by 3."}).json()
     assert (yes["mark"]["how"], yes["mark"]["final"], yes["mark"]["by"]) == ("teacher", True, "Dana Levi") and yes["before"][0]["how"] == "rubric"
-    assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T)).json()["released_at"]
-    result = client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_(S)).json()
-    assert result["points"] == 1 + number["marks"] and result["marks"][text["id"]]["note"] == "Say also: divide by 3."
-    assert client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_("student2@haifa")).json()["points"] == 0
+    # every calculated mark is shown to the teacher, with the answer as it was written, before the marks go out
+    calculated = [a for a in marks["answers"] if a["mark"]["how"] == "sum"]
+    assert [(a["given"]["value"], a["mark"]["why"]["written"]) for a in calculated] == [(number["key"]["value"], number["key"]["value"])]
+    assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T)).json()["code"] == "calculated_unseen"
+    assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T), json={"seen": []}).json()["code"] == "calculated_unseen"
+    assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T), json={"seen": [a["id"] for a in calculated]}).json()["released_at"]
+    result = client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_(S))
+    assert result.json()["points"] == 1 + number["marks"] and result.json()["marks"][text["id"]]["note"] == "Say also: divide by 3."
+    # a student never sees a key: not in the questions, not in the reasons of a mark
+    assert all(i["key"] is None for i in result.json()["items"]) and "wanted" not in result.text and "ideas" not in result.text and "right" not in json.dumps(result.json()["marks"])
+    assert result.json()["marks"][number["id"]]["why"] == {} and set(result.json()["marks"][text["id"]]["why"]) <= {"found"}
+    assert client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_("student2@haifa")).json()["code"] == "no_answers", "only for one's own answers"
+    assert client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_("student1@bergen")).status_code == 404
     # a correction after the marks were given: a new row, the old ones stay readable, and the audit log knows it
     fixed = client.post(f"/learning/answers/{suggestion['id']}/mark", headers=as_(T), json={"points": 2, "note": "Both ideas are there."}).json()
     assert fixed["mark"]["points"] == 2 and [m["points"] for m in fixed["before"]] == [1, 1]
     assert client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_(S)).json()["points"] == 2 + number["marks"]
     with db.school(haifa) as c:
         assert c.execute("select count(*) as n from core.audit where what = 'mark.corrected' and target = %s", (suggestion["id"],)).fetchone()["n"] == 1
+        assert c.execute("select detail from core.audit where what = 'marks.released' and target = %s", (quiz["id"],)).fetchone()["detail"] == {"calculated": 1}
         assert c.execute("select count(*) as n from core.event where kind = 'answer.marked' and data->>'answer' = %s", (suggestion["id"],)).fetchone()["n"] == 2
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute("update learning.mark set points = 0 where answer_id = %s", (suggestion["id"],))
@@ -241,17 +319,91 @@ def test_more_time_of_module_8(client, as_, made, monkeypatch):
     assert 29 < minutes <= 30 and started["more_time"] == 1.5
 
 
-def test_time_over_and_the_due_date(client, as_, made, haifa):
+def test_an_answer_that_comes_late_is_kept_and_the_teacher_decides(client, as_, made, haifa):
+    """Made in time on a device without a line and sent after the time, or after the due date, or after handing in: kept, never dropped."""
     quiz = made(minutes=5)
     do(client, as_, quiz, "open")
     client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
     with db.pool().connection() as c:
-        c.execute("update learning.attempt set until = now() - interval '1 minute' where quiz_id = %s", (quiz["id"],))
-    assert give(client, as_, quiz, quiz["items"][0]).json()["code"] == "time_over"
-    late = made(due_at=(datetime.now(UTC) - timedelta(hours=1)).isoformat())
-    do(client, as_, late, "open")
-    client.post(f"/learning/quizzes/{late['id']}/start", headers=as_(S))
-    assert give(client, as_, late, late["items"][0]).json()["code"] == "quiz_closed"
+        c.execute("update learning.attempt set started_at = now() - interval '7 minutes', until = now() - interval '2 minutes' where quiz_id = %s", (quiz["id"],))
+    late = give(client, as_, quiz, quiz["items"][0], made_after=250.5)
+    assert late.status_code == 201 and late.json()["late"] is True, late.text
+    again = give(client, as_, quiz, quiz["items"][0], id=late.json()["id"])
+    assert again.json()["already"] is True and again.json()["late"] is True
+    with db.school(haifa) as c:
+        row = c.execute("select late, made_after from learning.answer where id = %s", (late.json()["id"],)).fetchone()
+        assert row["late"] == "time" and float(row["made_after"]) == 250.5
+    assert do(client, as_, quiz, "close").json()["state"] == "closed"
+    marks = client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()
+    answer = marks["answers"][0]
+    m = answer["mark"]
+    assert (m["how"], m["final"], m["why"]["late"]["reason"], m["why"]["late"]["made"], m["why"]["late"]["allowed"]) == ("late", False, "time", 250.5, 300)
+    assert 415 < m["why"]["late"]["arrived"] < 480 and m["why"]["late"]["suggested"] in ("key", "sum", "rubric", "nobody")
+    assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T)).json()["code"] == "marks_waiting", "the teacher decides first"
+    yes = client.post(f"/learning/answers/{answer['id']}/mark", headers=as_(T), json={"points": m["points"], "note": "Written in time, sent later."}).json()
+    assert (yes["mark"]["how"], yes["mark"]["final"]) == ("teacher", True)
+    # after the due date: kept too
+    closed = made(due_at=(datetime.now(UTC) - timedelta(hours=1)).isoformat())
+    do(client, as_, closed, "open")
+    client.post(f"/learning/quizzes/{closed['id']}/start", headers=as_(S))
+    kept = give(client, as_, closed, closed["items"][0])
+    assert kept.status_code == 201 and kept.json()["late"] is True
+    # after handing in: kept too, and the teacher sees why
+    home = made()
+    do(client, as_, home, "open")
+    client.post(f"/learning/quizzes/{home['id']}/start", headers=as_(S))
+    assert give(client, as_, home, home["items"][0]).json()["late"] is False
+    client.post(f"/learning/quizzes/{home['id']}/send", headers=as_(S))
+    assert give(client, as_, home, home["items"][1]).json()["late"] is True
+    with db.school(haifa) as c:
+        reasons = c.execute("select a.late from learning.answer a where a.quiz_id = any(%s::uuid[]) and a.late is not null order by a.at", ([closed["id"], home["id"]],)).fetchall()
+        assert [r["late"] for r in reasons] == ["closed", "handed_in"]
+
+
+def test_an_answer_id_of_another_school_is_refused_cleanly(client, as_, made, topics):
+    ours = made()
+    do(client, as_, ours, "open")
+    client.post(f"/learning/quizzes/{ours['id']}/start", headers=as_(S))
+    taken = give(client, as_, ours, ours["items"][0]).json()["id"]
+    theirs = made(who="teacher@bergen")
+    do(client, as_, theirs, "open", who="teacher@bergen")
+    client.post(f"/learning/quizzes/{theirs['id']}/start", headers=as_("student1@bergen"))
+    refused = give(client, as_, theirs, theirs["items"][0], who="student1@bergen", id=taken)
+    assert refused.status_code == 409 and refused.json()["code"] == "answer_id", refused.text
+    assert give(client, as_, theirs, theirs["items"][0], who="student1@bergen").status_code == 201, "with a new id it goes"
+
+
+def test_a_huge_answer_never_holds_the_service(client, as_, made, topics):
+    """The answers of review round 1: refused at once, the teacher marks them, and another school is answered meanwhile."""
+    numbers = [q for q in client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json() if q["kind"] == "number"]
+    quiz = made(question_ids=[q["id"] for q in numbers[:1]])
+    do(client, as_, quiz, "open")
+    for n, huge in enumerate(["9^9^9", "9^9^7", "9^9^4", "(9^9)^9", "1" * 60, "9^(9^9)"], start=1):
+        who = f"student{n}@haifa"
+        client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(who))
+        began = time.monotonic()
+        answer = give(client, as_, quiz, numbers[0], who=who, given={"value": huge})
+        assert answer.status_code == 201 and time.monotonic() - began < 1.5, (huge, answer.text)
+    # while both marking processes are busy, the service answers another school at once, and an answer waits a few seconds at most
+    busy = [threading.Thread(target=worker.call, args=("sleep", 6), kwargs={"seconds": 8}) for _ in range(worker.WORKERS)]
+    for b in busy:
+        b.start()
+    time.sleep(1.0)
+    try:
+        began = time.monotonic()
+        assert client.get("/learning/topics", headers=as_("teacher@bergen")).status_code == 200
+        assert time.monotonic() - began < 1.0
+        client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_("student7@haifa"))
+        began = time.monotonic()
+        assert give(client, as_, quiz, numbers[0], who="student7@haifa", given={"value": "2(x+3)"}).status_code == 201
+        assert time.monotonic() - began < worker.WAIT + 1.5
+    finally:
+        for b in busy:
+            b.join()
+    do(client, as_, quiz, "close")
+    marks = client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()
+    assert len(marks["answers"]) == 7 and all((a["mark"]["how"], a["mark"]["final"]) == ("nobody", False) for a in marks["answers"]), "every one goes to the teacher"
+    assert {a["mark"]["why"]["reason"] for a in marks["answers"]} == {"too_big", "unsure"}
 
 
 # --- a quiz in class --------------------------------------------------------------------------------------------------------------------------------------------
@@ -279,18 +431,24 @@ def test_a_quiz_in_class_through_the_channel_of_module_2(client, as_, made, monk
             assert give(client, as_, quiz, quiz["items"][n - 1], who="student2@haifa").status_code == 201
         assert do(client, as_, quiz, "next").json()["code"] == "no_question"
         assert do(client, as_, quiz, "show", n=3).json()["shown"] == 3
+        board = client.get(f"/learning/quizzes/{quiz['id']}/board", headers=as_(T))
+        assert board.json()["question"]["n"] == 3 and '"key"' not in board.text and client.get(f"/learning/quizzes/{quiz['id']}/board", headers=as_(S)).status_code == 403
+        assert do(client, as_, quiz, "close").json()["state"] == "closed"
         with db.pool().connection() as c:
             sent = c.execute("select data, to_whom from classroom.message where session_id = %s and kind = 'quiz' order by n", (lesson["id"],)).fetchall()
-            assert len(sent) == 11 and sent[0]["to_whom"] == "students"
-            question = sent[0]["data"]["question"]
-            assert question["quiz"] == quiz["id"] and question["n"] == 1 and question["of"] == 10 and "key" not in question
+            assert len(sent) == 24 and [m["to_whom"] for m in sent[:2]] == ["students", "board"], "the big screen of the lesson gets each question too"
+            question = sent[1]["data"]["question"]
+            assert question["quiz"] == quiz["id"] and question["n"] == 1 and question["of"] == 10
+            assert not any(set(m["data"]["question"] or {}) - {"quiz", "id", "n", "of", "kind", "text", "body", "language", "marks", "title"} for m in sent), "never a key"
+            assert not any(set((m["data"]["question"] or {}).get("body") or {}) - {"options", "left", "right"} for m in sent)
+            assert [m["data"]["question"] for m in sent[-2:]] == [None, None], "closed: the question leaves the screens"
             assert c.execute("select count(*) as n from core.event where kind = 'answer.given' and session_id = %s", (lesson["id"],)).fetchone()["n"] == 10
     finally:
         with db.pool().connection() as c:
             c.execute("delete from core.session where id = %s", (lesson["id"],))
 
 
-def test_nobody_else_makes_or_runs_a_quiz(client, as_, made, topics):
+def test_nobody_else_makes_or_runs_a_quiz(client, as_, made, topics, haifa):
     quiz = made()
     group = klass(client, as_, T, "8A")
     body = {"class_id": group, "title": "x", "place": "home", "topics": list(topics["haifa"].values())}
@@ -305,6 +463,9 @@ def test_nobody_else_makes_or_runs_a_quiz(client, as_, made, topics):
     assert client.get(f"/learning/quizzes/{quiz['id']}", headers=as_("admin@haifa")).status_code == 200, "the office sees every class"
     assert quiz["id"] not in [q["id"] for q in client.get("/learning/quizzes", headers=as_("teacher2@haifa")).json()]
     assert client.delete(f"/learning/quizzes/{quiz['id']}", headers=as_("teacher2@haifa")).status_code == 404
+    assert client.delete(f"/learning/quizzes/{quiz['id']}", headers=as_(T)).status_code == 204
+    with db.school(haifa) as c:
+        assert c.execute("select detail from core.audit where what = 'quiz.deleted' and target = %s", (quiz["id"],)).fetchone()["detail"] == {"title": "Ten questions"}
 
 
 # --- question papers --------------------------------------------------------------------------------------------------------------------------------------------

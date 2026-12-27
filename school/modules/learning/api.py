@@ -4,8 +4,10 @@
   an approved question is never changed, only withdrawn, so that old results stay right.
 - A quiz runs in class (the teacher shows one question after the other, also on the screens of a running lesson of module 2) or at home.
   Every answer is a row in learning.answer and the event answer.given, in the same transaction. An answer that comes twice counts once.
-- Marks: choices by the key, numbers and formulas by calculation (SymPy), short texts by a rubric. A rubric is only a suggestion until the teacher
-  says yes, and no student sees a mark before the teacher gives the marks free (PDF 8.3: no grading without a person).
+- Marks: choices by the key, numbers and formulas by calculation (SymPy, in a marking process of its own with a hard limit of time and memory), short
+  texts by a rubric. A rubric is only a suggestion until the teacher says yes; a number that can be read in two ways and a late answer go to the teacher;
+  the teacher sees every calculated mark before the marks are given free, and no student sees a mark before that (PDF 8.3: no grading without a person).
+  A student never sees the key of a question.
 - A question paper to print, with its answers apart and a second version in another order.
 """
 from __future__ import annotations
@@ -25,7 +27,7 @@ from school.offers import ask
 from school.people import Person, need
 from school.problems import Refused
 
-from . import mark
+from . import mark, worker
 
 router = APIRouter()
 LANGUAGE = Literal["en", "he", "ar"]
@@ -135,6 +137,7 @@ class QuizRow(BaseModel):
     closed_at: datetime | None
     released_at: datetime | None
     session_id: UUID | None
+    practice: bool = False  # made of practice questions written by UAvatar: the pages say so
     # for the teacher
     students: int = 0
     answered: int = 0
@@ -176,6 +179,7 @@ class Mine(BaseModel):
     items: list[QuizQuestion]
     answers: dict[str, dict[str, Any]]
     until: datetime | None
+    started_at: datetime | None = None
     more_time: float
     now: datetime
 
@@ -185,12 +189,15 @@ class AnswerIn(BaseModel):
     question_id: UUID
     way: Literal["voice", "text", "picture"]
     given: dict[str, Any]
+    made_after: float | None = Field(default=None, ge=0, le=60 * 60 * 24 * 120)  # seconds since the start the service gave, as the device counted them
+    language: LANGUAGE | None = None  # of the page the student answered in: it says how a number is written (1,000 or 2,5)
 
 
 class Saved(BaseModel):
     id: UUID
     question_id: UUID
     already: bool
+    late: bool = False
 
 
 class Marked(BaseModel):
@@ -232,6 +239,10 @@ class Marks(BaseModel):
     items: list[QuizQuestion]
     students: list[StudentRow]
     answers: list[AnswerRow]
+
+
+class ReleaseIn(BaseModel):
+    seen: list[UUID] = Field(default=[], max_length=5000)  # the calculated marks that the page showed the teacher before "Give the marks"
 
 
 class MarkIn(BaseModel):
@@ -284,7 +295,8 @@ QUESTION = """select q.id, q.topic_id, t.names as topic, q.kind, q.level, q.lang
 QUIZ = """select z.id, z.title, z.class_id, k.name as class_name, s.name as subject, z.language, z.place, z.state, z.minutes, z.due_at, z.shown,
                  (select count(*) from learning.quiz_question x where x.quiz_id = z.id) as questions,
                  coalesce((select sum(q.marks) from learning.quiz_question x join learning.question q on q.id = x.question_id where x.quiz_id = z.id), 0)::float as marks,
-                 z.made_at, z.opened_at, z.closed_at, z.released_at, z.session_id
+                 z.made_at, z.opened_at, z.closed_at, z.released_at, z.session_id,
+                 exists (select from learning.quiz_question x join learning.question q on q.id = x.question_id where x.quiz_id = z.id and q.made_how = 'practice') as practice
           from learning.quiz z join core.class k on k.id = z.class_id join core.subject s on s.id = z.subject_id"""
 CURRENT = """select distinct on (m.answer_id) m.answer_id, m.points::float as points, m.out_of::float as out_of, m.correct, m.how, m.final, m.why, m.note, p.shown_name as by, m.at
              from learning.mark m left join core.person p on p.id = m.person_id"""
@@ -327,13 +339,34 @@ def lessons(c: psycopg.Connection, me: Person) -> list[dict]:
                         order by s.started_at desc nulls last limit 20""", (list(rights.classes(c, me)),)).fetchall()
 
 
-def show(c: psycopg.Connection, quiz: dict, n: int) -> None:
-    """The question n on the screens of the lesson, if the quiz belongs to a running one. Without module 2 the students see it on their quiz page."""
+def show(c: psycopg.Connection, quiz: dict, n: int | None) -> None:
+    """The question n on the screens of the lesson (the students' and the big screen), if the quiz belongs to a running one; n None takes it away.
+    Never with its key. Without module 2 the students see it on their quiz page and the big screen on /learning/board."""
     if not quiz["session_id"]:
         return
-    item = next((i for i in items(c, quiz["id"], keys=False) if i["n"] == n), None)
-    if item:
-        ask("classroom.send", c, str(quiz["session_id"]), "quiz", {"question": for_class(item, quiz)}, to="students", stand_in=None)
+    item = next((i for i in items(c, quiz["id"], keys=False) if i["n"] == n), None) if n else None
+    for to in ("students", "board"):
+        ask("classroom.send", c, str(quiz["session_id"]), "quiz", {"question": for_class(item, quiz) if item else None}, to=to, stand_in=None)
+
+
+def judged(kind: str, body: dict, key: dict, given: dict, marks: Any, language: str) -> mark.Judged:
+    """The machine's mark. A number or a formula is calculated in a marking process with a hard limit of time and memory (worker.py), so that
+    nothing a student types holds the service; what cannot be calculated in time goes to the teacher."""
+    written = str(given.get("value", ""))
+    if kind != "number" or mark.plain(written, language)[1]:
+        return mark.judge(kind, body, key, given, marks, language)  # what cannot be calculated is said at once, without SymPy
+    done, out = worker.call("judge", kind, body, key, given, marks, language)
+    if done:
+        return out
+    return mark.Judged(mark.two(0), mark.two(marks), None, "nobody", {"read": False, "reason": "too_big" if out in ("time", "memory") else "unsure", "written": written})
+
+
+def checked(kind: str, body: dict, key: dict) -> str:
+    """What is wrong with a new question; a number key is calculated in the marking process as well."""
+    if kind != "number":
+        return mark.check_question(kind, body, key)
+    done, out = worker.call("check_question", kind, body, key)
+    return out if done else "The right answer must be a number or a formula that can be calculated."
 
 
 def save_mark(c: psycopg.Connection, me: Person, answer_id: object, judged: mark.Judged, note: str = "", by: str | None = None) -> None:
@@ -410,7 +443,7 @@ def questions(topic_id: UUID | None = None, level: int | None = Query(default=No
 
 @router.post("/questions", status_code=201)
 def new_question(new: QuestionIn, me: Person = need("teacher")) -> QuestionOut:
-    if wrong := mark.check_question(new.kind, new.body, new.key):
+    if wrong := checked(new.kind, new.body, new.key):
         raise Refused(422, wrong, code="bad_question")
     marks = len(new.key.get("ideas") or []) if new.kind == "text" else new.marks  # a rubric: one point for each idea
     with db.school(me) as c:
@@ -445,8 +478,11 @@ def withdraw(id: UUID, me: Person = need("teacher", "school_admin")) -> Question
 @router.delete("/questions/{id}", status_code=204)
 def delete_draft(id: UUID, me: Person = need("teacher")) -> None:
     with db.school(me) as c:
-        if not c.execute("delete from learning.question where id = %s and state = 'draft'", (str(id),)).rowcount:
+        gone = c.execute("""delete from learning.question q where q.id = %s and q.state = 'draft' and not exists (select from learning.quiz_question x where x.question_id = q.id)
+                            and not exists (select from learning.paper_question p where p.question_id = q.id) returning q.text""", (str(id),)).fetchone()
+        if not gone:
             raise Refused(409, "Only a draft can be deleted. Withdraw an approved question.", code="not_draft")
+        events.audit(c, me, "question.deleted", str(id), text=gone["text"][:200])
 
 
 # --- quizzes --------------------------------------------------------------------------------------------------------------------------------------------------
@@ -542,8 +578,8 @@ def do(id: UUID, what: Do, me: Person = need("teacher")) -> QuizOut:
             c.execute("update learning.quiz set state = 'closed', closed_at = now() where id = %s", (str(id),))
             c.execute("update learning.attempt set sent_at = now() where quiz_id = %s and sent_at is null", (str(id),))
         quiz = a_quiz(c, me, id)
-        if what.what in ("open", "show", "next") and quiz["place"] == "class":
-            show(c, quiz, quiz["shown"])
+        if quiz["place"] == "class":
+            show(c, quiz, quiz["shown"] if what.what in ("open", "show", "next") else None)
         return one_quiz(c, me, id)
 
 
@@ -554,6 +590,7 @@ def delete_quiz(id: UUID, me: Person = need("teacher")) -> None:
         if quiz["state"] != "ready":
             raise Refused(409, "A quiz that was opened stays, with its answers.", code="quiz_state")
         c.execute("delete from learning.quiz where id = %s", (str(id),))
+        events.audit(c, me, "quiz.deleted", str(id), title=quiz["title"])
 
 
 # --- a student answers ----------------------------------------------------------------------------------------------------------------------------------------
@@ -577,7 +614,7 @@ def mine(c: psycopg.Connection, me: Person, quiz: dict) -> Mine:
     given = c.execute("select question_id, given, way, at from learning.answer where quiz_id = %s and person_id = %s", (str(quiz["id"]), me.id)).fetchall()
     row = QuizRow(**quiz, started=bool(turn) or bool(given), sent=bool(turn and turn["sent_at"]))
     return Mine(quiz=row, items=items(c, quiz["id"], keys=False, up_to=up_to), answers={str(g["question_id"]): {"given": g["given"], "way": g["way"]} for g in given},
-                until=turn["until"] if turn else None, more_time=more_time(c, me), now=datetime.now(UTC))
+                until=turn["until"] if turn else None, started_at=turn["started_at"] if turn else None, more_time=more_time(c, me), now=datetime.now(UTC))
 
 
 @router.get("/quizzes/{id}/play")
@@ -601,38 +638,68 @@ def start(id: UUID, me: Person = need("student")) -> Mine:
 
 @router.post("/quizzes/{id}/answers", status_code=201)
 def answer(id: UUID, new: AnswerIn, me: Person = need("student")) -> Saved:
-    """One answer: a row in learning.answer, the machine's mark and the event answer.given, in one transaction. The same id twice counts once."""
+    """One answer: a row in learning.answer, the machine's mark and the event answer.given, in one transaction. The same id twice counts once.
+    An answer that comes late (made on a device without a line and sent when the line came back, or after the time, the hand-in or the closing) is never
+    dropped: it is kept with when the device says it was made, and the teacher decides on it."""
     with db.school(me) as c:
-        if same := c.execute("select id, question_id from learning.answer where id = %s and person_id = %s", (str(new.id), me.id)).fetchone():
-            return Saved(id=same["id"], question_id=same["question_id"], already=True)
+        if same := c.execute("select id, question_id, late from learning.answer where id = %s and person_id = %s", (str(new.id), me.id)).fetchone():
+            return Saved(id=same["id"], question_id=same["question_id"], already=True, late=bool(same["late"]))
         quiz = a_quiz(c, me, id)
         item = c.execute("""select q.id, x.n, q.kind, q.body, q.key, q.marks, t.code as topic from learning.quiz_question x join learning.question q on q.id = x.question_id
                             join learning.topic t on t.id = q.topic_id where x.quiz_id = %s and q.id = %s""", (str(id), str(new.question_id))).fetchone()
-        if not item or (quiz["place"] == "class" and item["n"] > quiz["shown"]):
+        if not item or (quiz["place"] == "class" and item["n"] > quiz["shown"] and quiz["state"] == "open"):
             raise Refused(404, "There is no such question in this quiz.", code="no_question")
-        if quiz["state"] != "open" or (quiz["due_at"] and datetime.now(UTC) > quiz["due_at"] + GRACE):
-            raise Refused(409, "This quiz is closed. Your answers until now are saved.", code="quiz_closed")
         turn = attempt(c, me, quiz)
         if quiz["place"] == "home" and not turn:
             raise Refused(409, "Start the quiz first.", code="not_started")
-        if turn and turn["sent_at"]:
-            raise Refused(409, "You have handed in this quiz.", code="handed_in")
-        if turn and turn["until"] and datetime.now(UTC) > turn["until"] + GRACE:
-            raise Refused(409, "The time is over. Your answers until now are saved.", code="time_over")
+        now = datetime.now(UTC)
+        late = ("closed" if quiz["state"] != "open" or (quiz["due_at"] and now > quiz["due_at"] + GRACE)
+                else "handed_in" if turn and turn["sent_at"]
+                else "time" if turn and turn["until"] and now > turn["until"] + GRACE else None)
         given = check_given(item["kind"], item["body"], new.given)
-        row = c.execute("""insert into learning.answer (id, school_id, quiz_id, question_id, person_id, session_id, way, given) values (%s, %s, %s, %s, %s, %s, %s, %s)
-                           on conflict (quiz_id, question_id, person_id) do nothing returning id""",
-                        (str(new.id), me.school_id, str(id), str(item["id"]), me.id, quiz["session_id"], new.way, Jsonb(given))).fetchone()
+        row = c.execute("""insert into learning.answer (id, school_id, quiz_id, question_id, person_id, session_id, way, given, late, made_after)
+                           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict do nothing returning id""",
+                        (str(new.id), me.school_id, str(id), str(item["id"]), me.id, quiz["session_id"], new.way, Jsonb(given), late, new.made_after)).fetchone()
         if not row:
-            raise Refused(409, "You have answered this question already.", code="answered")
+            if c.execute("select 1 from learning.answer where quiz_id = %s and question_id = %s and person_id = %s", (str(id), str(item["id"]), me.id)).fetchone():
+                raise Refused(409, "You have answered this question already.", code="answered")
+            raise Refused(409, "This answer cannot be saved. Load the page again and answer once more.", code="answer_id")
         if quiz["place"] == "class" and not turn:
             c.execute("insert into learning.attempt (school_id, quiz_id, person_id) values (%s, %s, %s) on conflict do nothing", (me.school_id, str(id), me.id))
-        judged = mark.judge(item["kind"], item["body"], item["key"], given, item["marks"])
-        save_mark(c, me, row["id"], judged)
+        machine = judged(item["kind"], item["body"], item["key"], given, item["marks"], new.language or quiz["language"])
+        if late:
+            began = turn["started_at"] if turn else None
+            machine = mark.Judged(machine.points, machine.out_of, None, "late", machine.why | {"late": {
+                "reason": late, "made": new.made_after, "suggested": machine.how,
+                "allowed": (turn["until"] - began).total_seconds() if turn and turn["until"] and began else None,
+                "arrived": round((now - began).total_seconds(), 1) if began else None}})
+        save_mark(c, me, row["id"], machine)
         events.record(c, me, "answer.given", session=str(quiz["session_id"]) if quiz["session_id"] else None, person=me.id,
-                      data={"question": str(item["id"]), "topic": item["topic"], "right": judged.correct if judged.final else None, "points": float(judged.points),
-                            "of": float(judged.out_of), "way": new.way, "quiz": str(id), "final": judged.final})
-        return Saved(id=row["id"], question_id=item["id"], already=False)
+                      data={"question": str(item["id"]), "topic": item["topic"], "right": machine.correct if machine.final else None, "points": float(machine.points),
+                            "of": float(machine.out_of), "way": new.way, "quiz": str(id), "final": machine.final, "late": bool(late)})
+        return Saved(id=row["id"], question_id=item["id"], already=False, late=bool(late))
+
+
+class BoardOut(BaseModel):
+    quiz: UUID
+    title: str
+    language: str
+    state: str
+    question: dict[str, Any] | None
+    answers: int
+    students: int
+
+
+@router.get("/quizzes/{id}/board")
+def board(id: UUID, me: Person = need("teacher", "school_admin")) -> BoardOut:
+    """What the big screen of the class shows when no lesson of module 2 runs: the question shown now, without its key, and how many answered it."""
+    with db.school(me) as c:
+        quiz = a_quiz(c, me, id)
+        item = next((i for i in items(c, id, keys=False) if i["n"] == quiz["shown"]), None) if quiz["state"] == "open" and quiz["place"] == "class" else None
+        answers = c.execute("select count(*) as n from learning.answer where quiz_id = %s and question_id = %s", (str(id), str(item["id"]))).fetchone()["n"] if item else 0
+        students = c.execute("select count(*) as n from core.class_student where class_id = %s", (str(quiz["class_id"]),)).fetchone()["n"]
+        return BoardOut(quiz=quiz["id"], title=quiz["title"], language=quiz["language"], state=quiz["state"], question=for_class(item, quiz) if item else None,
+                        answers=answers, students=students)
 
 
 @router.post("/quizzes/{id}/send")
@@ -645,20 +712,27 @@ def send(id: UUID, me: Person = need("student")) -> Mine:
         return mine(c, me, quiz)
 
 
+def for_student(m: dict) -> dict:
+    """What a student sees of a mark: the points, the teacher's note and, for a short text, where his own words showed an idea. Never the key,
+    not even the words of the rubric."""
+    found = (m.get("why") or {}).get("found") or []
+    return m | {"why": {"found": [{"idea": f["idea"], "at": f["at"], "words": f["words"]} for f in found]} if found else {}}
+
+
 @router.get("/quizzes/{id}/result")
 def result(id: UUID, me: Person = need("student")) -> Result:
-    """The marks of a student, only after the teacher has given them free."""
+    """A student's own marks, only after the teacher has given them free, and only to a student who answered: his answers and points, never a key."""
     with db.school(me) as c:
         quiz = a_quiz(c, me, id)
-        if not quiz["released_at"]:
-            raise Refused(409, "Your teacher has not given the marks yet.", code="not_released")
         given = c.execute(f"""select a.question_id, a.given, a.way, m.* from learning.answer a join lateral ({CURRENT} where m.answer_id = a.id order by m.answer_id, m.at desc) m on true
                               where a.quiz_id = %s and a.person_id = %s""", (str(id), me.id)).fetchall()
-        shown = items(c, id, keys=True)
-        for i in shown:
-            i["answers"] = i["right"] = 0
-        return Result(quiz=QuizRow(**quiz, sent=True, started=True), items=shown, answers={str(g["question_id"]): {"given": g["given"], "way": g["way"]} for g in given},
-                      marks={str(g["question_id"]): Marked(**g) for g in given}, points=sum(g["points"] for g in given), out_of=quiz["marks"])
+        if not given:
+            raise Refused(404, "You have no answers in this quiz.", code="no_answers")
+        if not quiz["released_at"]:
+            raise Refused(409, "Your teacher has not given the marks yet.", code="not_released")
+        return Result(quiz=QuizRow(**quiz, sent=True, started=True), items=items(c, id, keys=False),
+                      answers={str(g["question_id"]): {"given": g["given"], "way": g["way"]} for g in given},
+                      marks={str(g["question_id"]): Marked(**for_student(g)) for g in given}, points=sum(g["points"] for g in given if g["final"]), out_of=quiz["marks"])
 
 
 # --- marks: the teacher's yes ---------------------------------------------------------------------------------------------------------------------------------
@@ -720,8 +794,9 @@ def _answer_row(c: psycopg.Connection, id: object) -> AnswerRow:
 
 
 @router.post("/quizzes/{id}/release")
-def release(id: UUID, me: Person = need("teacher")) -> QuizOut:
-    """The teacher's yes for the marks of the whole quiz: from now on each student sees his own. Only when no suggestion is left without a yes."""
+def release(id: UUID, seen: ReleaseIn | None = None, me: Person = need("teacher")) -> QuizOut:
+    """The teacher's yes for the marks of the whole quiz: from now on each student sees his own. Only when no suggestion is left without a yes, and when
+    the page has shown the teacher every calculated mark with the answer as it was written (seen): no mark goes out that no person looked at."""
     with db.school(me) as c:
         quiz = a_quiz(c, me, id)
         if quiz["state"] != "closed":
@@ -730,8 +805,12 @@ def release(id: UUID, me: Person = need("teacher")) -> QuizOut:
                                 where a.quiz_id = %s and not m.final""", (str(id),)).fetchone()["n"]
         if waiting:
             raise Refused(409, f"{waiting} answers still wait for your yes.", "Look at each suggestion and say yes or give other points.", code="marks_waiting")
+        calculated = {str(r["id"]) for r in c.execute(f"""select a.id from learning.answer a join lateral ({CURRENT} where m.answer_id = a.id order by m.answer_id, m.at desc) m on true
+                                                         where a.quiz_id = %s and m.how = 'sum'""", (str(id),)).fetchall()}
+        if unseen := calculated - {str(s) for s in (seen.seen if seen else [])}:
+            raise Refused(409, f"{len(unseen)} calculated marks were not shown to you.", "Look at the calculated marks, then give the marks.", code="calculated_unseen")
         c.execute("update learning.quiz set released_at = coalesce(released_at, now()), released_by = coalesce(released_by, %s) where id = %s", (me.id, str(id)))
-        events.audit(c, me, "marks.released", str(id))
+        events.audit(c, me, "marks.released", str(id), calculated=len(calculated))
         return one_quiz(c, me, id)
 
 
