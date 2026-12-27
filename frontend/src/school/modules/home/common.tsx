@@ -77,3 +77,9 @@ export function usePercent() {
 
 export const STATES = { works: "good", practice: "warning", building: "info" } as const;
 export type State = keyof typeof STATES;
+
+/** The teacher's name in the letters of the page: Eitan, איתן, إيتان. A name that the texts do not know stays as module 1 wrote it. */
+export function useTeacherName() {
+  const soft = useSoft();
+  return (teacher?: { trainer_id: string; name: string } | null) => (teacher ? soft(`home.name.${teacher.trainer_id}`, teacher.name || teacher.trainer_id) : "");
+}

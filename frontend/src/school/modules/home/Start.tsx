@@ -74,7 +74,7 @@ export function Start({ me }: { me: Me }) {
             {first && (
               <a className="uav-btn uav-btn--primary" href={link(first.page!.path)}>
                 {t(`home.step.${first.s.key}`, { n: first.s.n ?? 0 })}
-                <Icon name="play" size={16} />
+                <span className="ks-flip" aria-hidden="true">→</span>
               </a>
             )}
             <a className="uav-btn uav-btn--secondary" href={link("/home/modules")}>{t("home.modules.title")}</a>
@@ -206,7 +206,7 @@ function StepLink({ step, me }: { step: Step; me: Me }) {
     <>
       <span className="ho-step__text">
         <b>{t(`home.step.${step.key}`, { n: step.n ?? 0 })}</b>
-        <span>{page ? t(page.title) : t("home.waits_for", { module: step.module })}</span>
+        <span>{page ? t(page.title) : me.roles.includes("platform_admin") ? t("home.waits_for", { module: step.module }) : t("home.waits_later")}</span>
       </span>
       {step.n !== null && <span className="ho-step__n">{t("home.number", { n: step.n })}</span>}
     </>
@@ -228,7 +228,14 @@ function StepLink({ step, me }: { step: Step; me: Me }) {
 }
 
 function Rows({ kind, rows }: { kind: string; rows: Row[] }) {
-  const { t, date } = useTexts();
+  const { t, date, language } = useTexts();
+  const country = (code: string) => {
+    try {
+      return new Intl.DisplayNames([language], { type: "region" }).of(code) ?? code;
+    } catch {
+      return code;
+    }
+  };
   const [all, setAll] = useState(false);
   const percent = usePercent();
   const soft = useSoft();
@@ -249,7 +256,7 @@ function Rows({ kind, rows }: { kind: string; rows: Row[] }) {
     grades: [{ title: t("home.col.grade"), cell: (r) => t("home.grade", { n: Number(r.grade) }) }, num("classes", "home.col.classes"), num("students", "home.col.students"),
       num("sessions", "home.col.sessions"), pc("attendance", "home.col.attendance"), pc("right", "home.col.right")],
     schools: [{ title: t("home.col.school"), cell: (r) => <span className="ho-room"><span dir="auto">{String(r.name)}</span> {r.built_here ? <Pill kind="warning">{t("home.practice_school")}</Pill> : null}</span> },
-      text("country", "home.col.country"), num("students", "home.col.students"), num("teachers", "home.col.teachers"), num("classes", "home.col.classes"), num("sessions", "home.col.sessions"), when("last")],
+      { title: t("home.col.country"), cell: (r) => country(String(r.country ?? "")) }, num("students", "home.col.students"), num("teachers", "home.col.teachers"), num("classes", "home.col.classes"), num("sessions", "home.col.sessions"), when("last")],
   };
   const shown = all || rows.length <= FIRST + 2 ? rows : rows.slice(0, FIRST);
   return (

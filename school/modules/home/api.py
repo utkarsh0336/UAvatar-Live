@@ -187,7 +187,8 @@ def _period(page: Start, c, school: dict) -> None:
     """The office and the principal: the lessons of the whole school that run now or come next today, one period, not the whole day."""
     _lessons_of(page, c, school, "true", {})
     left = [x for x in page.lessons if x.now != "done"]
-    page.lessons = [x for x in left if x.at == left[0].at] if left else []
+    # one period: the one now or next; after the last one, the last one (done), so that "no lessons today" is said only when there were none
+    page.lessons = [x for x in left if x.at == left[0].at] if left else [x for x in page.lessons if x.at == page.lessons[-1].at]
 
 
 def _to_mark(c, me: Person) -> int:

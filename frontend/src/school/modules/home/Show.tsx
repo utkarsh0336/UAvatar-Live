@@ -5,7 +5,7 @@ import { setLanguage, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Button, Pill, Wrong } from "../../kit/ui";
 import { CutClip } from "./Clip";
-import { pageFor, STATES, useTeacher, type State } from "./common";
+import { pageFor, STATES, useTeacher, useTeacherName, type State } from "./common";
 
 interface ShowLink {
   module: number;
@@ -117,12 +117,13 @@ function ShowLinkView({ item, me }: { item: ShowLink; me: Me }) {
 /** Step 6 until the classroom of module 2 is on main: Eitan as module 1 made him, with a clip of his own, labelled as what it is. */
 function EitanPreview() {
   const { t } = useTexts();
+  const named = useTeacherName();
   const { data } = useTeacher();
   const clip = data?.clips.find((c) => c.id === "talk_open") ?? data?.clips[0];
   if (!data || data.source === "none" || !clip) return null;
   return (
     <div className="ho-preview">
-      <CutClip clip={clip} name={t("home.show.preview", { name: data.name })} auto big />
+      <CutClip clip={clip} name={t("home.show.preview", { name: named(data) })} auto big />
       <p><Pill kind="warning">{t("home.show.preview_label")}</Pill></p>
     </div>
   );

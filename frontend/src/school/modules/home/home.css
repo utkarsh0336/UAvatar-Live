@@ -142,12 +142,19 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 .ho-voice h2 { font-size: var(--uav-fs-xl); }
 .ho-voice .ho-quiet { color: var(--uav-on-violet-muted); }
 .ho-quote { font-size: var(--uav-fs-lg); }
-.ho-voice audio { inline-size: min(100%, 320px); }
+.ho-quote__lang { display: block; color: var(--uav-on-violet-muted); font-size: var(--uav-fs-sm); }
+.ho-player { display: flex; flex: 0 0 auto; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-2); padding-inline-end: var(--uav-s-4); border-radius: 999px; background: rgb(255 255 255 / 0.1); }
+@media (max-width: 560px) { .ho-player { flex: 1 1 100%; flex-wrap: wrap; border-radius: var(--uav-r-md); } }
+.ho-player__line { inline-size: 160px; max-inline-size: 100%; accent-color: var(--uav-violet-300); cursor: pointer; }
+.ho-player__line:focus-visible { outline: 3px solid var(--uav-violet-300); outline-offset: 3px; border-radius: 4px; }
+.ho-player__time { color: var(--uav-on-violet-muted); font-size: var(--uav-fs-sm); font-variant-numeric: tabular-nums; }
 .ho-media { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--uav-s-4); }
 @media (max-width: 560px) { .ho-media { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--uav-s-3); } }
 .ho-clip { display: grid; gap: var(--uav-s-2); }
-.ho-clip video, .ho-clip img, .ho-clip .ho-board__wait { inline-size: 100%; aspect-ratio: 1 / 1; border-radius: var(--uav-r-md); background: var(--uav-violet-50); object-fit: cover; }
+.ho-clip__frame { display: block; overflow: hidden; aspect-ratio: 1 / 1; border-radius: var(--uav-r-md); background: radial-gradient(circle at 50% 28%, var(--uav-violet-100), var(--uav-violet-50) 72%); }
+.ho-clip__frame img, .ho-clip__frame .ho-board__wait { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
 .ho-clip figcaption { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.ho-clip figcaption small { display: block; margin-block-start: 2px; color: var(--uav-muted); font-size: var(--uav-fs-xs); }
 
 @keyframes ho-rise { from { opacity: 0; transform: translateY(8px); } }
 
