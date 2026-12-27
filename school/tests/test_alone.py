@@ -15,7 +15,7 @@ from .test_pages import HOLE, PAGES, asked, files, fits, modules
 
 PEOPLE = ("student1@haifa", "teacher@haifa", "admin@haifa", "parent@haifa", "trustee@haifa", "platform@uavatar", "teacher@cedar")
 MAKER = "teacher@haifa"
-IDS = 4  # of each kind of answer: enough to open the page of one thing, and quick
+IDS = 3  # of each module: enough to open the page of one thing, and quick
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def ids(answer: object) -> list[str]:
 
 def test_every_page_opens_without_module_1(client, as_, one_avatar, alone):
     paths = client.get("/openapi.json").json()["paths"]
-    calls = own_calls({path for path, methods in paths.items() if "get" in methods and not path.endswith(":path}")})
+    calls = own_calls({path for path, methods in paths.items() if "get" in methods and not path.endswith("{path}")})  # a file is asked only when an answer named it
     assert {"/studio/avatars", "/studio/avatars/{id}", "/studio/example", "/studio/queue", "/home/teacher"} <= calls, "it has not read the pages"
     wrong, opened = set(), set()
     for who in PEOPLE:

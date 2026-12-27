@@ -45,7 +45,9 @@ export function Clip({ avatar, item, label, from }: { avatar: string; item: Made
       if (!stopped.current) void v.play().catch(() => undefined);
     });
     seen.observe(c);
-    return () => (seen.disconnect(), cancelAnimationFrame(id), v.pause());
+    v.addEventListener("loadeddata", draw); // its first picture stands there before anybody has scrolled to it
+    draw();
+    return () => (seen.disconnect(), v.removeEventListener("loadeddata", draw), cancelAnimationFrame(id), v.pause());
   }, [url]);
 
   const press = () => {
@@ -58,7 +60,6 @@ export function Clip({ avatar, item, label, from }: { avatar: string; item: Made
   return (
     <figure className="sd-clip">
       <div className="sd-clip__room">
-        {!drawn && <Icon name="play" size={28} />}
         {url && <video ref={film} src={url} muted loop playsInline preload="auto" aria-hidden="true" tabIndex={-1} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />}
         <canvas ref={cut} width={SIDE} height={SIDE} role="img" aria-label={label} />
         {drawn && (
