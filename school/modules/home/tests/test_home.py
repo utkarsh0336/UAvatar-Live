@@ -51,7 +51,8 @@ def test_the_numbers_are_real_and_add_up(client, as_):
     assert n["attendance"]["n"] == round(100 * 7 / 8) and n["right"]["of"] == 42
     office, trustee = numbers(start(client, as_, "admin@haifa")), numbers(start(client, as_, "trustee@haifa"))
     assert office["students"]["n"] == trustee["students"]["n"] == 12
-    assert trustee["lessons_3w"]["n"] == n["lessons_3w"]["n"] and trustee["right"]["n"] == n["right"]["n"]
+    assert trustee["lessons_3w"]["n"] == n["lessons_3w"]["n"], "a lesson of yesterday: its day is over"
+    assert trustee["right"]["of"] == trustee["attendance"]["of"] == 0, "8 students in that lesson: under ten, the trustee sees none of its answers (module 6)"
 
 
 def test_a_teacher_sees_only_the_own_classes(client, as_):
@@ -142,9 +143,47 @@ def test_a_trustee_sees_totals_of_the_shown_grades_only(client, as_, nour):
     shown = {k: sum(g[k] for g in rows) for k in ("students", "classes", "sessions", "came", "expected", "right_n", "marked")}
     assert shown["students"] == 11 and shown["sessions"] >= 1
     assert got["students"]["n"] == shown["students"] and got["classes"]["n"] == shown["classes"] and got["lessons_3w"]["n"] == shown["sessions"]
-    assert got["attendance"]["of"] == shown["expected"] and got["attendance"]["n"] == round(100 * shown["came"] / shown["expected"])
-    assert got["right"]["of"] == shown["marked"] and got["right"]["n"] == round(100 * shown["right_n"] / shown["marked"])
+    assert got["attendance"]["of"] == shown["expected"] and got["attendance"]["n"] == (api._percent(shown["came"], shown["expected"]) or 0)
+    assert got["right"]["of"] == shown["marked"] and got["right"]["n"] == (api._percent(shown["right_n"], shown["marked"]) or 0)
     assert "9S" not in json.dumps(trustee) and "Nour" not in json.dumps(trustee)
+
+
+@pytest.fixture
+def ten():
+    """For one test: a class 8T of ten of the students of Haifa with one ended lesson three days ago: all ten came, each gave two answers, one of them right."""
+    from school import db
+    with db.pool().connection() as c:
+        school = c.execute("select id from core.school where name = 'Haifa Practice School'").fetchone()["id"]
+        year = c.execute("select year_id from core.class where school_id = %s and name = '8A'", (school,)).fetchone()["year_id"]
+        students = [r["id"] for r in c.execute("select id from core.person where school_id = %s and kind = 'student' and left_on is null order by id limit 10", (school,)).fetchall()]
+        subject = c.execute("select id from core.subject where school_id = %s limit 1", (school,)).fetchone()["id"]
+        klass = c.execute("insert into core.class (school_id, year_id, grade, name) values (%s, %s, 8, '8T') returning id", (school, year)).fetchone()["id"]
+        lesson = c.execute("""insert into core.session (school_id, class_id, subject_id, state, planned_at, started_at, ended_at)
+                              values (%s, %s, %s, 'ended', now() - interval '3 days', now() - interval '3 days', now() - interval '3 days' + interval '40 minutes') returning id""",
+                           (school, klass, subject)).fetchone()["id"]
+        for n, p in enumerate(students):
+            c.execute("insert into core.class_student (class_id, person_id, school_id) values (%s, %s, %s)", (klass, p, school))
+            c.execute("insert into core.event (school_id, kind, session_id, person_id) values (%s, 'student.joined', %s, %s)", (school, lesson, p))
+            for q in range(2):
+                c.execute("insert into core.event (school_id, kind, session_id, person_id, data) values (%s, 'answer.given', %s, %s, %s)",
+                          (school, lesson, p, json.dumps({"question": f"ten-{q}", "right": q == 0})))
+    yield {"school": school, "lesson": lesson, "student": students[0]}
+    with db.pool().connection() as c:
+        c.execute("delete from core.class where id = %s", (klass,))
+
+
+def test_a_late_answer_moves_the_principals_page_but_not_the_trustees(client, as_, ten):
+    """Review of module 6: the trustee's numbers come from module 6's kept days. One answer that a classroom box sends later for a lesson of three days ago
+    reaches the principal; the trustee's page stays as he first saw it, so the difference of two readings is never one child's answer."""
+    from school import db
+    trustee, principal = start(client, as_, "trustee@haifa"), start(client, as_, "principal@haifa")
+    assert numbers(trustee)["right"]["of"] == 20 and numbers(trustee)["attendance"]["of"] == 10, "the lesson of ten is a block of its own"
+    with db.pool().connection() as c:
+        c.execute("insert into core.event (school_id, kind, session_id, person_id, data) values (%s, 'answer.given', %s, %s, %s)",
+                  (ten["school"], ten["lesson"], ten["student"], json.dumps({"question": "ten-late", "right": True})))
+    after, now = start(client, as_, "trustee@haifa"), start(client, as_, "principal@haifa")
+    assert numbers(now)["right"]["of"] == numbers(principal)["right"]["of"] + 1, "the principal sees the late answer"
+    assert (after["numbers"], after["tables"], after["hidden"]) == (trustee["numbers"], trustee["tables"], trustee["hidden"]), "the trustee's page does not move"
 
 
 def test_a_trustee_of_a_tiny_school_sees_no_percentages(client, as_, monkeypatch):

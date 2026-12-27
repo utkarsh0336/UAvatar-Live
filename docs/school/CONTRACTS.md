@@ -55,6 +55,7 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `learning.topics(c, subject_id, grade=None)` | M05, first hour | list of `{"code", "name", "grade"}` | the three topics of `demo.py` |
 | `reports.levels(c, student_id)` | M06, 6.1 | `{topic code: {"level": 0 to 1, "answers": n}}`; fewer than 5 answers: the topic is missing | `{}` |
 | `reports.pdf(html, landscape=False)` | M06, 6.4 | bytes of a PDF, A4 | `None`: the browser prints |
+| `reports.trustee_classes(c, since, until=None)` | M06, 6.4 | for the trustee: `{class id: {"lessons", "present", "expected", "answers", "right", "wrong"}}` of the days that are over from `since` (a date) to `until` (default yesterday at the school), as module 6 kept each day the first time it was asked for. `lessons`: all lessons held; the rest only of lessons with at least ten students there and ten who answered. A late mark or answer never changes them | `{}` |
 | `access.settings(c, person_id)` | M08, 8.2 | `{"captions": {...}, "text_size": 1.0, "contrast": False, "more_time": 1.0, "speech": 1.0, "simple": False, "answer_by": [...]}` | `{}` |
 | `box.mode(c, session_id)` | M09, 9.3 | `online`, `weak` or `offline` | `"online"` |
 | `licences.allows(c, school_id, what)` | M12, 12.1 | True for `session`, `student`, `camera`, `assistant`, `api` | `True` in practice |
