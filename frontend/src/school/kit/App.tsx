@@ -57,6 +57,7 @@ function Head({ me }: { me?: Me }) {
     <header className="ks-header">
       <a className="ks-logo" href={link("/")}><Brand tone="dark" /></a>
       <div className="ks-header__end">
+        <Offered name="box.Line" me={me} />
         <select className="ks-language" aria-label={t("kit.language")} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
           {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
         </select>
