@@ -7,6 +7,7 @@ answer goes on the list for the human teacher: only the words of the question an
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -112,9 +113,13 @@ class Talk:
             await self.call.typed(str(m["text"])[:contents.MOST_QUESTION])
 
     def _rest_ready(self, call: Call) -> None:
+        """In a thread of its own; it ends with the talk, also when the page is only closed."""
+        here = lambda: self.call is call and not call.ended  # noqa: E731
         call.hands.warm()
         for text in turns.FIXED:
-            if self.call is not call or not self.speech.there():
+            while here() and (call.state != "quiet" or call.listener.speaking):
+                time.sleep(0.1)  # nobody waits for his answer because of it
+            if not here() or not self.speech.there():
                 return
             if not call.hands.ready(text, "calm"):
                 self.speech.keep(text, tone_of(text, mood=self.session.lesson.mood))
@@ -142,8 +147,10 @@ class Talk:
 
         def warm() -> dict | None:
             """Before his first "Hello": everything is loaded, and his short beginnings are there."""
+            if not self.speech.there():
+                return None
             first = [t for t in ("What is your name?", *turns.SAY["begin"]) if not self.speech.ready(t, toned(t, "calm"))]
-            return self.speech.warm_talk(first, lesson.mood) if first and self.speech.there() else None
+            return self.speech.warm_talk(first, lesson.mood) if first else None
 
         practice = [p for p in (self.speech.practice(), "the knowledge of this PC" if self.source.name == "local" else "") if p]
         return Hands(hear=hear, think=think, speak=lambda text, tone, take=0, pace=1.0: self.speech.speak(text, toned(text, tone), take=take, pace=pace),

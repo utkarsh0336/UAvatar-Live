@@ -495,12 +495,15 @@ class SecondRound(unittest.TestCase):
             time.sleep(0.6)
             return knowledge.Reply(kind="about the lesson", sure=True, sentences=["The answer is here, " + q.split()[-1]])
         begins = turns.SAY["begin"]
-        call = self.talk(*(f"What does the number mean in line {n}?" for n in ("one", "two", "three")), think=late, ready=lambda t, tone: t in begins)
+        three = [f"What does the number mean in line {n}?" for n in ("one", "two", "three")]
+        self.assertFalse(set(begins) & {d["text"] for d in self.says(self.talk(three[0], think=late, ready=lambda t, tone: True))}, "0.6 s: nobody misses anything yet")
+        with mock.patch("trainer.live.call.BEGIN_BY", 0.2):
+            call = self.talk(*three, think=late, ready=lambda t, tone: t in begins)
         said = [d["text"] for d in self.says(call)]
         used = [s for s in said if s in begins]
         self.assertEqual((len(used), len(set(used))), (3, 3), "each time, and never the same")
         self.assertTrue(all(t < 0.5 for t in call.first["sound"]), call.first)
-        with mock.patch("trainer.live.call.BEGIN_AFTER", 3.0):  # as if it was begun in the pause already, also on a slow machine
+        with mock.patch("trainer.live.call.BEGIN_BY", 4.0):  # as if it was begun in the pause already, also on a slow machine
             call = self.talk("What does three x mean?", ready=lambda t, tone: True)
         self.assertFalse(set(begins) & {d["text"] for d in self.says(call)}, "the answer is ready: no beginning")
         call = self.talk("What does the number mean in line one?", think=late)
@@ -528,6 +531,23 @@ class SecondRound(unittest.TestCase):
                 break
             await asyncio.sleep(0.02)
         await call.close()
+
+    def test_what_is_laid_ready_ends_with_the_talk(self):
+        import threading
+        from types import SimpleNamespace as S
+        kept: list[str] = []
+        call = S(ended=False, state="speaking", listener=S(speaking=False), hands=S(warm=lambda: None, ready=lambda text, tone: False))
+        its = S(call=call, speech=S(there=lambda: True, keep=lambda text, tone: kept.append(text)), session=S(lesson=S(mood="cheerful")))
+        thread = threading.Thread(target=talk.Talk._rest_ready, args=(its, call), daemon=True)
+        thread.start()
+        thread.join(0.3)
+        self.assertTrue(thread.is_alive() and not kept, "he speaks: his answer goes first")
+        call.ended = True  # the page was only closed
+        thread.join(3)
+        self.assertFalse(thread.is_alive())
+        call.ended, call.state = False, "quiet"
+        talk.Talk._rest_ready(its, call)
+        self.assertEqual(kept, list(turns.FIXED))
 
     def test_the_answer_is_begun_in_the_pause(self):
         async def go():
@@ -583,6 +603,18 @@ class SecondRound(unittest.TestCase):
         self.assertLess(max(inside), min(new))
         self.assertLess(max(new), min(important))
 
+    def test_he_says_that_he_is_no_real_person(self):
+        never = type("Door", (), {"ask": staticmethod(lambda asked: self.fail("this is never left to a model or a door"))})()
+        place = knowledge.Place(lesson="l", title="t", step="s")
+        for text in ("Are you a real person?", "are you real", "Are you human?", "Are you a robot?", "are you an AI", "Am I talking to a real person?", "Who are you?", "What are you?"):
+            for before in ([], ["I am an AI teacher."]):
+                reply = knowledge.answer(never, knowledge.Asked(question=text, place=place, before=before), [])
+                self.assertTrue(reply.sure and "not a real person" in " ".join(reply.sentences) and "AI" in " ".join(reply.sentences), text)
+        for text in ("Is five a real number?", "Is this a real scale?", "How do computers solve it?", "What are you doing with the five?"):
+            self.assertIsNone(knowledge.REAL.search(text), text)
+        said = [d["text"] for d in self.says(self.talk("Are you a real person?"))]
+        self.assertEqual(said, knowledge.WHO[0], "and nothing is passed on")
+
     def test_the_three_talks_for_the_card(self):
         three = [s for s in students.students() if s.kind == "talk"]
         self.assertEqual([s.name for s in three], ["Dana", "Ben", "Noa"])
@@ -590,6 +622,19 @@ class SecondRound(unittest.TestCase):
         self.assertLessEqual({"Okay okay.", "Stop, I got it.", "Bye."}, {s.say for s in three[1].steps})
         self.assertTrue(any("slower" in s.say for s in three[2].steps) and sum("..." in s.say for s in three[2].steps) >= 3)
         self.assertEqual(len({s.voice for s in three}), 3)
+
+    def test_on_the_card_the_program_of_the_stand_in_speaks_for_the_students(self):
+        import base64
+        asked = []
+
+        def ask(self, kind, q):
+            asked.append((kind, q["voice"]))
+            self._locks[kind]  # only the kinds that the program knows
+            return {"wav": base64.b64encode(voice("Hello there.", "calm", word=0.3).sound).decode()} if q["voice"] == "af_bella" else {"problem": "KeyError"}
+        with mock.patch.dict(students.VOICE, {"speech": speech.Speech()}), mock.patch.object(speech.Speech, "_ask", ask):
+            heard, fine, rate = students.Voices(False, "gpu").student("Hello there.", students.Student("talk", "Ben", voice="am_puck"))
+        self.assertEqual(asked, [("speak", "am_puck"), ("speak", "af_bella")], "a voice that is not there: the other one")
+        self.assertTrue(0.4 < len(heard) / RATE < 0.8 and abs(len(heard) / RATE - len(fine) / rate) < 0.02, "it begins with the first sound of the voice")
 
 
 def knowledge_server_as_source():
@@ -765,13 +810,16 @@ class _NoSpeech:
     def kind(self) -> str:
         return "none"
 
+    def there(self) -> bool:
+        return False
+
     def practice(self) -> str:
         return "none"
 
     def hear_sure(self, sound, hint=""):
         return None, 0.0
 
-    def speak(self, text, tone="calm", own=True):
+    def speak(self, text, tone="calm", own=True, take=0, pace=1.0):
         return Spoken(b"", 1.0, ())
 
 

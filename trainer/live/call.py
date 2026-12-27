@@ -43,7 +43,8 @@ HARD_END = 3.0  # seconds of silence: the turn is over in any case
 THINKS = 1.0  # seconds without an answer: he looks as if he thinks
 NUDGE = 6.0  # seconds of silence after his question to the student
 AHEAD = 0.25  # seconds: a sentence is sent so long before it is to be heard
-BEGIN_AFTER = 0.15  # seconds after the end of a turn: is the answer not there by then, he begins with a short sentence that is ready
+BEGIN_BY, BEGIN_AFTER = 1.4, 0.15  # seconds after the student's voice, and at least after the end of the turn: is the answer not there by then, he begins with a
+# short sentence that is ready. Not sooner: a "Good question." before every answer would sound made
 SLOWER, AGAIN, PATIENT = 1.18, 1.05, 1.06  # so many times as long: after "slower", said again, and everything else after somebody asked for it slower
 
 
@@ -516,7 +517,7 @@ class Call:
 
     async def _begin_with(self, turn: str, first: asyncio.Future, text: str, word: str) -> bool:
         """The answer is not there in time: a short beginning that was made before the talk, each one once until all were heard. Never when the answer is ready anyway."""
-        await asyncio.wait({first}, timeout=BEGIN_AFTER)
+        await asyncio.wait({first}, timeout=max(BEGIN_AFTER, BEGIN_BY - (self.now() - self.voice_end)))
         if first.done():
             return False
         echo = f"The {word}?"

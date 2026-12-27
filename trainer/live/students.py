@@ -213,7 +213,9 @@ class Voices:
     def _student(self, text: str, s: Student) -> tuple[np.ndarray, np.ndarray, int]:
         if self.kind == "gpu":  # the program of his stand-in is loaded anyway: another voice of it
             import base64
-            made, r = sound.open_wav(base64.b64decode(VOICE["speech"]._ask("speak", {"speak": text, "speed": 1.0 + 0.05 * s.rate, "voice": s.voice})["wav"]))
+            asked = {"speak": text, "speed": 1.0 + 0.05 * s.rate}
+            said = VOICE["speech"]._ask("speak", asked | {"voice": s.voice})
+            made, r = sound.open_wav(base64.b64decode((said if "wav" in said else VOICE["speech"]._ask("speak", asked | {"voice": "af_bella"}))["wav"]))
             fine = (made * s.loud).astype(np.float32)
             return sound.slower_rate(fine, r, RATE), fine, r
         if self.text_only:
