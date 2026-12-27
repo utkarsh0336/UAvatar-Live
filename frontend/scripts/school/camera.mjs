@@ -1,13 +1,16 @@
 /**
  * What the classroom camera (module 10) does, tried in the installed Chrome while `python -m school` runs:
  * off for the teacher, the practice pictures, the office switches it on, the teacher counts in a running lesson, everybody sees the sign, and it goes off again.
+ * Then every page in three languages, on a computer and on a phone.
  *
  *   node scripts/school/camera.mjs [folder for pictures]
- *   MEASURE=<folder> node scripts/school/camera.mjs      only measures: counts the pictures of scripts/school/camera/room.py and compares with truth.json
+ *   MEASURE=<folder> node scripts/school/camera.mjs      first measures: counts the pictures of scripts/school/camera/room.py and compares with truth.json
+ *   PARTS=measure,flow,pages                             only these parts
  *
  * IT NEVER OPENS A REAL CAMERA. Chrome gets a camera that is a file: the practice pictures of the page, drawn by a computer. Without that file it does not start.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createServer } from "node:net";
@@ -18,8 +21,10 @@ const here = dirname(fileURLToPath(import.meta.url)), repo = join(here, "../../.
 const fromFile = () => { try { return Number(Buffer.from(readFileSync(join(repo, ".module")).filter((b) => b !== 0)).toString("latin1").match(/\d{1,2}/)?.[0] ?? 0); } catch { return 0; } };
 const number = Number(basename(repo).match(/^M(\d\d)/)?.[1] ?? fromFile());
 const BASE = process.env.BASE_URL ?? `http://127.0.0.1:${process.env.SCHOOL_PAGE ?? 5300 + number}/school.html`, ORIGIN = new URL(BASE).origin;
-const OUT = process.argv[2] ?? "", WORK = mkdtempSync(join(OUT || tmpdir(), "camera-"));
+const OUT = process.argv[2] ?? "", PARTS = (process.env.PARTS ?? "measure,flow,pages").split(",");
 if (OUT) mkdirSync(OUT, { recursive: true });
+const WORK = mkdtempSync(join(OUT || tmpdir(), "camera-"));
+const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const PRACTICE = join(repo, "frontend/src/school/modules/camera/practice");
 
 for (let said = false; ; said = true) { // one check at a time on a PC, as verify-school.mjs
@@ -106,14 +111,15 @@ async function person(name, { language = "en", viewport = { width: 1366, height:
   await page.goto(BASE);
   return { page, context, api, go, see, gone, picture };
 }
-const finish = async () => {
-  await browser.close();
-  rmSync(WORK, { recursive: true, force: true });
-  console.log(failed ? `${failed} faults` : "PASS  all");
-  process.exit(failed ? 1 : 0);
+/** One part after the other; a part that breaks off is a fault, and the next one goes on. */
+const part = async (name, work) => {
+  if (!PARTS.includes(name)) return;
+  console.log(`--- ${name}`);
+  await work().catch((e) => check(false, `${name} broke off`, String(e.stack ?? e).slice(0, 600)));
 };
 
-if (process.env.MEASURE) {
+await part("measure", async () => {
+  if (!process.env.MEASURE) return;
   const folder = process.env.MEASURE, truth = JSON.parse(readFileSync(join(folder, "truth.json"), "utf8")), teacher = await person("teacher@haifa");
   const rows = [];
   for (const name of readdirSync(folder).filter((f) => f in truth)) {
@@ -136,12 +142,21 @@ if (process.env.MEASURE) {
   for (const n of [...new Set(rows.map((r) => r.hands))].sort()) console.log(`${n} hands: right in ${share(rows.filter((r) => r.hands === n), (r) => one(r, "hands"))} pictures`);
   const sum = (f) => rows.reduce((a, r) => a + f(r), 0);
   console.log(`all: both numbers right in ${share(rows, (r) => one(r, "people") && one(r, "hands"))} pictures; people ${sum((r) => r.people)}, counted ${sum((r) => r.seen.people)}; hands ${sum((r) => r.hands)}, counted ${sum((r) => r.seen.hands)}; median ${rows.map((r) => r.seen.ms).sort((a, b) => a - b)[rows.length >> 1]} ms a picture`);
-  await finish();
-}
+  await teacher.context.close();
+});
 
-// 1. Off: the teacher sees it, and who can switch it on
 const teacher = await person("teacher@haifa"), office = await person("admin@haifa"), student = await person("student1@haifa");
 const eightA = (await teacher.api("GET", "/camera/state")).data.classes.find((g) => g.name === "8A").id;
+const newLesson = async () => {
+  const today = (await teacher.api("GET", "/classroom/today")).data;
+  const lesson = (await teacher.api("POST", "/classroom/sessions", { class_id: eightA, lesson_id: today.lessons[0].id })).data;
+  await teacher.api("POST", `/classroom/sessions/${lesson.id}/do`, { what: "start" });
+  await student.api("POST", "/classroom/join", { code: lesson.code, way: "code" });
+  return lesson;
+};
+
+await part("flow", async () => {
+// 1. Off: the teacher sees it, and who can switch it on
 await office.api("PUT", `/camera/classes/${eightA}`, { on: false, why: "" });
 sent.length = 0;
 await teacher.go("/camera");
@@ -177,10 +192,7 @@ check(log.what === "on" && log.who === "Ruth Halevi" && log.why === "Large class
 await office.picture("4-office-on");
 
 // 4. A lesson runs, the teacher starts the camera with a click
-const today = (await teacher.api("GET", "/classroom/today")).data;
-const lesson = (await teacher.api("POST", "/classroom/sessions", { class_id: eightA, lesson_id: today.lessons[0].id })).data;
-await teacher.api("POST", `/classroom/sessions/${lesson.id}/do`, { what: "start" });
-await student.api("POST", "/classroom/join", { code: lesson.code, way: "code" });
+const lesson = await newLesson();
 await student.go(`/classroom/class/${lesson.id}`);
 const bigScreen = await teacher.context.newPage(), consolePage = await teacher.context.newPage();
 for (const [p, path] of [[bigScreen, "screen"], [consolePage, "console"]]) await p.goto(`${BASE}#/classroom/${path}/${lesson.id}`);
@@ -254,8 +266,71 @@ await teacher.page.getByRole("button", { name: "Start the camera" }).click();
 await teacher.see("The camera is counting now", 30000);
 await teacher.api("POST", `/classroom/sessions/${lesson.id}/do`, { what: "end" });
 check(await teacher.see("The lesson is over, so the camera is off.", 10000), "the end of the lesson switches it off");
-await office.api("PUT", `/camera/classes/${eightA}`, { on: false, why: "" });
+await bigScreen.close();
+await consolePage.close();
+});
+
+// 9. Every page in three languages, on a computer and on a phone, off and while it counts
+await part("pages", async () => {
+  const lesson = await newLesson(), text = Object.fromEntries(["en", "he", "ar"].map((l) => [l, JSON.parse(readFileSync(join(PRACTICE, `../texts/${l}.json`), "utf8"))]));
+  const look = async (page, where, width) => {
+    await page.waitForTimeout(300);
+    const found = await page.evaluate((width) => ({ wide: document.documentElement.scrollWidth - width, keys: [...new Set(document.body.innerText.match(/\b(camera|problem)(\.[a-z_]+)+\b/g) ?? [])], holes: [...new Set(document.body.innerText.match(/\{\w+\}/g) ?? [])] }), width);
+    await page.evaluate(AXE);
+    const { violations } = await page.evaluate(() => window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
+    const wrong = [found.wide > 0 && `${found.wide} px too wide`, ...found.keys, ...found.holes, ...violations.map((v) => `${v.id} (${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")})`)].filter(Boolean);
+    check(!wrong.length, where, wrong);
+    if (OUT) await page.screenshot({ path: join(OUT, `${where.replace(/[^\w]+/g, "_")}.png`), fullPage: true });
+  };
+  for (const language of ["en", "he", "ar"])
+    for (const [screen, viewport] of Object.entries({ computer: { width: 1366, height: 768 }, phone: { width: 390, height: 844 } })) {
+      const t = text[language], here = `${language}, ${screen}`, w = viewport.width;
+      const [a, b, c] = [await person("teacher@haifa", { language, viewport }), await person("admin@haifa", { language, viewport }), await person("student1@haifa", { language, viewport })];
+      await office.api("PUT", `/camera/classes/${eightA}`, { on: false, why: "" });
+      await a.go("/camera");
+      await a.see(t["camera.off"]);
+      await a.page.getByRole("button", { name: t["camera.try.go"] }).click();
+      check(await a.see(t["camera.try.right"], 60000), `the practice picture, ${here}`);
+      await look(a.page, `teacher off, ${here}`, w);
+      await b.go("/camera");
+      await b.see(t["camera.log.title"]);
+      await b.page.getByRole("button", { name: t["camera.switch.on_for"].replace("{class}", "8A") }).click();
+      await b.page.getByRole("dialog").getByRole("button", { name: t["camera.switch.on"], exact: true }).click();
+      await look(b.page, `office dialog, ${here}`, w);
+      await b.page.getByRole("dialog").getByRole("textbox").fill("Large class");
+      await b.page.getByRole("dialog").getByRole("button", { name: t["camera.switch.on"], exact: true }).click();
+      await b.see("Large class");
+      await look(b.page, `office, ${here}`, w);
+      await a.go("/camera");
+      await a.page.getByRole("button", { name: t["camera.start"] }).click();
+      await a.see(t["camera.sign.now"], 60000);
+      await a.page.getByLabel(t["camera.show"]).check();
+      await a.page.waitForTimeout(3500);
+      await look(a.page, `teacher counting, ${here}`, w);
+      await c.go(`/classroom/class/${lesson.id}`);
+      check(await c.see(t["camera.sign.class"]), `the sign for the student, ${here}`);
+      await look(c.page, `student, ${here}`, w);
+      const console_ = await a.context.newPage();
+      await console_.setViewportSize(viewport);
+      await console_.goto(`${BASE}#/classroom/console/${lesson.id}`);
+      check(await console_.locator(".cam-console b").waitFor({ timeout: 20000 }).then(() => true, () => false), `the hands in the console, ${here}`);
+      await look(console_, `console, ${here}`, w);
+      await console_.goto(`${BASE}#/classroom/screen/${lesson.id}`);
+      await console_.reload();
+      check(await console_.getByText(t["camera.sign.class"]).waitFor({ timeout: 20000 }).then(() => true, () => false), `the sign on the big screen, ${here}`);
+      if (OUT) await console_.screenshot({ path: join(OUT, `screen_${language}_${screen}.png`) });
+      await c.go("/camera/sheet");
+      await c.see("Apache-2.0");
+      await look(c.page, `sheet, ${here}`, w);
+      for (const p of [a, b, c]) await p.context.close();
+    }
+  await office.api("PUT", `/camera/classes/${eightA}`, { on: false, why: "" });
+  await teacher.api("POST", `/classroom/sessions/${lesson.id}/do`, { what: "end" });
+});
 
 check(away.length === 0, "nothing went to another address, from no page and no worker", [...new Set(away)].slice(0, 5));
 check(mistakes.length === 0, "no mistake in the console", mistakes.slice(0, 5));
-await finish();
+await browser.close();
+rmSync(WORK, { recursive: true, force: true });
+console.log(failed ? `${failed} faults` : "PASS  all");
+process.exit(failed ? 1 : 0);
