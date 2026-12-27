@@ -288,7 +288,7 @@ function Docs({ me }: { me: Me }) {
           <div className="lk-call">
             <h2 className="lk-call__head">
               <span className="lk-method">GET</span>
-              <code dir="ltr">{`/links/v1${c.path}`}</code>
+              <code dir="ltr">{`/links/v1/${c.path.slice(1)}`}</code>
             </h2>
             <p>{t(`links.docs.call_${c.id}`)}</p>
             <p className="lk-needs">
@@ -371,16 +371,16 @@ function Lists({ me }: { me: Me }) {
   const busy = share !== undefined;
   const check = (f: File) => {
     setFile(f), setPreview(undefined), setDone(undefined), setWrong(undefined), setPage(1), setShare(0);
-    upload<Preview>("/links/lists/preview", [f], { name: "file", progress: setShare }).then(
-      (p) => (setShare(undefined), setPreview(p)),
+    upload("/links/lists/preview", [f], { name: "file", progress: setShare }).then(
+      (p) => (setShare(undefined), setPreview(p as Preview)),
       (e) => (setShare(undefined), setWrong(refused(e))),
     );
   };
   const bring = () => {
     if (!file || !preview) return;
     setShare(0);
-    upload<{ counts: Preview["counts"] }>("/links/lists/import", [file], { name: "file", fields: { plan: preview.plan }, progress: setShare }).then(
-      (a) => (setShare(undefined), setDone(a.counts), setPreview(undefined), setFile(undefined), tell(t("kit.saved")), facts.again()),
+    upload("/links/lists/import", [file], { name: "file", fields: { plan: preview.plan }, progress: setShare }).then(
+      (a) => (setShare(undefined), setDone((a as { counts: Preview["counts"] }).counts), setPreview(undefined), setFile(undefined), tell(t("kit.saved")), facts.again()),
       (e) => (setShare(undefined), setWrong(refused(e))),
     );
   };

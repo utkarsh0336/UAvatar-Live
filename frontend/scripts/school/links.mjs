@@ -130,6 +130,35 @@ try {
     await picture(admin.page, "9-keys-admin-en");
     await admin.context.close();
   }
+
+  // 5. The walk of the show (step 10, what the school office sees): every page of the part as the office and as UAvatar's admin,
+  //    in three languages, on a laptop, a large screen and a phone. Nothing wider than the screen, no text without its translation.
+  if (!process.env.NO_WALK) {
+    const SCREENS = { laptop: LAPTOP, large: { width: 1920, height: 1080 }, phone: PHONE };
+    const WALK = { "admin@haifa": ["/links", "/links/keys", "/links/docs", "/links/lists", "/links/accounts"], "platform@uavatar": ["/links", "/links/keys", "/links/docs"] };
+    for (const [who, paths] of Object.entries(WALK))
+      for (const language of ["en", "he", "ar"])
+        for (const [screen, viewport] of Object.entries(SCREENS)) {
+          const { page, context } = await open(who, language, paths[0], viewport);
+          const bad = [];
+          for (const path of paths) {
+            await page.goto(`${BASE}#${path}`);
+            await page.waitForFunction(() => document.querySelector("main h1") && !document.querySelector(".ks-busy"), null, { timeout: 10000 });
+            await page.waitForTimeout(150);
+            const seen = await page.evaluate(() => ({
+              wide: document.documentElement.scrollWidth - innerWidth,
+              unfilled: (document.body.innerText.match(/\{[a-z_]+\}|\b(?:links|problem)\.[a-z_.]+\b/g) ?? []).slice(0, 3),
+              dir: document.documentElement.dir,
+            }));
+            if (seen.wide > 1) bad.push(`${path} is ${seen.wide}px wider than the screen`);
+            if (seen.unfilled.length) bad.push(`${path} shows ${seen.unfilled.join(", ")}`);
+            if (seen.dir !== (language === "en" ? "ltr" : "rtl")) bad.push(`${path} runs ${seen.dir}`);
+            await picture(page, `walk-${who.split("@")[0]}-${language}-${screen}${path.replaceAll("/", "-")}`);
+          }
+          check(!bad.length, `${who}, ${language}, ${screen} ${viewport.width}x${viewport.height}: ${paths.length} pages${bad.length ? `: ${bad.join("; ")}` : ""}`);
+          await context.close();
+        }
+  }
 } catch (e) {
   check(false, `the flow went on: ${e.message.split("\n")[0]}`);
 } finally {

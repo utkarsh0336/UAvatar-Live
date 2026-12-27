@@ -121,7 +121,7 @@ export async function download(path: string, name: string): Promise<void> {
 /** One call of the interface, as another program makes it: only with the key, without the sign-in of this page. The key is kept nowhere. */
 export async function tryCall(path: string, key: string): Promise<{ status: number; body: string }> {
   try {
-    const answer = await fetch(`/school-api/links/v1${path}`, { credentials: "omit", headers: { Authorization: `Bearer ${key.trim()}` } });
+    const answer = await fetch(`/school-api/links/v1/${path.startsWith("/") ? path.slice(1) : path}`, { credentials: "omit", headers: { Authorization: `Bearer ${key.trim()}` } });
     const type = answer.headers.get("content-type") ?? "";
     const body = type.includes("json") ? JSON.stringify(await answer.json(), null, 2) : `${type} · ${(await answer.blob()).size} bytes`;
     return { status: answer.status, body };
