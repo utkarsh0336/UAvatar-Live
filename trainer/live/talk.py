@@ -92,7 +92,7 @@ class Talk:
         if what == "open":
             if self.call:
                 await self.call.close()
-            hands = self._hands()
+            hands = self._hands(bool(m.get("lesson", True)))
             await asyncio.to_thread(hands.lessons)  # the door says in its first answer what it is
             hands.door = contents.door_of(self.source)
             self.call = Call(hands, self.send, teacher=self.session.lesson.teacher, mood=self.session.lesson.mood, in_lesson=bool(m.get("lesson", True)),
@@ -124,8 +124,15 @@ class Talk:
             if not call.hands.ready(text, "calm"):
                 self.speech.keep(text, tone_of(text, mood=self.session.lesson.mood))
 
-    def _hands(self) -> Hands:
+    def _hands(self, in_lesson: bool = True) -> Hands:
         lesson = self.session.lesson
+
+        def lesson_says() -> list[str]:
+            """In the lesson only what was said until now; in a talk alone, the whole lesson."""
+            if lessons() is False:
+                return []
+            place, _ = self._place(self.session.stroke or At(step=lesson.steps[0].id, part=0, stroke=0))
+            return place.said + ([] if in_lesson else place.later)
 
         def think(question: str, said: list[str], before: list[str] = ()) -> contents.Reply:
             at = self.session.stroke or At(step=lesson.steps[0].id, part=0, stroke=0)
@@ -149,13 +156,13 @@ class Talk:
             """Before his first "Hello": everything is loaded, and his short beginnings are there."""
             if not self.speech.there():
                 return None
-            first = [t for t in ("What is your name?", *turns.SAY["begin"]) if not self.speech.ready(t, toned(t, "calm"))]
+            first = [t for t in ("What is your name?", *(t for what in turns.WAITING for t in turns.SAY[what])) if not self.speech.ready(t, toned(t, "calm"))]
             return self.speech.warm_talk(first, lesson.mood) if first else None
 
         practice = [p for p in (self.speech.practice(), "the knowledge of this PC" if self.source.name == "local" else "") if p]
         return Hands(hear=hear, think=think, speak=lambda text, tone, take=0, pace=1.0: self.speech.speak(text, toned(text, tone), take=take, pace=pace),
-                     ready=lambda text, tone: self.speech.ready(text, toned(text, tone)), warm=warm,
-                     lessons=lessons, practice=" and ".join(practice), voice=self.speech.kind(), door=contents.door_of(self.source))
+                     ready=lambda text, tone: self.speech.ready(text, toned(text, tone)), readings=lambda text, tone: self.speech.readings(text, toned(text, tone)), warm=warm,
+                     lessons=lessons, lesson_says=lesson_says, practice=" and ".join(practice), voice=self.speech.kind(), door=contents.door_of(self.source))
 
     async def take(self, w: Waiting) -> None:
         if len(self.queue) >= MOST_WAITING:

@@ -135,14 +135,14 @@ class TheLanguageModel(unittest.TestCase):
             asked = []
 
             def post(address, body, seconds):
-                asked.append(address.rsplit("/", 1)[-1])
+                asked.append("leaves" if body and body.get("keep_alive") == 0 else address.rsplit("/", 1)[-1])
                 return {"models": [{"name": "qwen3.5:4b", "size_vram": on_the_card}]} if body is None else {"message": {"content": "{}"}}
             with (self.subTest(on_the_card=on_the_card, a_job=a_job, room=room), mock.patch.object(knowledge, "_post", post),
                   mock.patch.object(knowledge, "card_is_taken", return_value=a_job), mock.patch.object(knowledge, "taken", return_value=room)):
                 self.assertEqual(knowledge.Local().stands_aside(), goes)
                 asked.clear()
                 knowledge.Local().warm()
-                self.assertEqual(("generate" in asked, asked[-1]), (goes, "chat"))
+                self.assertEqual(("leaves" in asked, asked[-1]), (goes, "chat"))
         with mock.patch.object(knowledge, "_post", side_effect=knowledge.NoAnswer("there is none")), mock.patch.object(knowledge, "card_is_taken", return_value=False):
             self.assertFalse(knowledge.Local().stands_aside())
 

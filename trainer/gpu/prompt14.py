@@ -455,14 +455,15 @@ def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | Non
             middle_jobs(a, folder, pictures, run)
             upload_jobs(run, shown)
             return [cloud.gpu_step("d", "pictures", {"run": run}, shown, dollars=most)]
-        if talk:  # HIS TALK alone, for the judges of the talk: three short talks in one start, with its own wall inside d; not one of the two rounds
+        if talk:  # HIS TALK alone, for the judges of the talk and the owner's page: four talks in one start, with its own wall inside d; not one of the two rounds
             if why := cloud.in_order(book, "d", "talk"):
                 raise cloud.Refused(why)
             most = cloud.walls()["STEPS"].get("d_talk")
             if not most:
                 raise cloud.Refused("The wall of d's talk (steps.d_talk) is not in the private walls file: nothing starts without it.")
-            upload_avatar(folder, shown)
-            return [cloud.gpu_step("d", "talk", {"run": "d-talk", "minutes": 0, "only": "talk"}, shown, dollars=most)]
+            n = sum(s["step"] == "d" and s["word"] == "talk" for s in book["steps"])
+            upload_avatar(folder, shown)  # a new folder each time: the recordings that were judged before stay where they are
+            return [cloud.gpu_step("d", "talk", {"run": f"d-talk{n + 1}" if n else "d-talk", "minutes": 0, "only": "talk"}, shown, dollars=most)]
         if not clips:
             raise cloud.Refused("Step d needs the clips that the judges sent back: --clips wait_1,ask_1")
         if clips == ["film"]:  # after the new tries are fetched, judged and chosen: the film again, if one of its clips was made again

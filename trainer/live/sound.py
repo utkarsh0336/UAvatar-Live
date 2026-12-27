@@ -168,6 +168,31 @@ def trimmed(sound: np.ndarray, rate: int) -> tuple[np.ndarray, float]:
     return np.pad(out, (0, max(0, min(end, a + len(sound)) - a - len(out)))), a / rate
 
 
+def spaced(sound: np.ndarray, rate: int, at: list[tuple[float, float]]) -> tuple[np.ndarray, list[tuple[float, float]]]:
+    """Small pauses inside a sentence, as somebody makes them who speaks slowly: (about where, how long) in seconds. Each lies at the quietest moment near its place, with soft
+    edges. Also (where it was put, how long), for the times of the words."""
+    loud, out, put, last = level(sound, rate), [], [], 0
+    soft = int(0.02 * rate)
+    for where, long in at:
+        a, b = max(0, round(100 * where) - 7), round(100 * where) + 8
+        if b >= len(loud) or a / 100 * rate <= last:
+            continue
+        cut = int((a + int(np.argmin(loud[a:b])) + 0.5) / 100 * rate)
+        left, right = np.array(sound[last:cut], np.float32), sound[cut:]
+        n = min(soft, len(left), len(right))
+        left[len(left) - n:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(1, n + 1) / n)
+        if out:
+            left[:n] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(n) / n)
+        out += [left, np.zeros(int(long * rate), np.float32)]
+        put.append((cut / rate, long))
+        last = cut
+    rest = np.array(sound[last:], np.float32)
+    if out:
+        n = min(soft, len(rest))
+        rest[:n] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(n) / n)
+    return np.concatenate([*out, rest]), put
+
+
 def fade_out(sound: np.ndarray, rate: int, at: float, seconds: float) -> np.ndarray:
     """Interrupted at the second `at`: silent `seconds` later, along a soft line and never in one step."""
     a = min(len(sound), max(0, int(at * rate)))

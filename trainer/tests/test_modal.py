@@ -831,6 +831,11 @@ class Steps(unittest.TestCase):
                 prompt14.step("d", lambda _: None, talk=True)
         self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("d", "talk", {"run": "d-talk", "minutes": 0, "only": "talk"}), {"dollars": 0.5}))
         book["steps"].append({"step": "d", "word": "talk", "dollars": 0.5, "open": False})
+        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "upload_avatar"), \
+                mock.patch.object(prompt14.cloud, "ledger", return_value=book), mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as started, \
+                mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0, "d_talk": 0.5}}):
+            prompt14.step("d", lambda _: None, talk=True)
+        self.assertEqual(started.call_args.args[2]["run"], "d-talk2", "a folder of its own: the recordings that were judged stay as they are")
         with mock.patch.object(cloud, "walls", return_value={"MONTH": 38.0, "STEPS": {"a": 2, "b": 10, "c": 12, "d": 8, "e": 6, "f": 2}, "PRACTICE": 2.0}):
             self.assertGreater(cloud.wall("d", 1.5, book, word="jobs"), 0)  # not one of the two rounds
         call = next(n for n in ast.parse(APP.read_text("utf-8")).body if isinstance(n, ast.FunctionDef) and n.name == "_call")  # Modal itself is not installed here

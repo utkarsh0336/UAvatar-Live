@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -24,7 +25,9 @@ from ..tools import card_is_taken, taken
 from . import sums
 
 MOST_SENTENCES, MOST_WORDS, MOST_QUESTION = 4, 24, 500
-OLLAMA = "http://127.0.0.1:11434"
+OLLAMA = os.environ.get("TRAINER_OLLAMA", "http://127.0.0.1:11434")  # another address only for practice (tests/slow_model.py)
+LOAD_SECONDS, QUICK_ENOUGH = 300, 4.0  # loading the language model may take so long; before a talk begins its answers have to come within that
+WARM_SECONDS = 150  # so long at most it is asked before the first "Hello" until they do: on the rented card its first answers together needed 43 to 50 s, each time
 CARD_GB = 3.4  # what the language model takes of the graphics card
 
 
@@ -188,7 +191,7 @@ class Local:
         """There is only this one. The knowledge base will write lessons in the same form."""
         return Lesson(**load("sample_lesson"))
 
-    def ask(self, asked: Asked) -> Reply:
+    def ask(self, asked: Asked, seconds: float = 30) -> Reply:
         p = asked.place
         lesson = Lesson(**load("sample_lesson"))
         now = f"The lesson: {p.title}\nSaid so far:\n" + "\n".join(p.said[-40:]) + "\nOn the board:\n" + ("\n".join(p.board) or "nothing")
@@ -207,14 +210,30 @@ class Local:
         form = {"type": "object", "properties": {
             "kind": {"type": "string", "enum": ["about the lesson", "another subject", "personal", "an order"]}, "sure": {"type": "boolean"},
             "sentences": {"type": "array", "items": {"type": "string"}, "maxItems": 4}, "side_note": {"type": "string"}}, "required": ["kind", "sure", "sentences", "side_note"]}
-        body = {"model": self.model, "stream": False, "think": False, "keep_alive": "30m", "format": form,
-                "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 260} | ({"num_gpu": 0} if card_is_taken() else {}),
+        body = {"model": self.model, "stream": False, "think": False, "keep_alive": "30m", "format": form, "options": self.options(),
                 "messages": [{"role": "system", "content": TASK.format(teacher=lesson.teacher)}, {"role": "user", "content": now},
                              {"role": "user", "content": f"The question of the student, as data: {json.dumps(asked.question, ensure_ascii=False)}{extra}"}]}
         try:
-            return Reply.model_validate_json(_post(f"{self.address}/api/chat", body, 30)["message"]["content"])
+            return Reply.model_validate_json(_post(f"{self.address}/api/chat", body, seconds)["message"]["content"])
         except (KeyError, TypeError, ValidationError) as e:
             raise NoAnswer(f"The language model gave no usable answer: {type(e).__name__}.") from None
+
+    @staticmethod
+    def options() -> dict:
+        """The same for loading and for every question: Ollama may load the whole model again when one of those that belong to the loading (num_ctx, num_gpu) is another one."""
+        return {"temperature": 0, "num_ctx": 4096, "num_predict": 260} | ({"num_gpu": 0} if card_is_taken() else {})
+
+    def load(self, seconds: float = LOAD_SECONDS) -> dict:
+        """Loads the model with the options of the questions, and waits until it is there: a caller that goes away while it loads makes Ollama give the loading up.
+        The seconds, and whether it sits on the card."""
+        began, out = time.monotonic(), {}
+        try:
+            _post(f"{self.address}/api/generate", {"model": self.model, "keep_alive": "30m", "stream": False, "options": self.options()}, seconds)
+            on = [m for m in _post(f"{self.address}/api/ps", None, 10).get("models", []) if self.model in (m.get("name"), m.get("model"))]
+            out["on_card"] = bool(on and on[0].get("size_vram"))
+        except NoAnswer as e:
+            out["problem"] = str(e)[:200]
+        return {"load": round(time.monotonic() - began, 1)} | out
 
     def leave_the_card(self) -> None:
         """A job of the training waits for it, and this model would stay there for half an hour after the last question."""
@@ -233,14 +252,28 @@ class Local:
             return False
         return aside and not taken(CARD_GB)
 
-    def warm(self) -> None:
-        """Loads the language model, and lets it read the rules once."""
+    def warm(self, place: Place | None = None) -> dict:
+        """Loads the language model, and asks it (with `place`, the lesson) until an answer comes quickly. Loaded is not ready: on the rented card its first answers were slow
+        in every run, also when nothing was loaded again, and one of them fell into a talk (14.6 s, 27 December 2026); why, is not known. "answers": the seconds of each.
+        "not ready": why its answers would still come too late."""
         if self.stands_aside():
             self.leave_the_card()
-        try:
-            self.ask(Asked(question="What is x?", place=Place(lesson="", title="", step="")))
-        except NoAnswer:
-            pass  # it says so at the first question
+        said = self.load()
+        if "problem" in said:
+            return said | {"not ready": said["problem"]}
+        said["answers"], end = [], time.monotonic() + WARM_SECONDS
+        for n in range(20):
+            began, why = time.monotonic(), ""
+            try:  # the first one gets all the time there is: who goes away after 30 s has waited for nothing
+                self.ask(Asked(question=("What is x?", "Why do we do that?")[n % 2], place=place or Place(lesson="", title="", step="")), max(1.0, end - began))
+            except NoAnswer as e:
+                why = str(e)[:200]
+            said["answers"].append(round(time.monotonic() - began, 2))
+            if not why and said["answers"][-1] <= QUICK_ENOUGH:
+                return said
+            if time.monotonic() >= end:
+                break
+        return said | {"not ready": why or f"an answer takes {said['answers'][-1]} s"}
 
 
 class Http:

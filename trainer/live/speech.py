@@ -13,23 +13,29 @@ import os
 import subprocess
 import threading
 import time
+import wave
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+
+import numpy as np
 
 from .. import store
 from ..settings import REPO, big
 from ..tools import TOOLS, card_is_taken, taken
-from . import windows
-from .sentences import TRIES, Kept, make, style, tone_of
+from . import reading, windows
+from .sentences import TRIES, Kept, Made, make, style, tone_of
 from .sound import open_wav, stretch, wav
 from .spoken import spoken
+from .turns import names_of
 
 STAND_IN = "am_michael"  # the voice of the sounds of the sample lesson
 SPEED = {"calm": 0.95, "numbers": 0.9, "question": 1.0, "praise": 1.03, "serious": 0.92, "lead": 1.0}
 MOST_SOUND = 30 * 32000  # half a minute
 MOST_KEPT = 40  # sentences of the stand-in that one lesson keeps, about 10 MB
 WINDOWS_RATE = {"numbers": -1, "serious": -1, "calm": 0, "question": 0, "praise": 1, "lead": 0}  # the voice of Windows: -10 to 10
+READINGS = 3  # so many times at most a sentence is read, until one reading does not break out (reading.py)
+AGAIN_IN = 3.0  # seconds: only with so much of the patience left it is read once more
 PATIENCE = 8.0  # seconds for one sentence of an answer. Then Kokoro speaks it
 LIVE_GB = 3.2  # what the own voice took of the graphics card in a lesson (its smaller form, measured beside the answer model, which left 3.4 free)
 
@@ -158,9 +164,10 @@ class Speech:
         made = self._made.get((text, tone))
         return made is not None and not (made.stand_in and self.own is not None)
 
-    def warm_talk(self, texts: Iterable[str], mood: str = "cheerful", within: float = 240) -> dict:
+    def warm_talk(self, texts: Iterable[str], mood: str = "cheerful", within: float = 240, often: Iterable[str] = (), more: float = 40) -> dict:
         """Everything that a talk needs, before its first "Hello": his voice, the ear and the stand-in are loaded, and what he says around his answers is laid ready.
-        The seconds of each part, and why his own voice is not there. `within`: so many seconds for the sentences; the most needed ones stand first."""
+        The seconds of each part, and why his own voice is not there. `within`: so many seconds for the sentences; the most needed ones stand first.
+        `often`: what almost every talk needs ("What is your name?"): two more readings of each, in `more` seconds at most."""
         said: dict = {}
 
         def part(name: str, work) -> None:  # noqa: ANN001
@@ -184,20 +191,62 @@ class Speech:
                 self.keep(text, tone_of(text, mood=mood))
                 ready.append(text)
         part("sentences", sentences)
+
+        def others() -> None:
+            end = time.monotonic() + more
+            for take in (1, 2):
+                for text in often if self.own is not None and self._works("own") else ():
+                    if time.monotonic() < end:
+                        self._own(text, tone_of(text, mood=mood), take)
+        part("more readings", others)
         return said | {"ready": len(ready)}
 
     def _own(self, text: str, tone: str, take: int = 0) -> Spoken | None:
         if self.own is None:
             return None
-        made, until = self.own.kept.get(text, tone, take), time.monotonic() + PATIENCE
-        if made is None and self._works("own"):
+        kept, until = self.own.kept, time.monotonic() + PATIENCE
+        made = kept.get(text, tone, take)
+        if made is not None and made.out is not None:  # measured once, and it stays so
+            return Spoken(made.sound, made.seconds, made.words)
+        best = self._measured(made, text) if made else None
+        for n in range(READINGS if self._works("own") and (best is None or best.out) else 0):
+            if n and until - time.monotonic() < AGAIN_IN:
+                break
             try:
-                made = make(lambda q: self._ask("own", q | {"within": until - time.monotonic()}), text, about=style(tone), like=self.own.like, addon=self.own.addon,
-                            names=self.own.names, tries=TRIES, seed=1 + 10 * take)
+                new = make(lambda q: self._ask("own", q | {"within": until - time.monotonic()}), text, about=style(tone), like=self.own.like, addon=self.own.addon,
+                           names=(*self.own.names, *names_of(text)), tries=TRIES, seed=1 + 10 * take + (1000 * (n + bool(made)) if n or made else 0))
             except (OSError, ValueError, KeyError):  # it ended, or it says that the time is over
-                return None
-            self.own.kept.put(text, tone, made, take=take)
+                break
+            new = self._measured(new, text)
+            if best is None or (len(new.missing), len(new.out)) < (len(best.missing), len(best.out)):
+                best = new
+            if best.missing or not best.out:  # a word is missing after three tries: the stand-in speaks it
+                break
+        made = best
+        if made:
+            kept.put(text, tone, made, take=take)
         return Spoken(made.sound, made.seconds, made.words) if made and not made.missing else None
+
+    def _measured(self, made: Made, text: str) -> Made:
+        """With what this reading has that his others do not have. His usual height comes from the readings before it."""
+        try:
+            m = reading.measured(made.sound, made.words)
+        except (ValueError, EOFError, wave.Error):
+            return replace(made, out=())
+        heights = self.own.kept.heights
+        out = reading.breaks_out(m, text, float(np.median(heights)) if len(heights) >= 5 else 0.0)
+        if m and m.middle and "head voice" not in out:
+            heights.append(m.middle)
+        return replace(made, out=tuple(out))
+
+    def readings(self, text: str, tone: str = "calm") -> int:
+        """How many readings of this sentence are there already in his own voice: one of them is chosen by chance, so that two talks do not begin with the same sound."""
+        if not self.ready(text, tone):
+            return 0
+        n = 1
+        while self.own and n < 5 and (made := self.own.kept.get(text, tone, n)) and not made.missing:
+            n += 1
+        return n
 
     def _stand_in(self, text: str, tone: str, take: int = 0) -> Spoken | None:
         if take:  # Kokoro and Windows read a sentence the same way each time: here another reading is a little quicker or slower

@@ -26,7 +26,7 @@ from ..settings import REPO, data
 
 STAND_IN = os.environ.get("TRAINER_FACE_STAND_IN") == "1"
 QUICK = os.environ.get("TRAINER_MEASURE_QUICK") == "1"  # step a: everything once and short
-ONLY = os.environ.get("TRAINER_MEASURE_ONLY", "")  # step d: "film", the film again with the new clips; "talk", the three talks of HIS TALK and nothing else
+ONLY = os.environ.get("TRAINER_MEASURE_ONLY", "")  # step d: "film", the film again with the new clips; "talk", the talks of HIS TALK and nothing else
 RECORD = os.environ.get("TRAINER_MEASURE_RECORD") == "1"  # step c: in the same run the recording of two minutes, two questions and one interruption
 RECORDER = REPO / "trainer/live/students.py"  # HIS TALK of line 20 (M20): turns, interruption, first word, all measured in the call itself
 QUESTIONS = ["Why do we take away five first?", "What is x?", "Can you say it again, more slowly?", "Why do we divide by three?", "Is the answer always five?",
@@ -64,9 +64,12 @@ LOAD_SECONDS = 300  # the answer model's first load from the Volume: the door of
 
 def warm(model: str, address: str = "http://127.0.0.1:11434") -> dict:
     """The answer model loaded before the first question, as a lesson does before it begins: how long it took, and whether it sits on the card or only on the processor."""
+    from ..live.knowledge import Local
+
     began, out = time.perf_counter(), {}
-    try:
-        request = urllib.request.Request(f"{address}/api/generate", json.dumps({"model": model, "keep_alive": "30m"}).encode(), {"Content-Type": "application/json"})
+    try:  # with the options of the questions: with others Ollama would load it a second time at the first question
+        request = urllib.request.Request(f"{address}/api/generate", json.dumps({"model": model, "keep_alive": "30m", "stream": False, "options": Local.options()}).encode(),
+                                         {"Content-Type": "application/json"})
         with urllib.request.urlopen(request, timeout=LOAD_SECONDS) as r:
             r.read(1 << 16)
         with urllib.request.urlopen(f"{address}/api/ps", timeout=10) as r:
@@ -228,7 +231,7 @@ RECORD_SECONDS = 600  # the recorder's own limit in c: two minutes of talk, his 
 
 
 def recorder(folder: Path, out: Path) -> list[str]:
-    """The command of HIS TALK for step c, or for d's three talks: his chosen voice on the card; in practice text only."""
+    """The command of HIS TALK for step c, or for d's talks: his chosen voice on the card; in practice text only."""
     from ..contract import Avatar
 
     command = [sys.executable, "-X", "utf8", "-m", "trainer.live.students", "--only", "talk" if ONLY == "talk" else "step c", "--out", str(out)]
@@ -276,7 +279,7 @@ def recording(folder: Path, root: Path, left: float, said: dict) -> None:
 
 
 def talk(folder: Path, root: Path, left: float, said: dict) -> None:
-    """Dana, Ben and Noa, one after the other. The recorder loads his voice, the ear and what he says around his answers before the first "Hello"; the answer model here."""
+    """Dana, Ben, Noa and Maya, one after the other. The recorder loads his voice, the ear and what he says around his answers before the first "Hello"; the answer model here."""
     from ..live.knowledge import Local
 
     if not STAND_IN:
@@ -327,7 +330,7 @@ def serve(left: float) -> None:
     if programs and not STAND_IN:
         from ..live.knowledge import Local
 
-        print(json.dumps({"answer_model": warm(Local().model, Local().address)}), flush=True)  # loaded before the first person asks
+        print(json.dumps({"answer_model": warm(Local().model, Local().address) | Local().warm()}), flush=True)  # loaded and tried before the first person asks
     face_server = [store.python("face"), "-X", "utf8", REPO / "trainer/gpu/face_server/server.py", store.folder("live-face"), store.folder("live-face-ear"), "--port", "8803"]
     if STAND_IN:
         face_server = [store.python("face"), "-X", "utf8", REPO / "trainer/gpu/face_server/server.py", "--drawn", "--port", "8803"]

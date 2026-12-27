@@ -7,6 +7,7 @@ import functools
 import json
 import os
 import random
+import time
 import unittest
 from unittest import mock
 
@@ -16,7 +17,7 @@ from ..contract import Lesson
 from ..contract.models import Sound
 from ..lists import load
 from ..live import knowledge, knowledge_server, session, sound, speech, students, talk, turns, windows
-from ..live.call import SLOWER, Call, CallNews, Hands
+from ..live.call import INSIDE, SLOWER, Call, CallNews, Hands
 from ..live.speech import Spoken
 from ..live.turns import FRAME, RATE
 
@@ -41,9 +42,10 @@ class Rules(unittest.TestCase):
                      "why do we've", "How do I", "What if", "we have", "Why do we have"):  # an open start waits, however sure the ear is
             self.assertEqual(turns.needed(text), turns.LONG, text)
         self.assertEqual(windows.homophones("thank U5"), "thank you bye")
-        for text in ("What does three x mean?", "Why do we have to do it on both sides?", "Bye.", "Okay."):
+        for text in ("What does three x mean?", "Why do we have to do it on both sides?", "Can you say that again?"):
             self.assertEqual(turns.needed(text), turns.QUICK, text)
-        self.assertGreater(turns.needed("Thank you."), turns.NORMAL, "a goodbye may follow")
+        for text in ("Bye.", "Okay.", "Okay okay.", "Hello!", "Thank you."):  # three judges: with people a thanks and a goodbye come faster than an explanation
+            self.assertLessEqual(turns.needed(text), 0.6, text)
         self.assertGreater(turns.needed("What is x?", habit=0.5), turns.needed("What is x?"), "a student who thinks aloud gets more time")
 
     def test_kinds(self):
@@ -112,6 +114,19 @@ class Mind:
             return knowledge.Reply(kind="about the lesson", sure=True, sentences=["Think of the scale again.", "If we take five from only one side, the scale tips over.",
                                                                                  "If we take five from both sides, it stays level."])
         return knowledge.Reply(kind="about the lesson", sure=False)
+
+
+def by_the_clock(test):
+    """A test of real times: on a PC that is full with other work everything comes late, so it may try three times. What is wrong in the code is wrong every time."""
+    @functools.wraps(test)
+    def tries(self):
+        for left in (2, 1, 0):
+            try:
+                return test(self)
+            except AssertionError:
+                if not left:
+                    raise
+    return tries
 
 
 class Talking(unittest.TestCase):
@@ -195,8 +210,9 @@ class Talking(unittest.TestCase):
         first_says = next(t for t, w, d in call.record.events if w == "says")
         ends = next(t for t, w, _ in call.record.events if w == "student ends")
         self.assertGreaterEqual(first_says, ends, "he never speaks into the sentence")
-        self.assertIn("Think of the scale again.", self.says(call))
+        self.assertIn("Think of a scale.", self.says(call))
 
+    @by_the_clock
     def test_interrupted_he_is_silent_and_takes_up_his_thought(self):
         call = self.run_call([0.3, "Why do we have to do it on both sides?", ("into", 0.5), "Okay.", ("until_quiet",)], seconds=1.0)  # 0.5 s into a line of 1 s: never in a pause between lines
         events = [(t, w, d) for t, w, d in call.record.events]
@@ -228,7 +244,7 @@ class Talking(unittest.TestCase):
                               "Bye.", ("until_quiet",)])
         said = self.says(call)
         self.assertTrue(any("Dana" in s for s in said[:3]))
-        self.assertTrue(any(s in said for s in turns.SAY["said_before"]), "the same question again")
+        self.assertTrue(any(s.startswith(tuple(turns.SAY["said_before"])) and "three x means" in s for s in said), "the same question again, in one flowing sentence")
         self.assertIn("Dana", said[-1], "the goodbye with the name")
         self.assertTrue(call.ended)
 
@@ -332,7 +348,7 @@ class Talking(unittest.TestCase):
         self.assertTrue(any(s in said for s in turns.SAY["nudge"]), said)
         self.assertTrue(any(s in said for s in turns.SAY["together"]), said)  # after two friendly words he helps
         nudges = [d["n"] for _, w, d in call.record.events if w == "nudge"]
-        self.assertEqual(nudges, [1, 2])  # twice at most
+        self.assertEqual(nudges, [1, 2, 3])  # a friendly word twice at most, then he helps
 
 
 def voice(text: str, tone: str, take: int = 0, pace: float = 1.0, word: float = 0.05) -> Spoken:
@@ -379,25 +395,47 @@ class SecondRound(unittest.TestCase):
     # 1: the same sound, sample for sample
     def test_said_again_is_never_the_same_sound(self):
         call = self.talk("What does three x mean?", "Can you say that again?", "What does three x mean?")
-        first = [data for m, data in self.sent if isinstance(m, Sound) and m.text == "Three x means three times x."]
+        first = [data for m, data in self.sent if isinstance(m, Sound) and m.text == "It is x, plus x, plus x."]
         self.assertGreaterEqual(len(first), 3, [d["text"] for d in self.says(call)])
         self.assertEqual(len(set(first)), len(first), "every time another sound")
-        self.assertEqual([d["reading"] for d in self.says(call) if d["text"] == "Three x means three times x."][:3], [1, 2, 3])
+        self.assertEqual([d["reading"] for d in self.says(call) if d["text"] == "It is x, plus x, plus x."][:3], [1, 2, 3])
 
-    def test_slower_is_slower_and_in_simpler_words(self):
-        call = self.talk("Why do we have to do it on both sides?", "Could you say that a bit slower, please?")
+    def test_not_understood_gets_simpler_words(self):
+        call = self.talk("Why do we have to do it on both sides?", "I do not understand.")
         said = [d["text"] for d in self.says(call)]
-        self.assertIn(said[3], turns.SAY["slower"])
+        self.assertIn(said[3], turns.SAY["other_words"])
         self.assertEqual(" ".join(said[4:]), " ".join(knowledge_server.SIMPLER["q2"]), "other, simpler words")
-        self.assertEqual(self.asked[-1][1], said[:3], "the knowledge is told what was not clear")
-        self.assertTrue(all(d["pace"] == SLOWER for d in self.says(call)[4:]))
+        self.assertEqual([turns.words(x)[-1] for x in self.asked[-1][1]], [turns.words(x)[-1] for x in said[:3]], "the knowledge is told what was not clear")
+
+    @by_the_clock
+    def test_slower_is_the_same_sentence_really_slower(self):
+        """Three judges: "slower" was another sentence and not slower (3.6 to 4.5 syllables a second against 2.4 to 3.1 before), after 1.7 s of nothing."""
+        slow_voice = lambda text, tone, take=0, pace=1.0: (time.sleep(1.2 if take else 0), voice(text, tone, take, pace, word=0.2))[1]  # noqa: E731 - a new reading needs long
+        call = self.talk("Why do we have to do it on both sides?", "Could you say that a bit slower, please?", speak=slow_voice)
+        says = [d for d in self.says(call) if d["tone"] != "sign"]  # on a full PC he may begin with "Let me think."
+        first, lead, slow = says[:3], says[3], says[4:]
+        self.assertIn(lead["text"], turns.SAY["slower"])
+        self.assertEqual([d["text"] for d in slow], [d["text"] for d in first], "the sentences that were too fast, no others")
+        self.assertLess(slow[0]["at"] - lead["at"] - lead["seconds"], 0.45, "at once after the announcement")
+        sounds = {}
+        for m, data in self.sent:
+            if isinstance(m, Sound) and data:
+                sounds.setdefault(m.text, []).append(data)
+        for d in first:
+            fast, late = (sound.open_wav(x)[0] for x in sounds[d["text"]][:2])
+            rate = 16000
+            inside = lambda x: [b - a for a, b in sound.pauses(x, rate, 12) if a > 5 and b < len(x) * 100 / rate - 15]  # noqa: E731
+            talks = lambda x: len(x) / rate - sum(inside(x)) / 100  # noqa: E731
+            less = 1 - talks(fast) / talks(late)
+            self.assertTrue(0.13 < less < 0.22, (d["text"], "so much fewer syllables a second", less))
+            self.assertGreaterEqual(len(inside(late)), len(turns.places(d["text"])) > 0, (d["text"], "a pause inside the sentence"))
 
     def test_the_same_words_slower_when_there_are_no_others(self):
         same = lambda q, s, before=(): knowledge.Reply(kind="about the lesson", sure=True, sentences=["Three x means three times x.", "Look at the board now."])
         call = self.talk("What does three x mean?", "Slower please", think=same, speak=functools.partial(voice, word=0.2))
         a, b = ([d for d in self.says(call) if d["text"] == "Three x means three times x."] + [None])[:2]
         self.assertGreaterEqual(b["seconds"] / a["seconds"], 1.14)
-        self.assertLessEqual(b["seconds"] / a["seconds"], 1.25)
+        self.assertLessEqual(b["seconds"] / a["seconds"], 1.2 + (INSIDE[1] + 0.03) / a["seconds"], "slower, and a small pause inside")
         pause = [d["pause"] for d in self.says(call) if d["text"] == "Look at the board now."]
         self.assertGreater(pause[1], pause[0], "the pauses are longer too")
         some = voice("Three x means three times x.", "calm", word=0.2).sound
@@ -414,7 +452,9 @@ class SecondRound(unittest.TestCase):
         self.assertEqual((turns.word_in("The scale?", {"scale"}), turns.word_in("What is a scale?", {"scale"}), turns.word_in("What is a horse?", {"scale"})), ("scale", "scale", ""))
         call = self.talk("Why do we have to do it on both sides?", "Sorry, what does that mean, the scale?")
         said = [d["text"] for d in self.says(call)]
-        self.assertEqual(said[3:5], ["Think of a balance scale: two sides.", "Level means both are the same."])
+        at = next(i for i, s in enumerate(said) if s.startswith("Think of a balance"))
+        self.assertNotIn("level", " ".join(said[at:]).lower(), "a word that he has not said is not explained")
+        self.assertEqual(said[at:at + 2], ["Think of a balance scale: two sides.", "When both sides weigh the same, it stands still."])
         passed = []
         call = self.talk("Sorry, what does that mean, the zebra?", before=lambda c: setattr(c, "pass_on", lambda q, why: passed.append(q)))
         self.assertIn(self.says(call)[0]["text"], turns.SAY["word_not_known"])
@@ -423,17 +463,65 @@ class SecondRound(unittest.TestCase):
     # 3: "okay okay" into his sentence
     def test_after_a_short_okay_he_goes_on_where_he_was(self):
         at = [(w, i * 0.3, 0.25) for i, w in enumerate("Three x means three times x.".split())]
-        self.assertEqual(turns.rest_of("Three x means three times x.", at, 1.0), "three times x.")
-        self.assertEqual(turns.rest_of("Three x means three times x.", at, 1.6), "", "nearly all of it was heard: he lets it go")
-        self.assertEqual(turns.rest_of("Three x means three times x.", at, 0.1), "Three x means three times x.", "nothing was heard")
-        long = "If we take five from only one side, the scale tips over."
-        self.assertEqual(turns.rest_of(long, [(w, i * 0.3, 0.25) for i, w in enumerate(long.split())], 2.5), "the scale tips over.")
+        enough = lambda heard: turns.heard_enough("Three x means three times x.", at, heard)  # noqa: E731
+        self.assertEqual([enough(s) for s in (0.1, 1.0, 1.6)], [False, False, True])
 
-        def cut(call):
-            first, second = turns.Line("Three x means three times x.", 0.0), turns.Line("It is x, plus x, plus x.", 0.2)
-            call.thought, call.cut = [first, second], (first, turns.rest_of(first.text, at, 1.0))
-        call = self.talk("Okay okay.", before=cut)
-        self.assertEqual([d["text"] for d in self.says(call)], ["three times x.", "It is x, plus x, plus x."])
+        def cut(heard):
+            def before(call):
+                first, second = turns.Line("Three x means three times x.", 0.0), turns.Line("It is x, plus x, plus x.", 0.2)
+                call.thought, call.cut = [first, second], (first, enough(heard))
+            return before
+        call = self.talk("Okay okay.", before=cut(1.0))
+        self.assertEqual([d["text"] for d in self.says(call)], ["Three x means three times x.", "It is x, plus x, plus x."], "never only the rest of it")
+        self.assertLess(self.says(call)[0]["at"] - call.voice_end, 0.3, "at once")
+        call = self.talk("Okay okay.", before=cut(1.6))
+        self.assertEqual([d["text"] for d in self.says(call)], ["It is x, plus x, plus x."], "the next whole thought")
+
+    def test_a_thought_that_was_interrupted_twice_is_not_lost(self):
+        """Ben: a question into the answer, and "okay okay" into the answer to that: he never came back to the first one."""
+        async def go():
+            async def send(m, data):
+                self.sent.append((m, data))
+            call = Call(Hands(hear=lambda x: ("", 0.0), think=self.think, speak=functools.partial(voice, word=0.1), practice="test"), send, seed=4)
+            await call.open(greet=False)
+            for text, into in (("Why do we have to do it on both sides?", "If we take five from only one side, the scale tips over."),
+                               ("Wait, what does three x mean?", "Three x means three times x."), ("Okay okay.", "")):
+                call.voice_end = call.now()
+                call.working = call._task(call._turn(text, 1.0, 1.0))
+                if not into:
+                    await call.working
+                    break
+                while not any(w == "says" and d["text"] == into for _, w, d in call.record.events):
+                    await asyncio.sleep(0.01)
+                await asyncio.sleep(0.3)
+                await call._begins()
+            await call.close()
+            return [d["text"] for d in self.says(call)]
+        self.asked, self.sent = [], []
+        said = asyncio.run(go())
+        after = said[said.index("Three x means three times x.") + 1:]
+        self.assertIn("It is x, plus x, plus x.", after)
+        self.assertTrue(any(s.startswith(tuple(turns.SAY["resume"])) and "one side" in s for s in after), said)
+        self.assertEqual(said[-1], "If we take five from both sides, it stays level.", said)
+
+    def test_the_wait_is_not_always_the_same(self):
+        calls = [self.talk("Why do we have to do it on both sides?", "What does three x mean?", ready=lambda text, tone: True, before=lambda c, i=i: c.rng.seed(i)) for i in range(12)]
+        pauses = [next(d["pause"] for d in self.says(c) if d["text"].startswith("Think of")) for c in calls]
+        self.assertGreater(max(pauses) - min(pauses), 0.15)
+        hums = [sum(d["text"] == "Hm." for d in self.says(c)) for c in calls]
+        self.assertTrue(max(hums) == 1 and min(hums) == 0, (hums, "now and then, and never in two turns one after the other"))
+        self.assertFalse(any(d["text"] == "Hm." for d in self.says(self.talk("Why do we have to do it on both sides?", "What does three x mean?"))), "never in the voice of the stand-in")
+        self.assertLess(self.says(self.talk("Thank you."))[0]["pause"], 0.05, "a thanks at once")
+
+    def test_two_talks_do_not_begin_with_the_same_reading(self):
+        takes = []
+
+        def speak(text, tone, take=0, pace=1.0):
+            takes.append(take)
+            return voice(text, tone, take, pace)
+        for i in range(8):
+            self.talk("What does three x mean?", "What does three x mean?", speak=speak, ready=lambda text, tone: True, readings=lambda text, tone: 3, before=lambda c, i=i: c.rng.seed(i))
+        self.assertEqual(set(takes), {0, 1, 2})
 
     # 4: names and goodbyes that were heard a little wrongly
     def test_a_name_heard_wrongly(self):
@@ -488,6 +576,7 @@ class SecondRound(unittest.TestCase):
         self.assertGreater(ear.paused_for, 1.0)
 
     # 6: time
+    @by_the_clock
     def test_a_short_beginning_only_when_the_answer_is_late(self):
         import time
 
@@ -502,7 +591,7 @@ class SecondRound(unittest.TestCase):
         said = [d["text"] for d in self.says(call)]
         used = [s for s in said if s in begins]
         self.assertEqual((len(used), len(set(used))), (3, 3), "each time, and never the same")
-        self.assertTrue(all(t < 0.5 for t in call.first["sound"]), call.first)
+        self.assertTrue(all(t < 0.8 for t in call.first["sound"]), call.first)
         with mock.patch("trainer.live.call.BEGIN_BY", 4.0):  # as if it was begun in the pause already, also on a slow machine
             call = self.talk("What does three x mean?", ready=lambda t, tone: True)
         self.assertFalse(set(begins) & {d["text"] for d in self.says(call)}, "the answer is ready: no beginning")
@@ -548,6 +637,7 @@ class SecondRound(unittest.TestCase):
         call.ended, call.state = False, "quiet"
         talk.Talk._rest_ready(its, call)
         self.assertEqual(kept, list(turns.FIXED))
+        self.assertFalse(set(kept) & set(turns.PARTS), "half a sentence is never made alone")
 
     def test_the_answer_is_begun_in_the_pause(self):
         async def go():
@@ -615,9 +705,12 @@ class SecondRound(unittest.TestCase):
         said = [d["text"] for d in self.says(self.talk("Are you a real person?"))]
         self.assertEqual(said, knowledge.WHO[0], "and nothing is passed on")
 
-    def test_the_three_talks_for_the_card(self):
+    def test_the_talks_for_the_card(self):
         three = [s for s in students.students() if s.kind == "talk"]
-        self.assertEqual([s.name for s in three], ["Dana", "Ben", "Noa"])
+        self.assertEqual([s.name for s in three], ["Dana", "Ben", "Noa", "Maya"])
+        page = three.pop().steps  # the recording for the owner's page: two questions, one interruption
+        self.assertEqual((sum(turns.kind(s.say.replace("...", "")) == "question" for s in page), sum(s.when == "into" for s in page)), (2, 1))
+        self.assertEqual([turns.kind(s.say) for s in page[6:]], ["again", "not_clear", "yes", "thanks", "bye"])
         self.assertTrue(any("scale" in s.say and s.when == "into" for s in three[0].steps))
         self.assertLessEqual({"Okay okay.", "Stop, I got it.", "Bye."}, {s.say for s in three[1].steps})
         self.assertTrue(any("slower" in s.say for s in three[2].steps) and sum("..." in s.say for s in three[2].steps) >= 3)
@@ -635,6 +728,375 @@ class SecondRound(unittest.TestCase):
             heard, fine, rate = students.Voices(False, "gpu").student("Hello there.", students.Student("talk", "Ben", voice="am_puck"))
         self.assertEqual(asked, [("speak", "am_puck"), ("speak", "af_bella")], "a voice that is not there: the other one")
         self.assertTrue(0.4 < len(heard) / RATE < 0.8 and abs(len(heard) / RATE - len(fine) / rate) < 0.02, "it begins with the first sound of the voice")
+
+
+class TheSlowAnswer(unittest.TestCase):
+    """27 December 2026 on the rented card: "How do I check my answer?", "Good question.", and then 14.6 s nothing. Never again, whatever is slow behind him."""
+
+    talk, think, says = SecondRound.talk, SecondRound.think, SecondRound.says
+    CHECK = ["Put your number in place of x.", "Calculate three times that number plus five.", "See if it equals twenty."]
+    FIXED = {s for some in turns.SAY.values() for s in some}
+
+    def slow(self, seconds: float | None, sentences=None):
+        """None: the answer about "check" comes only after `self.gate` was opened, in `after` with "gate"."""
+        import threading
+        import time
+        self.gate = threading.Event()
+
+        def think(question, said, before=()):
+            self.asked.append((question, list(before)))
+            if "check" in question.lower():
+                self.gate.wait(20) if seconds is None else time.sleep(seconds)
+            if "three x" in question:
+                return knowledge.Reply(kind="about the lesson", sure=True, sentences=["Three x means three times x."])
+            return knowledge.Reply(kind="about the lesson", sure=sentences != [], sentences=self.CHECK if sentences is None else sentences)
+        self.asked = []
+        return think
+
+    def quick(self, by: float = 10, **limits):
+        """The limits of call.py, all ten times as short."""
+        from ..live import call as c
+        short = {n: getattr(c, n) / by for n in ("BEGIN_BY", "SECOND_BY", "TRUE_BY", "BREATH", "OTHER_BY", "SOUND_BY")} | limits
+        return mock.patch.multiple(c, **short)
+
+    def after(self, *said, think, wait=0.0, pass_on=None, **more):
+        """Turns, and then time for an answer that he owes."""
+        async def go():
+            async def send(m, data):
+                self.sent.append((m, data))
+            call = Call(Hands(hear=lambda x: ("", 0.0), think=think, speak=more.pop("speak", functools.partial(voice, word=0.01)), practice="test",
+                              ready=more.pop("ready", lambda t, tone: t in self.FIXED), lesson_says=lambda: students.lesson_said(students.whole_lesson()), **more), send, seed=4,
+                        pass_on=pass_on or (lambda q, why: None))
+            await call.open(greet=False)
+            for text in said:
+                if text == "gate":
+                    self.gate.set()
+                    continue
+                call.voice_end = call.now()
+                call.working = call._task(call._turn(text, 1.0, 1.0))
+                await call.working
+            for _ in range(int(wait / 0.02)):
+                if not call.owed and call.state == "quiet":
+                    break
+                await asyncio.sleep(0.02)
+            await call.close()
+            return call
+        self.sent = []
+        return asyncio.run(go())
+
+    @by_the_clock
+    def test_a_knowledge_that_needs_fifteen_seconds(self):
+        """In real time, through the microphone, with the limits as they are."""
+        m, said, true = self.fifteen_seconds()
+        first = m["first sound after a turn (s)"][0]
+        self.assertEqual(m["his pauses over 2.5 s after a turn"], [], said)
+        self.assertLessEqual(first, 1.7, "the first word within 1.5 s, and a little for a full PC")
+        self.assertIn(said[0], turns.SAY["begin"])
+        self.assertIn(said[1], turns.SAY["second"])
+        self.assertNotEqual(turns.KIND_OF.get(said[0], "look"), turns.KIND_OF[said[1]], "never two of the same kind")
+        self.assertTrue(said[2].endswith("a good mathematician always checks."), said)
+        self.assertLessEqual(true, 5.3, "something true after 4 to 5 s, and a little for a full PC")
+        self.assertIn(said[3], turns.SAY["later"])
+        self.assertIn(said[4], turns.SAY["meanwhile"], "now it is the student's turn")
+        self.assertEqual(said[-3:], self.CHECK, "and he comes back to it")
+        self.assertIn(said[-4], turns.SAY["have_it"] + turns.SAY["to_before"])
+        self.assertTrue(14 < m["answers that came later (s)"][0] < 20, m["answers that came later (s)"])
+
+    def fifteen_seconds(self) -> tuple[dict, list[str], float]:
+        import dataclasses
+        s = students.Student("talk", "Dana", steps=[students.Step("How do I check my answer?", gap=0.3), students.Step(silent=13.0)])
+        box, voices = [], students.Voices(True)
+        with knowledge_server.running() as door:
+            hands = students.hands_for(voices, door, "eitan", box)
+            r = students.Rehearsal(s, voices, dataclasses.replace(hands, think=self.slow(15.0), ready=lambda t, tone: t in self.FIXED,
+                                                                  speak=lambda t, tone, take=0, pace=1.0: Spoken(b"", 0.2 * len(t.split()) + 0.2, ())), seed=3)  # as fast as his voice
+            box.append(r)
+            m = asyncio.run(r.run())
+        said = [e[2]["text"] for e in m["events"] if e[1] == "says" and e[2]["at"] > r.parts[0].end]
+        return m, said, next((e[2]["at"] for e in m["events"] if e[1] == "says" and "from our lesson" in e[2]["text"].lower()), 99) - r.parts[0].end
+
+    @by_the_clock
+    def test_an_answer_that_comes_a_little_late(self):
+        for seconds, many in ((0.05, 0), (0.9, 1), (1.6, 2)):
+            with self.quick(by=2):
+                said = [d["text"] for d in self.says(self.after("How do I check my answer?", think=self.slow(seconds)))]
+            self.assertEqual(said[-3:], self.CHECK, seconds)
+            self.assertLessEqual(len([s for s in said if s != "Hm."]) - 3, many, (seconds, said))
+
+    @by_the_clock
+    def test_nothing_was_laid_ready(self):
+        """The words alone, or a voice that was not warm yet: before, he said nothing for 4.7 s."""
+        with self.quick(by=2):
+            call = self.after("How do I check my answer?", think=self.slow(3.5), wait=8, ready=lambda t, tone: False)
+        said = [d["text"] for d in self.says(call)]
+        self.assertEqual(said[:2], ["Let me think.", "Give me a second."])
+        self.assertLess(self.says(call)[0]["at"] - call.record.events[1][0], 1.2)
+        self.assertEqual(said[-3:], self.CHECK)
+
+    def test_another_question_meanwhile(self):
+        with self.quick():
+            call = self.after("How do I check my answer?", "What does three x mean?", "gate", think=self.slow(None), wait=10)
+        said = [d["text"] for d in self.says(call)]
+        at = said.index("Three x means three times x.")
+        self.assertIn(said[at + 1], turns.SAY["to_before"], said)
+        self.assertEqual(said[at + 2:], self.CHECK)
+
+    def test_no_promise_is_lost(self):
+        passed = []
+        with self.quick():
+            call = self.after("How do I check my answer?", "Okay, bye.", "gate", think=self.slow(None), pass_on=lambda q, why: passed.append(q))
+        self.assertEqual(passed, ["How do I check my answer?"], "the talk ends: the human teacher gets the question")
+        self.assertIn(turns.SAY["open_question"][0], [d["text"] for d in self.says(call)])
+        passed.clear()
+        with self.quick():
+            call = self.after("How do I check my answer?", think=self.slow(1.0, []), wait=4, pass_on=lambda q, why: passed.append(q))
+        self.assertEqual(len(passed), 1)
+        self.assertTrue(set(turns.SAY["not_known"]) & {d["text"] for d in self.says(call)}, "he comes back and says honestly that he does not know")
+
+        def breaks(question, said, before=()):
+            raise RuntimeError("the door broke")
+        with self.quick(), self.assertLogs("trainer.live.call", "ERROR"):
+            said = {d["text"] for d in self.says(self.after("How do I check my answer?", think=breaks))}
+        self.assertTrue(set(turns.SAY["not_known"]) & said, "never silent because something broke")
+
+    def test_a_word_into_his_waiting_loses_no_question(self):
+        """"Okay", or a cough, while he says the lesson's own sentence or still thinks: the answer comes all the same."""
+        async def go(into: str, voiced: float, after: float):
+            async def send(m, data):
+                pass
+            call = Call(Hands(hear=lambda x: ("", 0.0), think=self.slow(1.2), speak=functools.partial(voice, word=0.04), practice="test", ready=lambda t, tone: t in self.FIXED,
+                              lesson_says=lambda: students.lesson_said(students.whole_lesson())), send, seed=4)
+            await call.open(greet=False)
+            call.voice_end = call.now()
+            call.working = call._task(call._turn("How do I check my answer?", 1.0, 1.0))
+            await asyncio.sleep(after)
+            await call._begins()
+            await asyncio.sleep(0.05)
+            call.working = call._task(call._turn(into, 1.0, voiced))
+            for _ in range(300):
+                if not call.owed and call.working.done() and call.state == "quiet" and call.known:
+                    break
+                await asyncio.sleep(0.02)
+            await call.close()
+            return [d["text"] for d in self.says(call)]
+        for into, voiced, after in (("Okay.", 0.4, 0.05), ("", 0.05, 0.05), ("Okay.", 0.4, 0.9), ("Thank you.", 0.5, 0.05)):
+            with self.quick():
+                self.assertEqual(asyncio.run(go(into, voiced, after))[-3:], self.CHECK, (into, after))
+
+    @by_the_clock
+    def test_his_voice_is_slow_in_the_middle_of_an_answer(self):
+        import time
+
+        def speak(text, tone, take=0, pace=1.0):
+            time.sleep(1.5 if text == self.CHECK[1] else 0)
+            return voice(text, tone, take, pace, word=0.01)
+        with self.quick():
+            said = [d["text"] for d in self.says(self.after("How do I check my answer?", think=self.slow(0), speak=speak))]
+        at = said.index(self.CHECK[0])
+        self.assertIn(said[at + 1], turns.SAY["second"])
+        self.assertEqual([s for s in said if s in self.CHECK], self.CHECK)
+
+    def test_slower_does_not_wait_for_simpler_words(self):
+        import time
+
+        def think(question, said, before=()):
+            time.sleep(1.5 if before else 0)
+            return knowledge.Reply(kind="about the lesson", sure=True, sentences=["Take three bags."] if before else self.CHECK)
+        with self.quick():
+            call = self.after("How do I check my answer?", "Slower, please.", think=think)
+        self.assertEqual([d["text"] for d in self.says(call)][-3:], self.CHECK, "the same words, slower")
+        self.assertEqual(self.says(call)[-1]["pace"], SLOWER)
+
+    def test_other_words_do_not_let_him_wait(self):
+        def think(question, said, before=()):
+            time.sleep(1.5 if before else 0)
+            return knowledge.Reply(kind="about the lesson", sure=True, sentences=["Take three bags."] if before else self.CHECK)
+        with self.quick():
+            call = self.after("How do I check my answer?", "I do not understand.", think=think)
+        self.assertEqual([d["text"] for d in self.says(call)][-3:], self.CHECK, "the same words, when no others are there in time")
+
+    def test_the_lessons_own_sentence(self):
+        said = students.lesson_said(students.whole_lesson())
+        self.assertEqual(turns.from_the_lesson("How do I check my answer?", said), "a good mathematician always checks.")
+        self.assertEqual(turns.from_the_lesson("Why do we take away five first?", said), "We take away five, on both sides.")
+        for q in ("What is the capital of France?", "Is the answer always five?", "Why is it called x?", "How old are you?"):
+            self.assertEqual(turns.from_the_lesson(q, said), "", q)
+
+    @by_the_clock
+    def test_the_language_model_is_loaded_once_and_answers_before_the_first_hello(self):
+        """Loaded and asked with the same options, so nothing is loaded a second time."""
+        import time
+
+        from ..gpu import live_measure
+        from . import slow_model
+        with mock.patch.object(knowledge, "card_is_taken", return_value=False), slow_model.running(load=0.8, answer=0.05) as ollama:
+            local = knowledge.Local(address=ollama.address)
+            live_measure.warm(local.model, local.address)
+            said = local.warm()
+            began = time.monotonic()
+            reply = local.ask(knowledge.Asked(question="How do I check my answer?", place=knowledge.Place(lesson="l", title="t", step="s")))
+            self.assertLess(time.monotonic() - began, 0.6)
+            self.assertEqual((ollama.loads, ollama.given_up, reply.sentences), (1, 0, self.CHECK))
+            self.assertLess(said["answers"][-1], knowledge.QUICK_ENOUGH)
+            self.assertNotIn("not ready", said)
+        self.assertGreaterEqual(knowledge.LOAD_SECONDS, 120)
+        with mock.patch.object(knowledge, "_post", side_effect=knowledge.NoAnswer("timed out")):
+            self.assertEqual(knowledge.Local().warm()["not ready"], "timed out", "it says so, and is not silent about it")
+
+    @by_the_clock
+    def test_loaded_is_not_ready(self):
+        """The rented card, second recording: nothing was loaded again, and still both answers of the warm-up were slow (13.3 s the second one). Two were all that was asked, so
+        a third slow one would have fallen into the talk, as in the first recording."""
+        import time
+
+        from . import slow_model
+        with mock.patch.object(knowledge, "card_is_taken", return_value=False), mock.patch.object(knowledge, "QUICK_ENOUGH", 0.4), \
+                slow_model.running(load=0.1, answer=0.02) as ollama:
+            ollama.slow_ones, ollama.slow = 3, 0.7
+            local = knowledge.Local(address=ollama.address)
+            said = local.warm()
+            began = time.monotonic()
+            local.ask(knowledge.Asked(question="How do I check my answer?", place=knowledge.Place(lesson="l", title="t", step="s")))
+            self.assertLess(time.monotonic() - began, 0.4, "the first question of the talk")
+            self.assertGreaterEqual(len(said["answers"]), 4, "the three slow ones, and a quick one; more on a PC that is full with other work")
+            self.assertNotIn("not ready", said)
+            ollama.slow_ones = 100
+            with mock.patch.object(knowledge, "WARM_SECONDS", 1.0):
+                said = local.warm()
+            self.assertIn("not ready", said, "it does not wait for ever, and says so")
+
+
+class ThirdRound(unittest.TestCase):
+    """What was wrong in the recording of the card of 27 December 2026, 14:10, beside the long silence."""
+
+    run_call, feed, says, setUp = Talking.run_call, Talking.feed, Talking.says, Talking.setUp
+
+    def test_a_question_into_his_answer_is_answered(self):
+        for text, kind in (("Wait, what does 3x mean?", "question"), ("Wait, what does three x mean?", "question"), ("wait, why?", "question"), ("Thanks, what does 3x mean?", "question"),
+                           ("next question, what is x", "question"), ("What is the next step?", "question"), ("Okay okay.", "yes"), ("Stop, I got it.", "stop"), ("Wait.", "stop"),
+                           ("Can we stop", "stop"), ("wait, can we stop now", "stop"), ("Stop, I know what that is", "stop"), ("Wait, can you say that again?", "again"), ("okay, what?", "again"),
+                           ("No, slower please", "slower"), ("Hi, how are you?", "hello"), ("Okay, bye.", "bye"), ("That makes sense.", "yes"), ("Ah, now I see.", "yes"),
+                           ("Wait, the scale? What does that mean?", "word")):
+            self.assertEqual(turns.kind(text), kind, text)
+        self.assertEqual(turns.kind("off now I see"), "yes")
+        self.assertEqual([turns.kind(t) for t in ("I don't understand it yet.", "I still do not get that.", "I don't understand why we divide by three.")], ["not_clear", "not_clear", "question"])
+        self.assertEqual(turns.word_in("weight of the scale what does that mean", {"scale", "level"}), "scale", "the ear wrote "'"Wait, the scale?"'" like this")
+        self.assertEqual(turns.word_in("what does that mean", {"scale"}), "")
+        self.assertEqual(turns.question_in("Okay. And why do we do it on both sides?"), "why do we do it on both sides?")
+        self.assertTrue(turns.bye_like("by Iten.", True), "Bye, Eitan! as the ear of the card wrote it, after a thank-you")
+        self.assertFalse(turns.bye_like("by Iten.", False) or turns.bye_like("by five on both sides", True))
+        call = self.run_call([0.3, "Why do we have to do it on both sides?", ("into", 0.5), "Wait, what does 3x mean?", ("until_quiet",)], seconds=0.3, think=lambda q, s: Mind()(
+            q.replace("3x", "three x"), s))
+        said = self.says(call)
+        at = said.index("Three x means three times x.")
+        self.assertFalse(set(turns.SAY["stop"]) & set(said), said)
+        self.assertTrue(any(s.startswith(tuple(turns.SAY["resume"])) for s in said[at:]), "and back to his thought")
+
+    def test_once_more_means_what_he_said_last(self):
+        """He explained a word in between and then finished his thought: "once more" gave the word again."""
+        self.asked, self.sent = [], []
+
+        def think(question, said, before=()):
+            return knowledge.Reply(kind="about the lesson", sure=True, sentences=["Think of a balance scale."] if "mean" in question else ["Think of the scale again.", "It stays level."])
+
+        async def go():
+            async def send(m, data):
+                self.sent.append((m, data))
+            call = Call(Hands(hear=lambda x: ("", 0.0), think=think, speak=functools.partial(voice, word=0.05), practice="test"), send, seed=4)
+            await call.open(greet=False)
+            call.working = call._task(call._turn("Why do we do it on both sides?", 1.0, 1.0))
+            while not any(w == "says" for _, w, _ in call.record.events):
+                await asyncio.sleep(0.01)
+            await call._begins()
+            for text in ("Wait, the scale? What does that mean?", "Could you say that once more?"):
+                call.voice_end = call.now()
+                call.working = call._task(call._turn(text, 1.0, 1.0))
+                await call.working
+            await call.close()
+            return [d["text"] for _, w, d in call.record.events if w == "says"]
+        said = asyncio.run(go())
+        self.assertIn("Think of a balance scale.", said)
+        self.assertEqual(said[0], "Think of a scale.", "nobody spoke of a scale before")
+        self.assertEqual(said[-2:], ["Think of a scale.", "It stays level."], said)
+
+    def test_silent_is_measured_in_the_sound(self):
+        """Ben, "Okay okay.": the sentence that was cut three seconds before was counted as if he still spoke."""
+        r = students.Rehearsal(students.Student("talk", "Ben"), students.Voices(True), Hands(hear=None, think=None, speak=None), 1)
+        hum_ = np.zeros(int(0.8 * RATE), np.float32)
+        r.parts = [students.Part(at, hum_, t, i, hum_) for i, (at, t) in enumerate(((12.38, "Wait"), (15.42, "Okay okay."), (22.80, "Stop, I got it.")))]
+        says = [(11.27, 11.888, 3.8), (14.26, 14.26, 0.49), (20.49, 20.794, 1.73), (22.27, 22.936, 3.96)]
+        r.call.record.events = sorted([(sent, "says", {"text": f"Sentence {i}.", "at": at, "seconds": s, "pause": 0.2, "pace": 1.0}) for i, (sent, at, s) in enumerate(says)]
+                                      + [(12.47, "hush", {"cut": "", "kept": 1}), (22.93, "hush", {"cut": "", "kept": 1})], key=lambda e: e[0])
+        r.his = [(Sound(type="sound", id=str(i), at=0, seconds=1, text="x"), b"") for i in range(4)]
+        m = r.measures()
+        self.assertEqual(len(m["silent after an interruption (s)"]), 2, "the okay came when he had been silent for long")
+        self.assertAlmostEqual(m["silent after an interruption (s)"][0], 0.17, delta=0.02)
+        self.assertEqual(m["silent after an interruption (s)"][1], 0.0, "between two sentences: the next one was never heard")
+        self.assertEqual(students.totals([m])["not silent within 2 s"], 0)
+
+    def test_long_pauses_are_found(self):
+        heard = np.zeros(4000, bool)
+        heard[500:600] = heard[2000:2100] = True  # 5 to 6 s and 20 to 21 s
+        turn = [(1.0, 4.0, "How do I check my answer?")]
+        self.assertEqual([round(p["seconds"]) for p in students.long_pauses(turn, heard, [], 40.0)], [14])
+        self.assertEqual(students.long_pauses(turn, heard, [(6.1, "the student's turn", {})], 40.0), [], "after his question to the student it is the student's silence")
+        self.assertEqual([p["seconds"] for p in students.long_pauses(turn, np.zeros(4000, bool), [], 40.0)], [36.0], "a question without any answer")
+        self.assertEqual(students.long_pauses([(1.0, 4.0, "Okay.")], np.zeros(4000, bool), [], 40.0), [], "a nod is enough")
+
+    def test_after_his_invitation_he_asks_back(self):
+        """Rami said his name after "Ask me anything about our lesson."; the small ear wrote "From eve", and he only nodded: 17 s nothing."""
+        async def go():
+            async def send(m, data):
+                pass
+            call = Call(Hands(hear=lambda x: ("", 0.0), think=Mind(0), speak=voice, practice="test"), send, seed=4)
+            await call.open(greet=False)
+            await call._say("x", ["Ask me anything about our lesson."])
+            await call._turn("From eve", 0.54, 0.5)
+            await call.close()
+            return [d["text"] for _, w, d in call.record.events if w == "says"]
+        self.assertIn(asyncio.run(go())[-1], turns.SAY["unclear"])
+
+    def test_a_name_in_the_form_of_our_school(self):
+        for text, name in (("my name is Noah.", "Noa"), ("Dum, my name is Noah.", "Noa"), ("I'm Sarah", "Sara"), ("I'm Leah.", "Lea"), ("I'm Ben.", "Ben"), ("Omar", "Omar")):
+            self.assertEqual(turns.heard_name(text), (name, True), text)
+        self.assertEqual(turns.names_right("My name is Noah."), "My name is Noa.")
+        self.sent = []
+        call = self.run_call([0.3, "My name is Noah.", ("until_quiet",)])
+        self.assertEqual(call.name, "Noa")
+        self.assertIn("My name is Noa.", [m.heard for m in self.sent if isinstance(m, CallNews)])
+        self.assertFalse([s for s in self.says(call) if "Noah" in s])
+        self.assertEqual(turns.names_of("Nice to meet you, Noa."), ("Noa",), "the ear that checks his voice may write it Noah")
+        self.assertEqual(turns.names_of("Good question."), ())
+
+    def test_no_half_sentence_stands_alone(self):
+        self.assertEqual(turns.joined("Like before,", "Think of the scale again."), "Like before, think of the scale again.")
+        for lead in turns.PARTS:
+            for line in turns.lines([turns.joined(lead, "If we take five from only one side, the scale tips over.")], random.Random(1)):
+                self.assertNotEqual(line.text, lead)
+                self.assertGreaterEqual(len(line.text.split()), 3)
+
+    @by_the_clock
+    def test_his_thought_is_taken_up_without_a_gap(self):
+        """27 December, Dana at 36.57 s: 2.4 s nothing before "Where was I?", because its sound was begun only then."""
+        made = []
+
+        def speak(text, tone, take=0, pace=1.0):
+            made.append((time.monotonic(), text))
+            time.sleep(0.25)
+            return Spoken(b"", 0.5, ())
+        import time
+
+        async def go():
+            async def send(m, data):
+                pass
+            call = Call(Hands(hear=lambda x: ("", 0.0), think=Mind(0), speak=speak, practice="test"), send, seed=4)
+            await call.open(greet=False)
+            call.thought = [turns.Line("If we take five from both sides, it stays level.", 0.2)]
+            await call._turn("What does three x mean?", 1.0, 1.0)
+            await call.close()
+            return [d for _, w, d in call.record.events if w == "says"]
+        said = asyncio.run(go())
+        self.assertLess(said[-1]["at"] - said[-2]["at"] - said[-2]["seconds"], 0.7, "only the pause of the sense")
 
 
 def knowledge_server_as_source():

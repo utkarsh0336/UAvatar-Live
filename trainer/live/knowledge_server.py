@@ -23,7 +23,7 @@ from . import knowledge
 
 ATTACHED = {"eitan"}
 WORDS = {  # words of the sample lesson, as he explains them when somebody asks for one
-    "scale": ["Think of a balance scale: two sides.", "Level means both are the same."],
+    "scale": ["Think of a balance scale: two sides.", "When both sides weigh the same, it stands still."],
     "level": ["Level means that no side is higher.", "Both sides weigh the same."],
     "tips over": ["One side goes down, because it is heavier."],
     "tips": ["One side goes down, because it is heavier."],

@@ -43,6 +43,7 @@ class Made:
     missing: tuple[str, ...] = ()
     heard: str = ""
     tries: int = 1
+    out: tuple[str, ...] | None = None  # why this reading breaks out (reading.py): empty, it is one of his. None: not measured yet
 
 
 def tone_of(text: str, event: str = "", mood: str = "cheerful") -> str:
@@ -92,6 +93,7 @@ class Kept:
 
     def __init__(self, like: str | Path, addon: str | Path = "", also: Path | None = None) -> None:
         self.addon, self.folder, self.also = print_of(addon), folder_of(print_of(like)), also
+        self.heights: list[float] = []  # the middle height of each reading that was measured, in hertz: their middle is his usual one
 
     def name(self, text: str, tone: str, take: int = 0) -> str:
         """`take`: another reading of the same sentence (live/call.py): it has a file of its own."""
@@ -102,7 +104,8 @@ class Kept:
         for folder in filter(None, (self.folder, self.also)):
             try:
                 about = json.loads((folder / f"{name}.json").read_text("utf-8"))
-                return Made((folder / f"{name}.wav").read_bytes(), about["seconds"], tuple(tuple(w) for w in about["words"]), heard=about["heard"])
+                return Made((folder / f"{name}.wav").read_bytes(), about["seconds"], tuple(tuple(w) for w in about["words"]), heard=about["heard"],
+                            out=tuple(about["out"]) if "out" in about else None)
             except (OSError, ValueError, KeyError):
                 pass
         return None
@@ -113,4 +116,4 @@ class Kept:
             return
         place = (folder or self.folder) / self.name(text, tone, take)
         write(place.with_suffix(".wav"), made.sound)
-        write(place.with_suffix(".json"), {"text": text, "tone": tone, "seconds": made.seconds, "words": made.words, "heard": made.heard})
+        write(place.with_suffix(".json"), {"text": text, "tone": tone, "seconds": made.seconds, "words": made.words, "heard": made.heard} | ({} if made.out is None else {"out": [*made.out]}))

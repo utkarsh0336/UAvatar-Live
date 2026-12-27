@@ -10,12 +10,14 @@ are practice: on Windows the student is the voice Zira and he the voice David (w
     python -m trainer.live.students --voices gpu --voice-file <his chosen voice.wav> [--addon <voice add-on>] [--door <address>] --only "step c"
         on the rented GPU (step c of part 4): his own voice (VoxCPM2, Kokoro where it fails), the real ear (faster-whisper) and the knowledge door
         of that address (else the stand-in); the student speaks with Kokoro. "step c": two minutes, two questions and one interruption.
-    python -m trainer.live.students --only talk          three talks of about a minute, one after the other, everything loaded before the first: Dana asks about a word,
-        Ben interrupts, Noa is shy, thinks long and asks for it slower. With --voices gpu --model on the rented card (python -m trainer gpu step d --talk)
+    python -m trainer.live.students --only talk          four talks, one after the other, everything loaded before the first: Dana asks about a word, Ben interrupts, Noa is
+        shy, thinks long and asks for it slower, about a minute each; and Maya, about two minutes with two questions and one interruption, the recording for the owner's page.
+        With --voices gpu --model on the rented card (python -m trainer gpu step d --talk)
 
 For each conversation: a WAV (left the student, right the teacher, as it was heard), a transcript with the seconds, and the measures: did he speak into a
-sentence, how fast he was silent when interrupted, how long after the end of a turn his first sound and the first word of the answer came, whether a sign
-came twice in a row, whether a sound of his was heard twice, where there was no sound at all, his pauses, and what he said to each kind of turn. The transcripts
+sentence, how fast he was silent when interrupted, how long after the end of a turn his first sound and the first word of the answer came, every pause of his that is
+longer than 2.5 s while the student waits for him, whether a sign came twice in a row, whether a sound of his was heard twice, where there was no sound at all, his pauses,
+and what he said to each kind of turn. What he does is measured in his sound itself, not in what was planned. The transcripts
 are for fresh judges; the recordings for the owner's ears. What is heard is what the page plays: the tone of a quiet room under everything, soft ends, 0.1 s of fading.
 """
 from __future__ import annotations
@@ -44,6 +46,7 @@ from .speech import Speech, Spoken, own_voice, slower
 from .turns import FADE, FRAME, RATE
 
 ROOM = 0.0025  # the noise of a quiet room, as a share of the loudest sound
+LONG_PAUSE = 2.5  # seconds: the student waits for him and nobody hears him so long: "is he still there?"
 KINDS = ("shy", "fast", "silent", "interrupting", "unclear", "off the subject", "step c", "talk")
 NAMES = ("Maya", "Leo", "Noa", "Omar", "Dana", "Yosef", "Lina", "Ari", "Sara", "Tom", "Rami", "Eli", "Hila", "Adam", "Nour", "Ben", "Tamar", "Karim", "Ella",
          "Sami", "Yael", "Ziad", "Gal", "Mira", "Dan", "Rana", "Uri", "Lea", "Amir", "Shira")
@@ -145,11 +148,11 @@ def students(seed: int = 7) -> list[Student]:
         Step("Okay, thank you.", gap=0.8),
         Step("Bye!", gap=0.8, expect="(?i)bye|goodbye"),
     ]))
-    return out + three_talks()
+    return out + talks()
 
 
-def three_talks() -> list[Student]:
-    """For the rented card and for fresh judges: about a minute each, in one start."""
+def talks() -> list[Student]:
+    """For the rented card and for fresh judges, in one start: three of about a minute, and the one of two minutes for the owner's page."""
     dont = "(?i)do not know|books do not"
     return [
         Student("talk", "Dana", steps=[
@@ -166,7 +169,7 @@ def three_talks() -> list[Student]:
             Step("Why do we have to do it on both sides?", gap=0.4, expect="scale"),
             Step("Wait, what does three x mean?", when="into", after=2.2, expect="three times x", why="a question into his answer"),
             Step("Okay okay.", when="into", after=1.1, never=dont, why="a short word: he goes on where he was"),
-            Step("Why do we have to do it on both sides?", gap=0.4, expect="before", why="the same question again: another reading of the same answer"),
+            Step("Why do we have to do it on both sides?", gap=0.4, expect="(As I said|Like) before, ", why="the same question again: another reading of the same answer, in one sentence"),
             Step("Stop, I got it.", when="into", after=3.0, expect="Okay|All right|Sure", why="he lets it go"),
             Step("Bye.", gap=0.6, expect="(?i)bye", never=dont),
         ]),
@@ -178,7 +181,41 @@ def three_talks() -> list[Student]:
             Step("Thank you.", gap=1.0, never=dont),
             Step("Bye.", gap=1.4, expect="(?i)bye", never=dont),
         ]),
+        Student("talk", "Maya", voice="af_heart", steps=[  # THE recording for the owner's page: two questions, one interruption, two minutes
+            Step("Hi, I'm Maya.", gap=0.6, expect="Maya|Good to have you|Nice to meet you", never=dont),
+            Step("What does... three x mean?", gap=1.6, think=1.1, expect="three times x", why="the first question"),
+            Step("Could you say that a bit slower, please?", gap=1.8, never=dont, why="slower, in simpler words"),
+            Step("Ah, now I see.", gap=2.0, never=dont, why="a remark: a nod, no question to the books"),
+            Step("And why do we have to do it on both sides?", gap=2.2, expect="scale", why="the second question"),
+            Step("Wait, the scale? What does that mean?", when="into", after=3.4, expect="two sides", never="(?i)once more|once again", why="the interruption: answered, then back to his thought"),
+            Step("Hm. Could you say that once more?", gap=2.2, expect="scale", never=dont, why="again: another reading of the same words"),
+            Step("I don't understand it yet.", gap=2.4, never=dont, why="in other, simpler words"),
+            Step("Okay, now I understand.", gap=2.2, never=dont, why="a remark"),
+            Step("That makes sense. Thank you!", gap=1.8, never=dont),
+            Step("Bye, Eitan!", gap=1.4, expect="(?i)bye", never=dont),
+        ]),
     ]
+
+
+def long_pauses(utterances: list[tuple[float, float, str]], heard: np.ndarray, events: list, end: float, limit: float = LONG_PAUSE) -> list[dict]:
+    """Every pause of his that is longer than `limit` while the student waits for him. `utterances`: begin, end and words of each turn of the student; `heard`: for every 10 ms
+    whether he is to be heard; `events`: of the call. After his last word it is the student's turn, and after his question to the student too: these are no pauses of his."""
+    loud, out = np.flatnonzero(heard) / 100, []
+    over = [e[0] for e in events if e[1] in ("the student's turn", "nudge")]  # he had finished, or the silence was the student's
+    for n, (_, ended, text) in enumerate(utterances):
+        until = utterances[n + 1][0] if n + 1 < len(utterances) else end
+        mine = loud[(loud > ended) & (loud < until)]
+        at = ended
+        for t in mine:
+            if t - at > limit and not any(at - 0.1 <= o <= t for o in over):
+                out.append({"after": text, "from": round(float(at), 2), "seconds": round(float(t - at), 2)})
+            at = t
+        if not len(mine) and until - ended > limit and turns.kind(text.replace(" ... ", " ")) in ("question", "word", "again", "slower", "not_clear", "name"):
+            out.append({"after": text, "from": round(ended, 2), "seconds": round(until - ended, 2), "said nothing": True})
+        working = [e[0] for e in events if e[1] in ("begins with", "comes back to it later") and ended < e[0] < until]
+        if len(mine) and working and until - at > limit and not any(e[1] in ("answer", "the student's turn") and working[-1] < e[0] < until for e in events):
+            out.append({"after": text, "from": round(float(at), 2), "seconds": round(float(until - at), 2), "never went on": True})
+    return out
 
 
 @dataclass
@@ -365,24 +402,25 @@ class Rehearsal:
         utterances: dict[int, list[Part]] = {}
         for p in self.parts:
             utterances.setdefault(p.utterance, []).append(p)
-        into, hush = [], []
+        into, hush, heard = [], [], self.audible()
+        turns_of = [(parts[0].start, parts[-1].end, " ... ".join(p.text for p in parts)) for parts in utterances.values()]
         for parts in utterances.values():
             a, b = parts[0].start, parts[-1].end
             for e in says:
                 at = e[2]["at"]
                 if a + 0.05 < at < b - 0.05 and not any(at <= h < at + 0.1 for h in hushes):  # not one that was gone before its first word. He began a sentence while the student was in the middle of one, also in a pause for thinking
                     into.append({"said": e[2]["text"], "at": at, "student": " ... ".join(p.text for p in parts)})
-            speaking = [e for e in says if e[2]["at"] < a < e[2]["at"] + e[2]["seconds"]]
-            if speaking:
-                h = next((x for x in hushes if a <= x <= a + 2), None)
-                hush.append(round(h - a + FADE, 3) if h is not None else None)
+            if any(a - 0.05 <= h <= b for h in hushes) or heard[int(a * 100):int(a * 100) + 1].any():  # the student spoke into his speech: until when is he heard?
+                last = np.flatnonzero(heard[int(a * 100):int(b * 100)])
+                hush.append(round((int(last[-1]) + 1) / 100, 3) if len(last) else 0.0)  # 0: he was just between two sentences, and the next one was never heard
         signs = [e[2]["sign"] for e in ev if e[1] == "sign"]
         twice = sum(1 for x, y in zip(signs, signs[1:]) if x == y)
         kept = ("why", "waited", "heard", "sure", "text", "sign", "cut", "kept", "n", "seconds", "at", "pause", "pace", "reading", "stand_in", "word", "after")
         return {"kind": self.s.kind, "name": self.s.name, "spoke into a sentence": into, "silent after an interruption (s)": hush,
+                "his pauses over 2.5 s after a turn": long_pauses(turns_of, heard, ev, self.call.now()), "answers that came later (s)": [e[2]["after"] for e in ev if e[1] == "answer later"],
                 "time to the sign (s)": self.call.first["sign"], "first sound after a turn (s)": self.call.first["sound"], "first word of an answer (s)": self.call.first["answer"],
                 "signs": signs, "same sign twice in a row": twice, "steps": self.results,
-                "nudges": sum(1 for e in ev if e[1] == "nudge"), "began with": [e[2]["text"] for e in ev if e[1] == "begins with"], **self.of_the_sound(),
+                "nudges": sum(1 for e in ev if e[1] == "nudge" and e[2]["n"] <= 2), "began with": [e[2]["text"] for e in ev if e[1] == "begins with"], **self.of_the_sound(),
                 "heard (invented students only)": [[e[2].get("heard", ""), e[2].get("sure", 0)] for e in ev if e[1] == "student ends"],
                 "events": [[round(e[0], 2), e[1], {k: v for k, v in e[2].items() if k in kept}] for e in ev], "seconds": round(self.call.now(), 1)}
 
@@ -412,6 +450,24 @@ class Rehearsal:
         usual, after = [v for pace, v in slow if pace < 1.04], [v for pace, v in slow if pace >= SLOWER]
         return {"the same sound twice": same, "20 ms without any sound": nothing, "pauses between his sentences (s)": gaps,
                 "syllables a second, usual and after slower": [round(float(np.median(v)), 1) if v else None for v in (usual, after)]}
+
+    def audible(self) -> np.ndarray:
+        """For every 10 ms: is he to be heard? From his sound as the page plays it; without voices (--text) from the times of his sentences, cut where he was silenced."""
+        end = max([p.end for p in self.parts] + [e[2]["at"] + e[2]["seconds"] for e in self._says()] + [1.0]) + 1
+        out, hushes = np.zeros(int(end * 100) + 1, bool), [e[0] for e in self.call.record.events if e[1] == "hush"]
+        for (_, data), e in zip(self.his, self._says()):
+            if not self._heard(e):
+                continue
+            at, seconds = e[2]["at"], e[2]["seconds"]
+            cut = min((h - at + FADE for h in hushes if at <= h < at + seconds), default=seconds)
+            if data:
+                x, r = sound.open_wav(data)
+                loud = sound.level(sound.fade_out(x, r, cut - FADE, FADE) if cut < seconds else x, r) > 0.006
+            else:
+                loud = np.ones(max(1, int(cut * 100)), bool)
+            a = int(at * 100)
+            out[a:a + len(loud)] |= loud[:max(0, len(out) - a)]
+        return out
 
     # --- the recording ---
     def tracks(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
@@ -469,11 +525,10 @@ def everything_ready(model: bool, shown=print) -> dict:  # noqa: ANN001
     """Before the first "Hello" of the first talk: his voice, the ear, the stand-in and the language model are loaded, and what he says around his answers is made."""
     hello = [t.format(name="", teacher="Eitan") for t in turns.SAY["hello"]]
     texts = dict.fromkeys([*hello, "What is your name?", *turns.SAY["begin"], *(f"The {w}?" for w in ("scale", "level")), *turns.FIXED])
-    said = VOICE["speech"].warm_talk(texts, whole_lesson().mood)
+    said = VOICE["speech"].warm_talk(texts, whole_lesson().mood, often=[*hello, "What is your name?", *turns.SAY["open"]])
     if model:
-        began = time.monotonic()
-        knowledge.Local().warm()
-        said["language model"] = round(time.monotonic() - began, 1)
+        lesson = whole_lesson()  # it reads the lesson too, and has to answer quickly before the first "Hello"
+        said["language model"] = knowledge.Local().warm(Place(lesson=lesson.id, title=lesson.title, step=lesson.steps[-1].id, said=lesson_said(lesson)))
     shown(json.dumps({"warm": said}), flush=True)
     return said
 
@@ -487,7 +542,7 @@ def hands_for(voices: Voices, door: str, avatar: str, rehearsal: list[Rehearsal]
         place = Place(lesson=lesson.id, title=lesson.title, step=lesson.steps[-1].id, said=[*lesson_said(lesson), *said], board=[])
         return knowledge.answer(source, Asked(question=question, place=place, language=lesson.language, avatar=avatar, before=list(before)), [])
 
-    ready = lambda text, tone: False  # noqa: E731
+    ready, readings = lambda text, tone: False, lambda text, tone: 1  # noqa: E731
     if voices.text_only:
         def hear(sound: bytes) -> tuple[str | None, float]:
             r = rehearsal[0]
@@ -510,8 +565,9 @@ def hands_for(voices: Voices, door: str, avatar: str, rehearsal: list[Rehearsal]
             return speech.speak(text, tone_of(text, mood=mood) if tone == "calm" else tone, take=take, pace=pace)
 
         ready = lambda text, tone: speech.ready(text, tone_of(text, mood=mood) if tone == "calm" else tone)  # noqa: E731
+        readings = lambda text, tone: speech.readings(text, tone_of(text, mood=mood) if tone == "calm" else tone)  # noqa: E731
         practice = speech.practice()
-    return Hands(hear=hear, think=think, speak=speak, lessons=lambda: knowledge.has_lessons(source, avatar), practice=practice, ready=ready)
+    return Hands(hear=hear, think=think, speak=speak, lessons=lambda: knowledge.has_lessons(source, avatar), practice=practice, ready=ready, readings=readings, lesson_says=lambda: lesson_said(lesson))
 
 
 def whole_lesson() -> Lesson:
@@ -549,6 +605,7 @@ def summary_line(m: dict) -> str:
     hush = [h for h in m["silent after an interruption (s)"] if h is not None]
     return (f"{m['kind']:>16} {m['name']:<7} into a sentence: {len(m['spoke into a sentence'])}  silent after: {max(hush, default=0):.2f} s  "
             f"first sound: {max(m['first sound after a turn (s)'], default=0):.2f} s  answer: {max(m['first word of an answer (s)'], default=0):.2f} s  "
+            f"long pauses: {len(m['his pauses over 2.5 s after a turn'])}  "
             f"same sign twice: {m['same sign twice in a row']}  same sound twice: {len(m['the same sound twice'])}  steps not right: {len(bad)}  {m['seconds']} s")
 
 
@@ -557,9 +614,10 @@ def totals(all_of_them: list[dict]) -> dict:
     middle = lambda xs: round(float(np.median(xs)), 3) if xs else None  # noqa: E731
     steps = [s for m in all_of_them for s in m["steps"] if "ok" in s]
     return {"students": len(all_of_them), "spoke into a sentence": sum(len(m["spoke into a sentence"]) for m in all_of_them),
-            "interruptions": len(flat("silent after an interruption (s)")) + sum(1 for m in all_of_them for h in m["silent after an interruption (s)"] if h is None),
+            "his pauses over 2.5 s after a turn": [p | {"talk": f"{m['kind']} {m['name']}"} for m in all_of_them for p in m["his pauses over 2.5 s after a turn"]],
+            "interruptions": len(flat("silent after an interruption (s)")),
             "silent after an interruption, middle and longest (s)": [middle(flat("silent after an interruption (s)")), max(flat("silent after an interruption (s)"), default=None)],
-            "not silent within 2 s": sum(1 for m in all_of_them for h in m["silent after an interruption (s)"] if h is None),
+            "not silent within 2 s": sum(1 for h in flat("silent after an interruption (s)") if h > 2),
             "time to the sign, middle and longest (s)": [middle(flat("time to the sign (s)")), max(flat("time to the sign (s)"), default=None)],
             "first sound after a turn, middle and longest (s)": [middle(flat("first sound after a turn (s)")), max(flat("first sound after a turn (s)"), default=None)],
             "first word of an answer, middle and longest (s)": [middle(flat("first word of an answer (s)")), max(flat("first word of an answer (s)"), default=None)],
