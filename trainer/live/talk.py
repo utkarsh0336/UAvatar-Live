@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from ..contract.models import Answer, At, Clear, FromServer, LiveProblem, Problem, Question, React, SideNote, Sound, Status, View
 from . import knowledge as contents
-from . import rules
+from . import rules, turns
 from .call import Call, CallNews, Hands
 from .sentences import ALWAYS, ANOTHER_WAY, CLEAR, GO_ON, NOT_HEARD, READY, TO_THE_TEACHER, tone_of
 from .session import Session
@@ -98,6 +98,7 @@ class Talk:
                              pose=lambda: self.session.pose_at(self.session.stroke) if self.session.stroke else "ready",
                              pass_on=lambda question, why: self.pass_on(question, self.session.stroke.step if self.session.stroke else "", why))
             await self.call.open(greet=bool(m.get("greet", False)))
+            self.warming = asyncio.ensure_future(asyncio.to_thread(self._rest_ready, self.call))  # what he says around his answers is made beside the talk
         elif self.call is None:
             return
         elif what == "ping":  # the page asks every second whether the service is still there; a proxy may hold a socket open after the service is gone
@@ -110,14 +111,22 @@ class Talk:
         elif what == "typed" and str(m.get("text", "")).strip():
             await self.call.typed(str(m["text"])[:contents.MOST_QUESTION])
 
+    def _rest_ready(self, call: Call) -> None:
+        call.hands.warm()
+        for text in turns.FIXED:
+            if self.call is not call or not self.speech.there():
+                return
+            if not call.hands.ready(text, "calm"):
+                self.speech.keep(text, tone_of(text, mood=self.session.lesson.mood))
+
     def _hands(self) -> Hands:
         lesson = self.session.lesson
 
-        def think(question: str, said: list[str]) -> contents.Reply:
+        def think(question: str, said: list[str], before: list[str] = ()) -> contents.Reply:
             at = self.session.stroke or At(step=lesson.steps[0].id, part=0, stroke=0)
             place, sums = self._place(at)
             place = place.model_copy(update={"said": [*place.said, *said]})
-            asked = contents.Asked(question=question, place=place, language=lesson.language, avatar=self.avatar)
+            asked = contents.Asked(question=question, place=place, language=lesson.language, avatar=self.avatar, before=list(before))
             return contents.answer(self.source, asked, sums)
 
         def lessons() -> bool | None:
@@ -128,8 +137,17 @@ class Talk:
         def hear(sound: bytes) -> tuple[str | None, float]:
             return self.speech.hear_sure(sound, f"A lesson: {lesson.title}.")
 
+        def toned(text: str, tone: str) -> str:
+            return tone_of(text, mood=lesson.mood) if tone == "calm" else tone
+
+        def warm() -> dict | None:
+            """Before his first "Hello": everything is loaded, and his short beginnings are there."""
+            first = [t for t in ("What is your name?", *turns.SAY["begin"]) if not self.speech.ready(t, toned(t, "calm"))]
+            return self.speech.warm_talk(first, lesson.mood) if first and self.speech.there() else None
+
         practice = [p for p in (self.speech.practice(), "the knowledge of this PC" if self.source.name == "local" else "") if p]
-        return Hands(hear=hear, think=think, speak=lambda text, tone: self.speech.speak(text, tone_of(text, mood=lesson.mood) if tone == "calm" else tone),
+        return Hands(hear=hear, think=think, speak=lambda text, tone, take=0, pace=1.0: self.speech.speak(text, toned(text, tone), take=take, pace=pace),
+                     ready=lambda text, tone: self.speech.ready(text, toned(text, tone)), warm=warm,
                      lessons=lessons, practice=" and ".join(practice), voice=self.speech.kind(), door=contents.door_of(self.source))
 
     async def take(self, w: Waiting) -> None:
@@ -263,5 +281,4 @@ class Talk:
 
 
 def turns_frame() -> int:
-    from .turns import FRAME
-    return FRAME * 2
+    return turns.FRAME * 2

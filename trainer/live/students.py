@@ -10,10 +10,13 @@ are practice: on Windows the student is the voice Zira and he the voice David (w
     python -m trainer.live.students --voices gpu --voice-file <his chosen voice.wav> [--addon <voice add-on>] [--door <address>] --only "step c"
         on the rented GPU (step c of part 4): his own voice (VoxCPM2, Kokoro where it fails), the real ear (faster-whisper) and the knowledge door
         of that address (else the stand-in); the student speaks with Kokoro. "step c": two minutes, two questions and one interruption.
+    python -m trainer.live.students --only talk          three talks of about a minute, one after the other, everything loaded before the first: Dana asks about a word,
+        Ben interrupts, Noa is shy, thinks long and asks for it slower. With --voices gpu --model on the rented card (python -m trainer gpu step d --talk)
 
 For each conversation: a WAV (left the student, right the teacher, as it was heard), a transcript with the seconds, and the measures: did he speak into a
 sentence, how fast he was silent when interrupted, how long after the end of a turn his first sound and the first word of the answer came, whether a sign
-came twice in a row, and what he said to each kind of turn. The transcripts are for fresh judges; the recordings for the owner's ears.
+came twice in a row, whether a sound of his was heard twice, where there was no sound at all, his pauses, and what he said to each kind of turn. The transcripts
+are for fresh judges; the recordings for the owner's ears. What is heard is what the page plays: the tone of a quiet room under everything, soft ends, 0.1 s of fading.
 """
 from __future__ import annotations
 
@@ -33,14 +36,15 @@ import numpy as np
 from ..contract import Lesson
 from ..contract.models import Sound
 from ..lists import load
-from . import knowledge, knowledge_server, windows
-from .call import Call, CallNews, Hands
+from . import knowledge, knowledge_server, sound, turns, windows
+from .call import SLOWER, Call, CallNews, Hands
 from .knowledge import Asked, Place
-from .speech import Spoken
-from .turns import FRAME, RATE
+from .sentences import tone_of
+from .speech import Speech, Spoken, own_voice, slower
+from .turns import FADE, FRAME, RATE
 
 ROOM = 0.0025  # the noise of a quiet room, as a share of the loudest sound
-KINDS = ("shy", "fast", "silent", "interrupting", "unclear", "off the subject", "step c")
+KINDS = ("shy", "fast", "silent", "interrupting", "unclear", "off the subject", "step c", "talk")
 NAMES = ("Maya", "Leo", "Noa", "Omar", "Dana", "Yosef", "Lina", "Ari", "Sara", "Tom", "Rami", "Eli", "Hila", "Adam", "Nour", "Ben", "Tamar", "Karim", "Ella",
          "Sami", "Yael", "Ziad", "Gal", "Mira", "Dan", "Rana", "Uri", "Lea", "Amir", "Shira")
 
@@ -68,6 +72,7 @@ class Student:
     rate: int = 0  # the voice of Windows: -10 to 10
     loud: float = 1.0
     noise: float = ROOM
+    voice: str = "af_bella"  # Kokoro's, on the rented card
     steps: list[Step] = field(default_factory=list)
 
 
@@ -140,7 +145,40 @@ def students(seed: int = 7) -> list[Student]:
         Step("Okay, thank you.", gap=0.8),
         Step("Bye!", gap=0.8, expect="(?i)bye|goodbye"),
     ]))
-    return out
+    return out + three_talks()
+
+
+def three_talks() -> list[Student]:
+    """For the rented card and for fresh judges: about a minute each, in one start."""
+    dont = "(?i)do not know|books do not"
+    return [
+        Student("talk", "Dana", steps=[
+            Step("Hello, I'm Dana.", gap=0.5, expect="Dana|Good to have you|[Nn]ice to meet you", never=dont, why="greeted at once"),
+            Step("What does three x mean?", gap=0.7, expect="three times x"),
+            Step("Why do we have to do it on both sides?", gap=0.7, expect="scale"),
+            Step("Sorry, what does that mean, the scale?", when="into", after=3.2, expect="two sides", never="(?i)once more|once again", why="a word of his: he explains it"),
+            Step("How do I check my answer?", gap=0.8, why="not prepared: the language model answers, or he says honestly that he will ask"),
+            Step("Ah, I see. Thank you.", gap=0.8, never=dont),
+            Step("Bye!", gap=0.8, expect="(?i)bye", never=dont),
+        ]),
+        Student("talk", "Ben", rate=1, voice="am_puck", steps=[
+            Step("I'm Ben.", gap=0.4, expect="Ben|Good to have you|Nice to meet you", never=dont + "|what was your name"),
+            Step("Why do we have to do it on both sides?", gap=0.4, expect="scale"),
+            Step("Wait, what does three x mean?", when="into", after=2.2, expect="three times x", why="a question into his answer"),
+            Step("Okay okay.", when="into", after=1.1, never=dont, why="a short word: he goes on where he was"),
+            Step("Why do we have to do it on both sides?", gap=0.4, expect="before", why="the same question again: another reading of the same answer"),
+            Step("Stop, I got it.", when="into", after=3.0, expect="Okay|All right|Sure", why="he lets it go"),
+            Step("Bye.", gap=0.6, expect="(?i)bye", never=dont),
+        ]),
+        Student("talk", "Noa", rate=-1, loud=0.55, voice="af_sky", steps=[
+            Step("Um... my name is Noa.", gap=1.2, think=1.2, expect="Noa|Good to have you|Nice to meet you", never=dont),
+            Step("What does... three x mean?", gap=1.2, think=1.3, expect="three times x", why="a pause for thinking in the question"),
+            Step("Could you say that a bit slower, please?", gap=0.9, never="(?i)do not know", why="slower, in simpler words"),
+            Step("Okay. And why do we... do it on both sides?", gap=1.2, think=1.4, expect="scale"),
+            Step("Thank you.", gap=1.0, never=dont),
+            Step("Bye.", gap=1.4, expect="(?i)bye", never=dont),
+        ]),
+    ]
 
 
 @dataclass
@@ -151,6 +189,8 @@ class Part:
     sound: np.ndarray
     text: str
     utterance: int
+    fine: np.ndarray | None = None  # as it was made, for the recording
+    fine_rate: int = RATE
 
     @property
     def end(self) -> float:
@@ -162,30 +202,29 @@ class Voices:
 
     def __init__(self, text_only: bool, kind: str = "windows") -> None:
         self.text_only, self.kind = text_only, "text" if text_only else kind
-        self.kokoro = None
 
-    def student(self, text: str, s: Student) -> np.ndarray:
-        if self.kind == "gpu":
-            from .sound import open_wav, slower_rate
-            if self.kokoro is None:
-                import subprocess
-                from ..settings import REPO, big
-                from .speech import Speech
-                self.kokoro = subprocess.Popen([Speech.python(), "-X", "utf8", REPO / "trainer/live/speech_program.py", big("models"), "af_bella"], cwd=REPO,
-                                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8")
-                self.kokoro.stdout.readline()
-            self.kokoro.stdin.write(json.dumps({"speak": text, "speed": 1.0 + 0.05 * s.rate}) + "\n")
-            self.kokoro.stdin.flush()
+    def student(self, text: str, s: Student) -> tuple[np.ndarray, np.ndarray, int]:
+        """What the microphone gets (16,000 a second), and the sound as it was made, with its rate. Both begin with the first sound of the voice: from there he is measured."""
+        heard, fine, rate = self._student(text, s)
+        loud = np.flatnonzero(sound.level(fine, rate) > 0.012)
+        a, b = (loud[0], loud[-1] + 6) if len(loud) else (0, len(fine))
+        return heard[a * RATE // 100:b * RATE // 100], fine[a * rate // 100:b * rate // 100], rate
+
+    def _student(self, text: str, s: Student) -> tuple[np.ndarray, np.ndarray, int]:
+        if self.kind == "gpu":  # the program of his stand-in is loaded anyway: another voice of it
             import base64
-            sound, r = open_wav(base64.b64decode(json.loads(self.kokoro.stdout.readline())["wav"]))
-            return (slower_rate(sound, r, RATE) * s.loud).astype(np.float32)
+            made, r = sound.open_wav(base64.b64decode(VOICE["speech"]._ask("speak", {"speak": text, "speed": 1.0 + 0.05 * s.rate, "voice": s.voice})["wav"]))
+            fine = (made * s.loud).astype(np.float32)
+            return sound.slower_rate(fine, r, RATE), fine, r
         if self.text_only:
             n = max(1, len(text.split()))
             t = np.arange(int(n * 0.28 * RATE)) / RATE
             hum = 0.3 * np.sin(2 * np.pi * 180 * t) * np.abs(np.sin(2 * np.pi * 2.5 * t + 0.3))  # syllables: a voice goes up and down
-            return (hum * s.loud).astype(np.float32)
+            hum = (hum * s.loud).astype(np.float32)
+            return hum, hum, RATE
         data, _, _ = windows.shared().speak(text, voice=windows.STUDENT, rate=s.rate)
-        return (np.frombuffer(windows.pcm(data), "<i2").astype(np.float32) / 32768 * s.loud).astype(np.float32)
+        made, r = sound.open_wav(data)
+        return (np.frombuffer(windows.pcm(data), "<i2").astype(np.float32) / 32768 * s.loud).astype(np.float32), (made * s.loud).astype(np.float32), r
 
 
 class Rehearsal:
@@ -201,10 +240,16 @@ class Rehearsal:
         self.done = False
         self.results: list[dict] = []
         self.utterances = 0
+        self.spoken: dict[str, tuple] = {}  # the student's sentences, all made before the talk: the clock of the talk never waits for them
 
-    async def got(self, m, sound: bytes) -> None:
+    def prepare(self) -> None:
+        for step in self.s.steps:
+            for piece in filter(None, map(str.strip, step.say.split("..."))):
+                self.spoken[piece] = self.spoken.get(piece) or self.voices.student(piece, self.s)
+
+    async def got(self, m, data: bytes) -> None:
         if isinstance(m, Sound) and m.text:
-            self.his.append((m, sound))
+            self.his.append((m, data))
         elif isinstance(m, CallNews):
             self.news.append((self.call.now(), m))
 
@@ -257,13 +302,15 @@ class Rehearsal:
         for i, piece in enumerate(step.say.split("...")):
             if not piece.strip():
                 continue
-            sound = self.voices.student(piece.strip(), self.s)
-            self.parts.append(Part(at, sound, piece.strip(), self.utterances))
-            at += len(sound) / RATE + (step.think if i < step.say.count("...") else 0)
+            heard, fine, rate = self.spoken[piece.strip()]
+            self.parts.append(Part(at, heard, piece.strip(), self.utterances, fine, rate))
+            at += len(heard) / RATE + (step.think if i < step.say.count("...") else 0)
         while self.call.now() < at:
             await asyncio.sleep(0.02)
 
     async def run(self) -> dict:
+        await asyncio.to_thread(self.prepare)
+        self.call.start = self.call.clock()
         mic = asyncio.ensure_future(self.microphone())
         try:
             await self.call.open(greet=True)
@@ -279,7 +326,7 @@ class Rehearsal:
                     self.results.append({"step": "silent", "seconds": step.silent, "he said": [e[2]["text"] for e in self._says()[before:]], "why": step.why})
                     continue
                 if step.when == "into":
-                    await self._wait(lambda: self.he_speaks(), 30)
+                    await self._wait(lambda: self.he_speaks() or self.quiet_for() >= 1.5, 30)
                     began = self.call.now()
                     step = Step(**{**step.__dict__, "why": step.why + f" (after {step.after:.1f} s of his speech)"})
                     await self._wait(lambda: self.call.now() - began >= step.after, 30)
@@ -288,13 +335,13 @@ class Rehearsal:
                 said_at = self.call.now()
                 await self.say(step)
                 if into_next:  # the next words go into his answer to these: only until it has begun
-                    await self._wait(lambda: (self.call.spoke and self.he_speaks()) or self.call.ended, 40)
+                    await self._wait(lambda: (self.call.spoke and self.he_speaks()) or self.call.ended or self.quiet_for() >= 2.0, 40)
                 else:
                     await self._wait(lambda: self.quiet_for() >= 1.0 or self.call.ended, 40)
                 his = [e[2]["text"] for e in self._says() if e[2]["at"] >= said_at]
                 text = " ".join(his)
                 ok = (not step.expect or re.search(step.expect, text) is not None) and (not step.never or re.search(step.never, text) is None)
-                self.results.append({"step": step.say, "when": step.when, "he said": his, "ok": ok, "expect": step.expect, "why": step.why})
+                self.results.append({"step": step.say, "when": step.when, "he said": his, "ok": ok, "expect": step.expect, "never": step.never, "why": step.why})
                 if self.call.ended:
                     break
             await asyncio.sleep(0.5)
@@ -321,7 +368,7 @@ class Rehearsal:
             a, b = parts[0].start, parts[-1].end
             for e in says:
                 at = e[2]["at"]
-                if a + 0.05 < at < b - 0.05:  # he began a sentence while the student was in the middle of one, also in a pause for thinking
+                if a + 0.05 < at < b - 0.05 and not any(at <= h < at + 0.1 for h in hushes):  # not one that was gone before its first word. He began a sentence while the student was in the middle of one, also in a pause for thinking
                     into.append({"said": e[2]["text"], "at": at, "student": " ... ".join(p.text for p in parts)})
             speaking = [e for e in says if e[2]["at"] < a < e[2]["at"] + e[2]["seconds"]]
             if speaking:
@@ -329,41 +376,74 @@ class Rehearsal:
                 hush.append(round(h - a + FADE, 3) if h is not None else None)
         signs = [e[2]["sign"] for e in ev if e[1] == "sign"]
         twice = sum(1 for x, y in zip(signs, signs[1:]) if x == y)
+        kept = ("why", "waited", "heard", "sure", "text", "sign", "cut", "kept", "n", "seconds", "at", "pause", "pace", "reading", "stand_in", "word", "after")
         return {"kind": self.s.kind, "name": self.s.name, "spoke into a sentence": into, "silent after an interruption (s)": hush,
                 "time to the sign (s)": self.call.first["sign"], "first sound after a turn (s)": self.call.first["sound"], "first word of an answer (s)": self.call.first["answer"],
                 "signs": signs, "same sign twice in a row": twice, "steps": self.results,
-                "nudges": sum(1 for e in ev if e[1] == "nudge"), "heard (invented students only)": [[e[2].get("heard", ""), e[2].get("sure", 0)] for e in ev if e[1] == "student ends"], "events": [[round(e[0], 2), e[1], {k: v for k, v in e[2].items() if k in ("why", "waited", "heard", "sure", "text", "sign", "cut", "kept", "n")}]
-                                                                for e in ev], "seconds": round(self.call.now(), 1)}
+                "nudges": sum(1 for e in ev if e[1] == "nudge"), "began with": [e[2]["text"] for e in ev if e[1] == "begins with"], **self.of_the_sound(),
+                "heard (invented students only)": [[e[2].get("heard", ""), e[2].get("sure", 0)] for e in ev if e[1] == "student ends"],
+                "events": [[round(e[0], 2), e[1], {k: v for k, v in e[2].items() if k in kept}] for e in ev], "seconds": round(self.call.now(), 1)}
+
+    def of_the_sound(self) -> dict:
+        """Measured in what was heard, not in what was planned: the same sound twice, moments without any sound, his pauses, how much slower he became."""
+        _, voice, whole, rate = self.tracks()
+        size = rate // 50
+        frames = (np.clip(whole[:len(whole) // size * size], -1, 1) * 32767).astype("<i2").reshape(-1, size)
+        nothing = int((np.abs(frames).max(1) == 0).sum()) if len(frames) else 0
+        lines = [(e[2], data) for (m, data), e in zip(self.his, self._says()) if self._heard(e)]
+        same, seen, slow, audible = [], {}, [], []
+        for d, data in lines:
+            if data:
+                x, r = sound.open_wav(data)
+                for y in seen.setdefault(" ".join(turns.words(d["text"])), []):
+                    n = min(len(x), len(y))
+                    if abs(len(x) - len(y)) < 0.01 * r and n and np.corrcoef(x[:n], y[:n])[0, 1] > 0.98:
+                        same.append(d["text"])
+                seen[" ".join(turns.words(d["text"]))].append(x)
+                loud = np.flatnonzero(sound.level(x, r) > 0.006)
+                if len(loud):
+                    audible.append((d["at"] + loud[0] / 100, d["at"] + loud[-1] / 100, d))
+                    if turns.even_flow(d["text"]):
+                        slow.append((d["pace"], turns.syllables(d["text"]) / max(0.1, (loud[-1] - loud[0]) / 100)))
+        hushes = [e[0] for e in self.call.record.events if e[1] == "hush"]
+        gaps = [round(b[0] - a[1], 2) for a, b in zip(audible, audible[1:]) if b[2]["pause"] and b[0] - a[1] < 1.6 and not any(a[0] < h < b[0] for h in hushes)]
+        usual, after = [v for pace, v in slow if pace < 1.04], [v for pace, v in slow if pace >= SLOWER]
+        return {"the same sound twice": same, "20 ms without any sound": nothing, "pauses between his sentences (s)": gaps,
+                "syllables a second, usual and after slower": [round(float(np.median(v)), 1) if v else None for v in (usual, after)]}
 
     # --- the recording ---
-    def recording(self) -> bytes:
+    def tracks(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+        """The student, his voice alone, his voice in the room as the page plays it, and the rate."""
+        rates = [sound.open_wav(data)[1] for _, data in self.his if data]
+        rate = max(rates, default=RATE)
         length = max([p.end for p in self.parts] + [e[2]["at"] + e[2]["seconds"] for e in self._says()] + [1.0]) + 0.5
-        left, right = np.zeros(int(length * RATE), np.float32), np.zeros(int(length * RATE), np.float32)
+        left, right = np.zeros(int(length * rate), np.float32), np.zeros(int(length * rate), np.float32)
         for p in self.parts:
-            a = int(p.start * RATE)
-            left[a:a + len(p.sound)] += p.sound[:len(left) - a]
+            x = p.fine if p.fine_rate == rate else sound.slower_rate(p.fine, p.fine_rate, rate)
+            a = int(p.start * rate)
+            left[a:a + len(x)] += x[:max(0, len(left) - a)]
         hushes = [e[0] for e in self.call.record.events if e[1] == "hush"]
-        for (m, sound), e in zip(self.his, self._says()):
-            if not sound or not self._heard(e):
+        for (_, data), e in zip(self.his, self._says()):
+            if not data or not self._heard(e):
                 continue
-            from .sound import open_wav
-            s, r = open_wav(sound)
-            if r != RATE:
-                from .sound import slower_rate
-                s = slower_rate(s, r, RATE)
-            at, end = e[2]["at"], e[2]["at"] + len(s) / RATE
-            cut = min([h + FADE for h in hushes if at <= h < end] + [end])
-            if any(at > h >= at - 0.3 for h in hushes):
-                continue  # sent ahead, but the page dropped it
-            s = s[:max(0, int((cut - at) * RATE))]
-            a = int(at * RATE)
-            right[a:a + len(s)] += s[:len(right) - a]
+            x, r = sound.open_wav(data)
+            at, end = e[2]["at"], e[2]["at"] + len(x) / r
+            if cut := [h for h in hushes if at <= h < end]:
+                x = sound.fade_out(x, r, min(cut) - at, FADE)
+            x = x if r == rate else sound.slower_rate(x, r, rate)
+            a = int(at * rate)
+            right[a:a + len(x)] += x[:max(0, len(right) - a)]
+        tone = sound.room(8.0, rate)
+        return left, right, right + np.tile(tone, len(right) // len(tone) + 1)[:len(right)], rate
+
+    def recording(self) -> bytes:
+        left, _, right, rate = self.tracks()
         both = np.stack([left, right], 1).reshape(-1)
         import io
         import wave
         out = io.BytesIO()
         with wave.open(out, "wb") as w:
-            w.setparams((2, 2, RATE, 0, "NONE", ""))
+            w.setparams((2, 2, rate, 0, "NONE", ""))
             w.writeframes((np.clip(both, -1, 1) * 32767).astype("<i2").tobytes())
         return out.getvalue()
 
@@ -380,7 +460,20 @@ class Rehearsal:
         return "\n".join(f"[{int(t // 60):02d}:{t % 60:05.2f}] {text}" for t, text in rows) + "\n"
 
 
-FADE = 0.06  # seconds in which the page fades his voice out
+VOICE: dict = {}  # his voice and ear for the rehearsal: his own on the rented card, the ones of Windows here
+
+
+def everything_ready(model: bool, shown=print) -> dict:  # noqa: ANN001
+    """Before the first "Hello" of the first talk: his voice, the ear, the stand-in and the language model are loaded, and what he says around his answers is made."""
+    hello = [t.format(name="", teacher="Eitan") for t in turns.SAY["hello"]]
+    texts = dict.fromkeys([*hello, "What is your name?", *turns.SAY["begin"], *(f"The {w}?" for w in ("scale", "level")), *turns.FIXED])
+    said = VOICE["speech"].warm_talk(texts, whole_lesson().mood)
+    if model:
+        began = time.monotonic()
+        knowledge.Local().warm()
+        said["language model"] = round(time.monotonic() - began, 1)
+    shown(json.dumps({"warm": said}), flush=True)
+    return said
 
 
 def hands_for(voices: Voices, door: str, avatar: str, rehearsal: list[Rehearsal]) -> Hands:
@@ -388,10 +481,11 @@ def hands_for(voices: Voices, door: str, avatar: str, rehearsal: list[Rehearsal]
     lesson = whole_lesson()
     source = knowledge.Http(door)
 
-    def think(question: str, said: list[str]) -> knowledge.Reply:
+    def think(question: str, said: list[str], before: list[str] = ()) -> knowledge.Reply:
         place = Place(lesson=lesson.id, title=lesson.title, step=lesson.steps[-1].id, said=[*lesson_said(lesson), *said], board=[])
-        return knowledge.answer(source, Asked(question=question, place=place, language=lesson.language, avatar=avatar), [])
+        return knowledge.answer(source, Asked(question=question, place=place, language=lesson.language, avatar=avatar, before=list(before)), [])
 
+    ready = lambda text, tone: False  # noqa: E731
     if voices.text_only:
         def hear(sound: bytes) -> tuple[str | None, float]:
             r = rehearsal[0]
@@ -400,28 +494,22 @@ def hands_for(voices: Voices, door: str, avatar: str, rehearsal: list[Rehearsal]
             text = " ".join(p.text for p in r.parts if began <= p.start <= now)  # what has been said by now, never what comes later
             return (text, 0.2 if r.s.kind == "unclear" and "the the" in text else 1.0) if text else ("", 0.0)
 
-        def speak(text: str, tone: str) -> Spoken:
+        def speak(text: str, tone: str, take: int = 0, pace: float = 1.0) -> Spoken:
             n = max(1, len(text.split()))
-            return Spoken(b"", round(0.33 * n + 0.2, 3), tuple((w, round(i * 0.33, 3), 0.3) for i, w in enumerate(text.split())))
+            return slower(Spoken(b"", round(0.33 * n + 0.2, 3), tuple((w, round(i * 0.33, 3), 0.3) for i, w in enumerate(text.split()))), pace)
         practice = "no voices: a hum and an ear that knows the words"
-    elif voices.kind == "gpu":
-        speech = GPU["speech"]
+    else:
+        speech, mood = VOICE["speech"], lesson.mood
 
         def hear(sound: bytes) -> tuple[str | None, float]:
             return speech.hear_sure(sound, f"A lesson: {lesson.title}.")
 
-        def speak(text: str, tone: str) -> Spoken:
-            from .sentences import tone_of
-            return speech.speak(text, tone_of(text, mood=lesson.mood) if tone == "calm" else tone)
-        practice = speech.practice()
-    else:
-        def hear(sound: bytes) -> tuple[str | None, float]:
-            return windows.shared().hear(sound)
+        def speak(text: str, tone: str, take: int = 0, pace: float = 1.0) -> Spoken:
+            return speech.speak(text, tone_of(text, mood=mood) if tone == "calm" else tone, take=take, pace=pace)
 
-        def speak(text: str, tone: str) -> Spoken:
-            return Spoken(*windows.shared().speak(text, rate={"numbers": -1, "question": 0}.get(tone, 0)), stand_in=True)
-        practice = windows.NAME
-    return Hands(hear=hear, think=think, speak=speak, lessons=lambda: knowledge.has_lessons(source, avatar), practice=practice)
+        ready = lambda text, tone: speech.ready(text, tone_of(text, mood=mood) if tone == "calm" else tone)  # noqa: E731
+        practice = speech.practice()
+    return Hands(hear=hear, think=think, speak=speak, lessons=lambda: knowledge.has_lessons(source, avatar), practice=practice, ready=ready)
 
 
 def whole_lesson() -> Lesson:
@@ -432,14 +520,11 @@ def lesson_said(lesson) -> list[str]:
     return [s.say or " ".join(p.say for p in s.parts) for s in lesson.steps if s.say or s.parts]
 
 
-GPU: dict = {}  # the Speech of the GPU with his own voice
-
-
 async def rehearse(chosen: list[Student], text_only: bool, folder: Path | None, avatar: str = "eitan", seed: int = 1, kind: str = "windows",
-                   address: str = "") -> list[dict]:
+                   address: str = "", model: bool = False) -> list[dict]:
     voices, out = Voices(text_only, kind), []
     from contextlib import nullcontext
-    with (nullcontext(address) if address else knowledge_server.running()) as door:
+    with (nullcontext(address) if address else knowledge_server.running(model)) as door:
         for i, s in enumerate(chosen):
             box: list[Rehearsal] = []
             r = Rehearsal(s, voices, hands_for(voices, door, avatar, box), seed + i)
@@ -462,7 +547,7 @@ def summary_line(m: dict) -> str:
     hush = [h for h in m["silent after an interruption (s)"] if h is not None]
     return (f"{m['kind']:>16} {m['name']:<7} into a sentence: {len(m['spoke into a sentence'])}  silent after: {max(hush, default=0):.2f} s  "
             f"first sound: {max(m['first sound after a turn (s)'], default=0):.2f} s  answer: {max(m['first word of an answer (s)'], default=0):.2f} s  "
-            f"same sign twice: {m['same sign twice in a row']}  steps not right: {len(bad)}  {m['seconds']} s")
+            f"same sign twice: {m['same sign twice in a row']}  same sound twice: {len(m['the same sound twice'])}  steps not right: {len(bad)}  {m['seconds']} s")
 
 
 def totals(all_of_them: list[dict]) -> dict:
@@ -476,6 +561,8 @@ def totals(all_of_them: list[dict]) -> dict:
             "time to the sign, middle and longest (s)": [middle(flat("time to the sign (s)")), max(flat("time to the sign (s)"), default=None)],
             "first sound after a turn, middle and longest (s)": [middle(flat("first sound after a turn (s)")), max(flat("first sound after a turn (s)"), default=None)],
             "first word of an answer, middle and longest (s)": [middle(flat("first word of an answer (s)")), max(flat("first word of an answer (s)"), default=None)],
+            "the same sound twice": sum(len(m["the same sound twice"]) for m in all_of_them), "20 ms without any sound": sum(m["20 ms without any sound"] for m in all_of_them),
+            "pauses between his sentences, shortest, middle and longest (s)": [f(flat("pauses between his sentences (s)"), default=None) for f in (min, lambda x, default: middle(x), max)],
             "same sign twice in a row": sum(m["same sign twice in a row"] for m in all_of_them), "steps": len(steps), "steps right": sum(1 for s in steps if s["ok"]),
             "nudges": sum(m["nudges"] for m in all_of_them)}
 
@@ -491,24 +578,26 @@ def main() -> None:
     a.add_argument("--voice-file", type=Path, help="his chosen voice (gpu)")
     a.add_argument("--addon", type=Path, help="the add-on of his voice (gpu)")
     a.add_argument("--door", default="", help="the address of the knowledge door; else the stand-in")
+    a.add_argument("--model", action="store_true", help="the language model of this device answers what the stand-in door does not know")
     args = a.parse_args()
     if args.voices == "gpu" and not args.text:
-        from .speech import Speech, own_voice
-        speech = Speech().of(own_voice(args.voice_file, args.addon, None, ["Eitan"]))
-        print(speech.warm() or "His own voice is loaded.", flush=True)
-        GPU["speech"] = speech
+        VOICE["speech"] = Speech().of(own_voice(args.voice_file, args.addon, None, ["Eitan"]))
     elif not args.text:
         os.environ["TRAINER_PRACTICE_SPEECH"] = "windows"
         if not windows.on():
             sys.exit("The voices of Windows are only on Windows. Use --text.")
-    chosen = [s for s in students() if (s.kind == args.only if args.only else s.kind != "step c")]
+        VOICE["speech"] = Speech()
+    warm = {} if args.text else everything_ready(args.model)
+    chosen = [s for s in students() if (s.kind == args.only if args.only else s.kind not in ("step c", "talk"))]
     chosen = [s for k in KINDS for s in [x for x in chosen if x.kind == k][:args.many]]
-    out = asyncio.run(rehearse(chosen, args.text, args.out, args.avatar, kind=args.voices, address=args.door))
-    all_ = totals(out)
+    out = asyncio.run(rehearse(chosen, args.text, args.out, args.avatar, kind=args.voices, address=args.door, model=args.model))
+    all_ = totals(out) | {"seconds to load everything before the first talk": warm}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "totals.json").write_text(json.dumps(all_, indent=1), "utf-8")
     print(json.dumps(all_, indent=1))
     windows.shared().close()
+    if "speech" in VOICE:
+        VOICE["speech"].close()
 
 
 if __name__ == "__main__":
