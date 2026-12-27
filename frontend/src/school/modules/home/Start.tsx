@@ -3,7 +3,7 @@ import { useCall } from "../../kit/api";
 import type { Me } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Icon, Notice, Pill, Table, Wrong, type Column } from "../../kit/ui";
+import { Busy, Button, Card, Extra, Icon, Notice, Pill, Table, Wrong, type Column } from "../../kit/ui";
 import { pageFor, usePercent, useSoft } from "./common";
 import { TeacherCard } from "./Teacher";
 
@@ -49,13 +49,26 @@ const ICON = { lessons: "play", steps: "sparkle" } as const;
 
 /** 17.1: what matters today for this person, with the numbers of the service and the next step in one click. */
 export function Start({ me }: { me: Me }) {
-  const { t, date } = useTexts();
+  const { t, date, simple } = useTexts();
   const { data, error, again } = useCall<StartPage>("/home/start");
   if (error) return <Wrong error={error} again={again} />;
   if (!data) return <Busy />;
   const hour = Number(data.clock.slice(0, 2));
   const greeting = hour < 12 ? "home.hello.morning" : hour < 18 ? "home.hello.afternoon" : "home.hello.evening";
   const first = data.steps.map((s) => ({ s, page: pageFor(s.path, me) })).find((x) => x.page);
+  const numbers = (
+    <dl className="ho-facts" aria-label={t("home.numbers")}>
+      {data.numbers.map((n, i) => (
+        <div key={n.key} style={{ "--i": i } as CSSProperties}>
+          <dt>{t(`home.n.${n.key}`)}</dt>
+          <dd>
+            <Value n={n} />
+          </dd>
+          {PERCENT.has(n.key) && n.of !== null && <dd className="ho-facts__of">{t(n.key === "attendance" ? "home.of.places" : "home.of.answers", { of: n.of })}</dd>}
+        </div>
+      ))}
+    </dl>
+  );
 
   return (
     <div className="ho">
@@ -77,7 +90,7 @@ export function Start({ me }: { me: Me }) {
                 <span className="ks-flip" aria-hidden="true">→</span>
               </a>
             )}
-            <a className="uav-btn uav-btn--secondary" href={link("/home/modules")}>{t("home.modules.title")}</a>
+            {!simple && <a className="uav-btn uav-btn--secondary" href={link("/home/modules")}>{t("home.modules.title")}</a>}
           </div>
           {data.practice && <p className="ho-print"><Pill kind="warning">{t("home.practice")}</Pill></p>}
         </div>
@@ -86,17 +99,8 @@ export function Start({ me }: { me: Me }) {
         </div>
       </section>
 
-      <dl className="ho-facts" aria-label={t("home.numbers")}>
-        {data.numbers.map((n, i) => (
-          <div key={n.key} style={{ "--i": i } as CSSProperties}>
-            <dt>{t(`home.n.${n.key}`)}</dt>
-            <dd>
-              <Value n={n} />
-            </dd>
-            {PERCENT.has(n.key) && n.of !== null && <dd className="ho-facts__of">{t(n.key === "attendance" ? "home.of.places" : "home.of.answers", { of: n.of })}</dd>}
-          </div>
-        ))}
-      </dl>
+      {/* simple mode (module 8): the lessons and the next steps first; the numbers and tables wait under one line at the end */}
+      {!simple && numbers}
 
       {data.who === "trustee" && <Notice title={t("home.trustee_only")} />}
       {!!data.hidden && <Notice title={t("home.small_hidden", { n: data.hidden })} />}
@@ -119,11 +123,14 @@ export function Start({ me }: { me: Me }) {
         </Panel>
       </div>
 
-      {data.tables.map((table) => (
-        <Card key={table.kind} title={t(`home.table.${table.kind}`)}>
-          <Rows kind={table.kind} rows={table.rows} />
-        </Card>
-      ))}
+      <Extra title={t("home.numbers_more")}>
+        {simple && numbers}
+        {data.tables.map((table) => (
+          <Card key={table.kind} title={t(`home.table.${table.kind}`)}>
+            <Rows kind={table.kind} rows={table.rows} />
+          </Card>
+        ))}
+      </Extra>
     </div>
   );
 }
@@ -165,15 +172,16 @@ function Panel({ icon, title, children }: { icon: "play" | "sparkle"; title: str
 }
 
 function Today({ page }: { page: StartPage }) {
-  const { t, date } = useTexts();
+  const { t, date, simple } = useTexts();
+  const lessons = simple ? page.lessons.filter((l) => l.now !== "done") : page.lessons; // simple mode: only what still comes
   const soft = useSoft();
   const subject = (name: string) => soft(`home.subject.${name}`, name);
   if (!page.lessons.length && !page.next) return <p className="ho-quiet">{t("home.no_lessons")}</p>;
   return (
     <>
-      {page.lessons.length > 0 ? (
+      {lessons.length > 0 ? (
         <ol className="ho-day">
-          {page.lessons.map((l, i) => (
+          {lessons.map((l, i) => (
             <li key={i} className={`ho-day__lesson ho-day__lesson--${l.now}`}>
               <time className="ho-day__at">{l.at}</time>
               <div>
@@ -185,7 +193,7 @@ function Today({ page }: { page: StartPage }) {
           ))}
         </ol>
       ) : (
-        <p className="ho-quiet">{t("home.none_today")}</p>
+        <p className="ho-quiet">{t(page.lessons.length ? "home.none_left" : "home.none_today")}</p>
       )}
       {page.next && (
         <p className="ho-next">
@@ -206,7 +214,7 @@ function StepLink({ step, me }: { step: Step; me: Me }) {
     <>
       <span className="ho-step__text">
         <b>{t(`home.step.${step.key}`, { n: step.n ?? 0 })}</b>
-        <span>{page ? t(page.title) : me.roles.includes("platform_admin") ? t("home.waits_for", { module: step.module }) : t("home.waits_later")}</span>
+        <span className={page ? "ks-more" : undefined}>{page ? t(page.title) : me.roles.includes("platform_admin") ? t("home.waits_for", { module: step.module }) : t("home.waits_later")}</span>
       </span>
       {step.n !== null && <span className="ho-step__n">{t("home.number", { n: step.n })}</span>}
     </>

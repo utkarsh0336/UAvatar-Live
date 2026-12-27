@@ -3,7 +3,7 @@ import { call, Refused, useCall } from "../../kit/api";
 import { link } from "../../kit/router";
 import { nextTab } from "../../kit/parts";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Dialog, Empty, Notice, PageHead, Pill, Progress, Wrong, tell } from "../../kit/ui";
+import { Busy, Button, Card, Dialog, Empty, Extra, Notice, PageHead, Pill, Progress, Wrong, tell } from "../../kit/ui";
 import { Answered, named, number, Question, ready, Said, type Given, type Item, type Marked, type Way } from "./parts";
 import type { QuizRow } from "./teacher";
 import { MarkPill } from "./teacher";
@@ -213,6 +213,7 @@ export function Play({ params }: { params: Record<string, string> }) {
           </Notice>
         )}
         {q.place === "class" && q.state === "open" && <Notice kind="info" title={t("learning.play.in_class")} />}
+        <Extra title={t("learning.play.questions")}>
         {/* one stop for the Tab key: the arrows go from question to question (in the direction of the eye), Home and End to the first and last */}
         <nav className="ln-dots" aria-label={t("learning.play.questions")} onKeyDown={(e) => {
           const next = nextTab(at, e.key, data.items.length, getComputedStyle(e.currentTarget).direction === "rtl");
@@ -227,6 +228,7 @@ export function Play({ params }: { params: Record<string, string> }) {
             </button>
           ))}
         </nav>
+        </Extra>
         {item && draft && (
           <Card>
             <Question item={item} of={q.questions} lang={q.language} given={draft.given} way={draft.way} locked={sent(item.id) || closed}

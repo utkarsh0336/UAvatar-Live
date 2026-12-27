@@ -46,8 +46,8 @@ export function setSimpleWords(on: boolean) {
   listeners.forEach((l) => l());
 }
 
-/** `const { t, language } = useTexts();  t("quizzes.left", { n: 3 })` */
+/** `const { t, language } = useTexts();  t("quizzes.left", { n: 3 })`. `simple`: the person chose the simple mode of module 8 (fewer things on the page). */
 export function useTexts() {
   const [now, plain] = useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => (simple ? `${language} simple` : language)).split(" ") as [Language, string?];
-  return { language: now, t: (key: string, values?: Values) => text(all, now, key, values, !!plain), date: (at: string | Date, form: Intl.DateTimeFormatOptions = { dateStyle: "medium" }) => new Intl.DateTimeFormat(now, form).format(new Date(at)) };
+  return { language: now, simple: !!plain, t: (key: string, values?: Values) => text(all, now, key, values, !!plain), date: (at: string | Date, form: Intl.DateTimeFormatOptions = { dateStyle: "medium" }) => new Intl.DateTimeFormat(now, form).format(new Date(at)) };
 }

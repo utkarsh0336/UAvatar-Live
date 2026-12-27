@@ -140,7 +140,7 @@ html[data-simple] *, html[data-simple] *::before, html[data-simple] *::after { a
 /* `.ks-more`: what is only more to read, never a button or a field. Any module may mark its extra notes with it. */
 html[data-simple] .ks-more { display: none !important; }
 html[data-simple] .uav-btn { min-height: 52px; font-size: var(--uav-fs-lg); }
-html[data-simple] .ks-menu a { min-height: 52px; font-size: var(--uav-fs-lg); }
+html[data-simple] .ks-menu :is(a, .ks-menu__more) { min-height: 52px; font-size: var(--uav-fs-lg); }
 html[data-simple] .ks-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
 html[data-simple] .ks-card--link { padding: var(--uav-s-6); font-size: var(--uav-fs-lg); }
 html[data-simple] .ks-head p { font-size: var(--uav-fs-lg); }

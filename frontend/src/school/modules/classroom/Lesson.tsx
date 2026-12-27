@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, type Refused } from "../../kit/api";
 import { Offered } from "../../kit/offers";
 import { useTexts } from "../../kit/texts";
+import { moreTime } from "../../kit/parts";
 import { Icon } from "../../kit/ui";
 import { clockNow, fileOf, isHushed, sing, stepAt, unhush, useChannel, voice as newVoice, type Answer, type Clock, type Message, type Script, type Session, type State } from "./live";
 import { boardAt, Clip, drawBoard, drawTitle, lookFor, room, STAGE, Still, type Figure } from "./stage";
@@ -162,7 +163,9 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
         setCaption((c) => {
           const said = l.said && (performance.now() - l.said.since) / 1000 < Math.max(4, l.said.text.split(" ").length / 2.2) ? l.said.text : "";
           const next = m.answering ? "" : said || (m.kind === "lesson" && m.step ? m.step.say : "");
-          return m.answering ? c : next;
+          // more time (module 8): his last sentence stays there to be read until the next one comes, also while the lesson is stopped
+          const stays = moreTime() !== 1 && l.state !== "planned" && l.state !== "ended";
+          return m.answering || (stays && !next) ? c : next;
         });
         const kind = isHushed() ? "hushed" : l.state === "running" && !m.answering && m.at.t >= script.length - 0.05 ? "end" : m.kind;
         setShown((s) => (s.kind === kind ? s : { kind, part: 0 }));
@@ -208,7 +211,7 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
       }
       if (!gone) {
         playing.current = "";
-        setCaption("");
+        if (moreTime() === 1) setCaption("");
       }
     })();
     return () => {

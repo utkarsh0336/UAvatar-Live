@@ -115,5 +115,7 @@
   "languages.files.unfit.many": "{n} ملفًا غير مناسب: انظر القائمة.",
   "languages.files.unfit.other": "{n} ملف غير مناسب: انظر القائمة.",
   "problem.too_many_files": "10 ملفات كحد أقصى في المرة الواحدة.",
-  "problem.practice_refusal": "تدريب: هكذا يبدو رفض الخدمة."
+  "problem.practice_refusal": "تدريب: هكذا يبدو رفض الخدمة.",
+  "languages.parts.extra": "المزيد، عند الطلب فقط",
+  "languages.parts.extra_in": "في الوضع البسيط ينتظر هذا تحت سطر واحد، ونقرة واحدة تفتحه. وإلا فهو ظاهر هنا."
 }

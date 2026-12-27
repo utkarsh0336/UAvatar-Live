@@ -280,7 +280,7 @@ export function Question({ item, lang, given, onGiven, locked, way, onWay, of }:
       {head}
       <p className="ln-q__text"><Said text={item.text} lang={lang} /></p>
       {answer}
-      <p className="ln-muted ln-q__topic">{[named(item.topic, language), item.level ? t(`learning.level.${item.level}`) : ""].filter(Boolean).join(" · ")}</p>
+      <p className="ln-muted ln-q__topic ks-more">{[named(item.topic, language), item.level ? t(`learning.level.${item.level}`) : ""].filter(Boolean).join(" · ")}</p>
     </div>
   );
 }

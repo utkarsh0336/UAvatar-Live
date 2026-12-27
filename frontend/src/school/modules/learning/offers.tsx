@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { call, Refused } from "../../kit/api";
+import { moreTime } from "../../kit/parts";
 import { useTexts } from "../../kit/texts";
 import { Button, Pill, Wrong } from "../../kit/ui";
 import { Board as Shown, Question as Asked, ready, type Given, type Item, type Sent, type Way } from "./parts";
@@ -17,7 +18,11 @@ export function Question({ question, onAnswer }: { question: Sent; onAnswer?: ()
   const item: Item = { id: question.id, n: question.n, kind: question.kind, level: 1, topic: {}, text: question.text, body: question.body ?? {}, key: null, marks: question.marks, source: "" };
   const send = () =>
     call("POST", `/learning/quizzes/${question.quiz}/answers`, { id, question_id: question.id, way, given, language }).then(
-      () => (setSaved(true), setTimeout(() => onAnswer?.(), 1500)),
+      () => {
+        setSaved(true);
+        const factor = moreTime(); // more time (module 8): "Saved" stays longer; without a limit the question stays until the teacher shows the next one
+        if (factor !== null) setTimeout(() => onAnswer?.(), 1500 * factor);
+      },
       (e: Refused) => (e.problem.code === "answered" ? (setSaved(true), onAnswer?.()) : setWrong(e)),
     );
   return (

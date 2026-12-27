@@ -275,7 +275,7 @@ function Signed({ me }: { me: Me }) {
 
 const ALL: Page["roles"] = ["student", "teacher", "school_admin", "guardian", "platform_admin"];
 export const pages: Page[] = [
-  { path: "/people/mine", title: "people.mine_title", roles: ALL, menu: { order: 30, icon: "shield" }, view: MySignIn },
+  { path: "/people/mine", title: "people.mine_title", roles: ALL, menu: { order: 30, icon: "shield", rare: true }, view: MySignIn },
   { path: "/people/accounts", title: "people.accounts_title", roles: ["school_admin"], menu: { order: 31, icon: "user" }, view: Accounts },
   { path: "/people/schools", title: "people.schools_title", roles: ["platform_admin"], menu: { order: 32, icon: "compass" }, view: Schools },
   { path: "/people/start", title: "people.card_here_title", roles: ALL, view: Signed },

@@ -303,6 +303,6 @@ function Files() {
 const everyone: Page["roles"] = ["student", "teacher", "school_admin", "guardian", "platform_admin"];
 const STAFF: Page["roles"] = ["teacher", "school_admin", "platform_admin"]; // the same people as staff() above
 export const pages: Page[] = [
-  { path: "/languages", title: "languages.title", roles: everyone, menu: { order: 70, icon: "chat" }, view: Languages },
+  { path: "/languages", title: "languages.title", roles: everyone, menu: { order: 70, icon: "chat", rare: true }, view: Languages },
   ...(import.meta.env.DEV ? [{ path: "/languages/parts", title: "languages.parts.title", roles: STAFF, view: Parts }] : []),
 ];

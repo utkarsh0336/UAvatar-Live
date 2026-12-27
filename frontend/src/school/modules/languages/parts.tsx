@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Refused } from "../../kit/api";
 import { useTexts } from "../../kit/texts";
-import { BarChart, Busy, bytes, Button, Card, Check, Dialog, Empty, FileDrop, Formula, Icon, keepMath, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
+import { BarChart, Busy, bytes, Button, Card, Check, Dialog, Empty, Extra, FileDrop, Formula, Icon, keepMath, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
 
 /**
  * Only in practice mode: every part of the kit in every state, in the language of the page. For the builders of the modules and for the reviewers.
@@ -84,6 +84,10 @@ export function Parts() {
           columns={[{ title: t("languages.files.name"), cell: (r) => r.name }, { title: t("kit.chart.how_many"), cell: (r) => r.n, number: true }]}
         />
         <Pager page={page} pages={12} onPage={setPage} />
+      </Card>
+
+      <Card title={t("languages.parts.extra")}>
+        <Extra title={t("languages.parts.extra")}><p>{t("languages.parts.extra_in")}</p></Extra>
       </Card>
 
       <Card title={t("languages.parts.progress")}>

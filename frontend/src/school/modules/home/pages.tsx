@@ -14,7 +14,7 @@ const EVERYONE: Role[] = ["student", "teacher", "school_admin", "guardian", "pla
 export const pages: Page[] = [
   { path: "/", title: "home.start.title", roles: EVERYONE, view: Start },
   { path: "/home/start", title: "home.start.title", roles: EVERYONE, menu: { order: 1, icon: "compass" }, view: Start },
-  { path: "/home/modules", title: "home.modules.title", roles: EVERYONE, menu: { order: 2, icon: "layout" }, view: Modules },
-  { path: "/home/show", title: "home.show.title", roles: EVERYONE, ...(import.meta.env.DEV && { menu: { order: 3, icon: "play" } }), view: Show },
+  { path: "/home/modules", title: "home.modules.title", roles: EVERYONE, menu: { order: 2, icon: "layout", rare: true }, view: Modules },
+  { path: "/home/show", title: "home.show.title", roles: EVERYONE, ...(import.meta.env.DEV && { menu: { order: 3, icon: "play", rare: true } }), view: Show },
   { path: "/home/teacher", title: "home.teacher.title", roles: EVERYONE, view: TeacherPage },
 ];

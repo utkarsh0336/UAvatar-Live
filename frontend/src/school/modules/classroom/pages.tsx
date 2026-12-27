@@ -4,7 +4,7 @@ import type { Page } from "../../kit/pages";
 import { Offered } from "../../kit/offers";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Select, TextInput, Wrong } from "../../kit/ui";
+import { Busy, Button, Card, Check, Dialog, Empty, Extra, Icon, Notice, PageHead, Pill, Select, TextInput, Wrong } from "../../kit/ui";
 import { Practice, Stage, useLesson } from "./Lesson";
 import { PICTURES, Recorder, sendVoice, silence, stepAt, clockNow, type Asked, type Member, type Message, type Session, type State } from "./live";
 import "./classroom.css";
@@ -301,7 +301,7 @@ function AskBox({ session, done, room }: { session: string; done?: (q: Asked) =>
           <Icon name="mic" size={22} />
           {{ "": t("classroom.hold"), opening: t("classroom.mic_opens"), open: t("classroom.speak_now"), sending: t("classroom.sending") }[mic]}
         </button>
-        <span className="cl-muted">{t("classroom.voice_hint")}</span>
+        <span className="cl-muted ks-more">{t("classroom.voice_hint")}</span>
       </div>
       <Wrong error={wrong} />
       {note && <p className="cl-note" role="status">{note}</p>}
@@ -312,7 +312,7 @@ function AskBox({ session, done, room }: { session: string; done?: (q: Asked) =>
 // --- the student ---------------------------------------------------------------------------------------------------------------------------------------------
 
 function StudentClass({ params }: { params: Record<string, string> }) {
-  const { t } = useTexts();
+  const { t, simple } = useTexts();
   const [hand, setHand] = useState(false);
   const [mine, setMine] = useState<Asked[]>([]);
   const [answer, setAnswer] = useState<{ asked: string; text: string; sure: boolean; practice: string } | null>(null);
@@ -377,7 +377,7 @@ function StudentClass({ params }: { params: Record<string, string> }) {
             </Card>
           )}
           {mine.length > 0 && (
-            <Card title={t("classroom.my_questions")}>
+            <Extra title={t("classroom.my_questions")}><Card title={simple ? undefined : t("classroom.my_questions")}>
               <ul className="cl-list">
                 {mine.map((q) => (
                   <li key={q.id} className="cl-item">
@@ -386,7 +386,7 @@ function StudentClass({ params }: { params: Record<string, string> }) {
                   </li>
                 ))}
               </ul>
-            </Card>
+            </Card></Extra>
           )}
         </div>
       </div>
