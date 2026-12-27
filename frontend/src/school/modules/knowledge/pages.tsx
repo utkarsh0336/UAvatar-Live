@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { call, Refused, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { go, useAddress } from "../../kit/router";
-import { useTexts } from "../../kit/texts";
+import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Select, Table, TextInput, Wrong } from "../../kit/ui";
 import "./knowledge.css";
 import { send } from "./upload";
@@ -199,7 +199,7 @@ function Avatars({ changed, tryWith }: { changed: () => void; tryWith: (avatar: 
                     <li key={s.id}>
                       <div>
                         <b>{s.name}</b> <Pill>{`v${s.version}`}</Pill>
-                        <p className="kn-muted">{t("knowledge.set.line", { subject: s.subject, grade: s.grade, language: t(`knowledge.lang.${s.language}`) })} · {t("knowledge.books_pages", { books: s.books, pages: s.pages })}</p>
+                        <p className="kn-muted">{t("knowledge.set.line", { subject: subjectName(t, s.subject), grade: s.grade, language: t(`knowledge.lang.${s.language}`) })} · {t("knowledge.books_pages", { books: s.books, pages: s.pages })}</p>
                       </div>
                       <Button kind="ghost" small onClick={() => takeAway(a.avatar, s.id)} aria-label={t("knowledge.avatars.take_away_from", { set: s.name, avatar: a.name })}>{t("knowledge.avatars.take_away")}</Button>
                     </li>
@@ -342,7 +342,7 @@ function Books({ changed }: { changed: () => void }) {
                     </span>
                   ),
                 },
-                { title: t("knowledge.book.set_for"), cell: (b) => <span className="kn-muted">{[b.subject, b.grade !== null ? t("knowledge.grade", { n: b.grade }) : "", t(`knowledge.lang.${b.language}`)].filter(Boolean).join(" · ")}</span> },
+                { title: t("knowledge.book.set_for"), cell: (b) => <span className="kn-muted">{[subjectName(t, b.subject), b.grade !== null ? t("knowledge.grade", { n: b.grade }) : "", t(`knowledge.lang.${b.language}`)].filter(Boolean).join(" · ")}</span> },
                 { title: t("knowledge.book.pages"), number: true, cell: (b) => (b.state === "reading" ? `${b.pages_read} / ${b.pages || "…"}` : b.pages) },
                 {
                   title: t("knowledge.book.state"),
@@ -485,7 +485,7 @@ function Sets({ changed }: { changed: () => void }) {
                 <h2 id={`kn-s-${s.id}`}>{s.name} <Pill>{`v${s.version}`}</Pill></h2>
                 <Button small onClick={() => call("POST", `/knowledge/admin/sets/${s.id}/version`).then(done, setWrong)}>{t("knowledge.sets.next_version")}</Button>
               </div>
-              <p className="kn-muted">{t("knowledge.set.line", { subject: s.subject, grade: s.grade, language: t(`knowledge.lang.${s.language}`) })}</p>
+              <p className="kn-muted">{t("knowledge.set.line", { subject: subjectName(t, s.subject), grade: s.grade, language: t(`knowledge.lang.${s.language}`) })}</p>
               <p className="kn-muted">{s.avatars.length ? t("knowledge.sets.known_by", { avatars: (s.avatar_names?.length ? s.avatar_names : s.avatars).join(", ") }) : t("knowledge.sets.known_by_none")}</p>
               {s.books.length ? (
                 <ul className="kn-list" aria-label={t("knowledge.tab.books")}>
@@ -733,7 +733,7 @@ function Material({ me }: { me: Me }) {
                   <li key={`${s.name}${s.version}`}>
                     <div>
                       <b>{s.name}</b> <Pill>{`v${s.version}`}</Pill>
-                      <p className="kn-muted">{t("knowledge.set.line", { subject: s.subject, grade: s.grade, language: t(`knowledge.lang.${s.language}`) })}</p>
+                      <p className="kn-muted">{t("knowledge.set.line", { subject: subjectName(t, s.subject), grade: s.grade, language: t(`knowledge.lang.${s.language}`) })}</p>
                       <p className="kn-muted" dir="auto">{(s.books ?? []).join(", ")}</p>
                     </div>
                   </li>

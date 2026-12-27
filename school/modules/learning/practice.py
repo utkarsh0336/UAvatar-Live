@@ -1,8 +1,8 @@
 """Practice data of module 5: once in a new practice database, never on a server. Every name is invented (school/demo.py).
 
-Both practice schools get the topics and the approved practice questions of bank.py. In class 8A of Haifa: a quiz at home that was answered by seven
-students, marked and given free by the teacher; one that is closed and waits for the teacher's yes; one that is open at home now; one that is ready
-for the class. In Bergen: one open at home. And a paper."""
+Every practice school gets the topics and the approved practice questions of bank.py. In class 8A of Haifa and of Cedar Hill (the school of the show):
+a quiz at home that was answered by seven students, marked and given free by the teacher; one that is closed and waits for the teacher's yes; one that
+is open at home now; one that is ready for the class; and a paper. In Bergen: one open at home."""
 from __future__ import annotations
 
 import random
@@ -10,6 +10,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from school import db
+from school.offers import ask
 from school.people import by_email
 from school.settings import practice
 
@@ -48,28 +49,29 @@ def build() -> bool:
 
 def _build() -> bool:
     done = False
-    for key in ("haifa", "bergen"):
+    for key in ("haifa", "bergen", *ask("home.practice_schools", stand_in=[])):
         teacher = by_email(f"teacher@{key}.example")
         if not teacher:
             continue
         with db.school(teacher) as c:
             if c.execute("select 1 from learning.quiz limit 1").fetchone():
-                done = (key == "haifa" and _to_mark(teacher)) or done
+                done = (key != "bergen" and _to_mark(teacher, key)) or done
                 continue
             maths = c.execute("select id from core.subject where code = 'maths'").fetchone()["id"]
             topics = bank.seed(c, teacher.school_id, str(maths), teacher.id)
             group = c.execute("select id from core.class where name = '8A'").fetchone()["id"]
         everything = [uuid.UUID(t) for t in topics.values()]
-        if key == "haifa":
-            _given(teacher, group, everything)
+        if key != "bergen":
+            _given(teacher, group, everything, key)
             week = datetime.now(UTC) + timedelta(days=7)
             api.new_quiz(api.NewQuiz(class_id=group, title="Two-step equations at home", place="home", language="en", minutes=20, due_at=week,
                                      topics=[uuid.UUID(topics["equations.two_step"]), uuid.UUID(topics["equations.words"])], count=6), me=teacher)
             opened = api.new_quiz(api.NewQuiz(class_id=group, title="Equations: ten questions at home", place="home", language="en", due_at=week, topics=everything, count=10), me=teacher)
             api.do(opened.id, api.Do(what="open"), me=teacher)
-            api.new_quiz(api.NewQuiz(class_id=group, title="משוואות בכיתה", place="class", language="he", topics=everything, count=10), me=teacher)
+            title, language = ("משוואות בכיתה", "he") if key == "haifa" else ("Equations in class", "en")  # the lessons of Cedar Hill are English
+            api.new_quiz(api.NewQuiz(class_id=group, title=title, place="class", language=language, topics=everything, count=10), me=teacher)
             api.new_paper(api.NewPaper(title="Equations: practice paper", language="en", topics=everything, marks=20), me=teacher)
-            _to_mark(teacher)
+            _to_mark(teacher, key)
         else:
             opened = api.new_quiz(api.NewQuiz(class_id=group, title="Equations: ten questions at home", place="home", language="en",
                                               due_at=datetime.now(UTC) + timedelta(days=7), topics=everything, count=10), me=teacher)
@@ -78,14 +80,14 @@ def _build() -> bool:
     return done
 
 
-def _given(teacher, group, everything: list[uuid.UUID]) -> None:
+def _given(teacher, group, everything: list[uuid.UUID], key: str) -> None:
     """A quiz of last week: seven of eight students answered, the machine marked, the teacher said yes to each suggestion and gave the marks free."""
     chance = random.Random(5)
     made = api.new_quiz(api.NewQuiz(class_id=group, title="Equations: check-up", place="home", language="en", minutes=30, topics=everything, count=10), me=teacher)
     api.do(made.id, api.Do(what="open"), me=teacher)
     with db.school(teacher) as c:
         shown = api.items(c, made.id, keys=True)
-    for i, student in enumerate(_students("haifa", 7)):
+    for i, student in enumerate(_students(key, 7)):
         api.start(made.id, me=student)
         for item in shown:
             good = chance.random() < 0.92 - 0.1 * item["level"] - 0.03 * i
@@ -106,7 +108,7 @@ TEXTS = ["First subtract 5 from both sides, then divide both sides by 3.", "I ta
          "I guess numbers until it works.", "minus 5, then divided by 3", "Subtract 5 and then divide by 3, so x = 5."]
 
 
-def _to_mark(teacher) -> bool:
+def _to_mark(teacher, key: str) -> bool:
     """A quiz of yesterday, closed: numbers marked by calculation; the short texts (a suggestion by the rubric) and an answer that the computer
     could not read wait for the teacher's yes. Shows 5.3 in three clicks: Quizzes, this quiz, Marks."""
     with db.school(teacher) as c:
@@ -121,7 +123,7 @@ def _to_mark(teacher) -> bool:
     with db.school(teacher) as c:
         shown = api.items(c, made.id, keys=True)
     chance = random.Random(7)
-    for i, student in enumerate(_students("haifa", 6)):
+    for i, student in enumerate(_students(key, 6)):
         api.start(made.id, me=student)
         for item in shown:
             if item["kind"] == "text":

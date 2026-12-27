@@ -468,7 +468,11 @@ function Lesson({ params, me }: { params: Record<string, string>; me: Me }) {
       </div>
       <p className="ls-source"><From lesson={lesson} /> · <Licence lesson={lesson} /></p>
       <Wrong error={wrong} />
-      {blocked && mine && <Notice kind="warning" title={blocked} />}
+      {blocked && mine && (
+        <Notice kind="warning" title={blocked}>
+          {blocked === t("lessons.approve.needs_maths_teacher") && <Button icon="check" onClick={() => go(`/lessons/review/${lesson.id}`)}>{t("lessons.review.title")}</Button>}
+        </Notice>
+      )}
       <Notice kind="info" title={t(`lessons.maker.${lesson.maker_kind}`)}>
         <p>{t(`lessons.maker.${lesson.maker_kind}_text`)}</p>
       </Notice>
@@ -520,7 +524,7 @@ function OnTheBoard({ params }: { params: Record<string, string> }) {
 }
 
 // --- the page for the maths teacher ---
-function Review({ me }: { me: Me }) {
+function Review({ params, me }: { params: Record<string, string>; me: Me }) {
   const { t, date } = useTexts();
   const languageName = useLanguageName();
   const { data, error, again } = useCall<Detail[]>("/lessons/review");
@@ -531,6 +535,8 @@ function Review({ me }: { me: Me }) {
   const [wrong, setWrong] = useState<Refused>();
   const lesson = data?.[page - 1];
   useEffect(() => (setLooked([]), setRemark(""), setWrong(undefined)), [page]);
+  const asked = data?.findIndex((d) => d.id === params.id) ?? -1; // somebody came from this lesson
+  useEffect(() => { if (asked >= 0) setPage(asked + 1); }, [asked]);
   const say = async (verdict: "yes" | "no") => {
     if (!lesson) return;
     setBusy(true);
@@ -549,7 +555,7 @@ function Review({ me }: { me: Me }) {
   return (
     <>
       <PageHead title={t("lessons.review.title")} text={t("lessons.review.about")}>
-        <Button kind="ghost" onClick={() => go("/lessons")}>{t("lessons.back")}</Button>
+        {params.id ? <Button kind="ghost" onClick={() => go(`/lessons/${params.id}`)}>{t("lessons.back_to_lesson")}</Button> : <Button kind="ghost" onClick={() => go("/lessons")}>{t("lessons.back")}</Button>}
       </PageHead>
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
@@ -617,6 +623,7 @@ export const pages: Page[] = [
   { path: "/lessons", title: "lessons.title", roles: ["teacher", "school_admin"], menu: { order: 210, icon: "sparkle" }, view: Lessons },
   { path: "/lessons/new", title: "lessons.new.title", roles: ["teacher"], view: New },
   { path: "/lessons/review", title: "lessons.review.title", roles: ["teacher", "school_admin"], menu: { order: 211, icon: "check" }, view: Review },
+  { path: "/lessons/review/:id", title: "lessons.review.title", roles: ["teacher"], view: Review },
   { path: "/lessons/:id", title: "lessons.one", roles: ["teacher", "school_admin"], view: Lesson },
   { path: "/lessons/:id/board", title: "lessons.board.title", roles: ["teacher", "school_admin"], view: OnTheBoard },
 ];

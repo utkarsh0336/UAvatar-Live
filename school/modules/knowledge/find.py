@@ -39,9 +39,14 @@ CUES = re.compile(r"\b(is|are|means?|called|named|defined?|stands? for|represent
 
 PAGE = {"en": "page", "he": "עמוד", "ar": "صفحة"}
 DEFINE = re.compile(r"^\s*(what\s+(is|are|does|do)\b|define\b|מה\s+(זה|הוא|היא|הם|הן)\b|ما\s+(هو|هي|معنى)\b)", re.I)
-DEFINITION = re.compile(r"\b(is|are)\s+(called|defined|known)\b|\bmeans?\b|\bstates?\b|\bsays?\b|\btells? us\b|\b(is|are)\s+(a|an|the|any|all)\b|\brepresents?\b|"
+DEFINITION = re.compile(r"\b(is|are|equals?)\s+(always\s+|equal\s+to\s+)?\d|\b(is|are)\s+(called|defined|known)\b|\bmeans?\b|\bstates?\b|\bsays?\b|\btells? us\b|\b(is|are)\s+(a|an|the|any|all)\b|\brepresents?\b|"
                         r"נקרא|נקראת|פירושו|מוגדר|يسمى|يعني|تعريف", re.I)
 NOT_AN_ANSWER = re.compile(r"^(notice|remember|let's|let us|we will|we'll|in this|in the (next|previous)|now|then|try|can you|what|how|why)\b", re.I)
+WHY = re.compile(r"^\s*(why\b|למה|מדוע|لماذا)", re.I)  # answered only by a sentence that gives a reason
+REASON = re.compile(r"\b(because|since|so that|therefore|that is why|the reason|in order to|to keep)\b|כי|מפני|משום|לכן|لأن|لذلك", re.I)
+# it points to something that the class does not see: "as shown in Figure 3.20"
+POINTS = re.compile(r"\b(figure|table|example|exercise|section|chapter|step|appendix|page|lesson)s?\s+\d|\b(as\s+)?(shown|pictured|listed|described|seen)\s+(in|on|at|below|above|here|to)\b|"
+                    r"\b(above|below)\s*[.!]?$|\b(the|this|that)\s+(figure|table|diagram|picture|chart)\b", re.I)
 WHICH = re.compile(r"^.*?\b((?:the|a|an)\s+[^,]{3,80}?),\s+which\s+(states|says|means|tells us)\s+that\s+(.+)$", re.I)
 
 
@@ -63,6 +68,15 @@ def shorter(sentence: str) -> str:
         return sentence
     said = f"{m.group(1)} {m.group(2)} that {m.group(3)}"
     return said[0].upper() + said[1:]
+
+
+def about(sentence: str, head: str) -> bool:
+    """Does this sentence say what the word is? "A variable is a letter ..." and "... is called a variable" do. "A monomial that has no variable is a special case" does not."""
+    root = re.escape(head.rstrip("i"))
+    if re.search(r"\b(called|named|known\s+as|defined\s+as)\s+(?:the\s+|an?\s+)?(?:\w+\s+){0,2}" + root, sentence, re.I):
+        return True
+    at = next((i for i, w in enumerate(re.findall(r"\w+", sentence.lower())) if re.match(root, w)), 99)
+    return at <= 3
 
 
 def config(language: str) -> str:
@@ -203,6 +217,9 @@ class Extract:
         if any(df[w] == 0 for w in asked if not w.isdigit()):
             return None  # the books never speak of it
         weight = {w: math.log((total + 1) / (df[w] + 0.5)) + 0.1 for w in asked}
+        why, enough = bool(WHY.search(question)), 0.6 if config(language) == "english" else 0.5
+        first = re.search(r"\w+", re.sub(r"^\s*(what\s+(is|are|does|do)|define)\s+((the|an?|meant\s+by)\s+)?", "", question, flags=re.I)) if define and language == "en" else None
+        head = next(iter(stems(c, first[0], language)), "") if first else ""  # "What is the sum of ...?" is about the sum
         whole = sum(weight.values())
         said = {s.strip().lower() for s in before}
         best: list[tuple[float, int, int, str, Found]] = []
@@ -211,23 +228,24 @@ class Extract:
                 sentence = shorter(sentence)
                 if define and (not DEFINITION.search(sentence) or NOT_AN_ANSWER.search(sentence)):
                     continue  # "What is ...?" is answered only by a sentence that says what it is
+                if (head and not about(sentence, head)) or (why and not REASON.search(sentence)) or POINTS.search(sentence):
+                    continue
                 if sums.wrong(sentence):
                     continue
                 if sentence.lower() in said or not 4 <= len(sentence.split()) <= MOST_WORDS or LABEL.search(sentence) or not sentence.endswith(ENDS) or "…" in sentence:
                     continue
                 own = set(stems(c, sentence, language))
                 cover = sum(weight[w] for w in asked if w in own) / whole
-                if cover and (len(asked) > 1 or CUES.search(sentence)):
+                if cover >= enough and (len(asked) > 1 or CUES.search(sentence)):  # most of the question stands in the sentence itself
                     best.append((cover + (0.05 if CUES.search(sentence) else 0) + (0.1 if DEFINITION.search(sentence) else 0), -rank, -i, sentence, f))
         if not best:
             return None
         best.sort(key=lambda b: (b[0], b[1], b[2]), reverse=True)
         top = best[0][0]
-        if top < (0.6 if config(language) == "english" else 0.5):
-            return None
-        keep = 2 if level < 0.4 else 3
-        chosen = [b for b in best if b[0] >= max(top * 0.75, 0.45)][:keep]
-        chosen.sort(key=lambda b: (b[4].book, b[4].page, b[4].paragraph, -b[2]))
+        keep = 2 if level < 0.4 or define else 3
+        chosen = [b for b in best if b[0] >= top * 0.75][:keep]
+        if not define:  # what it is comes first; everything else in the order of the book
+            chosen.sort(key=lambda b: (b[4].book, b[4].page, b[4].paragraph, -b[2]))
         sources = list(dict.fromkeys(b[4].source(reply_in) for b in chosen))
         return Reply(kind="about the lesson", sure=True, sentences=[b[3] for b in chosen][:MOST_SENTENCES], sources=sources, found=[b[4] for b in chosen])
 

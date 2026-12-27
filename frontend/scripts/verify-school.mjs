@@ -49,7 +49,7 @@ async function look(page, where, seen, width) {
   await page.waitForTimeout(120);
   const found = await page.evaluate((width) => ({
     wide: document.documentElement.scrollWidth - width, // not window.innerWidth: a phone zooms out until a page that is too wide fits
-    keys: [...new Set((document.body.innerText.match(/\b[a-z]+(\.[a-z_]+)+\b/g) ?? []).filter((k) => !/\.(example|com|org|html|json)$/.test(k)))],
+    keys: [...new Set((document.body.innerText.match(/\b[a-z]+(\.[a-z_]+)+\b/g) ?? []).filter((k) => !/\.(example|com|org|html|json)$|^school\.modules\./.test(k)))], // python -m school.modules.people in a guide is a command
     heads: document.querySelectorAll("h1").length,
     // a text whose {word} was not filled in: in what is seen, and in the names that a screen reader says
     holes: [...new Set([document.body.innerText, ...[...document.querySelectorAll("[aria-label], [title], [placeholder], [alt]")].flatMap((e) => ["aria-label", "title", "placeholder", "alt"].map((a) => e.getAttribute(a) ?? ""))].join("\n").match(/\{\w+\}/g) ?? [])],

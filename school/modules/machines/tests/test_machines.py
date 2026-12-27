@@ -4,6 +4,7 @@ machines.face for the classroom. Attacked with every other role, the other schoo
 from __future__ import annotations
 
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -912,3 +914,15 @@ def test_health_for_the_page_of_all_schools(haifa, bergen):
         assert offers.health(c, haifa.school_id) == "unknown", "an old look says nothing about now"
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute("select * from machines.state")
+
+
+def test_a_pc_without_module_1_has_a_page_too(client):
+    """The reason "no_module1" holds a digit: the database refused it, and the whole page was an error on every PC without the avatar trainer."""
+    try:
+        watch.save([look.Seen("trainer", "module1", "not_set_up", "no_module1")])
+        page = client.get("/machines/state", headers={"X-Stand-In": "platform@uavatar"})
+        assert page.status_code == 200 and '"no_module1"' in page.text
+        reasons = json.loads((Path(__file__).parents[4] / "frontend/src/school/modules/machines/texts/en.json").read_text("utf-8"))
+        assert all(re.fullmatch("[a-z0-9_]{0,40}", key.removeprefix("machines.why.")) for key in reasons if key.startswith("machines.why.") and not key.endswith(".simple"))
+    finally:
+        watch.save(seen())

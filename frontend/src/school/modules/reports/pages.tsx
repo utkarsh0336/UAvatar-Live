@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { call, Refused, standIn, useCall } from "../../kit/api";
 import type { Me, Page, Role } from "../../kit/pages";
 import { link } from "../../kit/router";
-import { useTexts } from "../../kit/texts";
+import { subjectName, useTexts } from "../../kit/texts";
 import { BarChart, Busy, Button, Card, Empty, Icon, Notice, PageHead, Pill, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
 import "./reports.css";
 
@@ -82,8 +82,8 @@ function useNumbers() {
 function useTopic() {
   const { t } = useTexts();
   return (code: string, name: string) => {
-    const key = `reports.topic.${code}`, own = t(key);
-    return own === key ? name : own;
+    const known = [`reports.topic.${code}`, `home.topic.${code}`].find((key) => t(key) !== key);
+    return known ? t(known) : name;
   };
 }
 
@@ -222,7 +222,7 @@ function Topics({ topics }: { topics: Topic[] }) {
       <Card title={t("reports.topics")}>
         <Table title={t("reports.topics")} rows={topics} rowKey={(x) => x.subject + x.code} columns={[
           { title: t("reports.topic"), cell: (x) => <span dir="auto">{topic(x.code, x.name)}</span> },
-          { title: t("reports.subject"), cell: (x) => <span dir="auto">{x.subject || t("reports.no_subject")}</span> },
+          { title: t("reports.subject"), cell: (x) => <span dir="auto">{x.subject ? subjectName(t, x.subject) : t("reports.no_subject")}</span> },
           { title: t("reports.answers"), cell: (x) => n(x.answers), number: true },
           { title: t("reports.share"), cell: (x) => pct(x.share), number: true },
           { title: t("reports.word.sure"), cell: (x) => n(x.sure), number: true },
@@ -248,7 +248,7 @@ function Lessons({ lessons, own, home, alone }: { lessons: Lesson[]; own?: boole
       <p className="uav-muted">{t("reports.lessons_about")}</p>
       <Table title={t("reports.lessons")} rows={rows} rowKey={(x) => x.id} columns={[
         { title: t("reports.date"), cell: (x) => (x.say ? <strong>{x.say}</strong> : date(x.day)) },
-        { title: t("reports.subject"), cell: (x) => (x.say ? "–" : <span dir="auto">{x.subject}</span>) },
+        { title: t("reports.subject"), cell: (x) => (x.say ? "–" : <span dir="auto">{subjectName(t, x.subject)}</span>) },
         { title: t("reports.lesson"), cell: (x) => (x.say ? "–" : <span dir="auto">{x.lesson || "–"}</span>) },
         own
           ? { title: t("reports.there"), cell: (x) => (x.say ? "–" : x.present ? <Pill kind="good">{t("reports.yes")}</Pill> : <Pill kind="warning">{t("reports.no")}</Pill>) }
@@ -287,7 +287,7 @@ function Start({ me }: { me: Me }) {
   const cards: { href: string; title: string; text: string; icon: "user" | "layout" | "compass" | "shield" | "check" | "chat" }[] = [
     ...data.students.map((s) => ({ href: `/reports/student/${s.id}`, title: s.name, text: s.classes ? t("reports.card.child", { classes: s.classes }) : t("reports.card.child_plain"), icon: "user" as const })),
     ...data.classes.map((k) => ({ href: `/reports/class/${k.id}`, title: t("reports.card.class", { name: k.name }), text: k.in_charge ? t("reports.card.in_charge", { n: k.students }) : t("reports.card.students", { n: k.students }), icon: "layout" as const })),
-    ...data.subjects.map((s) => ({ href: `/reports/subject/${s.id}`, title: s.name, text: t("reports.card.subject"), icon: "compass" as const })),
+    ...data.subjects.map((s) => ({ href: `/reports/subject/${s.id}`, title: subjectName(t, s.name), text: t("reports.card.subject"), icon: "compass" as const })),
     ...(data.school ? [{ href: "/reports/school", title: t("reports.school_title"), text: t("reports.card.school"), icon: "check" as const }] : []),
     ...(data.trustee ? [{ href: "/reports/trustee", title: t("reports.trustee_title"), text: t("reports.card.trustee", { min: data.rules.smallest_group }), icon: "shield" as const }] : []),
     ...(data.days.length ? [{ href: `${me.roles.some((r) => r === "teacher" || r === "school_admin") ? "/reports/day" : "/reports/today"}?level=${data.days[0]}`, title: t("reports.day_title"), text: t(`reports.card.day.${data.days[0]}`), icon: "chat" as const }] : []),
@@ -441,7 +441,7 @@ function SubjectReport({ params }: { params: Record<string, string> }) {
   if (!data) return <><PageHead title={t("reports.subject_title")} /><Loading error={error} again={again} /></>;
   return (
     <>
-      <PageHead title={data.subject.name} text={t("reports.subject_about")} />
+      <PageHead title={subjectName(t, data.subject.name)} text={t("reports.subject_about")} />
       <Made stamp={data.period} period={period.label} />
       <Practice shown={data.practice} />
       <Tools excel={`/reports/excel/subject?id=${params.id}${period.query ? `&${period.query}` : ""}`} period={period} />
@@ -513,7 +513,7 @@ function SchoolReport() {
       </Card>
       <Card title={t("reports.subjects")}>
         <Table title={t("reports.subjects")} rows={data.subjects} rowKey={(x) => x.id ?? "none"} columns={[
-          { title: t("reports.subject"), cell: (x) => <span dir="auto">{x.name || t("reports.no_subject")}</span> },
+          { title: t("reports.subject"), cell: (x) => <span dir="auto">{x.name ? subjectName(t, x.name) : t("reports.no_subject")}</span> },
           { title: t("reports.students"), cell: (x) => n(x.students), number: true },
           { title: t("reports.answers"), cell: (x) => n(x.answers), number: true },
           { title: t("reports.share"), cell: (x) => pct(x.share), number: true },
@@ -577,7 +577,7 @@ function TrusteeReport({ me }: { me: Me }) {
       </Card>
       <Card title={t("reports.subjects")}>
         <Table title={t("reports.subjects")} rows={data.subjects} rowKey={(x) => x.name} columns={[
-          { title: t("reports.subject"), cell: (x) => <span dir="auto">{x.name || t("reports.no_subject")}</span> },
+          { title: t("reports.subject"), cell: (x) => <span dir="auto">{x.name ? subjectName(t, x.name) : t("reports.no_subject")}</span> },
           { title: t("reports.lessons_held"), cell: (x) => n(x.held), number: true },
           { title: t("reports.answers"), cell: (x) => (x.shown ? n(x.answers) : hidden), number: true },
           { title: t("reports.share"), cell: (x) => (x.shown ? pct(x.share) : "–"), number: true },
@@ -669,7 +669,7 @@ function DayReport({ me }: { me: Me }) {
             <Table title={t("reports.lessons")} rows={d.lessons} rowKey={(x) => x.id} columns={[
               { title: t("reports.time"), cell: (x) => <span className="rp-nowrap">{t("reports.time_of", { at: x.starts, n: x.minutes })}</span> },
               { title: t("reports.class"), cell: (x) => x.class },
-              { title: t("reports.lesson"), cell: (x) => <span dir="auto" className="rp-lesson">{x.lesson || x.subject}</span> },
+              { title: t("reports.lesson"), cell: (x) => <span dir="auto" className="rp-lesson">{x.lesson || subjectName(t, x.subject)}</span> },
               ...(d.level !== "teacher" ? [{ title: t("reports.teacher"), cell: (x: NonNullable<DayData["lessons"]>[number]) => <span dir="auto" className="rp-nowrap">{x.teacher}</span> }] : []),
               { title: t("reports.present"), cell: (x) => <span className="rp-nowrap">{t("reports.of", { a: n(x.present), b: n(x.enrolled ?? 0) })}</span>, number: true },
               { title: t("reports.share"), cell: (x) => pct(x.share), number: true },

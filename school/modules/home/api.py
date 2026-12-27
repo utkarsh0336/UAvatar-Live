@@ -491,7 +491,7 @@ SHOW = [("today", [(17, "/home/start", "principal"), (17, "/home/start", "teache
         ("join", [(2, "/classroom/lessons", "student1"), (20, "/classroom/lessons", "student1")]),
         ("results", [(5, "/learning", "teacher"), (6, "/reports", "teacher"), (17, "/home/start", "trustee")]),
         ("languages", [(7, "/languages", "principal"), (8, "/access", "student1"), (9, "/box/answers", "student1"), (9, "/box", "teacher")]),
-        ("platform", [(12, "/licences", "platform@uavatar"), (11, "/links", "platform@uavatar"), (10, "/camera", "teacher"), (14, "/safety", "platform@uavatar"),
+        ("platform", [(12, "/licences", "platform@uavatar"), (11, "/links", "platform@uavatar"), (10, "/camera", "admin"), (14, "/safety", "platform@uavatar"),
                       (15, "/machines", "platform@uavatar"), (17, "/home/modules", "platform@uavatar")])]
 
 

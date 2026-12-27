@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { call, Refused, standIn, useCall } from "../../kit/api";
-import { useTexts } from "../../kit/texts";
+import { subjectName, useTexts } from "../../kit/texts";
 import { Button, Check, Dialog, Notice, Select, TextInput, Wrong } from "../../kit/ui";
 
 /** What the service of UMaster gives: school/modules/masters/api.py */
@@ -65,6 +65,7 @@ const MAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /** The lists that a form chooses from. They load only when a form needs them. */
 export function useLookups(want: { years?: boolean; classes?: boolean; subjects?: boolean; staff?: boolean; students?: boolean }) {
+  const { t } = useTexts();
   const years = useCall<Row[]>(want.years ? `${API}/years` : "");
   const classes = useCall<Group[]>(want.classes ? `${API}/classes` : "");
   const subjects = useCall<Row[]>(want.subjects ? `${API}/subjects` : "");
@@ -77,7 +78,7 @@ export function useLookups(want: { years?: boolean; classes?: boolean; subjects?
     error: missing.find((m) => m.error)?.error,
     years: (years.data ?? []).map((y) => ({ value: y.id, label: String(y.name) })),
     classes: (classes.data ?? []).map((k) => ({ value: k.id, label: `${k.name} · ${k.year}` })),
-    subjects: (subjects.data ?? []).map((s) => ({ value: s.id, label: String(s.name) })),
+    subjects: (subjects.data ?? []).map((s) => ({ value: s.id, label: subjectName(t, String(s.name)) })),
     teachers: (staff.data ?? []).filter((p) => p.roles.includes("teacher")).map((p) => ({ value: p.id, label: fullName(p) })),
     staff: (staff.data ?? []).map((p) => ({ value: p.id, label: fullName(p) })),
     students: (students.data ?? []).map((p) => ({ value: p.id, label: `${fullName(p)} · ${p.class_name ?? "–"} · ${p.uid}` })),

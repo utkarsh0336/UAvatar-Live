@@ -219,6 +219,9 @@ def words(text: str) -> set[str]:
     return {NUMBERS.get(w, w) for w in re.findall(r"\d+|[^\W\d_]+", text.lower())} - {"a"}
 
 
+SMALL = set("why what do does did we you i it is are be the an on in of to from for and that this at with have has must can should he they our your my here so".split())
+
+
 def prepared(lesson: dict, text: str) -> dict | None:
     """A question that the lesson has prepared, with its answer. The numbers have to be the same: "What does 5x mean?" is another question than the one about 3x."""
     said = words(text)
@@ -230,7 +233,16 @@ def prepared(lesson: dict, text: str) -> dict | None:
         both = len(said & theirs) / len(said | theirs)
         if both > share:
             best, share = q, both
-    return best if share >= 0.6 else None
+    if share >= 0.6 or "why" not in said:
+        return best if share >= 0.6 else None
+    # "Why do we take five away from both sides?" asks "Why do we have to do it on both sides?" in its own words: it names what the prepared question is about,
+    # and nothing that this lesson does not speak of.
+    spoken_of = words(" ".join(f"{s['say']} {s.get('line') or ''}" for s in lesson.get("steps", [])))
+    for q in lesson.get("questions", []):
+        about = words(q["question"]) - SMALL
+        if "why" in words(q["question"]) and about and about <= said and said - SMALL - about <= spoken_of | {"subtract", "add", "divide", "remove", "equation"}:
+            return q
+    return None
 
 
 def from_the_lesson(lesson: dict, text: str, heard: str = "") -> Reply | None:

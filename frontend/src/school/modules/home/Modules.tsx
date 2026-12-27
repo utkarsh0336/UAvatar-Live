@@ -35,7 +35,7 @@ export function Modules({ me }: { me: Me }) {
         <h1 className="ho-display">{t("home.modules.title")}</h1>
         <p className="ho-lead">{t("home.modules.lead")}</p>
         <ul className="ho-legend" aria-label={t("home.modules.legend")}>
-          {(["works", "practice", "building"] as State[]).map((s) => (
+          {(["works", "practice", "building"] as State[]).filter((s) => count(s) > 0).map((s) => (
             <li key={s}>
               <Pill kind={STATES[s]}>{t(`home.state.${s}`)}</Pill>
               <span>{t("home.number", { n: count(s) })}</span>

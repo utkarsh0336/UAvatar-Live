@@ -2,7 +2,7 @@ import { useState } from "react";
 import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Page, Role } from "../../kit/pages";
 import { go, link } from "../../kit/router";
-import { useTexts } from "../../kit/texts";
+import { subjectName, useTexts } from "../../kit/texts";
 import { pageCount, pageOf } from "../../kit/parts";
 import { Busy, Button, Card, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pager, Pill, Progress, Select, Table, Wrong, type Column } from "../../kit/ui";
 import { LISTS, ListForm, ListPage, type ListKey } from "./lists";
@@ -142,7 +142,7 @@ function ClassPage({ params }: { params: Record<string, string> }) {
         <div className="ks-row"><Button icon="plus" onClick={() => setOpen("teacher")}>{t("masters.class.assign")}</Button></div>
         {data.teaching.length ? (
           <Table title={t("masters.class.teachers")} rows={data.teaching} rowKey={(x) => x.id} columns={[
-            { title: t("masters.field.subject"), cell: (x) => <b dir="auto">{x.subject}</b> },
+            { title: t("masters.field.subject"), cell: (x) => <b dir="auto">{subjectName(t, x.subject)}</b> },
             { title: t("masters.field.teacher"), cell: (x) => <span dir="auto">{x.teacher}</span> },
             { title: t("masters.actions"), cell: (x) => <Button kind="ghost" small onClick={() => call("DELETE", `${API}/teaching/${x.id}`).then(() => ok(t("masters.deleted")), fail)}>{t("kit.delete")}</Button> },
           ]} />
@@ -219,7 +219,7 @@ function LessonForm({ classId, row, done, cancel }: { classId: string; row?: Slo
         <div className="ms-danger-zone">
           <Wrong error={wrong} />
           <Button kind="ghost" onClick={() => setSure(true)}>{t("kit.delete")}</Button>
-          <Sure open={sure} title={t("masters.sure_delete", { name: `${row.subject} · ${dayName(language, row.weekday)} ${hhmm(row.starts)}` })} no={() => setSure(false)}
+          <Sure open={sure} title={t("masters.sure_delete", { name: `${subjectName(t, row.subject)} · ${dayName(language, row.weekday)} ${hhmm(row.starts)}` })} no={() => setSure(false)}
                 yes={() => call("DELETE", `${API}/slots/${row.id}`).then(() => done(t("masters.deleted")), (e: Refused) => (setSure(false), setWrong(e)))} />
         </div>
       )}
@@ -242,7 +242,7 @@ function Week({ slots, edit, showClass = false }: { slots: Slot[]; edit: (slot: 
               <li key={s.id}>
                 <button type="button" className="ms-lesson" onClick={() => edit(s)}>
                   <span className="ms-lesson__time">{t("masters.week.until", { from: hhmm(s.starts), to: until(s.starts, s.minutes) })}</span>
-                  <b dir="auto">{s.subject}</b>
+                  <b dir="auto">{subjectName(t, s.subject)}</b>
                   <span dir="auto">{s.teacher ?? "–"}{showClass && ` · ${s.class_name}`}</span>
                 </button>
               </li>

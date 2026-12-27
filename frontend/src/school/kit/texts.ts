@@ -51,3 +51,9 @@ export function useTexts() {
   const [now, plain] = useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => (simple ? `${language} simple` : language)).split(" ") as [Language, string?];
   return { language: now, simple: !!plain, t: (key: string, values?: Values) => text(all, now, key, values, !!plain), date: (at: string | Date, form: Intl.DateTimeFormatOptions = { dateStyle: "medium" }) => new Intl.DateTimeFormat(now, form).format(new Date(at)) };
 }
+
+/** The name of a subject in the language of the page. One that we have no word for stays as the school wrote it. */
+export function subjectName(t: (key: string) => string, name: string): string {
+  const key = `home.subject.${/^maths?$/i.test(name) ? "Mathematics" : name}`;
+  return t(key) === key ? name : t(key);
+}

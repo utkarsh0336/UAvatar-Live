@@ -2,7 +2,7 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import type { IconName } from "../../../components/Icon";
 import { call, Refused, useCall } from "../../kit/api";
 import { link } from "../../kit/router";
-import { useTexts } from "../../kit/texts";
+import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Dialog, Icon, Notice, PageHead, Pager, Pill, Table, TextInput, Wrong, type Column } from "../../kit/ui";
 import { pageCount, pageOf } from "../../kit/parts";
 import { API, Form, fullName, LANGS, Sure, useLookups, type Field, type Group, type Lookups, type Person, type Row } from "./parts";
@@ -82,7 +82,7 @@ export const LISTS: Record<ListKey, Def> = {
     write: `${API}/topics`,
     needs: { subjects: true },
     columns: (t) => [
-      { title: t("masters.field.subject"), cell: (r) => <span dir="auto">{String(r.subject)}</span> },
+      { title: t("masters.field.subject"), cell: (r) => <span dir="auto">{subjectName(t, String(r.subject))}</span> },
       { title: t("masters.field.grade"), cell: (r) => String(r.grade), number: true },
       { title: t("masters.field.place"), cell: (r) => String(r.place), number: true },
       { title: t("masters.col.name"), cell: (r) => <b dir="auto">{String(r.name)}</b> },
@@ -108,7 +108,7 @@ export const LISTS: Record<ListKey, Def> = {
       { title: t("masters.field.grade"), cell: (r) => String(r.grade), number: true },
       { title: t("masters.field.in_charge"), cell: (r) => (g(r).in_charge_name ? <span dir="auto">{g(r).in_charge_name}</span> : <Pill kind="warning">{t("masters.none")}</Pill>) },
       { title: t("masters.col.students"), cell: (r) => String(r.students), number: true },
-      { title: t("masters.col.subjects"), cell: (r) => <span className="ms-pills">{g(r).subjects.map((s) => <Pill key={s}>{s}</Pill>)}</span> },
+      { title: t("masters.col.subjects"), cell: (r) => <span className="ms-pills">{g(r).subjects.map((s) => <Pill key={s}>{subjectName(t, s)}</Pill>)}</span> },
     ],
     fields: (t, look) => [
       { name: "name", kind: "text", label: t("masters.field.name"), hint: "8A" },

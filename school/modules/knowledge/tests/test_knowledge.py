@@ -476,3 +476,21 @@ def test_a_broken_practice_of_one_module_never_stops_the_app(monkeypatch, capsys
     monkeypatch.setitem(sys.modules, "school.modules.zz_invented.practice", SimpleNamespace(build=lambda: ["one"]))
     assert demo.modules() == ["zz_invented"], "the next one still comes"
     assert "The practice data of module knowledge could not be loaded: RuntimeError" in capsys.readouterr().out
+
+
+def test_a_sentence_of_the_book_has_to_answer_the_question_that_was_asked():
+    """27 December 2026: a tester asked "Why do we take five away from both sides?" and heard "... we start by adding neutral pairs as shown in Figure 3.20"."""
+    from school.modules.knowledge import find
+
+    assert find.POINTS.search("But there is nothing to take away, so we start by adding neutral pairs as shown in Figure 3.20.") and not find.POINTS.search("We take 5 away from both sides.")
+    assert find.about("A variable is a letter that represents a number.", "variabl") and find.about("A letter that stands for a number is called a variable.", "variabl")
+    assert not find.about("A monomial that has no variable, just a constant, is a special case.", "variabl")
+    assert not find.about("A triangle with a right angle is called a right triangle.", "sum") and find.about("The sum of the angles of a triangle is 180 degrees.", "sum")
+    assert find.DEFINITION.search("The sum of the angles of a triangle is 180 degrees.")
+    assert find.WHY.search("Why do we do it?") and not find.REASON.search("Looking at subtraction as taking away, it means to take away 5, 3 times.")
+
+
+def test_a_sum_may_be_asked_in_many_words():
+    for text in ("How do I solve 2x + 3 = 11?", "Can you solve 2x + 3 = 11?", "What is x if 2x + 3 = 11?", "Solve 2x + 3 = 11"):
+        assert sums.work_out(text, "en") == ("x equals 4.", "x = 4"), text
+    assert sums.work_out("What is 7 times 8?", "en") == ("7 × 8 equals 56.", "7 × 8 = 56") and sums.work_out("How do we solve an equation?", "en") is None

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Me, Page, Role } from "../../kit/pages";
 import { go, link, newTab } from "../../kit/router";
-import { useTexts } from "../../kit/texts";
+import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, TextInput, Wrong } from "../../kit/ui";
 import { AWAY, fileOf, forget, RUNNING, useAgain, useAvatar, useFile, type Detail, type Example, type From, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
 import { Clip } from "./Clip";
@@ -712,7 +712,7 @@ function Lessons({ a }: { a: Detail }) {
   return (
     <Card title={t("studio.lessons")}>
       {a.lessons.length ? (
-        <ul className="sd-list">{a.lessons.map((l) => <li key={`${l.name} ${l.version}`} dir="auto"><b>{l.name}</b> {[l.subject, l.grade, l.language, l.version].filter(Boolean).join(" · ")}</li>)}</ul>
+        <ul className="sd-list">{a.lessons.map((l) => <li key={`${l.name} ${l.version}`} dir="auto"><b>{l.name}</b> {[subjectName(t, l.subject), l.grade, l.language, l.version].filter(Boolean).join(" · ")}</li>)}</ul>
       ) : (
         <Notice title={t("studio.lessons.none")}>{t("studio.lessons.none.text")}</Notice>
       )}

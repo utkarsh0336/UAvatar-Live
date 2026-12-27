@@ -3,7 +3,7 @@ import { call, Refused, useCall } from "../../kit/api";
 import type { Page } from "../../kit/pages";
 import { Offered } from "../../kit/offers";
 import { go, link, newTab } from "../../kit/router";
-import { useTexts } from "../../kit/texts";
+import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, Extra, Icon, Notice, PageHead, Pill, Select, TextInput, Wrong } from "../../kit/ui";
 import { Practice, Stage, useLesson } from "./Lesson";
 import { PICTURES, Recorder, sendVoice, silence, stepAt, clockNow, type Asked, type Member, type Message, type Session, type State } from "./live";
@@ -57,7 +57,7 @@ function TeacherHome() {
             {data.classes.length === 0 ? <Empty title={t("classroom.plan.no_class")} /> : data.lessons.length === 0 ? <Empty title={t("classroom.plan.no_lesson")} /> : (
               <form className="ks-form" onSubmit={plan}>
                 <Select label={t("classroom.class")} name="class_id" options={data.classes.map((k) => ({ value: k.id, label: t("classroom.class_option", { name: k.name, n: k.students }) }))} />
-                <Select label={t("classroom.lesson")} name="lesson_id" options={data.lessons.map((l) => ({ value: l.id, label: `${l.name} · ${l.subject}` }))} />
+                <Select label={t("classroom.lesson")} name="lesson_id" options={data.lessons.map((l) => ({ value: l.id, label: `${l.name} · ${subjectName(t, l.subject)}` }))} />
                 <Select label={t("classroom.avatar")} name="avatar_id" hint={t("classroom.avatar_hint")} options={data.avatars.map((a) => ({ value: a.id, label: a.name }))} />
                 <Wrong error={wrong} />
                 <div className="ks-row">

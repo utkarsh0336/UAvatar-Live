@@ -437,12 +437,14 @@ def test_the_messages_to_module_1_keep_its_contract():
 
 
 PREPARED = {"questions": [{"id": id, "question": question, "answer": ["Three x means three times x."], "ready": "", "audio": ["three.wav"], "seconds": 3, "side_note": ""}
-                          for id, question in (("q1", "What does three x mean?"), ("q2", "Why do we have to do it on both sides?"))]}
+                          for id, question in (("q1", "What does three x mean?"), ("q2", "Why do we have to do it on both sides?"))],
+            "steps": [{"say": "This plus five is in our way. We take away five, on both sides.", "line": "3x + 5 - 5 = 20 - 5"}]}
 
 
 def test_the_lesson_answers_what_it_has_prepared_and_nothing_else():
-    asked = ("What does 3x mean?", "what does THREE X mean", "Why do we do it on both sides?", "What does 5x mean?", "What does x mean?", "What is an equation?", "")
-    assert [(teacher.prepared(PREPARED, text) or {}).get("id") for text in asked] == ["q1", "q1", "q2", None, None, None, None]
+    asked = ("What does 3x mean?", "what does THREE X mean", "Why do we do it on both sides?", "What does 5x mean?", "What does x mean?", "What is an equation?", "",
+             "Why do we take five away from both sides?", "Why must we subtract 5 on both sides?", "Why do both sides of a rectangle have the same length?", "Why?")
+    assert [(teacher.prepared(PREPARED, text) or {}).get("id") for text in asked] == ["q1", "q1", "q2", None, None, None, None, "q2", "q2", None, None]
 
 
 def test_a_hanging_module_1_does_not_hold_the_class(monkeypatch):

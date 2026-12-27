@@ -11,7 +11,8 @@ import sympy
 SIGNS = {"×": "*", "·": "*", "÷": "/", "−": "-", "–": "-"}
 SIDE, MOST_DIGITS, MOST_SENTENCE = 40, 6, 2000  # signs read on each side of "=", digits of one number, signs of one sentence
 SUM_SIGNS = set("0123456789.+-*/() abcdefghijklmnopqrstuvwxyz")
-ASK = re.compile(r"^\s*(?:what\s+is|what's|how\s+much\s+is|work\s+out|calculate|solve(?:\s+for\s+[a-z])?|כמה\s+זה|פתרו?|كم\s+يساوي|احسب|حل)\s*:?\s*(.+?)\s*[?؟.]?\s*$", re.I)
+ASK = re.compile(r"^\s*(?:how\s+(?:do|can|would|should)\s+(?:i|we|you)\s+|(?:can|could|will)\s+you\s+(?:please\s+)?)?(?:what\s+is\s+[a-z]\s+(?:if|when|in)\b|what\s+is|what's|how\s+much\s+is|work\s+out|calculate|solve(?:\s+for\s+[a-z])?|כמה\s+זה|פתרו?|كم\s+يساوي|احسب|حل)\s*:?\s*(.+?)\s*[?؟.]?\s*$", re.I)
+SPOKEN = ((" times ", " × "), (" multiplied by ", " × "), (" divided by ", " ÷ "), (" plus ", " + "), (" minus ", " - "))
 SAID = {"en": "{left} equals {right}.", "he": "{left} שווה {right}.", "ar": "{left} يساوي {right}."}
 
 
@@ -78,7 +79,10 @@ def work_out(question: str, language: str = "en") -> tuple[str, str] | None:
     m = ASK.match(question.lower())
     if not m:
         return None
-    task = _plain(m.group(1))
+    asked = m.group(1)
+    for word, sign in SPOKEN:
+        asked = asked.replace(word, sign)
+    task = _plain(asked)
     say = SAID.get(language, SAID["en"])
     if task.count("=") == 1:
         left, right = (_expr(p) for p in task.split("="))
@@ -97,5 +101,5 @@ def work_out(question: str, language: str = "en") -> tuple[str, str] | None:
     if e is None or e.free_symbols or not re.search(r"[-+*/]", task):
         return None
     value = sympy.nsimplify(e)
-    shown = re.sub(r"\s+", " ", m.group(1).strip())
+    shown = re.sub(r"\s+", " ", asked.strip())
     return say.format(left=shown, right=str(value)), f"{shown} = {value}"
