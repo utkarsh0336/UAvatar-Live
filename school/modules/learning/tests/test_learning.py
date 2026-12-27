@@ -431,9 +431,13 @@ def test_a_quiz_in_class_through_the_channel_of_module_2(client, as_, made, monk
             assert give(client, as_, quiz, quiz["items"][n - 1], who="student2@haifa").status_code == 201
         assert do(client, as_, quiz, "next").json()["code"] == "no_question"
         assert do(client, as_, quiz, "show", n=3).json()["shown"] == 3
+        now = lambda who: client.get(f"/learning/lessons/{lesson['id']}/now", headers=as_(who))  # noqa: E731
+        assert now(S).json()["question"]["n"] == 3 and '"key"' not in now(S).text, "a screen that opens later gets the question shown now with its first load"
+        assert now(T).json()["question"]["n"] == 3 and now("teacher@bergen").json()["question"] is None and now("parent@haifa").status_code == 403
         board = client.get(f"/learning/quizzes/{quiz['id']}/board", headers=as_(T))
         assert board.json()["question"]["n"] == 3 and '"key"' not in board.text and client.get(f"/learning/quizzes/{quiz['id']}/board", headers=as_(S)).status_code == 403
         assert do(client, as_, quiz, "close").json()["state"] == "closed"
+        assert now(S).json()["question"] is None
         with db.pool().connection() as c:
             sent = c.execute("select data, to_whom from classroom.message where session_id = %s and kind = 'quiz' order by n", (lesson["id"],)).fetchall()
             assert len(sent) == 24 and [m["to_whom"] for m in sent[:2]] == ["students", "board"], "the big screen of the lesson gets each question too"

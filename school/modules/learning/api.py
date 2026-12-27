@@ -702,6 +702,24 @@ def board(id: UUID, me: Person = need("teacher", "school_admin")) -> BoardOut:
                         answers=answers, students=students)
 
 
+class NowOut(BaseModel):
+    question: dict | None
+
+
+@router.get("/lessons/{session_id}/now")
+def now(session_id: UUID, me: Person = need("teacher", "school_admin", "student")) -> NowOut:
+    """The question of a quiz in class that a lesson of module 2 shows now, without its key: a screen that opens later gets it with its first load
+    (the live line of the lesson brings only what comes after). None if no quiz of the lesson is open, or the person may not see it."""
+    with db.school(me) as c:
+        row = c.execute(f"{QUIZ} where z.session_id = %s and z.place = 'class' and z.state = 'open' and z.shown > 0 order by z.opened_at desc limit 1", (str(session_id),)).fetchone()
+        try:
+            quiz = a_quiz(c, me, row["id"]) if row else None
+        except Refused:
+            quiz = None
+        item = next((i for i in items(c, quiz["id"], keys=False) if i["n"] == quiz["shown"]), None) if quiz else None
+        return NowOut(question=for_class(item, quiz) if item else None)
+
+
 @router.post("/quizzes/{id}/send")
 def send(id: UUID, me: Person = need("student")) -> Mine:
     """Handed in: no more answers. Marks come only after the teacher's yes."""
