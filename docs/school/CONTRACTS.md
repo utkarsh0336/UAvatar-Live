@@ -65,7 +65,12 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `classroom.send(c, session_id, kind, data, to="all")` | M02, 2.1 | sends to the screens of a session: `all`, `teacher`, `students` or one person's id | `None` |
 | `<Offered name="access.Captions" text lang />` | M08, 8.1 | captions as the student has set them | the text in a `<p>` |
 | `<Offered name="learning.Question" question onAnswer />` | M05, 5.1 | one question with all ways to answer | nothing |
+| `<Offered name="learning.Board" question />` | M05, 5.1 | the question of a quiz in class for the big screen (`classroom.send(..., "quiz", {"question": ...}, to="board")`), never with its key; `question` null: nothing | nothing |
 | `<Offered name="classroom.Live" session />` | M02, 2.4 | the running lesson: board, captions, teacher | the text "The lesson is not running" |
+
+### Answers made without a line (M05 now, M09 later)
+
+Module 5 keeps its own small queue until module 9 has the general one: the page keeps every answer in `localStorage` under `uav-learning-<quiz id>` (`outbox`: answers not yet sent; `refused`: answers the service did not take, shown to the student with the reason; `late`: ids the service took as late) and sends each with an id that the page made, so that one sent twice counts once. With each answer go `made_after` (seconds since the start that the service gave, `started_at` of `/learning/quizzes/{id}/play`, counted with the clock of the service) and `language` (of the page). The service never drops an answer that comes late: it keeps it with `late` (`time`, `closed`, `handed_in`) and the teacher decides. To move over to module 9: put `POST /learning/quizzes/{id}/answers` with that body into its queue as it is, keep the id and `made_after` unchanged, and treat a `409` as an answer to show to the student, never one to drop; then the outbox of module 5 can go.
 
 ## 3. The avatar
 
@@ -88,6 +93,7 @@ Module 1 lives in `trainer/` with rules, calls and a service of its own (port 87
 - **The one place that decides:** `rights.may_manage_knowledge(me, school_id=None)` and, for the calls, `me: Person = rights.knowledge_admin()`. The switch `rights.KNOWLEDGE_BY_SCHOOL_OFFICE` gives the right later to the office of each school, for its own school only (PDF 2.3), without building anything again.
 - **An avatar answers only from the sets attached to it** (`avatar_id` in `knowledge.search` and `knowledge.answer`, `avatar` in the two doors of KNOWLEDGE.md). Without a set it says that it has no lessons yet, and teaches nothing.
 - **A teacher** chooses among the lessons of the attached sets (PDF 2.2) and may hand in material of his own as a proposal, which the admin accepts or refuses (PDF 4.2).
+
 
 ## 6. Parts with numbers of their own (27 December 2026)
 
