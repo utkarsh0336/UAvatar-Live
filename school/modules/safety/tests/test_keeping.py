@@ -147,6 +147,20 @@ def test_a_person_who_left_goes_with_everything_and_what_is_needed_stays(client,
             c.execute("delete from core.person where id = any(%s::uuid[])", ([goes, stays],))
 
 
+def test_what_the_school_may_not_delete_is_said_and_not_hidden(client, as_, haifa):
+    """Two old proposals, one of them decided by UAvatar: the school's service may delete only the other one (module 4), and the look says that one stays."""
+    with db.pool().connection() as c:
+        for state in ("proposed", "refused"):
+            c.execute("""insert into knowledge.proposal (school_id, person_id, by_name, title, kind, file_hash, size, state, decided_at, at)
+                         values (%s, %s, 'Dana', 'safety-old', 'text', 'x', 1, %s, now(), now() - interval '400 days')""", (haifa.school_id, haifa.id, state))
+    try:
+        going = {g["what"]["en"]: g for g in client.get(URL, headers=as_("admin@haifa")).json()["going"]}
+        assert (going["Proposed material"]["rows"], going["Proposed material"]["stuck"]) == (1, 1)
+    finally:
+        with db.pool().connection() as c:
+            c.execute("delete from knowledge.proposal where title = 'safety-old'")
+
+
 def test_uavatar_cleans_its_own_and_sees_no_school(client, as_, old_lesson):
     old = datetime.now(UTC) - timedelta(days=100)
     with db.door() as c:

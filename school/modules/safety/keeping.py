@@ -46,7 +46,7 @@ class Found:
     rows: int
     oldest: datetime | None
     along: dict[str, int] = field(default_factory=dict)  # what goes with them, by table
-    stuck: int = 0  # old enough, but something still needs them: they stay
+    stuck: int = 0  # old enough, but they stay: something still needs them, or the school may not delete them (a proposal that UAvatar has decided)
 
 
 # ---- the numbers of days
@@ -114,22 +114,22 @@ def _gone(c: psycopg.Connection, since: datetime) -> dict[str, int]:
     return {r["t"]: r["n"] for r in c.execute("select of_table as t, count(*) as n from core.tombstone where at >= %s group by 1", (since,)).fetchall()}
 
 
-def _take(c: psycopg.Connection, rule: Rule, at: datetime) -> tuple[int, int]:
-    """Deletes the old rows of one table: how many went, and how many something else still needs."""
+def _take(c: psycopg.Connection, rule: Rule, at: datetime) -> int:
+    """Deletes the old rows of one table, and says how many went. What something else still needs, or what the service of a school may not delete, stays."""
     everything = sql.SQL("delete from {} where {}").format(_name(rule.table), _old(rule, at))
     try:
         with c.transaction():
-            return c.execute(everything).rowcount, 0
+            return c.execute(everything).rowcount
     except REFUSES:
         pass  # one of them is still needed: now one by one
-    went = stuck = 0
+    went = 0
     for row in c.execute(sql.SQL("select id from {} where {}").format(_name(rule.table), _old(rule, at))).fetchall():
         try:
             with c.transaction():
                 went += c.execute(sql.SQL("delete from {} where id = %s").format(_name(rule.table)), (row["id"],)).rowcount
         except REFUSES:
-            stuck += 1
-    return went, stuck
+            pass
+    return went
 
 
 def clean(c: psycopg.Connection, at: datetime, really: bool, only: list[Rule] | None = None, uavatar: bool = False) -> list[Found]:
@@ -144,12 +144,12 @@ def clean(c: psycopg.Connection, at: datetime, really: bool, only: list[Rule] | 
                 c.execute("select set_config('role', 'school_cleaner', true)")
             seen = c.execute(sql.SQL("select count(*) as n, min({}) as oldest from {} where {}").format(_age(rule), _name(rule.table), _old(rule, at))).fetchone()
             start = c.execute("select clock_timestamp() as t").fetchone()["t"]
-            went, stuck = _take(c, rule, at) if seen["n"] else (0, 0)
+            went = _take(c, rule, at) if seen["n"] else 0
             if role == "school_cleaner":
                 c.execute("select set_config('role', 'school_app', true)")
-            if went or stuck:
+            if seen["n"]:
                 along = {} if uavatar else {t: n for t, n in _gone(c, start).items() if t != rule.table}
-                found.append(Found(rule.table, rule.kind, rule.days, went, seen["oldest"], along, stuck))
+                found.append(Found(rule.table, rule.kind, rule.days, went, seen["oldest"], along, seen["n"] - went))
     return found
 
 

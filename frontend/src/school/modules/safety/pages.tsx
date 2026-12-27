@@ -221,7 +221,7 @@ function CleanUp({ onDone }: { onDone: () => void }) {
       <div className="ks-row"><Button kind="primary" onClick={see}>{t(look ? "safety.clean.look_again" : "safety.clean.look")}</Button></div>
       <Wrong error={wrong} />
       {done !== undefined && <Notice kind="good" title={t("safety.clean.done", { n: done })}><p>{t("safety.clean.done_text")}</p></Notice>}
-      {look && look.total === 0 && <Notice kind="good" title={t("safety.clean.nothing")} />}
+      {look && look.going.length === 0 && <Notice kind="good" title={t("safety.clean.nothing")} />}
       {look && look.going.length > 0 && (
         <>
           <p className="sf-count" role="status">{t("safety.clean.would", { n: look.total })}</p>

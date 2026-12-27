@@ -58,7 +58,7 @@
       "least": 30,
       "most": 1095,
       "name": {"en": "Material that a teacher proposed", "he": "חומר שמורה הציע", "ar": "مواد اقترحها معلّم"},
-      "note": {"en": "Counted from the day it was handed in.", "he": "נספר מיום ההגשה.", "ar": "تُحسب من يوم التقديم."}
+      "note": {"en": "Counted from the day it was handed in. A proposal that UAvatar has already decided stays, and so does the uploaded file, until they can be deleted too.", "he": "נספר מיום ההגשה. הצעה ש-UAvatar כבר החליטה לגביה נשארת, וגם הקובץ שהועלה, עד שיהיה אפשר למחוק אותם.", "ar": "تُحسب من يوم التقديم. الاقتراح الذي بتّت فيه UAvatar يبقى، وكذلك الملف المرفوع، إلى أن يصبح حذفهما ممكنًا."}
     },
     "security_note": {
       "days": 365,
