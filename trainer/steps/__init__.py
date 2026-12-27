@@ -29,6 +29,9 @@ def closer(file: Path) -> list[Closer]:
 def work(job: Job) -> Work:
     if job.place == "practice":
         return practice.make
+    if job.settings.get("candidates"):  # d's pictures of the middle: every candidate is kept with its measures, the owner chooses
+        from .look_back import candidates
+        return candidates
     if job.kind in REAL:
         return REAL[job.kind]
     raise NotImplementedError("Real work of this kind comes with a later prompt")

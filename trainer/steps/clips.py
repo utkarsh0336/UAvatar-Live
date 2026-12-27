@@ -178,7 +178,8 @@ def _through(files: list[Path], frames: int, job: Job, to: Path, begin: str = ""
     for n, (a, b, small) in enumerate(pairs):
         part = to.with_name(f"half-{n + 1}.npy")
         one = HAND.ask("clips", {"text": begin if begin and n == 0 else end if end and n == len(pairs) - 1 else s["text"], "first": str(a), "last": str(b), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(part), "window": box})
-        said = {"seconds": said.get("seconds", 0) + one["seconds"], "memory_gb": max(said.get("memory_gb", 0), one["memory_gb"])}
+        said = {"seconds": said.get("seconds", 0) + one["seconds"], "memory_gb": max(said.get("memory_gb", 0), one["memory_gb"])} \
+            | ({"made_at": min(said.get("made_at", one["made_at"]), one["made_at"])} if "made_at" in one else {})  # the size inside the model, if one part had to be smaller
         parts.append(back_to_his_place(np.load(part)) if small else np.load(part))
         part.unlink()
     np.save(to, np.concatenate([parts[0], *(p[1:] for p in parts[1:])]))

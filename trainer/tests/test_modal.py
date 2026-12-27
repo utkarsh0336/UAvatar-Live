@@ -722,6 +722,127 @@ class Steps(unittest.TestCase):
         check, copy = text.index("that clip was not made"), text.index('shutil.copyfile(root / "done" / other')
         self.assertLess(check, copy)  # b: to_class_1 ran without the turn of to_board_1 and ffmpeg broke
 
+    def test_the_model_works_at_960_and_every_picture_is_made_small_again_with_an_area_filter(self) -> None:
+        import numpy as np
+
+        from trainer.steps import clips_full_program as full
+
+        self.assertEqual(full.inside(640, [0, 0, 640, 640]), (960, [0, 0, 960, 960]))
+        work, window = full.inside(640, [112, 48, 528, 640])
+        self.assertEqual((work, window), (960, [160, 64, 800, 960]))  # outwards to 16, never beyond 960
+        self.assertTrue(all(e % 16 == 0 for e in window))
+        self.assertEqual(full.inside(640, [112, 48, 528, 640], larger=False), (640, [112, 48, 528, 640]))
+        clip = np.zeros((2, 960, 960, 3), np.uint8)
+        clip[:, :, 1::2] = 255  # lines one pixel wide: an area filter gives their mean, never a jagged pick
+        small = full.smaller(clip, 640)
+        self.assertEqual(small.shape, (2, 640, 640, 3))
+        self.assertTrue(100 < small[0, 10, 10:20, 0].mean() < 155)
+
+    def test_when_960_does_not_fit_the_reader_leaves_then_640_and_the_answer_says_so(self) -> None:
+        import tempfile
+        import types
+
+        import numpy as np
+        from PIL import Image
+
+        from trainer.steps import clips_full_program as full
+
+        class Full(Exception):
+            pass
+
+        sizes = []
+
+        class Pipe:
+            text_encoder = mock.Mock(device="cuda")
+            vae = mock.Mock()
+
+            def encode_prompt(self, **k):
+                return "words", "against"
+
+            def __call__(self, **k):
+                sizes.append((k["height"], k["width"], "prompt_embeds" in k, self.text_encoder is None))
+                if k["height"] > 640:
+                    raise Full("CUDA out of memory")
+                return types.SimpleNamespace(frames=[np.full((k["num_frames"], k["height"], k["width"], 3), 0.5, np.float32)])
+
+        fake = types.SimpleNamespace(Generator=lambda where: mock.Mock(manual_seed=lambda s: s), cuda=types.SimpleNamespace(OutOfMemoryError=Full))
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(full, "torch", fake), mock.patch.object(full, "STAND_IN", False), mock.patch.object(full, "LARGER", True):
+            for name in ("a", "b"):
+                Image.new("RGBA", (960, 960), (200, 150, 120, 255)).save(Path(room) / f"{name}.png")
+            clips = full.Clips.__new__(full.Clips)
+            clips.pipe, clips.load = Pipe(), 1.0
+            said = clips.make({"text": "t", "first": str(Path(room) / "a.png"), "last": str(Path(room) / "b.png"), "frames": 5, "size": 640, "seed": 1,
+                               "to": str(Path(room) / "raw.npy")})
+            made = np.load(Path(room) / "raw.npy")
+        self.assertEqual(sizes, [(960, 960, False, False), (960, 960, True, True), (640, 640, False, False)])  # as it is, then the reader away, then 640
+        self.assertEqual((said["made_at"], made.shape), (640, (5, 640, 640, 3)))
+        self.assertIsNotNone(Pipe.text_encoder)  # the reader is back for the next clip
+        self.assertEqual(len(said["spent"]["not_fitted"]), 2)
+
+    def test_the_plan_counts_a_clip_at_960_for_the_wall(self) -> None:
+        from trainer.jobs import plan
+
+        self.assertGreaterEqual(plan.seconds("clip.make", "modal"), 3 * 115)  # the model at 960: 3 to 3.5 times as long as at 640
+        self.assertEqual(plan.seconds("clip.make", "desktop"), plan.ON_DESKTOP["clip.make"])
+
+    def test_d_pictures_have_their_own_wall_are_no_round_and_keep_the_old_refusals(self) -> None:
+        from trainer.gpu import prompt14
+
+        book = {"steps": [{"step": "c", "word": "measure", "dollars": 1.0, "open": False}], "practice": [], "judged": {"c": "good"}}
+        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "middle_jobs") as jobs, \
+                mock.patch.object(prompt14, "upload_jobs"), mock.patch.object(prompt14.cloud, "ledger", return_value=book), \
+                mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as started:
+            with mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0}}):
+                self.assertRaisesRegex(prompt14.cloud.Refused, "d_pictures", prompt14.step, "d", lambda _: None, pictures=["talk_open"])
+            with mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0, "d_pictures": 2.0}}):
+                prompt14.step("d", lambda _: None, pictures=["talk_open", "ask_1"])
+                self.assertRaisesRegex(prompt14.cloud.Refused, "needs the clips", prompt14.step, "d", lambda _: None)  # as before
+        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("d", "pictures", {"run": "d-pictures"}), {"dollars": 2.0}))
+        jobs.assert_called_once()
+        book["steps"].append({"step": "d", "word": "pictures", "dollars": 0.5, "open": False})
+        self.assertEqual(cloud.in_order(book, "d", "jobs"), "")
+        with mock.patch.object(cloud, "walls", return_value={"MONTH": 38.0, "STEPS": {"a": 2, "b": 10, "c": 12, "d": 8, "e": 6, "f": 2}, "PRACTICE": 2.0}):
+            self.assertGreater(cloud.wall("d", 1.5, book, word="jobs"), 0)  # pictures are not one of the two rounds
+        book["judged"] = {}
+        book["steps"] = []
+        self.assertIn("waits for step c", cloud.in_order(book, "d", "pictures"))
+        self.assertRaises(prompt14.cloud.Refused, prompt14.middle_jobs, mock.Mock(), Path("."), ["write2_1"])
+
+    def test_a_chosen_middle_goes_into_the_job_and_the_clip_goes_there_and_back(self) -> None:
+        import tempfile
+
+        from trainer.gpu import prompt14
+
+        with tempfile.TemporaryDirectory() as room:
+            chosen, into = Path(room) / "3.png", Path(room) / "in"
+            chosen.write_bytes(b"png")
+            into.mkdir()
+            settings = {"text": "t"}
+            self.assertEqual(prompt14.with_middle({"middle": str(chosen)}, settings, into), {"middle": "middle.png"})
+            self.assertEqual(((into / "middle.png").read_bytes(), settings["there_and_back"], settings["both_ways"]), (b"png", True, True))
+            self.assertEqual(prompt14.with_middle({}, settings, into), {})
+            self.assertRaises(prompt14.cloud.Refused, prompt14.with_middle, {"middle": str(Path(room) / "none.png")}, {}, into)
+
+    def test_the_candidates_of_a_middle_are_all_kept_with_their_measures(self) -> None:
+        import tempfile
+
+        from PIL import Image
+
+        from trainer.steps import look_back
+
+        with tempfile.TemporaryDirectory() as room, mock.patch.dict(os.environ, {"TRAINER_CLIPS_STAND_IN": "1"}):
+            given, out = Path(room) / "in", Path(room) / "out"
+            given.mkdir(), out.mkdir()
+            pose = Image.new("RGBA", (960, 960), (0, 0, 0, 0))
+            pose.paste((90, 120, 170, 255), (380, 150, 580, 960))
+            pose.save(given / "first.png")
+            Image.new("RGB", (64, 64), (200, 150, 120)).save(given / "front.png")
+            job = mock.Mock(inputs={"first": "first.png", "front": "front.png"}, settings={"text": "x", "seeds": [1, 2, 3], "candidates": True})
+            files, checks = look_back.candidates(job, given, out)
+            measures = json.loads((out / "measures.json").read_text("utf-8"))
+        self.assertEqual((checks, set(measures)), ([], {"1", "2", "3"}))  # nothing refused, one line of measures for each seed
+        self.assertTrue(all("stylus" in m or "unclear" in m for m in measures.values()))
+
     def test_the_answer_model_is_loaded_apart_and_one_late_answer_hides_no_other(self) -> None:
         import tempfile
 
