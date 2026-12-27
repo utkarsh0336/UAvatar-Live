@@ -27,6 +27,16 @@ export interface Figure {
   dispose(): void;
 }
 
+/** One picture of him changes into the next. Both are added up on a sheet of their own: where he stands in both he stays solid, and the room never shows through him. */
+export function change(sheet: CanvasRenderingContext2D, from: Figure, to: Figure, k: number, left: Place, place: Place): HTMLCanvasElement {
+  sheet.clearRect(0, 0, sheet.canvas.width, sheet.canvas.height);
+  sheet.globalCompositeOperation = "source-over";
+  from.draw(sheet, 1 - k, left);
+  sheet.globalCompositeOperation = "lighter";
+  to.draw(sheet, k, place);
+  return sheet.canvas;
+}
+
 export class Still implements Figure {
   private picture = new Image();
   constructor(src: Promise<string>) {

@@ -240,7 +240,8 @@ function AskBox({ session, done, room }: { session: string; done?: (q: Asked) =>
   const [wrong, setWrong] = useState<Refused>();
   const [mic, setMic] = useState<"" | "opening" | "open" | "sending">("");
   const [note, setNote] = useState("");
-  const recorder = useRef<Recorder | null>(null);
+  const recorder = useRef<Recorder | null>(null), said = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (note || wrong) said.current?.scrollIntoView({ block: "nearest" }); }, [note, wrong]); // what became of the question is never outside the window
   const sent = (q: Asked) => {
     setText("");
     setWrong(undefined);
@@ -285,6 +286,10 @@ function AskBox({ session, done, room }: { session: string; done?: (q: Asked) =>
         <TextInput label={room ? t("classroom.type_room") : t("classroom.type")} value={text} onChange={(e) => setText(e.target.value)} maxLength={500} autoComplete="off" data-first />
         <Button kind="primary" type="submit" icon="chat" disabled={!text.trim()}>{t("classroom.send")}</Button>
       </form>
+      <div ref={said}>
+        <Wrong error={wrong} />
+        {note && <p className="cl-note" role="status">{note}</p>}
+      </div>
       <fieldset className="cl-pictures">
         <legend>{t("classroom.pictures")}</legend>
         <div className="cl-pictures__grid">
@@ -308,8 +313,6 @@ function AskBox({ session, done, room }: { session: string; done?: (q: Asked) =>
         </button>
         <span className="cl-muted ks-more">{t("classroom.voice_hint")}</span>
       </div>
-      <Wrong error={wrong} />
-      {note && <p className="cl-note" role="status">{note}</p>}
     </div>
   );
 }
