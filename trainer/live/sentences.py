@@ -93,11 +93,12 @@ class Kept:
     def __init__(self, like: str | Path, addon: str | Path = "", also: Path | None = None) -> None:
         self.addon, self.folder, self.also = print_of(addon), folder_of(print_of(like)), also
 
-    def name(self, text: str, tone: str) -> str:
-        return hashlib.sha256(json.dumps([WAY, spoken(text), style(tone), self.addon], ensure_ascii=False).encode()).hexdigest()[:24]
+    def name(self, text: str, tone: str, take: int = 0) -> str:
+        """`take`: another reading of the same sentence (live/call.py): it has a file of its own."""
+        return hashlib.sha256(json.dumps([WAY, spoken(text), style(tone), self.addon, *[take] * bool(take)], ensure_ascii=False).encode()).hexdigest()[:24]
 
-    def get(self, text: str, tone: str) -> Made | None:
-        name = self.name(text, tone)
+    def get(self, text: str, tone: str, take: int = 0) -> Made | None:
+        name = self.name(text, tone, take)
         for folder in filter(None, (self.folder, self.also)):
             try:
                 about = json.loads((folder / f"{name}.json").read_text("utf-8"))
@@ -106,10 +107,10 @@ class Kept:
                 pass
         return None
 
-    def put(self, text: str, tone: str, made: Made, folder: Path | None = None) -> None:
+    def put(self, text: str, tone: str, made: Made, folder: Path | None = None, take: int = 0) -> None:
         """Only a sentence with every word. The list beside the sound is written last."""
         if made.missing:
             return
-        place = (folder or self.folder) / self.name(text, tone)
+        place = (folder or self.folder) / self.name(text, tone, take)
         write(place.with_suffix(".wav"), made.sound)
         write(place.with_suffix(".json"), {"text": text, "tone": tone, "seconds": made.seconds, "words": made.words, "heard": made.heard})

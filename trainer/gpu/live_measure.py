@@ -26,7 +26,7 @@ from ..settings import REPO, data
 
 STAND_IN = os.environ.get("TRAINER_FACE_STAND_IN") == "1"
 QUICK = os.environ.get("TRAINER_MEASURE_QUICK") == "1"  # step a: everything once and short
-ONLY = os.environ.get("TRAINER_MEASURE_ONLY", "")  # step d: "film", the film again with the new clips
+ONLY = os.environ.get("TRAINER_MEASURE_ONLY", "")  # step d: "film", the film again with the new clips; "talk", the three talks of HIS TALK and nothing else
 RECORD = os.environ.get("TRAINER_MEASURE_RECORD") == "1"  # step c: in the same run the recording of two minutes, two questions and one interruption
 RECORDER = REPO / "trainer/live/students.py"  # HIS TALK of line 20 (M20): turns, interruption, first word, all measured in the call itself
 QUESTIONS = ["Why do we take away five first?", "What is x?", "Can you say it again, more slowly?", "Why do we divide by three?", "Is the answer always five?",
@@ -228,10 +228,10 @@ RECORD_SECONDS = 600  # the recorder's own limit in c: two minutes of talk, his 
 
 
 def recorder(folder: Path, out: Path) -> list[str]:
-    """The command of HIS TALK for step c: his chosen voice on the card; in practice text only."""
+    """The command of HIS TALK for step c, or for d's three talks: his chosen voice on the card; in practice text only."""
     from ..contract import Avatar
 
-    command = [sys.executable, "-X", "utf8", "-m", "trainer.live.students", "--only", "step c", "--out", str(out)]
+    command = [sys.executable, "-X", "utf8", "-m", "trainer.live.students", "--only", "talk" if ONLY == "talk" else "step c", "--out", str(out)]
     if STAND_IN:  # practice without a card: the same way, a hum for each word and an ear that knows the words
         return command + ["--text"]
     a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
@@ -239,6 +239,7 @@ def recorder(folder: Path, out: Path) -> list[str]:
     if voice is None:
         raise RuntimeError("Eitan has no chosen voice of his own")
     addon = next((r for r in a.others if r.id == "voice_addon" and r.file), None)
+    command += ["--model"] if ONLY == "talk" else []  # what is not prepared is answered by the language model, loaded before the first talk
     return command + ["--voices", "gpu", "--voice-file", str(folder / voice.file)] + (["--addon", str(folder / addon.file)] if addon else [])
 
 
@@ -274,6 +275,15 @@ def recording(folder: Path, root: Path, left: float, said: dict) -> None:
         ({"measures": json.loads(totals.read_text("utf-8"))} if totals.is_file() else {"problem": ((output or "").strip().splitlines() or ["no totals"])[-1][:300]})
 
 
+def talk(folder: Path, root: Path, left: float, said: dict) -> None:
+    """Dana, Ben and Noa, one after the other. The recorder loads his voice, the ear and what he says around his answers before the first "Hello"; the answer model here."""
+    from ..live.knowledge import Local
+
+    if not STAND_IN:
+        said["answer_model"] = warm(Local().model, Local().address)
+    recording(folder, root, left - said.get("answer_model", {}).get("load", 0), said)
+
+
 def measure(root: Path, minutes: float, left: float) -> dict:
     began, said = time.monotonic(), {"stand_in": STAND_IN, "minutes": minutes}
     folder = _avatar()
@@ -281,7 +291,7 @@ def measure(root: Path, minutes: float, left: float) -> dict:
     def time_left() -> float:
         return left - (time.monotonic() - began)
 
-    server = None if STAND_IN or ONLY else _answers_ready()
+    server = None if STAND_IN or ONLY not in ("", "talk") else _answers_ready()
     parts = [("face", lambda: face(folder, root, minutes, time_left() - 120, said))]
     if not STAND_IN:
         parts = [("answers", lambda: answers(folder, said)), *parts, ("same_face", lambda: same_face(root, said))]
@@ -293,7 +303,7 @@ def measure(root: Path, minutes: float, left: float) -> dict:
         if RECORD:
             parts.append(("recording", lambda: recording(folder, root, time_left() - 30, said)))
     if ONLY:
-        parts = [(name, part) for name, part in parts if name == ONLY]
+        parts = [(name, part) for name, part in [*parts, ("talk", lambda: talk(folder, root, time_left() - 60, said))] if name == ONLY]
     for name, part in parts:
         if time_left() < 90:
             said[name] = "not begun: the wall of this step"

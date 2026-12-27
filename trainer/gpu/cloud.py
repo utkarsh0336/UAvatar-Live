@@ -41,6 +41,7 @@ STORED = {  # GiB on the Volumes, and when each part is deleted at the latest: W
     "wan": (117.5, "uavatar-models", "2026-12-28 00:00"),
     "rest": (22.5, "uavatar-models", "2027-01-01 00:00"),
     "work": (3.0, "uavatar-work", "2027-01-01 00:00"),
+    "speaking": (51.1, "uavatar-models", "2027-01-01 00:00"),  # counted from its own fill on; `gpu clean speaking` when the films are fetched
 }
 A_MONTH_DAYS = 28  # a month of storage counted as 28 days: never less than Modal's own counting
 LIVE_MINUTES = 20  # "Talk with Eitan" ends by itself after so many minutes
@@ -205,10 +206,11 @@ def stored_now() -> list[dict]:
         a_day = rates()["storage"] / A_MONTH_DAYS
     except (Refused, ValueError, KeyError) as e:
         return [{"problem": f"The Volumes could not be listed: {e}"}]
-    gone = ledger().get("deleted", {})
+    book = ledger()
+    gone, there = book.get("deleted", {}), stored_since(book)
     out = []
     for name in names:
-        gib = sum(size for part, (size, volume, _) in STORED.items() if volume == name and part not in gone)
+        gib = sum(size for part, (size, volume, _) in STORED.items() if volume == name and part not in gone and (part != "speaking" or part in there))
         out.append({"name": name, "gib": gib, "dollars_a_day": round(gib * a_day, 3)} if gib else {"name": name, "gib": "not ours or empty"})
     return out
 
@@ -258,15 +260,20 @@ def bill_parts() -> dict[str, float]:
     return {"all": float(said["metered_cost"]), "volumes": float(parts.get("volumes", 0) or 0)}
 
 
+def stored_since(book: dict) -> dict[str, datetime]:
+    """Each part of the Volumes that is there, and when it began to cost: from the first fill on, the speaking model from its own fill on."""
+    fills = [p for p in book.get("practice", []) if p.get("word") == "fill" and p.get("began")]
+    began = {part: [p["began"] for p in fills if part != "speaking" or "speaking" in p.get("what", "")] for part in STORED}
+    return {part: datetime.strptime(min(when), "%Y-%m-%d %H:%M:%S") for part, when in began.items() if when}
+
+
 def storage(book: dict, rate_a_month: float, now: datetime | None = None) -> dict:
     """Dollars of the Volumes: stored from the first fill until now, and still to come until each part is deleted as planned (a day more for each day it is late)."""
     now = now or datetime.now()
-    fills = [p["began"] for p in book.get("practice", []) if p.get("word") == "fill" and p.get("began")]
-    if not fills:
-        return {"so_far": 0.0, "to_come": 0.0}
-    since, a_day, gone = datetime.strptime(min(fills), "%Y-%m-%d %H:%M:%S"), rate_a_month / A_MONTH_DAYS, book.get("deleted", {})
+    a_day, gone = rate_a_month / A_MONTH_DAYS, book.get("deleted", {})
     so_far = to_come = 0.0
-    for part, (gib, _, until) in STORED.items():
+    for part, since in stored_since(book).items():
+        gib, _, until = STORED[part]
         end = datetime.strptime(gone[part], "%Y-%m-%d %H:%M:%S") if part in gone else None
         planned = datetime.strptime(until, "%Y-%m-%d %H:%M")
         so_far += gib * a_day * max(0.0, ((end or now) - since).total_seconds() / 86400)

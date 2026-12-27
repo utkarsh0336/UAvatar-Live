@@ -131,6 +131,8 @@ def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
             return said
         if s.get("both_ways"):  # the way back is made too, not the way there backwards: the judges of b saw back_2 play forward and then exactly backwards
             return _through([*files, last], (s["frames"] + 1) // 2, job, to, end=back)
+    if s.get("through_middle") and "middle" in job.inputs:  # a chosen place on the way between two poses: first -> middle -> last
+        return _through([files[0], given / job.inputs["middle"], files[1]], (s["frames"] + 1) // 2, job, to)
     frames = (s["frames"] + 1) // 2 if there else s["frames"]
     HAND.small.put_down()  # the finishing of the clip before: this one needs nearly the whole card
     said = HAND.ask("clips", {"text": s["text"], "first": str(files[0]), "last": str(files[1]), "frames": frames, "size": s["size"], "seed": s["seed"], "to": str(to),

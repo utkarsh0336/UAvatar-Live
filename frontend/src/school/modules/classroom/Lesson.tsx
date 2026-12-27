@@ -82,7 +82,7 @@ function momentOf(lesson: Lesson, now: number) {
  * The big screen: the board with what he writes, Eitan himself, and the captions. `sound`: this device plays his voice (the big screen does; a phone in the
  * same room does not, unless the student turns it on).
  */
-export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean; small?: boolean }) {
+export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: boolean; small?: boolean; quiz?: boolean }) {
   const { t, language } = useTexts();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [caption, setCaption] = useState("");
@@ -220,7 +220,7 @@ export function Stage({ lesson, sound, small }: { lesson: Lesson; sound: boolean
   if (!script || !session) return <div className="cl-stage cl-stage--empty" aria-busy="true"><p>{t("kit.loading")}</p></div>;
   const name = script.teacher.name || session.avatar_name, dir = language === "en" ? "ltr" : "rtl";
   const status = shown.kind === "hushed" && lesson.state === "running" ? t("classroom.status.paused") : lesson.state === "taken_over" ? t("classroom.status.taken_over") : lesson.state === "paused" ? t("classroom.status.paused") : lesson.state === "ended" ? t("classroom.status.ended")
-    : lesson.state === "planned" ? t("classroom.status.planned") : shown.kind === "end" ? t("classroom.status.at_end") : lesson.listening ? t("classroom.status.listening") : shown.kind === "answer" ? t("classroom.status.answering") : t("classroom.status.teaching");
+    : lesson.state === "planned" ? t("classroom.status.planned") : shown.kind === "end" ? t(quiz ? "classroom.status.quiz" : "classroom.status.at_end") : lesson.listening ? t("classroom.status.listening") : shown.kind === "answer" ? t("classroom.status.answering") : t("classroom.status.teaching");
   return (
     <figure className={`cl-stage ${small ? "cl-stage--small" : ""}`} lang={script.language} dir={script.direction}>
       <canvas ref={canvas} width={STAGE.width} height={STAGE.height} role="img" aria-label={t("classroom.stage", { name })} />
