@@ -315,9 +315,10 @@ def switch(id: UUID, to: Switch, me: Person = need("school_admin")) -> State:
             raise Refused(409, "UAvatar has not switched the camera on for your school.", "Ask UAvatar, if your school wants it.", code="camera_uavatar_off")
         if to.on and len(why) < 3:
             raise Refused(422, "Please write why the camera is switched on.", "One sentence is enough. It stands in the log.", code="camera_why")
-        c.execute("""insert into camera.class_yes (school_id, class_id, is_on, why, person_id) values (%s, %s, %s, %s, %s) on conflict (class_id) do update
-                     set is_on = excluded.is_on, why = excluded.why, person_id = excluded.person_id, at = clock_timestamp()""", (me.school_id, group["id"], to.on, why, me.id))
-        events.audit(c, me, "camera.switched", str(id), on=to.on, why=why, name=group["name"])
+        if to.on or class_on(c, id):  # off already: nothing changes, so nothing stands in the log
+            c.execute("""insert into camera.class_yes (school_id, class_id, is_on, why, person_id) values (%s, %s, %s, %s, %s) on conflict (class_id) do update
+                         set is_on = excluded.is_on, why = excluded.why, person_id = excluded.person_id, at = clock_timestamp()""", (me.school_id, group["id"], to.on, why, me.id))
+            events.audit(c, me, "camera.switched", str(id), on=to.on, why=why, name=group["name"])
         if not to.on:
             end(c, me, id, "school")
     return state(me)

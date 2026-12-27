@@ -181,7 +181,7 @@ const today = (await teacher.api("GET", "/classroom/today")).data;
 const lesson = (await teacher.api("POST", "/classroom/sessions", { class_id: eightA, lesson_id: today.lessons[0].id })).data;
 await teacher.api("POST", `/classroom/sessions/${lesson.id}/do`, { what: "start" });
 await student.api("POST", "/classroom/join", { code: lesson.code, way: "code" });
-await student.go(`/classroom/live/${lesson.id}`);
+await student.go(`/classroom/class/${lesson.id}`);
 const bigScreen = await teacher.context.newPage(), consolePage = await teacher.context.newPage();
 for (const [p, path] of [[bigScreen, "screen"], [consolePage, "console"]]) await p.goto(`${BASE}#/classroom/${path}/${lesson.id}`);
 check((await student.page.getByText("A camera counts").count()) === 0, "before the start no screen shows the sign");

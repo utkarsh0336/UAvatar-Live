@@ -109,7 +109,8 @@ def test_the_school_switches_with_a_reason_and_the_log_says_who_when_and_why(cli
     mine = next(g for g in now["classes"] if g["id"] == group)
     assert mine["on"] and mine["who"] == "Ruth Halevi" and mine["why"] == "Maths with raised hands" and mine["at"]
     assert not next(g for g in now["classes"] if g["name"] == "8B")["on"], "one class, not the school"
-    assert switch(client, as_, group, on=False, why="").status_code == 200, "off needs no reason"
+    for _ in range(2):
+        assert switch(client, as_, group, on=False, why="").status_code == 200, "off needs no reason, and off twice is off once"
     log = client.get("/camera/log", headers=as_("principal@haifa")).json()
     assert [(e["what"], e["who"], e["class_name"], e["why"]) for e in log[:2]] == [("off", "Ruth Halevi", "8A", ""), ("on", "Ruth Halevi", "8A", "Maths with raised hands")]
     assert all(e["at"] for e in log)
