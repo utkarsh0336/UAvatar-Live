@@ -130,6 +130,21 @@ export function start(me?: Who) {
     setInterval(beat, 1000);
   }
   beat(true);
+  void keepPages();
+}
+
+/** A reload without a line shows the page all the same: public/school-sw.js keeps the program of the pages (never what a call of the service said). */
+async function keepPages() {
+  const at = new URL("school.html", window.location.href).pathname;
+  if (!("serviceWorker" in navigator) || window.location.pathname !== at) return;
+  try {
+    await navigator.serviceWorker.register(new URL("school-sw.js", window.location.href), { scope: at });
+    const loaded = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+    const keep = loaded.filter((r) => ["script", "link", "css", "other"].includes(r.initiatorType) && new URL(r.name).origin === window.location.origin && /\.(m?js|tsx?|css|json|woff2)(\?|$)/.test(r.name)).map((r) => r.name);
+    (await navigator.serviceWorker.ready).active?.postMessage({ keep: [at, ...keep] });
+  } catch {
+    // a browser that does not allow it: the answers are safe, only a reload without a line shows the page of the browser
+  }
 }
 
 /** Once a second: what is due now? */

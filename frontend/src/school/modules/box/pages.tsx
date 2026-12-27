@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { Me, Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Formula, Notice, PageHead, Pill, Table, tell, Wrong } from "../../kit/ui";
+import { pageCount, pageOf } from "../../kit/parts";
+import { Busy, Button, Card, type Column, Formula, Notice, PageHead, Pager, Pill, Table, tell, Wrong } from "../../kit/ui";
 import { useAsked } from "./ask";
 import { flush, forget, keep, mine, onKept, practise, refusals, useLine, type Line } from "./line";
 import type { Kept } from "./outbox";
@@ -210,6 +211,18 @@ function Arrived({ data, old, offline }: { data: Overview; old: boolean; offline
   );
 }
 
+/** A log is long: eight rows at a time, the newest first. */
+function Log<T>({ title, rows, columns, rowKey }: { title: string; rows: T[]; columns: Column<T>[]; rowKey: (row: T) => string }) {
+  const [page, setPage] = useState(1);
+  const pages = pageCount(rows.length, 8), at = Math.min(page, pages);
+  return (
+    <>
+      <Table title={title} rows={pageOf(rows, at, 8)} rowKey={rowKey} columns={columns} />
+      <Pager page={at} pages={pages} onPage={setPage} label={title} />
+    </>
+  );
+}
+
 function Connection({ me }: { me: Me }) {
   const { t, date } = useTexts();
   const line = useLine(), offline = line.mode === "offline";
@@ -229,7 +242,7 @@ function Connection({ me }: { me: Me }) {
       {data && (
         <Card title={t("box.lessons.title")}>
           {data.lessons.length ? (
-            <Table
+            <Log
               title={t("box.lessons.title")}
               rows={data.lessons}
               rowKey={(l) => l.id}
@@ -267,7 +280,7 @@ function Connection({ me }: { me: Me }) {
           <Card title={t("box.changes.title")}>
             <p className="box-muted">{t("box.changes.about")}</p>
             {data.changes.length ? (
-              <Table
+              <Log
                 title={t("box.changes.title")}
                 rows={data.changes}
                 rowKey={(c) => `${c.made_at}${c.who}${c.mode}${c.practice}`}
@@ -286,7 +299,7 @@ function Connection({ me }: { me: Me }) {
           <Card title={t("box.rounds.title")}>
             <p className="box-muted">{t("box.rounds.about")}</p>
             {data.rounds.length ? (
-              <Table
+              <Log
                 title={t("box.rounds.title")}
                 rows={data.rounds}
                 rowKey={(r) => `${r.at}${r.device}`}

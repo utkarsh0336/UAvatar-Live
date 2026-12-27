@@ -65,7 +65,7 @@ export function SignOut({ leave }: { leave: () => Promise<void> }) {
     <>
       <Button kind="ghost" small onClick={() => (line.waiting ? setAsking(true) : go())}>{t("kit.sign_out")}</Button>
       <Dialog open={asking} title={t("box.leave.title", { n: line.waiting })} onClose={() => setAsking(false)}>
-        <p>{t("box.leave.text")}</p>
+        <p className="box-leave">{t("box.leave.text")}</p>
         <div className="ks-row">
           <Button kind="primary" onClick={() => setAsking(false)} data-first>{t("box.leave.stay")}</Button>
           <Button onClick={go}>{t("box.leave.go")}</Button>

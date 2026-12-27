@@ -38,6 +38,7 @@ a.box-sign:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 .box-list { display: grid; gap: var(--uav-s-2); margin: 0; padding: 0; list-style: none; }
 .box-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--uav-s-2); padding: var(--uav-s-2) var(--uav-s-3); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); }
 .box-list li.box-list__away { border-inline-start: 4px solid var(--uav-warning-ink); }
+.box-leave { margin-block: var(--uav-s-3) var(--uav-s-5); }
 .box-no__title { font-size: var(--uav-fs-md); }
 .box-muted { color: var(--uav-muted); font-size: var(--uav-fs-sm); max-width: 70ch; }
 
