@@ -99,11 +99,15 @@ export function Notice({ kind = "info", title, children }: { kind?: "good" | "wa
   );
 }
 
-/** What the service said when it said no, in the language of the user, with "Try again" if there is a way to try. */
-export function Wrong({ error, again }: { error?: Refused; again?: () => void }) {
+/**
+ * What the service said when it said no, in the language of the user, with "Try again" if there is a way to try.
+ * A field that is not filled in right (wrong_input) is named with the label of the form: `fields` = {name: label}. The words of the service's checks never show.
+ */
+export function Wrong({ error, again, fields }: { error?: Refused; again?: () => void; fields?: Record<string, string> }) {
   const { t } = useTexts();
   if (!error) return null;
-  const own = `problem.${error.problem.code}`, say = t(own);
+  const label = error.problem.field ? fields?.[error.problem.field] : undefined;
+  const own = error.problem.code === "wrong_input" && label ? "problem.wrong_field" : `problem.${error.problem.code}`, say = t(own, { field: label ?? "" });
   return (
     <Notice kind="bad" title={say === own ? error.problem.say : say}>
       {error.problem.do && say === own && <p>{error.problem.do}</p>}
