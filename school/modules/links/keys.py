@@ -81,7 +81,7 @@ def person(found: Found) -> Person:
 
 def by_key(request: Request) -> Person | None:
     """The way of module 11 in people.WAYS. Only for the calls under /links/v1/, and only from the header."""
-    if not request.url.path.startswith(OPEN):
+    if not request.scope.get("path", "").startswith(OPEN):  # not request.url: it needs a whole request
         return None
     found = find(_given(request))
     return person(found) if found else None
