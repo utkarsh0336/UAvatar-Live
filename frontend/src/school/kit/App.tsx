@@ -70,12 +70,14 @@ function Head({ me }: { me?: Me }) {
 function Menu({ pages, address }: { pages: typeof PAGES; address: string }) {
   const { t } = useTexts();
   const shown = pages.filter((p) => p.menu).sort((a, b) => a.menu!.order - b.menu!.order);
+  // only the item with the longest path that the address begins with is current: /reports/day is not also /reports
+  const current = shown.filter((p) => address.startsWith(p.path)).sort((a, b) => b.path.length - a.path.length)[0]?.path;
   return (
     <nav className="ks-menu" aria-label={t("kit.menu")}>
       <ul>
         {shown.map((p) => (
           <li key={p.path}>
-            <a href={link(p.path)} aria-current={address.startsWith(p.path) ? "page" : undefined}>
+            <a href={link(p.path)} aria-current={p.path === current ? "page" : undefined}>
               <Icon name={p.menu!.icon} size={20} />
               {t(p.title)}
             </a>
