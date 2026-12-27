@@ -52,11 +52,15 @@ def stand_in(request: Request) -> Person | None:
 
 
 WAYS: list[Callable[[Request], Person | None]] = [stand_in]
+# Who wants to know that somebody asked for what he has no right to (403, no_right): (person, method, the address as the service writes it, "/lessons/{id}").
+# Module 14 counts them, so that many of them stand out (PDF 9.5: security incidents). A mistake there never changes the answer.
+NO_RIGHT: list[Callable[[Person, str, str], None]] = []
 
 
 def signed_in(request: Request) -> Person:
     for way in WAYS:
         if person := way(request):
+            request.state.person = person
             return person
     raise Refused(401, "Please sign in.", code="sign_in")
 
@@ -71,4 +75,5 @@ def need(*roles: str):
             raise Refused(403, "You do not have the right for this.", "Ask the administrator of your school.", code="no_right")
         return me
 
+    allowed.roles = frozenset(roles)  # the attack test of module 14 reads it: everybody else has to be refused here
     return Depends(allowed)

@@ -1,0 +1,25 @@
+{
+  "about": "Prepared by module 14 for a module that is not on main yet. When it comes, its tables are described already; its own school/modules/<name>/data.json counts more than this file.",
+  "tables": {
+    "box.answer": {
+      "what": {"en": "Answers given without a line", "he": "תשובות שניתנו בלי חיבור", "ar": "إجابات أُعطيت دون اتصال"},
+      "group": "lessons", "where": "this_pc", "keep": "learning_record", "clock": "came_at",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "session_id": "key", "question": "key", "device": "key", "named": "key", "answer": "learning", "clock_ok": "setting", "waited": "setting", "made_at": "time", "came_at": "time", "changed_at": "time"}
+    },
+    "box.round": {
+      "what": {"en": "When a device sent what it had kept", "he": "מתי מכשיר שלח את מה ששמר", "ar": "متى أرسل الجهاز ما احتفظ به"},
+      "group": "lessons", "where": "this_pc", "keep": "class_presence", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "device": "key", "mode": "setting", "sent": "setting", "saved": "setting", "had": "setting", "later": "setting", "refused": "setting", "waiting": "setting", "practice": "setting", "at": "time", "changed_at": "time"}
+    },
+    "box.line": {
+      "what": {"en": "How good the line was", "he": "איכות החיבור", "ar": "جودة الاتصال"},
+      "group": "lessons", "where": "this_pc", "keep": "class_presence", "clock": "came_at",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "session_id": "key", "device": "key", "mode": "setting", "was": "setting", "rtt_ms": "setting", "loss": "setting", "kbps": "setting", "clock_ok": "setting", "waited": "setting", "practice": "setting", "made_at": "time", "came_at": "time", "changed_at": "time"}
+    },
+    "box.word": {
+      "what": {"en": "Which pages are open", "he": "אילו דפים פתוחים", "ar": "أي صفحات مفتوحة"},
+      "group": "lessons", "where": "this_pc", "keep": "class_live", "clock": "seen_at",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "device": "key", "page": "key", "mode": "setting", "practice": "setting", "waiting": "setting", "refused": "setting", "open": "setting", "seen_at": "time", "changed_at": "time"}
+    }
+  }
+}

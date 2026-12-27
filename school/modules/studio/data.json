@@ -1,0 +1,25 @@
+{
+  "tables": {
+    "studio.avatar": {
+      "what": {"en": "Avatars made in the studio", "he": "אווטרים שנוצרו בסטודיו", "ar": "أفاتارات صُنعت في الاستوديو"},
+      "group": "teacher_media", "where": "this_pc", "keep": "with_avatar",
+      "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."},
+      "columns": {"id": "key", "school_id": "key", "avatar_id": "key", "maker_id": "key", "trainer_id": "key", "name": "name", "language": "setting", "speed": "setting", "person": "setting", "adult": "setting", "rented": "setting", "state": "setting", "percent": "setting", "consent_at": "time", "created_at": "time", "changed_at": "time"}
+    },
+    "studio.request": {
+      "what": {"en": "Requests for a training", "he": "בקשות לאימון", "ar": "طلبات التدريب"},
+      "group": "teacher_media", "where": "this_pc", "keep": "with_avatar",
+      "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."},
+      "columns": {"id": "key", "school_id": "key", "studio_id": "key", "asked_by": "key", "place": "setting", "state": "setting", "asked_at": "time", "answered_at": "time", "changed_at": "time", "answer": "content"}
+    }
+  },
+  "files": {
+    "signed_forms": {
+      "group": "teacher_media",
+      "where": "this_pc_files",
+      "keep": "with_avatar",
+      "what": {"en": "A copy of the signed consent form, so that UAvatar can check it before a training on a rented machine (module 19).", "he": "עותק של טופס ההסכמה החתום, כדי ש-UAvatar תוכל לבדוק אותו לפני אימון במכונה שכורה (מודול 19).", "ar": "نسخة من نموذج الموافقة الموقّع، لتتمكّن UAvatar من التحقق منه قبل التدريب على جهاز مستأجر (الوحدة 19)."},
+      "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."}
+    }
+  }
+}

@@ -1,0 +1,467 @@
+{
+  "about": "The data map of module 14 (PDF 9.2, 9.4, 9.6). The tables and columns come from the database itself; here stands the short word about each: which group of data it is, where it lives, how long it stays ('keep'), the column from which the days count ('clock'), who deletes it if not the clean-up ('self'), and the kind of data of each column. A module writes its own tables into school/modules/<name>/data.json, in the same form. A table or column without an entry makes `python -m school test safety` red. days: the proposal of module 14, least and most: the borders within which a school may choose; all of them are for a lawyer to check before real students.",
+  "data_kinds": {
+    "key": {"en": "Technical number", "he": "מספר טכני", "ar": "رقم تقني"},
+    "name": {"en": "Name", "he": "שם", "ar": "الاسم"},
+    "contact": {"en": "E-mail address or telephone", "he": "דוא״ל או טלפון", "ar": "بريد إلكتروني أو هاتف"},
+    "id_number": {"en": "U Avatar ID", "he": "מזהה U Avatar", "ar": "معرّف U Avatar"},
+    "role": {"en": "Role in the school", "he": "תפקיד בבית הספר", "ar": "الدور في المدرسة"},
+    "school_record": {"en": "Class, seat and timetable", "he": "כיתה, מקום ומערכת שעות", "ar": "الصف والمقعد والجدول"},
+    "learning": {"en": "Answers and progress", "he": "תשובות והתקדמות", "ar": "الإجابات والتقدم"},
+    "content": {"en": "Text that somebody wrote", "he": "טקסט שמישהו כתב", "ar": "نص كتبه شخص ما"},
+    "secret_hash": {"en": "Password or code, only as a hash or encrypted", "he": "סיסמה או קוד, רק כגיבוב או מוצפן", "ar": "كلمة مرور أو رمز، مُجزّأ أو مشفّر فقط"},
+    "network": {"en": "Network address of a device", "he": "כתובת רשת של מכשיר", "ar": "عنوان شبكة الجهاز"},
+    "time": {"en": "Date and time", "he": "תאריך ושעה", "ar": "التاريخ والوقت"},
+    "setting": {"en": "Setting or state", "he": "הגדרה או מצב", "ar": "إعداد أو حالة"},
+    "log": {"en": "Entry of the audit log", "he": "רשומה ביומן הביקורת", "ar": "سجلّ في سجل التدقيق"},
+    "book": {"en": "Book or paper, no personal data", "he": "ספר או מסמך, ללא מידע אישי", "ar": "كتاب أو مستند، بلا بيانات شخصية"},
+    "money": {"en": "Prices, invoices and payments", "he": "מחירים, חשבוניות ותשלומים", "ar": "أسعار وفواتير ومدفوعات"}
+  },
+  "where": {
+    "this_pc": {"en": "In the school's database on this computer (later the school's own server). Nothing at a vendor.", "he": "במסד הנתונים של בית הספר במחשב הזה (בהמשך בשרת של בית הספר). כלום אצל ספק.", "ar": "في قاعدة بيانات المدرسة على هذا الحاسوب (لاحقًا على خادم المدرسة). لا شيء لدى أي مزوّد."},
+    "this_pc_files": {"en": "In the private data folder of this computer, outside the program and never in git.", "he": "בתיקיית הנתונים הפרטית של המחשב הזה, מחוץ לתוכנה ולעולם לא ב-git.", "ar": "في مجلد البيانات الخاص على هذا الحاسوب، خارج البرنامج وليس في git أبدًا."},
+    "gpu_run": {"en": "On this computer; copied to a rented GPU only for one training with the owner's yes, and deleted there with the machine.", "he": "במחשב הזה; מועתק ל-GPU שכור רק לאימון אחד באישור הבעלים, ונמחק שם יחד עם המכונה.", "ar": "على هذا الحاسوب؛ يُنسخ إلى GPU مستأجر لتدريب واحد فقط بموافقة المالك، ويُحذف هناك مع الجهاز."},
+    "memory": {"en": "Only in the working memory while it is used, never written down.", "he": "רק בזיכרון העבודה בזמן השימוש, לעולם לא נשמר.", "ar": "في ذاكرة العمل فقط أثناء الاستخدام، ولا يُحفظ أبدًا."},
+    "browser": {"en": "In the browser of the person, on his own device.", "he": "בדפדפן של האדם, במכשיר שלו.", "ar": "في متصفح الشخص، على جهازه."}
+  },
+  "keep": {
+    "person_left": {
+      "days": 365,
+      "least": 30,
+      "most": 1095,
+      "name": {"en": "People who have left", "he": "אנשים שעזבו", "ar": "أشخاص غادروا"},
+      "note": {"en": "Counted from the day a person left the school. Everything that belongs to the person goes too: answers, marks, class places.", "he": "נספר מהיום שבו האדם עזב את בית הספר. נמחק גם כל מה ששייך לו: תשובות, ציונים, שיבוץ לכיתה.", "ar": "تُحسب من يوم مغادرة الشخص للمدرسة. ويُحذف معه كل ما يخصّه: الإجابات والعلامات ومكانه في الصف."}
+    },
+    "learning_record": {
+      "days": 730,
+      "least": 365,
+      "most": 1095,
+      "name": {"en": "Lessons, answers and marks", "he": "שיעורים, תשובות וציונים", "ar": "الدروس والإجابات والعلامات"},
+      "note": {"en": "Counted from the day of the lesson or quiz. At least one school year, because the reports of the year are counted from them.", "he": "נספר מיום השיעור או הבוחן. לפחות שנת לימודים אחת, כי דוחות השנה מחושבים מהם.", "ar": "تُحسب من يوم الدرس أو الاختبار. سنة دراسية واحدة على الأقل، لأن تقارير السنة تُحسب منها."}
+    },
+    "class_presence": {
+      "days": 365,
+      "least": 30,
+      "most": 1095,
+      "name": {"en": "Who joined a lesson, and what was asked", "he": "מי השתתף בשיעור ומה נשאל", "ar": "من حضر الدرس وما الذي سُئل"},
+      "note": {"en": "Counted from the lesson.", "he": "נספר מהשיעור.", "ar": "تُحسب من يوم الدرس."}
+    },
+    "class_live": {
+      "days": 30,
+      "least": 1,
+      "most": 90,
+      "name": {"en": "The running of a lesson", "he": "מהלך השיעור עצמו", "ar": "مجريات الدرس نفسه"},
+      "note": {"en": "Only there so that a class can come back after a broken line.", "he": "נשמר רק כדי שכיתה תוכל לחזור אחרי ניתוק.", "ar": "تُحفظ فقط ليتمكّن الصف من العودة بعد انقطاع الاتصال."}
+    },
+    "proposal": {
+      "days": 365,
+      "least": 30,
+      "most": 1095,
+      "name": {"en": "Material that a teacher proposed", "he": "חומר שמורה הציע", "ar": "مواد اقترحها معلّم"},
+      "note": {"en": "Counted from the day it was handed in. A proposal that UAvatar has already decided stays, and so does the uploaded file, until they can be deleted too.", "he": "נספר מיום ההגשה. הצעה ש-UAvatar כבר החליטה לגביה נשארת, וגם הקובץ שהועלה, עד שיהיה אפשר למחוק אותם.", "ar": "تُحسب من يوم التقديم. الاقتراح الذي بتّت فيه UAvatar يبقى، وكذلك الملف المرفوع، إلى أن يصبح حذفهما ممكنًا."}
+    },
+    "security_note": {
+      "days": 365,
+      "least": 90,
+      "most": 730,
+      "name": {"en": "Calls that were refused", "he": "פניות שנדחו", "ar": "طلبات رُفضت"},
+      "note": {"en": "How often somebody asked for something without the right to it. Needed to notice an attack.", "he": "כמה פעמים מישהו ביקש דבר שאין לו הרשאה אליו. נחוץ כדי להבחין בתקיפה.", "ar": "كم مرة طلب شخص ما شيئًا دون صلاحية. لازمة لملاحظة أي هجوم."}
+    },
+    "sign_in_try": {
+      "days": 90,
+      "least": 30,
+      "most": 365,
+      "name": {"en": "Tries to sign in", "he": "ניסיונות כניסה", "ar": "محاولات تسجيل الدخول"},
+      "note": {"en": "Needed to slow down guessing and to notice an attack.", "he": "נחוצים כדי להאט ניחושים ולהבחין בתקיפה.", "ar": "لازمة لإبطاء التخمين وملاحظة أي هجوم."}
+    },
+    "sign_in_session": {
+      "days": 1,
+      "least": 1,
+      "most": 30,
+      "name": {"en": "Finished sign-ins", "he": "כניסות שהסתיימו", "ar": "جلسات دخول منتهية"},
+      "note": {"en": "Signing out deletes a sign-in at once. This is for those that ended by themselves, after 12 hours at the latest.", "he": "יציאה מוחקת את הכניסה מיד. זה נוגע לכניסות שהסתיימו מעצמן, לכל המאוחר אחרי 12 שעות.", "ar": "تسجيل الخروج يحذف الجلسة فورًا. وهذا يخص الجلسات التي انتهت من تلقاء نفسها، بعد 12 ساعة على الأكثر."}
+    },
+    "audit": {
+      "days": 730,
+      "least": 730,
+      "most": 730,
+      "name": {"en": "Audit log", "he": "יומן הביקורת", "ar": "سجل التدقيق"},
+      "note": {"en": "At least 24 months, as Israel's data security rules ask. Every line holds the seal of the line before it, so this version deletes none of them.", "he": "לפחות 24 חודשים, כנדרש בתקנות אבטחת המידע בישראל. כל שורה נושאת את החותם של קודמתה, ולכן הגרסה הזאת לא מוחקת אף אחת.", "ar": "24 شهرًا على الأقل، كما تطلب أنظمة أمن المعلومات في إسرائيل. كل سطر يحمل ختم السطر الذي قبله، لذلك لا تحذف هذه النسخة أي سطر."},
+      "fixed": true
+    },
+    "tombstone": {
+      "days": 90,
+      "least": 90,
+      "most": 90,
+      "name": {"en": "The list of what was deleted", "he": "רשימת מה שנמחק", "ar": "قائمة ما حُذف"},
+      "note": {"en": "Only numbers, no names: a classroom computer that was away learns from it what to delete. This version keeps it.", "he": "רק מספרים, בלי שמות: מחשב כיתה שהיה מנותק לומד ממנה מה למחוק. הגרסה הזאת שומרת אותה.", "ar": "أرقام فقط بلا أسماء: يتعلّم منها حاسوب صف كان غير متصل ما يجب حذفه. تحتفظ بها هذه النسخة."},
+      "fixed": true
+    },
+    "practice": {
+      "days": 30,
+      "least": 1,
+      "most": 365,
+      "name": {"en": "Practice notices", "he": "הודעות תרגול", "ar": "إشعارات تدريبية"},
+      "note": {"en": "Only on a practice computer.", "he": "רק במחשב תרגול.", "ar": "على حاسوب التدريب فقط."}
+    },
+    "default": {
+      "days": 365,
+      "least": 30,
+      "most": 1095,
+      "name": {"en": "Everything else", "he": "כל השאר", "ar": "كل ما عدا ذلك"},
+      "note": {"en": "Counted from the day it was written down.", "he": "נספר מיום הרישום.", "ar": "تُحسب من يوم التسجيل."}
+    },
+    "while_customer": {
+      "days": null,
+      "name": {"en": "As long as the school is a customer", "he": "כל עוד בית הספר לקוח", "ar": "طالما المدرسة عميلة"},
+      "note": {"en": "At the end of the contract it is given back or deleted.", "he": "בסוף החוזה זה מוחזר או נמחק.", "ar": "عند نهاية العقد يُعاد أو يُحذف."}
+    },
+    "with_person": {
+      "days": null,
+      "name": {"en": "Goes with the person", "he": "נמחק עם האדם", "ar": "يُحذف مع الشخص"},
+      "note": {"en": "Deleted in the same moment as the person.", "he": "נמחק באותו רגע שבו האדם נמחק.", "ar": "يُحذف في اللحظة نفسها التي يُحذف فيها الشخص."}
+    },
+    "with_lesson": {
+      "days": null,
+      "name": {"en": "Goes with its lesson or quiz", "he": "נמחק עם השיעור או הבוחן", "ar": "يُحذف مع الدرس أو الاختبار"},
+      "note": {"en": "Deleted in the same moment as the lesson, the quiz or the person.", "he": "נמחק באותו רגע שבו נמחק השיעור, הבוחן או האדם.", "ar": "يُحذف في اللحظة نفسها التي يُحذف فيها الدرس أو الاختبار أو الشخص."}
+    },
+    "with_avatar": {
+      "days": null,
+      "name": {"en": "As long as the avatar exists", "he": "כל עוד האווטר קיים", "ar": "طالما الأفاتار موجود"},
+      "note": {"en": "The maker deletes it on the page of the studio, or it goes when the consent is taken back.", "he": "היוצר מוחק אותו בדף הסטודיו, או שהוא נמחק כשההסכמה נלקחת בחזרה.", "ar": "يحذفه صانعه في صفحة الاستوديو، أو يُحذف عند سحب الموافقة."}
+    },
+    "invoice": {
+      "days": null,
+      "name": {"en": "As long as bookkeeping law asks", "he": "כל עוד דיני הנהלת החשבונות דורשים", "ar": "طالما تطلب قوانين المحاسبة"},
+      "note": {"en": "Invoices of the school as a customer. The clean-up never takes them.", "he": "חשבוניות של בית הספר כלקוח. הניקוי לעולם לא לוקח אותן.", "ar": "فواتير المدرسة كعميلة. لا يأخذها التنظيف أبدًا."}
+    },
+    "licence": {
+      "days": null,
+      "name": {"en": "As long as the licence of the book allows", "he": "כל עוד רישיון הספר מתיר", "ar": "طالما تسمح رخصة الكتاب"},
+      "note": {"en": "No personal data of a student.", "he": "ללא מידע אישי של תלמיד.", "ar": "بلا بيانات شخصية لأي طالب."}
+    },
+    "uavatar_staff": {
+      "days": null,
+      "name": {"en": "As long as the person works for UAvatar", "he": "כל עוד האדם עובד ב-UAvatar", "ar": "طالما يعمل الشخص لدى UAvatar"},
+      "note": {"en": "Nobody of a school is in it.", "he": "אין בזה אף אחד מבית ספר.", "ar": "لا أحد من أي مدرسة فيه."}
+    },
+    "technical": {
+      "days": null,
+      "name": {"en": "As long as the program needs it", "he": "כל עוד התוכנה צריכה את זה", "ar": "طالما يحتاجه البرنامج"},
+      "note": {"en": "No personal data.", "he": "ללא מידע אישי.", "ar": "بلا بيانات شخصية."}
+    }
+  },
+  "groups": {
+    "people": {
+      "title": {"en": "People of the school", "he": "אנשי בית הספר", "ar": "أفراد المدرسة"},
+      "whose": {"en": "Students, parents and staff of the school.", "he": "תלמידים, הורים וצוות בית הספר.", "ar": "الطلاب وأولياء الأمور وطاقم المدرسة."},
+      "why": {"en": "To know who belongs to the school, whom a teacher teaches and whose child a student is.", "he": "כדי לדעת מי שייך לבית הספר, את מי מורה מלמד ושל מי ילד הוא התלמיד.", "ar": "لمعرفة من ينتمي إلى المدرسة، ومن يدرّس المعلّم، ولمن ينتمي الطالب."},
+      "who": {"en": "The office of the school sees everybody of its school; a teacher the students of his classes; a parent his own child; a student himself. UAvatar's admin sees no student.", "he": "מזכירות בית הספר רואה את כל אנשי בית הספר; מורה את תלמידי הכיתות שלו; הורה את ילדו; תלמיד את עצמו. מנהל UAvatar לא רואה אף תלמיד.", "ar": "ترى إدارة المدرسة جميع أفرادها؛ والمعلّم طلاب صفوفه؛ وولي الأمر طفله؛ والطالب نفسه. لا يرى مشرف UAvatar أي طالب."}
+    },
+    "school": {
+      "title": {"en": "Classes, timetable, avatars and devices", "he": "כיתות, מערכת שעות, אווטרים ומכשירים", "ar": "الصفوف والجدول والأفاتار والأجهزة"},
+      "whose": {"en": "The school; the timetable also names its teachers.", "he": "בית הספר; מערכת השעות מציינת גם את המורים.", "ar": "المدرسة؛ ويذكر الجدول أيضًا معلّميها."},
+      "why": {"en": "To plan classes and lessons, and to know which AI avatar and which classroom computer the school uses.", "he": "כדי לתכנן כיתות ושיעורים, ולדעת באיזה אווטר בינה מלאכותית ובאיזה מחשב כיתה בית הספר משתמש.", "ar": "لتخطيط الصفوف والدروس، ومعرفة أفاتار الذكاء الاصطناعي وحاسوب الصف الذي تستخدمه المدرسة."},
+      "who": {"en": "Everybody of the school sees what belongs to his classes; the office changes it. Another school sees nothing of it.", "he": "כל אחד בבית הספר רואה את מה ששייך לכיתות שלו; המזכירות משנה. בית ספר אחר לא רואה דבר.", "ar": "يرى كل فرد في المدرسة ما يخص صفوفه؛ والإدارة تغيّره. لا ترى مدرسة أخرى شيئًا منه."}
+    },
+    "sign_in": {
+      "title": {"en": "Signing in", "he": "כניסה למערכת", "ar": "تسجيل الدخول"},
+      "whose": {"en": "Everybody who signs in, and UAvatar's own people.", "he": "כל מי שנכנס למערכת, ואנשי UAvatar עצמם.", "ar": "كل من يسجّل الدخول، وموظفو UAvatar أنفسهم."},
+      "why": {"en": "So that only the right person gets in, staff with a second factor, and guessing is slowed down (PDF 9.1).", "he": "כדי שרק האדם הנכון ייכנס, הצוות עם אימות נוסף, וניחושים יואטו (PDF 9.1).", "ar": "حتى يدخل الشخص الصحيح فقط، والطاقم بعامل تحقق ثانٍ، ويُبطأ التخمين (PDF 9.1)."},
+      "who": {"en": "Nobody reads a password: only a hash is kept. The office sees whether somebody can sign in. Only the sign-in itself reads the rest.", "he": "אף אחד לא קורא סיסמה: נשמר רק גיבוב. המזכירות רואה אם מישהו יכול להיכנס. רק מנגנון הכניסה קורא את השאר.", "ar": "لا أحد يقرأ كلمة المرور: يُحفظ تجزيئها فقط. ترى الإدارة إن كان شخص ما يستطيع الدخول. آلية الدخول وحدها تقرأ الباقي."}
+    },
+    "lessons": {
+      "title": {"en": "Lessons and what happened in class", "he": "שיעורים ומה שקרה בכיתה", "ar": "الدروس وما حدث في الصف"},
+      "whose": {"en": "Students and teachers of the class.", "he": "תלמידי הכיתה ומוריה.", "ar": "طلاب الصف ومعلّموه."},
+      "why": {"en": "To give the lesson with the AI teacher, answer questions, and show progress to the teacher (PDF 7, 8). No sound and no picture of a class is kept.", "he": "כדי להעביר את השיעור עם המורה הבינה המלאכותית, לענות על שאלות ולהראות למורה התקדמות (PDF 7, 8). לא נשמרים קול או תמונה של כיתה.", "ar": "لإعطاء الدرس مع المعلّم الذكاء الاصطناعي، والإجابة عن الأسئلة، وإظهار التقدّم للمعلّم (PDF 7، 8). لا يُحفظ صوت أو صورة للصف."},
+      "who": {"en": "The teacher of the class and the office; a student only his own questions and answers; a parent those of his child.", "he": "מורה הכיתה והמזכירות; תלמיד רק את השאלות והתשובות שלו; הורה את אלה של ילדו.", "ar": "معلّم الصف والإدارة؛ والطالب أسئلته وإجاباته فقط؛ وولي الأمر ما يخص طفله."}
+    },
+    "log": {
+      "title": {"en": "Audit log", "he": "יומן ביקורת", "ar": "سجل التدقيق"},
+      "whose": {"en": "Everybody who signs in or changes rights, settings or data.", "he": "כל מי שנכנס או משנה הרשאות, הגדרות או נתונים.", "ar": "كل من يسجّل الدخول أو يغيّر الصلاحيات أو الإعدادات أو البيانات."},
+      "why": {"en": "To see later who did what with rights and data: sign-ins, changes, exports, deletions (PDF 9.5).", "he": "כדי לראות אחר כך מי עשה מה עם הרשאות ונתונים: כניסות, שינויים, ייצוא, מחיקות (PDF 9.5).", "ar": "لمعرفة من فعل ماذا بالصلاحيات والبيانات لاحقًا: الدخول والتغييرات والتصدير والحذف (PDF 9.5)."},
+      "who": {"en": "The office of the school sees the log of its own school. UAvatar's admin, with a second factor, sees only UAvatar's own log. Nobody can change a line, and nobody finds the words of an answer or a voice in it.", "he": "מזכירות בית הספר רואה את היומן של בית הספר שלה. מנהל UAvatar, עם אימות נוסף, רואה רק את היומן של UAvatar עצמה. אף אחד לא יכול לשנות שורה, ואף אחד לא מוצא בו מילים של תשובה או קול.", "ar": "ترى إدارة المدرسة سجل مدرستها. ويرى مشرف UAvatar، بعامل تحقق ثانٍ، سجل UAvatar نفسها فقط. لا أحد يستطيع تغيير سطر، ولا يجد أحد فيه كلمات إجابة أو صوتًا."}
+    },
+    "knowledge": {
+      "title": {"en": "Books and what the avatar knows", "he": "ספרים ומה שהאווטר יודע", "ar": "الكتب وما يعرفه الأفاتار"},
+      "whose": {"en": "Publishers and UAvatar; a proposal also names the teacher who handed it in.", "he": "הוצאות ספרים ו-UAvatar; הצעה מציינת גם את המורה שהגיש אותה.", "ar": "الناشرون وUAvatar؛ ويذكر الاقتراح أيضًا المعلّم الذي قدّمه."},
+      "why": {"en": "So that the AI avatar teaches only from approved books (PDF 4.2).", "he": "כדי שאווטר הבינה המלאכותית ילמד רק מספרים מאושרים (PDF 4.2).", "ar": "حتى يدرّس أفاتار الذكاء الاصطناعي من الكتب المعتمدة فقط (PDF 4.2)."},
+      "who": {"en": "UAvatar's knowledge admin. A school reads only approved books of the sets of its avatar; a proposal only its own school.", "he": "מנהל הידע של UAvatar. בית ספר קורא רק ספרים מאושרים של הסטים של האווטר שלו; הצעה רק בית הספר שלה.", "ar": "مشرف المعرفة في UAvatar. تقرأ المدرسة الكتب المعتمدة لمجموعات أفاتارها فقط؛ والاقتراح مدرسته فقط."}
+    },
+    "technical": {
+      "title": {"en": "Technical records", "he": "רשומות טכניות", "ar": "سجلات تقنية"},
+      "whose": {"en": "Nobody: no personal data, only numbers that the program needs.", "he": "אף אחד: אין מידע אישי, רק מספרים שהתוכנה צריכה.", "ar": "لا أحد: لا بيانات شخصية، فقط أرقام يحتاجها البرنامج."},
+      "why": {"en": "So that the program works: what was deleted for the classroom computers, the version of the database, the numbers of days that a school chose.", "he": "כדי שהתוכנה תעבוד: מה נמחק עבור מחשבי הכיתה, גרסת מסד הנתונים, מספרי הימים שבית הספר בחר.", "ar": "حتى يعمل البرنامج: ما حُذف لحواسيب الصفوف، وإصدار قاعدة البيانات، وعدد الأيام الذي اختارته المدرسة."},
+      "who": {"en": "Only the program itself.", "he": "רק התוכנה עצמה.", "ar": "البرنامج نفسه فقط."}
+    },
+    "teacher_media": {
+      "title": {"en": "Pictures and voice of the AI teacher", "he": "תמונות וקול של המורה הבינה המלאכותית", "ar": "صور وصوت المعلّم الذكاء الاصطناعي"},
+      "whose": {"en": "The adult who gave his pictures and voice for an AI teacher, with a signed consent form. Never a child.", "he": "המבוגר שנתן את תמונותיו וקולו למורה בינה מלאכותית, עם טופס הסכמה חתום. לעולם לא ילד.", "ar": "البالغ الذي قدّم صوره وصوته لمعلّم ذكاء اصطناعي، مع نموذج موافقة موقّع. ليس طفلًا أبدًا."},
+      "why": {"en": "To make the AI teacher look and speak like a filmed person (module 1).", "he": "כדי שהמורה הבינה המלאכותית ייראה וידבר כמו אדם מצולם (מודול 1).", "ar": "ليبدو المعلّم الذكاء الاصطناعي ويتحدث كشخص مصوَّر (الوحدة 1)."},
+      "who": {"en": "Only the person who made the avatar, and the program of module 1.", "he": "רק האדם שיצר את האווטר, והתוכנה של מודול 1.", "ar": "الشخص الذي أنشأ الأفاتار فقط، وبرنامج الوحدة 1."}
+    },
+    "live_voice": {
+      "title": {"en": "What students say to the AI teacher", "he": "מה שתלמידים אומרים למורה הבינה המלאכותית", "ar": "ما يقوله الطلاب للمعلّم الذكاء الاصطناعي"},
+      "whose": {"en": "Students and teachers who speak to the AI teacher.", "he": "תלמידים ומורים שמדברים עם המורה הבינה המלאכותית.", "ar": "الطلاب والمعلّمون الذين يتحدثون إلى المعلّم الذكاء الاصطناعي."},
+      "why": {"en": "To understand a spoken question. Only the understood text of a question is kept, never the sound.", "he": "כדי להבין שאלה מדוברת. נשמר רק הטקסט שהובן, לעולם לא הקול.", "ar": "لفهم سؤال منطوق. يُحفظ النص المفهوم فقط، وليس الصوت أبدًا."},
+      "who": {"en": "Nobody: the sound is turned into text in the working memory and then forgotten.", "he": "אף אחד: הקול הופך לטקסט בזיכרון העבודה ואז נשכח.", "ar": "لا أحد: يتحوّل الصوت إلى نص في ذاكرة العمل ثم يُنسى."}
+    },
+    "marks": {
+      "title": {"en": "Quizzes, answers and marks", "he": "בחנים, תשובות וציונים", "ar": "الاختبارات والإجابات والعلامات"},
+      "whose": {"en": "The students of the school.", "he": "תלמידי בית הספר.", "ar": "طلاب المدرسة."},
+      "why": {"en": "So that a student can practise, a teacher can give marks, and progress can be seen (PDF 8).", "he": "כדי שתלמיד יוכל לתרגל, מורה יוכל לתת ציונים, ואפשר יהיה לראות התקדמות (PDF 8).", "ar": "ليتمكّن الطالب من التدرّب، والمعلّم من إعطاء العلامات، ولتظهر مواضع التقدّم (PDF 8)."},
+      "who": {"en": "The teachers of the class and the office. A student his own, and his marks only after the teacher gave them out. A parent those of his child. The trustee only totals.", "he": "מורי הכיתה והמזכירות. תלמיד את שלו, ואת הציונים רק אחרי שהמורה פרסם אותם. הורה את אלה של ילדו. הנאמן רק סיכומים.", "ar": "معلّمو الصف والإدارة. والطالب ما يخصّه، وعلاماته فقط بعد أن ينشرها المعلّم. وولي الأمر ما يخص طفله. وعضو مجلس الأمناء المجاميع فقط."}
+    },
+    "material": {
+      "title": {"en": "Lessons, topics and questions", "he": "שיעורים, נושאים ושאלות", "ar": "الدروس والمواضيع والأسئلة"},
+      "whose": {"en": "The school; each piece also names the teacher who made it.", "he": "בית הספר; לכל פריט רשום גם המורה שהכין אותו.", "ar": "المدرسة؛ ويُذكر مع كل مادة المعلّم الذي أعدّها."},
+      "why": {"en": "The material of the lessons: what the AI teacher shows and says, and what a quiz asks.", "he": "חומר השיעורים: מה המורה הבינה המלאכותית מראה ואומר, ומה בוחן שואל.", "ar": "مادة الدروس: ما يعرضه المعلّم الذكاء الاصطناعي ويقوله، وما يسأله الاختبار."},
+      "who": {"en": "The teachers and the office of the school. Students see it in the lesson or the quiz.", "he": "מורי בית הספר והמזכירות. תלמידים רואים אותו בשיעור או בבוחן.", "ar": "معلّمو المدرسة والإدارة. ويراه الطلاب في الدرس أو الاختبار."}
+    },
+    "money": {
+      "title": {"en": "Licences and invoices", "he": "רישיונות וחשבוניות", "ar": "التراخيص والفواتير"},
+      "whose": {"en": "The school as a customer. No student and no parent.", "he": "בית הספר כלקוח. לא תלמיד ולא הורה.", "ar": "المدرسة كعميلة. لا طالب ولا ولي أمر."},
+      "why": {"en": "To know which functions a school has, until when, and what it paid.", "he": "כדי לדעת אילו פונקציות יש לבית הספר, עד מתי, ומה שולם.", "ar": "لمعرفة الوظائف المتاحة للمدرسة وحتى متى وما دفعته."},
+      "who": {"en": "UAvatar's admin, and the office of the school its own.", "he": "מנהל UAvatar, ומזכירות בית הספר את שלה.", "ar": "مشرف UAvatar، وإدارة المدرسة ما يخصّها."}
+    }
+  },
+  "tables": {
+    "core.school": {
+      "what": {"en": "The school", "he": "בית הספר", "ar": "المدرسة"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "uid": "id_number", "name": "name", "country": "setting", "language": "setting", "time_zone": "setting", "state": "setting", "created_at": "time", "changed_at": "time"}
+    },
+    "core.platform_person": {
+      "what": {"en": "People of UAvatar", "he": "אנשי UAvatar", "ar": "موظفو UAvatar"},
+      "group": "sign_in", "where": "this_pc", "keep": "uavatar_staff",
+      "columns": {"id": "key", "uid": "id_number", "shown_name": "name", "email": "contact"}
+    },
+    "core.person": {
+      "what": {"en": "People", "he": "אנשים", "ar": "الأشخاص"},
+      "group": "people", "where": "this_pc", "keep": "person_left", "clock": "left_on",
+      "columns": {"id": "key", "school_id": "key", "kind": "role", "uid": "id_number", "given_name": "name", "family_name": "name", "shown_name": "name", "language": "setting", "email": "contact", "since": "time", "left_on": "time", "changed_at": "time"}
+    },
+    "core.role": {
+      "what": {"en": "Roles and rights", "he": "תפקידים והרשאות", "ar": "الأدوار والصلاحيات"},
+      "group": "people", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "person_id": "key", "school_id": "key", "role": "role", "position": "role", "changed_at": "time"}
+    },
+    "core.guardian_of": {
+      "what": {"en": "Whose parent somebody is", "he": "מי ההורה של מי", "ar": "من هو ولي أمر من"},
+      "group": "people", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "guardian_id": "key", "student_id": "key", "school_id": "key", "changed_at": "time"}
+    },
+    "core.year": {
+      "what": {"en": "School years", "he": "שנות לימודים", "ar": "السنوات الدراسية"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "name": "school_record", "starts_on": "time", "ends_on": "time", "changed_at": "time"}
+    },
+    "core.subject": {
+      "what": {"en": "Subjects", "he": "מקצועות", "ar": "المواد"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "code": "school_record", "name": "school_record", "changed_at": "time"}
+    },
+    "core.class": {
+      "what": {"en": "Classes", "he": "כיתות", "ar": "الصفوف"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "uid": "id_number", "school_id": "key", "year_id": "key", "grade": "school_record", "name": "school_record", "in_charge": "key", "changed_at": "time"}
+    },
+    "core.class_student": {
+      "what": {"en": "Places in a class", "he": "שיבוץ לכיתה", "ar": "الأماكن في الصف"},
+      "group": "people", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "class_id": "key", "person_id": "key", "school_id": "key", "seat": "school_record", "changed_at": "time"}
+    },
+    "core.teaches": {
+      "what": {"en": "Who teaches what", "he": "מי מלמד מה", "ar": "من يدرّس ماذا"},
+      "group": "people", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "class_id": "key", "subject_id": "key", "person_id": "key", "school_id": "key", "changed_at": "time"}
+    },
+    "core.slot": {
+      "what": {"en": "Timetable", "he": "מערכת שעות", "ar": "الجدول الدراسي"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "class_id": "key", "subject_id": "key", "person_id": "key", "weekday": "school_record", "starts": "school_record", "minutes": "school_record", "changed_at": "time"}
+    },
+    "core.avatar": {
+      "what": {"en": "AI teachers", "he": "מורים מבוססי בינה מלאכותית", "ar": "المعلّمون بالذكاء الاصطناعي"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "uid": "id_number", "school_id": "key", "name": "name", "trainer_id": "key", "languages": "setting", "active": "setting", "changed_at": "time", "made_by": "key"}
+    },
+    "core.device": {
+      "what": {"en": "Classroom computers", "he": "מחשבי כיתה", "ar": "حواسيب الصفوف"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "uid": "id_number", "school_id": "key", "name": "name", "kind": "setting", "key_hash": "secret_hash", "last_seen": "time", "blocked": "setting", "changed_at": "time"}
+    },
+    "core.lesson": {
+      "what": {"en": "Lessons for the board", "he": "שיעורים ללוח", "ar": "دروس للّوح"},
+      "group": "material", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "subject_id": "key", "grade": "school_record", "language": "setting", "title": "content", "body": "content", "state": "setting", "approved_by": "key", "approved_at": "time", "changed_at": "time"}
+    },
+    "core.session": {
+      "what": {"en": "Lessons held", "he": "שיעורים שהתקיימו", "ar": "الدروس التي أُقيمت"},
+      "group": "lessons", "where": "this_pc", "keep": "learning_record", "clock": ["ended_at", "started_at", "planned_at"],
+      "columns": {"id": "key", "school_id": "key", "class_id": "key", "subject_id": "key", "teacher_id": "key", "avatar_id": "key", "lesson_id": "key", "device_id": "key", "mode": "setting", "state": "setting", "planned_at": "time", "started_at": "time", "ended_at": "time", "changed_at": "time"}
+    },
+    "core.event": {
+      "what": {"en": "What happened in a lesson", "he": "מה קרה בשיעור", "ar": "ما حدث في الدرس"},
+      "group": "lessons", "where": "this_pc", "keep": "learning_record", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "at": "time", "kind": "setting", "session_id": "key", "person_id": "key", "device_id": "key", "data": "learning", "came_at": "time", "changed_at": "time"}
+    },
+    "core.audit": {
+      "what": {"en": "Log of the school", "he": "היומן של בית הספר", "ar": "سجل المدرسة"},
+      "group": "log", "where": "this_pc", "keep": "audit", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "n": "key", "at": "time", "person_id": "key", "what": "log", "target": "log", "detail": "log", "before_hash": "key", "hash": "key", "changed_at": "time"}
+    },
+    "core.platform_audit": {
+      "what": {"en": "Log of UAvatar", "he": "היומן של UAvatar", "ar": "سجل UAvatar"},
+      "group": "log", "where": "this_pc", "keep": "audit", "clock": "at",
+      "columns": {"id": "key", "n": "key", "at": "time", "person_id": "key", "what": "log", "target": "log", "detail": "log", "before_hash": "key", "hash": "key"}
+    },
+    "core.tombstone": {
+      "what": {"en": "What was deleted, for classroom computers", "he": "מה נמחק, עבור מחשבי הכיתה", "ar": "ما حُذف، لحواسيب الصفوف"},
+      "group": "technical", "where": "this_pc", "keep": "tombstone", "clock": "at",
+      "columns": {"school_id": "key", "of_table": "key", "row_id": "key", "at": "time"}
+    },
+    "public.migration": {
+      "what": {"en": "Version of the database", "he": "גרסת מסד הנתונים", "ar": "إصدار قاعدة البيانات"},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"file": "key", "hash": "key", "at": "time"}
+    },
+    "people.secret": {
+      "what": {"en": "Passwords and second factors", "he": "סיסמאות ואימות נוסף", "ar": "كلمات المرور وعامل التحقق الثاني"},
+      "group": "sign_in", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "password": "secret_hash", "password_at": "time", "factor": "secret_hash", "factor_on": "setting", "factor_step": "key", "spare": "secret_hash", "start_code": "secret_hash", "start_until": "time", "start_by": "key", "signed_in_at": "time", "changed_at": "time"}
+    },
+    "people.platform_secret": {
+      "what": {"en": "Passwords of UAvatar's people", "he": "סיסמאות של אנשי UAvatar", "ar": "كلمات مرور موظفي UAvatar"},
+      "group": "sign_in", "where": "this_pc", "keep": "uavatar_staff",
+      "columns": {"id": "key", "password": "secret_hash", "password_at": "time", "factor": "secret_hash", "factor_on": "setting", "factor_step": "key", "spare": "secret_hash", "start_code": "secret_hash", "start_until": "time", "signed_in_at": "time", "changed_at": "time"}
+    },
+    "people.session": {
+      "what": {"en": "Who is signed in", "he": "מי מחובר", "ar": "من سجّل الدخول"},
+      "group": "sign_in", "where": "this_pc", "keep": "sign_in_session", "clock": "ends",
+      "self": {"en": "The sign-in itself deletes it when the person signs out.", "he": "מנגנון הכניסה עצמו מוחק אותה כשהאדם יוצא.", "ar": "آلية الدخول نفسها تحذفها عندما يسجّل الشخص خروجه."},
+      "columns": {"token": "secret_hash", "person_id": "key", "school_id": "key", "factors": "setting", "step": "setting", "started": "time", "seen": "time", "ends": "time", "address": "network"}
+    },
+    "people.attempt": {
+      "what": {"en": "Tries to sign in", "he": "ניסיונות כניסה", "ar": "محاولات تسجيل الدخول"},
+      "group": "sign_in", "where": "this_pc", "keep": "sign_in_try", "clock": "at",
+      "columns": {"id": "key", "at": "time", "address": "network", "login": "secret_hash", "person_id": "key", "school_id": "key", "step": "setting", "ok": "setting"}
+    },
+    "classroom.run": {
+      "what": {"en": "Where a lesson stands", "he": "איפה השיעור עומד", "ar": "أين وصل الدرس"},
+      "group": "lessons", "where": "this_pc", "keep": "class_live", "clock": "changed_at",
+      "columns": {"id": "key", "school_id": "key", "session_id": "key", "code": "key", "teacher": "setting", "position": "setting", "since": "time", "muted": "setting", "approval": "setting", "skipped": "setting", "seq": "key", "changed_at": "time"}
+    },
+    "classroom.message": {
+      "what": {"en": "Messages to the screens", "he": "הודעות למסכים", "ar": "رسائل إلى الشاشات"},
+      "group": "lessons", "where": "this_pc", "keep": "class_live", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "session_id": "key", "n": "key", "kind": "setting", "data": "content", "to_whom": "key", "at": "time", "changed_at": "time"}
+    },
+    "classroom.participant": {
+      "what": {"en": "Who joined", "he": "מי הצטרף", "ar": "من انضم"},
+      "group": "lessons", "where": "this_pc", "keep": "class_presence", "clock": "joined_at",
+      "columns": {"id": "key", "school_id": "key", "session_id": "key", "person_id": "key", "way": "setting", "named": "setting", "joined_at": "time", "hand_up": "setting", "hand_at": "time", "changed_at": "time"}
+    },
+    "classroom.question": {
+      "what": {"en": "Questions asked in class", "he": "שאלות שנשאלו בכיתה", "ar": "أسئلة طُرحت في الصف"},
+      "group": "lessons", "where": "this_pc", "keep": "class_presence", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "session_id": "key", "person_id": "key", "way": "setting", "text": "content", "picture": "setting", "state": "setting", "answer": "content", "step": "key", "at": "time", "changed_at": "time"}
+    },
+    "knowledge.book": {
+      "what": {"en": "Books and papers", "he": "ספרים ומסמכים", "ar": "الكتب والمستندات"},
+      "group": "knowledge", "where": "this_pc", "keep": "licence",
+      "columns": {"id": "key", "uid": "id_number", "title": "book", "subject": "book", "grade": "book", "language": "book", "kind": "book", "file_name": "book", "file_hash": "key", "size": "book", "pages": "book", "pages_read": "book", "problems": "book", "first_page": "book", "state": "setting", "version": "book", "replaces": "key", "owner_school": "key", "proposal_id": "key", "licence": "book", "allowed_by": "book", "uploaded_by": "key", "uploaded_at": "time", "checked_by": "key", "checked_at": "time", "approved_by": "key", "approved_at": "time", "withdrawn_at": "time"}
+    },
+    "knowledge.passage": {
+      "what": {"en": "Text of the books", "he": "הטקסט של הספרים", "ar": "نصوص الكتب"},
+      "group": "knowledge", "where": "this_pc", "keep": "licence",
+      "columns": {"id": "key", "book_id": "key", "page": "book", "paragraph": "book", "text": "book", "cfg": "setting", "words": "book"}
+    },
+    "knowledge.kset": {
+      "what": {"en": "Knowledge sets", "he": "ערכות ידע", "ar": "مجموعات المعرفة"},
+      "group": "knowledge", "where": "this_pc", "keep": "licence",
+      "columns": {"id": "key", "uid": "id_number", "name": "book", "subject": "book", "grade": "book", "language": "book", "version": "book", "made_by": "key", "made_at": "time"}
+    },
+    "knowledge.set_book": {
+      "what": {"en": "Which book is in which set", "he": "איזה ספר באיזו ערכה", "ar": "أي كتاب في أي مجموعة"},
+      "group": "knowledge", "where": "this_pc", "keep": "licence",
+      "columns": {"set_id": "key", "book_id": "key"}
+    },
+    "knowledge.attached": {
+      "what": {"en": "Which AI teacher has which set", "he": "לאיזה מורה איזו ערכה", "ar": "أي معلّم لديه أي مجموعة"},
+      "group": "knowledge", "where": "this_pc", "keep": "licence",
+      "columns": {"avatar": "key", "set_id": "key", "attached_by": "key", "attached_at": "time"}
+    },
+    "knowledge.proposal": {
+      "what": {"en": "Proposed material", "he": "חומר מוצע", "ar": "مواد مقترحة"},
+      "group": "knowledge", "where": "this_pc", "keep": "proposal", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "by_name": "name", "title": "content", "note": "content", "subject": "book", "grade": "book", "language": "setting", "kind": "setting", "file_name": "content", "file_hash": "key", "size": "book", "state": "setting", "answer": "content", "decided_at": "time", "book_id": "key", "at": "time", "changed_at": "time"}
+    },
+    "languages.choice": {
+      "what": {"en": "Chosen language", "he": "השפה שנבחרה", "ar": "اللغة المختارة"},
+      "group": "people", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "language": "setting", "at": "time", "changed_at": "time"}
+    },
+    "pattern.notice": {
+      "what": {"en": "Practice notices", "he": "הודעות תרגול", "ar": "إشعارات تدريبية"},
+      "group": "technical", "where": "this_pc", "keep": "practice", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "class_id": "key", "person_id": "key", "text": "content", "at": "time", "changed_at": "time"}
+    },
+    "safety.refused": {
+      "what": {"en": "Refused calls", "he": "פניות שנדחו", "ar": "طلبات مرفوضة"},
+      "group": "log", "where": "this_pc", "keep": "security_note", "clock": "hour",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "hour": "time", "call": "log", "n": "log", "practice": "setting", "changed_at": "time"}
+    },
+    "safety.platform_refused": {
+      "what": {"en": "Refused calls of UAvatar's people", "he": "פניות שנדחו של אנשי UAvatar", "ar": "طلبات مرفوضة لموظفي UAvatar"},
+      "group": "log", "where": "this_pc", "keep": "security_note", "clock": "hour",
+      "columns": {"id": "key", "person_id": "key", "hour": "time", "call": "log", "n": "log", "practice": "setting"}
+    },
+    "safety.keep": {
+      "what": {"en": "Numbers of days the school chose", "he": "מספרי הימים שבית הספר בחר", "ar": "عدد الأيام الذي اختارته المدرسة"},
+      "group": "technical", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "kind": "setting", "days": "setting", "changed_at": "time"}
+    },
+    "safety.platform_keep": {
+      "what": {"en": "Numbers of days UAvatar chose", "he": "מספרי הימים ש-UAvatar בחרה", "ar": "عدد الأيام الذي اختارته UAvatar"},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"kind": "setting", "days": "setting", "at": "time"}
+    }
+  },
+  "files": {
+    "knowledge_files": {
+      "group": "knowledge",
+      "where": "this_pc_files",
+      "keep": "licence",
+      "what": {"en": "The uploaded books and papers, named by their hash (module 4).", "he": "הספרים והמסמכים שהועלו, בשם לפי הגיבוב שלהם (מודול 4).", "ar": "الكتب والمستندات المرفوعة، مسمّاة بتجزيئها (الوحدة 4)."}
+    },
+    "sign_in_key": {
+      "group": "sign_in",
+      "where": "this_pc_files",
+      "keep": "technical",
+      "what": {"en": "The key that encrypts the codes of the phone apps; on a server it lies in the key store (module 3).", "he": "המפתח שמצפין את קודי אפליקציות הטלפון; בשרת הוא בכספת המפתחות (מודול 3).", "ar": "المفتاح الذي يشفّر رموز تطبيقات الهاتف؛ على الخادم يكون في مخزن المفاتيح (الوحدة 3)."}
+    },
+    "teacher_pictures": {
+      "group": "teacher_media",
+      "where": "gpu_run",
+      "keep": "with_avatar",
+      "what": {"en": "Pictures, clips, voice and the signed consent form of the person behind an AI teacher (module 1).", "he": "תמונות, קטעים, קול וטופס ההסכמה החתום של האדם שמאחורי מורה בינה מלאכותית (מודול 1).", "ar": "صور ومقاطع وصوت ونموذج الموافقة الموقّع للشخص الذي يقف وراء المعلّم الذكاء الاصطناعي (الوحدة 1)."},
+      "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."}
+    },
+    "spoken_questions": {
+      "group": "live_voice",
+      "where": "memory",
+      "keep": "technical",
+      "what": {"en": "The sound of a spoken question or of a live talk with the AI teacher (modules 2 and 20).", "he": "הקול של שאלה מדוברת או של שיחה חיה עם המורה הבינה המלאכותית (מודולים 2 ו-20).", "ar": "صوت سؤال منطوق أو حديث مباشر مع المعلّم الذكاء الاصطناعي (الوحدتان 2 و20)."},
+      "self": {"en": "Forgotten as soon as it is understood. It is never written to a disk.", "he": "נשכח מיד לאחר שהובן. לעולם לא נכתב לדיסק.", "ar": "يُنسى فور فهمه. ولا يُكتب على القرص أبدًا."}
+    },
+    "sign_in_cookie": {
+      "group": "sign_in",
+      "where": "browser",
+      "keep": "sign_in_session",
+      "what": {"en": "A random number that says that somebody has signed in; the service keeps only its hash.", "he": "מספר אקראי שאומר שמישהו נכנס; השירות שומר רק את הגיבוב שלו.", "ar": "رقم عشوائي يدلّ على أن شخصًا ما سجّل الدخول؛ يحفظ الخادم تجزيئه فقط."},
+      "self": {"en": "The browser deletes it at sign-out, at the latest after 12 hours.", "he": "הדפדפן מוחק אותו ביציאה, לכל המאוחר אחרי 12 שעות.", "ar": "يحذفه المتصفح عند تسجيل الخروج، بعد 12 ساعة على الأكثر."}
+    }
+  }
+}

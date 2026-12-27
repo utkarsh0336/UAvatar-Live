@@ -5,6 +5,7 @@ import importlib
 import logging
 from typing import get_args
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -12,7 +13,7 @@ from pydantic_core.core_schema import ErrorType
 from starlette.exceptions import HTTPException
 
 from .limits import LOOKS, BodyLimit, NotSignedIn, TooLarge, too_large
-from .people import Person, need
+from .people import NO_RIGHT, Person, need
 from .problems import Refused
 from .settings import MODULES, page, port, practice
 
@@ -27,9 +28,10 @@ def application() -> FastAPI:
     app = FastAPI(title="UAvatar school", docs_url="/docs" if practice() else None, redoc_url=None, openapi_url="/openapi.json" if practice() else None)
     for name in names():
         app.include_router(importlib.import_module(f"school.modules.{name}.api").router, prefix=f"/{name}", tags=[name])
-    app.add_exception_handler(Refused, lambda _, e: _answer(e))
+    app.add_exception_handler(Refused, _refused)
     app.add_exception_handler(RequestValidationError, _wrong)
     app.add_exception_handler(HTTPException, _failed)
+    app.add_exception_handler(psycopg.DataError, _not_for_the_database)
     app.add_exception_handler(Exception, _failed)
     app.add_middleware(BodyLimit)
     app.middleware("http")(_door)
@@ -43,6 +45,30 @@ def application() -> FastAPI:
         return {"uid": who.uid, "name": who.name, "roles": sorted(who.roles), "positions": sorted(who.positions), "language": who.language}
 
     return app
+
+
+def _call(request: Request) -> str:
+    """The address as the service writes it, "/lessons/{id}": the route of a module does not know the name in front."""
+    module, route = request.url.path.split("/")[1], request.scope.get("route")
+    return (f"/{module}" if module in names() else "") + getattr(route, "path", "") if route else ""
+
+
+def _refused(request: Request, no: Refused) -> JSONResponse:
+    if no.status == 403 and no.problem.code == "no_right" and (person := getattr(request.state, "person", None)):
+        path = _call(request)
+        for tell in NO_RIGHT:
+            try:
+                tell(person, request.method, path)
+            except Exception:  # noqa: BLE001 - counting never changes the answer
+                logging.getLogger("school").exception("a refused call could not be counted")
+    return _answer(no)
+
+
+def _not_for_the_database(request: Request, e: psycopg.DataError) -> JSONResponse:
+    """What somebody typed and PostgreSQL cannot keep (a NUL byte in a text, a number that is too large): his input is wrong, the service is not.
+    Only the kind of the fault goes into the log, never the value: it may be somebody's text."""
+    logging.getLogger("school").error("the database refused a value: %s at %s %s", type(e).__name__, request.method, _call(request))
+    return _answer(Refused(422, "Something is not filled in right.", "Check it and send it again.", code="wrong_input"))
 
 
 def _answer(no: Refused) -> JSONResponse:

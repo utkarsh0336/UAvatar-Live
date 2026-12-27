@@ -1,0 +1,9 @@
+{
+  "tables": {
+    "home.practice": {
+      "what": {"en": "Which practice school was built", "he": "איזה בית ספר לתרגול נבנה", "ar": "أي مدرسة تدريبية أُنشئت"},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"id": "key", "school_id": "key", "key": "key", "built_at": "time", "made": "setting", "changed_at": "time"}
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "tables": {
+    "lessons.made": {
+      "what": {"en": "How a lesson was made", "he": "איך שיעור הוכן", "ar": "كيف أُعدّ الدرس"},
+      "group": "material", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "lesson_id": "key", "avatar_id": "key", "set_id": "key", "book_id": "key", "made_by": "key", "set_name": "book", "book": "book", "first_page": "book", "last_page": "book", "source": "book", "topic": "content", "plan": "content", "links": "content", "checks": "content", "maker": "setting", "practice": "setting", "version": "setting", "reviewed": "setting", "seen": "setting", "changed_at": "time"}
+    },
+    "lessons.version": {
+      "what": {"en": "Earlier versions of a lesson", "he": "גרסאות קודמות של שיעור", "ar": "نسخ سابقة من الدرس"},
+      "group": "material", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "lesson_id": "key", "person_id": "key", "n": "key", "body": "content", "why": "content", "at": "time", "changed_at": "time"}
+    },
+    "lessons.review": {
+      "what": {"en": "What a reviewer said of a lesson", "he": "מה בודק אמר על שיעור", "ar": "رأي المراجع في الدرس"},
+      "group": "material", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "lesson_id": "key", "person_id": "key", "version": "key", "verdict": "setting", "looked": "setting", "remark": "content", "at": "time", "changed_at": "time"}
+    }
+  }
+}

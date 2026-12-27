@@ -1,0 +1,20 @@
+{
+  "about": "Prepared by module 14 for a module that is not on main yet. When it comes, its tables are described already; its own school/modules/<name>/data.json counts more than this file.",
+  "tables": {
+    "machines.state": {
+      "what": {"en": "State of the services", "he": "מצב השירותים", "ar": "حالة الخدمات"},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"what": "key", "state": "setting", "why": "setting", "numbers": "setting", "since": "time", "checked_at": "time"}
+    },
+    "machines.day": {
+      "what": {"en": "How often a service answered", "he": "כמה פעמים שירות הגיב", "ar": "كم مرة استجابت الخدمة"},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"what": "key", "day": "time", "checks": "setting", "good": "setting"}
+    },
+    "machines.alarm": {
+      "what": {"en": "Alarms", "he": "התראות", "ar": "الإنذارات"},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"id": "key", "read_by": "key", "acknowledged_by": "key", "uid": "id_number", "kind": "setting", "about": "setting", "level": "setting", "why": "setting", "practice": "setting", "note": "content", "raised_at": "time", "cleared_at": "time", "read_at": "time", "acknowledged_at": "time"}
+    }
+  }
+}

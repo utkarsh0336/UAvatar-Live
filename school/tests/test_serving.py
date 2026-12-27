@@ -27,9 +27,8 @@ def served(app, **options):
     server = uvicorn.Server(uvicorn.Config(app, port=port, log_level="warning", **options))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    for _ in range(200):
-        if server.started:
-            break
+    until = time.monotonic() + 120  # the whole app builds the third practice school (module 17) at its first start: on a busy PC that takes longer than a few seconds
+    while not server.started and thread.is_alive() and time.monotonic() < until:
         time.sleep(0.02)
     try:
         yield f"http://127.0.0.1:{port}"

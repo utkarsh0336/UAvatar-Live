@@ -1,0 +1,29 @@
+{
+  "tables": {
+    "licences.plan": {
+      "what": {"en": "Plans", "he": "תוכניות", "ar": "الباقات"},
+      "group": "money", "where": "this_pc", "keep": "technical",
+      "columns": {"id": "key", "code": "setting", "name": "setting", "functions": "setting", "hours_month": "setting", "active": "setting", "price": "money", "currency": "money", "made_at": "time", "changed_at": "time"}
+    },
+    "licences.licence": {
+      "what": {"en": "Licences", "he": "רישיונות", "ar": "التراخيص"},
+      "group": "money", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "plan_id": "key", "made_by": "key", "starts_on": "time", "ends_on": "time", "ended_on": "time", "made_at": "time", "changed_at": "time", "seats": "setting", "note": "content"}
+    },
+    "licences.switch": {
+      "what": {"en": "Functions that are on or off", "he": "פונקציות פעילות או כבויות", "ar": "الوظائف المفعّلة أو المعطّلة"},
+      "group": "money", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "changed_by": "key", "key": "setting", "is_on": "setting", "changed_at": "time"}
+    },
+    "licences.counter": {
+      "what": {"en": "Counter of the invoice numbers", "he": "מונה מספרי החשבוניות", "ar": "عدّاد أرقام الفواتير"},
+      "group": "money", "where": "this_pc", "keep": "technical",
+      "columns": {"year": "key", "last": "key"}
+    },
+    "licences.invoice": {
+      "what": {"en": "Invoices", "he": "חשבוניות", "ar": "الفواتير"},
+      "group": "money", "where": "this_pc", "keep": "invoice",
+      "columns": {"id": "key", "school_id": "key", "licence_id": "key", "made_by": "key", "marked_by": "key", "number": "id_number", "year": "id_number", "n": "id_number", "issued_on": "time", "period_from": "time", "period_to": "time", "paid_on": "time", "made_at": "time", "currency": "money", "lines": "money", "total": "money", "paid_note": "content", "practice": "setting"}
+    }
+  }
+}

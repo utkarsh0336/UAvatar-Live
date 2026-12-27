@@ -1,0 +1,28 @@
+{
+  "about": "Prepared by module 14 for a module that is not on main yet. When it comes, its tables are described already; its own school/modules/<name>/data.json counts more than this file.",
+  "groups": {
+    "links": {
+      "title": {"en": "Links to other school programs", "he": "חיבורים לתוכנות בית ספר אחרות", "ar": "الربط مع برامج مدرسية أخرى"},
+      "whose": {"en": "The school; the numbers that another program gives its people and classes.", "he": "בית הספר; המספרים שתוכנה אחרת נותנת לאנשים ולכיתות שלו.", "ar": "المدرسة؛ والأرقام التي يعطيها برنامج آخر لأفرادها وصفوفها."},
+      "why": {"en": "So that student lists come in and go out without typing them again (PDF 14).", "he": "כדי שרשימות תלמידים ייכנסו וייצאו בלי להקליד אותן שוב (PDF 14).", "ar": "لتدخل قوائم الطلاب وتخرج دون كتابتها من جديد (PDF 14)."},
+      "who": {"en": "The office of the school. Another program only with a key that the office gave it, and only what the key allows.", "he": "מזכירות בית הספר. תוכנה אחרת רק עם מפתח שהמזכירות נתנה לה, ורק מה שהמפתח מתיר.", "ar": "إدارة المدرسة. وأي برنامج آخر فقط بمفتاح أعطته له الإدارة، وفقط ما يسمح به المفتاح."}
+    }
+  },
+  "tables": {
+    "links.key": {
+      "what": {"en": "Keys for other programs", "he": "מפתחות לתוכנות אחרות", "ar": "مفاتيح لبرامج أخرى"},
+      "group": "links", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "made_by": "key", "name": "setting", "scopes": "setting", "per_minute": "setting", "revoked_why": "setting", "uses": "setting", "in_minute": "setting", "practice": "setting", "prefix": "secret_hash", "hash": "secret_hash", "made_by_name": "name", "revoked_by_name": "name", "expires_at": "time", "made_at": "time", "revoked_at": "time", "last_used_at": "time", "minute": "time", "changed_at": "time"}
+    },
+    "links.outside": {
+      "what": {"en": "Numbers from another program", "he": "מספרים מתוכנה אחרת", "ar": "أرقام من برنامج آخر"},
+      "group": "links", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "class_id": "key", "year_id": "key", "kind": "setting", "sourced_id": "id_number", "changed_at": "time"}
+    },
+    "links.account": {
+      "what": {"en": "Settings for Google and Microsoft", "he": "הגדרות Google ו-Microsoft", "ar": "إعدادات Google وMicrosoft"},
+      "group": "links", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "provider": "setting", "domain": "setting", "tenant": "setting", "client_id": "setting", "sign_in": "setting", "rosters": "setting", "classes": "setting", "state": "setting", "saved_by_name": "name", "saved_at": "time", "changed_at": "time"}
+    }
+  }
+}

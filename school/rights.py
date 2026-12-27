@@ -80,6 +80,7 @@ def knowledge_admin():
             raise Refused(403, "You do not have the right for this.", "Only the knowledge admin of UAvatar decides what an avatar knows.", code="no_right")
         return me
 
+    allowed.roles = frozenset({"platform_admin", "school_admin"} if KNOWLEDGE_BY_SCHOOL_OFFICE else {"platform_admin"})  # as in people.need
     return Depends(allowed)
 
 
