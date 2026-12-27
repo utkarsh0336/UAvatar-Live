@@ -3,7 +3,7 @@
     ask("access.settings", c, student_id, stand_in={})              the help this person chose, in the form of CONTRACTS.md
     ask("access.time_for", c, student_id, 600, stand_in=600)        seconds for a task of 600 seconds, None: no limit for him
 
-`c` is a connection of his school. The database lets it see the row only for the person himself, a teacher of one of his classes,
+`c` is a connection of his school. The database lets it see the row only for the person himself, a teacher of one of his classes of this school year,
 or work without a person: for everybody else he has the standard settings. Which help he uses never goes into a report (PDF A1, module 14).
 """
 from __future__ import annotations

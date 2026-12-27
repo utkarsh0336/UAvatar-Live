@@ -2,7 +2,7 @@
 
 - A person sets the help he needs in a single dialog that the header of each page opens: captions (how large, which pair of colours, at the bottom or the top, a mark while he speaks, for a screen reader or not),
   text size up to double, high contrast, more time (half as much again, double, no limit), slower speech and a simple mode.
-- The choice is his: it is kept with him in the database and follows him to every device. Only he changes it. A teacher of his classes may see it,
+- The choice is his: it is kept with him in the database and follows him to every device. Only he changes it. A teacher of his classes of this school year may see it,
   so that he can give the time in class; nobody else, and no reason is asked or stored. The people of UAvatar belong to no school: their choice stays in the browser.
 - Other modules ask `access.settings` and `access.time_for` (offers.py), and the pages show captions with <Offered name="access.Captions">.
 """
@@ -90,14 +90,20 @@ def mine(me: Person = need(*EVERYONE)) -> Mine:
         return _mine(c, me)
 
 
-@router.put("/mine")
+CAPTIONS = {"on": "captions", "size": "caption_size", "colour": "caption_colour", "place": "caption_place", "sounds": "caption_sounds", "read": "caption_read"}
+
+
+@router.patch("/mine")
 def choose(new: Settings, me: Person = need(*IN_A_SCHOOL)) -> Mine:
-    s, cap = new, new.captions
+    """Only what he changed is sent and only that is written: a device that was open for a long time never puts its old choices over his newer ones.
+    What was never chosen has the standard. `{"captions": {"size": 1.5}}` changes only the size of the captions."""
+    sent = new.model_dump(exclude_unset=True)
+    row = {CAPTIONS[k]: v for k, v in sent.pop("captions", {}).items()} | sent  # more_time None is a choice too: no time limit
     with db.school(me) as c:
-        c.execute(f"""insert into access.setting (school_id, person_id, {COLUMNS}) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                      on conflict (school_id, person_id) do update set {", ".join(f"{k.strip()} = excluded.{k.strip()}" for k in COLUMNS.split(","))}""",
-                  (me.school_id, me.id, cap.on, cap.size, cap.colour, cap.place, cap.sounds, cap.read, s.text_size, s.contrast, s.more_time, s.speech, s.simple, s.answer_by))
-        events.audit(c, me, "access.chosen", str(me.id))  # that he changed it, never what: it can say something about his health
+        if row:  # the names of the columns come from the model above, never from the call
+            c.execute(f"""insert into access.setting (school_id, person_id, {", ".join(row)}) values (%s, %s{", %s" * len(row)})
+                          on conflict (school_id, person_id) do update set {", ".join(f"{k} = excluded.{k}" for k in row)}""", (me.school_id, me.id, *row.values()))
+            events.audit(c, me, "access.chosen", str(me.id))  # that he changed it, never what: it can say something about his health
         return _mine(c, me)
 
 
@@ -110,22 +116,22 @@ def standard(me: Person = need(*IN_A_SCHOOL)) -> Mine:
         return _mine(c, me)
 
 
-MY_CLASSES = """select k.id, k.name, (select count(*) from core.class_student s where s.class_id = k.id) as students from core.class k
-                where (k.in_charge = %(me)s or exists (select from core.teaches t where t.class_id = k.id and t.person_id = %(me)s))"""
+MY_CLASSES = """select k.id, k.name, (select count(*) from core.class_student s join core.person p on p.id = s.person_id where s.class_id = k.id and p.left_on is null) as students
+                from core.class k where access.my_class(k.id)"""  # the same question as in the wall of the database: his class, in the school year of today
 
 
 @router.get("/classes")
 def classes(me: Person = need("teacher")) -> list[Group]:
-    """The classes he teaches or is in charge of. Not all classes of the school: the office does not see this help (M08, 8.2)."""
+    """The classes he teaches or is in charge of this school year. Not those of last year, and not all classes of the school: the office does not see this help (M08, 8.2)."""
     with db.school(me) as c:
-        return c.execute(f"{MY_CLASSES} order by k.name", {"me": me.id}).fetchall()
+        return c.execute(f"{MY_CLASSES} order by k.name").fetchall()
 
 
 @router.get("/classes/{class_id}")
 def students(class_id: UUID, me: Person = need("teacher")) -> list[Student]:
     """The help the students of one of his classes chose, so that he can give them the time and the captions in class. Each look stands in the log."""
     with db.school(me) as c:
-        if not c.execute(f"{MY_CLASSES} and k.id = %(k)s", {"me": me.id, "k": class_id}).fetchone():
+        if not c.execute(f"{MY_CLASSES} and k.id = %s", (class_id,)).fetchone():
             raise Refused(404, "There is no such class.", code="no_class")
         # two students of one class with the same first name: the family name tells the teacher which of them chose the help
         rows = c.execute(f"""select p.id, case when count(*) over (partition by p.shown_name) > 1 then p.shown_name || ' ' || p.family_name else p.shown_name end as name,

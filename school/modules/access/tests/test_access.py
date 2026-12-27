@@ -48,11 +48,11 @@ def test_everybody_asks_and_gets_the_standard_at_first(client, as_, clean):
 
 
 def test_a_student_chooses_and_it_follows_him(client, as_, clean):
-    saved = client.put("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
+    saved = client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
     assert saved.status_code == 200, saved.text
     assert saved.json() == {"settings": CHOSEN, "saved": True, "kept": "account"}
     assert client.get("/access/mine", headers=as_("student3@haifa")).json()["settings"] == CHOSEN, "another device asks the service: the same help"
-    again = client.put("/access/mine", headers=as_("student3@haifa"), json={**CHOSEN, "more_time": None, "text_size": 2})
+    again = client.patch("/access/mine", headers=as_("student3@haifa"), json={"more_time": None, "text_size": 2})
     assert again.json()["settings"]["more_time"] is None and again.json()["settings"]["text_size"] == 2, "a second choice replaces the first; None: no time limit"
     assert client.get("/access/mine", headers=as_("student4@haifa")).json()["saved"] is False, "another student"
     assert client.get("/access/mine", headers=as_("student3@bergen")).json()["saved"] is False, "the same name in another school"
@@ -63,15 +63,26 @@ def test_a_student_chooses_and_it_follows_him(client, as_, clean):
     assert audit == {"what": "access.chosen", "target": me.id, "detail": {}}, "the log says that he changed it, never what: it can say something about his health"
 
 
-def test_parts_may_be_left_out(client, as_, clean):
-    answer = client.put("/access/mine", headers=as_("student4@haifa"), json={"contrast": True})
-    assert answer.status_code == 200 and answer.json()["settings"] == {**offers.STANDARD, "contrast": True}
-    twice = client.put("/access/mine", headers=as_("student4@haifa"), json={"answer_by": ["text", "text", "picture"]})
-    assert twice.json()["settings"]["answer_by"] == ["text", "picture"], "a way named twice counts once"
+def test_only_what_he_changed_is_written(client, as_, clean):
+    """A phone that was open since yesterday changes one thing: it never puts its old choices over the newer ones of another device."""
+    me = as_("student4@haifa")
+    answer = client.patch("/access/mine", headers=me, json={"contrast": True})
+    assert answer.status_code == 200 and answer.json() == {"settings": {**offers.STANDARD, "contrast": True}, "saved": True, "kept": "account"}
+    client.patch("/access/mine", headers=me, json={"text_size": 2, "more_time": None, "captions": {"colour": "yellow", "size": 2}})  # the laptop, now
+    old = client.patch("/access/mine", headers=me, json={"captions": {"size": 1.25}}).json()["settings"]  # the phone, still open
+    assert old == {**offers.STANDARD, "contrast": True, "text_size": 2, "more_time": None, "captions": {**offers.STANDARD["captions"], "colour": "yellow", "size": 1.25}}
+    assert client.patch("/access/mine", headers=me, json={"more_time": 1}).json()["settings"]["more_time"] == 1, "no limit is taken back"
+    twice = client.patch("/access/mine", headers=me, json={"answer_by": ["text", "text", "picture"]}).json()["settings"]
+    assert twice["answer_by"] == ["text", "picture"] and twice["contrast"] is True, "a way named twice counts once, the rest stays"
+
+
+def test_nothing_changed_makes_no_row(client, as_, clean):
+    for nothing in ({}, {"captions": {}}):
+        assert client.patch("/access/mine", headers=as_("student4@haifa"), json=nothing).json() == {"settings": offers.STANDARD, "saved": False, "kept": "account"}
 
 
 def test_back_to_the_standard(client, as_, clean):
-    client.put("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
+    client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
     back = client.delete("/access/mine", headers=as_("student3@haifa"))
     assert back.status_code == 200 and back.json() == {"settings": offers.STANDARD, "saved": False, "kept": "account"}
     me = person("student3@haifa")
@@ -83,28 +94,28 @@ def test_back_to_the_standard(client, as_, clean):
 @pytest.mark.parametrize("wrong", [
     {"text_size": 3}, {"text_size": 0.5}, {"text_size": "big"}, {"captions": {"size": 1.1}}, {"captions": {"colour": "red"}}, {"captions": {"place": "left"}},
     {"more_time": 3}, {"more_time": 0}, {"speech": 0.2}, {"speech": 2}, {"answer_by": []}, {"answer_by": ["dance"]}, {"answer_by": ["voice"] * 4},
-    {"person_id": "x"}, {"captions": {"colour": "light", "who": "x"}}, [], "big",
+    {"person_id": "x"}, {"school_id": "x"}, {"captions": {"colour": "light", "who": "x"}}, {"contrast": None}, {"captions": None}, {"text_size": None}, [], "big",
 ])
 def test_wrong_input(client, as_, clean, wrong):
-    answer = client.put("/access/mine", headers=as_("student3@haifa"), json=wrong)
+    answer = client.patch("/access/mine", headers=as_("student3@haifa"), json=wrong)
     assert answer.status_code == 422, answer.text
     assert answer.json()["code"] == "wrong_input"
     assert client.get("/access/mine", headers=as_("student3@haifa")).json()["saved"] is False
 
 
 def test_only_people_of_a_school_keep_it_in_the_service(client, as_, clean):
-    assert client.put("/access/mine", headers=as_("platform@uavatar"), json=CHOSEN).status_code == 403
+    assert client.patch("/access/mine", headers=as_("platform@uavatar"), json=CHOSEN).status_code == 403
     assert client.delete("/access/mine", headers=as_("platform@uavatar")).status_code == 403
-    assert client.put("/access/mine", json=CHOSEN).status_code == 401
+    assert client.patch("/access/mine", json=CHOSEN).status_code == 401
     for who in ("teacher@haifa", "admin@haifa", "parent@haifa", "trustee@haifa"):
-        assert client.put("/access/mine", headers=as_(who), json={"text_size": 1.5}).status_code == 200, "every grown-up has his own help too"
+        assert client.patch("/access/mine", headers=as_(who), json={"text_size": 1.5}).status_code == 200, "every grown-up has his own help too"
         me = person(who)
         with db.school(me) as c:
             c.execute("delete from access.setting where person_id = %s", (me.id,))
 
 
 def test_only_his_teachers_see_it_in_the_service(client, as_, clean):
-    client.put("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
+    client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
     a, b = class_id("8A"), class_id("8B")
     assert {g["name"]: g["students"] for g in client.get("/access/classes", headers=as_("teacher@haifa")).json()} == {"8A": 8, "8B": 4}, "in charge of both"
     assert [g["name"] for g in client.get("/access/classes", headers=as_("teacher2@haifa")).json()] == ["8B"], "teaches only 8B"
@@ -127,8 +138,62 @@ def test_only_his_teachers_see_it_in_the_service(client, as_, clean):
     assert audit == {"what": "access.seen", "target": a}, "each look at the help of a class stands in the log"
 
 
+@pytest.fixture
+def last_year():
+    """8A of Haifa becomes a class of last year for a moment: the same people, a school year that is over."""
+    admin = person("admin@haifa")
+    a = class_id("8A")
+    with db.school(admin) as c:
+        year = c.execute("select year_id from core.class where id = %s", (a,)).fetchone()["year_id"]
+        old = c.execute("insert into core.year (school_id, name, starts_on, ends_on) values (%s, 'over', current_date - 500, current_date - 2) returning id", (admin.school_id,)).fetchone()["id"]
+
+    def move(to):
+        with db.school(admin) as c:
+            c.execute("update core.class set year_id = %s where id = %s", (to, a))
+    move(old)
+    yield a, old
+    move(year)
+    with db.school(admin) as c:
+        c.execute("delete from core.year where id = %s", (old,))
+
+
+def test_the_teacher_of_last_year_no_longer_reads_it(client, as_, clean, last_year):
+    """He taught 8A until the summer. What his students choose this year is not his to know: not on his page, not with straight SQL, not through the offers."""
+    a, old = last_year
+    client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
+    student = person("student3@haifa")
+    assert "8A" not in [g["name"] for g in client.get("/access/classes", headers=as_("teacher@haifa")).json()]
+    assert client.get(f"/access/classes/{a}", headers=as_("teacher@haifa")).status_code == 404
+    with db.school(person("teacher@haifa")) as c:
+        assert c.execute("select count(*) as n from access.setting where person_id = %s", (student.id,)).fetchone()["n"] == 0
+        assert offers.settings(c, student.id) == offers.STANDARD
+    with db.school(person("admin@haifa")) as c:  # next year: he is in the class, but it has not begun
+        c.execute("update core.year set starts_on = current_date + 30, ends_on = current_date + 300 where id = %s", (old,))
+    assert client.get(f"/access/classes/{a}", headers=as_("teacher@haifa")).status_code == 404
+    with db.school(person("admin@haifa")) as c:  # the last day of the year still counts
+        c.execute("update core.year set starts_on = current_date - 300, ends_on = greatest(current_date, (now() at time zone 'Asia/Jerusalem')::date) where id = %s", (old,))
+    assert client.get(f"/access/classes/{a}", headers=as_("teacher@haifa")).status_code == 200
+    assert client.get("/access/mine", headers=as_("student3@haifa")).json()["settings"] == CHOSEN, "the student himself always reads his own"
+
+
+def test_a_student_who_left_is_neither_counted_nor_read(client, as_, clean):
+    client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
+    student, a = person("student3@haifa"), class_id("8A")
+    count = lambda: next(g["students"] for g in client.get("/access/classes", headers=as_("teacher@haifa")).json() if g["name"] == "8A")
+    before = count()
+    try:
+        with db.school(person("admin@haifa")) as c:
+            c.execute("update core.person set left_on = current_date where id = %s", (student.id,))
+        assert count() == before - 1 == len(client.get(f"/access/classes/{a}", headers=as_("teacher@haifa")).json()), "the number beside the class and the rows of the table are the same"
+        with db.school(person("teacher@haifa")) as c:
+            assert c.execute("select count(*) as n from access.setting where person_id = %s", (student.id,)).fetchone()["n"] == 0
+    finally:
+        with db.school(person("admin@haifa")) as c:
+            c.execute("update core.person set left_on = null where id = %s", (student.id,))
+
+
 def test_two_students_with_one_first_name_can_be_told_apart(client, as_, clean):
-    client.put("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
+    client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
     yusuf, other = person("student3@haifa"), person("student4@haifa")
     with db.school(person("admin@haifa")) as c:
         before = c.execute("select shown_name, family_name from core.person where id = %s", (other.id,)).fetchone()
@@ -145,7 +210,7 @@ def test_two_students_with_one_first_name_can_be_told_apart(client, as_, clean):
 
 def test_the_wall_is_in_the_database(clean, client, as_):
     """Straight SQL, past the service: the row of a student is read only by him and the teachers of his class, and written only by him."""
-    client.put("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
+    client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
     student = person("student3@haifa")
     count = lambda c: c.execute("select count(*) as n from access.setting where person_id = %s", (student.id,)).fetchone()["n"]
     for who, n in (("student3@haifa", 1), ("teacher@haifa", 1), ("teacher2@haifa", 0), ("admin@haifa", 0), ("principal@haifa", 0), ("parent@haifa", 0),
@@ -170,7 +235,7 @@ def test_the_wall_is_in_the_database(clean, client, as_):
 
 
 def test_what_the_other_modules_get(client, as_, clean):
-    client.put("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
+    client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
     student, other = person("student3@haifa"), person("student4@haifa")
     with db.school(person("teacher@haifa")) as c:
         assert ask("access.settings", c, student.id, stand_in={}) == CHOSEN
@@ -181,7 +246,7 @@ def test_what_the_other_modules_get(client, as_, clean):
         assert offers.settings(c, student.id) == offers.STANDARD, "a teacher who does not teach him gets the standard"
     with db.school(person("teacher@bergen")) as c:
         assert offers.settings(c, student.id) == offers.STANDARD, "another school"
-    client.put("/access/mine", headers=as_("student3@haifa"), json={**CHOSEN, "more_time": None})
+    client.patch("/access/mine", headers=as_("student3@haifa"), json={**CHOSEN, "more_time": None})
     with db.school(student) as c:
         assert offers.time_for(c, student.id, 600) is None, "no limit"
         exported = offers.export_person(c, student.id)
@@ -190,7 +255,7 @@ def test_what_the_other_modules_get(client, as_, clean):
 
 
 def test_a_deleted_person_takes_his_help_with_him(client, as_, clean):
-    client.put("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
+    client.patch("/access/mine", headers=as_("student3@haifa"), json=CHOSEN)
     student = person("student3@haifa")
     with db.school(student) as c:
         row = c.execute("select id from access.setting where person_id = %s", (student.id,)).fetchone()["id"]
