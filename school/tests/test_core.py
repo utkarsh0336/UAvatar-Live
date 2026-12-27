@@ -269,7 +269,7 @@ def test_a_refused_call_is_told_and_stays_refused(client, as_):
     try:
         assert client.post("/pattern/notices", json={}, headers=as_("student1@haifa")).status_code == 403
         assert client.post("/pattern/notices", json={}).status_code == 401
-        assert client.get("/pages", headers=as_("student1@haifa")).status_code == 200
+        assert client.get("/me", headers=as_("student1@haifa")).status_code == 200
     finally:
         del people.NO_RIGHT[:2]
     assert [(me.uid, method, path) for me, method, path in told] == [(by_email("student1@haifa.example").uid, "POST", "/pattern/notices")]
