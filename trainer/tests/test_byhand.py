@@ -88,5 +88,38 @@ class Addresses(unittest.TestCase):
             self.assertEqual(json.loads((Path(room) / "a.json").read_text())["acecloud"]["user"], "root")
 
 
+
+class SshKey(unittest.TestCase):
+    """The module makes the SSH key (part 4.1): the private half only in the key store, a file only for the moment of a call."""
+
+    def test_made_kept_and_used(self) -> None:
+        import os
+        import shutil
+
+        if not shutil.which("ssh-keygen"):
+            self.skipTest("ssh-keygen is not on this PC")
+        from trainer.gpu import keys
+
+        with mock.patch.dict(os.environ, {"TRAINER_KEYS": "memory"}):
+            for place in ("acecloud", "amd"):
+                public = byhand.make_key(place)
+                self.assertTrue(public.startswith("ssh-ed25519 ") and public.endswith(f"uavatar-{place}"))
+                self.assertIn("PRIVATE KEY", keys.get(f"{place}-ssh"))
+                with byhand.key_file(place) as file:
+                    self.assertIn("BEGIN OPENSSH PRIVATE KEY", file.read_text("utf-8"))
+                self.assertFalse(file.exists())  # gone after the call
+
+    def test_the_command_says_the_right_word(self) -> None:
+        import os
+
+        from trainer.gpu import keys
+
+        with mock.patch.dict(os.environ, {"TRAINER_KEYS": "memory"}):
+            keys.forget("acecloud-ssh")
+            with self.assertRaises(byhand.Unreachable) as said, byhand.key_file("acecloud"):
+                pass
+        self.assertIn("python -m trainer gpu key ssh acecloud", str(said.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

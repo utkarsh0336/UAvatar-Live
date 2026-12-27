@@ -26,6 +26,9 @@ from ..settings import REPO, data
 
 STAND_IN = os.environ.get("TRAINER_FACE_STAND_IN") == "1"
 QUICK = os.environ.get("TRAINER_MEASURE_QUICK") == "1"  # step a: everything once and short
+ONLY = os.environ.get("TRAINER_MEASURE_ONLY", "")  # step d: "film", the film again with the new clips
+RECORD = os.environ.get("TRAINER_MEASURE_RECORD") == "1"  # step c: in the same run the recording of two minutes, two questions and one interruption
+RECORDER = REPO / "trainer/live/students.py"  # HIS TALK of line 20 (M20): turns, interruption, first word, all measured in the call itself
 QUESTIONS = ["Why do we take away five first?", "What is x?", "Can you say it again, more slowly?", "Why do we divide by three?", "Is the answer always five?",
              "What does equals mean?", "How do I check my answer?", "Can x be a fraction?", "Why is it called x?", "What happens if we add five instead?"]
 FILM = ("Hello, class. I am Eitan, your AI teacher for today. Look at the board with me. Three times a number, plus five, is twenty. "
@@ -128,7 +131,75 @@ def film(folder: Path, root: Path, said: dict) -> None:
     a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
     sounds, voice = faces.spoken(FILM.split(". ")[0] + "." if QUICK else FILM, a, folder)
     picture = next(folder.glob("poses/face/try-*/pose.png"), None) or folder / "photos/board_closeup.png"
-    said["film"] = {"voice": voice} | faces.film(sounds, picture, root / "film-20-seconds.mp4")
+    speaking = root / "film-face.mp4"
+    said["film"] = {"voice": voice} | faces.film(sounds, picture, speaking)
+    clips = [(id, folder / m.file) for id in FILM_CLIPS for m in a.movements if m.id == id and m.file and (folder / m.file).is_file()]
+    joined(speaking, [file for _, file in clips], data() / "classroom/classroom.png", root / "film-20-seconds.mp4")
+    said["film"]["clips"] = {id: str(file.relative_to(folder)) for id, file in clips}  # d makes the film again when one of these is made again
+
+
+FILM_CLIPS = ("to_board_1", "write2_1")  # prompt 14, 5: he speaks and looks into the camera, then turns to the board and writes
+WIDE, HIGH, RATE = 1280, 720, 25
+
+
+def joined(speaking: Path, clips: list[Path], room: Path, out: Path) -> None:
+    """The film: the speaking face, then each clip of his body before the classroom (a clip holds the picture above and its cut-out mask below), one after the other."""
+    import tempfile
+
+    import imageio_ffmpeg
+    import numpy as np
+    from PIL import Image
+
+    ff = imageio_ffmpeg.get_ffmpeg_exe()
+    back = Image.open(room).convert("RGB").resize((WIDE, HIGH), Image.LANCZOS) if room.is_file() else Image.new("RGB", (WIDE, HIGH), (24, 24, 24))
+    fit = f"scale={WIDE}:{HIGH}:force_original_aspect_ratio=decrease,pad={WIDE}:{HIGH}:(ow-iw)/2:(oh-ih)/2,fps={RATE},format=yuv420p"
+    with tempfile.TemporaryDirectory(prefix="trainer-film-") as work:
+        parts = [Path(work) / "0.mp4"]
+        subprocess.run([ff, "-v", "error", "-y", "-i", str(speaking), "-vf", fit, "-c:v", "libx264", "-crf", "16", "-c:a", "aac", "-ar", "48000", "-ac", "2", str(parts[0])], check=True)
+        for n, clip in enumerate(clips, 1):
+            frames = imageio_ffmpeg.read_frames(str(clip))
+            w, h = next(frames)["size"]
+            silent = Path(work) / f"{n}-picture.mp4"
+            writer = imageio_ffmpeg.write_frames(str(silent), (WIDE, HIGH), fps=RATE, quality=9, macro_block_size=8)
+            writer.send(None)
+            for raw in frames:
+                f = np.frombuffer(raw, np.uint8).reshape(h, w, 3)
+                top, mask = (f[:w], f[w:2 * w, :, 0]) if h >= 2 * w else (f, np.full(f.shape[:2], 255, np.uint8))
+                person = Image.fromarray(np.ascontiguousarray(top))
+                scale = HIGH / person.height
+                size = (round(person.width * scale), HIGH)
+                picture = back.copy()
+                picture.paste(person.resize(size, Image.LANCZOS), ((WIDE - size[0]) // 2, 0), Image.fromarray(np.ascontiguousarray(mask)).resize(size, Image.LANCZOS))
+                writer.send(np.asarray(picture).tobytes())
+            writer.close()
+            parts.append(Path(work) / f"{n}.mp4")
+            subprocess.run([ff, "-v", "error", "-y", "-i", str(silent), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-vf", fit, "-c:v", "libx264", "-crf", "16",
+                            "-c:a", "aac", "-ar", "48000", "-ac", "2", "-shortest", str(parts[-1])], check=True)
+        listing = Path(work) / "parts.txt"
+        listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), "utf-8")
+        subprocess.run([ff, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(out)], check=True)
+
+
+def recording(folder: Path, root: Path, left: float, said: dict) -> None:
+    """The talk of step c in this container: a student speaks (two minutes, two questions, one interruption), his own voice and the real ear answer; WAV, transcript and
+    the measures of the turns go into the Volume."""
+    from ..contract import Avatar
+
+    if not RECORDER.is_file():
+        raise RuntimeError("the recorder of HIS TALK (trainer/live/students.py of M20) is not in this copy")
+    a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
+    voice = next((v for v in a.voices if v.id == a.voice and v.file and not v.practice), None)
+    if voice is None:
+        raise RuntimeError("Eitan has no chosen voice of his own")
+    addon = next((r for r in a.others if r.id == "voice_addon" and r.file), None)
+    out = root / "recording"
+    command = [sys.executable, "-X", "utf8", "-m", "trainer.live.students", "--voices", "gpu", "--voice-file", str(folder / voice.file), "--only", "step c", "--out", str(out)]
+    if addon:
+        command += ["--addon", str(folder / addon.file)]
+    done = subprocess.run(command, cwd=REPO, timeout=max(60.0, left), stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+    totals = out / "totals.json"
+    said["recording"] = {"exit": done.returncode, "files": sorted(str(f.relative_to(root)) for f in out.rglob("*") if f.is_file())[:40]} | \
+        ({"measures": json.loads(totals.read_text("utf-8"))} if totals.is_file() else {"problem": (done.stdout.strip().splitlines() or ["no totals"])[-1][:300]})
 
 
 def measure(root: Path, minutes: float, left: float) -> dict:
@@ -138,16 +209,17 @@ def measure(root: Path, minutes: float, left: float) -> dict:
     def time_left() -> float:
         return left - (time.monotonic() - began)
 
-    server = None if STAND_IN else _answers_ready()
+    server = None if STAND_IN or ONLY else _answers_ready()
     parts = [("face", lambda: face(folder, root, minutes, time_left() - 120, said))]
     if not STAND_IN:
         parts = [("answers", lambda: answers(folder, said)), *parts, ("same_face", lambda: same_face(root, said))]
-        if QUICK:  # step a: the film loads the face a second time; step c makes it
-            said["film"] = "left out in step a: step c makes it"
-        else:
-            parts.append(("film", lambda: film(folder, root, said)))
+        parts.append(("film", lambda: film(folder, root, said)))  # in step a one sentence long
+        if RECORD:
+            parts.append(("recording", lambda: recording(folder, root, time_left() - 60, said)))
     else:
         said["answers"] = said["film"] = "left out in practice: no card"
+    if ONLY:
+        parts = [(name, part) for name, part in parts if name == ONLY]
     for name, part in parts:
         if time_left() < 90:
             said[name] = "not begun: the wall of this step"

@@ -1,13 +1,17 @@
 """Prompt 14 on Modal: the steps a to f of part 4 of the owner's orders. The lead session starts every GPU step by hand; nothing here starts one by itself.
 
-    a  one very short run of each kind: the clip up_2 (17 pictures) and the live face for half a minute     1 dollar
-    b  all twelve clips of the first test, with the whole Wan 2.2 model, 20 steps with guidance, in one run 8 dollars
-    c  the live face for ten minutes in his own voice, the first word of ten answers, the same face, the film; then the live bridge for the recording   9 dollars
-    d  new tries for the clips that the judges sent back, with a better sentence or pose, at most two rounds   6 dollars
-    e  "Talk with Eitan": the live lesson on the card for the owner, at most 20 minutes                     3 dollars
-    f  100 steps of the look and the voice add-on, only if 1.50 dollars are left                              1.50 dollars
+    a  one very short run of each kind: the clip back_2 (9 pictures: the picture model, the whole Wan 2.2, the finishing), then ONE live container:
+       the face for half a minute, two answers, a one-sentence film, one call through the live bridge
+    b  all twelve clips of the first test, with the whole Wan 2.2 model, 20 steps with guidance, in one run (the middles first, Wan loaded once)
+    c  ONE run: the live face for ten minutes in his own voice over the chosen clips, the first word of ten answers, the same face, the film,
+       and the recording of HIS TALK (two minutes, two questions, one interruption)
+    d  new tries for the clips that the judges sent back, with a better sentence or pose, at most two rounds; then the film again if one of them is in it
+    e  "Talk with Eitan": the live lesson on the card for the owner, at most 20 minutes
+    f  100 steps of the voice add-on, only if its wall is left; the look add-on has no trainer yet
 
-The twelve new clips do not go into the avatar: they wait in <private>/rented/modal/runs/<run>/, beside the old ones, until the owner chooses.
+The dollar walls of the steps and of the month are the owner's budget: only in <private>/rented/modal/walls.json (cloud.walls), never in git.
+The twelve new clips do not go into the avatar by themselves: they wait in <private>/rented/modal/runs/<run>/, beside the old ones, until the owner chooses
+(python -m trainer gpu choose up_2=b-twelve,down_2=old,...).
 """
 from __future__ import annotations
 
@@ -18,16 +22,19 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 from ..contract import Avatar, Job
 from ..jobs import plan
 from ..lists import load
-from ..settings import data
+from ..settings import REPO, data
 from . import cloud
 
 FILL = ["clips-full", "pictures", "cutout", "between", "tip", "live-face", "live-face-ear", "voice", "small", "speech", "answers"]
-SHORT = "up_2"
+SHORT = "back_2"  # step a: a clip that needs a picture of its middle, so that the picture model runs once too
+UPLOADED = ("avatar.json", "kit.json", "poses", "clips", "cutouts", "lesson", "voices", "photos")  # what the run needs of an avatar
+FACES = ("head_front.png", "board_closeup.png")  # the photos that the service and the face may fall back on; the others stay on this PC
 SAMPLE = ("practice", "classroom")  # into /work/data, and from there into the data folder of the container  # the shortest of the twelve: 17 pictures
 
 
@@ -50,7 +57,7 @@ def twelve() -> list[str]:
     return ids
 
 
-def clip_jobs(a: Avatar, folder: Path, ids: list[str], run: str, changes: dict | None = None) -> Path:
+def clip_jobs(a: Avatar, folder: Path, ids: list[str], run: str, changes: dict | None = None, frames: int | None = None) -> Path:
     """The folders of the jobs, as trainer/service/runs.py makes them, in <private>/rented/modal/runs/<run>/jobs. `changes`: {clip: {"text": ..., "first": file, "last": file}}
     for a new try with a better sentence or pose picture."""
     rows = {r.id: (step, kind, r, needs, inputs, settings) for step, kind, r, needs, inputs, settings in plan._training(a, "modal") if kind == "clip.make" and step == "movements"}
@@ -65,6 +72,8 @@ def clip_jobs(a: Avatar, folder: Path, ids: list[str], run: str, changes: dict |
         if wanted.get("text"):
             settings["text"] = wanted["text"]
         settings["seed"] = int(wanted.get("seed", settings.get("seed", 1)))
+        if frames:  # step a: the same kind of clip, very short
+            settings["frames"] = min(int(settings.get("frames", frames)), frames)
         later = {}
         if (first := moves[id].get("backwards")) in names and not wanted:  # the same turn as one in this run, backwards: no picture is made for it
             for name in ("half", "writing"):
@@ -98,10 +107,19 @@ def upload_jobs(run: str, shown: Callable[[str], None] = print) -> None:
 
 
 def upload_avatar(folder: Path, shown: Callable[[str], None] = print) -> None:
-    """Everything of the avatar that the live lesson needs, without the photos that it does not need: into /work/avatars/<id>."""
+    """Only what the live lesson needs: the poses, the clips, the cut-outs, the lesson and the voices; of the photos only the two faces it may fall back on.
+    Into /work/avatars/<id>."""
+    def needed(where: str, names: list[str]) -> set[str]:
+        out = {n for n in names if n in ("events.jsonl", "raw.mkv") or n.endswith((".part", ".mkv"))}
+        if Path(where) == Path(folder):
+            out |= {n for n in names if n not in UPLOADED}
+        if Path(where).name == "photos":
+            out |= {n for n in names if n not in FACES}
+        return out
+
     with tempfile.TemporaryDirectory(prefix="trainer-modal-") as room:
         copy = Path(room) / folder.name
-        shutil.copytree(folder, copy, ignore=shutil.ignore_patterns("events.jsonl", "*.part", "raw.mkv", "try-*.mkv"))
+        shutil.copytree(folder, copy, ignore=needed)
         said = cloud.run_app("upload", {"from": str(copy), "to": f"avatars/{folder.name}"}, 1800, shown)
         if "problem" in said:
             raise cloud.Refused(said["problem"])
@@ -113,9 +131,12 @@ def upload_avatar(folder: Path, shown: Callable[[str], None] = print) -> None:
 
 
 def fetch(run: str, shown: Callable[[str], None] = print) -> dict:
-    """Everything of the run into <private>/rented/modal/runs/<run>/, and whether every file opens."""
-    to = cloud.folder() / "runs" / run / "came"
-    said = cloud.run_app("download", {"from": f"runs/{run}", "to": str(to)}, 3600, shown)
+    """Everything of the run into <private>/rented/modal/runs/<run>/, and whether every file opens. Never while a step runs: nobody looks at results then."""
+    with cloud.one_at_a_time():
+        if not cloud.proof(tries=1, volumes=False)["nothing_runs"]:
+            raise cloud.Refused("A step still runs at Modal: its results are fetched when it has ended.")
+        to = cloud.folder() / "runs" / run / "came"
+        said = cloud.run_app("download", {"from": f"runs/{run}", "to": str(to)}, 3600, shown)
     bad = [str(f.relative_to(to)) for f in to.rglob("*") if f.is_file() and not opens(f)]
     return {"folder": str(to), "files": said.get("files", 0), "do_not_open": bad}
 
@@ -153,7 +174,7 @@ def practise(shown: Callable[[str], None] = print, parts: tuple[str, ...] = ("cl
     a, folder = avatar()
     done = []
     if "clips" in parts:
-        clip_jobs(a, folder, [SHORT, "down_2"], "practice-clips")  # the turns need the picture model, too large for a processor
+        clip_jobs(a, folder, ["up_2", "down_2"], "practice-clips")  # the turns need the picture model, too large for a processor
         upload_jobs("practice-clips", shown)
         done.append(cloud.cpu_step("practice: two clips with the stand-in", "jobs", {"run": "practice-clips"}, shown))
     if "measure" in parts or "live" in parts:
@@ -207,43 +228,122 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+A_CLIP = 0.5  # the share of the wall of a for the clip (about 340 s); the rest of the wall for the live container (about 420 s)
+FILM_CLIPS = ("to_board_1", "write2_1")  # as in live_measure.py
+LOOK_WAITS = ("The look add-on waits: no tool runs the job look.train (trainer/tools.py has no program for it; trainer/jobs/plan.py only plans it). "
+              "It comes with prompt 15.")
+
+
+def voice_jobs(a: Avatar, folder: Path, run: str) -> Path:
+    """Step f: the training text in his chosen voice, then 100 steps of the voice add-on on it, in one run (the second job takes the reading of the first)."""
+    rows = {kind: (step, kind, r, needs, inputs, settings) for step, kind, r, needs, inputs, settings in plan._training(a, "modal") if kind in ("voice.read", "voice.train")}
+    root = cloud.folder() / "runs" / run / "jobs"
+    shutil.rmtree(root, ignore_errors=True)
+    for n, kind in enumerate(("voice.read", "voice.train"), 1):
+        step, kind, r, needs, inputs, settings = rows[kind]
+        to = root / f"{n:02d}-{r.id}"
+        (to / "in").mkdir(parents=True)
+        job = Job(id=f"{a.id}.{step}.{r.id}.{run}", avatar=a.id, place="modal", kind=kind, step=step, item=r.id, name=r.name, attempt=r.tries + 1, needs=[], inputs={},
+                  settings=dict(settings) | ({"most": 100} if kind == "voice.train" else {}), memory_gb=80, minutes=round(plan.seconds(kind, "modal") / 60, 2))
+        for name, file in inputs.items():
+            if name == "sound":  # made by the first job of this run
+                job.inputs[name] = "reading.zip"
+                (to / "needs.json").write_text(json.dumps({"reading.zip": f"01-{rows['voice.read'][2].id}/out/reading.zip"}), "utf-8")
+                continue
+            if not file or not (folder / file).is_file():
+                raise cloud.Refused(f"A file for {kind} is missing: {name}.")
+            job.inputs[name] = f"{name}{Path(file).suffix}"
+            shutil.copyfile(folder / file, to / "in" / job.inputs[name])
+        (to / "job.json").write_text(job.model_dump_json(indent=1), "utf-8")
+    return root
+
+
+def choose(words: list[str]) -> dict:
+    """After b (or d) is fetched and judged: clip=run takes the new try of that run into the avatar as its next try and uses it; clip=old keeps what it has.
+    The old tries stay. Then c and e use what is chosen (it goes up with the avatar)."""
+    a, folder = avatar()
+    book, said = cloud.ledger(), {}
+    raw = json.loads((folder / "avatar.json").read_text("utf-8"))
+    for word in ",".join(words).split(","):
+        clip, _, run = word.partition("=")
+        if not clip or not run:
+            continue
+        if run == "old":
+            said[clip] = "old"
+            continue
+        done = next((d for d in (cloud.folder() / "runs" / run / "came" / "done").glob(f"*-{clip}") if (d / "out").is_dir()), None)
+        if done is None or not (done / "out" / "clip.mp4").is_file():
+            raise cloud.Refused(f"{run} has no finished {clip} on this PC: python -m trainer gpu fetch {run}")
+        tries = sorted((folder / "clips" / clip).glob("try-*"))
+        to = folder / "clips" / clip / f"try-{len(tries) + 1:02d}"
+        to.mkdir(parents=True)
+        for f in (done / "out").iterdir():
+            if f.is_file() and f.suffix != ".mkv":
+                shutil.copyfile(f, to / f.name)
+        for m in raw["movements"]:
+            if m["id"] == clip:
+                m.update(file=f"clips/{clip}/{to.name}/clip.mp4", state="done", practice=False, tries=len(tries) + 1, word="good", again="", problem="",
+                         at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"))
+                if (to / "clip.webp").is_file():
+                    m["preview"] = f"clips/{clip}/{to.name}/clip.webp"
+        said[clip] = f"{run} as {to.name}"
+    (folder / "avatar.json").write_text(json.dumps(raw, indent=1, ensure_ascii=False), "utf-8")
+    book.setdefault("chosen", {}).update(said)
+    cloud._save(book)
+    return said
+
+
 def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | None = None, changes: dict | None = None, minutes: float = 10,
-         command: list[str] | None = None) -> list[dict]:
+         command: list[str] | None = None, compiled: bool = False) -> list[dict]:
     """One step of the lead session. Each piece runs in its wall and ends with everything stopped and the proof."""
     a, folder = avatar()
-    if name == "a":
-        clip_jobs(a, folder, [SHORT], "a-clip")
+    if name == "a":  # each kind once and very short: the picture model (a middle), the whole video model, the finishing; then in ONE live container the face, two answers, a short film and the bridge
+        clip_jobs(a, folder, [SHORT], "a-clip", frames=9)
         upload_jobs("a-clip", shown)
         upload_avatar(folder, shown)
-        return [cloud.gpu_step("a", "jobs", {"run": "a-clip"}, shown, dollars=0.6),
-                cloud.gpu_step("a", "measure", {"run": "a-live", "minutes": 0.5, "quick": True}, shown)]
+        return [cloud.gpu_step("a", "jobs", {"run": "a-clip"}, shown, dollars=A_CLIP * cloud.STEPS["a"]),
+                live("a", None, shown, minutes=0, measure={"minutes": 0.5, "compiled": compiled})]
     if name == "b":
         clip_jobs(a, folder, twelve(), "b-twelve")
         upload_jobs("b-twelve", shown)
         return [cloud.gpu_step("b", "jobs", {"run": "b-twelve"}, shown)]
-    if name == "c":
+    if name == "c":  # ONE run: ten minutes of the face, the answers, the same face, the film, and the recording of HIS TALK
+        if not (REPO / "trainer/live/students.py").is_file():
+            raise cloud.Refused("Step c waits for the recorder of HIS TALK (trainer/live/students.py of M20): merge main into this copy first.")
+        if not cloud.ledger().get("chosen"):
+            raise cloud.Refused("Step c puts the face over the best clips: first fetch b, let the judges look, then: python -m trainer gpu choose up_2=b-twelve,down_2=old,...")
         upload_avatar(folder, shown)
-        done = [cloud.gpu_step("c", "measure", {"run": "c-live", "minutes": minutes}, shown, dollars=4.0)]
-        if command:
-            done.append(live("c", command, shown, minutes=12))
-        return done
+        return [cloud.gpu_step("c", "measure", {"run": "c-live", "minutes": minutes, "record": True, "compiled": True}, shown)]
     if name == "d":
         book = cloud.ledger()
         rounds = sum(s["step"] == "d" for s in book["steps"] if s["word"] == "jobs")
         if not clips:
             raise cloud.Refused("Step d needs the clips that the judges sent back: --clips wait_1,ask_1")
+        if clips == ["film"]:  # after the new tries are fetched, judged and chosen: the film again, if one of its clips was made again
+            seen = set(json.loads((cloud.folder() / "runs/c-live/came/measured.json").read_text("utf-8")).get("film", {}).get("clips", {})) \
+                if (cloud.folder() / "runs/c-live/came/measured.json").is_file() else set(FILM_CLIPS)
+            again = {c for s in cloud.ledger()["steps"] if s["step"] == "d" and s["word"] == "jobs" for c in s.get("clips", [])}
+            if not seen & again:
+                raise cloud.Refused(f"No clip of the film ({', '.join(sorted(seen))}) was made again: the film stays.")
+            upload_avatar(folder, shown)
+            return [cloud.gpu_step("d", "measure", {"run": "d-film", "minutes": 0, "only": "film"}, shown)]
         run = f"d{rounds + 1}-again"
         clip_jobs(a, folder, clips, run, changes)
         upload_jobs(run, shown)
-        return [cloud.gpu_step("d", "jobs", {"run": run}, shown)]
+        return [cloud.gpu_step("d", "jobs", {"run": run, "clips": clips}, shown)]
     if name == "e":
         return [live("e", command, shown, minutes=cloud.LIVE_MINUTES)]
-    if name == "f":
-        raise cloud.Refused("Step f waits: the look add-on has no trainer yet (prompt 15), and the voice add-on needs the voice text of step 6, which Eitan does not have.")
+    if name == "f":  # 100 steps of each add-on that has a trainer in this repository: the voice (voice.read, then voice.train). The look has none: said, not faked
+        voice_jobs(a, folder, "f-voice")
+        upload_jobs("f-voice", shown)
+        done = [cloud.gpu_step("f", "jobs", {"run": "f-voice"}, shown)]
+        done.append({"look": LOOK_WAITS})
+        return done
     raise cloud.Refused(f"There is no step {name}: a to f.")
 
 
-def live(name: str, command: list[str] | None, shown: Callable[[str], None] = print, minutes: float = 20, wait: Callable[[], None] | None = None) -> dict:
+def live(name: str, command: list[str] | None, shown: Callable[[str], None] = print, minutes: float = 20, wait: Callable[[], None] | None = None,
+         practice: bool = False, measure: dict | None = None) -> dict:
     """The live bridge on the card and the tunnel on this PC. `command` runs while it is open, with TRAINER_FACE and TRAINER_REMOTE pointing through the tunnel;
     without one it stays open until Enter is pressed, the minutes are over, or the wall is reached."""
     import os
@@ -266,6 +366,8 @@ def live(name: str, command: list[str] | None, shown: Callable[[str], None] = pr
                 done["command"] = subprocess.run(command, env=env).returncode
             elif wait:
                 wait()
+            elif measure is not None:  # step a: the service on the card answers through the tunnel once, then it ends
+                done["through_the_tunnel"] = _ask_through(ports["service"], 180)
             else:
                 shown("Press Enter to end it.")
                 sys.stdin.readline()
@@ -274,11 +376,15 @@ def live(name: str, command: list[str] | None, shown: Callable[[str], None] = pr
                 program.stdin.close()
 
     seconds = minutes * 60
+    if practice:  # the same way without a card, with the stand-ins: a few cents of the practice dollar
+        entry = cloud.cpu_step(f"practice: the way of {name} without a card", "live", {"run": f"practice-{name}", "ports": ports, "deadline": seconds + 240}
+                               | ({"measure": measure} if measure else {}), looked)
+        return entry | {k: done[k] for k in ("command", "through_the_tunnel") if k in done}
     book = cloud.ledger()
     parts, r = cloud.bill_parts(), cloud.rates()
     so_far = cloud.spent(book, parts["all"], parts["volumes"])
     most = cloud.wall(name, so_far, book, cloud.stored_dollars(book, r, parts))
     hourly = cloud.per_hour(cloud.rates(), gpu=True)
-    dollars = min(most, (seconds + 240) / 3600 * hourly / cloud.SHARE)  # the minutes, and four for starting
-    entry = cloud.gpu_step(name, "live", {"run": f"{name}-live", "ports": ports}, looked, dollars=dollars)
-    return entry | ({"command": done["command"]} if "command" in done else {})
+    dollars = most if measure else min(most, (seconds + 240) / 3600 * hourly / cloud.SHARE)  # the minutes, and four for starting; a: what is left of its wall
+    entry = cloud.gpu_step(name, "live", {"run": f"{name}-live", "ports": ports} | ({"measure": measure} if measure else {}), looked, dollars=dollars)
+    return entry | {k: done[k] for k in ("command", "through_the_tunnel") if k in done}

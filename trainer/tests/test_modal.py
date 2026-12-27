@@ -11,6 +11,25 @@ from unittest import mock
 from trainer.gpu import cloud, keys
 
 APP = Path(cloud.APP)
+# Made-up walls: the owner's real ones stay out of git, in the private folder (cloud.walls).
+WALLS = {"month": 38.0, "steps": {"a": 2.0, "b": 10.0, "c": 12.0, "d": 8.0, "e": 6.0, "f": 2.0}, "up_to": {"a": 2.0, "b": 12.0, "c": 24.0, "d": 32.0, "e": 38.0},
+         "practice": 2.0}
+_WALLS_ROOM = None
+
+
+def setUpModule() -> None:
+    import tempfile
+
+    global _WALLS_ROOM
+    _WALLS_ROOM = tempfile.TemporaryDirectory()
+    file = Path(_WALLS_ROOM.name) / "walls.json"
+    file.write_text(json.dumps(WALLS), "utf-8")
+    os.environ["TRAINER_MODAL_WALLS"] = str(file)
+
+
+def tearDownModule() -> None:
+    os.environ.pop("TRAINER_MODAL_WALLS", None)
+    _WALLS_ROOM.cleanup()
 
 
 def _decorators(tree: ast.Module) -> dict[str, list[ast.Call]]:
@@ -80,28 +99,40 @@ class Walls(unittest.TestCase):
         return {"month": "2026-12", "start": 0.0, "steps": [], "practice": [], "judged": {}} | more
 
     def test_each_step_its_wall_and_the_rest_goes_on(self) -> None:
-        self.assertEqual(cloud.wall("a", 0, self.book()), 1.0)
-        self.assertAlmostEqual(cloud.wall("b", 0.4, self.book()), 8.6)  # what a left over goes to b
-        self.assertAlmostEqual(cloud.wall("c", 9.0, self.book()), 9.0)
-        self.assertAlmostEqual(cloud.wall("d", 20.0, self.book()), 4.0)
+        self.assertEqual(cloud.wall("a", 0, self.book()), 2.0)
+        self.assertAlmostEqual(cloud.wall("b", 0.4, self.book()), 11.6)  # what a left over goes to b
+        self.assertAlmostEqual(cloud.wall("c", 12.0, self.book()), 12.0)
+        self.assertAlmostEqual(cloud.wall("d", 28.0, self.book()), 4.0)
 
-    def test_three_dollars_always_stay_for_e(self) -> None:
+    def test_the_wall_of_e_always_stays(self) -> None:
         book = self.book(start=0.0, practice=[{"dollars": 0.6}])
-        self.assertAlmostEqual(cloud.wall("d", 23.6, book), 0.4)  # 27 - 3 - 23.6
-        self.assertEqual(cloud.wall("e", 23.6, book), 0.0)  # not before the judges said "c good"
+        self.assertAlmostEqual(cloud.wall("d", 31.6, book), 0.4)  # 38 - 6 - 31.6
+        self.assertEqual(cloud.wall("e", 31.6, book), 0.0)  # not before the judges said "c good"
         book["judged"]["c"] = "good"
-        self.assertAlmostEqual(cloud.wall("e", 23.6, book), 3.4)
+        self.assertAlmostEqual(cloud.wall("e", 31.6, book), 6.4)
 
-    def test_f_only_with_one_and_a_half_dollars_left(self) -> None:
-        self.assertEqual(cloud.wall("f", 22.6, self.book()), 0.0)
-        self.assertEqual(cloud.wall("f", 22.5, self.book()), 1.5)
+    def test_f_only_with_its_wall_left(self) -> None:
+        self.assertEqual(cloud.wall("f", 30.1, self.book()), 0.0)
+        self.assertEqual(cloud.wall("f", 30.0, self.book()), 2.0)
+
+    def test_without_the_private_walls_nothing_starts(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as room, mock.patch.dict(os.environ, TRAINER_MODAL_WALLS=str(Path(room) / "none.json")):
+            with self.assertRaises(cloud.Refused):
+                cloud.wall("a", 0, self.book())
+            with self.assertRaises(cloud.Refused):
+                cloud.MONTH  # noqa: B018
+        text = (Path(cloud.__file__)).read_text("utf-8") + (Path(cloud.__file__).parent / "prompt14.py").read_text("utf-8")
+        for real in ("MONTH = 27", '"b": 8.0', '"e": 3.0'):
+            self.assertNotIn(real, text)  # the owner's walls are not in the code
 
     def test_d_at_most_two_rounds(self) -> None:
         done = [{"step": "d", "word": "jobs", "dollars": 0.1}] * 2
         self.assertEqual(cloud.wall("d", 10, self.book(steps=done)), 0.0)
 
     def test_nothing_beyond_the_month(self) -> None:
-        self.assertEqual(cloud.wall("b", 27.5, self.book()), 0.0)
+        self.assertEqual(cloud.wall("b", 38.5, self.book()), 0.0)
 
     def test_seconds_of_a_wall(self) -> None:
         hourly = cloud.per_hour({"gpu": 3.39, "cpu": 0.0473, "memory": 0.008, "storage": 0.09}, gpu=True)
@@ -238,10 +269,10 @@ class Storage(unittest.TestCase):
 
     def test_the_month_keeps_the_volumes(self) -> None:
         book = self.book()
-        self.assertEqual(cloud.wall("e", 26.0, book), 1.0)
-        self.assertEqual(cloud.wall("e", 26.0, book, stored=0.75), 0.25)
-        self.assertEqual(cloud.wall("d", 17.0, book, stored=1.2), 27 - 3 - 17 - 1.2)  # the step walls stay, the month gives less
-        self.assertEqual(cloud.wall("f", 22.0, book, stored=1.2), 0.0)
+        self.assertEqual(cloud.wall("e", 37.0, book), 1.0)
+        self.assertEqual(cloud.wall("e", 37.0, book, stored=0.75), 0.25)
+        self.assertEqual(cloud.wall("d", 25.0, book, stored=1.2), 38 - 6 - 25 - 1.2)  # the step walls stay, the month gives less
+        self.assertEqual(cloud.wall("f", 29.0, book, stored=1.2), 0.0)
 
 
 class OneAtATime(unittest.TestCase):
@@ -297,7 +328,7 @@ class OneAtATime(unittest.TestCase):
         during = seen["during"][0]
         self.assertTrue(during["open"])
         self.assertEqual(during["dollars"], during["reserved"])
-        self.assertEqual(during["dollars"], 9.0 - 0.5)  # what a left over goes on to b
+        self.assertEqual(during["dollars"], 12.0 - 0.5)  # what a left over goes on to b
         self.assertFalse(done["open"])
         self.assertLess(done["dollars"], 0.01)
         self.assertEqual(done["call_id"], "fc-123")
@@ -343,7 +374,302 @@ class OneAtATime(unittest.TestCase):
         self.assertIn("no network", done["answer"]["problem"])
 
 
+    def test_step_e_from_the_page_stops_and_proves_in_its_thread(self) -> None:
+        """The page runs e in a thread of its own: no signal there, and the page shows Modal's real list, not a sentence."""
+        import time as clock
+
+        from trainer.gpu import talk
+
+        book = cloud.ledger()
+        book["judged"] = {"c": "good"}
+        cloud._save(book)
+        stops = []
+        quiet = {"nothing_runs": True, "apps_running": [], "containers": 0}
+        with mock.patch.object(cloud, "proof", return_value=quiet), mock.patch.object(cloud, "stop_all", side_effect=lambda: stops.append(1) or []), \
+                mock.patch.object(cloud, "bill_parts", return_value={"all": 0.0, "volumes": 0.0}), mock.patch.object(cloud, "rates", return_value=self._rates()), \
+                mock.patch.object(cloud, "run_app", return_value={"live": "ended"}), mock.patch.object(talk.Talk, "_pages", return_value=""):
+            page = talk.Talk()
+            page.start()
+            for _ in range(100):
+                if page.state in ("ended", "unproved"):
+                    break
+                clock.sleep(0.05)
+        self.assertEqual(page.state, "ended")
+        self.assertTrue(page.show()["proof"]["nothing_runs"])
+        self.assertEqual(stops, [1])
+        line = cloud.ledger()["steps"][-1]
+        self.assertEqual((line["step"], line["word"], line["open"], line["nothing_runs"]), ("e", "live", False, True))
+
+    def test_the_page_says_so_when_the_proof_fails(self) -> None:
+        import time as clock
+
+        from trainer.gpu import talk
+
+        running = {"nothing_runs": False, "apps_running": ["uavatar-m01 ephemeral"], "containers": 1}
+        with mock.patch.object(cloud, "proof", return_value=running), mock.patch.object(cloud, "stop_all", return_value=[]), \
+                mock.patch.object(cloud, "bill_parts", return_value={"all": 0.0, "volumes": 0.0}), mock.patch.object(cloud, "rates", return_value=self._rates()), \
+                mock.patch.object(cloud, "run_app") as started, mock.patch.object(talk.Talk, "numbers", return_value={"allowed": True}):
+            page = talk.Talk()
+            page.start()
+            for _ in range(100):
+                if page.state in ("ended", "unproved"):
+                    break
+                clock.sleep(0.05)
+        self.assertEqual(page.state, "unproved")
+        started.assert_not_called()  # something ran already: e did not begin
+
+
+class Upload(unittest.TestCase):
+    def test_only_what_the_run_needs_leaves_this_pc(self) -> None:
+        import tempfile
+
+        from trainer.gpu import prompt14
+
+        with tempfile.TemporaryDirectory() as room:
+            a = Path(room) / "eitan"
+            for f in ("avatar.json", "events.jsonl", "consent/form.pdf", "photos/head_front.png", "photos/body_45_left.png", "photos/board_closeup.png",
+                      "poses/face/try-01/pose.png", "clips/up_2/try-01/clip.mp4", "clips/up_2/try-01/raw.mkv", "lesson/try-01/s01.wav", "voices/calm/voice.wav"):
+                (a / f).parent.mkdir(parents=True, exist_ok=True)
+                (a / f).write_text("x")
+            sent = []
+
+            def upload(word, order, seconds, shown, **k):
+                sent.extend(str(f.relative_to(order["from"])).replace("\\", "/") for f in Path(order["from"]).rglob("*") if f.is_file())
+                return {}
+
+            with mock.patch.object(cloud, "run_app", side_effect=upload), mock.patch.object(prompt14, "SAMPLE", ()):
+                prompt14.upload_avatar(a, lambda _: None)
+        self.assertEqual(sorted(sent), ["avatar.json", "clips/up_2/try-01/clip.mp4", "lesson/try-01/s01.wav", "photos/board_closeup.png", "photos/head_front.png",
+                                        "poses/face/try-01/pose.png", "voices/calm/voice.wav"])
+
+
+class MiddlesFirst(unittest.TestCase):
+    """b: the picture model makes every middle first, then the video model is loaded once (part 4: one run, the model loaded only once)."""
+
+    def test_the_middle_becomes_an_input_and_the_clip_asks_no_picture(self) -> None:
+        import tempfile
+
+        from trainer.contract import Job
+        from trainer.steps import clips
+
+        with tempfile.TemporaryDirectory() as room:
+            given = Path(room) / "in"
+            given.mkdir()
+            for name in ("first.png", "front.png", "looking.png"):
+                (given / name).write_bytes(b"x")
+            made = Path(room) / "made.png"
+            made.write_bytes(b"middle")
+            job = Job(id="j", avatar="eitan", place="modal", kind="clip.make", step="movements", item="back_2", name="back", attempt=1, needs=[],
+                      inputs={"first": "first.png", "front": "front.png", "looking": "looking.png"}, settings={"there_and_back": True, "seed": 3, "frames": 49},
+                      memory_gb=80, minutes=1)
+            with mock.patch.object(clips.look_back, "make", return_value=made) as make:
+                self.assertTrue(clips.middle_first(job, given))
+                self.assertFalse(clips.middle_first(job, given))  # once only
+            self.assertEqual(make.call_count, 1)
+            self.assertEqual(job.inputs["middle"], "middle.png")
+            self.assertEqual((given / "middle.png").read_bytes(), b"middle")
+            back = Job(id="k", avatar="eitan", place="modal", kind="clip.make", step="movements", item="to_class_1", name="turn", attempt=1, needs=[],
+                       inputs={"first": "first.png", "turn": "turn.mkv"}, settings={"seed": 1, "frames": 49}, memory_gb=80, minutes=1)
+            self.assertFalse(clips.middle_first(back, given))
+
+
+class Steps(unittest.TestCase):
+    def test_the_film_is_the_speaking_face_then_his_clips_before_the_classroom(self) -> None:
+        import subprocess
+        import tempfile
+
+        import imageio_ffmpeg
+        import numpy as np
+
+        from trainer.gpu import live_measure
+
+        ff = imageio_ffmpeg.get_ffmpeg_exe()
+        with tempfile.TemporaryDirectory() as room:
+            speaking, clip, out = Path(room) / "face.mp4", Path(room) / "clip.mp4", Path(room) / "film.mp4"
+            subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "testsrc=size=128x128:rate=25:duration=1", "-f", "lavfi", "-i", "sine=duration=1",
+                            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(speaking)], check=True)
+            writer = imageio_ffmpeg.write_frames(str(clip), (64, 128), fps=25, macro_block_size=8)
+            writer.send(None)
+            for n in range(10):
+                f = np.zeros((128, 64, 3), np.uint8)
+                f[:64] = (0, 175, 63)
+                f[64 + 16:64 + 48, 16:48] = 255  # the mask below: the person in the middle
+                writer.send(f.tobytes())
+            writer.close()
+            live_measure.joined(speaking, [clip], Path(room) / "none.png", out)
+            frames, seconds = imageio_ffmpeg.count_frames_and_secs(str(out))
+        self.assertAlmostEqual(seconds, 1.4, delta=0.15)
+        self.assertGreaterEqual(frames, 33)
+
+    def test_f_reads_then_trains_100_steps_in_one_run(self) -> None:
+        import tempfile
+        from types import SimpleNamespace
+
+        from trainer.gpu import prompt14
+
+        a = SimpleNamespace(id="eitan")
+        read, train = SimpleNamespace(id="voice_text", name="text", tries=0), SimpleNamespace(id="voice_addon", name="add-on", tries=0)
+        rows = [("voice", "voice.read", read, [], {"voice": "voices/calm/voice.wav"}, {}),
+                ("voice", "voice.train", train, ["others/voice_text"], {"voice": "voices/calm/voice.wav", "sound": ""}, {})]
+        with tempfile.TemporaryDirectory() as room:
+            folder = Path(room) / "eitan"
+            (folder / "voices/calm").mkdir(parents=True)
+            (folder / "voices/calm/voice.wav").write_bytes(b"x")
+            with mock.patch.object(prompt14.plan, "_training", return_value=rows), mock.patch.object(cloud, "folder", return_value=Path(room) / "modal"):
+                root = prompt14.voice_jobs(a, folder, "f-voice")
+            second = json.loads((root / "02-voice_addon/job.json").read_text("utf-8"))
+            self.assertEqual(second["settings"]["most"], 100)
+            self.assertEqual(second["inputs"]["sound"], "reading.zip")
+            self.assertEqual(json.loads((root / "02-voice_addon/needs.json").read_text("utf-8")), {"reading.zip": "01-voice_text/out/reading.zip"})
+            self.assertTrue((root / "01-voice_text/in/voice.wav").is_file())
+
+    def test_c_waits_for_the_recorder_and_for_the_choice(self) -> None:
+        import tempfile
+
+        from trainer.gpu import prompt14
+
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(prompt14, "avatar", return_value=(None, Path(room))), \
+                mock.patch.object(prompt14, "REPO", Path(room)), mock.patch.object(cloud, "gpu_step") as started:
+            with self.assertRaises(cloud.Refused) as said:
+                prompt14.step("c")
+            self.assertIn("students.py", str(said.exception))
+            (Path(room) / "trainer/live").mkdir(parents=True)
+            (Path(room) / "trainer/live/students.py").write_text("")
+            with mock.patch.object(cloud, "ledger", return_value={"steps": [], "practice": []}), self.assertRaises(cloud.Refused) as said:
+                prompt14.step("c")
+            self.assertIn("choose", str(said.exception))
+        started.assert_not_called()
+
+    def test_f_says_why_the_look_waits(self) -> None:
+        from trainer import tools
+        from trainer.gpu import prompt14
+
+        kinds = {k for t in tools.TOOLS.values() for k in t.kinds}
+        self.assertIn("voice.train", kinds)  # the voice add-on has its trainer: f runs it
+        self.assertNotIn("look.train", kinds)  # the look add-on has none: f says so
+        self.assertIn("look.train", prompt14.LOOK_WAITS)
+
+
 class TalkPage(unittest.TestCase):
+    def test_the_buttons_are_found_by_id_and_hidden_means_hidden(self) -> None:
+        import re
+
+        from trainer.gpu import talk
+
+        script = talk.PAGE.split("<script>")[1]
+        ids = re.findall(r'id="(\w+)"', talk.PAGE)
+        self.assertIn("endBtn", ids)
+        for name in ids + ["stop", "start"]:  # an element is never reached by its id as a global name: window.stop() is not the button
+            self.assertIsNone(re.search(rf"(?<![\w.$\"']){name}\.", script), name)
+        self.assertIn("[hidden]{display:none!important}", talk.PAGE)
+        self.assertIn('go.removeAttribute("href")', script)  # no stale address after the end
+
+    def test_every_text_in_three_languages_and_every_reason_said(self) -> None:
+        import re
+
+        from trainer.gpu import talk
+
+        self.assertEqual(set(talk.TEXTS["en"]), set(talk.TEXTS["he"]))
+        self.assertEqual(set(talk.TEXTS["en"]), set(talk.TEXTS["ar"]))
+        code = Path(talk.__file__).read_text("utf-8")
+        for why in set(re.findall(r'"(judges|wall|numbers|refused|lost|broken|time)"', code)):
+            self.assertIn(f"why_{why}", talk.TEXTS["he"])
+        for lang in ("en", "he", "ar"):
+            self.assertIn("GPU", talk.TEXTS[lang]["price"])  # a graphics card, not a ticket
+            self.assertIn("AI", talk.TEXTS[lang]["ai"] + talk.TEXTS[lang]["photo"]) if lang != "ar" else self.assertIn("الذكاء الاصطناعي", talk.TEXTS[lang]["ai"])
+
+    def _ended(self, live, proof=None) -> "talk.Talk":
+        import time as clock
+
+        from trainer.gpu import talk
+
+        quiet = proof or {"nothing_runs": True, "apps_running": [], "containers": 0}
+        with mock.patch.object(cloud, "proof", return_value=quiet), mock.patch.object(cloud, "stop_all", return_value=[]), \
+                mock.patch.object(talk.Talk, "numbers", return_value={"allowed": True}), mock.patch.object(talk.Talk, "_live", live), \
+                mock.patch.object(talk.Talk, "_pages", return_value="http://127.0.0.1:1/#teacher/eitan"):
+            page = talk.Talk()
+            page.start()
+            for _ in range(200):
+                if page.state in ("ended", "unproved"):
+                    break
+                clock.sleep(0.02)
+            return page
+
+    def test_a_lost_line_a_refusal_and_a_failed_proof_are_said(self) -> None:
+        def lost(self, looked):
+            looked("Open: the service on the card answers at http://127.0.0.1:5999, the face at 127.0.0.1:6000.")
+            raise RuntimeError("the tunnel broke: connection reset")
+
+        def refused(self, looked):
+            raise cloud.Refused("Step e does not begin.")
+
+        def gone(self, looked):
+            looked("Open: the service on the card answers at http://127.0.0.1:5999, the face at 127.0.0.1:6000.")
+            return {"proof": {"nothing_runs": True}}
+
+        page = self._ended(lost)
+        self.assertEqual((page.state, page.why), ("ended", "lost"))
+        self.assertIn("connection reset", page.show()["detail"])
+        self.assertEqual(page.show()["page"], "")  # the address of the stopped pages is gone
+        page = self._ended(refused)
+        self.assertEqual((page.state, page.why, page.detail), ("ended", "refused", "Step e does not begin."))
+        page = self._ended(gone)  # the card went away without the button: said, not hidden
+        self.assertEqual((page.state, page.why), ("ended", "lost"))
+        page = self._ended(lost, proof={"nothing_runs": False, "apps_running": ["x"], "containers": 1})
+        self.assertEqual(page.state, "unproved")  # never "ended" without Modal's proof
+
+    def test_end_now_ends_and_is_never_ended_before_the_proof(self) -> None:
+        import threading
+        import time as clock
+
+        from trainer.gpu import talk
+
+        gate = threading.Event()
+
+        def live(self, looked):
+            looked("Open: the service on the card answers at http://127.0.0.1:5999, the face at 127.0.0.1:6000.")
+            self._wait()
+            gate.wait(5)  # stopping and the proof take a while
+            return {"proof": {"nothing_runs": True}}
+
+        with mock.patch.object(cloud, "proof"), mock.patch.object(cloud, "stop_all"), mock.patch.object(talk.Talk, "numbers", return_value={"allowed": True}), \
+                mock.patch.object(talk.Talk, "_live", live), mock.patch.object(talk.Talk, "_pages", return_value="http://127.0.0.1:1/#teacher/eitan"):
+            page = talk.Talk()
+            page.start()
+            for _ in range(100):
+                if page.state == "ready":
+                    break
+                clock.sleep(0.02)
+            self.assertEqual(page.show()["page"], "http://127.0.0.1:1/#teacher/eitan")
+            page.stop()
+            clock.sleep(1.5)
+            self.assertEqual(page.state, "ending")  # not "ended" before the proof
+            gate.set()
+            for _ in range(100):
+                if page.state == "ended":
+                    break
+                clock.sleep(0.02)
+        self.assertEqual((page.state, page.asked, page.why), ("ended", "stop", ""))
+
+    def test_spent_shows_an_open_line_and_what_it_reserves(self) -> None:
+        import contextlib
+        import io
+        import tempfile
+
+        from trainer.gpu import __main__ as gpu
+
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(cloud, "folder", return_value=Path(room)), \
+                mock.patch.object(cloud, "bill_parts", return_value={"all": 0.2, "volumes": 0.0}), \
+                mock.patch.object(cloud, "rates", return_value={"gpu": 3.39, "cpu": 0.0473, "memory": 0.008, "storage": 0.09}):
+            cloud._save({"month": f"{cloud.datetime.now():%Y-%m}", "start": 0.0, "judged": {}, "steps": [], "practice": [
+                {"id": "practice-live-1", "what": "practice: the way of e", "word": "live", "open": True, "reserved": 0.05, "dollars": 0.05, "began": "2026-12-27 04:46:42"}]})
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(gpu.main(["spent"]), 0)
+        said = json.loads(out.getvalue())
+        self.assertEqual(said["reserved_while_open"], 0.05)
+        self.assertIsNone(said["practice"][0]["seconds"])
+
     def test_only_this_page_starts_the_card(self) -> None:
         from trainer.gpu import talk
 

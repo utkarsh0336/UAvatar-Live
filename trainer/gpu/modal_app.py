@@ -174,6 +174,7 @@ def jobs(run: str, deadline: float) -> dict:
     watch, said = Watch(root, deadline, HAND.put_down), {}
     _say(root, f"start {watch.starts}, {watch.before:.0f} s used before, wall {deadline:.0f} s")
     try:
+        _middles_first(root, watch, said)
         for job in sorted(p for p in (root / "jobs").iterdir() if p.is_dir()):
             done = root / "done" / job.name
             if (done / "result.json").is_file() and not json.loads((done / "result.json").read_text("utf-8")).get("error"):
@@ -200,6 +201,25 @@ def jobs(run: str, deadline: float) -> dict:
         HAND.put_down()
         watch.end("ended by the wall" if watch.state == "ended by the wall" else "finished")
     return said
+
+
+def _middles_first(root: Path, watch, said: dict) -> None:
+    """Every picture of a middle that the clips of this run need, before the first clip: the picture model is loaded once, then the video model once for all."""
+    from trainer.contract import Job
+    from trainer.steps import clips
+
+    for job in sorted(p for p in (root / "jobs").iterdir() if p.is_dir()):
+        if (root / "done" / job.name / "result.json").is_file() or watch.over():
+            continue
+        task = Job.model_validate_json((job / "job.json").read_text("utf-8"))
+        try:
+            if clips.middle_first(task, job / "in"):
+                (job / "job.json").write_text(task.model_dump_json(indent=1), "utf-8")
+                commit()
+                _say(root, f"{job.name}: the picture of the middle is made")
+        except Exception as e:  # noqa: BLE001 - the clip itself says it again when it begins
+            said[job.name + " middle"] = f"{type(e).__name__}: {e}".splitlines()[0]
+            _say(root, f"{job.name}: no middle picture: {said[job.name + ' middle']}")
 
 
 # --- the live face, the voice and the answers on one card: measured without a person, then the 20 second film ---
@@ -244,6 +264,14 @@ class Live:
         self.programs: list[subprocess.Popen] = []
         self.watch = Watch(self.root, float(order["deadline"]), self._end_all, order.get("call", ""))
         _say(self.root, f"live start {self.watch.starts}, wall {self.watch.deadline:.0f} s")
+        if (first := order.get("measure")) and self.watch.starts == 1:  # step a: in this one container first the short measure (face, answers, film), then the bridge
+            flags = {"TRAINER_MEASURE_QUICK": "1"} | ({"TRAINER_MEASURE_COMPILED": "1"} if first.get("compiled") else {})
+            left = max(60.0, self.watch.deadline - SAFE - self.watch.used() - 90)  # a minute and a half stays for one call through the bridge
+            measured = subprocess.Popen([sys.executable, "-m", "trainer.gpu.live_measure", str(self.root), str(first.get("minutes", 0.5)), str(left)], cwd="/repo",
+                                        env=os.environ | flags)
+            self.programs.append(measured)
+            measured.wait()
+            commit()
         left = max(60.0, self.watch.deadline - SAFE - self.watch.used())
         self.programs.append(subprocess.Popen([sys.executable, "-m", "trainer.gpu.live_measure", str(self.root), "0", str(left), "serve"], cwd="/repo"))
 
@@ -336,6 +364,12 @@ def main(word: str, order: dict) -> dict:
         token = tokens.create(name="uavatar-m01-live")
         tokens.allow(token.token_id, order.get("environment", "main"))  # a new token is scoped: it opens nothing until it is allowed for the environment
         return {"key": token.token_id, "secret": token.token_secret}
+    if word == "proxy-delete":  # at the end: the proxy token of the live bridge is deleted at Modal too
+        tokens = modal.Workspace.from_context().proxy_tokens
+        gone = [t.token_id for t in tokens.list() if t.name == "uavatar-m01-live"]
+        for token in gone:
+            tokens.delete(token)
+        return {"deleted_proxy_tokens": len(gone)}
     if word == "proxy-allow":  # the token of the key store, for the environment of our app
         modal.Workspace.from_context().proxy_tokens.allow(os.environ["UAVATAR_PROXY_KEY"], order.get("environment", "main"))
         return {"allowed": order.get("environment", "main")}
@@ -375,7 +409,9 @@ def idle(seconds: float) -> str:
 def _call(word: str, order: dict):
     """The step with the options of its wall. Practice: the same functions without a GPU and with a stand-in."""
     real, deadline = order.get("gpu", False), float(order["deadline"])
-    env = {"TRAINER_CLIPS": "full", "TRAINER_CALL": order.get("call", "")} | ({} if real else {"TRAINER_CLIPS_STAND_IN": "1", "TRAINER_FACE_STAND_IN": "1"}) | ({"TRAINER_MEASURE_QUICK": "1"} if order.get("quick") else {})
+    env = {"TRAINER_CLIPS": "full", "TRAINER_CALL": order.get("call", "")} | {k: "1" for k, on in (("TRAINER_MEASURE_RECORD", order.get("record")),
+                                                                                                   ("TRAINER_MEASURE_COMPILED", order.get("compiled"))) if on} \
+        | ({"TRAINER_MEASURE_ONLY": order["only"]} if order.get("only") else {}) | ({} if real else {"TRAINER_CLIPS_STAND_IN": "1", "TRAINER_FACE_STAND_IN": "1"}) | ({"TRAINER_MEASURE_QUICK": "1"} if order.get("quick") else {})
     options = dict(timeout=int(deadline) + SAFE, env=env)
     if real:
         options |= dict(gpu=GPU, cpu=CPU, memory=MEMORY)
@@ -387,7 +423,8 @@ def _order_file(order: dict) -> str:
     import tempfile
 
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
-        json.dump({"run": order["run"], "deadline": float(order["deadline"]), "stand_in": not order.get("gpu", False), "call": order.get("call", "")}, f)
+        json.dump({"run": order["run"], "deadline": float(order["deadline"]), "stand_in": not order.get("gpu", False), "call": order.get("call", ""),
+                   "measure": order.get("measure")}, f)
     return f.name
 
 
@@ -435,9 +472,10 @@ async def _tunnel(address: str, ports: dict[str, int], seconds: float) -> None:
                 try:
                     hold = await http.ws_connect(f"{over}/tcp/hold", heartbeat=20)
                     break
-                except aiohttp.WSServerHandshakeError as e:
-                    print(json.dumps({"live": "waiting", "status": e.status}), flush=True)
-                    if e.status in (401, 403, 404) or time.monotonic() - began > min(600, seconds) or ended.is_set():
+                except (aiohttp.WSServerHandshakeError, aiohttp.ClientConnectionError, asyncio.TimeoutError) as e:  # the container starts (in a: measures first)
+                    status = getattr(e, "status", None)
+                    print(json.dumps({"live": "waiting", "status": status or type(e).__name__}), flush=True)
+                    if status in (401, 403, 404) or time.monotonic() - began > seconds or ended.is_set():
                         raise
                     await asyncio.sleep(5)
             async with hold:  # it holds the container while it is open

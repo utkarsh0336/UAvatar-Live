@@ -21,7 +21,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-STEPS, GUIDE = 20, 3.5  # the makers: 40 steps and 3.5 for both halves (Wan2.2 configs/wan_i2v_A14B.py); the owner wants 20
+STEPS, GUIDE = 20, 3.5  # always these: "steps" of a job is the folder of the 4-bit program for going on after a power cut, never a number here. The makers: 40 steps and 3.5 for both halves (Wan2.2 configs/wan_i2v_A14B.py); the owner wants 20
 # The makers' own words against what nobody wants in a clip (Wan2.2, wan/configs/shared_config.py, sample_neg_prompt), word for word
 AGAINST = ("色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，"
            "毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走")
@@ -110,7 +110,7 @@ class Clips:
             raise ValueError("A clip has 4 times something plus 1 pictures, and its size is 16 times something")
         first, last = (picture(m[k], size).crop((left, top, right, bottom)) for k in ("first", "last"))
         made = self.pipe(image=first, last_image=last, prompt=m["text"], negative_prompt=AGAINST, height=bottom - top, width=right - left, num_frames=5 if STAND_IN else m["frames"],
-                         num_inference_steps=2 if STAND_IN else int(m.get("steps", STEPS)), guidance_scale=GUIDE, guidance_scale_2=GUIDE,
+                         num_inference_steps=2 if STAND_IN else STEPS, guidance_scale=GUIDE, guidance_scale_2=GUIDE,
                          generator=torch.Generator("cpu").manual_seed(m["seed"]), output_type="np").frames[0]
         if not np.isfinite(made).all():
             raise ValueError("The clip is broken: it has places without a colour")
@@ -120,7 +120,7 @@ class Clips:
             clip = np.stack([(ends[0] * (1 - t) + ends[1] * t).round().astype(np.uint8) for t in np.linspace(0, 1, 5)])  # 5 pictures: the finishing on a processor is slow
         np.save(m["to"], whole(clip, size, window))
         gb = torch.cuda.max_memory_reserved() / 2**30 if CARD == "cuda" else 0
-        return {"seconds": round(time.monotonic() - began, 1), "memory_gb": round(gb, 2), "spent": {"load": self.load, "steps": int(m.get("steps", STEPS))}}
+        return {"seconds": round(time.monotonic() - began, 1), "memory_gb": round(gb, 2), "spent": {"load": self.load, "steps": STEPS}}
 
 
 def main(model: Path, answer) -> None:

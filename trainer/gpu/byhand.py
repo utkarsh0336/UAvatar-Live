@@ -74,7 +74,7 @@ def make_key(place: str) -> str:
 def key_file(place: str) -> Iterator[Path]:
     text = keys.get(f"{place}-ssh").replace("|", "\n")
     if not text:
-        raise Unreachable(f"There is no SSH key for {place} yet: python -m trainer gpu {place} key")
+        raise Unreachable(f"There is no SSH key for {place} yet: python -m trainer gpu key ssh {place}")
     folder = Path(tempfile.mkdtemp(prefix="trainer-ssh-"))
     file = folder / "id"
     try:

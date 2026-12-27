@@ -9,7 +9,7 @@ import os
 import re
 
 SERVICE = "uavatar-trainer"
-NAMES = ("modal-token-id", "modal-token-secret", "modal-proxy-key", "modal-proxy-secret", "runpod-key", "acecloud-key")
+NAMES = ("modal-token-id", "modal-token-secret", "modal-proxy-key", "modal-proxy-secret", "runpod-key", "acecloud-key", "acecloud-ssh", "amd-ssh")  # <place>-ssh: the private SSH key of a place by hand
 _MEMORY: dict[str, str] = {}
 
 

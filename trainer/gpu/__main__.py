@@ -3,6 +3,7 @@
     key modal            types in the Modal token (hidden) and keeps it in the key store of the system
     key modal --move     moves it from ~/.modal.toml into the key store, and out of the file only after a call with the stored key has worked
     key proxy            makes the proxy token of the live bridge and keeps it in the key store
+    key ssh acecloud|amd makes an SSH key pair: the private half into the key store, the public half shown for the portal (no machine is made)
     modal <words>        Modal's own command, with the key from the key store, only words that look: app list|logs, container list, billing, volume list|ls
     proof                Modal's own lists: nothing runs (ours or else), and the Volumes with what they cost a day
     stop-all             stops every app and container of ours, then the proof
@@ -11,9 +12,12 @@
     spent                the ledger of this month beside the bill of Modal, and the Volumes
     fill [ids]           the models into the Volume, without a GPU
     practise [parts]     the way of every step without a GPU, with the stand-ins: clips, measure, live
-    step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall; only when nothing runs at Modal; the same step again while it still runs follows it. d: --clips wait_1,ask_1 [--changes file.json]; c and e: --record <command ...>
+    step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall; only when nothing runs at Modal; the same step again while it still runs follows it.
+                         a [--compiled]: each kind once, very short; d: --clips wait_1,ask_1 [--changes file.json], then d --clips film: the film again
+    choose clip=run|old,...  after b (or d) is fetched and judged: the new try of that run goes into the avatar as its next try and is used (the old ones stay)
     judge c good|bad     what the judges said: e begins only after "c good"
-    talk [port]          the page "Talk with Eitan" for our admin on http://127.0.0.1:8797: price, what is left, one button (step e)
+    talk [port] [--practice]  the page "Talk with Eitan" for our admin on http://127.0.0.1:8797: price, what is left, one button (step e);
+                         --practice: the same way without a card, with the stand-ins
     fetch <run>          everything of a run onto this PC, with a check that every file opens
     clean practice|wan|all  deletes what the stand-ins made (after the practice), the whole Wan model (after step d), or both Volumes (at the end)
     setup                makes envs/modal
@@ -40,8 +44,12 @@ def key(words: list[str]) -> str:
         keys.put("modal-proxy-key", said["key"])
         keys.put("modal-proxy-secret", said["secret"])
         return "The proxy token of the live bridge is in the key store."
+    if words[:1] == ["ssh"] and words[1:2] in (["acecloud"], ["amd"]):  # the module makes the key; the public half goes into the portal, the private half never leaves the key store
+        from . import byhand
+
+        return "The public half, for the portal of " + words[1] + ": " + byhand.make_key(words[1])
     if words[:1] != ["modal"]:
-        raise cloud.Refused("key modal | key modal --move | key proxy")
+        raise cloud.Refused("key modal | key modal --move | key proxy | key ssh acecloud|amd")
     if "--move" in words:
         return move_from_file()
     keys.put("modal-token-id", getpass.getpass("Token ID (ak-...): "))
@@ -79,12 +87,16 @@ def plan() -> dict:
     r = cloud.rates()
     hourly, small = cloud.per_hour(r, gpu=True), cloud.per_hour(r, gpu=False)
     expected = {  # seconds on the card, with starting and loading; from the measured times of prompts 10 to 12 and the size of the work, not measured on this card yet
-        "a": {"what": "the clip up_2 (17 pictures, 20 steps; 0.60 of the wall) and the live face for half a minute, not compiled, two answers; the film comes in c", "seconds": 460 + 300},
-        "b": {"what": "the twelve clips, 581 pictures made by the model, to_class_1 is to_board_1 backwards; three pictures of a middle; the video model loaded four times", "seconds": 4600},
-        "c": {"what": "ten minutes of the live face, ten answers, the same face, the 20 second film; then 12 minutes of the live bridge for the recording", "seconds": 1100 + 960},
-        "d": {"what": "new tries of about four clips", "seconds": 1500},
+        "a": {"what": "back_2 with 9 pictures (the picture model for its middle, the whole video model, the finishing; 0.50 of the wall), then ONE live container: "
+                      "the face for half a minute, two answers, a one-sentence film with the turn and the writing, the bridge with one call through the tunnel "
+                      "(not compiled; --compiled adds 180 to 300 s and does not fit the wall)", "seconds": 340 + 420},
+        "b": {"what": "the twelve clips, 581 pictures made by the model, to_class_1 is to_board_1 backwards; the three middles first with the picture model, "
+                      "then the video model loaded once", "seconds": 4000},
+        "c": {"what": "ONE run: ten minutes of the live face (compiled), ten answers, the same face, the 20 second film (face, turn, writing), "
+                      "the recording of HIS TALK (two minutes, two questions, one interruption)", "seconds": 1100 + 350},
+        "d": {"what": "new tries of about four clips in one run; then the film again if one of them is in it", "seconds": 1500 + 300},
         "e": {"what": "Talk with Eitan: at most 20 minutes and 4 for starting", "seconds": 1440},
-        "f": {"what": "waits: the look add-on has no trainer yet", "seconds": 0},
+        "f": {"what": "the voice add-on: the training text in his voice, then 100 steps; the look add-on waits (no tool runs look.train)", "seconds": 700},
     }
     for s, e in expected.items():
         e |= {"wall": cloud.STEPS[s], "dollars": round(e["seconds"] / 3600 * hourly, 2), "longest_s": cloud.seconds_for(cloud.STEPS[s], hourly)}
@@ -100,7 +112,7 @@ def plan() -> dict:
 
 From Modal's prices of {cloud.datetime.now():%Y-%m-%d %H:%M}: {hourly:.3f} dollars an hour for one RTX-PRO-6000 with 4 cores and 48 GiB (the most it may take),
 {small:.3f} without a card. The wall of the month: {cloud.MONTH:.0f} dollars for everything on Modal; practice without a card at most {cloud.PRACTICE:.2f}.
-A step may use {cloud.SHARE:.0%} of its wall for work; the rest pays starting and what the bill shows late. What a step leaves goes to the next; 3 dollars always stay for e.
+A step may use {cloud.SHARE:.0%} of its wall for work; the rest pays starting and what the bill shows late. What a step leaves goes to the next; {cloud.STEPS['e']:.2f} dollars always stay for e.
 
 | Step | What | Seconds (estimate) | Dollars (estimate) | Wall | Longest seconds |
 |---|---|---|---|---|---|
@@ -127,6 +139,9 @@ Counted together: {sum(p.get('dollars', 0) for p in book['practice']):.3f} of {c
 
 def main(words: list[str]) -> int:
     word, rest = (words[0], words[1:]) if words else ("", [])
+    if not words or any(w in ("-h", "--help", "help") for w in words[:2]) and word != "modal":  # help never runs a word
+        print(__doc__)
+        return 0
     try:
         if word == "key":
             _say(key(rest))
@@ -149,8 +164,10 @@ def main(words: list[str]) -> int:
             parts, r = cloud.bill_parts(), cloud.rates()
             _say({"bill_this_month": parts["all"], "of_it_volumes": parts["volumes"], "counted": round(cloud.counted(book), 3),
                   "volumes_this_month_with_what_is_to_come": cloud.stored_dollars(book, r, parts), "storage": cloud.storage(book, r["storage"]),
-                  "open": [e.get("id") for _, e in cloud._open(book)], "steps": [{k: s[k] for k in ("step", "word", "run", "dollars", "seconds", "nothing_runs")} for s in book["steps"]],
-                  "practice": [{k: p[k] for k in ("what", "dollars", "seconds", "nothing_runs")} for p in book["practice"]]})
+                  "open": [{"id": e.get("id"), "reserved": e.get("reserved", e.get("dollars")), "began": e.get("began")} for _, e in cloud._open(book)],
+                  "reserved_while_open": round(sum(e.get("reserved", e.get("dollars", 0.0)) or 0.0 for _, e in cloud._open(book)), 3),
+                  "steps": [{k: s.get(k) for k in ("step", "word", "run", "dollars", "seconds", "nothing_runs", "open")} for s in book["steps"]],  # an open line has no seconds yet
+                  "practice": [{k: p.get(k) for k in ("what", "dollars", "seconds", "nothing_runs", "open")} for p in book["practice"]]})
         elif word == "fill":
             _say(prompt14.fill(rest or None))
         elif word == "practise":
@@ -159,7 +176,9 @@ def main(words: list[str]) -> int:
             clips = next((rest[i + 1].split(",") for i, w in enumerate(rest) if w == "--clips"), None)
             changes = next((json.loads(Path(rest[i + 1]).read_text("utf-8")) for i, w in enumerate(rest) if w == "--changes"), None)
             command = rest[rest.index("--record") + 1:] if "--record" in rest else None
-            _say(prompt14.step(rest[0], clips=clips, changes=changes, command=command))
+            _say(prompt14.step(rest[0], clips=clips, changes=changes, command=command, compiled="--compiled" in rest))
+        elif word == "choose" and rest:
+            _say(prompt14.choose(rest))
         elif word == "judge" and len(rest) == 2:
             _say(cloud.judge(*rest))
         elif word == "fetch" and rest:
@@ -168,7 +187,8 @@ def main(words: list[str]) -> int:
             _say(clean(rest[0]))
         elif word == "talk":
             from . import talk
-            talk.serve(int(rest[0]) if rest else 8797)
+            numbers = [w for w in rest if w.isdigit()]
+            talk.serve(int(numbers[0]) if numbers else 8797, practice="--practice" in rest)
         elif word == "setup":
             _say(cloud.setup())
         else:
@@ -228,7 +248,10 @@ def clean(what: str) -> dict:
         for name in ("uavatar-models", "uavatar-work"):
             cloud.cli("volume", "delete", name, "--yes", seconds=600)
         _deleted("wan", "rest", "work")
-        return {"deleted": ["uavatar-models", "uavatar-work"]}
+        tokens = cloud.run_app("proxy-delete", {}, 120, lambda _: None)
+        for name in ("modal-proxy-key", "modal-proxy-secret"):
+            keys.forget(name)
+        return {"deleted": ["uavatar-models", "uavatar-work"], "proxy_tokens": tokens}
     raise cloud.Refused("clean practice | clean wan | clean all")
 
 

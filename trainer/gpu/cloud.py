@@ -33,10 +33,7 @@ GPU_RATE = "gpu_hour_cost_rtx6000"
 CPU, MEMORY_GIB, SMALL_MEMORY_GIB = 4.0, 48.0, 12.0  # as in modal_app.py, where they are limits too: the walls count the most that a container may take
 FILL_CPU, FILL_MEMORY_GIB = 2.0, 4.0
 IDLE_CPU, IDLE_MEMORY_GIB = 0.25, 0.5
-MONTH = 27.0  # dollars for everything on Modal in December, from its free credit only
-STEPS = {"a": 1.0, "b": 8.0, "c": 9.0, "d": 6.0, "e": 3.0, "f": 1.5}  # the wall of each step; what is left over goes to the next one
-UP_TO = {"a": 1.0, "b": 9.0, "c": 18.0, "d": 24.0, "e": 27.0}  # what may be spent in all when the step ends
-PRACTICE = 1.0  # all functions without a GPU together, before the first GPU second
+WALLS = ("MONTH", "STEPS", "UP_TO", "PRACTICE")  # the owner's budget: only in <private>/rented/modal/walls.json, never in git (the repository is public)
 SHARE = 0.85  # of a wall the work may use: the rest pays starting, loading and saving, and what the bill shows late
 STORAGE_DAYS = 5  # the Volumes stay at most until 31 December
 STORED = {  # GiB on the Volumes, and when each part is deleted at the latest: Wan right after d (`gpu clean wan`), the rest after e (`gpu clean all`)
@@ -51,6 +48,26 @@ D_ROUNDS = 2
 
 class Refused(Exception):
     """In one sentence, why a step does not begin."""
+
+
+def walls() -> dict:
+    """The dollar walls, read at every use from the private folder (or TRAINER_MODAL_WALLS): {"month": all on Modal this month, from its free credit only;
+    "steps": the wall of each step a to f, what one leaves goes to the next; "up_to": what may be spent in all when a to e end; "practice": all functions
+    without a GPU together}. Without the file nothing starts."""
+    file = Path(os.environ.get("TRAINER_MODAL_WALLS") or folder() / "walls.json")
+    try:
+        w = json.loads(file.read_text("utf-8"))
+        return {"MONTH": float(w["month"]), "STEPS": {k: float(v) for k, v in w["steps"].items()}, "UP_TO": {k: float(v) for k, v in w["up_to"].items()},
+                "PRACTICE": float(w["practice"])}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise Refused(f"The dollar walls are missing or broken ({type(e).__name__}): {file} with month, steps, up_to and practice, from the owner's plan. "
+                      "They stay out of git; nothing starts without them.") from None
+
+
+def __getattr__(name: str):  # cloud.MONTH and the others, from the private file
+    if name in WALLS:
+        return walls()[name]
+    raise AttributeError(name)
 
 
 # --- the Python and the key ---
@@ -188,18 +205,21 @@ def stored_now() -> list[dict]:
 def afterwards_nothing_runs(what: str) -> Iterator[dict]:
     """Whatever happens inside, also an error or Ctrl+C: stop everything of ours, then the proof."""
     end: dict = {}
-    old = signal.getsignal(signal.SIGINT)
+    main = threading.current_thread() is threading.main_thread()  # signals only exist there: the page of e runs its step in a thread of its own
+    old = signal.getsignal(signal.SIGINT) if main else None
     try:
         yield end
     finally:
-        signal.signal(signal.SIGINT, signal.SIG_IGN)  # a second Ctrl+C does not break off the stopping
+        if main:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)  # a second Ctrl+C does not break off the stopping
         try:
             end["stopped"] = stop_all()
             end["proof"] = proof()
         except Exception as e:  # noqa: BLE001 - said loudly: the lead stops by hand then
             end["proof"] = {"nothing_runs": False, "problem": f"The proof failed: {e}. Look with: python -m trainer gpu proof"}
         finally:
-            signal.signal(signal.SIGINT, old)
+            if main:
+                signal.signal(signal.SIGINT, old)
         log(f"{what}: {json.dumps(end.get('proof'))}")
 
 
@@ -280,18 +300,19 @@ def spent(book: dict | None = None, now: float | None = None, volumes: float = 0
 
 def wall(step: str, so_far: float, book: dict, stored: float = 0.0) -> float:
     """Dollars that this step may use now; 0: it does not begin. The steps count from what was spent before them and on practice, the month counts everything,
-    the Volumes too (`stored`: all they cost this month, also what is still to come). Three dollars always stay for e, the owner's "Talk with Eitan"."""
+    the Volumes too (`stored`: all they cost this month, also what is still to come). The wall of e always stays, the owner's "Talk with Eitan"."""
     before = book.get("start", 0.0) + sum(p.get("dollars", 0) for p in book["practice"])
     steps = max(0.0, so_far - before)
-    keep = 0.0 if step == "e" else STEPS["e"]
-    left = MONTH - keep - so_far - stored
+    w = walls()
+    keep = 0.0 if step == "e" else w["STEPS"]["e"]
+    left = w["MONTH"] - keep - so_far - stored
     if step == "f":
-        return STEPS["f"] if left >= STEPS["f"] else 0.0
+        return w["STEPS"]["f"] if left >= w["STEPS"]["f"] else 0.0
     if step == "d" and sum(s["step"] == "d" and s["word"] == "jobs" for s in book["steps"]) >= D_ROUNDS:
         return 0.0
     if step == "e" and book.get("judged", {}).get("c") != "good":
         return 0.0
-    return max(0.0, min(UP_TO[step] - steps, left))
+    return max(0.0, min(w["UP_TO"][step] - steps, left))
 
 
 def judge(step: str, verdict: str) -> dict:
@@ -305,7 +326,7 @@ def judge(step: str, verdict: str) -> dict:
 
 
 def practice_wall(book: dict) -> float:
-    return max(0.0, PRACTICE - sum(p.get("dollars", 0) for p in book["practice"]))
+    return max(0.0, walls()["PRACTICE"] - sum(p.get("dollars", 0) for p in book["practice"]))
 
 
 def seconds_for(dollars: float, hourly: float) -> int:
@@ -502,11 +523,12 @@ def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = p
         most = wall(step, so_far, book, stored) if dollars is None else min(dollars, wall(step, so_far, book, stored))
         deadline = seconds_for(most, hourly)
         if deadline < 120:
-            raise Refused(f"Step {step} does not begin: its wall leaves {most:.2f} dollars; {so_far:.2f} of {MONTH:.0f} are spent this month, the Volumes take {stored:.2f}.")
+            raise Refused(f"Step {step} does not begin: its wall leaves {most:.2f} dollars; {so_far:.2f} of {walls()['MONTH']:.0f} are spent this month, the Volumes take {stored:.2f}.")
         call = f"{datetime.now():%m%d-%H%M%S}"
         order = order | {"gpu": True, "deadline": deadline, "call": call}
         entry = {"id": f"{step}-{word}-{call}", "step": step, "word": word, "run": order.get("run", ""), "call": call, "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
-                 "wall": round(most, 2), "deadline_s": deadline, "hourly": round(hourly, 3), "bill_before": parts["all"], "stored": stored, "dollars": round(most, 3)}
+                 "wall": round(most, 2), "deadline_s": deadline, "hourly": round(hourly, 3), "bill_before": parts["all"], "stored": stored, "dollars": round(most, 3),
+                 "clips": order.get("clips", [])}
         log(f"step {step} {word}: wall {most:.2f} $, {deadline} s at {hourly:.2f} $/h, {so_far:.2f} $ spent, the Volumes {stored:.2f} $")
         return _run("steps", entry, word, order, shown, f"step {step}")
 
@@ -521,7 +543,7 @@ def cpu_step(what: str, word: str, order: dict, shown: Callable[[str], None] = p
         hourly = (FILL_CPU * r["cpu"] + FILL_MEMORY_GIB * r["memory"]) if word == "fill" else per_hour(r, gpu=False)
         most = practice_wall(book)
         if most < 0.05:
-            raise Refused(f"The dollar for practice without a GPU is used up: {PRACTICE - most:.2f} of {PRACTICE:.2f}.")
+            raise Refused(f"The dollar for practice without a GPU is used up: {walls()['PRACTICE'] - most:.2f} of {walls()['PRACTICE']:.2f}.")
         deadline = min(seconds_for(most, hourly), 3 * 3600 if word == "fill" else 1500, int(order.get("deadline", 10**9)))  # practice is short; the fill loads 140 GB
         call = f"{datetime.now():%m%d-%H%M%S}"
         order = order | {"gpu": False, "deadline": deadline, "call": call}
