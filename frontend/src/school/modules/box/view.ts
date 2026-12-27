@@ -29,7 +29,7 @@ export interface Shown {
   ended_at: string | null;
 }
 
-const RECENT = 10 * 60_000;
+export const RECENT = 10 * 60_000;
 /**
  * The lesson that the page asks about: the one it shows, or one that has not been shown although answers belong to it. That happens when the page was opened before
  * the lesson and the line was cut meanwhile: the service put the answers into the lesson by their time.
@@ -53,9 +53,9 @@ export type State =
   | { is: "saved" | "after" | "waits" | "on_way"; choice: number }
   | { is: "refused"; choice: number; piece: Kept }
   | { is: "open" };
-/** One question: saved in the school, kept on this device, refused, on its way, or still open. */
-export function stateOf(question: string, shown: Shown | null, arrived: Arrived[], here: Kept[], given: { id: string; question: string; choice: number }[]): State {
-  const lesson = shown?.id ?? null, of = arrived.filter((a) => a.question === question);
+/** `since`: without a lesson, what arrived before this moment is an earlier try and no longer stands on the page. One question: saved in the school, kept on this device, refused, on its way, or still open. */
+export function stateOf(question: string, shown: Shown | null, arrived: Arrived[], here: Kept[], given: { id: string; question: string; choice: number }[], since = 0): State {
+  const lesson = shown?.id ?? null, of = arrived.filter((a) => a.question === question && (shown || new Date(a.came_at).getTime() > since));
   const there = of.find((a) => a.session_id === lesson);
   if (there) return { is: "saved", choice: there.choice };
   // an answer that the page kept before it knew of the lesson waits too: the service will say to which lesson it belongs

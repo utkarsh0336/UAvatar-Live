@@ -163,6 +163,7 @@
   "box.answers.over_at": "انتهى درس {name} في {time}.",
   "box.answers.over_more": "هذه إجاباتك من الدرس. الإجابات الجديدة لم تعد تابعة له.",
   "box.answers.go_on": "تابع التدريب بلا درس",
+  "box.answers.again": "الإجابة عن الأسئلة من جديد",
   "box.answers.no_questions": "بلا خط لا يمكن تحميل الأسئلة. تظهر عندما يعود الخط.",
   "box.answer.kept": "حُفظت على هذا الجهاز. تُرسل عند عودة الخط.",
   "box.answer.waits": "محفوظة على هذا الجهاز",

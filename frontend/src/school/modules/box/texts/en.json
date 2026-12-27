@@ -119,6 +119,7 @@
   "box.answers.over_at": "The lesson of {name} ended at {time}.",
   "box.answers.over_more": "These are your answers from the lesson. New answers no longer belong to it.",
   "box.answers.go_on": "Go on practising without a lesson",
+  "box.answers.again": "Answer the questions again",
   "box.answers.no_questions": "Without line the questions cannot be loaded. They appear when the line is back.",
   "box.answer.kept": "Kept on this device. It is sent when the line is back.",
   "box.answer.waits": "Kept on this device",

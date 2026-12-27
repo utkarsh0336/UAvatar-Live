@@ -221,6 +221,8 @@ for (const language of SPEAK) {
         await seen(s.getByText(t["box.answers.over_more"]));
         await s.getByRole("button", { name: t["box.answers.go_on"] }).click();
         await s.evaluate(() => sessionStorage.removeItem("uav-mine-box-questions"));
+        const once = s.getByRole("button", { name: t["box.answers.again"] }); // tried in an earlier walk
+        if (await seen(once, 6)) await once.click();
         await cut(s);
         await answer(s, 5);
         await seen(question(s, 5).getByText(t["box.answer.waits"]));

@@ -315,6 +315,9 @@ test("an answer is never blank again: kept on the device, on its way, saved, or 
   assert.deepEqual(stateOf("box-1", lesson, [came("x", "box-1", 1, "L1")], [], [{ id: "x", question: "box-1", choice: 1 }]), { is: "saved", choice: 1 });
   assert.deepEqual(stateOf("box-1", { ...lesson, over: true }, [came("x", "box-1", 1, null, "L1")], [], []), { is: "after", choice: 1 }, "it does not count in the lesson, and the page says so");
   assert.deepEqual(stateOf("box-1", null, [came("x", "box-1", 1, "L1")], [], []), { is: "open" }, "another lesson's answer is not this one's");
+  const old = [came("x", "box-1", 1, null)], way = [{ id: "x", question: "box-1", choice: 1 }];
+  assert.deepEqual(stateOf("box-1", null, old, [], way, NOW - 60_000), { is: "saved", choice: 1 });
+  assert.deepEqual(stateOf("box-1", null, old, [], way, NOW), { is: "open" }, "without a lesson the questions can be tried again");
   const no = kept(1, 2, "L1", { refused: "not_your_lesson" });
   assert.deepEqual(stateOf("box-1", lesson, [], [no], []), { is: "refused", choice: 2, piece: no }, "also after a reload");
 });

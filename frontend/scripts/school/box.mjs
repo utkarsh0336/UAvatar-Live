@@ -52,6 +52,8 @@ async function open(made, path) {
   page.setDefaultNavigationTimeout(120000); // the first opening after a change, on a full PC
   page.on("pageerror", (e) => check(false, `no mistake in the page: ${e.message}`));
   await page.goto(`${BASE}#${path}`);
+  const once = page.getByRole("button", { name: "Answer the questions again" }); // tried in an earlier walk
+  if (path === "/box/answers" && (await once.waitFor({ timeout: 6000 }).then(() => true, () => false))) await once.click();
   return page;
 }
 /** The words of the sign in the header, as soon as they are these: the mode changes only when it has held for some seconds. */
@@ -97,6 +99,17 @@ async function pagesKept(page) {
   return n;
 }
 const answer = async (page, n, choice) => page.locator(".box-question").nth(n).locator(".box-choice").nth(choice).click();
+
+// A lesson that an earlier walk left running would lock the questions that were answered in it.
+{
+  const made = await context("teacher@haifa"), page = await open(made, "/");
+  await again(() => page.evaluate(async () => {
+    const as = { "X-Stand-In": "teacher@haifa", "Content-Type": "application/json" };
+    for (const l of (await (await fetch("/school-api/box/overview", { headers: as })).json()).lessons.filter((l) => !l.ended_at))
+      await fetch(`/school-api/classroom/sessions/${l.id}/do`, { method: "POST", headers: as, body: JSON.stringify({ what: "end" }) });
+  }));
+  await made.close();
+}
 
 // 1. The browser goes offline.
 await part("1", async () => {

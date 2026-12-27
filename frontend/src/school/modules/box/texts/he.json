@@ -130,6 +130,7 @@
   "box.answers.over_at": "השיעור של {name} הסתיים ב-{time}.",
   "box.answers.over_more": "אלה התשובות שלך מהשיעור. תשובות חדשות כבר לא שייכות אליו.",
   "box.answers.go_on": "להמשיך לתרגל בלי שיעור",
+  "box.answers.again": "לענות על השאלות שוב",
   "box.answers.no_questions": "בלי קו אי אפשר לטעון את השאלות. הן יופיעו כשהקו יחזור.",
   "box.answer.kept": "נשמר במכשיר הזה. יישלח כשהקו יחזור.",
   "box.answer.waits": "נשמר במכשיר הזה",

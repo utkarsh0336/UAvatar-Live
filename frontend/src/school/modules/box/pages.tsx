@@ -7,7 +7,7 @@ import { Busy, Button, Card, type Column, Formula, Notice, PageHead, Pager, Pill
 import { useAsked } from "./ask";
 import { flush, forget, keep, mine, onKept, practise, refusals, useLine, type Line } from "./line";
 import type { Kept } from "./outbox";
-import { asksFor, nextShown, stateOf, type Questions, type Shown } from "./view";
+import { asksFor, nextShown, RECENT, stateOf, type Questions, type Shown } from "./view";
 import type { Mode } from "./watch";
 import "./box.css";
 
@@ -33,7 +33,7 @@ function Now({ line, who }: { line: Line; who: "teacher" | "you" }) {
       {line.practice && <p className="box-muted">{t("box.practice.only")} {t("box.practice.until", { time: date(new Date(line.until), { timeStyle: "short" }) })}</p>}
       <dl className="box-now__measures">
         <div><dt>{t("box.measure.rtt")}</dt><dd>{line.ms === undefined || away ? "–" : t("box.ms", { ms: line.ms })}</dd></div>
-        <div><dt>{t("box.measure.loss")}</dt><dd>{line.practice === "cut" ? "–" : new Intl.NumberFormat(language, { style: "percent" }).format(line.loss)}</dd></div>
+        <div><dt>{t("box.measure.loss")}</dt><dd>{away ? "–" : new Intl.NumberFormat(language, { style: "percent" }).format(line.loss)}</dd></div>
         <div><dt>{t("box.measure.speed")}</dt><dd>{line.kbps === undefined || away ? "–" : t("box.kbps", { kbps: line.kbps })}</dd></div>
       </dl>
     </section>
@@ -344,6 +344,8 @@ interface Memory {
   shown: Shown | null;
   /** lessons that have ended and that the student put aside */
   done: string[];
+  /** without a lesson: what arrived before this moment is an earlier try */
+  since: number;
 }
 const MEMORY = `${MINE}box-questions`;
 function remembered(uid: string): Memory {
@@ -353,7 +355,7 @@ function remembered(uid: string): Memory {
   } catch {
     // nothing that this page wrote
   }
-  return { uid, last: null, shown: null, done: [] };
+  return { uid, last: null, shown: null, done: [], since: Date.now() - RECENT };
 }
 
 function Answers({ me }: { me: Me }) {
@@ -385,6 +387,9 @@ function Answers({ me }: { me: Me }) {
     setGiven((g) => [...g, { id: kept.id, question, choice }]); // only now: it is written on this device
     if (line.mode !== "online") tell(t(offline ? "box.answer.kept" : "box.answer.kept_weak"));
   };
+  // measured with the clock of the service, which wrote came_at: the clock of the device may be wrong
+  const tryAgain = () => setMemory((m) => ({ ...m, since: Math.max(m.since, ...(m.last?.mine ?? []).map((a) => new Date(a.came_at).getTime())) }));
+  const tried = !shown && !!last?.mine.some((a) => !a.session_id && new Date(a.came_at).getTime() > memory.since);
   const goOn = () => setMemory((m) => ({ ...m, shown: null, done: m.shown ? [...m.done, m.shown.id] : m.done }));
 
   return (
@@ -407,7 +412,7 @@ function Answers({ me }: { me: Me }) {
       {last && (
         <ol className="box-questions">
           {last.questions.map((q, i) => {
-            const now = stateOf(q.code, shown, last.mine, here, given), sum = SUMS[q.code];
+            const now = stateOf(q.code, shown, last.mine, here, given, memory.since), sum = SUMS[q.code];
             return (
               <li key={q.code} className="ks-card box-question">
                 <div className="box-question__head">
@@ -443,6 +448,7 @@ function Answers({ me }: { me: Me }) {
           })}
         </ol>
       )}
+      {tried && <div className="ks-row"><Button icon="again" onClick={tryAgain}>{t("box.answers.again")}</Button></div>}
     </>
   );
 }
