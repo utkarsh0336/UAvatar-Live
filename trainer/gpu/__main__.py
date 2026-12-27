@@ -99,7 +99,7 @@ def plan() -> dict:
         "f": {"what": "the voice add-on: the training text in his voice, then exactly 100 steps (about six rounds over his sentences); the look add-on waits (no tool runs look.train)", "seconds": 900},
     }
     for s, e in expected.items():
-        e |= {"wall": cloud.STEPS[s], "dollars": round(e["seconds"] / 3600 * hourly, 2), "longest_s": cloud.seconds_for(cloud.STEPS[s], hourly)}
+        e |= {"wall": cloud.STEPS[s], "dollars": round(e["seconds"] / 3600 * hourly, 2), "longest_s": min(cloud.seconds_for(cloud.STEPS[s], hourly), cloud.LONGEST * cloud.ESTIMATE[s])}
     said = {"dollars_an_hour_on_the_card": round(hourly, 3), "dollars_an_hour_without_a_card": round(small, 3), "steps": expected,
             "storage_a_day": {"whole_models_140_gib": round(cloud.storage_dollars(140, r, 1), 2), "without_wan_22_gib": round(cloud.storage_dollars(22, r, 1), 2)},
             "month_wall": cloud.MONTH, "practice_wall": cloud.PRACTICE}

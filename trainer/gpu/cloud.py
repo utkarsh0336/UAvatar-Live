@@ -45,6 +45,8 @@ STORED = {  # GiB on the Volumes, and when each part is deleted at the latest: W
 A_MONTH_DAYS = 28  # a month of storage counted as 28 days: never less than Modal's own counting
 LIVE_MINUTES = 20  # "Talk with Eitan" ends by itself after so many minutes
 D_ROUNDS = 2
+ESTIMATE = {"a": 760, "b": 4000, "c": 1450, "d": 1800, "e": 1440, "f": 900}  # seconds on the card of each step (the plan); not money
+LONGEST = 2  # a step's function ends by itself after twice its estimate, long before a wall that is much larger than its job (f: what is left of the month)
 
 
 class Refused(Exception):
@@ -166,8 +168,9 @@ def stop_all() -> list[str]:
             try:
                 cli("app", "stop", "--yes", a["app_id"])
                 stopped.append(a["app_id"])
-            except Refused as e:
-                problems.append(str(e))
+            except Refused as e:  # its containers are not stopped one by one: that would hand its input to a fresh card. Said, and the proof refuses the next start
+                problems.append(f"app {a['app_id']} did not stop: {e}")
+                ids.discard(a["app_id"])
     for c in containers():  # what is left of them: `modal container list --json` names them container_id and app_id (modal 1.7.1)
         box = str(c.get("container_id") or c.get("Container ID") or "")
         if box and str(c.get("app_id") or c.get("App ID") or "") in ids:
@@ -343,6 +346,8 @@ def ran(book: dict, step: str, word: str = "") -> bool:
 
 def in_order(book: dict, step: str, word: str = "") -> str:
     """The owner's order: a, then b (all twelve clips again), fetch, judge and choose from b's tries, then c; d, e and f after c. Empty: it may begin."""
+    if step in CHAIN and (later := [s for s in CHAIN[CHAIN.index(step) + 1:] if any(e.get("step") == s for e in book["steps"])]):
+        return f"Step {step} does not run again: step {later[0]} has begun, and what {step} left belongs to it."  # d's rounds and its film stay inside d
     if step == "b" and not ran(book, "a"):
         return "Step b waits for step a."
     if step == "c":
@@ -370,6 +375,22 @@ def judge(step: str, verdict: str) -> dict:
 
 def practice_wall(book: dict) -> float:
     return max(0.0, walls()["PRACTICE"] - sum(p.get("dollars", 0) for p in book["practice"]))
+
+
+def room(book: dict) -> float:
+    """What the month still allows for anything but e: the month wall minus all that is spent, the Volumes and what is left of e's wall, which stays the owner's."""
+    parts, r = bill_parts(), rates()
+    w = walls()
+    keep = max(0.0, w["STEPS"]["e"] - of_step(book, "e"))
+    return w["MONTH"] - keep - spent(book, parts["all"], parts["volumes"]) - stored_dollars(book, r, parts)
+
+
+def practice_may(book: dict, dollars: float) -> float:
+    """Practice and the proof of stopping: within the practice wall AND the month, never touching e's wall. Refused if `dollars` do not fit."""
+    most = min(practice_wall(book), room(book))
+    if dollars > most:
+        raise Refused(f"Practice does not begin: it would reserve {dollars:.3f} dollars, but the practice wall and the month (e's wall kept aside) leave {max(0.0, most):.3f}.")
+    return most
 
 
 def seconds_for(dollars: float, hourly: float) -> int:
@@ -566,7 +587,8 @@ def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = p
         if why := in_order(book, step, word):
             raise Refused(why)
         most = wall(step, so_far, book, stored, word) if dollars is None else min(dollars, wall(step, so_far, book, stored, word))
-        deadline = seconds_for(most, hourly)
+        deadline = min(seconds_for(most, hourly), LONGEST * ESTIMATE[step])
+        most = min(most, deadline / 3600 * hourly / SHARE)  # only what the time limit can cost is reserved
         if deadline < 120:
             raise Refused(f"Step {step} does not begin: its wall leaves {most:.2f} dollars; {so_far:.2f} of {walls()['MONTH']:.0f} are spent this month, the Volumes take {stored:.2f}.")
         call = f"{datetime.now():%m%d-%H%M%S}"
@@ -586,14 +608,15 @@ def cpu_step(what: str, word: str, order: dict, shown: Callable[[str], None] = p
             raise Refused("Something still runs at Modal.")
         book, r = ledger(), rates()
         hourly = (FILL_CPU * r["cpu"] + FILL_MEMORY_GIB * r["memory"]) if word == "fill" else per_hour(r, gpu=False)
-        most = practice_wall(book)
+        most = min(practice_wall(book), room(book))  # the month and e's wall too, not only the practice wall
         if most < 0.05:
-            raise Refused(f"The dollar for practice without a GPU is used up: {walls()['PRACTICE'] - most:.2f} of {walls()['PRACTICE']:.2f}.")
+            raise Refused(f"Practice does not begin: the practice wall and the month (e's wall kept aside) leave {max(0.0, most):.3f} dollars.")
         deadline = min(seconds_for(most, hourly), 3 * 3600 if word == "fill" else 1500, int(order.get("deadline", 10**9)))  # practice is short; the fill loads 140 GB
         call = f"{datetime.now():%m%d-%H%M%S}"
         order = order | {"gpu": False, "deadline": deadline, "call": call}
         entry = {"id": f"practice-{word}-{call}", "what": what, "word": word, "run": order.get("run", ""), "call": call, "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
                  "deadline_s": deadline, "hourly": round(hourly, 4), "dollars": round((deadline + 120) / 3600 * hourly, 4)}
+        practice_may(book, entry["dollars"])
         return _run("practice", entry, word, order, shown, what)
 
 
@@ -607,6 +630,7 @@ def prove_stop(shown: Callable[[str], None] = print) -> dict:
         hourly, deadline, call = IDLE_CPU * r["cpu"] + IDLE_MEMORY_GIB * r["memory"], 300, f"{datetime.now():%m%d-%H%M%S}"
         entry = {"id": f"practice-idle-{call}", "what": "proof that stop_all stops a running container", "word": "idle", "call": call,
                  "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "deadline_s": deadline, "hourly": round(hourly, 4), "dollars": round((deadline + 120) / 3600 * hourly, 4)}
+        practice_may(book, entry["dollars"])
         entry |= {"open": True, "reserved": entry["dollars"]}
         _add("practice", entry)
         seen: dict = {}

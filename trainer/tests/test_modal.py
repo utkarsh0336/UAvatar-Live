@@ -141,6 +141,56 @@ class Walls(unittest.TestCase):
             self.assertEqual(cloud.in_order(book, step), "", step)
         self.assertIn("after new tries", cloud.in_order(book, "d", "measure"))
 
+    def test_an_earlier_step_never_runs_again_once_the_next_began(self) -> None:
+        line = lambda step, word="jobs", d=0.1: {"step": step, "word": word, "dollars": d, "open": False}  # noqa: E731
+        book = self.book(steps=[line("a", d=1.84)])
+        self.assertEqual(cloud.in_order(book, "a"), "")  # before b, a may run again with its own rest
+        book["steps"].append(line("b", d=8.16))
+        self.assertIn("does not run again", cloud.in_order(book, "a"))  # a's rest belongs to b now
+        self.assertAlmostEqual(cloud.wall("c", 10.0, book), 14.0)  # c: 12 and what a and b left (0.16 + 1.84); no second a can cut it
+        book |= {"judged": {"b": "good"}, "chosen_from_b": True}
+        book["steps"].append(line("c", "measure"))
+        self.assertIn("does not run again", cloud.in_order(book, "b"))
+        book["steps"] += [line("d"), line("d"), line("d", "measure")]
+        self.assertIn("does not run again", cloud.in_order(book, "c"))
+        self.assertEqual(cloud.in_order(book, "d", "measure"), "")  # d's rounds and its film stay inside d
+        self.assertEqual(cloud.in_order(book, "d", "jobs"), "")  # (its wall stops a third round)
+
+    def test_practice_keeps_to_the_month_and_never_touches_e(self) -> None:
+        import tempfile
+
+        rates = {"gpu": 3.39, "cpu": 0.0473, "memory": 0.008, "storage": 0.09}
+        steps = [{"step": s, "word": "jobs", "dollars": d, "open": False} for s, d in (("a", 2.0), ("b", 10.0), ("c", 12.0), ("d", 7.999))]  # 31.999 of 38
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(cloud, "folder", return_value=Path(room)), mock.patch.object(cloud, "run_app") as started, \
+                mock.patch.object(cloud, "proof", return_value={"nothing_runs": True, "apps_running": [], "containers": 0}), mock.patch.object(cloud, "log"), \
+                mock.patch.object(cloud, "bill_parts", return_value={"all": 0.0, "volumes": 0.0}), mock.patch.object(cloud, "rates", return_value=rates), \
+                mock.patch.object(cloud, "stored_dollars", return_value=0.0):
+            cloud._save(self.book(month=f"{cloud.datetime.now():%Y-%m}", steps=steps))
+            self.assertAlmostEqual(cloud.room(cloud.ledger()), 0.001)  # 38 - 6 kept for e - 31.999: less than even the proof of stopping (about 0.002)
+            with mock.patch.object(cloud, "practice_wall", return_value=2.0):  # the practice wall alone would allow it
+                self.assertRaises(cloud.Refused, cloud.prove_stop, lambda _: None)
+            for start in (lambda: cloud.cpu_step("practice", "jobs", {"run": "practice-clips"}),):
+                with self.assertRaises(cloud.Refused):
+                    start()
+            self.assertEqual(cloud.ledger()["practice"], [])  # nothing reserved
+        started.assert_not_called()
+
+    def test_f_ends_by_itself_long_before_its_wall(self) -> None:
+        import tempfile
+
+        rates = {"gpu": 3.39, "cpu": 0.0473, "memory": 0.008, "storage": 0.09}
+        seen = {}
+        steps = [{"step": s, "word": "jobs", "dollars": 0.5, "open": False} for s in "abc"]  # 1.5 of 38: f's wall is nearly the whole month
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(cloud, "folder", return_value=Path(room)), mock.patch.object(cloud, "log"), \
+                mock.patch.object(cloud, "proof", return_value={"nothing_runs": True, "apps_running": [], "containers": 0}), \
+                mock.patch.object(cloud, "stop_all", return_value=[]), mock.patch.object(cloud, "stored_dollars", return_value=0.0), \
+                mock.patch.object(cloud, "bill_parts", return_value={"all": 1.5, "volumes": 0.0}), mock.patch.object(cloud, "rates", return_value=rates), \
+                mock.patch.object(cloud, "run_app", side_effect=lambda word, order, *a, **k: seen.update(order) or {"result": {}}):
+            cloud._save(self.book(month=f"{cloud.datetime.now():%Y-%m}", steps=steps))
+            self.assertGreater(cloud.wall("f", 1.5, cloud.ledger()), 25)
+            cloud.gpu_step("f", "jobs", {"run": "f-voice"}, lambda _: None)
+        self.assertEqual(seen["deadline"], cloud.LONGEST * cloud.ESTIMATE["f"])  # twice its estimate, not the 25 dollars of the month
+
     def test_c_never_starts_before_b_even_with_its_wall(self) -> None:
         import tempfile
 
@@ -229,6 +279,20 @@ class TheProof(unittest.TestCase):
                     raise RuntimeError("broken")
         self.assertEqual(stopped, [("app", "stop", "--yes", "ap-1"), ("container", "stop", "--yes", "ta-1")])  # without --yes Modal asks, and nothing would stop
         # the app first: a container stopped alone hands its inputs to a new container (modal 1.7.1), so a fresh card could start
+
+    def test_an_app_that_does_not_stop_keeps_its_containers_untouched(self) -> None:
+        def cli(*w, **k):
+            if w[:2] == ("app", "stop"):
+                raise cloud.Refused("timeout")
+            done.append(w)
+
+        done, said = [], []
+        with mock.patch.object(cloud, "apps", return_value=[{"app_id": "ap-1", "description": "uavatar-m01", "state": "ephemeral"}]), \
+                mock.patch.object(cloud, "containers", return_value=[{"container_id": "ta-1", "app_id": "ap-1"}]), mock.patch.object(cloud, "cli", side_effect=cli), \
+                mock.patch.object(cloud, "log", side_effect=said.append):
+            cloud.stop_all()
+        self.assertEqual(done, [])  # never container by container: that would give its input to a fresh card
+        self.assertIn("did not stop", said[-1])
 
     def test_a_container_that_ended_meanwhile_does_not_break_the_stopping(self) -> None:
         def cli(*w, **k):
@@ -391,7 +455,9 @@ class OneAtATime(unittest.TestCase):
         during = seen["during"][-1]
         self.assertTrue(during["open"])
         self.assertEqual(during["dollars"], during["reserved"])
-        self.assertEqual(during["dollars"], 11.5)  # b's 10 and the 1.5 that a left
+        hourly = cloud.per_hour(self._rates(), gpu=True)
+        self.assertEqual(during["wall"], round(min(11.5, cloud.LONGEST * cloud.ESTIMATE["b"] / 3600 * hourly / cloud.SHARE), 2))  # b's 10 and a's 1.5, at most its time limit
+        self.assertLessEqual(during["deadline_s"], cloud.LONGEST * cloud.ESTIMATE["b"])
         self.assertFalse(done["open"])
         self.assertLess(done["dollars"], 0.01)
         self.assertEqual(done["call_id"], "fc-123")
