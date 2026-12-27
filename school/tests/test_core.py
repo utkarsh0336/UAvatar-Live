@@ -20,6 +20,7 @@ NO_SCHOOL |= {"people.platform_secret", "people.session", "people.attempt"}
 NO_SCHOOL |= {"core.platform_audit"}  # what the people of UAvatar itself did: they belong to no school (events.audit)
 NO_SCHOOL |= {"licences.plan", "licences.counter"}  # module 12: UAvatar's plans and the counter of its invoice numbers belong to no school. Only school_platform writes them; a school reads only the plans of its own licences
 NO_SCHOOL |= {f"knowledge.{t}" for t in ("book", "passage", "kset", "set_book", "attached")}  # module 4: UAvatar's own knowledge base. Only the role school_knowledge writes; a school reads approved rows, never another school's (owner_school), through row level security
+NO_SCHOOL |= {"safety.platform_keep", "safety.platform_refused"}  # module 14: UAvatar's own numbers of days and refused calls; only school_platform reads them
 MADE_BY_POSTGRES = ("pg_catalog", "information_schema", "public", "pg_toast")
 
 
@@ -246,3 +247,29 @@ def test_a_database_that_ran_the_first_text_goes_on():
         finally:
             mark(c, hashlib.sha256(now.encode()).hexdigest())
     assert not [f.name for f in db.files() if "create extension" in f.read_text("utf-8").lower()], "an extension has to run on every processor: docs/school/PACKAGES.md"
+
+
+def test_what_the_database_cannot_keep_is_wrong_input(client, as_):
+    """PostgreSQL keeps no NUL byte in a text (found by the attack test of module 14, F1): the answer says that the input is wrong, never that the service made a mistake."""
+    group = client.get("/pattern/classes", headers=as_("teacher@haifa")).json()[0]["id"]
+    answer = client.post("/pattern/notices", headers=as_("teacher@haifa"), json={"text": "a\x00b", "class_id": group})
+    assert answer.status_code == 422 and answer.json()["code"] == "wrong_input", answer.text
+    assert client.post("/people/sign-in", json={"login": "a\x00b", "password": "x"}).status_code < 500
+
+
+def test_a_refused_call_is_told_and_stays_refused(client, as_):
+    """people.NO_RIGHT: who asked, how and for what, with the address as the service writes it. A mistake of a listener never opens a door."""
+    from school import people
+    told = []
+
+    def broken(*_):
+        raise RuntimeError("the counting is broken")
+
+    people.NO_RIGHT[:0] = [broken, lambda *what: told.append(what)]
+    try:
+        assert client.post("/pattern/notices", json={}, headers=as_("student1@haifa")).status_code == 403
+        assert client.post("/pattern/notices", json={}).status_code == 401
+        assert client.get("/pages", headers=as_("student1@haifa")).status_code == 200
+    finally:
+        del people.NO_RIGHT[:2]
+    assert [(me.uid, method, path) for me, method, path in told] == [(by_email("student1@haifa.example").uid, "POST", "/pattern/notices")]
