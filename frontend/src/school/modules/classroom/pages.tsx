@@ -189,7 +189,7 @@ function Screen({ params }: { params: Record<string, string> }) {
     <div className="cl-screen">
       <h1 className="ks-hidden">{s ? `${s.lesson_title} · ${s.class_name}` : t("classroom.screen")}</h1>
       <div className={`cl-screen__stage ${quiz ? "cl-screen__stage--quiz" : ""}`}>
-        <Stage lesson={lesson} sound />
+        <Stage lesson={lesson} sound quiz={!!quiz} />
         {quiz && <div className="cl-screen__quiz"><Offered name="learning.Board" question={quiz} /></div>}
       </div>
       {s && (
@@ -354,6 +354,11 @@ function StudentClass({ params }: { params: Record<string, string> }) {
         <Button kind={hand ? "primary" : "secondary"} icon="hand" aria-pressed={hand} onClick={() => void raise()}>{hand ? t("classroom.hand_down") : t("classroom.hand_up")}</Button>
       </PageHead>
       {s.state === "ended" && <Notice kind="info" title={t("classroom.over")} />}
+      {quiz != null && (
+        <Card title={t("classroom.quiz")}>
+          <Offered name="learning.Question" question={quiz} onAnswer={() => setQuiz(null)} otherwise={<p>{t("classroom.quiz_later")}</p>} />
+        </Card>
+      )}
       <div className="cl-student">
         <div className="cl-student__board">
           <Stage lesson={lesson} sound={sound} small />
@@ -369,11 +374,6 @@ function StudentClass({ params }: { params: Record<string, string> }) {
               <p className="cl-muted" dir="auto">{answer.asked}</p>
               <p className="cl-answer" dir="auto">{answer.text}</p>
               {answer.practice && <p className="cl-practice">{t("classroom.practice.title")} {t(`classroom.practice.${answer.practice}`)}</p>}
-            </Card>
-          )}
-          {quiz != null && (
-            <Card title={t("classroom.quiz")}>
-              <Offered name="learning.Question" question={quiz} onAnswer={() => setQuiz(null)} otherwise={<p>{t("classroom.quiz_later")}</p>} />
             </Card>
           )}
           {mine.length > 0 && (

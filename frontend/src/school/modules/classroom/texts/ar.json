@@ -206,5 +206,6 @@
   "classroom.not_here": "لم يحضر بعد",
   "classroom.mark_here": "تسجيل كحاضر",
   "classroom.mark_here_named": "تسجيل كحاضر: {name}",
-  "classroom.status.at_end": "انتهى الدرس · بانتظار المعلّم"
+  "classroom.status.at_end": "انتهى الدرس · بانتظار المعلّم",
+  "classroom.status.quiz": "سؤال للصف"
 }
