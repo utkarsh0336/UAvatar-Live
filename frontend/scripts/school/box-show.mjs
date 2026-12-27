@@ -2,7 +2,7 @@
  * Step 9 of the show, walked with the mouse as a person would, while `python -m school` runs: the line is cut in the lesson, answers stay and arrive once.
  *   teacher@haifa: Classroom -> Prepare the lesson -> Start the lesson.
  *   student1@haifa: Practice answers (the lesson of 8A is named) -> Cut the line -> two answers ("Kept on this device") -> Normal line ("Saved in the school").
- *   teacher@haifa, during the cut: Connection and sync -> "Not known yet", the device of the student is named, and the word "Practice"; nothing says "All saved".
+ *   teacher@haifa, during the cut: Connection and answers -> "Not known yet", the device of the student is named, and the word "Practice"; nothing says "All saved".
  *   teacher@haifa, afterwards: the lesson of 8A, two answers, both came later.
  * In English, Hebrew and Arabic, on 1366x768, 1920x1080 and a phone of 390x844. Every word that is clicked is read from the texts of the pages.
  *

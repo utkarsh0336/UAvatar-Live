@@ -44,6 +44,10 @@ function Now({ line, who, children }: { line: Line; who: "teacher" | "you"; chil
 function Held({ line, me }: { line: Line; me: Me }) {
   const { t, date } = useTexts();
   const [no, setNo] = useState<Kept[]>([]), place = useRef<HTMLDivElement>(null);
+  const came = line.arrived?.at;
+  useEffect(() => { // who pressed the button here sees the answer to it, also when the page was scrolled down
+    if (came && place.current && place.current === document.activeElement) place.current.scrollIntoView({ block: "nearest" });
+  }, [came]);
   const today = (at: number) => date(new Date(at), new Date(at).toDateString() === new Date().toDateString() ? { timeStyle: "short" } : { dateStyle: "short", timeStyle: "short" });
   useEffect(() => {
     const look = () => void refusals(me.uid).then(setNo);
