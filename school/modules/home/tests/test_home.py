@@ -345,9 +345,9 @@ def test_a_new_database_gets_cedar_hill_by_itself_and_its_numbers_add_up():
     assert 80 <= principal["attendance"]["n"] <= 99 and 40 <= principal["right"]["n"] <= 95
     teacher = found["teacher"]
     assert sorted(r["name"] for r in teacher["tables"][0]["rows"]) == ["8A", "8B"]
-    assert numbers(teacher)["to_mark"]["n"] > 100, "the last maths quiz of 8A waits for its marks"
+    assert numbers(teacher)["to_mark"]["n"] == 0, "the paper quiz of 8A waits for its marks, but module 5 has no page to mark it on: the page names no work that cannot be done"
     assert numbers(found["teacher4"])["to_mark"]["n"] == 0, "the science teacher does not mark a maths quiz"
-    assert any(s["key"] == "mark" for s in teacher["steps"])
+    assert not any(s["key"] == "mark" for s in teacher["steps"])
     assert numbers(found["parent"])["children"]["n"] == 1 and numbers(found["student1"])["came"]["of"] == 15
     platform = found["platform"]
     cedar = next(r for r in platform["tables"][0]["rows"] if r["name"] == "Cedar Hill")

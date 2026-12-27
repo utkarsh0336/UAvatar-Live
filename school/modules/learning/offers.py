@@ -37,6 +37,15 @@ def marks(c: psycopg.Connection, people: list[str]) -> list[dict]:
                         where z.released_at is not null and a.person_id = any(%s::uuid[]) order by a.id, m.at desc""", (people,)).fetchall()
 
 
+def to_mark(c: psycopg.Connection, person_id: str) -> int:
+    """How many answers wait for this teacher's word, for the start page of module 1: their newest mark is only a suggestion. Of the quizzes of the classes
+    and subjects that this teacher teaches, counted as the list of the quizzes counts them, so that both pages show the same number."""
+    return c.execute("""select count(*) as n from learning.answer a join learning.quiz z on z.id = a.quiz_id
+                        join lateral (select m.final from learning.mark m where m.answer_id = a.id order by m.at desc limit 1) m on true
+                        where not m.final and exists (select from core.teaches t where t.person_id = %s and t.class_id = z.class_id and t.subject_id = z.subject_id)""",
+                     (str(person_id),)).fetchone()["n"]
+
+
 QUIZ_ID = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"  # a quiz of this module is named by its id
 
 

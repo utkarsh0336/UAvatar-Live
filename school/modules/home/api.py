@@ -201,7 +201,11 @@ def _period(page: Start, c, school: dict) -> None:
 
 
 def _to_mark(c, me: Person) -> int:
-    """Answers that wait for this teacher's mark: of his classes, in the subjects he teaches there."""
+    """Answers that wait for this teacher's mark: of his classes, in the subjects he teaches there. Module 5 counts them, as its own list shows them:
+    a quiz on paper that has no page to mark it on is not a thing to do. Without module 5: the answers without a mark."""
+    counted = offers.ask("learning.to_mark", c, me.id, stand_in=None)
+    if counted is not None:
+        return counted
     return c.execute("""select count(*) as n from core.event e join core.class_student x on x.person_id = e.person_id
                         join core.teaches t on t.class_id = x.class_id and t.person_id = %s join core.subject s on s.id = t.subject_id and s.code = e.data->>'subject'
                         where e.kind = 'answer.given' and jsonb_typeof(e.data->'right') = 'null'""", (me.id,)).fetchone()["n"]

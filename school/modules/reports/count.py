@@ -58,9 +58,10 @@ def answers(c: psycopg.Connection, people: list[str], since: date | None = None,
     rows = c.execute(f"""select distinct on ({once}) e.id::text as id, e.person_id::text as person, e.session_id::text as session, e.at,
                                 (e.at at time zone %(zone)s)::date as day, coalesce(e.data->>'topic', '') as topic,
                                 case e.data->>'right' when 'true' then true when 'false' then false end as right,
-                                coalesce(s.subject_id::text, e.data->>'subject') as subject, coalesce(s.class_id::text, e.data->>'class') as class,
+                                coalesce(s.subject_id::text, j.id::text, e.data->>'subject') as subject, coalesce(s.class_id::text, e.data->>'class') as class,
                                 e.data->>'quiz' as quiz, e.data->>'question' as question
                          from core.event e left join core.session s on s.id = e.session_id join core.person p on p.id = e.person_id
+                         left join core.subject j on j.school_id = e.school_id and j.code = e.data->>'subject'
                          where e.kind = 'answer.given' and e.person_id = any(%(people)s::uuid[])
                            and (p.left_on is null or (e.at at time zone %(zone)s)::date < p.left_on)
                            and (%(since)s::date is null or (e.at at time zone %(zone)s)::date >= %(since)s::date)

@@ -223,7 +223,7 @@ function Screen({ params }: { params: Record<string, string> }) {
       <Practice script={lesson.script} />
       {s && (
         <Dialog open={asking} title={t("classroom.ask_room")} onClose={() => setAsking(false)}>
-          <AskBox session={s.id} done={() => setAsking(false)} room />
+          <AskBox session={s.id} done={(q) => q.state !== "waiting" && setAsking(false)} room />{/* a question that he does not answer now: the window stays and says where it went */}
         </Dialog>
       )}
     </div>

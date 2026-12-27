@@ -123,7 +123,9 @@ export function Stage({ lesson, sound, small, quiz }: { lesson: Lesson; sound: b
     const tick = () => {
       const l = lessonRef.current, m = momentOf(l, performance.now());
       if (m) {
-        const look = lookFor(script, m.step, m.kind === "lesson" ? "lesson" : m.kind, m.kind === "lesson" ? penAt(ctx, script, m.step, m.at.t) : null);
+        // Just before he writes he turns to the board already, so that his hand is there before the first letter.
+        const soon = m.kind === "lesson" ? script.steps.find((s) => s.event === "board.write" && s.start > m.at.t && s.start - m.at.t < 0.45) : undefined, shown = soon ?? m.step;
+        const look = lookFor(script, shown, m.kind === "lesson" ? "lesson" : m.kind, m.kind === "lesson" ? penAt(ctx, script, shown, soon ? soon.start : m.at.t) : null);
         // He goes along with his pen, and back to his place when the line is written: quickly to the letter, calmly on the way back.
         const time = performance.now(), to = look.at ?? [0, 0], k0 = 1 - Math.exp(-(time - before) / (look.at ? 70 : 260));
         before = time;

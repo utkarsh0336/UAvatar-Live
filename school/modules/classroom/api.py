@@ -658,7 +658,7 @@ def deliver(c, row: dict, qid: str, answer: dict, shown: str) -> None:
 
 # Turn-taking (PDF 5.3): one student cannot hold the lesson up. The avatar answers one question of a student in FAIR seconds; more go to the teacher.
 # More than TOO_MANY in five minutes are refused. While one answer plays, the next one waits for the teacher's yes.
-FAIR, TOO_MANY = 60, 6
+FAIR, TOO_MANY = 30, 6
 
 
 def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, sound: bytes = b"") -> QuestionOut:
@@ -690,7 +690,7 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
     answer: dict = {}
     if picture == "again" and step and not later:  # "again" counts like every question: one a minute, and the teacher's yes
         answer = {"parts": [{"text": AGAIN.get(language, AGAIN["en"]), "audio": ""}, {"text": step["say"], "audio": step["audio"]}], "sure": True}
-    elif picture not in ("slower", "help") and not later and row["state"] == "running":
+    elif picture not in ("slower", "help") and not (later and picture == "again") and row["state"] == "running":
         avatar = teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan")
         asked = Asked(id=qid, session=str(row["id"]), text=text or PICTURES.get(picture, ""), way=way, language=language, name=name, step=step["id"] if step else "",
                       lesson_id=str(row["lesson_id"] or ""), avatar_id=str(row["avatar_id"] or ""), picture=picture, sound=sound)
@@ -712,6 +712,8 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
             state = "waiting"
         elif now["state"] != "running":
             note, state = ("taken_over" if now["state"] == "taken_over" else "not_running"), "waiting"
+        elif later:
+            note, state = "later", "waiting"  # one a minute stops the lesson; the next one goes to the teacher, with his answer ready
         elif person and now["approval"]:
             note, state = "approval", "waiting"
         elif clock(now).wait > 0:

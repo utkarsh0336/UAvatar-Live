@@ -208,7 +208,7 @@ function New({ me }: { me: Me }) {
   const theSet = chosen?.sets.find((s) => s.id === set) ?? chosen?.sets[0];
   const theBook = theSet?.books.find((b) => b.id === bookId) ?? theSet?.books[0];
   const { data: chapters } = useCall<Chapter[]>(theBook && chosen ? `/lessons/chapters?book_id=${encodeURIComponent(theBook.id)}&avatar_id=${encodeURIComponent(chosen.id)}` : "");
-  const theChapter = chapters?.find((c) => span(c) === chapter);
+  const theChapter = chapters?.find((c) => span(c) === chapter) ?? (chapters?.length === 1 ? chapters[0] : undefined); // a book with one chapter leaves no choice
 
   if (!isTeacher(me)) return <Notice kind="info" title={t("lessons.new.only_teacher")} />;
   const make = async (e: FormEvent) => {
@@ -255,7 +255,7 @@ function New({ me }: { me: Me }) {
                       label={(x) => <span dir="auto" lang={theSet!.language}>{x.title}</span>} onChange={(id) => (setBookId(id), setChapter(""))} />
                     {!chapters && <Busy />}
                     {chapters && chapters.length > 0 && (
-                      <Radios legend={t("lessons.new.chapter")} hint={t("lessons.new.chapter_hint")} name="ls-chapter" items={chapters} id={span} value={chapter}
+                      <Radios legend={t("lessons.new.chapter")} hint={t("lessons.new.chapter_hint")} name="ls-chapter" items={chapters} id={span} value={theChapter ? span(theChapter) : ""}
                         label={(c) => <><span dir="auto" lang={theSet!.language}>{[c.number, c.title].filter(Boolean).join(" ")}</span> · <span className="ls-nowrap">{t("lessons.pages", { pages: ltr(`${c.first_printed}–${c.last_printed}`) })}</span></>}
                         onChange={setChapter} />
                     )}

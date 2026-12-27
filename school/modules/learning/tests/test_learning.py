@@ -282,11 +282,16 @@ def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
     assert (student["answered"], student["waiting"]) == (2, 1)
     no = client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T)).json()
     assert no["code"] == "marks_waiting", "a suggestion without a yes stops it"
+    on_start = lambda: next(n["n"] for n in client.get("/home/start", headers=as_(T)).json()["numbers"] if n["key"] == "to_mark")
+    in_list = lambda: sum(q["waiting"] for q in client.get("/learning/quizzes", headers=as_(T)).json())
+    waits = on_start()
+    assert waits == in_list() > 0, "the start page names the work that the page of the quizzes shows"
     assert client.post(f"/learning/answers/{suggestion['id']}/mark", headers=as_("teacher2@haifa"), json={"points": 2}).status_code == 404
     assert client.post(f"/learning/answers/{suggestion['id']}/mark", headers=as_(S), json={"points": 2}).status_code == 403
     assert client.post(f"/learning/answers/{suggestion['id']}/mark", headers=as_(T), json={"points": 3}).json()["code"] == "too_many_points"
     yes = client.post(f"/learning/answers/{suggestion['id']}/mark", headers=as_(T), json={"points": 1, "note": "Say also: divide by 3."}).json()
     assert (yes["mark"]["how"], yes["mark"]["final"], yes["mark"]["by"]) == ("teacher", True, "Dana Levi") and yes["before"][0]["how"] == "rubric"
+    assert on_start() == in_list() == waits - 1, "a mark given is work done"
     # every calculated mark is shown to the teacher, with the answer as it was written, before the marks go out
     calculated = [a for a in marks["answers"] if a["mark"]["how"] == "sum"]
     assert sorted((a["given"]["value"], a["mark"]["why"]["written"]) for a in calculated) == sorted([(number["key"]["value"], number["key"]["value"]), ("1 000", "1 000")])
@@ -318,7 +323,8 @@ def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
 def test_the_reports_count_a_mark_only_when_the_teacher_gave_it_out(client, as_, made):
     """Module 6 and the start pages of module 1: an answer of a quiz counts in every report and on every start page as answered and waiting until the
     teacher gives the marks out; then by his word: a calculated right answer he set to 0 points is wrong, a written answer he marked by hand is right.
-    The trustee never sees a quiz at home; the start pages of the teacher, the office and the trustee count lessons only."""
+    The trustee never sees a quiz at home; the start pages of the teacher, the office and the trustee count lessons only, and the teacher's names the answers
+    that wait for a mark by hand."""
     questions = client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json()
     text, number = (next(q for q in questions if q["kind"] == kind) for kind in ("text", "number"))
     quiz = made(question_ids=[text["id"], number["id"]])
@@ -352,7 +358,8 @@ def test_the_reports_count_a_mark_only_when_the_teacher_gave_it_out(client, as_,
     (s_marked, s_waiting, s_right), (child_marked, child_right) = start_before["student"], start_before["parent"]
     start_open = home()
     assert start_open["student"] == (s_marked, s_waiting + 2, s_right) and start_open["parent"] == (child_marked, child_right), "start page: answered and waiting"
-    assert all(start_open[who] == start_before[who] for who in (T, "admin@haifa", "trustee@haifa"))
+    assert all(start_open[who] == start_before[who] for who in ("admin@haifa", "trustee@haifa"))
+    assert start_open[T] == [n | ({"n": n["n"] + 1} if n["key"] == "to_mark" else {}) for n in start_before[T]], "only the written answer waits for the teacher's mark"
     do(client, as_, quiz, "close")
     answers = {a["question_id"]: a for a in client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()["answers"]}
     assert answers[number["id"]]["mark"]["how"] == "sum" and answers[number["id"]]["mark"]["correct"] is True

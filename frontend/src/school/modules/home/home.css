@@ -150,6 +150,7 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 .ho-player__line:focus-visible { outline: 3px solid var(--uav-violet-300); outline-offset: 3px; border-radius: 4px; }
 .ho-player__time { color: var(--uav-on-violet-muted); font-size: var(--uav-fs-sm); font-variant-numeric: tabular-nums; }
 .ho-media { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--uav-s-4); }
+.ho-media--few { grid-template-columns: repeat(2, minmax(0, 26rem)); }
 @media (max-width: 560px) { .ho-media { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--uav-s-3); } }
 .ho-clip { display: grid; gap: var(--uav-s-2); }
 .ho-clip__frame { display: block; overflow: hidden; aspect-ratio: 1 / 1; border-radius: var(--uav-r-md); background: radial-gradient(circle at 50% 28%, var(--uav-violet-100), var(--uav-violet-50) 72%); }
@@ -169,7 +170,7 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
   .ho { gap: var(--uav-s-6); }
   .ho-hero, .ho-stage { padding: min(var(--uav-s-6), 7vw) min(var(--uav-s-5), 5.5vw); border-radius: var(--uav-r-lg); }
   .ho-hero__side { max-inline-size: none; }
-  .ho-portrait { aspect-ratio: 4 / 3; }
+  .ho-portrait { aspect-ratio: 4 / 5; } /* his name stands below his chin, never across his mouth */
   .ho-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ho-facts > div { padding: var(--uav-s-4); }
   .ho-facts dd { font-size: 1.5rem; }

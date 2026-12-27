@@ -30,7 +30,7 @@
 .ks-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--uav-s-4); }
 .ks-head h1 { font-size: var(--uav-fs-2xl); line-height: var(--uav-lh-tight); letter-spacing: -0.02em; }
 .ks-head p { color: var(--uav-muted); margin-block-start: var(--uav-s-2); max-width: 65ch; }
-.ks-head__do, .ks-row { display: flex; flex-wrap: wrap; gap: var(--uav-s-3); }
+.ks-head__do, .ks-row { display: flex; flex-wrap: wrap; align-content: start; gap: var(--uav-s-3); }
 .ks-card { display: grid; gap: var(--uav-s-4); padding: var(--uav-s-5); background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); }
 .ks-card h2 { font-size: var(--uav-fs-lg); }
 .ks-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--uav-s-4); }
@@ -86,6 +86,7 @@ main:focus-visible { box-shadow: none; } /* it gets the focus after every new pa
 .ks-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 [dir="rtl"] :is(.ks-flip, .ks-visit svg) { transform: scaleX(-1); }
 [dir="rtl"] .uav-dialog h1 { padding-inline: 0 var(--uav-s-8); }
+[dir="rtl"] .uav-select-input { padding-right: var(--uav-s-4); padding-left: var(--uav-s-10); background-position: left 14px center; }
 [dir="rtl"] .uav-dialog__close { right: auto; left: 12px; }
 @media (max-width: 820px) {
   .ks-app { grid-template: "head" auto "menu" auto "main" 1fr / 1fr; }

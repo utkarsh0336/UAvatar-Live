@@ -7,15 +7,8 @@ import { CutClip } from "./Clip";
 import { useMedia, useSoft, useTeacher, useTeacherName, type MediaFile, type TeacherInfo } from "./common";
 
 const PICTURES = ["head_front", "head_speaking", "board_explaining", "board_writing", "board_pointing", "body_front"];
-/** The kinds of movement on his page: the clip of module 1 if it passed and the owner took it, otherwise his still picture of the same kind. */
-const KINDS = [
-  { clip: "talk_open", still: "head_speaking" },
-  { clip: "point_2", still: "board_pointing" },
-  { clip: "write2_1", still: "board_writing" },
-  { clip: "to_board_1", still: "board_explaining" },
-  { clip: "listen_3", still: "head_front" },
-  { clip: "ask_1", still: "head_speaking" },
-];
+/** The kinds of movement on his page: only the clips of module 1 that passed and that the owner took. The rest is being made again and is not shown: his still pictures stand below anyway. */
+const KINDS = ["talk_open", "point_2", "write2_1", "to_board_1", "listen_3", "ask_1", "wait_1"];
 const chosen = (all: MediaFile[], ids: string[]) => ids.map((id) => all.find((f) => f.id === id)).filter((f): f is MediaFile => !!f);
 const isAdmin = (me?: Me) => !!me?.roles.includes("platform_admin");
 
@@ -53,6 +46,7 @@ export function TeacherPage({ me }: { me?: Me }) {
   if (error) return <Wrong error={error} again={again} />;
   if (!data) return <Busy />;
   const name = named(data);
+  const moves = KINDS.map((id) => data.clips.find((c) => c.id === id)).filter((c): c is MediaFile => !!c);
   return (
     <div className="ho">
       <section className="ho-hero ho-hero--teacher" aria-labelledby="ho-teacher">
@@ -79,14 +73,14 @@ export function TeacherPage({ me }: { me?: Me }) {
       ) : (
         <>
           {data.voice && <Voice voice={data.voice} says={data.says} />}
-          <Card title={t("home.teacher.moves")}>
-            <p className="ho-quiet">{t("home.teacher.moves_about")}</p>
-            <div className="ho-media">
-              {KINDS.map((kind) => (
-                <Movement key={kind.clip} kind={kind} teacher={data} name={name} />
-              ))}
-            </div>
-          </Card>
+          {moves.length > 0 && (
+            <Card title={t("home.teacher.moves")}>
+              <p className="ho-quiet">{t("home.teacher.moves_about")}</p>
+              <div className={moves.length < 3 ? "ho-media ho-media--few" : "ho-media"}>
+                {moves.map((clip) => <Movement key={clip.id} clip={clip} />)}
+              </div>
+            </Card>
+          )}
           <Card title={t("home.teacher.pictures")}>
             <div className="ho-media ho-media--pictures">
               {chosen(data.pictures, PICTURES).map((p) => <Picture key={p.id} picture={p} name={name} />)}
@@ -167,30 +161,22 @@ function Voice({ voice, says }: { voice: MediaFile; says: string }) {
   );
 }
 
-function Movement({ kind, teacher, name }: { kind: (typeof KINDS)[number]; teacher: TeacherInfo; name: string }) {
-  const { t } = useTexts();
+function Movement({ clip }: { clip: MediaFile }) {
   const soft = useSoft();
-  const clip = teacher.clips.find((c) => c.id === kind.clip);
-  const what = soft(`home.clip.${kind.clip}`, clip?.name ?? kind.clip);
-  if (clip) return <CutClip clip={clip} name={what} />;
-  const still = teacher.pictures.find((p) => p.id === kind.still);
-  return still ? <Picture picture={still} name={name} caption={what} note={t("home.teacher.made_again")} /> : null;
+  return <CutClip clip={clip} name={soft(`home.clip.${clip.id}`, clip.name)} />;
 }
 
-function Picture({ picture, name, caption, note }: { picture: MediaFile; name: string; caption?: string; note?: string }) {
+function Picture({ picture, name }: { picture: MediaFile; name: string }) {
   const { t } = useTexts();
   const soft = useSoft();
   const url = useMedia(picture.file);
-  const what = caption ?? soft(`home.picture.${picture.id}`, picture.name);
+  const what = soft(`home.picture.${picture.id}`, picture.name);
   return (
     <figure className="ho-clip">
       <span className="ho-clip__frame">
         {url ? <img src={url} alt={t("home.teacher.picture_alt", { name, what })} /> : <span className="ho-board__wait" aria-hidden="true" />}
       </span>
-      <figcaption>
-        {what}
-        {note && <small>{note}</small>}
-      </figcaption>
+      <figcaption>{what}</figcaption>
     </figure>
   );
 }
