@@ -93,7 +93,7 @@ def test_two_rows_with_one_name_and_nothing_else_are_a_question():
 
 def test_a_second_child_with_the_name_of_one_who_is_there_is_a_question():
     """Before: "Changed: 1", and the first child had the e-mail of the second."""
-    sid, office = school("Two Noam Cohen", 0, ("8A",))
+    sid, office = school("Two With One Name", 0, ("8A",))
     bring(office, sheet(["", "Noam", "Cohen", "8A", 8, "noam@example.org"]))
     (uid,) = students(sid)
     data = sheet(["", "Noam", "Cohen", "8A", 8, "other.noam@example.org"])
@@ -110,7 +110,7 @@ def test_a_second_child_with_the_name_of_one_who_is_there_is_a_question():
 
 def test_a_student_in_another_class_is_a_question_not_a_second_student():
     """Before: a second Noam was made in 8B and the first stayed in 8A, without a word."""
-    sid, office = school("Noam Moves", 0, ("8A", "8B"))
+    sid, office = school("One Who Moves", 0, ("8A", "8B"))
     bring(office, sheet(["", "Noam", "Levi", "8A", 8, ""]))
     (uid,) = students(sid)
     data = sheet(["", "Noam", "Levi", "8B", 8, ""])
