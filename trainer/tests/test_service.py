@@ -716,6 +716,14 @@ class TheIndex(WithService):
         self.nothing_unfinished()
         self.assertEqual(list((self.data / "work/jobs").iterdir()), [])
 
+    def test_a_deleted_name_is_gone_while_the_service_still_runs(self):
+        id = self.ask.new("Yolanda")
+        self.ask("delete", id, json={"name": "Yolanda"})
+        for file in self.data.rglob("*"):
+            if file.is_file() and file.name.startswith("index.sqlite"):
+                self.assertNotIn(b"yolanda", file.read_bytes().lower(), file)
+                self.assertNotIn(id.encode(), file.read_bytes(), file)
+
     def test_a_deleted_name_is_not_in_it_any_more(self):
         id = self.ask.new("Zebulon")
         self.ask("delete", id, json={"name": "Zebulon"})
