@@ -94,7 +94,7 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `<Offered name="access.Button" me floating />` | M08, 8.1 | the one button for all this help; it is in the header of the kit's App.tsx and, `floating`, in a corner of a bare page | nothing |
 | `<Offered name="learning.Question" question onAnswer />` | M05, 5.1 | one question with all ways to answer | nothing |
 | `<Offered name="learning.Board" question />` | M05, 5.1 | the question of a quiz in class for the big screen (`classroom.send(..., "quiz", {"question": ...}, to="board")`), never with its key; `question` null: nothing. A screen that opens later asks `GET /learning/lessons/{session}/now` for the question shown now (`{"question": ... | null}`), since the live line brings only what comes after | nothing |
-| `<Offered name="camera.Sign" session turn more />` | M10, 10.1 | the sign "a camera counts here" for every screen of a lesson; `turn`: a number that grows with each message of the kind `camera`; `more`: with the link to the sheet | nothing |
+| `<Offered name="camera.Sign" session turn more big />` | M10, 10.1 | the sign "a camera counts here" for every screen of a lesson; `turn`: a number that grows with each message of the kind `camera`; `more`: with the link to the sheet; `big`: large, for the top of the big screen | nothing |
 | `<Offered name="camera.Hands" session turn />` | M10, 10.1 | for the console of the teacher: "3 hands up", how many people, and that it is not certain. Nothing while no camera counts | nothing |
 | `<Offered name="classroom.Live" session />` | M02, 2.4 | the running lesson: board, captions, teacher | the text "The lesson is not running" |
 
