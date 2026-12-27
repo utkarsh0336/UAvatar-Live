@@ -7,8 +7,12 @@
 """
 from __future__ import annotations
 
+import asyncio
+import contextvars
+import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -17,7 +21,7 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
 from school import db, events
@@ -26,10 +30,17 @@ from school.people import Person, need
 from school.problems import Refused
 from school.settings import port, practice
 
-from . import files, roster
+from . import excel, files, roster
 from .keys import SCOPES, interface, make, program, revoke_seen, state, written
 
 router = APIRouter()
+
+
+class Utf8(JSONResponse):
+    """What another program reads, with the alphabet said in the header: Windows PowerShell 5.1 reads names in Hebrew and Arabic wrongly without it."""
+    media_type = "application/json; charset=utf-8"
+
+
 LIST_MB = 5  # a list of students: 5 MB as a file are tens of thousands of rows
 
 
@@ -222,25 +233,25 @@ CLASSES = """select k.uid as id, k.name, k.grade, y.name as year, (select count(
              where s.class_id = k.id and p.left_on is null) as students from core.class k join core.year y on y.id = k.year_id"""
 
 
-@router.get("/v1/school")
+@router.get("/v1/school", response_class=Utf8)
 def v1_school(me: Person = Depends(program("classes.read"))) -> V1School:
     with db.school(me) as c:
         return c.execute("select uid as id, name, country, language from core.school").fetchone()
 
 
-@router.get("/v1/classes")
+@router.get("/v1/classes", response_class=Utf8)
 def v1_classes(me: Person = Depends(program("classes.read"))) -> list[V1Class]:
     with db.school(me) as c:
         return c.execute(f"{CLASSES} order by y.starts_on desc, k.grade, k.name limit 1000").fetchall()
 
 
-@router.get("/v1/classes/{uid}")
+@router.get("/v1/classes/{uid}", response_class=Utf8)
 def v1_class(uid: str, me: Person = Depends(program("classes.read"))) -> V1Class:
     with db.school(me) as c:
         return c.execute(f"{CLASSES} where k.id = %s", (_class(c, uid)["id"],)).fetchone()
 
 
-@router.get("/v1/classes/{uid}/students")
+@router.get("/v1/classes/{uid}/students", response_class=Utf8)
 def v1_students(uid: str, me: Person = Depends(program("students.read"))) -> list[V1Student]:
     with db.school(me) as c:
         return c.execute("""select p.uid as id, coalesce(o.sourced_id, p.uid) as outside_id, p.given_name, p.family_name, s.seat
@@ -248,7 +259,7 @@ def v1_students(uid: str, me: Person = Depends(program("students.read"))) -> lis
                             where s.class_id = %s and p.left_on is null order by p.family_name, p.given_name, p.uid limit 1000""", (_class(c, uid)["id"],)).fetchall()
 
 
-@router.get("/v1/classes/{uid}/teachers")
+@router.get("/v1/classes/{uid}/teachers", response_class=Utf8)
 def v1_teachers(uid: str, me: Person = Depends(program("teachers.read"))) -> list[V1Teacher]:
     with db.school(me) as c:
         return c.execute("""select p.uid as id, p.shown_name as name, j.name as subject from core.teaches t join core.person p on p.id = t.person_id
@@ -302,7 +313,7 @@ def oneroster_out(me: Person = need("school_admin")) -> Response:
 @router.get("/lists/students.xlsx", response_class=Response, responses={200: {"content": {XLSX: {}}}})
 def excel_out(language: Literal["en", "he", "ar"] = "en", me: Person = need("school_admin")) -> Response:
     with db.school(me) as c:
-        data = files.write_excel(roster.read_school(c), language)
+        data = excel.write_excel(roster.read_school(c), language)
         events.audit(c, me, "roster.exported", me.school_id, format="excel")
     return _file(data, "students.xlsx", XLSX)
 
@@ -316,35 +327,78 @@ async def _read(file: UploadFile) -> bytes:
     return data
 
 
-def _plan(c: psycopg.Connection, data: bytes) -> tuple[roster.Plan, str, str, str]:
-    kind = files.kind_of(data)
-    faults = files.Faults()
-    r = files.read_oneroster(data, faults) if kind == "oneroster" else files.read_excel(data, faults, roster.current_year(c))
-    return roster.plan(c, r, kind, faults), kind, r.where, files.shown(r.org_name)
+def _plan(c: psycopg.Connection, data: bytes, answers: dict[str, str]) -> tuple[roster.Plan, str, str, str]:
+    clock, kind, faults = files.Clock(), files.kind_of(data), files.Faults()
+    r = files.read_oneroster(data, faults, roster.today(c), clock) if kind == "oneroster" else excel.read_excel(data, faults, roster.current_year(c), clock)
+    return roster.plan(c, r, kind, faults, answers, clock), kind, r.where, files.shown(r.org_name)
+
+
+# Lists are read and compared beside the calls of everybody else: two at the same time in the whole service, and one of each school. The others wait or hear "busy".
+_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="links-list")
+_busy: set[str] = set()
+
+
+async def _aside(me: Person, work: Callable[[], dict]) -> dict:
+    if me.school_id in _busy:  # only ever touched on the event loop
+        raise Refused(429, "Another list of this school is being read right now.", "Wait until it is finished and send this one again.", code="list_busy")
+    _busy.add(me.school_id)
+    try:
+        return await asyncio.get_running_loop().run_in_executor(_workers, contextvars.copy_context().run, work)
+    finally:
+        _busy.discard(me.school_id)
+
+
+def _answers(text: str) -> dict[str, str]:
+    """What the office has said to the questions of the preview: {"row:7": "S-1234-5678", "row:8": "new", "row:9": "=row:8"}."""
+    try:
+        said = json.loads(text)
+    except (ValueError, RecursionError):
+        said = None
+    if not isinstance(said, dict) or not all(isinstance(v, str) for v in said.values()):
+        raise Refused(422, "The answers to the questions cannot be read.", "Look at the preview again.", code="answers_wrong")
+    return said
 
 
 @router.post("/lists/preview")
-@takes_files(megabytes=LIST_MB)
-async def preview(file: UploadFile = File(...), me: Person = need("school_admin")) -> dict:
-    """What the list would change, and every fault by file or sheet, row and column. Nothing is saved."""
-    data = await _read(file)
-    with db.school(me) as c:
-        p, kind, where, source = _plan(c, data)
-        return p.shown(kind, where) | {"source": source}  # the school that a OneRoster list names, so that the office sees whose list it is
+@takes_files(megabytes=LIST_MB + 1)
+async def preview(file: UploadFile = File(...), answers: str = Form("{}", max_length=900_000), me: Person = need("school_admin")) -> dict:
+    """What the list would change, name by name and field by field, every question and every fault. Nothing is saved; but a list without faults and open questions has
+    been saved for a trial and thrown away again, so what a clean preview shows can be done."""
+    data, said = await _read(file), _answers(answers)
+
+    def work() -> dict:
+        with db.school(me) as c:
+            p, kind, where, source = _plan(c, data, said)
+            if p.ready and p.ops:
+                roster.tried(c, me, p, kind)
+            return p.shown(kind, where) | {"source": source}  # the school that a OneRoster list names, so that the office sees whose list it is
+
+    return await _aside(me, work)
 
 
 @router.post("/lists/import")
-@takes_files(megabytes=LIST_MB)
-async def bring_in(file: UploadFile = File(...), plan: str = Form(..., max_length=64), me: Person = need("school_admin")) -> dict:
-    """The same file once more, with the mark of its preview: all of it or nothing. If the school changed since the preview, nothing happens."""
-    data = await _read(file)
-    with db.school(me) as c:
-        p, kind, where, _ = _plan(c, data)
-        if p.faults:
-            raise Refused(422, f"The list has {len(p.faults)} faults. Nothing was saved.", "Look at the preview, repair the file and send it again.", code="list_faults")
-        if p.mark != plan:
-            raise Refused(409, "Since the preview, something has changed. Nothing was saved.", "Look at the preview again.", code="list_changed")
-        return {"counts": roster.apply(c, me, p, kind), "kind": kind, "where": where}
+@takes_files(megabytes=LIST_MB + 1)
+async def bring_in(file: UploadFile = File(...), plan: str = Form(..., max_length=64), answers: str = Form("{}", max_length=900_000), me: Person = need("school_admin")) -> dict:
+    """The same file and the same answers once more, with the mark of their preview: all of it or nothing. If the school changed since the preview, nothing happens."""
+    data, said = await _read(file), _answers(answers)
+    changed = Refused(409, "Since the preview, something has changed. Nothing was saved.", "Look at the preview again.", code="list_changed")
+
+    def work() -> dict:
+        try:
+            with db.school(me) as c:
+                c.execute("select pg_advisory_xact_lock(hashtext('links.list'), hashtext(%s))", (me.school_id,))
+                p, kind, where, _ = _plan(c, data, said)
+                if p.faults:
+                    raise Refused(422, f"The list has {len(p.faults)} faults. Nothing was saved.", "Look at the preview, repair the file and send it again.", code="list_faults")
+                if p.mark != plan:
+                    raise changed
+                if p.open:
+                    raise Refused(422, f"{p.open} questions of the list are still open. Nothing was saved.", "Answer them in the preview.", code="list_questions")
+                return {"counts": roster.apply(c, me, p, kind), "kind": kind, "where": where}
+        except psycopg.IntegrityError:  # somebody else has changed the school in this very moment
+            raise changed from None
+
+    return await _aside(me, work)
 
 
 # ---- Google and Microsoft, prepared

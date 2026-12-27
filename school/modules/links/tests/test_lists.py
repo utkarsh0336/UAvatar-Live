@@ -6,13 +6,16 @@ import io
 import uuid
 import zipfile
 from dataclasses import replace
+from datetime import date
 
 import pytest
 from openpyxl import Workbook, load_workbook
 
 from school import db
-from school.modules.links import files, roster
+from school.modules.links import excel, files, roster
 from school.people import Person
+
+TODAY = date(2026, 12, 27)  # in the school year of the tests, on every day on which they run
 
 # Invented names only: Hebrew, Arabic and Latin, and one that a spreadsheet would take for a formula.
 GIVEN = ["נועה", "איתי", "מאיה", "יונתן", "תמר", "ليان", "يوسف", "مريم", "عمر", "سلمى", "Lea", "Jonas", "Ida", "Emil", "Sara", "אורי", "رامي", "Nora", "הדר", "نور"]
@@ -46,17 +49,32 @@ def school(name: str, students: int = 0, classes: tuple[str, ...] = (), year: bo
 def out(sid: str, kind: str, language: str = "he") -> bytes:
     with db.school_by_id(sid) as c:
         r = roster.read_school(c)
-        return files.write_oneroster(r) if kind == "oneroster" else files.write_excel(r, language)
+        return files.write_oneroster(r) if kind == "oneroster" else excel.write_excel(r, language)
 
 
-def bring(me: Person, data: bytes) -> dict:
+def look(me: Person, data: bytes, answers: dict | None = None, today: date = TODAY) -> roster.Plan:
+    """The preview: what the list would do. Nothing is saved, also not by the trial."""
     with db.school(me) as c:
-        kind = files.kind_of(data)
-        faults = files.Faults()
-        r = files.read_oneroster(data, faults) if kind == "oneroster" else files.read_excel(data, faults, roster.current_year(c))
-        p = roster.plan(c, r, kind, faults)
-        assert not p.faults, [f.said() for f in p.faults]
+        return _look(c, me, data, answers, today)[0]
+
+
+def _look(c, me: Person, data: bytes, answers: dict | None, today: date) -> tuple[roster.Plan, str]:
+    kind, faults = files.kind_of(data), files.Faults()
+    r = files.read_oneroster(data, faults, today) if kind == "oneroster" else excel.read_excel(data, faults, roster.current_year(c))
+    p = roster.plan(c, r, kind, faults, answers)
+    if p.ready:
+        roster.tried(c, me, p, kind)
+    return p, kind
+
+
+def bring(me: Person, data: bytes, answers: dict | None = None, today: date = TODAY) -> dict:
+    with db.school(me) as c:
+        p, kind = _look(c, me, data, answers, today)
+        assert p.ready, [f.said() for f in p.faults] or p.questions
         return roster.apply(c, me, p, kind)
+
+
+NOTHING = dict.fromkeys(("new", "changed", "back", "moved", "same", "linked", "classes", "class_changes", "years", "not_in_file", "others"), 0)
 
 
 def parts(data: bytes) -> dict[str, bytes]:
@@ -80,7 +98,7 @@ def test_100_students_go_out_and_come_back_unchanged_as_oneroster():
     assert "כהן" in users and "حداد" in users and "'=1+2" in users, "a formula-like name goes out with ' before it"
     assert next(csv.reader(io.StringIO(users))) == files.COLUMNS["users"]
     assert parts(again)["manifest.csv"].decode().splitlines()[2] == "oneroster.version,1.2"
-    assert bring(office, again) == {"new": 0, "changed": 0, "back": 0, "moved": 0, "same": 100, "classes": 0, "years": 0, "not_in_file": 0, "others": 0}, "twice makes nobody twice"
+    assert bring(office, again) == NOTHING | {"same": 100}, "twice makes nobody twice"
 
 
 def test_100_students_go_out_and_come_back_unchanged_as_excel():
@@ -173,7 +191,7 @@ def test_other_roles_and_other_schools_get_no_list(client, as_):
 
 
 @pytest.mark.parametrize("data, code", [
-    (b"not a zip at all", "file_damaged"),
+    (b"\x07\x01not a zip at all", "file_damaged"),
     (b"PK\x03\x04" + b"\x00" * 50, "file_damaged"),
 ])
 def test_a_damaged_file_is_a_clean_refusal(client, as_, data, code):
@@ -215,7 +233,7 @@ def test_oneroster_faults_name_file_row_and_column():
         for name, data in p.items():
             z.writestr(name, data)
     faults = files.Faults()
-    files.read_oneroster(broken.getvalue(), faults)
+    files.read_oneroster(broken.getvalue(), faults, TODAY)
     assert [(f.where, f.code) for f in faults] == [("orgs.csv", "missing_file")]
     p["orgs.csv"] = parts(good)["orgs.csv"]
     again = io.BytesIO()
@@ -223,7 +241,7 @@ def test_oneroster_faults_name_file_row_and_column():
         for name, data in p.items():
             z.writestr(name, data)
     faults = files.Faults()
-    files.read_oneroster(again.getvalue(), faults)
+    files.read_oneroster(again.getvalue(), faults, TODAY)
     said = {(f.where, f.row, f.column, f.code) for f in faults}
     assert ("users.csv", 5, "sourcedId", "duplicate_id") in said
     assert ("enrollments.csv", 5, "userSourcedId", "unknown_user") in said
@@ -232,9 +250,9 @@ def test_oneroster_faults_name_file_row_and_column():
 def test_a_nul_hidden_in_excel_never_comes_in():
     """Excel writes a control sign as _x0000_; whatever openpyxl makes of it, NUL and U+FFFF never reach the list."""
     book = Workbook()
-    book.active.append(["Given name", "Class"])
-    book.active.append(["DinaQQQQ", "8A"])
-    book.active.append(["RinaWWWW", "8A"])
+    book.active.append(["Given name", "Family name", "Class"])
+    book.active.append(["DinaQQQQ", "Kahn", "8A"])
+    book.active.append(["RinaWWWW", "Kahn", "8A"])
     plain = io.BytesIO()
     book.save(plain)
     changed = io.BytesIO()
@@ -242,7 +260,7 @@ def test_a_nul_hidden_in_excel_never_comes_in():
         for name in z.namelist():
             w.writestr(name, z.read(name).replace(b"QQQQ", b"_x0000_").replace(b"WWWW", b"_xFFFF_"))
     faults = files.Faults()
-    r = files.read_excel(changed.getvalue(), faults, "2026-2027")
+    r = excel.read_excel(changed.getvalue(), faults, "2026-2027")
     names = [s.given for s in r.students]
     assert not any("\x00" in n or "\uffff" in n for n in names)
     assert all(f.code == "bad_sign" for f in faults)
