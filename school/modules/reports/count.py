@@ -13,6 +13,7 @@ Counting everything again from zero gives the same numbers: nothing here is kept
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -23,6 +24,7 @@ import psycopg
 
 from school import offers
 
+QUIZ_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 LAST = 10  # the level counts the last ten marked answers of a topic
 TOO_FEW = 5  # fewer marked answers: "too few to say"
 EXPLAIN = 0.6  # a class below this share in a topic: it needs another explanation
@@ -70,11 +72,11 @@ def answers(c: psycopg.Connection, people: list[str], since: date | None = None,
 
 def given_out(c: psycopg.Connection, people: list[str], rows: list[dict]) -> list[dict]:
     """The mark of an answer to a quiz: the one the teacher gave out, or none yet (waiting). Answers without a quiz keep the right of their event."""
-    if not any(r["quiz"] for r in rows):
+    if not any(QUIZ_ID.match(r["quiz"] or "") for r in rows):
         return rows
     marks = {(m["person"], m["quiz"], m["question"]): m["right"] for m in offers.ask("learning.marks", c, people, stand_in=[]) or []}
     for r in rows:
-        if r["quiz"]:
+        if QUIZ_ID.match(r["quiz"] or ""):  # a quiz of module 5 (by its id); one named by a title (practice of module 1) keeps the right of its event
             r["right"] = marks.get((r["person"], r["quiz"], r["question"]))
     return rows
 

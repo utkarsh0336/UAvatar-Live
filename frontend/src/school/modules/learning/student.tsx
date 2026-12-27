@@ -15,7 +15,7 @@ interface Mine {
   answers: Record<string, { given: Given; way: Way }>;
   until: string | null;
   started_at: string | null;
-  more_time: number;
+  more_time: number | null; // null: no time limit for this student (module 8)
   now: string;
 }
 interface Result {
@@ -163,7 +163,7 @@ export function Play({ params }: { params: Record<string, string> }) {
         <Card title={t("learning.play.before")}>
           <ul className="ln-facts-list">
             <li>{t("learning.questions_n", { n: q.questions })}</li>
-            {q.minutes && <li>{t("learning.play.time", { n: Math.round(q.minutes * data.more_time) })}{data.more_time > 1 && ` ${t("learning.play.more_time")}`}</li>}
+            {q.minutes && (data.more_time === null ? <li>{t("learning.play.no_limit")}</li> : <li>{t("learning.play.time", { n: Math.round(q.minutes * data.more_time) })}{data.more_time > 1 && ` ${t("learning.play.more_time")}`}</li>)}
             <li>{t("learning.play.no_marks_yet")}</li>
           </ul>
           <Wrong error={wrong} />

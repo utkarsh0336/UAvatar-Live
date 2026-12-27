@@ -2,6 +2,7 @@
   "learning.title": "Quizzes",
   "learning.about": "Quizzes in class and at home. Students see their marks only after your yes.",
   "learning.off": "Quizzes are switched off for your school: no new quiz can be made or opened. A quiz that runs can be finished, and every mark can still be read.",
+  "learning.play.no_limit": "No time limit for you: answer until your teacher closes the quiz.",
   "learning.practice": "Practice: the questions were written by UAvatar, and all names are invented.",
   "learning.new_quiz": "New quiz",
   "learning.quizzes_n.one": "{n} quiz",

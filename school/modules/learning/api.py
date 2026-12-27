@@ -193,7 +193,7 @@ class Mine(BaseModel):
     answers: dict[str, dict[str, Any]]
     until: datetime | None
     started_at: datetime | None = None
-    more_time: float
+    more_time: float | None  # None: no time limit for this student (module 8)
     now: datetime
 
 
@@ -613,9 +613,12 @@ def delete_quiz(id: UUID, me: Person = need("teacher")) -> None:
 
 # --- a student answers ----------------------------------------------------------------------------------------------------------------------------------------
 
-def more_time(c: psycopg.Connection, me: Person) -> float:
-    """Module 8: "more time" of this student (1.0 = none). Between 1 and 3."""
+def more_time(c: psycopg.Connection, me: Person) -> float | None:
+    """Module 8: "more time" of this student, between 1 and 3 (1.0 = normal, also without module 8). None: no time limit for him: no clock, and his
+    answers are taken until the teacher closes the quiz (also after its due time)."""
     settings = ask("access.settings", c, me.id, stand_in={}) or {}
+    if "more_time" in settings and settings["more_time"] is None:
+        return None
     try:
         return min(3.0, max(1.0, float(settings.get("more_time") or 1.0)))
     except (TypeError, ValueError):
@@ -650,7 +653,8 @@ def start(id: UUID, me: Person = need("student")) -> Mine:
             raise Refused(409, "This quiz is not open.", code="quiz_closed")
         if not c.execute("select 1 from learning.attempt where quiz_id = %s and person_id = %s", (str(id), me.id)).fetchone():
             licensed(c, me)  # a turn begun before goes on
-        until = datetime.now(UTC) + timedelta(minutes=quiz["minutes"] * more_time(c, me)) if quiz["minutes"] else None
+        factor = more_time(c, me)
+        until = datetime.now(UTC) + timedelta(minutes=quiz["minutes"] * factor) if quiz["minutes"] and factor is not None else None
         c.execute("insert into learning.attempt (school_id, quiz_id, person_id, until) values (%s, %s, %s, %s) on conflict (quiz_id, person_id) do nothing",
                   (me.school_id, str(id), me.id, until))
         return mine(c, me, quiz)
@@ -675,7 +679,8 @@ def answer(id: UUID, new: AnswerIn, me: Person = need("student")) -> Saved:
         if isinstance(found, Saved):
             return found
         quiz, item, turn, given = found
-        late = ("closed" if quiz["state"] != "open" or (quiz["due_at"] and arrived > quiz["due_at"] + GRACE)
+        free = quiz["due_at"] is not None and more_time(c, me) is None  # no time limit for him: the due time does not hold either
+        late = ("closed" if quiz["state"] != "open" or (quiz["due_at"] and not free and arrived > quiz["due_at"] + GRACE)
                 else "handed_in" if turn and turn["sent_at"]
                 else "time" if turn and turn["until"] and arrived > turn["until"] + GRACE else None)
         row = c.execute("""insert into learning.answer (id, school_id, quiz_id, question_id, person_id, session_id, way, given, late, made_after)

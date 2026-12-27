@@ -109,7 +109,7 @@ def test_the_numbers_of_a_report_equal_the_stored_answers(client, as_, made, hai
         # an answer to a quiz: right or wrong only by the mark the teacher gave out (released), its newest; otherwise the right of the event
         mine_ = """select count(*) as answers, count(*) filter (where g.right) as right, count(*) filter (where not g.right) as wrong
                    from core.event e left join core.session s on s.id = e.session_id
-                   left join lateral (select case when e.data ? 'quiz' then (
+                   left join lateral (select case when e.data->>'quiz' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then (
                        select coalesce(m.correct, m.points >= m.out_of) from learning.answer a join learning.quiz z on z.id = a.quiz_id join learning.mark m on m.answer_id = a.id
                        where z.released_at is not null and a.quiz_id::text = e.data->>'quiz' and a.question_id::text = e.data->>'question' and a.person_id = e.person_id
                        order by m.at desc limit 1) else (e.data->>'right')::boolean end as right) g on true

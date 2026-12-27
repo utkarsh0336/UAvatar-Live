@@ -316,8 +316,9 @@ def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
 
 
 def test_the_reports_count_a_mark_only_when_the_teacher_gave_it_out(client, as_, made):
-    """Module 6: an answer of a quiz counts in every report as answered and waiting until the teacher gives the marks out; then by his word:
-    a calculated right answer he set to 0 points is wrong, a written answer he marked by hand is right. The trustee never sees a quiz at home."""
+    """Module 6 and the start pages of module 1: an answer of a quiz counts in every report and on every start page as answered and waiting until the
+    teacher gives the marks out; then by his word: a calculated right answer he set to 0 points is wrong, a written answer he marked by hand is right.
+    The trustee never sees a quiz at home; the start pages of the teacher, the office and the trustee count lessons only."""
     questions = client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json()
     text, number = (next(q for q in questions if q["kind"] == kind) for kind in ("text", "number"))
     quiz = made(question_ids=[text["id"], number["id"]])
@@ -331,7 +332,15 @@ def test_the_reports_count_a_mark_only_when_the_teacher_gave_it_out(client, as_,
         found = {name: client.get(path, headers=as_(who)).json()["totals"] for name, (who, path) in views.items()}
         return {name: (t["answers"], t["right"], t["wrong"], t["waiting"], t["share"]) for name, t in found.items()} | {"trustee": client.get("/reports/trustee", headers=as_("trustee@haifa")).json()["totals"]}
 
-    before = now()
+    def home() -> dict:
+        page = lambda who: client.get("/home/start", headers=as_(who)).json()  # noqa: E731
+        student = page(S)
+        n = {x["key"]: x for x in student["numbers"]}
+        child = next(r for t in page("parent@haifa")["tables"] if t["kind"] == "children" for r in t["rows"] if r["id"] == me)
+        return {"student": (n["my_right"]["of"], n["waiting"]["n"], sum(r["right_n"] for t in student["tables"] if t["kind"] == "my_topics" for r in t["rows"])),
+                "parent": (child["marked"], child["right_n"]), **{who: page(who)["numbers"] for who in (T, "admin@haifa", "trustee@haifa")}}
+
+    before, start_before = now(), home()
     do(client, as_, quiz, "open")
     client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
     assert give(client, as_, quiz, number).status_code == 201 and give(client, as_, quiz, text, given={"text": "I subtract 5."}).status_code == 201
@@ -340,6 +349,10 @@ def test_the_reports_count_a_mark_only_when_the_teacher_gave_it_out(client, as_,
     for name, (answers, right, wrong, waiting, share) in ((k, v) for k, v in before.items() if k != "trustee"):
         assert open_[name] == (answers + 2, right, wrong, waiting + 2, share), f"{name}: not given out, only answered and waiting"
     assert open_["trustee"] == before["trustee"]
+    (s_marked, s_waiting, s_right), (child_marked, child_right) = start_before["student"], start_before["parent"]
+    start_open = home()
+    assert start_open["student"] == (s_marked, s_waiting + 2, s_right) and start_open["parent"] == (child_marked, child_right), "start page: answered and waiting"
+    assert all(start_open[who] == start_before[who] for who in (T, "admin@haifa", "trustee@haifa"))
     do(client, as_, quiz, "close")
     answers = {a["question_id"]: a for a in client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()["answers"]}
     assert answers[number["id"]]["mark"]["how"] == "sum" and answers[number["id"]]["mark"]["correct"] is True
@@ -350,6 +363,9 @@ def test_the_reports_count_a_mark_only_when_the_teacher_gave_it_out(client, as_,
     for name, (answers_, right, wrong, waiting, share) in ((k, v) for k, v in before.items() if k != "trustee"):
         assert given[name][:4] == (answers_ + 2, right + 1, wrong + 1, waiting), f"{name}: the teacher's word, not the machine's"
     assert given["trustee"] == before["trustee"]
+    start_given = home()
+    assert start_given["student"] == (s_marked + 2, s_waiting, s_right + 1) and start_given["parent"] == (child_marked + 2, child_right + 1), "the teacher's word"
+    assert all(start_given[who] == start_before[who] for who in (T, "admin@haifa", "trustee@haifa"))
 
 
 
@@ -379,6 +395,22 @@ def test_more_time_of_module_8(client, as_, made, monkeypatch):
     started = client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S)).json()
     minutes = (datetime.fromisoformat(started["until"]) - datetime.fromisoformat(started["now"])).total_seconds() / 60
     assert 29 < minutes <= 30 and started["more_time"] == 1.5
+
+
+def test_no_time_limit_of_module_8_and_normal_time_without_it(client, as_, made, monkeypatch):
+    """Module 8 gives more_time None: no time limit for this student, no clock, answers taken until the teacher closes, also after the due time.
+    Without module 8 (the stand-in): the normal time."""
+    number = next(q for q in client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json() if q["kind"] == "number")
+    quiz = made(minutes=20, question_ids=[number["id"]], due_at=(datetime.now(UTC) - timedelta(minutes=5)).isoformat())
+    do(client, as_, quiz, "open")
+    monkeypatch.setattr(api, "ask", lambda what, *a, stand_in, **k: {"more_time": None} if what == "access.settings" else stand_in)
+    free = client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S)).json()
+    assert (free["until"], free["more_time"]) == (None, None), "no clock"
+    assert give(client, as_, quiz, number).json()["late"] is False, "the due time does not hold for him"
+    monkeypatch.setattr(api, "ask", lambda what, *a, stand_in, **k: stand_in)
+    normal = client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_("student2@haifa")).json()
+    assert normal["more_time"] == 1.0 and 19 < (datetime.fromisoformat(normal["until"]) - datetime.fromisoformat(normal["now"])).total_seconds() / 60 <= 20
+    assert give(client, as_, quiz, number, who="student2@haifa").json()["late"] is True, "after the due time: late, the teacher decides"
 
 
 def test_an_answer_that_comes_late_is_kept_and_the_teacher_decides(client, as_, made, haifa):

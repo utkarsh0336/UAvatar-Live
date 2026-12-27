@@ -35,3 +35,16 @@ def marks(c: psycopg.Connection, people: list[str]) -> list[dict]:
                                coalesce(m.correct, m.points >= m.out_of) as right
                         from learning.answer a join learning.quiz z on z.id = a.quiz_id join learning.mark m on m.answer_id = a.id
                         where z.released_at is not null and a.person_id = any(%s::uuid[]) order by a.id, m.at desc""", (people,)).fetchall()
+
+
+QUIZ_ID = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"  # a quiz of this module is named by its id
+
+
+def right_sql(e: str = "e") -> str:
+    """The rule of marks() as SQL for one answer.given event named e, for pages that count many answers at once (the start pages of module 1):
+    true or false only by the newest mark of a quiz whose marks the teacher gave out, null while it waits; an answer without a quiz of this module (none,
+    or one named by a title as in the practice school of module 1) keeps its own."""
+    return f"""(case when {e}.data->>'quiz' ~* '{QUIZ_ID}' then (select coalesce(m.correct, m.points >= m.out_of) from learning.answer a join learning.quiz z on z.id = a.quiz_id
+                     join learning.mark m on m.answer_id = a.id where z.released_at is not null and a.quiz_id = ({e}.data->>'quiz')::uuid
+                     and a.question_id = ({e}.data->>'question')::uuid and a.person_id = {e}.person_id order by m.at desc limit 1)
+                 else case {e}.data->>'right' when 'true' then true when 'false' then false end end)"""
