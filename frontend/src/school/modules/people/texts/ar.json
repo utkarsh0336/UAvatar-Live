@@ -59,7 +59,7 @@
   "people.spare_left.many": "بقي {n} رمزًا",
   "people.spare_left.other": "بقي {n} رمز",
   "people.last_sign_in": "آخر دخول",
-  "people.never": "أبدًا",
+  "people.never": "لم يحدث بعد",
   "people.change_password": "تغيير كلمة المرور",
   "people.old_password": "كلمة المرور الحالية",
   "people.save_password": "حفظ كلمة المرور الجديدة",
@@ -110,7 +110,7 @@
   "problem.password_simple": "من السهل جدًا تخمين كلمة المرور هذه. اختر كلمات بدل صفوف من المفاتيح أو الحروف.",
   "problem.password_personal": "كلمة المرور مكوّنة من اسمك أو بريدك أو مدرستك. اختر كلمات أخرى.",
   "people.schools_title": "مديرو المدارس",
-  "people.schools_text": "تدعو UAvatar أول مدير للمدرسة. بعد ذلك يعطي مكتب المدرسة البطاقات والدعوات لأشخاصها.",
+  "people.schools_text": "تدعو UAvatar أول مدير للمدرسة. بعد ذلك تعطي سكرتارية المدرسة البطاقات والدعوات لأشخاصها.",
   "people.school": "المدرسة",
   "people.no_admins": "لا يوجد مدير لهذه المدرسة بعد.",
   "problem.wrong_first_code": "هذا الرمز غير صحيح. اكتب الأرقام الستة التي يعرضها التطبيق الآن لـ UAvatar.",
@@ -119,12 +119,12 @@
   "people.state_invited": "أُعطيت دعوة",
   "people.enrol_here": "أضف إلى التطبيق على هذا الهاتف",
   "people.enrol_cancel": "رجوع وخروج",
-  "people.as_office": "السكرتارية",
+  "people.as_office": "سكرتارية المدرسة",
   "people.as_principal": "المدير",
-  "people.as_trustee": "عضو الأمناء",
+  "people.as_trustee": "عضو مجلس الأمناء",
   "people.as_class_teacher": "مربي الصف",
   "people.as_teacher": "معلم",
   "people.as_student": "طالب",
   "people.as_parent": "ولي أمر",
-  "people.as_platform": "مدير UAvatar"
+  "people.as_platform": "مسؤول UAvatar"
 }

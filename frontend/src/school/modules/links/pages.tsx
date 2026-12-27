@@ -131,10 +131,13 @@ function StartAdmin({ me }: { me: Me }) {
       <div className="lk-tiles">
         <Tile path="/links/docs" icon="code" title={t("links.docs.title")} text={t("links.start.docs")}><Pill>{t("links.start.docs_calls", { n: CALLS.length })}</Pill></Tile>
       </div>
-      <Card title={t("links.accounts.owner_title")}>
-        <Notice kind="warning" title={t("links.account_needed")}><p>{t("links.admin.needed")}</p></Notice>
-        <OwnerSteps />
-        {ways?.map((w) => <WayBack key={w.provider} {...w} named />)}
+      <Card>
+        <details className="lk-more">
+          <summary>{t("links.accounts.owner_title")}</summary>
+          <Notice kind="warning" title={t("links.account_needed")}><p>{t("links.admin.needed")}</p></Notice>
+          <OwnerSteps />
+          {ways?.map((w) => <WayBack key={w.provider} {...w} named />)}
+        </details>
       </Card>
     </>
   );

@@ -22,7 +22,7 @@
   "acceptance.means": "ماذا تعني الكلمات",
   "acceptance.means.works": "جُرّب، وموجود في التطبيق.",
   "acceptance.means.first": "جزء أول موجود في التطبيق وتمت مراجعته؛ والباقي يأتي لاحقًا.",
-  "acceptance.means.practice": "يعمل فقط مع أجزاء تجريبية أو بيانات مختلَقة.",
+  "acceptance.means.practice": "يعمل فقط مع أجزاء تجريبية أو بيانات غير حقيقية.",
   "acceptance.means.open": "لم يُبنَ في هذه الجولة بعد.",
   "acceptance.means.unknown": "كلمة أخرى في الجدول، تُعرض كما هي ولا تُحتسب أبدًا منجزة.",
   "acceptance.search": "بحث",
