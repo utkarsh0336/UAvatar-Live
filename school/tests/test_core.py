@@ -16,6 +16,7 @@ NO_SCHOOL = {"core.school", "core.platform_person"}  # these two are looked at b
 # Only the role school_door reads them; the service of a school has no right on them at all (school/modules/people/tests/test_sign_in.py tries it).
 NO_SCHOOL |= {"people.platform_secret", "people.session", "people.attempt"}
 NO_SCHOOL |= {"core.platform_audit"}  # what the people of UAvatar itself did: they belong to no school (events.audit)
+NO_SCHOOL |= {"licences.plan", "licences.counter"}  # module 12: UAvatar's plans and the counter of its invoice numbers belong to no school. Only school_platform writes them; a school reads only the plans of its own licences
 NO_SCHOOL |= {f"knowledge.{t}" for t in ("book", "passage", "kset", "set_book", "attached")}  # module 4: UAvatar's own knowledge base. Only the role school_knowledge writes; a school reads approved rows, never another school's (owner_school), through row level security
 MADE_BY_POSTGRES = ("pg_catalog", "information_schema", "public", "pg_toast")
 
