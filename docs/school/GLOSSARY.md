@@ -13,7 +13,7 @@ One word for each thing, in the three languages: `school/modules/languages/words
 | A person | "you" | plural for everybody, never only the masculine: בחרו, שמרו, נסו שוב | modern standard Arabic, the usual masculine singular of software: اختر، احفظ، حاول مرة أخرى |
 | Buttons | a verb: Save, Delete | a noun of action: שמירה, מחיקה | a noun of action: حفظ، حذف |
 | Tone | short, warm, plain; say what happened and what to do next | the same | the same |
-| The avatar | always "AI teacher" / "AI avatar" (PDF 9.3) | מורה של בינה מלאכותית, אווטאר של בינה מלאכותית | معلّم بالذكاء الاصطناعي، شخصية رمزية بالذكاء الاصطناعي |
+| The avatar | always "AI teacher" / "AI avatar" (PDF 9.3) | מורה של בינה מלאכותית, אווטאר של בינה מלאכותית | معلّم بالذكاء الاصطناعي، أفاتار بالذكاء الاصطناعي |
 
 ## Direction, numbers, mathematics
 
