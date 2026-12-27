@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Me, Page, Role } from "../../kit/pages";
 import { go, link } from "../../kit/router";
@@ -10,6 +10,9 @@ import "./studio.css";
 /** The studio (module 19): every adult makes avatars from pictures and sees only his own. Module 1 makes them; these pages talk only to the school's service. */
 const MAKERS: Role[] = ["teacher", "school_admin", "guardian"];
 const LANGUAGES = ["en", "he", "ar"] as const;
+const PLACES_ALL = ["head_front", "head_neutral", "head_speaking", "head_listening", "head_looking_up", "head_45_left", "head_45_right", "head_90_left", "head_90_right", "head_135_left", "head_135_right", "head_back",
+  "body_front", "body_45_left", "body_45_right", "body_90_left", "body_90_right", "body_135_left", "body_135_right", "body_back",
+  "board_explaining", "board_writing", "board_looking_back", "board_pointing", "board_listening", "board_closeup", "hand_with_stylus"];
 const PLACES = ["head_front", "head_45_left", "head_45_right", "head_90_left", "head_90_right", "head_back", "body_front", "body_back"];
 const PARTS = ["look", "movements", "expressions", "voice", "writing", "questions"];
 
@@ -114,6 +117,7 @@ const PICTURES_AT_ONCE = 27, PICTURE_BYTES = 25_000_000, PICTURES_BYTES = 300 * 
 function New() {
   const { t } = useTexts();
   const [person, setPerson] = useState<"ai" | "real">("ai");
+  const [paper, setPaper] = useState<File>();
   const [speed, setSpeed] = useState(1);
   const [wrong, setWrong] = useState<Refused>();
   const [busy, setBusy] = useState(false);
@@ -125,9 +129,8 @@ function New() {
     form.append("speed", String(speed));
     form.append("adult", String(was.get("adult") === "on"));
     form.append("rented", String(was.get("rented") === "on"));
-    const consent = was.get("consent");
-    const signed = person === "real" && consent instanceof File && consent.size ? [consent] : [];
-    if (signed.length && signed[0].size > PICTURE_BYTES) return setWrong(new Refused(413, { say: "The signed form is too large.", do: "", code: "too_large" }));
+    const signed = person === "real" && paper ? [paper] : [];
+    if (person === "real" && !paper) return setWrong(new Refused(422, { say: "The signed form is missing.", do: "", code: "no_consent" }));
     setBusy(true);
     upload<Detail>("/studio/avatars", signed, { fields: Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)])), name: "consent" })
       .then((a) => go(`/studio/avatar/${a.id}`), (e: Refused) => (setWrong(e), setBusy(false)));
@@ -151,11 +154,22 @@ function New() {
           </div>
           {person === "real" && (
             <div className="sd-consent">
-              <div className="uav-field">
-                <label className="uav-field__label" htmlFor="sd-consent">{t("studio.consent")}</label>
-                <input id="sd-consent" name="consent" type="file" accept="application/pdf,image/jpeg,image/png" required className="uav-input sd-file" aria-describedby="sd-consent-hint" />
-                <p id="sd-consent-hint" className="uav-field__hint">{t("studio.consent.hint")}</p>
+              <p className="sd-small">{t("studio.consent.how")}</p>
+              <div className="ks-row">
+                <a className="uav-btn uav-btn--secondary" href={link("/studio/consent-form")} target="_blank" rel="noopener">
+                  <Icon name="browser" size={18} />
+                  {t("studio.consent.print")}
+                </a>
               </div>
+              {paper ? (
+                <div className="sd-chosen">
+                  <Icon name="check" size={18} />
+                  <span dir="auto">{t("studio.consent.chosen", { name: paper.name })}</span>
+                  <Button kind="ghost" small onClick={() => setPaper(undefined)}>{t("studio.consent.change")}</Button>
+                </div>
+              ) : (
+                <FileDrop label={t("studio.consent")} hint={t("studio.consent.hint")} onFiles={(f) => (setPaper(f[0]), setWrong(undefined))} accept={[".pdf", ".jpg", ".jpeg", ".png"]} max={1} maxBytes={PICTURE_BYTES} />
+              )}
               <Check name="rented" label={t("studio.consent.rented")} />
             </div>
           )}
@@ -183,12 +197,47 @@ function New() {
 
 function Speed({ value, onChange, onDone }: { value: number; onChange: (n: number) => void; onDone?: (n: number) => void }) {
   const { t, language } = useTexts();
+  const id = useId();
   return (
     <div className="uav-field sd-speed">
-      <label className="uav-field__label" htmlFor="sd-speed">{t("studio.speed")}: <output htmlFor="sd-speed">{new Intl.NumberFormat(language, { style: "percent" }).format(value)}</output></label>
-      <input id="sd-speed" type="range" min={0.7} max={1.3} step={0.05} value={value} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={() => onDone?.(value)} onKeyUp={() => onDone?.(value)} aria-describedby="sd-speed-hint" />
-      <p id="sd-speed-hint" className="uav-field__hint">{t("studio.speed.hint")}</p>
+      <label className="uav-field__label" htmlFor={id}>{t("studio.speed")}: <output htmlFor={id}>{new Intl.NumberFormat(language, { style: "percent" }).format(value)}</output></label>
+      <input id={id} type="range" min={0.7} max={1.3} step={0.05} value={value} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={() => onDone?.(value)} onKeyUp={() => onDone?.(value)} aria-describedby={`${id}-hint`} />
+      <p id={`${id}-hint`} className="uav-field__hint">{t("studio.speed.hint")}</p>
     </div>
+  );
+}
+
+/* ---------- The consent form, to print and sign ---------- */
+const FORM = ["made", "where", "rented", "use", "stays", "withdraw"] as const;
+function ConsentForm() {
+  const { t } = useTexts();
+  return (
+    <article className="sd-form">
+      <div className="sd-form__tools">
+        <a className="sd-back" href={link("/studio/new")}><Icon name="arrowLeft" size={16} />{t("studio.new.title")}</a>
+        <Button kind="primary" icon="browser" onClick={() => window.print()}>{t("studio.form.print")}</Button>
+      </div>
+      <h1>{t("studio.form.title")}</h1>
+      <p>{t("studio.form.intro")}</p>
+      {FORM.map((k) => (
+        <section key={k}>
+          <h2>{t(`studio.form.${k}`)}</h2>
+          <p>{t(`studio.form.${k}.text`)}</p>
+        </section>
+      ))}
+      <section>
+        <h2>{t("studio.form.agree")}</h2>
+        <ul className="sd-form__ticks">
+          {(["adult", "allow", "rented_yes"] as const).map((k) => <li key={k}><span aria-hidden="true">☐</span> {t(`studio.form.tick.${k}`)}</li>)}
+        </ul>
+        <dl className="sd-form__lines">
+          {(["name", "date", "sign", "maker"] as const).map((k) => (
+            <div key={k}><dt>{t(`studio.form.line.${k}`)}</dt><dd /></div>
+          ))}
+        </dl>
+      </section>
+      <p className="sd-small">{t("studio.form.foot")}</p>
+    </article>
   );
 }
 
@@ -220,7 +269,13 @@ function One({ params }: { params: Record<string, string> }) {
         <a className="sd-back" href={link("/studio")}><Icon name="arrowLeft" size={16} />{t("studio.title")}</a>
         <PageHead title={t("problem.no_avatar")} text={t("studio.not_yours")} />
       </>
-    ) : error ? <Wrong error={error} again={load} /> : <Busy />;
+    ) : error ? (
+      <>
+        <a className="sd-back" href={link("/studio")}><Icon name="arrowLeft" size={16} />{t("studio.title")}</a>
+        <PageHead title={t("studio.one.title")} />
+        <Wrong error={error} again={load} />
+      </>
+    ) : <Busy />;
   const now = stepOf(a);
   const Step = RUNNING.includes(a.state) ? Working : [Pictures, Working, Voices, Train, Look, Ready][now];
   return (
@@ -276,7 +331,7 @@ function Pictures({ a, busy, act, set }: StepProps) {
   const [came, setCame] = useState<Upload[]>([]);
   const [wrong, setWrong] = useState<Refused>();
   const stop = useRef<AbortController>(undefined);
-  const front = a.photos.some((p) => p.place === "head_front" && !p.problem);
+  const front = a.photos.some((p) => p.place === "head_front" && !p.code);
   const reload = () => call<Detail>("GET", `/studio/avatars/${a.id}`).then(set);
   const take = (files: File[]) => {
     stop.current = new AbortController();
@@ -291,7 +346,9 @@ function Pictures({ a, busy, act, set }: StepProps) {
     setWrong(undefined);
     call<Upload[]>("POST", `/studio/avatars/${a.id}/practice-photos`).then((u) => (setCame(u), reload()), setWrong).finally(() => setSending(undefined));
   };
-  const bad = came.filter((u) => !u.ok);
+  const bad = came.filter((u) => !u.taken);
+  const say = (code: string, n: number | null) => t(`problem.${code || "photo_problem"}`, { n: n ?? 0 });
+  const move = (photo: string, place: string) => call<Detail>("PATCH", `/studio/avatars/${a.id}/photos/${photo}`, { place }).then(set, setWrong);
   return (
     <Card title={t("studio.pictures.title")}>
       <p className="sd-lead">{t("studio.pictures.about")}</p>
@@ -312,7 +369,7 @@ function Pictures({ a, busy, act, set }: StepProps) {
       <Wrong error={wrong} />
       {bad.length > 0 && (
         <Notice kind="warning" title={t("studio.pictures.not_taken", { n: bad.length })}>
-          <ul className="sd-list">{bad.map((u) => <li key={u.file} dir="auto">{u.file}: {u.code ? t(`problem.${u.code}`) : u.problem}</li>)}</ul>
+          <ul className="sd-list">{bad.map((u) => <li key={u.file}><bdi>{u.file}</bdi>: {say(u.code, u.n)}</li>)}</ul>
         </Notice>
       )}
       {a.photos.length > 0 ? (
@@ -320,11 +377,14 @@ function Pictures({ a, busy, act, set }: StepProps) {
           {a.photos.map((p) => {
             const name = p.place ? t(`studio.place.${p.place}`) : t("studio.place.none");
             return (
-              <li key={p.id} data-state={p.problem ? "bad" : "good"}>
+              <li key={p.id} data-state={p.code ? "bad" : p.checked ? "good" : "open"}>
                 <Face avatar={a.id} path={p.file} alt={name} />
                 <div>
-                  <b>{name}</b>
-                  {p.problem ? <Pill kind="bad">{p.problem}</Pill> : <Pill kind="good">{t("studio.pictures.good")}</Pill>}
+                  {p.place ? <b>{name}</b> : (
+                    <Select label={t("studio.pictures.which")} value="" disabled={busy} onChange={(e) => e.target.value && move(p.id, e.target.value)}
+                      options={[{ value: "", label: t("studio.place.none") }, ...PLACES_ALL.map((x) => ({ value: x, label: t(`studio.place.${x}`) }))]} />
+                  )}
+                  {p.code ? <Pill kind="bad">{say(p.code, p.n)}</Pill> : p.checked ? <Pill kind="good">{t("studio.pictures.good")}</Pill> : <Pill kind="info">{t(a.stand_in ? "studio.pictures.unchecked" : "studio.pictures.unchecked_here")}</Pill>}
                 </div>
                 <Button kind="ghost" small disabled={busy} onClick={() => act("DELETE", `photos/${p.id}`)} aria-label={t("studio.pictures.out", { name })}>
                   <Icon name="close" size={16} />
@@ -346,12 +406,13 @@ function Pictures({ a, busy, act, set }: StepProps) {
 
 function Working({ a, busy, act }: StepProps) {
   const { t } = useTexts();
+  const { language } = useTexts();
   const left = a.seconds_left ? Math.max(1, Math.round(a.seconds_left / 60)) : 0;
   return (
     <Card title={t(a.state === "checking" ? "studio.check.title" : "studio.train.title")}>
       <p className="sd-lead">{t(a.state === "checking" ? "studio.check.about" : "studio.train.about")}</p>
       <div className="sd-work" role="status">
-        <b className="sd-big">{a.percent} %</b>
+        <b className="sd-big">{new Intl.NumberFormat(language, { style: "percent" }).format(a.percent / 100)}</b>
         <Bar percent={a.percent} label={t("studio.progress")} />
         {a.practice ? <span className="sd-small">{t("studio.work.practice")}</span> : left > 0 && <span className="sd-small">{t("studio.work.left", { n: left })}</span>}
       </div>
@@ -366,24 +427,44 @@ function Stopped({ a, busy, act }: Omit<StepProps, "set">) {
   const { t } = useTexts();
   return (
     <Card title={t(`studio.state.${a.state}`)}>
-      {a.problem ? <Notice kind="warning" title={a.problem} /> : <p className="sd-lead">{t("studio.stopped.about")}</p>}
+      {a.stopped && <Notice kind="warning" title={t(`studio.stopped.${a.stopped.code}`, { done: a.stopped.done ?? 0, of: a.stopped.of ?? 0 })} />}
+      <p className="sd-lead">{t("studio.stopped.about")}</p>
       <div className="sd-foot"><Button kind="primary" disabled={busy} onClick={() => act("POST", "go-on")} icon="play">{t("studio.go_on")}</Button></div>
     </Card>
   );
 }
 
-function Hear({ avatar, path, speed, label }: { avatar: string; path: string; speed: number; label: string }) {
+function Hear({ avatar, path, speed, name }: { avatar: string; path: string; speed: number; name?: string }) {
+  const { t } = useTexts();
   const url = useFile(avatar, path), sound = useRef<HTMLAudioElement>(null);
+  const [on, setOn] = useState(false);
   useEffect(() => {
     if (sound.current) sound.current.playbackRate = speed;
   }, [speed, url]);
-  return url ? <audio ref={sound} controls preload="metadata" src={url} aria-label={label} onPlay={(e) => (e.currentTarget.playbackRate = speed)} /> : <span className="sd-small"><Icon name="voice" size={16} /></span>;
+  if (!url) return <span className="sd-small"><Icon name="voice" size={16} /></span>;
+  const play = () => {
+    const s = sound.current;
+    if (!s) return;
+    if (!s.paused) return s.pause();
+    s.playbackRate = speed;
+    void s.play().catch(() => setOn(false));
+  };
+  return (
+    <span className="sd-play">
+      <audio ref={sound} preload="metadata" src={url} onPlay={() => setOn(true)} onPause={() => setOn(false)} onEnded={() => setOn(false)} />
+      <Button small icon={on ? "pause" : "play"} onClick={play} aria-pressed={on}>
+        {t(on ? "studio.voice.pause" : "studio.voice.play")}
+        {name && <span className="ks-hidden"> {name}</span>}
+      </Button>
+    </span>
+  );
 }
 
 function Voices({ a, busy, act, set }: StepProps) {
   const { t } = useTexts();
   const [chosen, setChosen] = useState(a.voice || a.voices[0]?.id || "");
   const [speed, setSpeed] = useState(a.speed);
+  useEffect(() => setSpeed(a.speed), [a.speed]);
   const keep = (n: number) => call<Detail>("PATCH", `/studio/avatars/${a.id}`, { speed: n }).then(set, () => undefined);
   return (
     <>
@@ -392,14 +473,16 @@ function Voices({ a, busy, act, set }: StepProps) {
         {a.language !== "en" && <Notice kind="warning" title={t("studio.voice.english")} />}
         <div className="sd-voices" role="radiogroup" aria-label={t("studio.voice.title")}>
           {a.voices.map((v) => (
-            <label key={v.id} className="sd-choice" data-on={chosen === v.id || undefined}>
-              <input type="radio" name="voice" value={v.id} checked={chosen === v.id} onChange={() => setChosen(v.id)} />
-              <span>
-                <b>{own(t, `studio.voice.${v.id}`, v.name)}</b>
-                <small dir="auto">{own(t, `studio.voice.${v.id}.about`, v.about)}</small>
-                <Hear avatar={a.id} path={v.file} speed={speed} label={t("studio.voice.hear", { name: own(t, `studio.voice.${v.id}`, v.name) })} />
-              </span>
-            </label>
+            <div key={v.id} className="sd-choice sd-voice" data-on={chosen === v.id || undefined}>
+              <label>
+                <input type="radio" name="voice" value={v.id} checked={chosen === v.id} onChange={() => setChosen(v.id)} />
+                <span>
+                  <b>{own(t, `studio.voice.${v.id}`, v.name)}</b>
+                  <small dir="auto">{own(t, `studio.voice.${v.id}.about`, v.about)}</small>
+                </span>
+              </label>
+              <Hear avatar={a.id} path={v.file} speed={speed} name={own(t, `studio.voice.${v.id}`, v.name)} />
+            </div>
           ))}
         </div>
         <Speed value={speed} onChange={setSpeed} onDone={keep} />
@@ -507,7 +590,8 @@ function HearIt({ a }: { a: Detail }) {
         <b>{t("studio.hear")}</b>
         <span className="sd-small" dir="auto">{voice?.says}</span>
       </div>
-      <Hear avatar={a.id} path={a.sound} speed={a.speed} label={t("studio.hear")} />
+      <Hear avatar={a.id} path={a.sound} speed={a.speed} />
+      {a.language !== "en" && <p className="sd-small sd-hear__note">{t("studio.voice.english")}</p>}
     </div>
   );
 }
@@ -552,6 +636,7 @@ function Lessons({ a }: { a: Detail }) {
 function Settings({ a, set }: { a: Detail; set: (a: Detail) => void }) {
   const { t } = useTexts();
   const [speed, setSpeed] = useState(a.speed);
+  useEffect(() => setSpeed(a.speed), [a.speed]);
   const [said, setSaid] = useState<"saved" | Refused>();
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -560,7 +645,7 @@ function Settings({ a, set }: { a: Detail; set: (a: Detail) => void }) {
   };
   return (
     <Card title={t("studio.settings")}>
-      <form className="ks-form" onSubmit={save} onChange={() => setSaid(undefined)}>
+      <form className="ks-form" onSubmit={save} onChange={() => setSaid(undefined)} key={`${a.name}|${a.language}`}>
         <TextInput label={t("studio.name")} name="name" defaultValue={a.name} maxLength={20} autoComplete="off" />
         <Select label={t("studio.language")} name="language" defaultValue={a.language} options={LANGUAGES.map((l) => ({ value: l, label: t(`studio.language.${l}`) }))} />
         <Speed value={speed} onChange={(n) => (setSpeed(n), setSaid(undefined))} />
@@ -576,9 +661,12 @@ function Privacy({ a }: { a: Detail }) {
   const { t, date } = useTexts();
   const [why, setWhy] = useState<"delete" | "consent_withdrawn">();
   const [wrong, setWrong] = useState<Refused>();
+  const [going, setGoing] = useState(false);
   const away = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    call("DELETE", `/studio/avatars/${a.id}`, { name: String(new FormData(e.currentTarget).get("name") ?? ""), why }).then(() => (forget(a.id), go("/studio")), setWrong);
+    setGoing(true);
+    setWrong(undefined);
+    call("DELETE", `/studio/avatars/${a.id}`, { name: String(new FormData(e.currentTarget).get("name") ?? ""), why }).then(() => (forget(a.id), go("/studio")), (e: Refused) => (setWrong(e), setGoing(false)));
   };
   return (
     <Card title={t("studio.privacy")}>
@@ -592,10 +680,11 @@ function Privacy({ a }: { a: Detail }) {
         <form className="ks-form" onSubmit={away}>
           <p>{t("studio.delete.text", { name: a.name })}</p>
           <TextInput label={t("studio.delete.type", { name: a.name })} name="name" autoComplete="off" data-first />
+          {going && <Progress label={t("studio.delete.busy")} />}
           <Wrong error={wrong} />
           <div className="ks-row">
-            <Button kind="danger" type="submit">{t("studio.delete.yes")}</Button>
-            <Button onClick={() => setWhy(undefined)}>{t("kit.cancel")}</Button>
+            <Button kind="danger" type="submit" disabled={going}>{t(going ? "studio.delete.busy" : "studio.delete.yes")}</Button>
+            <Button onClick={() => setWhy(undefined)} disabled={going}>{t("kit.cancel")}</Button>
           </div>
         </form>
       </Dialog>
@@ -745,6 +834,7 @@ function Queue() {
 export const pages: Page[] = [
   { path: "/studio", title: "studio.title", roles: MAKERS, menu: { order: 190, icon: "sparkle" }, view: List },
   { path: "/studio/new", title: "studio.new.title", roles: MAKERS, view: New },
+  { path: "/studio/consent-form", title: "studio.form.title", roles: MAKERS, bare: true, view: ConsentForm },
   { path: "/studio/avatar/:id", title: "studio.one.title", roles: MAKERS, view: One },
   { path: "/studio/queue", title: "studio.queue.title", roles: ["platform_admin"], menu: { order: 191, icon: "shield" }, view: Queue },
 ];

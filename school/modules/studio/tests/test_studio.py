@@ -285,3 +285,37 @@ def test_without_module_1_it_says_so(client, as_, make, monkeypatch):
     no = client.post("/studio/avatars", headers=as_("teacher@haifa"), data={"name": "X", "language": "en", "person": "ai", "adult": "true"})
     assert no.status_code == 503 and no.json()["code"] == "no_trainer"
     monkeypatch.setenv("STUDIO_TRAINER", "stand-in")
+
+
+def test_module_1s_sentences_never_reach_a_page(client, as_, make, stand_in):
+    """Module 1 writes English for its own pages: the studio turns each sentence into a code, and the pages say it in the person's language."""
+    from school.modules.studio import trainer, words
+    assert words.upload("small.jpg: Too small: 96 pixels") == ("photo_small", 96)
+    assert words.upload("This photo is there already: “Front, smiling”.") == ("photo_twice", None)
+    assert words.upload("This is not a picture that can be read. Use JPEG, PNG, WebP or HEIC.") == ("no_picture", None)
+    two = [{"name": "size", "ok": True}, {"name": "light", "ok": True}, {"name": "one person", "ok": False, "value": 2, "say": "2 people in the picture"}, {"name": "sharp", "ok": True}]
+    assert words.photo(two) == ("photo_people", 2) and words.checked(two)
+    assert words.photo([{"name": "sharp", "ok": False, "value": 1.8, "say": "Too blurred"}]) == ("photo_blurred", None)
+    assert words.photo([{"name": "one person", "ok": False, "value": 0, "say": "No person found"}]) == ("photo_nobody", None)
+    assert not words.checked([{"name": "size", "ok": True}]), "a check that did not run never makes a photo good"
+    assert words.stopped("You stopped it. 8 of 31 parts are finished and kept.") == {"code": "me", "done": 8, "of": 31}
+    assert words.stopped("") is None and words.stopped("Something new.")["code"] == "unknown"
+    assert trainer.said(409, {"say": "This avatar is trained with the photos that it has. Create a new avatar for other photos."}).problem.code == "photos_fixed"
+    assert trainer.said(409, {"say": "Something module 1 says one day."}).problem.code == "trainer_state"
+    assert trainer.said(422, {"say": "name: too long."}).problem.code == "trainer_refused"
+    me, a = as_("teacher@haifa"), make()
+    came = client.post(f"/studio/avatars/{a['id']}/photos", headers=me, files=[("files", ("x.png", io.BytesIO(png(2000, 2000)), "image/png")), ("files", ("x.txt", io.BytesIO(b"hello"), "text/plain"))]).json()
+    assert [(u["taken"], u["code"]) for u in came] == [(True, ""), (False, "no_picture")], "only what was not stored is 'not taken'"
+    photo = client.get(f"/studio/avatars/{a['id']}", headers=me).json()["photos"][-1]
+    assert photo["checked"] is False and photo["code"] == "", "the stand-in checks nothing: the page says 'not checked', never 'good'"
+
+
+def test_the_maker_says_what_a_photo_shows(client, as_, make, stand_in):
+    me, a = as_("teacher@haifa"), make()
+    client.post(f"/studio/avatars/{a['id']}/photos", headers=me, files=[("files", ("x.png", io.BytesIO(png(2000, 2000)), "image/png"))])
+    photo = client.get(f"/studio/avatars/{a['id']}", headers=me).json()["photos"][-1]
+    assert photo["place"] == ""
+    assert client.patch(f"/studio/avatars/{a['id']}/photos/{photo['id']}", headers=as_("teacher2@haifa"), json={"place": "head_front"}).status_code == 404
+    assert client.patch(f"/studio/avatars/{a['id']}/photos/{photo['id']}", headers=me, json={"place": "somewhere"}).status_code == 422
+    moved = client.patch(f"/studio/avatars/{a['id']}/photos/{photo['id']}", headers=me, json={"place": "head_front"})
+    assert moved.status_code == 200 and moved.json()["photos"][-1]["place"] == "head_front"

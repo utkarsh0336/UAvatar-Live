@@ -25,13 +25,17 @@ from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import practice
 
-from . import files as kept, trainer
+from . import files as kept, trainer, words
 
 CONSENT_MB = 25  # the door: the signed form, 25 MiB; the call itself takes kept.MOST_BYTES (25,000,000 bytes, as module 1)
 PHOTOS_MB = 300  # pictures in one call, all together (module 1: 25 MB for one photo); the pages say it before sending
 
 router = APIRouter()
 
+PLACES_ALL = ("head_front", "head_neutral", "head_speaking", "head_listening", "head_looking_up", "head_45_left", "head_45_right", "head_90_left", "head_90_right",
+              "head_135_left", "head_135_right", "head_back", "body_front", "body_45_left", "body_45_right", "body_90_left", "body_90_right", "body_135_left",
+              "body_135_right", "body_back", "board_explaining", "board_writing", "board_looking_back", "board_pointing", "board_listening", "board_closeup",
+              "hand_with_stylus")  # the 27 pictures of module 1 (trainer/names.py)
 PLACES = ["head_front", "head_45_left", "head_45_right", "head_90_left", "head_90_right", "head_back", "body_front", "body_back"]  # the eight that help most, as module 1
 FILES = re.compile(r"^(photos|pictures|voices|poses|clips|expressions|face|lesson|voice|look)/[\w./-]+$")  # never consent/: the signed form never leaves module 1
 MOST_PHOTOS = 27
@@ -57,11 +61,20 @@ class Check(BaseModel):
     say: str = ""
 
 
+class Stopped(BaseModel):
+    code: str
+    done: int | None = None
+    of: int | None = None
+
+
 class Photo(BaseModel):
     id: str
     place: str
     file: str
     problem: str
+    code: str = ""  # what is wrong, for the pages: problem.<code> in the language of the person; problem is module 1's English sentence
+    n: int | None = None  # the number in it: pixels, people, hands
+    checked: bool = False  # did the checks that make a photo good really run (size, light, one person, sharp)
     checks: list[Check]
 
 
@@ -136,6 +149,8 @@ class Detail(Mine):
     seconds_left: float | None
     working: list[str]
     problem: str
+    stopped: Stopped | None = None
+    """Why module 1 stopped, as a code and its numbers: the pages say it in the person's language, never module 1's sentence."""
     photos: list[Photo]
     pictures: list[Made]
     voices: list[Voice]
@@ -154,7 +169,9 @@ class Detail(Mine):
 class Upload(BaseModel):
     file: str
     ok: bool
+    taken: bool = False  # stored, perhaps with a problem: then it is red in the list of photos, not "not taken"
     problem: str
+    n: int | None = None
     code: str = ""  # the studio's own refusals: too_large, too_many_pixels; the pages say them in the language of the person
 
 
@@ -278,11 +295,24 @@ def _detail(c: psycopg.Connection, row: dict, a: dict, t: trainer.Trainer) -> De
         **_mine(row, a, bool(request and request["state"] == "waiting")).model_dump(), avatar_id=row["avatar_id"], look=a.get("look", "man"), voice_words=a.get("voice_words", ""),
         voice=a.get("voice", ""), first_yes=bool((a.get("yes") or {}).get("first")), consent_at=row["consent_at"], rented=row["rented"],
         seconds_left=progress.get("seconds_left"), working=progress.get("now", []), problem=((a.get("problem") or {}).get("say", "")),
-        photos=[Photo(id=p["id"], place=p.get("place", ""), file=p["file"], problem=p.get("problem", ""), checks=[Check(name=k["name"], ok=k.get("ok"), say=k.get("say", "")) for k in p.get("checks", [])]) for p in a.get("photos", [])],
+        stopped=words.stopped((a.get("problem") or {}).get("say", "")), photos=[_photo(p) for p in a.get("photos", [])],
         pictures=_made(a.get("pictures", [])), poses=_made(a.get("poses", [])), clips=_made(_one_of_each(a.get("movements", []))), expressions=_made(a.get("expressions", []))[:16],
         voices=[Voice(id=v["id"], name=v.get("name", v["id"]), about=v.get("about", ""), says=v.get("says", ""), file=v["file"], practice=v.get("practice", False)) for v in a.get("voices", []) if v.get("file") and v.get("state") == "done"],
         sound=(voice or {}).get("file", ""), parts=[Part(id=p["id"], word=p.get("word", ""), state=p.get("state", "")) for p in a.get("parts", []) if p.get("at") == "second"],
         lessons=lessons, request=Request(**request) if request else None, stand_in=t.practice)
+
+
+def _photo(p: dict) -> Photo:
+    code, n = words.upload(p.get("problem", ""), p.get("checks", []))
+    return Photo(id=p["id"], place=p.get("place", ""), file=p["file"], problem=p.get("problem", ""), code=code, n=n, checked=words.checked(p.get("checks", [])),
+                 checks=[Check(name=k["name"], ok=k.get("ok"), say=k.get("say", "")) for k in p.get("checks", [])])
+
+
+def _came(u: dict) -> Upload:
+    """One answer of module 1 for one file: its sentence becomes a code that the pages say in the person's language."""
+    photo = u.get("photo") or {}
+    code, n = words.upload(u.get("problem") or photo.get("problem", ""), photo.get("checks", []))
+    return Upload(file=u["file"], ok=bool(photo) and not photo.get("problem"), taken=bool(photo), problem=u.get("problem") or photo.get("problem", ""), code=code, n=n)
 
 
 def _show(me: Person, id: UUID, t: trainer.Trainer | None = None) -> Detail:
@@ -443,8 +473,7 @@ def photos(id: UUID, files: Annotated[list[UploadFile], File()], me: Person = ma
         if i in refused:
             answer.append(refused[i])
             continue
-        u = next(came)
-        answer.append(Upload(file=u["file"], ok=bool(u.get("photo")) and not (u["photo"] or {}).get("problem"), problem=u.get("problem") or (u.get("photo") or {}).get("problem", "")))
+        answer.append(_came(next(came)))
     return answer
 
 
@@ -467,7 +496,7 @@ def practice_photos(id: UUID, me: Person = maker()) -> list[Upload]:
     if not files:
         raise Refused(409, "Module 1 has no sample photos on this PC.", code="no_sample")
     came = t.photos(row["trainer_id"], files)
-    return [Upload(file=u["file"], ok=bool(u.get("photo")) and not (u["photo"] or {}).get("problem"), problem=u.get("problem") or (u.get("photo") or {}).get("problem", "")) for u in came]
+    return [_came(u) for u in came]
 
 
 @router.delete("/avatars/{id}/photos/{photo}")
@@ -476,6 +505,20 @@ def delete_photo(id: UUID, photo: Annotated[str, Field(pattern=r"^[\w-]{1,40}$")
     with db.school(me) as c:
         row = _row(c, me, id)
     t.delete_photo(row["trainer_id"], photo)
+    return _show(me, id, t)
+
+
+class Place(BaseModel):
+    place: Literal[PLACES_ALL]  # type: ignore[valid-type]
+
+
+@router.patch("/avatars/{id}/photos/{photo}")
+def move_photo(id: UUID, photo: Annotated[str, Field(pattern=r"^[\w-]{1,40}$")], to: Place, me: Person = maker()) -> Detail:
+    """The maker says what a photo shows, when the program was not sure. Module 1 checks it again for that place."""
+    t = trainer.door()
+    with db.school(me) as c:
+        row = _row(c, me, id)
+    t.move_photo(row["trainer_id"], photo, to.place)
     return _show(me, id, t)
 
 

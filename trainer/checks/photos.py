@@ -201,12 +201,13 @@ def check(picture: Image.Image, place: str, front: np.ndarray | None = None, see
     side, least = max(picture.size), limit("photo", "size").min
     light, range_ = ImageStat.Stat(picture.convert("L")).mean[0], limit("photo", "light")
     found, hands = seen.faces, None if seen.hands is None else len(seen.hands)
+    nobody = not place and found == 0 and not seen.body and not hands  # nobody knows the place, and there is no face, no body and no hand: no person at all
     checks = [
         result("photo", "size", side >= least, side, "" if side >= least else f"Too small: {side:,} pixels"),
         result("photo", "light", range_.min <= light <= range_.max, light, "Too dark" if light < range_.min else "Too bright" if light > range_.max else ""),
-        result("photo", "one person", None if found is None else fewest <= found <= 1, found,
+        result("photo", "one person", None if found is None else fewest <= found <= 1 and not nobody, found,
                "Not checked: the face finder is missing on this device" if found is None
-               else "No face found" if found < fewest else f"{found} people in the picture" if found > 1 else ""),
+               else "No person found" if nobody else "No face found" if found < fewest else f"{found} people in the picture" if found > 1 else ""),
         _side(seen, place),
         result("picture", "hands", None if hands is None else hands <= limit("picture", "hands").max, hands,
                "Not checked: the hand finder is missing on this device" if hands is None
@@ -216,6 +217,18 @@ def check(picture: Image.Image, place: str, front: np.ndarray | None = None, see
     if same := same_face(mine, bool(seen.face), seen.view, place, front):
         checks.append(same)
     return checks
+
+
+def sharp(picture: Image.Image) -> Check:
+    """Only for an uploaded photo: a strongly blurred one teaches the models a blurred face."""
+    grey = picture.convert("L")
+    grey.thumbnail((768, 768))
+    a = np.asarray(grey, dtype=np.float32)
+    value = float((a[1:-1, 1:-1] * -4 + a[:-2, 1:-1] + a[2:, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:]).var())
+    if float(a.std()) < 3:  # one colour from edge to edge: there is nothing whose sharpness could be judged (the plain pictures of the tests)
+        return result("photo", "sharp", None, value, "Not checked: the picture has no detail")
+    least = limit("photo", "sharp").min
+    return result("photo", "sharp", value >= least, value, "" if value >= least else "Too blurred")
 
 
 def _side(seen: Seen, place: str) -> Check:

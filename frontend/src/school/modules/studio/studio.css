@@ -63,7 +63,16 @@
 .sd-choice input { inline-size: 20px; block-size: 20px; margin-block-start: 2px; accent-color: var(--uav-violet-700); flex: none; }
 .sd-choice > span { display: grid; gap: var(--uav-s-1); min-inline-size: 0; }
 .sd-choice small { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
-.sd-choice audio { inline-size: 100%; margin-block-start: var(--uav-s-2); }
+.sd-voice { flex-direction: column; align-items: stretch; cursor: default; }
+.sd-voice > label { display: flex; gap: var(--uav-s-3); align-items: flex-start; cursor: pointer; }
+.sd-voice > label > span { display: grid; gap: var(--uav-s-1); min-inline-size: 0; }
+.sd-play { display: flex; }
+.sd-play audio { display: none; }
+.sd-chosen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2); padding: var(--uav-s-3) var(--uav-s-4); border: 1px solid var(--uav-border-strong); border-radius: var(--uav-r-md); background: var(--uav-surface); }
+.sd-chosen span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.sd-fields > * { align-content: start; }
+.sd-photos li[data-state="open"] { border-style: dashed; }
+.sd-photos li .uav-field { inline-size: 100%; }
 .sd-consent { display: grid; gap: var(--uav-s-3); padding: var(--uav-s-4); border-radius: var(--uav-r-md); background: var(--uav-bg); }
 .sd-file { padding-block: var(--uav-s-2); }
 .sd-new-form { display: grid; gap: var(--uav-s-5); max-inline-size: 860px; }
@@ -85,10 +94,25 @@
 .sd-clip__frame video { inline-size: 100%; align-self: start; display: block; }
 .sd-hear { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-4); border-radius: var(--uav-r-lg); background: var(--uav-violet-50); color: var(--uav-violet-900); }
 .sd-hear > div { display: grid; gap: var(--uav-s-1); }
-.sd-hear audio { grid-column: 1 / -1; inline-size: 100%; }
+.sd-hear .sd-play, .sd-hear__note { grid-column: 1 / -1; }
+.sd-hear__note { margin: 0; color: var(--uav-violet-900); }
 .sd-again { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--uav-s-3); }
 .sd-again .uav-field { flex: 1 1 220px; }
 .sd-list { margin: 0; padding-inline-start: var(--uav-s-5); display: grid; gap: var(--uav-s-1); }
+/* The consent form: a sheet of paper on the screen, and nothing else when it is printed */
+.sd-form { max-inline-size: 760px; margin: 0 auto; padding: var(--uav-s-8) var(--uav-s-6); display: grid; gap: var(--uav-s-4); background: var(--uav-surface); color: var(--uav-ink); line-height: 1.55; }
+.sd-form h1 { font-size: var(--uav-fs-2xl, 1.6rem); margin: 0; }
+.sd-form h2 { font-size: var(--uav-fs-md, 1.05rem); margin: 0 0 var(--uav-s-1); }
+.sd-form p { margin: 0; }
+.sd-form__tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--uav-s-3); }
+.sd-form__ticks { list-style: none; padding: 0; margin: 0 0 var(--uav-s-4); display: grid; gap: var(--uav-s-2); }
+.sd-form__lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--uav-s-6) var(--uav-s-5); margin: 0; }
+.sd-form__lines dt { font-size: var(--uav-fs-sm); color: var(--uav-muted); }
+.sd-form__lines dd { margin: var(--uav-s-6) 0 0; border-block-end: 1px solid var(--uav-ink); }
+@media print {
+  .sd-form { padding: 0; max-inline-size: none; }
+  .sd-form__tools { display: none; }
+}
 @media (max-width: 1100px) {
   .sd-two { grid-template-columns: 1fr; }
   .sd-stepper { grid-template-columns: repeat(3, 1fr); }

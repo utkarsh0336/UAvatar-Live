@@ -170,7 +170,7 @@ class Service:
             p = _photo(a, photo)
             p.place, p.by_me = to.place, True
             if picture := look_at.open_photo(self.store.file(id, p.file)):
-                p.checks = look_at.check(picture, p.place, seen=self._look(id, p).seen)  # from behind there may be no face
+                p.checks = look_at.check(picture, p.place, seen=self._look(id, p).seen) + [look_at.sharp(picture)]  # from behind there may be no face
             self._compare(id, a)
         return a
 
@@ -205,7 +205,7 @@ class Service:
         look = self.looks[avatar, id] = Look.of(picture)
         hint = next((p for p in sorted(PICTURES, key=len, reverse=True) if p in name.lower().replace("-", "_")), "")
         place = chosen or hint or look.seen.place  # the name of the file first: the program is less sure than that
-        found = look_at.check(picture, place, seen=look.seen)
+        found = look_at.check(picture, place, seen=look.seen) + [look_at.sharp(picture)]
         return Upload(file=name, problem=problem(found), photo=Photo(id=id, place=place, by_me=bool(chosen), file=f"photos/{id}.jpg", size=picture.size, checks=found, problem=problem(found)))
 
     def _look(self, avatar: str, p: Photo) -> Look:

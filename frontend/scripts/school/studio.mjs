@@ -5,8 +5,9 @@
  *   node scripts/school/studio.mjs [folder for pictures]
  *
  * TRAINER_URL (for example http://127.0.0.1:8788) lets it ask module 1 itself at the end whether anything of the avatar is left.
+ * PICS: a folder with blurred.jpg, no_face.jpg, two_faces.jpg, small.jpg and not_a_picture.jpg: the walk sends them first, and none of them may be "good".
  */
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,6 +60,32 @@ try {
   await page.waitForURL(/#\/studio\/avatar\//, { timeout: 15000 });
   const id = page.url().split("/").pop();
   ok("a draft with its own page", await page.getByRole("heading", { name: NAME }).waitFor({ timeout: 15000 }).then(() => true, () => false));
+  const PICS = process.env.PICS ?? "";
+  const bad = ["blurred.jpg", "no_face.jpg", "two_faces.jpg", "small.jpg", "not_a_picture.jpg"].map((f) => join(PICS, f)).filter((f) => PICS && existsSync(f));
+  if (bad.length === 5) {
+    await page.locator(".ks-drop input[type=file]").setInputFiles(bad);
+    await page.waitForFunction(() => document.querySelectorAll(".sd-photos li").length >= 4, null, { timeout: 60000 });
+    await page.waitForTimeout(500);
+    ok("bad pictures: four stored, every one red, none good", (await page.locator(".sd-photos li[data-state=bad]").count()) === 4 && !(await page.locator(".sd-photos li[data-state=good]").count()));
+    ok("bad pictures: only what was not stored is 'not taken'", await page.getByText("1 picture was not taken").isVisible().catch(() => false) || (await page.locator(".ks-notice .sd-list li").count()) === 1);
+    ok("bad pictures: blurred and without a person say so", await page.getByText("Too blurred").first().isVisible() && await page.getByText("No person can be seen").first().isVisible());
+    ok("bad pictures: a blurred front picture never opens the check", await page.getByRole("button", { name: "Check and make four voices" }).isDisabled());
+    await shot(page, "3a-bad-pictures-en");
+    for (const language of ["he", "ar"]) {
+      const there = await open("teacher@haifa", language);
+      await go(there, `/studio/avatar/${page.url().split("/").pop()}`);
+      await there.waitForTimeout(800);
+      const latin = await there.evaluate(() => [...document.querySelectorAll(".sd-photos .ks-pill")].map((p) => p.textContent).filter((t) => /[A-Za-z]{3}/.test(t)));
+      ok(`${language}: what is wrong with a picture is said in ${language}, never in module 1's English`, !latin.length || console.log(latin));
+      await shot(there, `3b-bad-pictures-${language}`);
+      await there.context().close();
+    }
+    while (await page.locator(".sd-photos li").count()) {
+      const n = await page.locator(".sd-photos li").count();
+      await page.locator(".sd-photos li button").first().click();
+      await page.waitForFunction((was) => document.querySelectorAll(".sd-photos li").length < was, n, { timeout: 15000 });
+    }
+  }
   await page.getByRole("button", { name: "Use practice pictures" }).click();
   await page.waitForFunction(() => document.querySelectorAll(".sd-photos li").length >= 8, null, { timeout: 60000 });
   await page.waitForTimeout(800);
@@ -69,16 +96,21 @@ try {
   ok("four voices to choose from", (await page.locator(".sd-voices .sd-choice").count()) === 4);
   ok("the voices say that they are English for now", await page.getByText("The voices speak English for now").isVisible());
   await page.waitForFunction(() => [...document.querySelectorAll(".sd-voices audio")].every((a) => a.src.startsWith("blob:")), null, { timeout: 20000 });
+  const players = await page.evaluate(() => [...document.querySelectorAll(".sd-voices .sd-choice")].map((c) => c.querySelector(".sd-play button")?.getBoundingClientRect().width ?? 0));
+  ok(`every voice has its own play button (${players.map(Math.round).join(", ")} px)`, players.length === 4 && players.every((w) => w >= 40));
   const speedSet = await page.evaluate(async () => {
-    const range = document.querySelector("#sd-speed");
+    const range = document.querySelector(".sd-speed input[type=range]");
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
     set.call(range, "0.8");
     range.dispatchEvent(new Event("input", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 200));
+    range.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "ArrowLeft" }));
+    await new Promise((r) => setTimeout(r, 1500));
     const audio = document.querySelector(".sd-voices audio");
     await new Promise((r) => (audio.readyState >= 1 ? r() : audio.addEventListener("loadedmetadata", r, { once: true })));
-    return { rate: audio.playbackRate, seconds: audio.duration };
+    const ids = [...document.querySelectorAll(".sd-speed input[type=range]")].map((r) => r.id);
+    return { rate: audio.playbackRate, seconds: audio.duration, shown: [...document.querySelectorAll(".sd-speed output")].map((o) => o.textContent), ids };
   });
+  ok(`one speed on the page (${speedSet.shown.join(" / ")}), each slider with its own id`, speedSet.shown.length === 2 && new Set(speedSet.shown).size === 1 && speedSet.shown[0] === "80%" && new Set(speedSet.ids).size === 2);
   ok(`a voice can be heard (${speedSet.seconds.toFixed(1)} s), at the speed chosen (${speedSet.rate})`, speedSet.seconds > 0.2 && Math.abs(speedSet.rate - 0.8) < 0.01);
   await shot(page, "4-voice-en");
   await page.locator(".sd-voices .sd-choice").nth(1).click();
@@ -141,8 +173,15 @@ try {
       await shot(there, `11-ready-${language}-${screen}`);
       await go(there, "/studio");
       await shot(there, `12-list-${language}-${screen}`);
+      ok(`${language} ${screen}: the ready avatar can be played`, ((await there.evaluate(() => document.querySelector(".sd-hear .sd-play button")?.getBoundingClientRect().width)) ?? 0) >= 40);
+      ok(`${language} ${screen}: the note that the voices speak English for now`, await there.locator(".sd-hear__note").isVisible());
       await go(there, "/studio/new");
+      await there.locator("input[name=person][value=real]").check();
+      ok(`${language} ${screen}: the signed form with the kit's field and a form to print`, await there.locator(".sd-consent .ks-drop").isVisible() && await there.locator(".sd-consent a[href*='consent-form']").isVisible());
       await shot(there, `13-new-${language}-${screen}`);
+      await go(there, "/studio/consent-form");
+      ok(`${language} ${screen}: the consent form to print, ${await there.locator(".sd-form h2").count()} parts`, (await there.locator(".sd-form h2").count()) === 7 && await there.evaluate((w) => document.documentElement.scrollWidth <= w, viewport.width));
+      await shot(there, `14-form-${language}-${screen}`);
       ok(`${language} ${screen}: no mistake in the console`, !there.errors.length || console.log(there.errors));
       await there.context().close();
     }
@@ -172,7 +211,8 @@ try {
   if (process.env.TRAINER_DATA) { // every file of module 1, also its index, while the service still runs
     const { readdirSync, statSync } = await import("node:fs");
     const files = (readdirSync(process.env.TRAINER_DATA, { recursive: true }) ?? []).map((f) => join(process.env.TRAINER_DATA, String(f))).filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile());
-    const found = files.filter((f) => readFileSync(f).toString("latin1").toLowerCase().includes(NAME.toLowerCase()));
+    const read = (f) => { try { return readFileSync(f).toString("latin1"); } catch { return ""; } }; // a lock file of a running worker cannot be read, and holds no name
+    const found = files.filter((f) => read(f).toLowerCase().includes(NAME.toLowerCase()));
     ok(`deleted: the name is in no file of module 1 (${files.length} files)`, !found.length || console.log(found));
   }
   ok("en: no mistake in the console", !page.errors.length || console.log(page.errors));

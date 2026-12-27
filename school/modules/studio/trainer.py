@@ -32,7 +32,19 @@ KNOWN = [
     (r"choose one|listen to the four voices", "no_voice"),
     (r"too large|at most \d+ MB", "too_large"),
     (r"not a photo|cannot be read|PDF or a picture", "no_picture"),
+    (r"photos at most|send at most|too much at once", "too_many_pictures"),
+    (r"enter a name", "no_name"),
+    (r"there already", "photo_twice"),
+    (r"stand-ins from practice mode", "practice_only"),
+    (r"Take another photo or leave it out", "photo_bad"),
+    (r"trained with the photos|your own photos?\b", "photos_fixed"),
+    (r"rented machines", "not_rented"),
+    (r"file of this avatar open", "file_open"),
+    (r"does not exist", "no_file"),
 ]
+"""Module 1's sentences are for its own English pages. Each one becomes a code, so the studio's pages say it in the person's language (problem.<code>);
+what has no code of its own gets one by its status, and its English never reaches a page."""
+BY_STATUS = {404: "no_file", 409: "trainer_state", 413: "too_large"}
 
 
 class Trainer(Protocol):
@@ -45,6 +57,7 @@ class Trainer(Protocol):
     def delete(self, id: str, name: str) -> None: ...
     def photos(self, id: str, files: list[Upload]) -> list[dict]: ...
     def delete_photo(self, id: str, photo: str) -> dict: ...
+    def move_photo(self, id: str, photo: str, place: str) -> dict: ...
     def run(self, id: str, what: str, body: dict) -> dict: ...
     def file(self, id: str, path: str, range: str = "") -> tuple[int, dict[str, str], Iterator[bytes]]: ...
 
@@ -56,7 +69,7 @@ def door() -> Trainer:
 
 def said(status: int, problem: dict) -> Refused:
     say = str(problem.get("say") or f"The avatar trainer answers {status}.")
-    code = "too_large" if status == 413 else next((c for pattern, c in KNOWN if re.search(pattern, say, re.I)), "")
+    code = "too_large" if status == 413 else next((c for pattern, c in KNOWN if re.search(pattern, say, re.I)), BY_STATUS.get(status, "trainer_refused"))
     return Refused(status if 400 <= status < 500 else 502, say, code=code)
 
 
@@ -102,6 +115,9 @@ class Http:
 
     def delete_photo(self, id: str, photo: str) -> dict:
         return self._call("DELETE", f"/avatars/{id}/photos/{photo}")
+
+    def move_photo(self, id: str, photo: str, place: str) -> dict:
+        return self._call("PATCH", f"/avatars/{id}/photos/{photo}", json={"place": place})
 
     def run(self, id: str, what: str, body: dict) -> dict:
         return self._call("POST", f"/avatars/{id}/{what}", json=body)
@@ -233,6 +249,14 @@ class StandIn:
     def delete_photo(self, id: str, photo: str) -> dict:
         a = self._get(id)
         a["photos"] = [p for p in a["photos"] if p["id"] != photo]
+        return a
+
+    def move_photo(self, id: str, photo: str, place: str) -> dict:
+        a = self._get(id)
+        for p in a["photos"]:
+            if p["id"] == photo:
+                p["place"], p["by_me"] = place, True
+        a["face"] = next((p["file"] for p in a["photos"] if p["place"] == "head_front"), a["face"])
         return a
 
     def run(self, id: str, what: str, body: dict) -> dict:

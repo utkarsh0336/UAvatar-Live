@@ -71,6 +71,16 @@ def seen(degrees: float | None, sure=1.0, frame="head", faces=1) -> photos.Seen:
 
 
 class Photos(unittest.TestCase):
+    def test_a_blurred_photo_and_one_without_a_person(self):
+        from PIL import ImageFilter
+        rng = np.random.default_rng(7)
+        sharp = Image.fromarray(rng.integers(0, 255, (1200, 1200, 3), dtype=np.uint8))
+        self.assertTrue(photos.sharp(sharp).ok)
+        self.assertEqual(photos.sharp(sharp.filter(ImageFilter.GaussianBlur(12))).say, "Too blurred")
+        self.assertIsNone(photos.sharp(grey(1200, 1200, 128)).ok)  # one colour: nothing to judge, and it stops nothing
+        self.assertEqual(say(grey(1200, 1200, 128), found=0, place=""), "No person found")  # nobody knows the place, and nothing is there
+        self.assertEqual(say(grey(1200, 1200, 128), found=0, place="head_back"), "")  # from behind there may be no face
+
     def test_a_picture_bomb_is_never_decoded(self):
         import struct
         import zlib
@@ -92,7 +102,8 @@ class Photos(unittest.TestCase):
     def test_one_person(self):
         photo = grey(1200, 1200, 128)
         self.assertEqual([say(photo, found) for found in (0, 1, 3)], ["No face found", "", "3 people in the picture"])
-        self.assertEqual([say(photo, 0, place) for place in ("head_back", "body_back", "hand_with_stylus", "")], [""] * 4)  # no face, or nobody knows yet what it shows
+        self.assertEqual([say(photo, 0, place) for place in ("head_back", "body_back", "hand_with_stylus")], [""] * 3)  # no face
+        self.assertEqual(say(photo, 0, ""), "No person found")  # nobody knows yet what it shows, and there is no face, no body, no hand (the studio's review, 27 Dec 2026)
         self.assertEqual(say(photo, 2, "head_back"), "2 people in the picture")
         with mock.patch.object(photos, "see", return_value=photos.Seen(faces=None)):
             found = photos.check(photo, "head_front")

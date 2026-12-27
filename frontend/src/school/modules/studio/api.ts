@@ -38,6 +38,11 @@ export interface Photo {
   place: string;
   file: string;
   problem: string;
+  /** What is wrong, as problem.<code> in the language of the person; problem is module 1's English sentence and never shown. */
+  code: string;
+  n: number | null;
+  /** Did the checks that make a photo good really run? */
+  checked: boolean;
   checks: { name: string; ok: boolean | null; say: string }[];
 }
 export interface Detail extends Mine {
@@ -51,6 +56,8 @@ export interface Detail extends Mine {
   seconds_left: number | null;
   working: string[];
   problem: string;
+  /** Why module 1 stopped, as a code: the page says it in the language of the person. */
+  stopped: { code: string; done: number | null; of: number | null } | null;
   photos: Photo[];
   pictures: Made[];
   voices: Voice[];
@@ -66,8 +73,11 @@ export interface Detail extends Mine {
 export interface Upload {
   file: string;
   ok: boolean;
+  /** Stored, perhaps with a problem: then it is red in the list of photos, not "not taken". */
+  taken: boolean;
   problem: string;
   code: string;
+  n: number | null;
 }
 export const RUNNING: State[] = ["checking", "training"];
 
