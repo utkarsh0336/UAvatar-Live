@@ -5,7 +5,7 @@ The data map, how long data stays, the attack test and the list of faults, writt
 | File | What |
 |---|---|
 | [data.json](data.json) | The data map (task 14.1) of the core and of the modules without a file of their own: every table with what it holds, whose it is, why, who sees it, where it lives and how long it stays, and every column with its kind of data, in English, Hebrew and Arabic. Every other module says it in `school/modules/<name>/data.json`. |
-| [waiting/](waiting) | The same words, ready for modules that were not on main on 27 December 2026. They count as soon as their tables are there. |
+| `waiting/` | The same words for a module that is still on its own branch (`waiting/M<number>-<name>.json`). They count as soon as its tables are there. Empty since 27 December 2026. |
 | [faults.md](faults.md) | What the attack test (task 14.3) found, with its danger. While a fault is open, the exact way in stands only in the test that repeats it, not here: the repository is public. |
 
 **The map is compared with the database itself** (`python -m school test safety`): a table or a column without an entry, an entry without a table, an end without a clock, or an end that the clean-up cannot reach makes the tests red. `python -m school.modules.safety draft` prints a start for what is missing. Tables, columns and who can read them on the page "What we store" (`/safety/map`) come from the database, the words from the map.

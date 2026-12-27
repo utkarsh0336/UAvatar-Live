@@ -75,6 +75,7 @@
   "safety.reads.platform": "UAvatar's admin",
   "safety.reads.knowledge": "UAvatar's knowledge admin",
   "safety.reads.door": "the sign-in",
+  "safety.reads.visitor": "the open demo class",
   "safety.reads.nobody": "nobody",
   "safety.part.people": "Signing in",
   "safety.part.masters": "People and classes",

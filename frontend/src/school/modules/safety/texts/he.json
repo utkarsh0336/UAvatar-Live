@@ -75,6 +75,7 @@
   "safety.reads.platform": "המנהל של UAvatar",
   "safety.reads.knowledge": "מנהל הידע של UAvatar",
   "safety.reads.door": "מערכת הכניסה",
+  "safety.reads.visitor": "כיתת ההדגמה הפתוחה",
   "safety.reads.nobody": "אף אחד",
   "safety.part.people": "כניסה למערכת",
   "safety.part.masters": "אנשים וכיתות",

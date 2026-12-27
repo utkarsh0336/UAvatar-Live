@@ -21,7 +21,7 @@ LANGUAGES = ("en", "he", "ar")
 SYSTEM = ("pg_catalog", "information_schema", "pg_toast")
 DATE_TYPES = ("date", "timestamp with time zone", "timestamp without time zone")
 # Who the roles of the database are, for "who can read it"; the page has a text for each.
-READERS = {"school_app": "school", "school_platform": "platform", "school_knowledge": "knowledge", "school_door": "door", "school_machines": "platform"}
+READERS = {"school_app": "school", "school_platform": "platform", "school_knowledge": "knowledge", "school_door": "door", "school_machines": "platform", "school_visitor": "visitor"}
 
 
 def files() -> list[Path]:

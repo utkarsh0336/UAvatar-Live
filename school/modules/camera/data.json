@@ -1,0 +1,25 @@
+{
+  "about": "The words of this module for the data map of module 14 (docs/school/security/README.md). A new table or column needs its word here.",
+  "tables": {
+    "camera.class_yes": {
+      "what": {"en": "The school's yes to the camera, for each class", "he": "אישור בית הספר למצלמה, לכל כיתה", "ar": "موافقة المدرسة على الكاميرا، لكل صف"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "class_id": "key", "person_id": "key", "is_on": "setting", "why": "content", "at": "time", "changed_at": "time"}
+    },
+    "camera.run": {
+      "what": {"en": "Where a camera runs now", "he": "היכן מצלמה פועלת עכשיו", "ar": "أين تعمل كاميرا الآن"},
+      "self": {"en": "It is deleted as soon as the camera is switched off.", "he": "זה נמחק מיד כשהמצלמה נכבית.", "ar": "يُحذف فور إطفاء الكاميرا."},
+      "group": "lessons", "where": "this_pc", "keep": "class_live", "clock": "seen_at",
+      "columns": {"id": "key", "school_id": "key", "class_id": "key", "session_id": "key", "person_id": "key", "started_at": "time", "seen_at": "time", "changed_at": "time"}
+    }
+  },
+  "files": {
+    "camera_pictures": {
+      "group": "lessons",
+      "where": "memory",
+      "keep": "technical",
+      "what": {"en": "The pictures of the classroom camera, while hands are counted (module 10). No face is recognised.", "he": "תמונות מצלמת הכיתה בזמן ספירת ידיים (מודול 10). לא מזוהים פנים.", "ar": "صور كاميرا الصف أثناء عدّ الأيدي (الوحدة 10). لا يُتعرَّف على أي وجه."},
+      "self": {"en": "They never leave the browser of the class's computer and are never written down.", "he": "הן לעולם לא יוצאות מהדפדפן של מחשב הכיתה ולא נשמרות.", "ar": "لا تغادر متصفح حاسوب الصف أبدًا ولا تُحفظ."}
+    }
+  }
+}

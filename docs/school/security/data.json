@@ -111,6 +111,11 @@
       "name": {"en": "Everything else", "he": "כל השאר", "ar": "كل ما عدا ذلك"},
       "note": {"en": "Counted from the day it was written down.", "he": "נספר מיום הרישום.", "ar": "تُحسب من يوم التسجيل."}
     },
+    "licence_ended": {
+      "days": 365, "least": 30, "most": 1095, "decided": false,
+      "name": {"en": "After the end of a licence", "he": "אחרי סיום הרישיון", "ar": "بعد انتهاء الترخيص"},
+      "note": {"en": "How long a school still opens its old data. A proposal until UAvatar and a lawyer have decided.", "he": "כמה זמן בית ספר עוד פותח את הנתונים הישנים שלו. הצעה עד ש-UAvatar ועורך דין יחליטו.", "ar": "كم تبقى بيانات المدرسة القديمة مفتوحة لها. اقتراح إلى أن تقرر UAvatar ومحامٍ."}
+    },
     "while_customer": {
       "days": null,
       "name": {"en": "As long as the school is a customer", "he": "כל עוד בית הספר לקוח", "ar": "طالما المدرسة عميلة"},

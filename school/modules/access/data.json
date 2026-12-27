@@ -1,5 +1,5 @@
 {
-  "about": "Prepared by module 14 for a module that is not on main yet. When it comes, its tables are described already; its own school/modules/<name>/data.json counts more than this file.",
+  "about": "The words of this module for the data map of module 14 (docs/school/security/README.md). A new table or column needs its word here.",
   "groups": {
     "help": {
       "title": {"en": "Help for seeing, hearing and reading", "he": "עזרה בראייה, בשמיעה ובקריאה", "ar": "المساعدة في الرؤية والسمع والقراءة"},

@@ -1,0 +1,11 @@
+{
+  "about": "The words of this module for the data map of module 14 (docs/school/security/README.md). A new table or column needs its word here.",
+  "tables": {
+    "professions.visit": {
+      "what": {"en": "Visits to the demo class", "he": "ביקורים בכיתת ההדגמה", "ar": "زيارات الصف التجريبي"},
+      "self": {"en": "Deleted after 8 days. No name, no address and no word that was asked.", "he": "נמחק אחרי 8 ימים. בלי שם, בלי כתובת ובלי מילה ממה שנשאל.", "ar": "تُحذف بعد 8 أيام. بلا اسم ولا عنوان ولا أي كلمة مما سُئل."},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"id": "key", "started_at": "time", "ended_at": "time", "language": "setting", "steps": "setting", "questions": "setting"}
+    }
+  }
+}
