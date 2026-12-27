@@ -1,7 +1,8 @@
 /**
  * What the pages of module 13 DO (task 13.6), tried in Chrome while `python -m school` runs in this folder:
  * a visitor who is not signed in opens Education, Sales and Professional, goes into the demo class, starts the lesson,
- * sees the board grow, interrupts the AI teacher with a question and gets his answer, in English, Hebrew and Arabic, on a computer and a phone.
+ * sees the board grow, interrupts the AI teacher with a question and gets his answer, in English, Hebrew and Arabic, on a laptop, a big screen and a phone.
+ * He never confirms a wrong answer, says that he is an AI, and "Start again" is a new demo class. No page uses a microphone.
  * A signed-in teacher finds the pages in the menu, and the sign-in page leads a visitor to them.
  *
  *   node scripts/school/professions.mjs [folder for pictures]
@@ -32,10 +33,16 @@ const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome"
 const SCREENS = { computer: { width: 1366, height: 768 }, wide: { width: 1920, height: 1080 }, phone: { width: 390, height: 844 } };
 
 for (const [screen, viewport] of Object.entries(SCREENS))
-  for (const language of screen === "wide" ? ["en"] : ["en", "he", "ar"]) {
+  for (const language of ["en", "he", "ar"]) {
     const context = await browser.newContext({ viewport, isMobile: screen === "phone" });
+    await context.addInitScript(() => { // a page that wants to listen is caught here, and no real microphone is ever asked for
+      window.heard = [];
+      for (const ear of ["SpeechRecognition", "webkitSpeechRecognition"]) Object.defineProperty(window, ear, { get: () => (window.heard.push(ear), undefined) });
+      if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = () => (window.heard.push("getUserMedia"), Promise.reject(new Error("no")));
+    });
     const page = await context.newPage();
-    const errors = [];
+    const errors = [], visits = [];
+    page.on("response", async (r) => r.request().method() === "POST" && r.url().endsWith("/demo/visits") && r.ok() && visits.push((await r.json()).id));
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => m.type() === "error" && !m.text().includes("status of 401") && errors.push(m.text())); // 401: the app asks who it is, and a visitor is nobody
     const picture = (name) => OUT && page.screenshot({ path: join(OUT, `visitor_${name}_${language}_${screen}.png`), fullPage: true });
@@ -59,7 +66,9 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await page.goto(`${BASE}#/professions/${area}`);
       await page.waitForSelector(".pr-feature");
       check((await page.locator(".pr-feature").count()) >= 4 && (await wide()), `${area}: its features, nothing too wide (${what})`);
-      if (area === "sales") await (await page.waitForTimeout(700), picture(area));
+      check(await page.locator(".pr .ks-notice").count() >= 1, `${area}: says what works today (${what})`);
+      await page.waitForTimeout(500);
+      await picture(area);
     }
 
     // The demo class: start, the board grows, a question stops him, he answers from the lesson and goes on.
@@ -71,16 +80,38 @@ for (const [screen, viewport] of Object.entries(SCREENS))
     check(true, `the lesson runs and writes on the board (${what})`);
     await page.waitForTimeout(2500);
     await picture("demo-writing");
-    await page.fill(".pr-ask__form input", "What does 3x mean?");
-    await page.click(".pr-ask__form button[type=submit]");
-    await page.waitForSelector(".pr-said--teacher", { timeout: 15000 });
-    const answer = await page.locator(".pr-said--teacher span").first().textContent();
-    check(answer?.includes("Three x means three times x."), `he answers from the lesson: "${answer}" (${what})`);
+    let asked = 0;
+    const plain = (text) => (text ?? "").replace(/[\u2066-\u2069\u200e\u200f]/g, "");
+    const ask = async (question) => { // a text is typed, a number is one of the examples
+      if (typeof question === "number") await page.click(`.pr-try >> nth=${question}`);
+      else await (await page.fill(".pr-ask__form input", question), page.click(".pr-ask__form button[type=submit]"));
+      asked++;
+      await page.waitForFunction((n) => document.querySelectorAll(".pr-said--teacher").length >= n, asked, { timeout: 15000 });
+      return plain(await page.locator(".pr-said--teacher span").last().textContent());
+    };
+    const THREE = { en: "Three x means three times x.", he: "3", ar: "3" }[language], AI = { en: "I am an AI teacher, not a person.", he: "אני מורה של בינה מלאכותית, לא אדם.", ar: "أنا معلّم بالذكاء الاصطناعي ولست إنسانًا." }[language];
+    const three = await ask(0);
+    check(three.includes(THREE), `he answers from the lesson: "${three}" (${what})`);
     check(await page.locator(".pr-side").isVisible(), `the side note is on the board (${what})`);
     await picture("demo-answer");
-    await page.click(".pr-try >> nth=2"); // Solve 2x + 3 = 11
-    await page.waitForFunction(() => document.querySelectorAll(".pr-said--teacher").length >= 2, null, { timeout: 15000 });
-    check((await page.locator(".pr-side").textContent())?.includes("x = 4"), `a sum, step by step (${what})`);
+    await ask(2); // solve 2x + 3 = 11, while he is still answering
+    check(plain(await page.locator(".pr-side").textContent()).includes("x = 4"), `a sum, step by step, in the middle of the answer before (${what})`);
+    const wrong = await ask(3), right = await ask("\u0662x + \u0663 = \u0661\u0661, x = \u0664"); // 2x + 3 = 11, x = 4 in Arabic digits
+    const [NO, YES] = { en: ["No, ", "Yes, "], he: ["לא, ", "כן, "], ar: ["لا، ", "نعم، "] }[language];
+    check(wrong.startsWith(NO) && right.startsWith(YES), `x = 5 is wrong, x = 4 is right: "${wrong}" / "${right}" (${what})`);
+    const ai = await ask(4);
+    check(ai.includes(AI), `are you a real person: "${ai}" (${what})`);
+    check(await page.evaluate(() => { const l = document.querySelector(".pr-talk ol"); return l.scrollHeight > l.clientHeight && l.scrollTop + l.clientHeight >= l.scrollHeight - 2; }), `the talk shows the newest answer (${what})`);
+    await picture("demo-talk");
+    await page.waitForSelector(".pr-dot--playing", { timeout: 20000 });
+    check(true, `after the answers the lesson goes on (${what})`);
+    await page.locator(".pr-controls button").first().click(); // pause
+    const left = await page.locator(".pr-ask__form .pr-quiet").textContent();
+    await page.locator(".pr-controls button").nth(1).click(); // start again
+    await page.waitForFunction((l) => !document.querySelector(".pr-said") && document.querySelector(".pr-ask__form .pr-quiet")?.textContent !== l, left, { timeout: 15000 });
+    await page.waitForTimeout(600);
+    check(visits.length === 2 && visits[0] !== visits[1], `start again is a new demo class with all its questions (${what})`);
+    check(!(await page.evaluate(() => window.heard)).length, `no page asks for a microphone (${what})`);
     check(await wide(), `nothing wider than the screen in the demo class (${what})`);
     check(!errors.length, `no error in the console (${what})${errors.length ? ": " + errors.join(" | ") : ""}`);
     await context.close();

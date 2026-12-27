@@ -106,7 +106,8 @@ function Class({ lesson }: { lesson: Lesson }) {
   const audio = useRef<HTMLAudioElement>(null);
   const stop = useRef<AbortController>(undefined);
   const visit = useRef<Promise<string>>(undefined);
-  const now = useRef({ at: 0, state: "ready" as State, sound: true, ended: false });
+  const [waiting, setWaiting] = useState(false); // for the service; while he speaks an answer the next question may already come
+  const now = useRef({ at: 0, state: "ready" as State, sound: true, ended: false, waiting: false, going: false });
   const talk = useRef<HTMLOListElement>(null);
   now.current = { ...now.current, at, state, sound: soundOn };
 
@@ -172,9 +173,11 @@ function Class({ lesson }: { lesson: Lesson }) {
 
   async function ask(text: string) {
     text = text.trim();
-    if (!text || now.current.state === "answering") return;
-    const going = now.current.state === "playing";
+    if (!text || now.current.waiting) return;
+    now.current.waiting = true;
+    if (now.current.state !== "answering") now.current.going = now.current.state === "playing"; // a question into an answer: after both the lesson goes on as before
     halt();
+    setWaiting(true);
     setState("answering");
     setWrong(undefined);
     setQuestion("");
@@ -187,13 +190,17 @@ function Class({ lesson }: { lesson: Lesson }) {
       setLeft(a.left);
       setSide(a.side_note);
       setCaption({ text: words, language: a.language });
+      now.current.waiting = false;
+      setWaiting(false);
       const own = new AbortController();
       stop.current = own;
       if (now.current.sound && a.sounds.length && audio.current) for (const s of a.sounds) await play(audio.current, s, 4, own.signal);
       else await wait(Math.min(8, Math.max(2.5, words.split(" ").length * 0.3)), own.signal);
       if (own.signal.aborted) return;
-      if (going) return void run(now.current.at);
+      if (now.current.going) return void run(now.current.at);
     } catch (e) {
+      now.current.waiting = false;
+      setWaiting(false);
       setWrong(e as Refused);
       setSaid((l) => l.slice(0, -1)); // not answered: the question goes back into its field
       setQuestion(text);
@@ -205,7 +212,7 @@ function Class({ lesson }: { lesson: Lesson }) {
   const look = state === "playing" || state === "answering" ? "head_speaking" : question ? "head_listening" : "head_front";
   const shown = lesson.pictures.includes(look) ? look : lesson.pictures[0];
   const lineCount = Math.max(5, ...Object.keys(board.lines).map(Number), growing?.step.line ?? 0);
-  const busy = state === "answering", over = ["no_visit", "too_many_questions"].includes(wrong?.problem.code ?? "");
+  const over = ["no_visit", "too_many_questions"].includes(wrong?.problem.code ?? "");
 
   return (
     <>
@@ -260,13 +267,13 @@ function Class({ lesson }: { lesson: Lesson }) {
             <TextInput label={t("professions.demo.ask")} hint={t("professions.demo.ask.hint")} value={question} maxLength={lesson.most_letters} dir="auto"
               onChange={(e) => setQuestion(e.target.value)} />
             <div className="ks-row">
-              <Button kind="primary" type="submit" icon="chat" disabled={busy || !question.trim()}>{t("professions.demo.ask.send")}</Button>
+              <Button kind="primary" type="submit" icon="chat" disabled={waiting || !question.trim()}>{t("professions.demo.ask.send")}</Button>
               <p className="pr-quiet">{t("professions.demo.left", { count: left ?? lesson.most_questions })}</p>
             </div>
           </form>
           <div className="pr-tries">
             <span>{t("professions.demo.tries")}</span>
-            {lesson.tries[language].map((q) => <button key={q} type="button" className="pr-try" dir="auto" disabled={busy} onClick={() => void ask(q)}>{keepMath(q)}</button>)}
+            {lesson.tries[language].map((q) => <button key={q} type="button" className="pr-try" dir="auto" disabled={waiting} onClick={() => void ask(q)}>{keepMath(q)}</button>)}
           </div>
         </section>
         <section className="pr-talk" aria-labelledby="pr-talk">
