@@ -1,21 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { call, Refused, useCall } from "../../kit/api";
 import type { Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
 import { BarChart, Busy, Button, Card, Check, Dialog, Empty, Notice, PageHead, Pager, Pill, Progress, Table, Tabs, tell, TextInput, Wrong } from "../../kit/ui";
+import { ASK_EVERY, heardGood, heardNothing, lineOf, shown, type Heard, type Line, type StateWord, type Thing } from "./fresh";
 import "./machines.css";
 
-/** Module 15, task 15.1: "Servers and GPUs", for UAvatar's own admin. It only looks; the service never starts, stops or changes a machine from here. */
-type StateWord = "works" | "slow" | "down" | "not_set_up";
-interface Thing {
-  what: string;
-  group: "school" | "module1" | "gpu" | "pc";
-  state: StateWord;
-  why: string;
-  since: string;
-  checked_at: string;
-  numbers: Record<string, unknown>;
-}
+/**
+ * Module 15, task 15.1: "Servers and GPUs", for UAvatar's own admin. It only looks; the service never starts, stops or changes a machine from here.
+ * "Works" stands only where something was asked a short while ago and answered, with the time of that answer; the page forgets old answers by itself (fresh.ts).
+ */
 interface Availability {
   what: string;
   checks: number;
@@ -28,11 +22,15 @@ interface Money {
   practice: boolean;
   why?: string;
   month?: string;
-  this_month?: boolean;
+  /** The work, the storage until now and what is still to come: together `spent`, as module 1 counts against its limit. */
+  work?: number;
+  storage?: number | null;
+  storage_to_come?: number | null;
   spent?: number;
   left?: number | null;
   share?: number | null;
   open?: number;
+  bill_at?: string | null;
 }
 interface Proof {
   at: string;
@@ -74,6 +72,7 @@ interface Alarms {
   total: number;
 }
 interface Run {
+  id: string;
   step: string;
   began: string | null;
   seconds: number | null;
@@ -82,7 +81,7 @@ interface Run {
 }
 type TabId = "services" | "gpus" | "pc" | "money" | "alarms";
 
-const KIND: Record<StateWord, "good" | "warning" | "bad" | "info"> = { works: "good", slow: "warning", down: "bad", not_set_up: "info" };
+const KIND: Record<StateWord, "good" | "warning" | "bad" | "info"> = { works: "good", slow: "warning", down: "bad", off: "info", not_checked: "info", not_set_up: "info" };
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
 
 function useWhen() {
@@ -90,47 +89,105 @@ function useWhen() {
   return (at: string) => date(at, { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** The time of an answer to the second; of another day with its date. */
+function useClock() {
+  const { date } = useTexts();
+  return (at: string) => date(at, new Date(at).toDateString() === new Date().toDateString() ? { timeStyle: "medium" } : { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** The state, and beside it when the thing really answered the last time. */
+function StateOf({ thing }: { thing: Thing }) {
+  const { t } = useTexts();
+  const clock = useClock();
+  const good = thing.state === "works" || thing.state === "slow";
+  return (
+    <span className="mc-state">
+      <StatePill state={thing.state} />
+      {thing.answered_at && <span className="mc-quiet">{t(good ? "machines.answered" : "machines.last_answer", { at: clock(thing.answered_at) })}</span>}
+    </span>
+  );
+}
+
 function StatePill({ state }: { state: StateWord }) {
   const { t } = useTexts();
   return <Pill kind={KIND[state]}>{t(`machines.state.${state}`)}</Pill>;
 }
 
-const PLACE_KIND: Record<string, "good" | "warning" | "info"> = { running: "warning", connected: "good", not_connected: "info" };
-/** A place for GPUs says honestly: not connected, connected or running. Running costs money, so it is never green. */
-function PlacePill({ place }: { place: string }) {
+const PLACE_KIND: Record<string, "good" | "warning" | "bad" | "info"> = { may_run: "bad", running: "warning", connected: "good", set_up: "info", not_connected: "info" };
+/** A place for GPUs says honestly: not connected, set up, connected (it was asked and answered), running or "may still run". Running costs money, so it is never green. */
+function PlacePill({ thing }: { thing: Thing }) {
   const { t } = useTexts();
+  const place = String(thing.numbers.place ?? "not_connected");
+  if (thing.state === "not_checked" && ["no_line", "no_database", "old_look"].includes(thing.why)) return <StatePill state="not_checked" />;
   return <Pill kind={PLACE_KIND[place] ?? "info"}>{t(`machines.place_state.${place}`)}</Pill>;
+}
+
+/** Asks the service again and again while the page is open, and remembers when it answered the last time. */
+function useHeard() {
+  const [state, setState] = useState<State>();
+  const [heard, setHeard] = useState<Heard>();
+  const [error, setError] = useState<Refused>(); // before the first answer, or when this person has no right any more
+  const [now, setNow] = useState(() => Date.now());
+  const asking = useRef(false), asked = useRef(0);
+  const good = useCallback((s: State) => (setState(s), setHeard(heardGood(s.things, Date.now())), setError(undefined), setNow(Date.now())), []);
+  const bad = useCallback((e: Refused) => {
+    setNow(Date.now());
+    setHeard((h) => h && heardNothing(h, e.problem.code, Date.now()));
+    setError(e);
+  }, []);
+  const again = useCallback(() => {
+    if (asking.current) return;
+    asking.current = true;
+    asked.current = Date.now();
+    call<State>("GET", "/machines/state").then(good, bad).finally(() => (asking.current = false));
+  }, [good, bad]);
+  const running = !!state?.proof.running, silent = !!heard?.failed || !heard;
+  useEffect(() => {
+    again();
+    const seen = () => document.visibilityState === "visible" && (setNow(Date.now()), again()); // a laptop that slept
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, [again]);
+  useEffect(() => {
+    const every = running ? 2000 : silent ? 5000 : ASK_EVERY;
+    const clock = window.setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() - asked.current >= every - 100) again();
+    }, running ? 2000 : 5000);
+    return () => window.clearInterval(clock);
+  }, [again, running, silent]);
+  return { state, heard, error, now, again, good, bad };
 }
 
 function Servers() {
   const { t } = useTexts();
-  const when = useWhen();
-  const { data, error, again } = useCall<State>("/machines/state");
-  const [shown, setShown] = useState<State>();
+  const when = useWhen(), clock = useClock();
+  const { state, heard, error, now, again, good, bad } = useHeard();
   const [tab, setTab] = useState<TabId>("services");
   const [busy, setBusy] = useState(false);
-  const [wrong, setWrong] = useState<Refused>();
+  const [wrong, setWrong] = useState<{ error: Refused; at: number }>();
   const [alarmsTurn, setAlarmsTurn] = useState(0);
-  const state = shown ?? data;
-
-  useEffect(() => setShown(data), [data]);
-  // a look every minute while the page is open, every two seconds while Modal's lists are being looked at
-  useEffect(() => {
-    const every = window.setInterval(again, state?.proof.running ? 2000 : 60000);
-    return () => window.clearInterval(every);
-  }, [again, state?.proof.running]);
+  // what a click was told goes away by itself once the service has answered again and there was time to read it
+  useEffect(() => setWrong((w) => (w && heard && !heard.failed && heard.goodAt - w.at > 10_000 ? undefined : w)), [heard]);
+  const count = `${state?.alarms.open}/${state?.alarms.unread}/${state?.alarms.urgent}`;
+  useEffect(() => setAlarmsTurn((n) => n + 1), [count]); // a new alarm comes into the open list too
 
   const check = (proof = false) => {
     setBusy(true);
     setWrong(undefined);
     call<State>("POST", "/machines/check", { proof })
-      .then((s) => (setShown(s), setAlarmsTurn((n) => n + 1), proof || tell(t("machines.checked"))), setWrong)
+      .then(
+        (s) => (good(s), setAlarmsTurn((n) => n + 1), proof || tell(t("machines.checked"))),
+        (e: Refused) => (setWrong({ error: e, at: Date.now() }), (e.status === 0 || e.status >= 500) && bad(e)),
+      )
       .finally(() => setBusy(false));
   };
 
-  if (!state) return error ? <Wrong error={error} again={again} /> : <Busy />;
-  const things = state.things;
-  const attention = things.filter((x) => x.state === "slow" || x.state === "down").length;
+  if (error && (!state || !heard || error.status === 401 || error.status === 403)) return <Wrong error={error} again={again} />;
+  if (!state || !heard) return <Busy />;
+  const line = lineOf(heard, now), things = shown(heard, now);
+  const many = (...words: StateWord[]) => things.filter((x) => words.includes(x.state)).length;
+  const attention = many("slow", "down");
   const changed = () => (again(), setAlarmsTurn((n) => n + 1));
 
   return (
@@ -143,17 +200,23 @@ function Servers() {
           </Button>
         </PageHead>
         <p className="mc-quiet">
-          <span>{t("machines.looks_only")}</span> <span>{state.checked_at ? t("machines.last_look", { at: when(state.checked_at) }) : t("machines.never")}</span>
+          <span>{t("machines.looks_only")}</span> <span>{state.checked_at ? t("machines.last_look", { at: clock(state.checked_at) }) : t("machines.never")}</span>
         </p>
       </div>
-      <Wrong error={wrong} />
+      {line !== "fresh" && (
+        <Notice kind="bad" title={t(`machines.${line}.title`, { at: clock(new Date(line === "silent" ? heard.goodAt : heard.failed!.since).toISOString()) })}>
+          <p>{t(`machines.${line}.text`)}</p>
+        </Notice>
+      )}
+      {line === "fresh" && <Wrong error={wrong?.error} />}
       <div className="mc-stats" role="list">
-        <Stat n={things.filter((x) => x.state === "works").length} label={t("machines.stat.works")} />
+        <Stat n={many("works")} label={t("machines.stat.works")} />
         <Stat n={attention} label={t("machines.stat.attention")} kind={attention ? "warning" : undefined} />
-        <Stat n={state.alarms.open} label={t("machines.stat.alarms")} kind={state.alarms.urgent ? "bad" : undefined} />
-        <Stat n={state.alarms.unread} label={t("machines.stat.unread")} />
+        <Stat n={many("not_checked")} label={t("machines.stat.not_checked")} />
+        <Stat n={line === "fresh" ? state.alarms.open : undefined} label={t("machines.stat.alarms")} kind={line === "fresh" && state.alarms.urgent ? "bad" : undefined} />
+        <Stat n={line === "fresh" ? state.alarms.unread : undefined} label={t("machines.stat.unread")} />
       </div>
-      {state.alarms.urgent > 0 && tab !== "alarms" && (
+      {line === "fresh" && state.alarms.urgent > 0 && tab !== "alarms" && (
         <Notice kind="bad" title={state.alarms.urgent === 1 ? t("machines.urgent_one") : t("machines.urgent", { n: state.alarms.urgent })}>
           <Button small onClick={() => setTab("alarms")}>{t("machines.show_alarms")}</Button>
         </Notice>
@@ -163,34 +226,34 @@ function Servers() {
         at={tab}
         onAt={setTab}
         tabs={[
-          { id: "services", label: t("machines.tab.services"), panel: <Services state={state} /> },
-          { id: "gpus", label: t("machines.tab.gpus"), panel: <Gpus state={state} busy={busy} look={() => check(true)} /> },
+          { id: "services", label: t("machines.tab.services"), panel: <Services things={things} availability={state.availability} /> },
+          { id: "gpus", label: t("machines.tab.gpus"), panel: <Gpus things={things} state={state} line={line} busy={busy} look={() => check(true)} /> },
           { id: "pc", label: t("machines.tab.pc"), panel: <ThisPc things={things.filter((x) => x.group === "pc")} /> },
-          { id: "money", label: t("machines.tab.money"), panel: <MoneyCard money={state.money} /> },
-          { id: "alarms", label: `${t("machines.tab.alarms")}${state.alarms.open ? ` (${state.alarms.open})` : ""}`, panel: <AlarmList turn={alarmsTurn} changed={changed} /> },
+          { id: "money", label: t("machines.tab.money"), panel: <MoneyCard money={state.money} ledger={things.find((x) => x.what === "ledger")} at={when(new Date(heard.goodAt).toISOString())} /> },
+          { id: "alarms", label: `${t("machines.tab.alarms")}${line === "fresh" && state.alarms.open ? ` (${state.alarms.open})` : ""}`, panel: <AlarmList turn={alarmsTurn} changed={changed} standIn={state.stand_in} /> },
         ]}
       />
     </>
   );
 }
 
-function Stat({ n, label, kind }: { n: number; label: string; kind?: "warning" | "bad" }) {
+function Stat({ n, label, kind }: { n?: number; label: string; kind?: "warning" | "bad" }) {
   const { language } = useTexts();
   return (
     <div className={`mc-stat${kind ? ` mc-stat--${kind}` : ""}`} role="listitem">
-      <b>{new Intl.NumberFormat(language).format(n)}</b>
+      <b>{n === undefined ? "–" : new Intl.NumberFormat(language).format(n)}</b>
       <span>{label}</span>
     </div>
   );
 }
 
-function Services({ state }: { state: State }) {
+function Services({ things, availability }: { things: Thing[]; availability: Availability[] }) {
   const { t, language } = useTexts();
   const when = useWhen();
   const percent = (share: number) => new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 1 }).format(share);
-  const known = new Map(state.availability.map((a) => [a.what, a]));
-  const groups = (["school", "module1"] as const).map((g) => ({ g, rows: state.things.filter((x) => x.group === g) }));
-  const bars = state.things.filter((x) => known.get(x.what)?.share != null && x.group !== "pc").map((x) => ({ label: t(`machines.what.${x.what}`), value: Math.round(known.get(x.what)!.share! * 1000) / 10 }));
+  const known = new Map(availability.map((a) => [a.what, a]));
+  const groups = (["school", "module1"] as const).map((g) => ({ g, rows: things.filter((x) => x.group === g) }));
+  const bars = things.filter((x) => known.get(x.what)?.share != null && x.group !== "pc").map((x) => ({ label: t(`machines.what.${x.what}`), value: Math.round(known.get(x.what)!.share! * 1000) / 10 }));
   return (
     <div className="mc-panel">
       {groups.map(({ g, rows }) => (
@@ -201,7 +264,7 @@ function Services({ state }: { state: State }) {
             rowKey={(x) => x.what}
             columns={[
               { title: t("machines.col.what"), cell: (x) => <b>{t(`machines.what.${x.what}`)}</b> },
-              { title: t("machines.col.state"), cell: (x) => <StatePill state={x.state} /> },
+              { title: t("machines.col.state"), cell: (x) => <StateOf thing={x} /> },
               { title: t("machines.col.since"), cell: (x) => when(x.since) },
               { title: t("machines.col.means"), cell: (x) => <Means thing={x} /> },
               { title: t("machines.col.do"), cell: (x) => (x.why ? t(`machines.do.${x.why}`) : t("machines.nothing_to_do")) },
@@ -233,17 +296,17 @@ function Means({ thing }: { thing: Thing }) {
   return (
     <span className="mc-means">
       {thing.why ? t(`machines.why.${thing.why}`) : t("machines.why.ok")}
-      {ms !== undefined && <span className="mc-quiet"> {t("machines.ms", { n: new Intl.NumberFormat(language).format(ms) })}</span>}
+      {ms !== undefined && (thing.state === "works" || thing.state === "slow") && <span className="mc-quiet"> {t("machines.ms", { n: new Intl.NumberFormat(language).format(ms) })}</span>}
     </span>
   );
 }
 
-function Gpus({ state, busy, look }: { state: State; busy: boolean; look: () => void }) {
+function Gpus({ things, state, line, busy, look }: { things: Thing[]; state: State; line: Line; busy: boolean; look: () => void }) {
   const { t } = useTexts();
   const when = useWhen();
-  const gpu = state.things.filter((x) => x.group === "gpu");
+  const gpu = things.filter((x) => x.group === "gpu");
   const modal = gpu.find((x) => x.what === "modal");
-  const trainer = state.things.find((x) => x.what === "trainer");
+  const trainer = things.find((x) => x.what === "trainer" && (x.state === "works" || x.state === "slow")); // only what it says now
   const places = (trainer?.numbers.places as { id: string; ready: boolean; running: number }[] | undefined) ?? [];
   const last = state.proof.last;
   return (
@@ -252,22 +315,23 @@ function Gpus({ state, busy, look }: { state: State; busy: boolean; look: () => 
         {gpu.map((x) => (
           <Card key={x.what} title={t(`machines.what.${x.what}`)}>
             <div className="mc-place__top">
-              <PlacePill place={String(x.numbers.place ?? "not_connected")} />
+              <PlacePill thing={x} />
+              {x.practice && <Pill>{t("machines.alarm.practice")}</Pill>}
               {(x.state === "down" || x.state === "slow") && <StatePill state={x.state} />}
-              <span className="mc-quiet">{t("machines.col.since")}: {when(x.since)}</span>
+              {x.answered_at && <span className="mc-quiet">{t(x.state === "works" || x.state === "slow" ? "machines.answered" : "machines.last_answer", { at: when(x.answered_at) })}</span>}
             </div>
             <p className="mc-quiet">{t(`machines.gpu.about.${x.what}`)}</p>
             <p>
               <Means thing={x} />
             </p>
             {x.why && <p className="mc-do">{t(`machines.do.${x.why}`)}</p>}
-            {x.what === "graphics" && x.state !== "not_set_up" && typeof x.numbers.name === "string" && (
+            {x.what === "graphics" && (x.state === "works" || x.state === "slow") && typeof x.numbers.name === "string" && (
               <p>{t("machines.gpu.card", { name: x.numbers.name, percent: num(x.numbers.percent), used: num(x.numbers.used_gb), total: num(x.numbers.total_gb) })}</p>
             )}
           </Card>
         ))}
       </div>
-      {modal && modal.state !== "not_set_up" && <Runs runs={(modal.numbers.runs as Run[] | undefined) ?? []} />}
+      {modal && line === "fresh" && modal.state !== "not_set_up" && <Runs runs={(modal.numbers.runs as Run[] | undefined) ?? []} />}
       <Card title={t("machines.gpu.proof")}>
         <p className="mc-quiet">{t("machines.gpu.proof_about")}</p>
         {state.proof.running ? (
@@ -287,7 +351,7 @@ function Gpus({ state, busy, look }: { state: State; busy: boolean; look: () => 
           <p>{t("machines.gpu.proof_never")}</p>
         )}
         <div>
-          <Button icon="signal" onClick={look} disabled={busy || state.proof.running}>
+          <Button icon="signal" onClick={look} disabled={busy || state.proof.running || line !== "fresh"}>
             {t("machines.gpu.proof_ask")}
           </Button>
         </div>
@@ -321,7 +385,7 @@ function Runs({ runs }: { runs: Run[] }) {
       {runs.length ? (
         <ul className="mc-list">
           {runs.map((r, i) => (
-            <li key={`${r.step}${i}`}>
+            <li key={`${r.id}${i}`}>
               <Pill kind={r.over ? "bad" : "info"}>{r.step}</Pill>
               <span>
                 {r.over
@@ -346,7 +410,7 @@ function ThisPc({ things }: { things: Thing[] }) {
     const n = x.numbers;
     if (x.what === "memory") return <Progress label={t("machines.pc.memory", { used: one(num(n.total_gb) - num(n.free_gb)), total: one(num(n.total_gb)) })} value={1 - num(n.free_share)} />;
     if (x.what === "disk") return <Progress label={t("machines.pc.disk", { free: one(num(n.free_gb)), total: one(num(n.total_gb)) })} value={1 - num(n.free_share)} />;
-    return <Progress label={t("machines.pc.processor", { cores: num(n.cores) })} value={num(n.percent) / 100} />;
+    return <Progress label={t("machines.pc.processor", { cores: num(n.cores), threads: num(n.threads) || num(n.cores) })} value={num(n.percent) / 100} />;
   };
   return (
     <div className="mc-panel">
@@ -355,10 +419,10 @@ function ThisPc({ things }: { things: Thing[] }) {
         {things.map((x) => (
           <Card key={x.what} title={t(`machines.what.${x.what}`)}>
             <div className="mc-place__top">
-              <StatePill state={x.state} />
+              <StateOf thing={x} />
               <span className="mc-quiet">{t("machines.col.since")}: {when(x.since)}</span>
             </div>
-            {bar(x)}
+            {(x.state === "works" || x.state === "slow" || x.state === "down") && bar(x)}
             <p>{x.why ? t(`machines.why.${x.why}`) : t("machines.why.ok")}</p>
             {x.why && <p className="mc-do">{t(`machines.do.${x.why}`)}</p>}
           </Card>
@@ -368,9 +432,13 @@ function ThisPc({ things }: { things: Thing[] }) {
   );
 }
 
-function MoneyCard({ money }: { money: Money }) {
-  const { t, language } = useTexts();
+/** One sum: the one that module 1 counts against its limit, with its parts by name. */
+function MoneyCard({ money, ledger, at }: { money: Money; ledger?: Thing; at: string }) {
+  const { t, language, date } = useTexts();
+  const when = useWhen();
   const dollars = (n: number) => new Intl.NumberFormat(language, { style: "currency", currency: "USD" }).format(n);
+  const month = money.month ? date(`${money.month}-15T12:00:00`, { month: "long", year: "numeric" }) : "";
+  const parts = ([["work", money.work], ["storage", money.storage], ["storage_to_come", money.storage_to_come]] as const).filter(([, n]) => n != null);
   return (
     <div className="mc-panel">
       {money.practice && (
@@ -378,41 +446,61 @@ function MoneyCard({ money }: { money: Money }) {
           <p>{t("machines.money.practice_about")}</p>
         </Notice>
       )}
-      <Card title={t("machines.money.title")}>
+      <Card title={money.there ? t("machines.money.title", { month }) : t("machines.money.title_plain")}>
         {!money.there ? (
-          <Empty title={t("machines.money.no_ledger")} />
+          money.why === "ledger_broken" ? (
+            <Notice kind="bad" title={t("machines.why.ledger_broken")}>
+              <p>{t("machines.do.ledger_broken")}</p>
+            </Notice>
+          ) : (
+            <Empty title={t(`machines.money.${money.why ?? "no_ledger"}`, { month })} />
+          )
         ) : (
           <>
-            <div className="mc-money">
+            <dl className="mc-money">
               <div>
-                <span>{t("machines.money.spent")}</span>
-                <b className="ks-number">{dollars(money.spent ?? 0)}</b>
+                <dt>{t("machines.money.spent")}</dt>
+                <dd className="ks-number">{dollars(money.spent ?? 0)}</dd>
               </div>
               {money.left != null && (
                 <div>
-                  <span>{t("machines.money.left")}</span>
-                  <b className="ks-number">{dollars(money.left)}</b>
+                  <dt>{t("machines.money.left")}</dt>
+                  <dd className="ks-number">{dollars(money.left)}</dd>
                 </div>
               )}
-            </div>
+            </dl>
             {money.share != null && <Progress label={t("machines.money.used")} value={money.share} />}
-            {money.why === "no_walls" && <Notice kind="warning" title={t("machines.money.no_walls")} />}
+            <dl className="mc-parts">
+              {parts.map(([key, n]) => (
+                <div key={key}>
+                  <dt>{t(`machines.money.${key}`)}</dt>
+                  <dd className="ks-number">{dollars(n!)}</dd>
+                </div>
+              ))}
+            </dl>
+            {(money.why === "no_walls" || money.why === "no_storage_price") && <Notice kind="warning" title={t(`machines.money.${money.why}`)} />}
             {(money.why === "near" || money.why === "very_near") && (
               <Notice kind={money.why === "very_near" ? "bad" : "warning"} title={t(`machines.why.${money.why}`)}>
                 <p>{t(`machines.do.${money.why}`)}</p>
               </Notice>
             )}
-            {!money.this_month && money.month && <p>{t("machines.money.other_month", { month: money.month })}</p>}
             {!!money.open && <p>{t("machines.money.open", { n: money.open })}</p>}
           </>
         )}
-        <p className="mc-quiet">{t("machines.money.about")}</p>
+        {money.practice ? (
+          <p className="mc-quiet">{t("machines.money.about_practice")}</p>
+        ) : (
+          <>
+            <p className="mc-quiet">{t("machines.money.as_of", { at })} {ledger?.state === "works" ? t("machines.money.about") : ""}</p>
+            {money.there && <p className="mc-quiet">{money.bill_at ? t("machines.money.bill_at", { at: when(money.bill_at.replace(" ", "T")) }) : t("machines.money.bill_never")}</p>}
+          </>
+        )}
       </Card>
     </div>
   );
 }
 
-function AlarmList({ turn, changed }: { turn: number; changed: () => void }) {
+function AlarmList({ turn, changed, standIn }: { turn: number; changed: () => void; standIn: boolean }) {
   const { t } = useTexts();
   const when = useWhen();
   const [page, setPage] = useState(1);
@@ -426,6 +514,7 @@ function AlarmList({ turn, changed }: { turn: number; changed: () => void }) {
     <div className="mc-panel">
       <p>{t("machines.alarm.what")}</p>
       <p className="mc-quiet">{t("machines.alarm.kept")}</p>
+      {standIn && <p className="mc-quiet">{t("machines.alarm.real_only")}</p>}
       <Check label={t("machines.alarm.only_open")} checked={open} onChange={(e) => (setOpen(e.currentTarget.checked), setPage(1))} />
       <Wrong error={wrong ?? error} again={() => (setWrong(undefined), again())} />
       {!data && !error && <Busy />}

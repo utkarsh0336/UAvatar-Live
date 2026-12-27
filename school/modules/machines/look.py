@@ -247,7 +247,7 @@ def modal(places: dict | None = None, now: datetime | None = None) -> Seen:
         return Seen("modal", "gpu", "down", known.may_run["why"], numbers | {"place": "may_run", "since": known.may_run["since"]}, at)
     if known.ledger == "none" and not look:
         return Seen("modal", "gpu", "not_set_up", "no_ledger" if money.folder().is_dir() else "no_modal", {"place": "not_connected"})
-    if known.runs or _at_work(places, "modal"):
+    if any(not run["over"] for run in known.runs) or _at_work(places, "modal"):  # one over its limit, and a look since then found nothing: only its line is open
         return Seen("modal", "gpu", "not_checked", "run_at_work", numbers | {"place": "running"}, at)
     if rented.lately(look, now):
         return Seen("modal", "gpu", "works", "nothing_runs", numbers | {"place": "connected"}, at)
