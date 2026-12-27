@@ -1,0 +1,18 @@
+{
+  "about": "Prepared by module 14 for a module that is not on main yet. When it comes, its tables are described already; its own school/modules/<name>/data.json counts more than this file.",
+  "groups": {
+    "help": {
+      "title": {"en": "Help for seeing, hearing and reading", "he": "עזרה בראייה, בשמיעה ובקריאה", "ar": "المساعدة في الرؤية والسمع والقراءة"},
+      "whose": {"en": "Each person who chose it.", "he": "כל אדם שבחר אותה.", "ar": "كل شخص اختارها."},
+      "why": {"en": "So that captions, large letters or more time are there on every page (PDF A1). No reason is asked or kept.", "he": "כדי שכתוביות, אותיות גדולות או זמן נוסף יהיו בכל דף (PDF A1). לא שואלים ולא שומרים סיבה.", "ar": "لتكون الترجمة أو الخط الكبير أو الوقت الإضافي في كل صفحة (PDF A1). لا يُسأل عن السبب ولا يُحفظ."},
+      "who": {"en": "Only the person himself, and the teachers of his classes of this year. Not the office.", "he": "רק האדם עצמו ומורי הכיתות שלו בשנה זו. לא המזכירות.", "ar": "الشخص نفسه ومعلّمو صفوفه هذا العام فقط. لا الإدارة."}
+    }
+  },
+  "tables": {
+    "access.setting": {
+      "what": {"en": "Captions, letters and time", "he": "כתוביות, אותיות וזמן", "ar": "الترجمة والخط والوقت"},
+      "group": "help", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "captions": "setting", "caption_size": "setting", "caption_colour": "setting", "caption_place": "setting", "caption_sounds": "setting", "caption_read": "setting", "text_size": "setting", "contrast": "setting", "more_time": "setting", "speech": "setting", "simple": "setting", "answer_by": "setting", "changed_at": "time"}
+    }
+  }
+}

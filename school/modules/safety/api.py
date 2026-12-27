@@ -1,43 +1,63 @@
-"""Safety (module 14): what we store and why, when it goes, and the audit log (PDF 9.2 to 9.5).
+"""Safety (module 14, PDF 9.2 to 9.6): the audit log, how long data stays, and what we store and why.
 
-    GET  /safety/map          the data map, for everybody who signs in (PDF 9.3: privacy notices for students and teachers)
-    GET  /safety/due          which rows are older than the map allows: a dry run, nothing is deleted
-    POST /safety/due          the same, noted in safety.sweep and in the audit log
-    GET  /safety/log          the audit log with filters, 50 lines a page
+    GET  /safety/log          the audit log with filters (part, action, person, words, days), 50 lines a page
+    GET  /safety/log/unusual  what stands out in the last two weeks: many refused calls, many wrong sign-ins, a changed knowledge set, changed rights, many exports
+    GET  /safety/log/check    is the chain of the log whole
     GET  /safety/log/export   the same lines as a file for Excel (CSV); the export itself goes into the log (PDF 9.5: data exports)
+    GET  /safety/keep         how many days each kind of data stays, and within which borders the number may change
+    PUT  /safety/keep/{kind}  another number of days
+    GET  /safety/clean-up     what is over its time now, with everything that goes along: a look, nothing is gone afterwards
+    POST /safety/clean-up     the yes to exactly that look: now it is deleted, with an entry in the log
+    GET  /safety/map          what we store, for everybody who signs in (PDF 9.3: privacy notices for students and teachers)
 
-Who reads the log and the deletions (PDF 2.3, 2.4, 15): the office of a school (school_admin) its own school; UAvatar's admin (platform_admin) every school and
-UAvatar's own log, on a server only with his second factor. Everybody else is refused, call by call.
+Who (PDF 2.3, 2.4, 9.4: the school owns its data and controls access to it): the office of a school its own school; UAvatar's admin, on a server only with his second
+factor, what belongs to UAvatar itself: its own log, the tries to sign in, the sessions. Neither sees the other's. Everybody else is refused, call by call.
 """
 from __future__ import annotations
 
 import csv
-import json
 import io
-from dataclasses import asdict
-from datetime import date, datetime
+import json
+import logging
+from contextlib import asynccontextmanager, contextmanager
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-import psycopg
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
-from school import db, events
+from school import db, events, people
 from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import practice
 
-from . import datamap, sweep
+from . import datamap, keeping, logbook
+from . import practice as examples
 
-router = APIRouter()
-ALL = ("student", "teacher", "school_admin", "guardian", "platform_admin")
-PAGE = 50
+
+@asynccontextmanager
+async def _start(_):
+    """On a PC: practice entries also for the third practice school, which module 17 builds a moment before (its lifespan runs first). A mistake here never stops the service."""
+    if practice():
+        try:
+            await run_in_threadpool(examples.build)
+        except Exception:  # noqa: BLE001
+            logging.getLogger("school.safety").exception("the practice entries of module 14 could not be made")
+    yield
+
+
+router = APIRouter(lifespan=_start)
+people.NO_RIGHT.append(logbook.count_refused)
+
+EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
 MOST_EXPORTED = 10_000
+LOOK_COUNTS = timedelta(minutes=30)  # a yes counts for a look that is not older
 
 
-# ---- who may read the log and the deletions
+# ---- who may
 
 def reader(me: Person = Depends(signed_in)) -> Person:
     """The office of a school, or UAvatar's admin with his second factor (on a PC a stand-in is enough)."""
@@ -48,148 +68,18 @@ def reader(me: Person = Depends(signed_in)) -> Person:
     raise Refused(403, "You do not have the right for this.", "Only the office of your school, or UAvatar's admin with the second factor.", code="no_right")
 
 
+reader.roles = frozenset({"school_admin", "platform_admin"})  # the attack test reads it, as in people.need
+
+
 def uavatar(me: Person) -> bool:
     return me.is_a("platform_admin") and not me.school_id
 
 
-def our_school(id: str | UUID) -> str:
-    """The id of a school that exists, read from our own database: only then may db.school_by_id use it."""
-    with db.platform() as c:
-        row = c.execute("select id from core.school where id = %s", (str(id),)).fetchone()
-    if not row:
-        raise Refused(404, "There is no such school.", code="no_school")
-    return str(row["id"])
-
-
-def schools() -> list[dict]:
-    with db.platform() as c:
-        return c.execute("select id, uid, name from core.school order by name").fetchall()
-
-
-# ---- the data map
-
-class Column(BaseModel):
-    name: str
-    kind: str
-
-
-class Table(BaseModel):
-    name: str
-    where: str
-    keep: str
-    days: int | None
-    columns: list[Column]
-
-
-class File(BaseModel):
-    id: str
-    what: dict[str, str]
-    where: str
-    keep: str
-    days: int | None
-
-
-class Group(BaseModel):
-    id: str
-    title: dict[str, str]
-    whose: dict[str, str]
-    why: dict[str, str]
-    who: dict[str, str]
-    tables: list[Table]
-    files: list[File]
-
-
-class Map(BaseModel):
-    groups: list[Group]
-    data_kinds: dict[str, dict[str, str]]
-    where: dict[str, dict[str, str]]
-    keep: dict[str, dict[str, Any]]
-
-
-@router.get("/map")
-def data_map(me: Person = need(*ALL)) -> Map:
-    """What we store, whose it is, why, who sees it, where it lives and how long it stays. The same for everybody: it is a notice, not data of a person."""
-    m = datamap.load()
-    days = lambda kind: m["keep"].get(kind, m["keep"]["default"])["days"]
-    groups = []
-    for gid, g in m["groups"].items():
-        tables = [Table(name=t, where=e["where"], keep=e["keep"], days=days(e["keep"]), columns=[Column(name=c, kind=k) for c, k in e["columns"].items()])
-                  for t, e in sorted(m["tables"].items()) if e["group"] == gid]
-        found = [File(id=f, what=e["what"], where=e["where"], keep=e["keep"], days=days(e["keep"])) for f, e in m["files"].items() if e["group"] == gid]
-        groups.append(Group(id=gid, title=g["title"], whose=g["whose"], why=g["why"], who=g["who"], tables=tables, files=found))
-    return Map(groups=groups, data_kinds=m["data_kinds"], where=m["where"], keep={k: {n: v for n, v in e.items()} for k, e in m["keep"].items()})
-
-
-# ---- when data goes
-
-class DueRow(BaseModel):
-    table: str
-    group: str
-    keep: str
-    days: int
-    rows: int
-    deletes: bool
-
-
-class Check(BaseModel):
-    at: datetime
-    dry: bool
-    by_uid: str
-    total: int
-
-
-class SchoolDue(BaseModel):
-    school_id: str
-    school: str
-    rows: list[DueRow]
-    total: int
-    checks: list[Check]
-
-
-class Due(BaseModel):
-    practice: bool
-    schools: list[SchoolDue]
-    platform: list[DueRow]  # only for UAvatar's admin: what belongs to no school
-
-
-def _school_due(c: psycopg.Connection, school_id: str, name: str) -> SchoolDue:
-    rows = sweep.school_due(c)
-    checks = c.execute("select at, dry, by_uid, total from safety.sweep order by at desc limit 5").fetchall()
-    return SchoolDue(school_id=school_id, school=name, rows=[DueRow(**asdict(d)) for d in rows], total=sum(d.rows for d in rows), checks=checks)
-
-
-def _due(me: Person, note: bool) -> Due:
-    found = []
-    if uavatar(me):
-        for s in schools():
-            with db.school_by_id(str(s["id"])) as c:
-                if note:
-                    sweep.note(c, me, str(s["id"]), sweep.school_due(c), dry=True)
-                found.append(_school_due(c, str(s["id"]), s["name"]))
-        platform = [DueRow(**asdict(d)) for d in sweep.platform_due()]
-        if note:
-            with db.platform() as c:
-                events.audit(c, me, "safety.checked", "", total=sum(d.rows for d in platform), rows={d.table: d.rows for d in platform if d.rows})
-    else:
-        with db.school(me) as c:
-            name = c.execute("select name from core.school").fetchone()["name"]
-            if note:
-                sweep.note(c, me, me.school_id, sweep.school_due(c), dry=True)
-            found.append(_school_due(c, me.school_id, name))
-        platform = []
-    return Due(practice=practice(), schools=found, platform=platform)
-
-
-@router.get("/due")
-def due(me: Person = Depends(reader)) -> Due:
-    """A dry run: what the deletion at night would take now. Nothing is deleted."""
-    return _due(me, note=False)
-
-
-@router.post("/due")
-def check(me: Person = Depends(reader)) -> Due:
-    """The same dry run, noted as a check of the school and in the audit log."""
-    return _due(me, note=True)
+@contextmanager
+def mine(me: Person):
+    """The database as this reader may see it: his school, or what belongs to UAvatar itself. Never both, never another school."""
+    with db.platform() if uavatar(me) else db.school(me) as c:
+        yield c
 
 
 # ---- the audit log
@@ -199,100 +89,73 @@ class Line(BaseModel):
     at: datetime
     who: str
     who_uid: str
+    module: str
     what: str
     target: str
+    target_name: str
     detail: dict[str, Any]
-
-
-class Place(BaseModel):
-    id: str  # "uavatar" or the id of a school
-    name: str
+    hidden: int  # details that are not shown: they may hold somebody's words
+    practice: bool
 
 
 class Log(BaseModel):
-    place: str
-    places: list[Place]  # where this person may look
+    whose: str  # the school's name, "" for UAvatar itself
+    zone: str  # the clock by which the days are counted and shown
     lines: list[Line]
     total: int
     page: int
     pages: int
-    whats: list[str]  # the kinds that stand in this log, for the filter
-    whole: bool  # the chain of hashes is unbroken: no line was changed or taken away
+    modules: dict[str, list[str]]  # the parts that stand in this log, each with its actions, for the filters
 
 
-def _like(text: str) -> str:
-    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-
-
-SCHOOL_LOG = """from core.audit a left join core.person p on p.id = a.person_id
-                where (%(what)s = '' or a.what = %(what)s or a.what like %(prefix)s)
-                  and (%(since)s::date is null or a.at >= %(since)s::date) and (%(until)s::date is null or a.at < %(until)s::date + 1)
-                  and (%(who)s = '' or p.shown_name ilike %(who_like)s or p.uid = upper(%(who)s))
-                  and (%(text)s = '' or a.target ilike %(text_like)s or a.detail::text ilike %(text_like)s)"""
-PLATFORM_LOG = SCHOOL_LOG.replace("core.audit a left join core.person p", "core.platform_audit a left join core.platform_person p")
-SCHOOL_WHOLE = """select count(*) as n from (select a.*, lag(hash, 1, '') over (order by n) as real_before from core.audit a) a
-                  where a.before_hash <> a.real_before or a.hash <> core.audit_hash(row(a.id, a.school_id, a.n, a.at, a.person_id, a.what, a.target, a.detail,
-                  a.before_hash, a.hash, a.changed_at)::core.audit)"""
-PLATFORM_WHOLE = """select count(*) as n from (select a.*, lag(hash, 1, '') over (order by n) as real_before from core.platform_audit a) a
-                    where a.before_hash <> a.real_before or a.hash <> core.platform_audit_hash(row(a.id, a.n, a.at, a.person_id, a.what, a.target, a.detail, a.before_hash, a.hash)::core.platform_audit)"""
-
-
-def _filters(what: str, who: str, text: str, since: date | None, until: date | None) -> dict:
-    return {"what": what, "prefix": (what.rstrip(".") + ".%") if what.endswith(".") else "", "who": who.strip(), "who_like": _like(who.strip()),
-            "text": text.strip(), "text_like": _like(text.strip()), "since": since, "until": until}
-
-
-def _open(me: Person, place: str):
-    """The connection for this log, after the rights: a school's own log, or for UAvatar's admin any school's or UAvatar's own."""
-    if not uavatar(me):
-        if place not in ("", me.school_id):
-            raise Refused(404, "There is no such log.", code="no_log")
-        return db.school(me), me.school_id, False
-    if place in ("", "uavatar"):
-        return db.platform(), "uavatar", True
-    try:
-        UUID(place)
-    except ValueError:
-        raise Refused(404, "There is no such log.", code="no_log") from None
-    school = our_school(place)
-    return db.school_by_id(school), school, False
-
-
-def _places(me: Person, c: psycopg.Connection) -> list[Place]:
-    if uavatar(me):
-        return [Place(id="uavatar", name="UAvatar"), *(Place(id=str(s["id"]), name=s["name"]) for s in schools())]
-    return [Place(id=me.school_id, name=c.execute("select name from core.school").fetchone()["name"])]
-
-
-class Filters:
-    def __init__(self, place: str = Query("", max_length=40), what: str = Query("", max_length=80), who: str = Query("", max_length=120),
-                 text: str = Query("", max_length=200), since: date | None = None, until: date | None = None, page: int = Query(1, ge=1, le=100_000)) -> None:
-        if "\x00" in place + what + who + text:  # PostgreSQL keeps no NUL byte in a text: say so instead of failing
-            raise Refused(422, "A filter holds a sign that cannot be searched for.", code="wrong_input")
-        self.place, self.what, self.who, self.text, self.since, self.until, self.page = place, what, who, text, since, until, page
-
-
-def _lines(c: psycopg.Connection, own: bool, f: Filters, limit: int, offset: int) -> tuple[list[dict], int]:
-    base = PLATFORM_LOG if own else SCHOOL_LOG
-    values = _filters(f.what, f.who, f.text, f.since, f.until) | {"limit": limit, "offset": offset}
-    total = c.execute(f"select count(*) as n {base}", values).fetchone()["n"]
-    rows = c.execute(f"""select a.n, a.at, coalesce(p.shown_name, '') as who, coalesce(p.uid, '') as who_uid, a.what, a.target, a.detail {base}
-                         order by a.n desc limit %(limit)s offset %(offset)s""", values).fetchall()
-    return rows, total
+def filters(module: str = Query("", max_length=40), what: str = Query("", max_length=80), who: str = Query("", max_length=120), text: str = Query("", max_length=200),
+            since: date | None = None, until: date | None = None) -> logbook.Filters:
+    if "\x00" in module + what + who + text:  # PostgreSQL keeps no NUL byte in a text: say so instead of failing
+        raise Refused(422, "A filter holds a sign that cannot be searched for.", code="wrong_input")
+    return logbook.Filters(module, what, who, text, since, min(until, date(9000, 1, 1)) if until else None)
 
 
 @router.get("/log")
-def log(f: Filters = Depends(), me: Person = Depends(reader)) -> Log:
-    opened, place, own = _open(me, f.place)
-    with opened as c:
-        rows, total = _lines(c, own, f, PAGE, (f.page - 1) * PAGE)
-        whats = [r["what"] for r in c.execute(f"select distinct what from {'core.platform_audit' if own else 'core.audit'} order by 1").fetchall()]
-        whole = c.execute(PLATFORM_WHOLE if own else SCHOOL_WHOLE).fetchone()["n"] == 0
-        places = _places(me, c)
-    if uavatar(me) and not own:  # UAvatar's admin in the log of a school: the names of UAvatar's people are not in it
-        for r in rows:
-            r["who"] = r["who"] or ""
-    return Log(place=place, places=places, lines=rows, total=total, page=f.page, pages=max(1, -(-total // PAGE)), whats=whats, whole=whole)
+def log(f: logbook.Filters = Depends(filters), page: int = Query(1, ge=1, le=100_000), me: Person = Depends(reader)) -> Log:
+    with mine(me) as c:
+        rows, total = logbook.lines(c, uavatar(me), f, logbook.PAGE, (page - 1) * logbook.PAGE)
+        modules: dict[str, list[str]] = {}
+        for what in logbook.kinds(c, uavatar(me)):
+            modules.setdefault(logbook.module_of(what), []).append(what)
+        whose = "" if uavatar(me) else c.execute("select name from core.school").fetchone()["name"]
+        zone = logbook.zone(c, uavatar(me))
+    return Log(whose=whose, zone=zone, lines=rows, total=total, page=page, pages=max(1, -(-total // logbook.PAGE)), modules=modules)
+
+
+class Unusual(BaseModel):
+    kind: str
+    day: date
+    n: int
+    last: datetime
+    who: str
+    who_uid: str
+    address: str
+    calls: list[str]
+    module: str
+    what: str
+    practice: bool
+
+
+@router.get("/log/unusual")
+def unusual(me: Person = Depends(reader)) -> list[Unusual]:
+    with mine(me) as c:
+        return [Unusual(**vars(u)) for u in logbook.unusual(c, uavatar(me))]
+
+
+class Whole(BaseModel):
+    whole: bool  # no line was changed, and none was taken away between two others
+    lines: int
+
+
+@router.get("/log/check")
+def check(me: Person = Depends(reader)) -> Whole:
+    with mine(me) as c:
+        return Whole(whole=logbook.whole(c, uavatar(me)), lines=c.execute(f"select count(*) as n from core.{'platform_audit' if uavatar(me) else 'audit'}").fetchone()["n"])
 
 
 DANGEROUS_START = ("=", "+", "-", "@", "\t", "\r", "\n")
@@ -300,31 +163,246 @@ DANGEROUS_START = ("=", "+", "-", "@", "\t", "\r", "\n")
 
 def cell(value: object) -> str:
     """A cell that Excel would read as a formula gets a ' in front (CSV injection): a name like =HYPERLINK(...) stays a name."""
-    text = value if isinstance(value, str) else ("" if value is None else str(value))
-    text = text.replace("\x00", "")
+    text = (value if isinstance(value, str) else "" if value is None else str(value)).replace("\x00", "")
     return "'" + text if text.startswith(DANGEROUS_START) else text
 
 
 @router.get("/log/export")
-def export(f: Filters = Depends(), me: Person = Depends(reader)) -> Response:
-    """All lines of the filter, at most 10,000, as a CSV file for Excel. The export goes into the log (PDF 9.5: data exports)."""
-    opened, place, own = _open(me, f.place)
-    with opened as c:
-        rows, total = _lines(c, own, f, MOST_EXPORTED, 0)
-        detail = {"place": "uavatar" if own else place, "lines": len(rows), "of": total, "kind": f.what, "person": f.who, "text": f.text,
-                  "since": str(f.since or ""), "until": str(f.until or "")}
-        if own:
-            events.audit(c, me, "safety.log_exported", "", **detail)
-        else:
-            events.audit(c, me if me.school_id == place else sweep._in(me, place), "safety.log_exported", "", **detail)
-    if uavatar(me) and not own:  # and in UAvatar's own log, who of UAvatar looked into a school
-        with db.platform() as c:
-            events.audit(c, me, "safety.log_exported", place, **detail)
+def export(f: logbook.Filters = Depends(filters), me: Person = Depends(reader)) -> Response:
+    """All lines of the filter, the newest 10,000 at most, as a CSV file for Excel, by the clock of the school. The export goes into the log (PDF 9.5: data exports)."""
+    with mine(me) as c:
+        rows, total = logbook.lines(c, uavatar(me), f, MOST_EXPORTED, 0)
+        zone = logbook.zone(c, uavatar(me))
+        events.audit(c, me, "safety.log_exported", "", lines=len(rows), of=total, module=f.module, action=f.what, who=f.who, since=str(f.since or ""), until=str(f.until or ""))
+    try:
+        clock = ZoneInfo(zone)
+    except (ZoneInfoNotFoundError, ValueError):
+        clock, zone = UTC, "UTC"
     out = io.StringIO()
     out.write("\ufeff")  # Excel reads the file as UTF-8: Hebrew and Arabic names stay right
     write = csv.writer(out, lineterminator="\r\n")
-    write.writerow(["n", "at", "who", "who_uid", "what", "target", "detail"])
+    write.writerow(["line", f"when ({zone})", "who", "U Avatar ID", "part", "what", "about", "name", "details", "details not shown"])
     for r in rows:
-        write.writerow([r["n"], r["at"].isoformat(), *(cell(r[k]) for k in ("who", "who_uid", "what", "target")), cell(json.dumps(r["detail"], ensure_ascii=False))])
-    name = f"audit-log-{'uavatar' if own else place[:8]}-{date.today().isoformat()}.csv"
-    return Response(out.getvalue().encode("utf-8"), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        write.writerow([r["n"], r["at"].astimezone(clock).strftime("%Y-%m-%d %H:%M:%S"), *(cell(r[k]) for k in ("who", "who_uid", "module", "what", "target", "target_name")),
+                        cell("; ".join(f"{k}: {json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v}" for k, v in r["detail"].items())), r["hidden"]])
+    return Response(out.getvalue().encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="audit-log-{"uavatar" if uavatar(me) else "school"}-{date.today().isoformat()}.csv"'})
+
+
+# ---- how long data stays
+
+Words = dict[str, str]
+
+
+class KeepRule(BaseModel):
+    kind: str
+    name: Words
+    note: Words
+    days: int
+    proposal: int
+    least: int
+    most: int
+    fixed: bool  # nobody changes it, and the clean-up does not take it
+    tables: list[Words]
+
+
+class Other(BaseModel):
+    what: Words
+    how: Words
+
+
+class CleanedUp(BaseModel):
+    at: datetime
+    who: str
+    total: int
+
+
+class Keep(BaseModel):
+    whose: str
+    practice: bool
+    zone: str
+    rules: list[KeepRule]
+    by_itself: list[Other]  # what a module, a browser or the working memory deletes without the clean-up
+    last: list[CleanedUp]
+
+
+def _keep(me: Person, c) -> Keep:
+    m, own, ours = datamap.load(), keeping.chosen(c, uavatar(me)), uavatar(me)
+    by_kind: dict[str, list] = {}
+    for r in keeping.rules(c, ours, own):
+        by_kind.setdefault(r.kind, []).append(r)
+    rules = [KeepRule(kind=k, name=m["keep"][k]["name"], note=m["keep"][k]["note"], days=found[0].days, proposal=m["keep"][k]["days"], least=m["keep"][k]["least"],
+                      most=m["keep"][k]["most"], fixed=keeping.fixed(k), tables=[r.entry["what"] for r in found]) for k, found in by_kind.items()]
+    order = list(m["keep"])
+    there = datamap.columns(c)
+    itself = [Other(what=e["what"], how=e["self"]) for t, e in [*m["tables"].items(), *m["files"].items()]
+              if "self" in e and datamap.here(there, t, e) and (e["group"] == "sign_in" or not ours)]
+    log = "core.platform_audit a left join core.platform_person p" if ours else "core.audit a left join core.person p"
+    last = c.execute(f"""select a.at, coalesce(p.shown_name, '') as who, coalesce((a.detail->>'total')::int, 0) as total from {log} on p.id = a.person_id
+                         where a.what = 'safety.data_deleted' order by a.n desc limit 5""").fetchall()
+    return Keep(whose="" if ours else c.execute("select name from core.school").fetchone()["name"], practice=practice(), zone=logbook.zone(c, ours),
+                rules=sorted(rules, key=lambda r: (r.fixed, order.index(r.kind))), by_itself=itself, last=last)
+
+
+@router.get("/keep")
+def keep(me: Person = Depends(reader)) -> Keep:
+    with mine(me) as c:
+        return _keep(me, c)
+
+
+class NewDays(BaseModel):
+    days: int = Field(ge=1, le=3650)
+
+
+@router.put("/keep/{kind}")
+def change(kind: str, new: NewDays, me: Person = Depends(reader)) -> Keep:
+    """Another number of days, within the borders of the data map. It deletes nothing by itself: the next look shows what it means."""
+    with mine(me) as c:
+        rule = next((r for r in keeping.rules(c, uavatar(me)) if r.kind == kind), None)
+        if not rule:
+            raise Refused(404, "There is no such kind of data.", code="no_kind")
+        k = datamap.load()["keep"][kind]
+        if k.get("fixed"):
+            raise Refused(409, "This number is fixed.", code="fixed_days")
+        if not k["least"] <= new.days <= k["most"]:
+            raise Refused(422, f"Between {k['least']} and {k['most']} days are allowed.", code="days_outside", field="days")
+        if new.days != rule.days:
+            if uavatar(me):
+                c.execute("""insert into safety.platform_keep (kind, days) values (%s, %s) on conflict (kind) do update set days = excluded.days, at = clock_timestamp()""", (kind, new.days))
+            else:
+                c.execute("""insert into safety.keep (school_id, kind, days) values (%s, %s, %s) on conflict (school_id, kind) do update set days = excluded.days""", (me.school_id, kind, new.days))
+            events.audit(c, me, "safety.days_changed", kind, before=rule.days, after=new.days)
+        return _keep(me, c)
+
+
+# ---- the clean-up
+
+class Going(BaseModel):
+    what: Words
+    kind: Words
+    days: int
+    rows: int
+    oldest: datetime | None
+    along: list[dict[str, Any]]  # {"what": Words, "rows": n}
+    stuck: int  # old enough, but something still needs them
+
+
+class Look(BaseModel):
+    at: datetime
+    mark: str
+    total: int
+    zone: str
+    going: list[Going]
+
+
+def _look(found: list[keeping.Found], at: datetime, zone: str) -> Look:
+    m = datamap.load()
+    what = lambda t: m["tables"].get(t, {}).get("what") or {"en": t}
+    return Look(at=at, mark=keeping.mark(found, at), total=keeping.total(found), zone=zone,
+                going=[Going(what=what(f.table), kind=m["keep"][f.kind]["name"], days=f.days, rows=f.rows, oldest=f.oldest, stuck=f.stuck,
+                             along=[{"what": what(t), "rows": n} for t, n in sorted(f.along.items(), key=lambda x: -x[1])]) for f in found])
+
+
+@router.get("/clean-up")
+def look(me: Person = Depends(reader)) -> Look:
+    """What would go now. It is deleted and put back in one transaction, so the numbers are exact; afterwards everything is still there."""
+    at = datetime.now(UTC)
+    if uavatar(me):
+        found = keeping.clean_uavatar(at, really=False)
+        with db.platform() as c:
+            return _look(found, at, logbook.zone(c, True))
+    with db.school(me) as c:
+        return _look(keeping.clean(c, at, really=False), at, logbook.zone(c, False))
+
+
+class Yes(BaseModel):
+    at: datetime
+    mark: str = Field(min_length=1, max_length=64)
+
+
+class Done(BaseModel):
+    total: int
+
+
+@router.post("/clean-up")
+def clean_up(yes: Yes, me: Person = Depends(reader)) -> Done:
+    """Deletes exactly what the look showed. Something changed since then (another number of days, new rows over their time, somebody else was faster): nothing goes, look again."""
+    if yes.at.tzinfo is None or not datetime.now(UTC) - LOOK_COUNTS <= yes.at <= datetime.now(UTC):
+        raise Refused(409, "This look is too old.", "Look again what would go now.", code="look_again")
+
+    def same(found: list[keeping.Found]) -> None:
+        if not keeping.total(found) or keeping.mark(found, yes.at) != yes.mark:
+            raise Refused(409, "Something has changed since you looked.", "Look again what would go now.", code="look_again")
+
+    if uavatar(me):
+        found = keeping.clean_uavatar(yes.at, really=True, answer_for=same, by=me)
+    else:
+        with db.school(me) as c:
+            found = keeping.clean(c, yes.at, really=True)
+            same(found)  # it refuses inside the transaction: then everything is still there
+            keeping.note(c, me, found)
+    return Done(total=keeping.total(found))
+
+
+# ---- what we store
+
+class Column(BaseModel):
+    name: str
+    kind: str
+
+
+class Table(BaseModel):
+    name: str
+    what: Words
+    where: str
+    keep: str
+    days: int | None
+    self: Words | None = None
+    readers: list[str]
+    columns: list[Column]
+
+
+class File(BaseModel):
+    id: str
+    what: Words
+    where: str
+    keep: str
+    self: Words | None = None
+
+
+class Group(BaseModel):
+    id: str
+    title: Words
+    whose: Words
+    why: Words
+    who: Words
+    tables: list[Table]
+    files: list[File]
+
+
+class Map(BaseModel):
+    whose: str
+    groups: list[Group]
+    data_kinds: dict[str, Words]
+    where: dict[str, Words]
+    keep: dict[str, dict[str, Any]]
+
+
+@router.get("/map")
+def data_map(me: Person = need(*EVERYONE)) -> Map:
+    """What we store, whose it is, why, who sees it, where it lives and how long it stays, with the numbers of days of the reader's own school.
+    A notice, not data of a person. The tables, their columns and who can read them come from the database itself."""
+    m = datamap.load()
+    with mine(me) as c:
+        real, can_read, own = datamap.columns(c), datamap.readers(c), keeping.chosen(c, uavatar(me))
+        whose = "" if uavatar(me) else c.execute("select name from core.school").fetchone()["name"]
+    days = lambda kind: keeping._days(kind, own) if kind in m["keep"] else None
+    groups = []
+    for gid, g in m["groups"].items():
+        tables = [Table(name=t, what=e["what"], where=e["where"], keep=e["keep"], days=days(e["keep"]), self=e.get("self"), readers=can_read.get(t, []),
+                        columns=[Column(name=col, kind=e["columns"].get(col, "content")) for col in real[t]]) for t, e in m["tables"].items() if e["group"] == gid and t in real]
+        found = [File(id=f, what=e["what"], where=e["where"], keep=e["keep"], self=e.get("self")) for f, e in m["files"].items() if e["group"] == gid and datamap.here(real, f, e)]
+        if tables or found:
+            groups.append(Group(id=gid, title=g["title"], whose=g["whose"], why=g["why"], who=g["who"], tables=tables, files=found))
+    return Map(whose=whose, groups=groups, data_kinds=m["data_kinds"], where=m["where"], keep=m["keep"])
+

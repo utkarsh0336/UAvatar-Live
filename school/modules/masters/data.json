@@ -1,0 +1,14 @@
+{
+  "tables": {
+    "masters.staff": {
+      "what": {"en": "Job title and telephone of staff", "he": "תפקיד וטלפון של הצוות", "ar": "المسمّى الوظيفي وهاتف الموظفين"},
+      "group": "people", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "job_title": "role", "phone": "contact", "started_on": "time", "changed_at": "time"}
+    },
+    "masters.topic": {
+      "what": {"en": "Topics of the curriculum", "he": "נושאי תוכנית הלימודים", "ar": "مواضيع المنهج"},
+      "group": "material", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "subject_id": "key", "grade": "school_record", "code": "school_record", "name": "school_record", "place": "school_record", "changed_at": "time"}
+    }
+  }
+}

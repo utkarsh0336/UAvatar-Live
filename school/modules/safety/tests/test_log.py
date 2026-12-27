@@ -1,13 +1,15 @@
-"""The page of the audit log (PDF 9.5): the office of a school sees its own school, UAvatar's admin every school and UAvatar's own log; nobody else.
-Filters, pages of 50 lines, and an export for Excel that cannot run a formula and that goes into the log itself."""
+"""The audit log on the page /safety (PDF 9.5): the office of a school reads its own school, UAvatar's admin the log of UAvatar itself, nobody else anything.
+Filters, pages of 50 lines, what is unusual, no words of a student, and an export for Excel that cannot run a formula and that goes into the log itself."""
 from __future__ import annotations
 
 import csv
 import io
+import json
 
 import pytest
 
 from school import db, events
+from school.modules.safety import logbook
 from school.people import by_email
 
 
@@ -24,22 +26,58 @@ def lines(database):
 
 def test_the_office_sees_its_school_page_by_page(client, as_, lines):
     first = client.get("/safety/log", headers=as_("admin@haifa")).json()
-    assert first["total"] >= 60 and first["pages"] >= 2 and len(first["lines"]) == 50 and first["whole"]
-    assert [p["name"] for p in first["places"]] == ["Haifa Practice School"]
-    assert first["lines"][0]["what"] == "practice.named" and first["lines"][0]["who"] == "Ruth Halevi"
+    assert first["total"] >= 60 and first["pages"] >= 2 and len(first["lines"]) == 50
+    assert first["whose"] == "Haifa Practice School" and first["zone"] == "Asia/Jerusalem"
+    assert any(l["what"] == "practice.named" and l["who"] == "Ruth Halevi" for l in first["lines"])
     second = client.get("/safety/log", headers=as_("admin@haifa"), params={"page": 2}).json()
     assert {l["n"] for l in first["lines"]}.isdisjoint({l["n"] for l in second["lines"]})
-    assert "practice.done" in first["whats"]
+    assert "practice.done" in first["modules"]["practice"], "a word that no module has yet stands for itself"
 
 
 def test_filters(client, as_, lines):
     ask = lambda **p: client.get("/safety/log", headers=as_("admin@haifa"), params=p).json()
     assert {l["what"] for l in ask(what="practice.named")["lines"]} == {"practice.named"}
-    assert {l["what"].split(".")[0] for l in ask(what="practice.")["lines"]} == {"practice"}
-    assert ask(text="line 17")["total"] == 1
+    assert {l["what"].split(".")[0] for l in ask(module="practice")["lines"]} == {"practice"}
+    assert ask(text="line 17")["total"] == 1 and ask(text="SUM(A1)")["total"] == 1
     assert ask(text="100%_")["total"] == 0, "% and _ are letters, not wildcards"
-    assert ask(who="Ruth")["total"] >= 60 and ask(who="nobody at all")["total"] == 0
-    assert ask(since="2999-01-01")["total"] == 0 and ask(until="2000-01-01")["total"] == 0
+    assert ask(who="Ruth")["total"] >= 60 and ask(who=lines.uid.lower())["total"] >= 60 and ask(who="nobody at all")["total"] == 0
+    assert ask(since="2999-01-01")["total"] == 0 and ask(until="2000-01-01")["total"] == 0 and ask(until="9999-12-31")["total"] >= 60
+
+
+def test_a_day_is_the_day_of_the_school(client, as_, lines):
+    """23:30 UTC on 1 March is already 2 March in Haifa."""
+    with db.school(lines) as c:
+        n = c.execute("select count(*) as n from core.audit a where (a.at at time zone 'Asia/Jerusalem')::date = (now() at time zone 'Asia/Jerusalem')::date").fetchone()["n"]
+        today = c.execute("select (now() at time zone 'Asia/Jerusalem')::date::text as d").fetchone()["d"]
+        assert "at time zone %(zone)s" in logbook._from(False)
+    assert client.get("/safety/log", headers=as_("admin@haifa"), params={"since": today, "until": today}).json()["total"] == n
+
+
+def test_nobody_finds_the_words_of_a_student(client, as_, lines):
+    """Details that are not on the list are counted, never shown, never found by the search and never in the file; the same for a mark."""
+    with db.school(lines) as c:
+        events.audit(c, lines, "practice.words", "x", text="my mother is ill", remark={"deep": ["my mother is ill"]}, title="Quiz 4", n=3)
+        events.audit(c, lines, "mark.corrected", "y", before=31, after=47)
+    ask = lambda **p: client.get("/safety/log", headers=as_("admin@haifa"), params=p)
+    line = ask(what="practice.words").json()["lines"][0]
+    assert line["detail"] == {"title": "Quiz 4", "n": 3} and line["hidden"] == 2
+    mark = ask(what="mark.corrected").json()["lines"][0]
+    assert mark["detail"] == {} and mark["hidden"] == 2 and mark["module"] == "learning"
+    for words in ("mother", "31", "47"):
+        assert not any(l["what"] in ("practice.words", "mark.corrected") for l in ask(text=words).json()["lines"]), words
+    file = client.get("/safety/log/export", headers=as_("admin@haifa")).content.decode("utf-8-sig")
+    assert "mother" not in file and "Quiz 4" in file
+
+
+def test_an_id_becomes_a_name(client, as_, lines):
+    with db.school(lines) as c:
+        student = c.execute("select id::text as id, uid, trim(given_name || ' ' || family_name) as name from core.person where kind = 'student' limit 1").fetchone()
+        group = c.execute("select id::text as id, name from core.class limit 1").fetchone()
+        events.audit(c, lines, "masters.student_placed", student["id"], class_id=group["id"], seat=group["id"][:8] + "-0000-0000-0000-000000000000")
+        events.audit(c, lines, "report.read", student["uid"], kind="student")
+    ask = lambda what: client.get("/safety/log", headers=as_("admin@haifa"), params={"what": what}).json()["lines"][0]
+    assert ask("masters.student_placed")["target_name"] == student["name"] and ask("masters.student_placed")["detail"] == {"class_id": group["name"]}
+    assert ask("report.read")["target_name"] == student["name"]
 
 
 def test_the_export_is_safe_for_excel_and_is_logged(client, as_, lines):
@@ -47,35 +85,93 @@ def test_the_export_is_safe_for_excel_and_is_logged(client, as_, lines):
     assert answer.status_code == 200 and answer.headers["content-type"].startswith("text/csv")
     assert "attachment" in answer.headers["content-disposition"]
     rows = list(csv.reader(io.StringIO(answer.content.decode("utf-8-sig"))))
-    assert rows[0] == ["n", "at", "who", "who_uid", "what", "target", "detail"] and len(rows) == 2
-    assert rows[1][5].startswith("'="), "a formula stays text"
+    assert rows[0][1] == "when (Asia/Jerusalem)" and len(rows) == 2 and len(rows[1]) == len(rows[0])
+    assert rows[1][6].startswith("'="), "a formula stays text"
     with db.school(lines) as c:
         last = c.execute("select what, detail from core.audit order by n desc limit 1").fetchone()
-    assert last["what"] == "safety.log_exported" and last["detail"]["lines"] == 1
+    assert last["what"] == "safety.log_exported" and last["detail"]["lines"] == 1 and last["detail"]["action"] == "practice.named"
+
+
+CALLS = ("/safety/log", "/safety/log/unusual", "/safety/log/check", "/safety/log/export")
 
 
 def test_nobody_else_reads_it(client, as_, bergen):
-    for who in ("teacher@haifa", "student1@haifa", "parent@haifa", "trustee@haifa"):
-        assert client.get("/safety/log", headers=as_(who)).status_code == 403, who
-        assert client.get("/safety/log/export", headers=as_(who)).status_code == 403, who
-    assert client.get("/safety/log").status_code == 401
-    other = client.get("/safety/log", headers=as_("admin@haifa"), params={"place": bergen.school_id})
-    assert other.status_code == 404 and other.json()["code"] == "no_log"
-    for strange in ("uavatar", "x' or 1=1 --", "00000000-0000-0000-0000-000000000000"):
-        assert client.get("/safety/log", headers=as_("admin@haifa"), params={"place": strange}).status_code == 404
+    for call in CALLS:
+        for who in ("teacher@haifa", "student1@haifa", "parent@haifa", "trustee@haifa"):
+            assert client.get(call, headers=as_(who)).status_code == 403, (call, who)
+        assert client.get(call).status_code == 401, call
 
 
-def test_uavatar_sees_every_school_and_its_own(client, as_, bergen, lines):
-    own = client.get("/safety/log", headers=as_("platform@uavatar")).json()
-    assert own["place"] == "uavatar" and {p["name"] for p in own["places"]} == {"UAvatar", "Haifa Practice School", "Bergen Practice School"}
-    there = client.get("/safety/log", headers=as_("platform@uavatar"), params={"place": lines.school_id}).json()
-    assert there["total"] >= 60
-    assert client.get("/safety/log", headers=as_("platform@uavatar"), params={"place": "00000000-0000-0000-0000-000000000000"}).status_code == 404
-    client.get("/safety/log/export", headers=as_("platform@uavatar"), params={"place": bergen.school_id})
+def test_a_school_and_uavatar_see_only_their_own(client, as_, lines):
+    """The two logs never mix: not on the page, not in what is unusual, not in the file."""
+    platform = by_email("platform@uavatar.example")
     with db.platform() as c:
-        assert c.execute("select what, target from core.platform_audit order by n desc limit 1").fetchone() == {"what": "safety.log_exported", "target": bergen.school_id}
-    with db.school(bergen) as c:
-        assert c.execute("select what from core.audit order by n desc limit 1").fetchone()["what"] == "safety.log_exported", "the school sees that UAvatar looked"
+        events.audit(c, platform, "practice.uavatar_only", "ours", name="uavatar-mark")
+    with db.school(by_email("admin@bergen.example")) as c:
+        events.audit(c, by_email("admin@bergen.example"), "practice.bergen_only", "theirs", name="bergen-mark")
+    all_of = lambda who: "".join(client.get(call, headers=as_(who)).text for call in CALLS)
+    haifa, bergen, own = all_of("admin@haifa"), all_of("admin@bergen"), all_of("platform@uavatar")
+    assert "Haifa" in haifa and not any(w in haifa for w in ("bergen", "Bergen", "uavatar-mark", platform.uid))
+    assert "bergen-mark" in bergen and not any(w in bergen for w in ("haifa", "uavatar-mark", "practice.done"))
+    assert "uavatar-mark" in own and not any(w in own for w in ("practice.done", "bergen-mark", "Ruth Halevi"))
+
+
+def test_what_is_unusual_stands_on_top(client, as_, lines, haifa):
+    ask = lambda who: client.get("/safety/log/unusual", headers=as_(who)).json()
+    student = by_email("student5@haifa.example")
+    for _ in range(9):
+        assert client.get("/safety/log", headers=as_("student5@haifa")).status_code == 403
+    assert not [u for u in ask("admin@haifa") if u["who_uid"] == student.uid], "nine are not many"
+    assert client.get("/safety/keep", headers=as_("student5@haifa")).status_code == 403
+    found = [u for u in ask("admin@haifa") if u["who_uid"] == student.uid]
+    assert len(found) == 1 and found[0]["kind"] == "refused" and found[0]["n"] == 10
+    assert found[0]["calls"] == ["GET /safety/log", "GET /safety/keep"]
+    with db.school(haifa) as c:
+        for _ in range(logbook.WRONG_SIGN_INS):
+            events.audit(c, haifa, "people.sign_in_failed", haifa.uid, step="password")
+        events.audit(c, lines, "masters.rights_changed", haifa.id, before={"roles": ["teacher"]}, after={"roles": ["school_admin"]})
+    kinds = {(u["kind"], u["who_uid"]): u for u in ask("admin@haifa")}
+    assert kinds["wrong_sign_ins", haifa.uid]["n"] == logbook.WRONG_SIGN_INS and kinds["rights", lines.uid]["what"] == "masters.rights_changed"
+    assert not ask("admin@bergen")
+    assert client.get("/safety/log", headers=as_("admin@haifa"), params={k: kinds["wrong_sign_ins", haifa.uid][v] for k, v in (("what", "what"), ("who", "who_uid"), ("since", "day"), ("until", "day"))}).json()["total"] == logbook.WRONG_SIGN_INS
+
+
+def test_uavatar_sees_a_changed_set_and_one_address_that_tries_many_names(client, as_):
+    platform = by_email("platform@uavatar.example")
+    with db.platform() as c:
+        events.audit(c, platform, "knowledge.set_book_removed", "", set="Maths 8", version=2)
+    with db.door() as c:
+        for i in range(logbook.WRONG_FROM_ADDRESS):
+            c.execute("insert into people.attempt (address, login, step, ok) values ('198.51.100.9', %s, 'password', false)", (f"n{i}",))
+    try:
+        found = {u["kind"]: u for u in client.get("/safety/log/unusual", headers=as_("platform@uavatar")).json()}
+        assert found["knowledge"]["what"] == "knowledge.set_book_removed" and found["wrong_from_address"]["address"] == "198.51.100.9"
+        assert "wrong_from_address" not in json.dumps(client.get("/safety/log/unusual", headers=as_("admin@haifa")).json())
+    finally:
+        with db.door() as c:
+            c.execute("delete from people.attempt where address = '198.51.100.9'")
+
+
+def test_a_changed_line_shows(client, as_, lines):
+    ask = lambda: client.get("/safety/log/check", headers=as_("admin@haifa")).json()["whole"]
+    assert ask()
+    change = lambda sql: db.pool().connection().__enter__().execute(sql)  # noqa: F841 - only the owner of the database could
+    for damage, repair in (("update core.audit set target = 'nobody' where id = %s", "update core.audit set target = %s where id = %s"),):
+        with db.pool().connection() as c:
+            row = c.execute("select id, target from core.audit where school_id = %s order by n limit 1 offset 5", (lines.school_id,)).fetchone()
+            c.execute(damage, (row["id"],))
+        assert not ask()
+        with db.pool().connection() as c:
+            c.execute(repair, (row["target"], row["id"]))
+        assert ask()
+    with db.pool().connection() as c:  # a line taken away from the middle
+        c.execute("create temp table kept as select * from core.audit where school_id = %s order by n limit 1 offset 7", (lines.school_id,))
+        n = c.execute("select n from kept").fetchone()["n"]
+        c.execute("delete from core.audit where school_id = %s and n = %s", (lines.school_id, n))
+        c.execute("select set_config('app.school', %s, false)", (lines.school_id,))
+        assert not logbook.whole(c, False)
+        c.rollback()
+    assert ask()
 
 
 def test_on_a_server_uavatar_needs_the_second_factor(monkeypatch):

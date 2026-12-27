@@ -1,0 +1,14 @@
+{
+  "tables": {
+    "reports.sent": {
+      "what": {"en": "Reports that were sent on", "he": "דוחות שנשלחו הלאה", "ar": "تقارير أُرسلت"},
+      "group": "lessons", "where": "this_pc", "keep": "learning_record", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "day": "time", "at": "time", "changed_at": "time", "level": "setting", "note": "content"}
+    },
+    "reports.trustee_day": {
+      "what": {"en": "Numbers of a day for the trustee", "he": "נתוני יום לנאמן", "ar": "أرقام اليوم لعضو مجلس الأمناء"},
+      "group": "lessons", "where": "this_pc", "keep": "learning_record", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "day": "time", "at": "time", "changed_at": "time", "lessons": "learning", "topics": "learning"}
+    }
+  }
+}

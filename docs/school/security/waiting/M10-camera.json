@@ -1,0 +1,24 @@
+{
+  "about": "Prepared by module 14 for a module that is not on main yet. When it comes, its tables are described already; its own school/modules/<name>/data.json counts more than this file.",
+  "tables": {
+    "camera.school_yes": {
+      "what": {"en": "The school's yes to the camera", "he": "אישור בית הספר למצלמה", "ar": "موافقة المدرسة على الكاميرا"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "is_on": "setting", "at": "time", "changed_at": "time"}
+    },
+    "camera.run": {
+      "what": {"en": "When the camera ran", "he": "מתי המצלמה פעלה", "ar": "متى عملت الكاميرا"},
+      "group": "lessons", "where": "this_pc", "keep": "class_presence", "clock": "started_at",
+      "columns": {"id": "key", "school_id": "key", "session_id": "key", "person_id": "key", "started_at": "time", "stopped_at": "time", "changed_at": "time", "stopped_by": "setting"}
+    }
+  },
+  "files": {
+    "camera_pictures": {
+      "group": "lessons",
+      "where": "memory",
+      "keep": "technical",
+      "what": {"en": "The pictures of the classroom camera, while hands are counted (module 10). No face is recognised.", "he": "תמונות מצלמת הכיתה בזמן ספירת ידיים (מודול 10). לא מזוהים פנים.", "ar": "صور كاميرا الصف أثناء عدّ الأيدي (الوحدة 10). لا يُتعرَّف على أي وجه."},
+      "self": {"en": "They never leave the browser of the class's computer and are never written down.", "he": "הן לעולם לא יוצאות מהדפדפן של מחשב הכיתה ולא נשמרות.", "ar": "لا تغادر متصفح حاسوب الصف أبدًا ولا تُحفظ."}
+    }
+  }
+}

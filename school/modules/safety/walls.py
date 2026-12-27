@@ -6,6 +6,7 @@ Every table of every module, whatever comes later:
 - a table without row level security gives school_app no right at all;
 - school_app has no right that it does not need: no TRUNCATE, REFERENCES or TRIGGER, no CREATE in any schema, it owns nothing, is not a superuser,
   cannot get past row level security, and is no member of another of our roles;
+- school_cleaner, the role of the clean-up, may only read and delete, only rows of the own school, and only rows older than the shortest time of the data map;
 - school_app runs no function with the rights of its owner (SECURITY DEFINER), except a trigger function, which nobody can call directly.
 """
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import psycopg
 
 SYSTEM = ("pg_catalog", "information_schema", "pg_toast")
-OURS = ("school_app", "school_platform", "school_door", "school_knowledge")
+OURS = ("school_app", "school_platform", "school_door", "school_knowledge", "school_cleaner")
 # Tables that hold a school_id but are not forced, each with its reason. A module names its own here only with a reason beside it.
 NOT_FORCED = {
     "core.tombstone": "core.mark_gone writes here as the owner of the table (a trigger); school_app may only read the rows of its school (policy own_school)",
@@ -56,6 +57,14 @@ def problems(c: psycopg.Connection) -> list[str]:
                     wrong.append(f"{name}: the policy {p['policyname']} lets school_app write rows without core.this_school()")
                 if p["cmd"] == "INSERT" and "this_school()" not in p["checks"]:
                     wrong.append(f"{name}: the policy {p['policyname']} lets school_app add rows of another school")
+    for t in c.execute("""select n.nspname || '.' || c.relname as name, c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                          where c.relkind in ('r', 'p') and has_any_column_privilege('school_cleaner', c.oid, 'SELECT, INSERT, UPDATE') and n.nspname <> all(%s) order by 1""", (list(SYSTEM),)).fetchall():
+        may = {r for r in rights if c.execute("select has_table_privilege('school_cleaner', %s, %s) as ok", (t["oid"], r)).fetchone()["ok"]}
+        if may != {"SELECT", "DELETE"}:
+            wrong.append(f"{t['name']}: the clean-up may {', '.join(sorted(may))}, and not only read and delete")
+        for p in c.execute("""select policyname, cmd, coalesce(qual, '') as qual from pg_policies where schemaname || '.' || tablename = %s and 'school_cleaner' = any(roles::text[])""", (t["name"],)).fetchall():
+            if p["cmd"] not in ("SELECT", "DELETE") or "this_school()" not in p["qual"] or p["cmd"] == "DELETE" and "make_interval" not in p["qual"]:
+                wrong.append(f"{t['name']}: the policy {p['policyname']} gives the clean-up more than old rows of the own school (select safety.may_clean(...))")
     for r in c.execute("""select rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolcanlogin from pg_roles where rolname = any(%s)""",
                        (list(OURS),)).fetchall():
         for what in ("rolsuper", "rolbypassrls", "rolcreaterole", "rolcreatedb", "rolreplication", "rolcanlogin"):
