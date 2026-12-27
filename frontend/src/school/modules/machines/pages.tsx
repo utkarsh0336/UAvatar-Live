@@ -411,7 +411,7 @@ function ThisPc({ things }: { things: Thing[] }) {
   const bar = (x: Thing) => {
     const n = x.numbers;
     if (x.what === "memory") return <Progress label={t("machines.pc.memory", { used: one(num(n.total_gb) - num(n.free_gb)), total: one(num(n.total_gb)) })} value={1 - num(n.free_share)} />;
-    if (x.what === "disk") return <Progress label={t("machines.pc.disk", { free: one(num(n.free_gb)), total: one(num(n.total_gb)) })} value={1 - num(n.free_share)} />;
+    if (x.what === "disk") return <Progress label={t("machines.pc.disk", { used: one(num(n.total_gb) - num(n.free_gb)), total: one(num(n.total_gb)) })} value={1 - num(n.free_share)} />;
     return <Progress label={t("machines.pc.processor", { cores: num(n.cores), threads: num(n.threads) || num(n.cores) })} value={num(n.percent) / 100} />;
   };
   return (
@@ -425,7 +425,7 @@ function ThisPc({ things }: { things: Thing[] }) {
               <span className="mc-quiet">{t("machines.col.since")}: {when(x.since)}</span>
             </div>
             {(x.state === "works" || x.state === "slow" || x.state === "down") && bar(x)}
-            <p>{x.why ? t(`machines.why.${x.why}`) : t("machines.why.ok")}</p>
+            <p>{x.why ? t(`machines.why.${x.why}`) : t("machines.pc.fine")}</p>
             {x.why && <p className="mc-do">{t(`machines.do.${x.why}`)}</p>}
           </Card>
         ))}

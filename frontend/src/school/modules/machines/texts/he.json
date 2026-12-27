@@ -127,7 +127,7 @@
   "machines.place.runpod": "RunPod",
   "machines.pc.memory": "זיכרון: {used} מתוך {total} GB בשימוש",
   "machines.pc.processor": "מעבד: {cores} ליבות, {threads} תהליכונים",
-  "machines.pc.disk": "דיסק: {free} מתוך {total} GB פנויים",
+  "machines.pc.disk": "דיסק: {used} מתוך {total} GB בשימוש",
   "machines.pc.about": "המחשב שעליו פועל השירות של בית הספר.",
   "machines.money.title": "Modal, {month}",
   "machines.money.spent": "נספר מול הגבול",
@@ -239,5 +239,6 @@
   "machines.alarm.may_run": "ייתכן שמעבד גרפי שכור עדיין פועל ועולה כסף",
   "machines.alarm.ledger": "אי אפשר לקרוא את היומן של מודול 1",
   "machines.alarm.real_only": "התראות על מעבדים גרפיים שכורים ועל כסף מוצגות רק למנהל שנכנס עם הגורם השני.",
-  "problem.no_database": "מסד הנתונים של בית הספר אינו עונה. השירות עצמו פועל."
+  "problem.no_database": "מסד הנתונים של בית הספר אינו עונה. השירות עצמו פועל.",
+  "machines.pc.fine": "יש מספיק."
 }

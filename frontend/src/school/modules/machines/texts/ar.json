@@ -127,7 +127,7 @@
   "machines.place.runpod": "RunPod",
   "machines.pc.memory": "الذاكرة: {used} من {total} GB قيد الاستخدام",
   "machines.pc.processor": "المعالج: {cores} أنوية، {threads} خيوط",
-  "machines.pc.disk": "القرص: {free} من {total} GB متاحة",
+  "machines.pc.disk": "القرص: {used} من {total} GB قيد الاستخدام",
   "machines.pc.about": "الحاسوب الذي تعمل عليه خدمة المدرسة.",
   "machines.money.title": "Modal، {month}",
   "machines.money.spent": "محسوب مقابل الحد",
@@ -239,5 +239,6 @@
   "machines.alarm.may_run": "ربما لا يزال معالج رسوميات مستأجر يعمل ويكلّف مالًا",
   "machines.alarm.ledger": "تتعذّر قراءة سجل الوحدة 1",
   "machines.alarm.real_only": "لا تظهر التنبيهات عن معالجات الرسوميات المستأجرة والمال إلا للمدير الذي دخل بالعامل الثاني.",
-  "problem.no_database": "قاعدة بيانات المدرسة لا تجيب. الخدمة نفسها تعمل."
+  "problem.no_database": "قاعدة بيانات المدرسة لا تجيب. الخدمة نفسها تعمل.",
+  "machines.pc.fine": "هناك ما يكفي."
 }

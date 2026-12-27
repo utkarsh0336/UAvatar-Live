@@ -127,7 +127,7 @@
   "machines.place.runpod": "RunPod",
   "machines.pc.memory": "Memory: {used} of {total} GB in use",
   "machines.pc.processor": "Processor: {cores} cores, {threads} threads",
-  "machines.pc.disk": "Disk: {free} of {total} GB free",
+  "machines.pc.disk": "Disk: {used} of {total} GB in use",
   "machines.pc.about": "The computer on which the school's service runs.",
   "machines.money.title": "Modal, {month}",
   "machines.money.spent": "Counted against the limit",
@@ -239,5 +239,6 @@
   "machines.alarm.may_run": "A rented GPU may still run and cost money",
   "machines.alarm.ledger": "Module 1's ledger cannot be read",
   "machines.alarm.real_only": "Alarms about rented GPUs and money are shown only to the admin who signed in with the second factor.",
-  "problem.no_database": "The database of the school does not answer. The service itself runs."
+  "problem.no_database": "The database of the school does not answer. The service itself runs.",
+  "machines.pc.fine": "There is enough of it."
 }
