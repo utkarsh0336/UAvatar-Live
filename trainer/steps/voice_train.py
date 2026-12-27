@@ -33,7 +33,15 @@ def pace(step: int, steps: int) -> float:
     return (step + 1) / warm if step < warm else 0.5 * (1 + math.cos(math.pi * (step - warm) / max(1, steps - warm)))
 
 
-def train(voice, folder: Path, to: Path, rounds: int, batch: int, most: int, style: Callable[[str], str], tell: Callable[[str], None]) -> dict:
+def count(lessons: int, rounds: int, batch: int, most: int = 0, exact: int = 0) -> int:
+    """The steps of the training: `exact` of them (as many rounds over the sentences as that takes), else the rounds, at most `most`."""
+    if exact:
+        return exact
+    steps = rounds * math.ceil(lessons / batch)
+    return min(most, steps) if most else steps
+
+
+def train(voice, folder: Path, to: Path, rounds: int, batch: int, most: int, style: Callable[[str], str], tell: Callable[[str], None], exact: int = 0) -> dict:
     """`voice`: the model with an empty add-on. Gives the losses, and writes one file for each round: `to`-1.safetensors, ..."""
     import torch
     from safetensors.torch import save_file
@@ -75,7 +83,7 @@ def train(voice, folder: Path, to: Path, rounds: int, batch: int, most: int, sty
         return sum(found) / len(found)
 
     torch.manual_seed(1)
-    steps = min(most, rounds * math.ceil(len(lessons) / batch)) if most else rounds * math.ceil(len(lessons) / batch)
+    steps = count(len(lessons), rounds, batch, most, exact)
     adam, began = torch.optim.AdamW(mine, lr=RATE, weight_decay=DECAY), time.monotonic()
     history, states, todo = [{"round": 0, "kept_back": round(tested(), 4)}], [], []
     for step in range(steps):
