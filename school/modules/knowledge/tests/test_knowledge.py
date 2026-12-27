@@ -456,12 +456,21 @@ def test_the_sum_check_never_blocks():
     assert sums.wrong("1 + 1 = 3 1 + 1 = 2") and not sums.wrong("1 + 1 = 2 and 2 + 2 = 4.") and sums.wrong("Then 2.5 * 2 = 6.")
 
 
-def test_a_broken_practice_of_one_module_never_stops_the_app(monkeypatch, capsys):
+def test_a_broken_practice_of_one_module_never_stops_the_app(monkeypatch, capsys, tmp_path):
+    """Only with this module and an invented one: the practice data of the real ones would stay in the database that all tests share."""
+    import sys
+    from types import SimpleNamespace
+
     from school import demo
 
     def broken():
         raise RuntimeError("practice file missing")
 
     monkeypatch.setattr(practice, "build", broken)
-    assert "knowledge" not in demo.modules()
+    for name in ("knowledge", "zz_invented"):
+        (tmp_path / "school/modules" / name).mkdir(parents=True)
+        (tmp_path / "school/modules" / name / "practice.py").touch()
+    monkeypatch.setattr(demo, "REPO", tmp_path)
+    monkeypatch.setitem(sys.modules, "school.modules.zz_invented.practice", SimpleNamespace(build=lambda: ["one"]))
+    assert demo.modules() == ["zz_invented"], "the next one still comes"
     assert "The practice data of module knowledge could not be loaded: RuntimeError" in capsys.readouterr().out
