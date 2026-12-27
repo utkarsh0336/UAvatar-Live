@@ -25,6 +25,8 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 | 17 Online: classes on the website | needs my yes | | |
 | 18 The last check: everything end to end | open, desktop | | |
 
+Module M20 (the live talk, laptop, 27 December 2026, branch of its own): his talk as on a video call in `trainer/live/call.py` and `turns.py`, the button "Talk with him" on `#teacher/<avatar>`; practice with the voice and ear of Windows; for step c of prompt 14 `python -m trainer.live.students --voices gpu --only "step c"`. Status: `docs/school/status/M20.md`.
+
 ## Waits for the desktop
 
 Nothing.

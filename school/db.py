@@ -68,6 +68,9 @@ def _as(role: str, school: str = "", person: str = "") -> Iterator[psycopg.Conne
         c.autocommit = True
         c.execute("select set_config('role', %s, false), set_config('app.school', %s, false), set_config('app.person', %s, false)", (role, school, person))
         c.autocommit = False
+        # Begun at once, so that the whole `with` is one transaction: a module's `with c.transaction()` inside is a savepoint, everything or nothing.
+        # Without it the first such block was the transaction itself and committed at its own end (a preview of module 18 kept its rows).
+        c.execute("select 1")
         yield c
 
 
