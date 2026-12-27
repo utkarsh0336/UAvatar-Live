@@ -33,7 +33,7 @@ PARTS: dict[str, tuple[str, ...]] = {
 # Details that may be read: names of things, fixed words, dates. Never the text of an answer, a question, a remark or a talk.
 SHOWN = {"step", "kind", "language", "languages", "by", "version", "because", "name", "title", "set", "book", "pages", "before", "after", "role", "roles", "school", "plan", "starts_on", "ends_on",
          "functions", "number", "total", "currency", "paid_on", "paid_was", "key", "place", "person", "why", "verdict", "address", "rows", "days", "format", "scope", "domain", "about", "on",
-         "since", "until", "module", "action", "who", "from", "to", "year"}
+         "since", "until", "module", "action", "who", "from", "to", "year", "at"}
 # Where even a number says too much: which mark a student had before and after is for his teacher.
 NOT_OF = {"mark.corrected": {"before", "after"}}
 CHANGED_KNOWLEDGE = ("knowledge.set_book_added", "knowledge.set_book_removed", "knowledge.attached", "knowledge.taken_away", "knowledge.withdrawn", "knowledge.avatar_deleted")

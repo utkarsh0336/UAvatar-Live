@@ -6,6 +6,7 @@ import ast
 import json
 import re
 from functools import cache
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -15,7 +16,7 @@ from school.settings import REPO
 
 EVENT = re.compile(r"[a-z]+\.[a-z_]+")
 WRITERS = {"audit", "_audit", "logged", "note", "_platform_note", "_state"}  # the functions with which modules write a line; the word stands in one of their arguments, or in a constant of the file
-OTHER_CALLS = {"ask", "record", "getLogger", "execute"}  # what stands in their arguments looks like an event and is none
+OTHER_CALLS = {"ask", "there", "record", "getLogger", "execute"}  # what stands in their arguments looks like an event and is none
 NO_EVENT = re.compile(r"(core\..*|.*\.(json|csv|xlsx|zip|jpg|png|read)|ask\.class)")  # tables of the core, names of files, the rights of a key, a text of module 21
 NEVER_SHOWN = {"text", "licence", "allowed_by", "say", "tenant", "call", "answer", "lesson", "fields", "scopes", "alarms", "source", "remark"}  # logbook.SHOWN does not let them out
 VALUES = {"uavatar", "office", "in_address", "key", "excel", "oneroster", "student", "class", "subject", "school", "day", "trustee", "teacher", "guardian", "school_admin", "principal", "class_in_charge",
@@ -104,5 +105,10 @@ def test_the_details_in_words():
         "חלק: כניסה למערכת", "מה: כניסה שגויה", "מקום: מכונה שכורה (Modal)", "עד: 27.12.2026", "אושר: כן", "לפני כן: תפקידים מורה", "עכשיו: תפקידים מורה, מזכירות בית הספר"]
     assert words.details("en", {"ends_on": "2026-12-27", "scope": "students.read", "functions": ["camera"]}) == [
         {"key": "Until", "value": "27 Dec 2026"}, {"key": "What it read", "value": "Class lists"}, {"key": "Functions", "value": "Classroom camera"}]
+    assert words.details("en", {"why": "office", "by": "office"}) == [{"key": "Why", "value": "the school office ended it"}, {"key": "By", "value": "the school office"}]
+    opened = {"by": "gone", "at": "2026-12-27T22:30:05.123456+00:00"}  # the camera of a page that was closed: the line came later than that
+    assert words.details("en", opened, ZoneInfo("Asia/Jerusalem"))[1] == {"key": "Time it happened", "value": "28 Dec 2026, 00:30"}
+    assert words.details("he", opened, ZoneInfo("Asia/Jerusalem"))[1] == {"key": "שעת האירוע", "value": "28.12.2026, 00:30"}
+    assert words.details("en", {"at": "what somebody wrote"}) == [], "only a time comes out"
     assert words.about("ar", "day teacher 2026-12-27", "", False) == "يوم معلم 27/12/2026"
     assert words.details("en", {"rows": {"core.session": 1, "core.event": 4}}) == [{"key": "Entries", "value": "Lessons held 1, What happened in a lesson 4"}]

@@ -19,7 +19,7 @@ import csv
 import io
 import re
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -107,6 +107,13 @@ def _about(language: str, r: dict) -> str:
     return words.about(language, r["target"], r["target_name"], bool(logbook.AN_ID.fullmatch(r["target"])))
 
 
+def _clock(zone: str) -> tzinfo:
+    try:
+        return ZoneInfo(zone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return UTC
+
+
 @router.get("/log")
 def log(f: logbook.Filters = Depends(filters), page: int = Query(1, ge=1, le=100_000), language: words.Language = "en", me: Person = Depends(reader)) -> Log:
     with mine(me) as c:
@@ -116,8 +123,9 @@ def log(f: logbook.Filters = Depends(filters), page: int = Query(1, ge=1, le=100
             modules.setdefault(logbook.module_of(what), []).append(what)
         whose = "" if uavatar(me) else c.execute("select name from core.school").fetchone()["name"]
         zone = logbook.zone(c, uavatar(me))
+    clock = _clock(zone)
     for r in rows:
-        r["said"], r["about"] = words.details(language, r["detail"]), _about(language, r)
+        r["said"], r["about"] = words.details(language, r["detail"], clock), _about(language, r)
     return Log(whose=whose, zone=zone, lines=rows, total=total, page=page, pages=max(1, -(-total // logbook.PAGE)), modules=modules)
 
 
@@ -172,10 +180,8 @@ def export(f: logbook.Filters = Depends(filters), language: words.Language = "en
         rows, total = logbook.lines(c, uavatar(me), f, MOST_EXPORTED, 0)
         zone = logbook.zone(c, uavatar(me))
         events.audit(c, me, "safety.log_exported", "", lines=len(rows), of=total, module=f.module, action=f.what, who=f.who, since=str(f.since or ""), until=str(f.until or ""))
-    try:
-        clock = ZoneInfo(zone)
-    except (ZoneInfoNotFoundError, ValueError):
-        clock, zone = UTC, "UTC"
+    clock = _clock(zone)
+    zone = zone if clock is not UTC else "UTC"
     out = io.StringIO()
     out.write("\ufeff")  # Excel reads the file as UTF-8: Hebrew and Arabic names stay right
     write = csv.writer(out, lineterminator="\r\n")
@@ -185,7 +191,7 @@ def export(f: logbook.Filters = Depends(filters), language: words.Language = "en
     for r in rows:
         write.writerow([r["n"], r["at"].astimezone(clock).strftime("%Y-%m-%d %H:%M:%S"),
                         *(cell(v) for v in (words.doer(language, r["who"], r["by"]), r["who_uid"], words.part(language, r["module"]), words.what(language, r["what"]), _about(language, r),
-                                            "; ".join(f"{d['key']}: {cell(d['value'])}" for d in words.details(language, r["detail"])))), r["hidden"], words.value(language, r["practice"])])
+                                            "; ".join(f"{d['key']}: {cell(d['value'])}" for d in words.details(language, r["detail"], clock)))), r["hidden"], words.value(language, r["practice"])])
     return Response(out.getvalue().encode("utf-8"), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="audit-log-{"uavatar" if uavatar(me) else "school"}-{date.today().isoformat()}.csv"'})
 

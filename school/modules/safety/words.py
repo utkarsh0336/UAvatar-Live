@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime, tzinfo
 from functools import cache
 from typing import Any, Literal
 
@@ -53,7 +54,7 @@ def key(language: str, name: str) -> str:
 
 
 def value(language: str, v: Any, of: str = "") -> str:
-    """One value in words. `of`: the detail it belongs to; some have words of their own: the part and the action of a filter, a function of the plan, a table."""
+    """One value in words. `of`: the detail it belongs to; some have words of their own: the part and the action of a filter, a function of the plan, a table, a reason."""
     if isinstance(v, bool):
         return say(language, f"safety.value.{'yes' if v else 'no'}")
     if isinstance(v, str):
@@ -66,14 +67,26 @@ def value(language: str, v: Any, of: str = "") -> str:
         if of == "scope":
             return say(language, f"links.scope.{v.replace('.', '_')}", v)
         if day := A_DAY.fullmatch(v):
-            y, m, d = (int(n) for n in day.groups())
-            return f"{d} {MONTHS[m - 1]} {y}" if language == "en" and 1 <= m <= 12 else f"{d}.{m}.{y}" if language == "he" else f"{d}/{m}/{y}"
-        return say(language, f"safety.value.{v}", v)
+            return _day(language, *(int(n) for n in day.groups()))
+        return say(language, f"safety.value.{of}.{v}") or say(language, f"safety.value.{v}", v)
     if isinstance(v, list):
         return ", ".join(value(language, one, of) for one in v)
     if isinstance(v, dict):
         return ", ".join(f"{_name(language, k, of)} {value(language, one)}" for k, one in _in_order(v))
     return "" if v is None else str(v)
+
+
+def _day(language: str, y: int, m: int, d: int) -> str:
+    return f"{d} {MONTHS[m - 1]} {y}" if language == "en" and 1 <= m <= 12 else f"{d}.{m}.{y}" if language == "he" else f"{d}/{m}/{y}"
+
+
+def _moment(language: str, v: Any, clock: tzinfo) -> str:
+    """When it really happened, by the clock of the school: a line can be written later than that (a camera whose page was closed)."""
+    try:
+        at = datetime.fromisoformat(str(v)).astimezone(clock)
+    except ValueError:
+        return ""
+    return f"{_day(language, at.year, at.month, at.day)}, {at:%H:%M}"
 
 
 def _name(language: str, name: str, of: str) -> str:
@@ -88,8 +101,8 @@ def _in_order(detail: dict) -> list[tuple[str, Any]]:
     return sorted(detail.items(), key=lambda x: {"before": 1, "paid_was": 1, "after": 2, "paid_on": 2}.get(x[0], 0))
 
 
-def details(language: str, detail: dict) -> list[dict[str, str]]:
-    return [{"key": key(language, k), "value": said} for k, v in _in_order(detail) if (said := value(language, v, k)) != ""]
+def details(language: str, detail: dict, clock: tzinfo = UTC) -> list[dict[str, str]]:
+    return [{"key": key(language, k), "value": said} for k, v in _in_order(detail) if (said := _moment(language, v, clock) if k == "at" else value(language, v, k)) != ""]
 
 
 def about(language: str, target: str, name: str, an_id: bool) -> str:

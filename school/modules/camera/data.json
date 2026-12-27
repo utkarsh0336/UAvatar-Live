@@ -10,7 +10,7 @@
       "what": {"en": "Where a camera runs now", "he": "היכן מצלמה פועלת עכשיו", "ar": "أين تعمل كاميرا الآن"},
       "self": {"en": "It is deleted as soon as the camera is switched off.", "he": "זה נמחק מיד כשהמצלמה נכבית.", "ar": "يُحذف فور إطفاء الكاميرا."},
       "group": "lessons", "where": "this_pc", "keep": "class_live", "clock": "seen_at",
-      "columns": {"id": "key", "school_id": "key", "class_id": "key", "session_id": "key", "person_id": "key", "started_at": "time", "seen_at": "time", "changed_at": "time"}
+      "columns": {"id": "key", "school_id": "key", "class_id": "key", "session_id": "key", "person_id": "key", "started_at": "time", "seen_at": "time", "counted": "setting", "changed_at": "time"}
     }
   },
   "files": {
