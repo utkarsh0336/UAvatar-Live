@@ -46,6 +46,8 @@ export interface Photo {
   checks: { name: string; ok: boolean | null; say: string }[];
 }
 export interface Detail extends Mine {
+  /** False: the Avatar Trainer (module 1) does not run. Then this holds only what the school itself knows; the pictures, voices and movements come back with it. */
+  trainer: boolean;
   avatar_id: string;
   look: "man" | "woman";
   voice_words: string;
@@ -81,6 +83,16 @@ export interface Upload {
 }
 export const RUNNING: State[] = ["checking", "training"];
 
+/** Asks again and again while `on`, as long as the page is open: module 1 works on something, or it is not running and may come back. */
+export function useAgain(on: boolean | undefined, again: () => void, ms: number) {
+  useEffect(() => {
+    if (!on) return;
+    const every = window.setInterval(again, ms);
+    return () => window.clearInterval(every);
+  }, [on, again, ms]);
+}
+export const AWAY = 10_000; // how often a page looks whether the Avatar Trainer is back
+
 /** One avatar, loaded again every two seconds while module 1 works on it. `set` takes the answer of an action. */
 export function useAvatar(id: string) {
   const [data, setData] = useState<Detail>();
@@ -99,12 +111,8 @@ export function useAvatar(id: string) {
     );
   }, [id]);
   useEffect(load, [load]);
-  const busy = data && RUNNING.includes(data.state);
-  useEffect(() => {
-    if (!busy) return;
-    const every = window.setInterval(load, 2000);
-    return () => window.clearInterval(every);
-  }, [busy, load]);
+  useAgain(data?.trainer && RUNNING.includes(data.state), load, 2000);
+  useAgain(data && !data.trainer, load, AWAY);
   const set = useCallback((d: Detail) => (turn.current++, setData(d), setError(undefined)), []);
   return { data, error, load, set };
 }
@@ -140,6 +148,10 @@ export function useFile(avatar: string, path: string, from: From = "avatars"): s
 
 /** Module 1's example avatar, Eitan: an adult made by AI that everybody who may make avatars sees. */
 export interface Example {
+  /** False: the Avatar Trainer (module 1) does not run. */
+  trainer: boolean;
+  /** False: there is no example to show now, and everything below is empty. */
+  there: boolean;
   id: string;
   name: string;
   face: string;
