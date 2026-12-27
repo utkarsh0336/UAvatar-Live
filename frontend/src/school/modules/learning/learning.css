@@ -126,3 +126,5 @@
   .ln-board > p:nth-child(2) { font-size: var(--uav-fs-xl); }
 }
 [dir="rtl"] .ln-next svg { transform: scaleX(-1); }
+.ln-rubric li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--uav-s-2); }
+.ln-rubric__text { display: grid; gap: 2px; min-inline-size: 0; flex: 1 1 12rem; }

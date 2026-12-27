@@ -180,7 +180,7 @@ export function Question({ item, lang, given, onGiven, locked, way, onWay, of }:
       <div className="uav-field">
         <label className="uav-field__label" htmlFor={`${id}-a`}>{t(item.kind === "number" ? "learning.play.your_number" : "learning.play.your_text")}</label>
         {field}
-        {item.kind === "number" && <p className="uav-field__hint">{t("learning.play.number_hint")}</p>}
+        {item.kind === "number" && <p className="uav-field__hint">{keepMath(t("learning.play.number_hint"))}</p>}
         {!locked && voice.can && <Button small icon="mic" onClick={() => (hearing ? voice.stop() : void hear())} aria-pressed={hearing}>{hearing ? t("learning.play.listening") : t("learning.play.by_voice")}</Button>}
         {way === "voice" && <p className="ln-muted">{t("learning.play.heard")}</p>}
       </div>

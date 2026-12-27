@@ -1,7 +1,8 @@
 """Practice data of module 5: once in a new practice database, never on a server. Every name is invented (school/demo.py).
 
 Both practice schools get the topics and the approved practice questions of bank.py. In class 8A of Haifa: a quiz at home that was answered by seven
-students, marked and given free by the teacher; one that is open at home now; one that is ready for the class. In Bergen: one open at home. And a paper."""
+students, marked and given free by the teacher; one that is closed and waits for the teacher's yes; one that is open at home now; one that is ready
+for the class. In Bergen: one open at home. And a paper."""
 from __future__ import annotations
 
 import random
@@ -46,6 +47,7 @@ def build() -> bool:
             continue
         with db.school(teacher) as c:
             if c.execute("select 1 from learning.quiz limit 1").fetchone():
+                done = (key == "haifa" and _to_mark(teacher)) or done
                 continue
             maths = c.execute("select id from core.subject where code = 'maths'").fetchone()["id"]
             topics = bank.seed(c, teacher.school_id, str(maths), teacher.id)
@@ -60,6 +62,7 @@ def build() -> bool:
             api.do(opened.id, api.Do(what="open"), me=teacher)
             api.new_quiz(api.NewQuiz(class_id=group, title="משוואות בכיתה", place="class", language="he", topics=everything, count=10), me=teacher)
             api.new_paper(api.NewPaper(title="Equations: practice paper", language="en", topics=everything, marks=20), me=teacher)
+            _to_mark(teacher)
         else:
             opened = api.new_quiz(api.NewQuiz(class_id=group, title="Equations: ten questions at home", place="home", language="en",
                                               due_at=datetime.now(UTC) + timedelta(days=7), topics=everything, count=10), me=teacher)
@@ -87,3 +90,39 @@ def _given(teacher, group, everything: list[uuid.UUID]) -> None:
         if not a.mark.final:
             api.give_mark(a.id, api.MarkIn(points=a.mark.points, note=""), me=teacher)
     api.release(made.id, me=teacher)
+
+
+TO_MARK = "Explain your steps"
+# What six invented students wrote: both ideas, one of them, none, and a number the computer cannot read.
+TEXTS = ["First subtract 5 from both sides, then divide both sides by 3.", "I take away 5 and get 3x = 15.", "Divide by 3.",
+         "I guess numbers until it works.", "minus 5, then divided by 3", "Subtract 5 and then divide by 3, so x = 5."]
+
+
+def _to_mark(teacher) -> bool:
+    """A quiz of yesterday, closed: numbers marked by calculation; the short texts (a suggestion by the rubric) and an answer that the computer
+    could not read wait for the teacher's yes. Shows 5.3 in three clicks: Quizzes, this quiz, Marks."""
+    with db.school(teacher) as c:
+        if c.execute("select 1 from learning.quiz where title = %s", (TO_MARK,)).fetchone():
+            return False
+        group = c.execute("select id from core.class where name = '8A'").fetchone()["id"]
+        rows = c.execute("""select q.id, q.kind from learning.question q where q.made_how = 'practice' and q.language = 'en' and q.state = 'approved'
+                            and q.kind in ('text', 'number') order by q.kind desc, q.level, q.text""").fetchall()
+    chosen = [r for r in rows if r["kind"] == "text"][:1] + [r for r in rows if r["kind"] == "number"][:2]
+    made = api.new_quiz(api.NewQuiz(class_id=group, title=TO_MARK, place="home", language="en", question_ids=[r["id"] for r in chosen]), me=teacher)
+    api.do(made.id, api.Do(what="open"), me=teacher)
+    with db.school(teacher) as c:
+        shown = api.items(c, made.id, keys=True)
+    chance = random.Random(7)
+    for i, student in enumerate(_students("haifa", 6)):
+        api.start(made.id, me=student)
+        for item in shown:
+            if item["kind"] == "text":
+                given = {"text": TEXTS[i]}
+            elif i == 3 and item["n"] == len(shown):
+                given = {"value": "x is about five"}
+            else:
+                given = _answer(item, chance.random() < 0.75, chance)
+            api.answer(made.id, api.AnswerIn(id=uuid.uuid4(), question_id=item["id"], way="text", given=given), me=student)
+        api.send(made.id, me=student)
+    api.do(made.id, api.Do(what="close"), me=teacher)
+    return True

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { call, Refused, useCall } from "../../kit/api";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Check, Dialog, Empty, Notice, PageHead, Pill, Select, Table, Tabs, TextInput, Wrong, tell } from "../../kit/ui";
+import { Busy, Button, Card, Check, Dialog, Empty, keepMath, Notice, PageHead, Pager, Pill, Select, Table, Tabs, TextInput, Wrong, pageCount, pageOf, tell } from "../../kit/ui";
 import { Answered, named, number, PICTURES, Picture, RightAnswer, Said, type Given, type Item, type Kind, type Marked, type Names } from "./parts";
 
 /** The pages of the teacher: quizzes, one quiz (questions, in class, marks), the question bank and question papers. */
@@ -133,7 +133,7 @@ function LevelChecks({ chosen, setChosen }: { chosen: number[]; setChosen: (c: n
 }
 
 function NewQuiz({ cancel }: { cancel: () => void }) {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   const { data, error } = useCall<Choices>("/learning/choices");
   const [topics, setTopics] = useState<string[]>([]);
   const [levels, setLevels] = useState([1, 2, 3]);
@@ -158,7 +158,7 @@ function NewQuiz({ cancel }: { cancel: () => void }) {
       <div className="ln-two">
         <Select label={t("learning.quiz.class")} name="class_id" options={data.classes.map((c) => ({ value: c.id, label: c.name }))} />
         <Select label={t("learning.quiz.place")} name="place" value={place} onChange={(e) => setPlace(e.target.value as "home" | "class")} options={[{ value: "home", label: t("learning.place.home") }, { value: "class", label: t("learning.place.class") }]} />
-        <Select label={t("learning.quiz.language")} name="language" options={LANGUAGES.map((l) => ({ value: l, label: t(`learning.language.${l}`) }))} />
+        <Select label={t("learning.quiz.language")} name="language" defaultValue={language} options={LANGUAGES.map((l) => ({ value: l, label: t(`learning.language.${l}`) }))} />
         <TextInput label={t("learning.quiz.count")} name="count" type="number" min={1} max={50} defaultValue={10} />
         <TextInput label={t("learning.quiz.minutes")} name="minutes" type="number" min={1} max={240} optional hint={t("learning.quiz.minutes_hint")} />
         {place === "home" && <TextInput label={t("learning.quiz.due")} name="due" type="date" optional />}
@@ -307,7 +307,7 @@ function MarksPanel({ q, changed }: { q: QuizOut; changed: () => void }) {
           columns={[
             { title: t("learning.marks.name"), cell: (s) => s.name },
             { title: t("learning.marks.answered"), number: true, cell: (s) => t("learning.n_of", { n: s.answered, of: data.items.length }) },
-            { title: t("learning.marks.points"), number: true, cell: (s) => t("learning.n_of", { n: s.points, of: s.out_of }) },
+            { title: t("learning.marks.points"), number: true, cell: (s) => (s.answered ? t("learning.n_of", { n: s.points, of: s.out_of }) : "–") },
             { title: t("learning.marks.waiting"), cell: (s) => (s.waiting ? <Pill kind="warning">{t("learning.marks.waiting_n", { n: s.waiting })}</Pill> : s.answered ? <Pill kind="good">{t("learning.marks.all_seen")}</Pill> : "–") },
           ]}
         />
@@ -371,8 +371,8 @@ function RubricSays({ m, item, lang }: { m: Marked; item: Item; lang: string }) 
         const found = m.why.found?.find((f) => f.idea === i);
         return (
           <li key={i} className={found ? "ln-rubric--found" : ""}>
-            <Pill kind={found ? "good" : "info"}>{t(found ? "learning.rubric.found" : "learning.rubric.missing")}</Pill> <Said text={idea.says} lang={lang} />
-            {found && <span className="ln-muted"> · “<span dir="auto">{found.words}</span>”</span>}
+            <Pill kind={found ? "good" : "info"}>{t(found ? "learning.rubric.found" : "learning.rubric.missing")}</Pill>
+            <span className="ln-rubric__text"><Said text={idea.says} lang={lang} />{found && <span className="ln-muted" dir="auto" lang={lang}>“{found.words}”</span>}</span>
           </li>
         );
       })}
@@ -394,9 +394,11 @@ interface BankRow extends Item {
 }
 const STATE_KIND = { draft: "warning", approved: "good", withdrawn: "info" } as const;
 
+const BANK_PAGE = 10;
 export function Bank({ me }: { me: { roles: string[] } }) {
   const { t, language } = useTexts();
-  const [filter, setFilter] = useState({ topic_id: "", level: "", language: "", state: "" });
+  const [filter, setFilter] = useState({ topic_id: "", level: "", language: language as string, state: "" });
+  const [page, setPage] = useState(1);
   const query = new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString();
   const { data, error, again } = useCall<BankRow[]>(`/learning/questions?${query}`);
   const { data: choices } = useCall<Choices>("/learning/choices");
@@ -405,7 +407,8 @@ export function Bank({ me }: { me: { roles: string[] } }) {
   const teacher = me.roles.includes("teacher");
   const act = (q: BankRow, what: "approve" | "withdraw" | "delete") =>
     (what === "delete" ? call("DELETE", `/learning/questions/${q.id}`) : call("POST", `/learning/questions/${q.id}/${what}`)).then(() => (again(), tell(t(`learning.done.${what}`))), setWrong);
-  const set = (k: keyof typeof filter) => (e: { target: { value: string } }) => setFilter({ ...filter, [k]: e.target.value });
+  const set = (k: keyof typeof filter) => (e: { target: { value: string } }) => (setFilter({ ...filter, [k]: e.target.value }), setPage(1));
+  const pages = pageCount(data?.length ?? 0, BANK_PAGE);
   return (
     <>
       <PageHead title={t("learning.bank.title")} text={t("learning.bank.about")}>
@@ -424,12 +427,12 @@ export function Bank({ me }: { me: { roles: string[] } }) {
         <Card title={t("learning.questions_n", { n: data.length })}>
           <Table
             title={t("learning.bank.title")}
-            rows={data}
+            rows={pageOf(data, Math.min(page, pages), BANK_PAGE)}
             rowKey={(q) => q.id}
             columns={[
               { title: t("learning.bank.question"), cell: (q) => <span className="ln-cell"><Said text={q.text} lang={q.language} /><span className="ln-muted">{named(q.topic, language)} · {t(`learning.level.${q.level}`)} · {t(`learning.language.${q.language}`)}</span></span> },
               { title: t("learning.bank.kind"), cell: (q) => t(`learning.kind.${q.kind}`) },
-              { title: t("learning.bank.made"), cell: (q) => <span className="ln-cell">{t(`learning.made_how.${q.made_how}`)}{q.made_by && <span className="ln-muted">{q.made_by}</span>}</span> },
+              { title: t("learning.bank.made"), cell: (q) => <span className="ln-cell">{t(`learning.made_how.${q.made_how}`)}{q.made_by && q.made_how !== "practice" && <span className="ln-muted">{q.made_by}</span>}</span> },
               { title: t("learning.quiz.state"), cell: (q) => <Pill kind={STATE_KIND[q.state]}>{t(`learning.qstate.${q.state}`)}</Pill> },
               ...(teacher ? [{ title: t("learning.bank.do"), cell: (q: BankRow) => (
                 <span className="ks-row">
@@ -440,6 +443,7 @@ export function Bank({ me }: { me: { roles: string[] } }) {
               ) }] : []),
             ]}
           />
+          <Pager page={Math.min(page, pages)} pages={pages} onPage={setPage} />
         </Card>
       )}
       <Dialog open={writing} title={t("learning.bank.new")} onClose={() => setWriting(false)}>
@@ -489,10 +493,10 @@ function Write({ topics, done, cancel }: { topics: Topic[]; done: () => void; ca
           {PICTURES.map((p) => <Check key={p} label={<span className="ln-pick"><Picture name={p} size={32} />{t(`learning.picture.${p}`)}</span>} checked={pictures.includes(p)} onChange={() => setPictures(pictures.includes(p) ? pictures.filter((x) => x !== p) : [...pictures, p])} />)}
         </fieldset>
       )}
-      {(kind === "one" || kind === "many" || kind === "picture") && <TextInput label={t("learning.bank.right")} name="right" hint={t(kind === "many" ? "learning.bank.right_many" : "learning.bank.right_one")} inputMode="numeric" />}
+      {(kind === "one" || kind === "many" || kind === "picture") && <TextInput label={t("learning.bank.right")} name="right" hint={keepMath(t(kind === "many" ? "learning.bank.right_many" : "learning.bank.right_one"))} inputMode="numeric" />}
       {kind === "number" && (
         <div className="ln-two">
-          <TextInput label={t("learning.bank.value")} name="value" dir="ltr" hint={t("learning.bank.value_hint")} />
+          <TextInput label={t("learning.bank.value")} name="value" dir="ltr" hint={keepMath(t("learning.bank.value_hint"))} />
           <TextInput label={t("learning.bank.within")} name="within" type="number" step="any" min={0} optional />
         </div>
       )}
@@ -536,7 +540,7 @@ export interface PaperRow {
 }
 
 export function Papers({ me }: { me: { roles: string[] } }) {
-  const { t, date } = useTexts();
+  const { t, date, language } = useTexts();
   const { data, error, again } = useCall<PaperRow[]>("/learning/papers");
   const { data: choices } = useCall<Choices>("/learning/choices");
   const [topics, setTopics] = useState<string[]>([]);
@@ -557,7 +561,7 @@ export function Papers({ me }: { me: { roles: string[] } }) {
           <form className="ks-form ln-wide" onSubmit={make}>
             <div className="ln-two">
               <TextInput label={t("learning.quiz.title")} name="title" maxLength={120} defaultValue={t("learning.papers.default_title")} />
-              <Select label={t("learning.quiz.language")} name="language" options={LANGUAGES.map((l) => ({ value: l, label: t(`learning.language.${l}`) }))} />
+              <Select label={t("learning.quiz.language")} name="language" defaultValue={language} options={LANGUAGES.map((l) => ({ value: l, label: t(`learning.language.${l}`) }))} />
               <TextInput label={t("learning.papers.marks")} name="marks" type="number" min={1} max={200} defaultValue={20} hint={t("learning.papers.marks_hint")} />
             </div>
             <TopicChecks topics={choices.topics} chosen={topics} setChosen={setTopics} />
