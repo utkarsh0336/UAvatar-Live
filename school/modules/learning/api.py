@@ -292,7 +292,7 @@ QUESTION = """select q.id, q.topic_id, t.names as topic, q.kind, q.level, q.lang
                      m.shown_name as made_by, a.shown_name as approved_by, q.approved_at,
                      (select count(*) from learning.quiz_question x where x.question_id = q.id) + (select count(*) from learning.paper_question x where x.question_id = q.id) as used
               from learning.question q join learning.topic t on t.id = q.topic_id left join core.person m on m.id = q.made_by left join core.person a on a.id = q.approved_by"""
-QUIZ = """select z.id, z.title, z.class_id, k.name as class_name, s.name as subject, z.language, z.place, z.state, z.minutes, z.due_at, z.shown,
+QUIZ = """select z.id, z.title, z.class_id, k.name as class_name, z.subject_id, s.name as subject, z.language, z.place, z.state, z.minutes, z.due_at, z.shown,
                  (select count(*) from learning.quiz_question x where x.quiz_id = z.id) as questions,
                  coalesce((select sum(q.marks) from learning.quiz_question x join learning.question q on q.id = x.question_id where x.quiz_id = z.id), 0)::float as marks,
                  z.made_at, z.opened_at, z.closed_at, z.released_at, z.session_id,
@@ -679,7 +679,8 @@ def answer(id: UUID, new: AnswerIn, me: Person = need("student")) -> Saved:
         save_mark(c, me, row["id"], machine)
         events.record(c, me, "answer.given", session=str(quiz["session_id"]) if quiz["session_id"] else None, person=me.id,
                       data={"question": str(item["id"]), "topic": item["topic"], "right": machine.correct if machine.final else None, "points": float(machine.points),
-                            "of": float(machine.out_of), "way": new.way, "quiz": str(id), "final": machine.final, "late": bool(late)})
+                            "of": float(machine.out_of), "way": new.way, "quiz": str(id), "final": machine.final, "late": bool(late),
+                            "class": str(quiz["class_id"]), "subject": str(quiz["subject_id"])})  # also outside a lesson the answer belongs to the class it was given to
         return Saved(id=row["id"], question_id=item["id"], already=False, late=bool(late))
 
 
