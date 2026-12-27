@@ -432,7 +432,10 @@ function Lists({ me }: { me: Me }) {
       )}
       {preview && file && (
         <Card title={t("links.lists.preview_title", { name: file.name })}>
-          <p className="uav-muted uav-small">{t(preview.kind === "oneroster" ? "links.lists.read_oneroster" : "links.lists.read_excel", { where: preview.where })}</p>
+          <p className="uav-muted uav-small">
+            {t(preview.kind === "oneroster" ? "links.lists.read_oneroster" : "links.lists.read_excel", { where: preview.where })}
+            {preview.source && <> {t("links.lists.source", { name: preview.source })}</>}
+          </p>
           {preview.faults.length ? (
             <>
               <Notice kind="bad" title={t("links.lists.faults", { n: preview.faults.length + preview.more_faults })}>

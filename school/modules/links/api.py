@@ -296,11 +296,11 @@ async def _read(file: UploadFile) -> bytes:
     return data
 
 
-def _plan(c: psycopg.Connection, data: bytes) -> tuple[roster.Plan, str, str]:
+def _plan(c: psycopg.Connection, data: bytes) -> tuple[roster.Plan, str, str, str]:
     kind = files.kind_of(data)
     faults = files.Faults()
     r = files.read_oneroster(data, faults) if kind == "oneroster" else files.read_excel(data, faults, roster.current_year(c))
-    return roster.plan(c, r, kind, faults), kind, r.where
+    return roster.plan(c, r, kind, faults), kind, r.where, files.shown(r.org_name)
 
 
 @router.post("/lists/preview")
@@ -309,8 +309,8 @@ async def preview(file: UploadFile = File(...), me: Person = need("school_admin"
     """What the list would change, and every fault by file or sheet, row and column. Nothing is saved."""
     data = await _read(file)
     with db.school(me) as c:
-        p, kind, where = _plan(c, data)
-        return p.shown(kind, where)
+        p, kind, where, source = _plan(c, data)
+        return p.shown(kind, where) | {"source": source}  # the school that a OneRoster list names, so that the office sees whose list it is
 
 
 @router.post("/lists/import")
@@ -319,7 +319,7 @@ async def bring_in(file: UploadFile = File(...), plan: str = Form(..., max_lengt
     """The same file once more, with the mark of its preview: all of it or nothing. If the school changed since the preview, nothing happens."""
     data = await _read(file)
     with db.school(me) as c:
-        p, kind, where = _plan(c, data)
+        p, kind, where, _ = _plan(c, data)
         if p.faults:
             raise Refused(422, f"The list has {len(p.faults)} faults. Nothing was saved.", "Look at the preview, repair the file and send it again.", code="list_faults")
         if p.mark != plan:
@@ -423,7 +423,6 @@ def overview(request: Request, school: UUID | None = None, me: Person = need("sc
     with office(me, school) as (c, _):
         row = c.execute("""select (select count(*) from links.key where revoked_at is null and expires_at > now()) as keys_active, (select count(*) from links.key) as keys_all,
                                   (select count(*) from core.person where kind = 'student' and left_on is null) as students, (select count(*) from core.class) as classes,
-                                  (select count(*) from links.account where state = 'account_needed') as saved,
                                   coalesce((select k.uid from core.class k join core.year y on y.id = k.year_id order by y.starts_on desc, k.grade, k.name limit 1), '') as example_class""").fetchone()
     return {**row, "accounts_needed": len(PROVIDERS), "address": f"http://127.0.0.1:{port()}" if practice() else f"https://{request.headers.get('host', '')}"}
 

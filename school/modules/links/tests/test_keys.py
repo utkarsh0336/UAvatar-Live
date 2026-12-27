@@ -71,6 +71,13 @@ def test_nothing_of_another_school_also_not_by_its_id(client, as_):
     assert client.post(f"/links/keys/{haifa_key}/revoke", headers=as_("admin@bergen")).status_code == 404
 
 
+def test_the_office_works_only_for_its_own_school(client, as_):
+    haifa = next(s for s in client.get("/links/schools", headers=as_("platform@uavatar")).json() if s["name"] == "Haifa Practice School")
+    made = client.post(f"/links/keys?school={haifa['id']}", headers=as_("admin@bergen"), json=NEW).json()
+    assert client.get("/links/v1/school", headers=bearer(made["key"])).json()["name"] == "Bergen Practice School", "?school= means nothing for an office"
+    assert client.get("/links/schools", headers=as_("admin@bergen")).status_code == 403
+
+
 def test_wrong_roles_make_no_keys(client, as_):
     for who in ("teacher@haifa", "student1@haifa", "parent@haifa", "trustee@haifa"):
         assert client.get("/links/keys", headers=as_(who)).status_code == 403, who

@@ -129,6 +129,7 @@
   "links.lists.preview_title": "معاينة {name}",
   "links.lists.read_oneroster": "قُرئت بصيغة OneRoster 1.2.",
   "links.lists.read_excel": "قُرئت من الورقة {where}.",
+  "links.lists.source": "المدرسة في القائمة: {name}.",
   "links.lists.faults": "أخطاء في القائمة: {n}",
   "links.lists.faults_about": "لن يُحفظ شيء حتى يصبح الملف سليمًا. صحّحوا هذه المواضع واختاروا الملف مرة أخرى.",
   "links.lists.faults_title": "الأخطاء",

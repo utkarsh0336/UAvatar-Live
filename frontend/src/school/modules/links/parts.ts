@@ -68,6 +68,7 @@ export interface Counts {
 export interface Preview {
   kind: "oneroster" | "excel";
   where: string;
+  source: string;
   plan: string;
   ready: boolean;
   counts: Counts;

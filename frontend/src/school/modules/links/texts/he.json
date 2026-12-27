@@ -129,6 +129,7 @@
   "links.lists.preview_title": "תצוגה מקדימה של {name}",
   "links.lists.read_oneroster": "נקרא כ-OneRoster 1.2.",
   "links.lists.read_excel": "נקרא מהגיליון {where}.",
+  "links.lists.source": "בית הספר שברשימה: {name}.",
   "links.lists.faults": "שגיאות ברשימה: {n}",
   "links.lists.faults_about": "שום דבר לא יישמר עד שהקובץ יהיה תקין. תקנו את המקומות האלה ובחרו את הקובץ שוב.",
   "links.lists.faults_title": "שגיאות",

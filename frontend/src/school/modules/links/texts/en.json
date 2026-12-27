@@ -129,6 +129,7 @@
   "links.lists.preview_title": "Preview of {name}",
   "links.lists.read_oneroster": "Read as OneRoster 1.2.",
   "links.lists.read_excel": "Read from the sheet {where}.",
+  "links.lists.source": "The school in the list: {name}.",
   "links.lists.faults": "Faults in the list: {n}",
   "links.lists.faults_about": "Nothing will be saved until the file is right. Repair these places and choose the file again.",
   "links.lists.faults_title": "Faults",
