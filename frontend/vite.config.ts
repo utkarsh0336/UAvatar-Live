@@ -11,6 +11,9 @@ export default defineConfig(({ mode, command }) => {
     cacheDir: (env.TRAINER_PAGE || env.SCHOOL_PAGE) && `node_modules/.vite-${env.TRAINER_PAGE || env.SCHOOL_PAGE}`, // of its own, so that it can run beside `npm run dev`
     define: { "import.meta.env.VITE_TRAINER": JSON.stringify(trainer ? "1" : "") },
     // The pages of the schools (school.html, src/school) are a product of their own: `npm run build:school`. The build of the website does not hold them.
+    // The camera of module 10 counts in a worker of its own. Its engine brings a file of its own (wasm), so it is taken as it is and not packed together first.
+    optimizeDeps: { exclude: ["onnxruntime-web"] },
+    worker: { format: "es" },
     build: mode === "school" ? { outDir: "dist-school", rollupOptions: { input: "school.html" } } : undefined,
     server: {
       host: "127.0.0.1",

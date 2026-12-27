@@ -157,7 +157,11 @@ function Screen({ params }: { params: Record<string, string> }) {
   const { t } = useTexts();
   // a question of a quiz in class (module 5) comes with kind "quiz" to the board too: shown over the stage, never with its answer
   const [quiz, setQuiz] = useState<Record<string, unknown> | null | undefined>(undefined);
-  const lesson = useLesson(params.id, "board", (m) => void (m.kind === "quiz" && setQuiz((m.data.question as Record<string, unknown>) ?? null)));
+  const [camera, setCamera] = useState(0); // the camera of the class (module 10) was started or stopped: its sign looks again
+  const lesson = useLesson(params.id, "board", (m) => {
+    if (m.kind === "quiz") setQuiz((m.data.question as Record<string, unknown>) ?? null);
+    if (m.kind === "camera") setCamera((n) => n + 1);
+  });
   // the question shown before this screen opened comes with the first load; the live line brings only what comes after
   useEffect(() => void call<{ question: Record<string, unknown> | null }>("GET", `/learning/lessons/${params.id}/now`).then((r) => setQuiz((q) => (q === undefined ? r.question : q)), () => undefined), [params.id]);
   const [asking, setAsking] = useState(false);
@@ -209,6 +213,7 @@ function Screen({ params }: { params: Record<string, string> }) {
             </p>
           )}
           <div className="cl-screen__do">
+            <Offered name="camera.Sign" session={s.id} turn={camera} />
             {s.state !== "ended" && <Button kind="primary" icon="mic" onClick={() => setAsking(true)}>{t("classroom.ask")}</Button>}
             {s.state !== "ended" && <Button kind="ghost" small onClick={() => setShowCode((v) => !v)}>{showCode ? t("classroom.hide_code") : t("classroom.show_code")}</Button>}
             <Button kind="ghost" small icon="fullscreen" onClick={() => void document.documentElement.requestFullscreen?.()}>{t("classroom.full_screen")}</Button>
@@ -318,11 +323,13 @@ function StudentClass({ params }: { params: Record<string, string> }) {
   const [answer, setAnswer] = useState<{ asked: string; text: string; sure: boolean; practice: string } | null>(null);
   const [quiz, setQuiz] = useState<unknown>(undefined);
   const [sound, setSound] = useState(false);
+  const [camera, setCamera] = useState(0); // as on the big screen
   const [wrong, setWrong] = useState<Refused>();
   const load = useCallback(() => void call<Asked[]>("GET", `/classroom/sessions/${params.id}/my-questions`).then(setMine, () => undefined), [params.id]);
   const lesson = useLesson(params.id, "student", (m: Message) => {
     if (m.kind === "hand") setHand(!!m.data.up);
     if (m.kind === "asked") load();
+    if (m.kind === "camera") setCamera((n) => n + 1);
     // A question of the lesson for everybody: module 5 sends it with classroom.send(..., "quiz", {"question": ...}).
     if (m.kind === "quiz") setQuiz(m.data.question ?? null);
     if (m.kind === "answer" && (m.age ?? 0) < Number(m.data.seconds ?? 0)) {
@@ -354,6 +361,7 @@ function StudentClass({ params }: { params: Record<string, string> }) {
         <Button kind={hand ? "primary" : "secondary"} icon="hand" aria-pressed={hand} onClick={() => void raise()}>{hand ? t("classroom.hand_down") : t("classroom.hand_up")}</Button>
       </PageHead>
       {s.state === "ended" && <Notice kind="info" title={t("classroom.over")} />}
+      <Offered name="camera.Sign" session={s.id} turn={camera} more />
       {quiz != null && (
         <Card title={t("classroom.quiz")}>
           <Offered name="learning.Question" question={quiz} onAnswer={() => setQuiz(null)} otherwise={<p>{t("classroom.quiz_later")}</p>} />
@@ -411,12 +419,14 @@ function Console({ params }: { params: Record<string, string> }) {
   const [ending, setEnding] = useState(false);
   const [saying, setSaying] = useState("");
   const [speaking, setSpeaking] = useState<Record<string, string>>({});
+  const [camera, setCamera] = useState(0); // as on the big screen
   const [, setTick] = useState(0);
   const loadPeople = useCallback(() => void call<Member[]>("GET", `/classroom/sessions/${params.id}/people`).then(setPeople, () => undefined), [params.id]);
   const loadQuestions = useCallback(() => void call<Asked[]>("GET", `/classroom/sessions/${params.id}/questions`).then(setQuestions, () => undefined), [params.id]);
   const lesson = useLesson(params.id, "console", (m) => {
     if (m.kind === "joined" || m.kind === "hand" || m.kind === "hands") loadPeople();
     if (m.kind === "question") (loadQuestions(), loadPeople());
+    if (m.kind === "camera") setCamera((n) => n + 1);
     // A student holds "Ask": only a sign for the teacher. It never stops the lesson.
     if (m.kind === "speaking") setSpeaking((all) => ({ ...Object.fromEntries(Object.entries(all).filter(([p]) => p !== m.data.person)), ...(m.data.on ? { [String(m.data.person)]: String(m.data.name) } : {}) }));
   });
@@ -542,6 +552,7 @@ function Console({ params }: { params: Record<string, string> }) {
                 <Button small kind="ghost" onClick={() => void call<Member[]>("POST", `/classroom/sessions/${s.id}/hands-down`).then(setPeople, setWrong)}>{t("classroom.hands_down")}</Button>
               </div>
             )}
+            <Offered name="camera.Hands" session={s.id} turn={camera} />
             <ul className="cl-seats" aria-label={t("classroom.seat_plan")}>
               {people.map((p) => (
                 <li key={p.person_id} className={`cl-seat ${p.here ? "cl-seat--here" : ""} ${p.hand_up ? "cl-seat--hand" : ""}`}>

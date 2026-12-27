@@ -1,0 +1,59 @@
+import { useEffect, useState } from "react";
+import { call } from "../../kit/api";
+import { link } from "../../kit/router";
+import { useTexts } from "../../kit/texts";
+import { Icon } from "../../kit/ui";
+import "./camera.css";
+
+interface Seen {
+  on: boolean;
+  people: number | null;
+  hands: number | null;
+}
+
+/** Does a camera count in this lesson? Asked when the page opens, when a message of the kind "camera" comes (`turn` counts them), and again and again while it counts:
+ * so the sign also goes when the browser that counted is simply gone. While none counts, once a minute, in case a message was lost. */
+function useSeen(session: string, turn: unknown, every: number) {
+  const [seen, setSeen] = useState<Seen>();
+  const on = !!seen?.on;
+  useEffect(() => {
+    let here = true;
+    const look = () => void call<Seen>("GET", `/camera/sessions/${session}`).then((s) => here && setSeen(s), () => undefined);
+    look();
+    const i = setInterval(look, on ? every : 60_000);
+    return () => ((here = false), clearInterval(i));
+  }, [session, turn, on, every]);
+  return seen;
+}
+
+/** `<Offered name="camera.Sign" session={id} turn={n} />`: for every screen of a lesson. Shows nothing while no camera counts. */
+export function Sign({ session, turn, more }: { session: string; turn?: number; more?: boolean }) {
+  const { t } = useTexts();
+  if (!useSeen(session, turn, 8_000)?.on) return null;
+  return (
+    <p className="cam-here" role="status">
+      <span className="cam-dot" aria-hidden="true" />
+      <span>{t("camera.sign.class")}</span>
+      {more && <a href={link("/camera/sheet")}>{t("camera.sheet.link")}</a>}
+    </p>
+  );
+}
+
+/** `<Offered name="camera.Hands" session={id} turn={n} />`: for the console of the teacher, "3 hands up", and that a camera can be wrong. */
+export function Hands({ session, turn }: { session: string; turn?: number }) {
+  const { t } = useTexts();
+  const seen = useSeen(session, turn, 2_000);
+  if (!seen?.on) return null;
+  return (
+    <div className="cam-console">
+      {seen.people === null || seen.hands === null ? <p><span className="cam-dot" aria-hidden="true" />{t("camera.opening")}</p> : (
+        <p>
+          <Icon name="hand" size={20} />
+          <b>{t("camera.hands", { n: seen.hands })}</b>
+          <span>{t("camera.people", { n: seen.people })}</span>
+        </p>
+      )}
+      <small>{t("camera.console.uncertain")}</small>
+    </div>
+  );
+}

@@ -14,3 +14,18 @@ def test_a_new_package_is_noticed(tmp_path: Path):
         (tmp_path / "node_modules" / name).mkdir(parents=True)
         (tmp_path / "node_modules" / name / "package.json").write_text("{}")
     assert missing(tmp_path) == ["axe-core"]
+
+
+def test_a_pc_without_internet_is_ready_without_the_models_of_the_camera(tmp_path: Path, monkeypatch):
+    from school import prepare
+    from school.modules.camera import models
+
+    monkeypatch.setenv("UAVATAR_CAMERA_MODELS", str(tmp_path))
+    models._checked.clear()
+
+    def no_line(*_, **__):
+        raise OSError("no line")
+    monkeypatch.setattr(models.urllib.request, "urlopen", no_line)
+    said = prepare.camera()
+    assert said.startswith("are missing") and "python -m school.modules.camera fetch" in said
+    models._checked.clear()

@@ -80,12 +80,26 @@ def website() -> str:
     return "loaded"
 
 
+def camera() -> str:
+    """The two small models of the classroom camera (module 10), 9 MB. Without them only the camera is missing, so a PC without internet goes on."""
+    from .modules.camera import models
+
+    if models.ready():
+        return "are there"
+    try:
+        models.fetch()
+        return "loaded"
+    except Exception as e:  # noqa: BLE001
+        return f"are missing ({type(e).__name__}): python -m school.modules.camera fetch"
+
+
 def main() -> None:
     if sys.version_info[:2] != (3, 12):
         sys.exit("The school part is tried out with Python 3.12 only. Use school/setup.ps1 or school/setup.sh: they find it or load it.")
     print(f"  Python packages          {packages()}")
     if "--without-pages" not in sys.argv:
         print(f"  Packages of the website  {website()}")
+        print(f"  Models of the camera     {camera()}")
     print("Ready. In the folder of the repository: python -m school")
 
 
