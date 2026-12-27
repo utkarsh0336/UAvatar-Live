@@ -326,7 +326,8 @@ def _principal(c, me: Person, page: Start, school: dict) -> None:
 
 def _trustee(c, me: Person, page: Start, school: dict) -> None:
     """Totals only: no name of a child, a teacher or a class, as the trustee sees nobody (school/rights.py). A grade with fewer than SMALLEST students is left out,
-    and so are the percentages of a school that small, because they would be the numbers of one or two children."""
+    and so is everything of it: its students, classes, lessons, attendance and answers are in no number of the page, which says only how many students are
+    not counted. The totals are the sums of the grades shown, so that no subtraction gives the numbers of one or two children."""
     n = _school_numbers(c)
     every = [str(r["id"]) for r in c.execute("select id from core.class").fetchall()]
     rows = _classes(c, every)
@@ -341,13 +342,17 @@ def _trustee(c, me: Person, page: Start, school: dict) -> None:
     for g in grades.values():
         g["attendance"], g["right"] = _percent(g["came"], g["expected"]), _percent(g["right_n"], g["marked"])
     shown = [g for g in sorted(grades.values(), key=lambda g: g["grade"]) if g["students"] >= SMALLEST]
-    page.hidden = len(grades) - len(shown)
-    total = _sum(rows, "sessions", "came", "expected", "right_n", "marked")
-    big = n["students"] >= SMALLEST
-    page.numbers = [Number(key="students", n=n["students"]), Number(key="classes", n=n["classes"]), Number(key="teachers", n=n["teachers"]),
+    seen = [g["grade"] for g in shown]
+    counted = c.execute("""select count(distinct x.person_id) filter (where k.grade = any(%(seen)s)) as shown,
+                                  count(distinct x.person_id) filter (where not k.grade = any(%(seen)s) and not exists (
+                                      select 1 from core.class_student y join core.class j on j.id = y.class_id where y.person_id = x.person_id and j.grade = any(%(seen)s))) as left_out
+                           from core.class k join core.class_student x on x.class_id = k.id""", {"seen": seen}).fetchone()
+    page.hidden = counted["left_out"]
+    total = _sum(shown, "classes", "sessions", "came", "expected", "right_n", "marked")
+    page.numbers = [Number(key="students", n=counted["shown"]), Number(key="classes", n=total["classes"]), Number(key="teachers", n=n["teachers"]),
                     Number(key="lessons_3w", n=total["sessions"]),
-                    Number(key="attendance", n=_percent(total["came"], total["expected"]) or 0 if big else 0, of=total["expected"] if big else 0),
-                    Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0 if big else 0, of=total["marked"] if big else 0)]
+                    Number(key="attendance", n=_percent(total["came"], total["expected"]) or 0, of=total["expected"]),
+                    Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0, of=total["marked"])]
     page.steps = [Step(key="school_reports", path="/reports", module=6), Step(key="meet", path="/home/teacher", module=17)]
     page.tables = [Table(kind="grades", rows=shown)]
 

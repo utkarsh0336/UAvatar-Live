@@ -251,7 +251,7 @@
   "home.clip.pause": "השהיה: {name}",
   "home.modules.for_others": "הדפים שלו פתוחים עבור {person}",
   "home.show_all": "הצגת כל {n}",
-  "home.small_hidden": "שכבות עם פחות מ-10 תלמידים אינן מוצגות ({n}), כדי שלא יהיה אפשר לזהות אף ילד.",
+  "home.small_hidden": "תלמידים של שכבות עם פחות מ-10 תלמידים אינם באף אחד מהמספרים האלה, כדי שלא יהיה אפשר לזהות אף ילד או ילדה. לא נספרו: {n}.",
   "home.waits_later": "יגיע בהמשך",
   "home.teacher.made_again": "נוצרת מחדש",
   "home.teacher.says_in_english": "הוא אומר, באנגלית:",

@@ -251,7 +251,7 @@
   "home.clip.pause": "إيقاف: {name}",
   "home.modules.for_others": "صفحاتها مفتوحة أمام {person}",
   "home.show_all": "عرض الكل ({n})",
-  "home.small_hidden": "لا تظهر الطبقات التي فيها أقل من 10 طلاب ({n})، حتى لا يمكن التعرّف على أي طفل.",
+  "home.small_hidden": "طلاب الطبقات التي فيها أقل من 10 طلاب ليسوا في أيٍّ من هذه الأرقام، حتى لا يمكن التعرّف على أي طفل. عدد غير المحسوبين: {n}.",
   "home.waits_later": "يأتي لاحقًا",
   "home.teacher.made_again": "تُصنع من جديد",
   "home.teacher.says_in_english": "يقول، بالإنجليزية:",

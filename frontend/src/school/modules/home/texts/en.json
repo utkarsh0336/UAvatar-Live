@@ -251,7 +251,7 @@
   "home.clip.pause": "Stop: {name}",
   "home.modules.for_others": "Its pages are for {person}",
   "home.show_all": "Show all {n}",
-  "home.small_hidden": "Grades with fewer than 10 students are left out ({n}), so that no child can be recognised.",
+  "home.small_hidden": "Students of grades with fewer than 10 students are in none of these numbers, so that no child can be recognised. Not counted: {n}.",
   "home.teacher.made_again": "Being made again",
   "home.teacher.says_in_english": "He says, in English:",
   "home.teacher.play": "Play",

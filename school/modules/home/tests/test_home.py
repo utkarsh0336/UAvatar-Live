@@ -78,41 +78,79 @@ def test_the_trustee_and_the_platform_see_totals_only(client, as_):
     for name in ("Noam", "Dana Levi", "Karim Mansour", "8A", "Tamar"):
         assert name not in trustee, name
     platform = start(client, as_, "platform@uavatar")
-    assert numbers(platform)["schools"]["n"] == 2 and numbers(platform)["students"]["n"] == 24
+    rows = platform["tables"][0]["rows"]
+    made = [r for r in rows if r["name"] in ("Haifa Practice School", "Bergen Practice School")]  # other modules' tests may have made schools of their own
+    assert len(made) == 2 and sum(r["students"] for r in made) == 24
+    assert numbers(platform)["schools"]["n"] == len(rows) and numbers(platform)["students"]["n"] == sum(r["students"] for r in rows)
     assert "Noam" not in json.dumps(platform) and "Dana Levi" not in json.dumps(platform)
 
 
 @pytest.fixture
 def twice():
-    """For one test: Noam (student1) also sits in 8B, and a class 9S of grade 9 has one student, student12."""
+    """For one test: Noam (student1) also sits in 8B."""
     from school import db
     with db.pool().connection() as c:
         school = c.execute("select id from core.school where name = 'Haifa Practice School'").fetchone()["id"]
-        b = c.execute("select id, year_id from core.class where school_id = %s and name = '8B'", (school,)).fetchone()
-        noam, lone = (c.execute("select id from core.person where lower(email) = %s", (f"{who}@haifa.example",)).fetchone()["id"] for who in ("student1", "student12"))
-        small = c.execute("insert into core.class (school_id, year_id, grade, name) values (%s, %s, 9, '9S') returning id", (school, b["year_id"])).fetchone()["id"]
-        c.execute("insert into core.class_student (class_id, person_id, school_id) values (%s, %s, %s), (%s, %s, %s)", (b["id"], noam, school, small, lone, school))
+        b = c.execute("select id from core.class where school_id = %s and name = '8B'", (school,)).fetchone()["id"]
+        noam = c.execute("select id from core.person where lower(email) = 'student1@haifa.example'").fetchone()["id"]
+        c.execute("insert into core.class_student (class_id, person_id, school_id) values (%s, %s, %s)", (b, noam, school))
     yield
     with db.pool().connection() as c:
-        c.execute("delete from core.class where id = %s", (small,))
-        c.execute("delete from core.class_student where class_id = %s and person_id = %s", (b["id"], noam))
+        c.execute("delete from core.class_student where class_id = %s and person_id = %s", (b, noam))
 
 
-def test_people_in_two_classes_are_counted_once_and_small_groups_stay_hidden(client, as_, twice):
+def test_people_in_two_classes_are_counted_once(client, as_, twice):
     parent = start(client, as_, "parent@haifa")
     assert numbers(parent)["children"]["n"] == 1 and [r["name"] for r in parent["tables"][0]["rows"]] == ["Noam"]
     assert numbers(parent)["came"]["n"] == 1, "the one lesson of 8A, counted once"
     assert parent["tables"][0]["rows"][0]["class_name"] == "8A, 8B"
     assert numbers(start(client, as_, "teacher@haifa"))["my_students"]["n"] == 12, "12 different students, though Noam sits in two classes"
     trustee = start(client, as_, "trustee@haifa")
-    assert [g["grade"] for g in trustee["tables"][0]["rows"]] == [8] and trustee["hidden"] == 1, "grade 9 has one student: its numbers would be his"
-    assert numbers(trustee)["students"]["n"] == 12
+    assert numbers(trustee)["students"]["n"] == 12 and trustee["tables"][0]["rows"][0]["students"] == 12 and trustee["hidden"] == 0
+
+
+@pytest.fixture
+def nour():
+    """For one test: student12 (Nour) leaves 8B for a class 9S of grade 9, alone, with one ended lesson where she joined and gave 4 answers, 3 of them right."""
+    from school import db
+    with db.pool().connection() as c:
+        school = c.execute("select id from core.school where name = 'Haifa Practice School'").fetchone()["id"]
+        b = c.execute("select id, year_id from core.class where school_id = %s and name = '8B'", (school,)).fetchone()
+        her = c.execute("select id from core.person where lower(email) = 'student12@haifa.example'").fetchone()["id"]
+        subject = c.execute("select id from core.subject where school_id = %s limit 1", (school,)).fetchone()["id"]
+        small = c.execute("insert into core.class (school_id, year_id, grade, name) values (%s, %s, 9, '9S') returning id", (school, b["year_id"])).fetchone()["id"]
+        c.execute("delete from core.class_student where class_id = %s and person_id = %s", (b["id"], her))
+        c.execute("insert into core.class_student (class_id, person_id, school_id) values (%s, %s, %s)", (small, her, school))
+        lesson = c.execute("""insert into core.session (school_id, class_id, subject_id, state, planned_at, started_at, ended_at)
+                              values (%s, %s, %s, 'ended', now() - interval '2 days', now() - interval '2 days', now() - interval '2 days' + interval '40 minutes') returning id""",
+                           (school, small, subject)).fetchone()["id"]
+        c.execute("insert into core.event (school_id, kind, session_id, person_id) values (%s, 'student.joined', %s, %s)", (school, lesson, her))
+        for right in (True, True, True, False):
+            c.execute("insert into core.event (school_id, kind, session_id, person_id, data) values (%s, 'answer.given', %s, %s, %s)",
+                      (school, lesson, her, json.dumps({"right": right})))
+    yield
+    with db.pool().connection() as c:
+        c.execute("delete from core.class where id = %s", (small,))
+        c.execute("insert into core.class_student (class_id, person_id, school_id) values (%s, %s, %s)", (b["id"], her, school))
+
+
+def test_a_trustee_sees_totals_of_the_shown_grades_only(client, as_, nour):
+    trustee = start(client, as_, "trustee@haifa")
+    rows, got = trustee["tables"][0]["rows"], numbers(trustee)
+    assert [g["grade"] for g in rows] == [8] and trustee["hidden"] == 1, "grade 9 has one student: she is counted nowhere, the page says only that one is left out"
+    shown = {k: sum(g[k] for g in rows) for k in ("students", "classes", "sessions", "came", "expected", "right_n", "marked")}
+    assert shown["students"] == 11 and shown["sessions"] >= 1
+    assert got["students"]["n"] == shown["students"] and got["classes"]["n"] == shown["classes"] and got["lessons_3w"]["n"] == shown["sessions"]
+    assert got["attendance"]["of"] == shown["expected"] and got["attendance"]["n"] == round(100 * shown["came"] / shown["expected"])
+    assert got["right"]["of"] == shown["marked"] and got["right"]["n"] == round(100 * shown["right_n"] / shown["marked"])
+    assert "9S" not in json.dumps(trustee) and "Nour" not in json.dumps(trustee)
 
 
 def test_a_trustee_of_a_tiny_school_sees_no_percentages(client, as_, monkeypatch):
     monkeypatch.setattr(api, "SMALLEST", 100)
     trustee = start(client, as_, "trustee@haifa")
-    assert numbers(trustee)["attendance"]["of"] == 0 and numbers(trustee)["right"]["of"] == 0 and trustee["tables"][0]["rows"] == [] and trustee["hidden"] == 1
+    assert numbers(trustee)["attendance"]["of"] == 0 and numbers(trustee)["right"]["of"] == 0 and trustee["tables"][0]["rows"] == [] and trustee["hidden"] == 12
+    assert numbers(trustee)["students"]["n"] == 0 and numbers(trustee)["lessons_3w"]["n"] == 0
 
 
 def test_steps_lead_to_real_pages_or_say_which_module_brings_them(client, as_):
