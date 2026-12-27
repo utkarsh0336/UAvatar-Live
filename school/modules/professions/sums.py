@@ -33,7 +33,7 @@ IS = {"is", "הוא", "היא", "هو", "هي"}
 ENDS = set("so then therefore thus hence and because אז לכן ולכן וגם כי اذن اذا فان لان".split())  # a new line of thought: like a comma
 # Words around a sum that change nothing in it. A word that is not here (not, half, twice, more, wrong, why ...) ends the reading.
 AROUND = set("""solve please pls find calculate compute what whats what's which the value of answer solution equation how much can you could would me us for to this that it its it's in with work out if when where given
-let let's lets eitan hi hello hey show tell do does i we get got think right correct true check whether be must my our ok okay thanks thank here help number unknown root satisfy satisfies fit fits
+let let's lets eitan hi hello hey show tell do does i we get got think right correct true check whether be must my our ok okay thanks thank here help number behind hiding hidden unknown root satisfy satisfies fit fits
 פתור פתרי פתרו פתרון הפתרון לפתור נא בבקשה מצא מצאי מצאו חשב חשבי חשבו מה מהו מהי כמה זה זו זאת את של הערך ערך ערכו התשובה תשובה תשובתי האם אם כאשר נכון המשוואה משוואה במשוואה עבור לי לנו אפשר תוכל איתן שלום היי תודה בדוק בדקו לבדוק יוצא יצא קיבלתי שלי גם
 حل احسب اوجد جد ما ماذا كم هل من فضلك قيمة القيمة الجواب الاجابة جوابي الحل ان كان كانت عندما في المعادلة معادلة لي لنا يمكنك صحيح الصحيح مرحبا شكرا تحقق اجابتي""".split())
 ASKS = set("what whats what's how mean means meaning מה מהו מהי כמה פירוש אומר הפירוש ما ماذا كم معنى يعني".split())
@@ -481,8 +481,9 @@ def look(text: str, riddle: str = "3x + 5 = 20") -> Look | None:
     claims = [e.claim for e in equations if e.claim is not None]
     tasks = [e for e in equations if e.claim is None and any(t.kind == "letter" for t in e.tokens)]
     numeric = [e for e in equations if not any(t.kind == "letter" for t in e.tokens)]
-    bare = [s.b for s, ts in alone if all(t.kind == "number" or t.value == "-" for t in ts)]
-    worked = [(s, ts) for s, ts in alone if not all(t.kind == "number" or t.value == "-" for t in ts)]
+    only = lambda ts: ts[-1].kind == "number" and (len(ts) == 1 or len(ts) == 2 and ts[0].value == "-")  # one number, with its own minus or without; 20 - 5 is a sum
+    bare = [s.b for s, ts in alone if only(ts)]
+    worked = [(s, ts) for s, ts in alone if not only(ts)]
 
     if numeric:  # 2 + 2 = 5
         if len(pieces) != 1:
@@ -502,7 +503,7 @@ def look(text: str, riddle: str = "3x + 5 = 20") -> Look | None:
             raise NotSure
         side, ts = worked[0]
         if not any(t.kind == "letter" for t in ts):  # 12 + 7
-            if claim is not None:
+            if claim is not None or sum(t.kind == "number" for t in ts) < 2:  # "+5"
                 raise NotSure
             return _checked(replace(out, kind="value", equation=written(ts, decimals), value=n(side.b)), "")
         if claim is not None and claims:  # what is 3x + 5 if x = 5
