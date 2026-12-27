@@ -74,13 +74,17 @@ export function Panel({ close, page, student }: { close?: () => void; page?: boo
         <p className="ac-note">{t("access.simple.about")}</p>
       </section>
 
-      <p className={`ac-kept${waits ? " ac-kept--waits" : ""}`} role="status">
-        {waits && <Icon name="alert" size={18} />}
-        {t(standing === "kept" && student ? "access.standing.kept_student" : `access.standing.${standing}`)}
-      </p>
-      <div className="ac-panel__end">
+      {student && <p className="ac-note">{t("access.private")}</p>}
+      <div className="ac-panel__more">
         <Button onClick={() => standard({ ...said, saved: t("access.back_done") })} disabled={!chosen}>{t("access.back")}</Button>
         {!page && <a className="uav-btn uav-btn--ghost" href="#/access" onClick={close}>{t("access.more")}</a>}
+      </div>
+      {/* in the dialog this line stays in sight: whether it is kept, and the way out */}
+      <div className="ac-panel__end">
+        <p className={`ac-kept${waits ? " ac-kept--waits" : ""}`} role="status">
+          {waits && <Icon name="alert" size={18} />}
+          <span>{t(`access.standing.${standing}`)}</span>
+        </p>
         {close && <Button kind="primary" onClick={close}>{t("access.done")}</Button>}
       </div>
     </div>

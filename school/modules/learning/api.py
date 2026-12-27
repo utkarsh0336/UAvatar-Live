@@ -159,6 +159,7 @@ class QuizRow(BaseModel):
     started: bool = False
     sent: bool = False
     points: float | None = None
+    more_time: float | None = 1.0  # his own time is minutes times this; None: no time limit for him (module 8)
 
 
 class QuizQuestion(BaseModel):
@@ -514,13 +515,15 @@ def quizzes(me: Person = need("teacher", "school_admin", "student")) -> list[Qui
                                                  (select count(*) from learning.answer a join lateral ({CURRENT} where m.answer_id = a.id order by m.answer_id, m.at desc) m on true
                                                   where a.quiz_id = z.id and not m.final) as waiting) n
                                  order by z.made_at desc limit 300""", {"k": mine}).fetchall()
-        return c.execute(f"""select * from ({QUIZ} where z.class_id = any(%(k)s::uuid[]) and z.state <> 'ready') z,
+        rows = c.execute(f"""select * from ({QUIZ} where z.class_id = any(%(k)s::uuid[]) and z.state <> 'ready') z,
                              lateral (select exists (select from learning.attempt t where t.quiz_id = z.id and t.person_id = %(me)s)
                                                or exists (select from learning.answer a where a.quiz_id = z.id and a.person_id = %(me)s) as started,
                                              exists (select from learning.attempt t where t.quiz_id = z.id and t.person_id = %(me)s and t.sent_at is not null) as sent,
                                              case when z.released_at is not null then (select coalesce(sum(m.points), 0)::float from learning.answer a
                                                join lateral ({CURRENT} where m.answer_id = a.id order by m.answer_id, m.at desc) m on true where a.quiz_id = z.id and a.person_id = %(me)s) end as points) n
                              order by z.state = 'closed', z.made_at desc limit 300""", {"k": mine, "me": me.id}).fetchall()
+        factor = more_time(c, me)
+        return [r | {"more_time": factor} for r in rows]
 
 
 @router.post("/quizzes", status_code=201)
@@ -638,9 +641,9 @@ def mine(c: psycopg.Connection, me: Person, quiz: dict) -> Mine:
     turn = attempt(c, me, quiz)
     up_to = quiz["shown"] if quiz["place"] == "class" and quiz["state"] == "open" else None
     given = c.execute("select question_id, given, way, at from learning.answer where quiz_id = %s and person_id = %s", (str(quiz["id"]), me.id)).fetchall()
-    row = QuizRow(**quiz, started=bool(turn) or bool(given), sent=bool(turn and turn["sent_at"]))
+    row = QuizRow(**quiz, started=bool(turn) or bool(given), sent=bool(turn and turn["sent_at"]), more_time=more_time(c, me))
     return Mine(quiz=row, items=items(c, quiz["id"], keys=False, up_to=up_to), answers={str(g["question_id"]): {"given": g["given"], "way": g["way"]} for g in given},
-                until=turn["until"] if turn else None, started_at=turn["started_at"] if turn else None, more_time=more_time(c, me), now=datetime.now(UTC))
+                until=turn["until"] if turn else None, started_at=turn["started_at"] if turn else None, more_time=row.more_time, now=datetime.now(UTC))
 
 
 @router.get("/quizzes/{id}/play")

@@ -15,6 +15,7 @@
   "learning.marks_n.other": "{n} marks",
   "learning.minutes_n.one": "{n} minute",
   "learning.minutes_n.other": "{n} minutes",
+  "learning.no_clock": "no time limit for you",
   "learning.papers_n.one": "{n} paper",
   "learning.papers_n.other": "{n} papers",
   "learning.n_of": "{n} of {of}",

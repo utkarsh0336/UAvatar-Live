@@ -410,14 +410,15 @@ def test_more_time_chosen_after_the_start_counts_at_once(client, as_, made, monk
     def left():
         now = client.get(f"/learning/quizzes/{quiz['id']}/play", headers=as_(S)).json()
         return now["until"] and round((datetime.fromisoformat(now["until"]) - datetime.fromisoformat(now["now"])).total_seconds() / 60)
-    assert left() == -2
+    listed = lambda: next(q for q in client.get("/learning/quizzes", headers=as_(S)).json() if q["id"] == quiz["id"])["more_time"]  # noqa: E731
+    assert left() == -2 and listed() == 1.0
     help["more_time"] = 1.5
-    assert left() == 3
+    assert left() == 3 and listed() == 1.5, "the list of his quizzes says his own time too"
     assert give(client, as_, quiz, quiz["items"][0]).json()["late"] is False
     help["more_time"] = 2.0
     assert left() == 8
     help["more_time"] = None
-    assert left() is None, "no clock"
+    assert left() is None and listed() is None, "no clock"
     with db.pool().connection() as c:
         c.execute("update learning.attempt set started_at = now() - interval '3 hours', until = now() - interval '2 hours' where quiz_id = %s", (quiz["id"],))
     assert give(client, as_, quiz, quiz["items"][1]).json()["late"] is False, "no limit: three hours later it still counts"

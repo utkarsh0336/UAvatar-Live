@@ -64,7 +64,7 @@ export function MyQuizzes() {
               <h2><Said text={q.title} lang={q.language} /></h2>
               <p className="ln-muted">
                 {t("learning.questions_n", { n: q.questions })}
-                {q.minutes ? ` · ${t("learning.minutes_n", { n: q.minutes })}` : ""}
+                {q.minutes ? ` · ${q.more_time === null ? t("learning.no_clock") : t("learning.minutes_n", { n: Math.round(q.minutes * q.more_time) })}` : ""}
                 {q.due_at ? ` · ${t("learning.due", { date: date(q.due_at) })}` : ""}
               </p>
               {marks ? <p className="ln-score">{t("learning.n_of", { n: q.points!, of: q.marks })}</p> : q.state === "closed" || q.sent ? <p className="ln-muted">{t("learning.mine.wait_marks")}</p> : null}
@@ -202,6 +202,7 @@ export function Play({ params }: { params: Record<string, string> }) {
       <div className="ln-play">
         <Progress label={t("learning.play.answered", { n: done, of: q.questions })} value={done} max={q.questions} />
         {left !== null && !closed && <p className={`ln-time ${left < 120000 ? "ln-time--short" : ""}`} role="timer" aria-live={left < 120000 ? "polite" : "off"}>{t("learning.play.left", { n: Math.max(1, Math.ceil(left / 60000)) })}</p>}
+        {q.minutes && left === null && !closed && q.place === "home" && <p className="ln-time">{t("learning.no_clock")}</p>}
         {over && <Notice kind="warning" title={t("learning.play.over")} />}
         {q.sent && <Notice kind="good" title={t("learning.play.handed_in")}><p>{t("learning.play.no_marks_yet")}</p><a className="uav-btn uav-btn--secondary" href={link("/learning/mine")}>{t("learning.play.back")}</a></Notice>}
         {q.state === "closed" && !q.sent && <Notice kind="info" title={t("learning.play.closed")} />}

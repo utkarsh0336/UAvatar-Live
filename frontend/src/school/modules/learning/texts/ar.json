@@ -31,6 +31,7 @@
   "learning.minutes_n.few": "{n} دقائق",
   "learning.minutes_n.many": "{n} دقيقة",
   "learning.minutes_n.other": "{n} دقيقة",
+  "learning.no_clock": "بلا حد زمني لك",
   "learning.papers_n.zero": "لا أوراق أسئلة",
   "learning.papers_n.one": "ورقة أسئلة واحدة",
   "learning.papers_n.two": "ورقتا أسئلة",
