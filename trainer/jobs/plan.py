@@ -21,6 +21,9 @@ MEMORY_GB = {"look.train": 12, "voice.train": 16, "face.film": 24}  # all others
 # 310 seconds for 17 pictures and 740 for 81, about the average over all 96. The voice: prompt 11 (1.7 s for one sentence and about 1 s to hear it; the training
 # calculated from four steps). What is not in here it cannot do yet.
 ON_DESKTOP = {"picture.make": 130, "pose.make": 130, "clip.make": 620, "voice.make": 45, "voice.read": 400, "voice.train": 500, "voice.prove": 90, "lesson.make": 180}
+# On Modal (RTX PRO 6000, the whole Wan2.2 with 20 steps and guidance, made at 960 and made small again): b took 50 to 300 s for each clip at 640 with everything, about 160 on
+# average; the model is about two thirds of it, and at 960 it takes 3 to 3.5 times as long
+ON_MODAL = {"clip.make": 420}
 GUESS = {"clip.make": 4}  # so many tries until one is good; all others one
 MOST_TRIES = {"clip.make": load("checks")["tries"]["clip"]}  # then it is given up; all others 4
 # Where a pose begins at a real place (steps/poses.py): the photos that show nearly this pose, with a straight head. The other poses begin with "write2".
@@ -54,7 +57,9 @@ def there(a: Avatar, place: PlaceId) -> set[str]:
 
 def seconds(kind: str, place: PlaceId) -> float:
     """Expected for one job. In practice mode one job stands for all the tries that a good clip needs."""
-    return ON_DESKTOP.get(kind, 0) if place == "desktop" else SECONDS[kind] * (GUESS.get(kind, 1) if place == "practice" else 1)
+    if place == "desktop":
+        return ON_DESKTOP.get(kind, 0)
+    return ON_MODAL.get(kind, SECONDS[kind]) if place == "modal" else SECONDS[kind] * (GUESS.get(kind, 1) if place == "practice" else 1)
 
 
 def until_good(kind: str, place: PlaceId) -> float:

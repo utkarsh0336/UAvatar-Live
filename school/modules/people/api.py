@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
 from school import db, events, ids, people
+from school.offers import ask
 from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import port, practice
@@ -28,7 +29,7 @@ from . import guard
 
 router = APIRouter()
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
-FACTOR_ROLES = frozenset({"teacher", "school_admin", "platform_admin"})  # PDF 9.1: multi-factor authentication for administrators and staff
+FACTOR_ROLES = frozenset({"teacher", "school_admin", "platform_admin"})  # PDF 9.1: whoever works for a school or for UAvatar signs in with a second factor
 LIFE = {"in": timedelta(hours=12), "factor": timedelta(minutes=5), "enrol": timedelta(minutes=15)}
 IDLE = timedelta(hours=2)  # a session that was not used for so long ends
 START_DAYS = 14  # how long a card or an invitation can be used
@@ -270,7 +271,8 @@ def practising() -> list[Practising]:
     if not practice():
         return []
     from school.demo import SCHOOLS
-    emails = [f"{who}@{key}.example" for key in SCHOOLS for who in PRACTICE] + ["platform@uavatar.example"]
+    keys = [*SCHOOLS, *ask("home.practice_schools", stand_in=[])]  # module 17 builds Cedar Hill by itself
+    emails = [f"{who}@{key}.example" for key in keys for who in PRACTICE] + ["platform@uavatar.example"]
     with db.platform() as c:
         schools = {str(r["id"]): r["name"] for r in c.execute("select id, name from core.school").fetchall()}
     with db.door() as c:

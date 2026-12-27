@@ -18,7 +18,7 @@ Read this once completely. It saves you from building something that is there, a
 | U Avatar IDs | made by the database; `ids.tidy(typed)` reads what a person typed | `school/ids.py` |
 | Something of another module | `ask("licences.allows", c, me.school_id, "session", stand_in=True)` | `school/offers.py` |
 | A part of a page of another module | `<Offered name="access.Captions" … otherwise={…} />` | `frontend/src/school/kit/offers.tsx` |
-| Calls from a page | `useCall<T>("/learning/quizzes")`, `call("POST", …)` | `frontend/src/school/kit/api.ts` |
+| Calls from a page | `useCall<T>("/learning/quizzes")`, `call("POST", …)`; with the address written out there: `school/tests/test_pages.py` reads the source and goes red when the service has no such call or `go()` leads to no page | `frontend/src/school/kit/api.ts` |
 | Texts, dates, numbers | `const { t, date } = useTexts()`; with a number `t("quiz.left", { n })` | `frontend/src/school/kit/texts.ts` |
 | Buttons, fields, tables, dialogs, states | the parts of the kit | `frontend/src/school/kit/ui.tsx` |
 | Tabs, choosing files, progress, long lists, the message after saving, charts, mathematics left to right | `<Tabs>`, `<FileDrop>` with `upload(path, files, { progress })`, `<Progress>`, `<Pager>` with `pageCount`/`pageOf`, `tell(t("kit.saved"))`, `<BarChart>`, `<Formula>`/`ltr()`; all of them at work on the page "Languages", every state on `/languages/parts` | `frontend/src/school/kit/ui.tsx`, `api.ts`; rules of language in `docs/school/GLOSSARY.md` |
@@ -48,24 +48,36 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `masters.allowed(c, avatar_id, text, language)` | M03, 3.8 | `{"ok": bool, "say": str}` | `{"ok": True, "say": ""}` |
 | `knowledge.search(c, text, subject_id, grade, language, n=5, avatar_id=None)` | M04, 4.2 | list of `{"text", "book", "page", "lesson_id"}`, best first, only approved. With `avatar_id`: only from the sets attached to that avatar, none without a set | `[]` |
 | `knowledge.answer(c, question, lesson_id=None, language="en", level=0.5, before=[], avatar_id=None)` | M04, 4.3 | `{"kind", "sure", "sentences", "side_note", "sources", "to_teacher"}`, as in docs/avatar-trainer/KNOWLEDGE.md; `to_teacher` true: the classroom (M02) hands the question to the human teacher. A sum ("Solve 3x + 5 = 20") is worked out with SymPy, source "SymPy". With `avatar_id`: only from the sets attached to that avatar; without a set `sure` is False and the sentence says that he has no lessons yet | `{"kind": "about the lesson", "sure": False, "sentences": [], "side_note": "", "sources": []}` |
-| `knowledge.sets(c, avatar_id)` | M04, 4.1 | list of `{"id", "name", "subject", "grade", "language", "version", "books": [{"id", "title", "pages"}]}`: the sets attached to that avatar (`core.avatar.id` or its `trainer_id`), only approved books | `[]` |
+| `knowledge.sets(c, avatar_id)` | M04, 4.1 | list of `{"id", "name", "subject", "grade", "language", "version", "books": [{"id", "title", "pages", "licence", "allowed_by"}]}`: the sets attached to that avatar (`core.avatar.id` or its `trainer_id`), only approved books | `[]` |
 | `knowledge.chapter(c, book_id, first_page=None, last_page=None, avatar_id=None)` | M04, 4.1 | list of `{"text", "book", "page", "paragraph"}` in the order of the book; only an approved book, and with `avatar_id` only one of its attached sets | `[]` |
+| `knowledge.forget_avatar(c, avatar, *, by, person_id=None, ref="")` | M04, 4.1 (made by M19) | only for the studio's delete (M19), by the maker or UAvatar's admin, with the connection of that delete: every set attached to the avatar (its name in module 1) is detached in the same transaction, and one line `knowledge.avatar_deleted` goes into the knowledge log (sets, who; `ref` instead of the name); gives the number of sets. No route of its own | `0` |
 | `lessons.for_door(c, topic, level, language, set_ids)` | M21, 4.4 | an approved lesson in the form `Lesson` of `trainer/contract/openapi.json` that was made from one of these sets, as a dictionary, or `None`; `topic` may be `lesson:<id>` | `None`: the door says that there is no lesson for this topic yet |
 | `studio.all_avatars(c)` | M19, 19.1 | for the page "Knowledge admin" only, with `db.platform()`: list of `{"trainer_id", "name", "maker", "school", "state", "made_at"}` of all avatars made in the studio | `[]`: the page shows the avatars of `core.avatar` |
-| `learning.topics(c, subject_id, grade=None)` | M05, first hour | list of `{"code", "name", "grade"}` | the three topics of `demo.py` |
+| `learning.topics(c, subject_id, grade=None, language="en")` | M05, first hour | list of `{"code", "name", "grade"}`, the name in that language | the three topics of `demo.py` |
+| `learning.marks(c, people)` | M05, review 3 | list of `{"person", "quiz", "question", "right"}`: only of quizzes whose marks the teacher gave out, each answer with its newest mark (the teacher's word). An answer to a quiz that is missing here is answered and waiting: module 6 counts its right and wrong only from this | `[]`: every answer to a quiz waits |
 | `reports.levels(c, student_id)` | M06, 6.1 | `{topic code: {"level": 0 to 1, "answers": n}}`; fewer than 5 answers: the topic is missing | `{}` |
 | `reports.pdf(html, landscape=False)` | M06, 6.4 | bytes of a PDF, A4 | `None`: the browser prints |
+| `reports.trustee_classes(c, since, until=None)` | M06, 6.4 | for the trustee: `{class id: {"lessons", "present", "expected", "answers", "right", "wrong"}}` of the days that are over from `since` (a date) to `until` (default yesterday at the school), as module 6 kept each day the first time it was asked for. `lessons`: all lessons held; the rest only of lessons with at least ten students there and ten who answered. A late mark or answer never changes them | `{}` |
 | `access.settings(c, person_id)` | M08, 8.2 | `{"captions": {...}, "text_size": 1.0, "contrast": False, "more_time": 1.0, "speech": 1.0, "simple": False, "answer_by": [...]}` | `{}` |
 | `box.mode(c, session_id)` | M09, 9.3 | `online`, `weak` or `offline` | `"online"` |
-| `licences.allows(c, school_id, what)` | M12, 12.1 | True for `session`, `student`, `camera`, `assistant`, `api` | `True` in practice |
+| `licences.allows(c, school_id, what)` | M12, 12.1 | True for `session`, `student`, `camera`, `assistant`, `api`, and the other switches `quizzes`, `reports`, `offline`, `knowledge_office`. `c` is a connection of that school. Ask it before each start of a lesson (`session`), not only when it is planned, and before each new student. "Today" is the school's own day in its time zone. An ended licence closes new lessons and students, never old data; a switch is off until UAvatar switches it on (camera, assistant, api and knowledge_office also in practice) | `True` in practice |
+| `licences.switched(c, school_id, key)` | M12, 12.2 | True when UAvatar switched this function on for the school, without asking the plan. `knowledge_office` stays off until the owner gives that right (then `rights.may_manage_knowledge` may ask it) | `False` |
+| `licences.state(c, school_id)` | M12, 12.1 | `{"state": "none", "future", "active", "ending" or "ended", "plan", "until", "seats", "students", "open_until", "practice"}`, without a price: for start pages | `{"state": "none", ...}` |
 | `machines.face(c, session_id)` | M15, 15.2 | `{"state": "starting", "ready", "waiting" or "none", "address": str, "wait": seconds}` | `{"state": "none", "address": "", "wait": 0}`: the practice teacher |
+| `machines.health(c, school_id)` | M15, 15.1 | `"good"`, `"warning"`, `"bad"` or `"unknown"`: the health of the services of this school, for the page of all schools (M12). `c` is a connection of `db.platform()` | `"unknown"` |
 | `safety.keep_days(kind)` | M14, 14.1 | days until deletion | `365` |
 | `languages.of(c, person_id)` | M07, 7.1 | `"en"`, `"he"` or `"ar"`: the language in which this person reads the pages and the avatar speaks with him (his choice on the page "Languages", else his own, else that of the school) | `"en"` |
+| `home.practice_schools()` | M17, 17.3 | the keys of the practice schools that module 17 builds by itself, e.g. `["cedar"]`: their people are `principal@cedar` and so on; only on a PC | `[]` |
 | `<module>.export_person(c, person_id)` | every module with data of a person | a dictionary with everything it holds about him | `{}` |
 | `classroom.send(c, session_id, kind, data, to="all")` | M02, 2.1 | sends to the screens of a session: `all`, `teacher`, `students` or one person's id | `None` |
 | `<Offered name="access.Captions" text lang />` | M08, 8.1 | captions as the student has set them | the text in a `<p>` |
 | `<Offered name="learning.Question" question onAnswer />` | M05, 5.1 | one question with all ways to answer | nothing |
+| `<Offered name="learning.Board" question />` | M05, 5.1 | the question of a quiz in class for the big screen (`classroom.send(..., "quiz", {"question": ...}, to="board")`), never with its key; `question` null: nothing. A screen that opens later asks `GET /learning/lessons/{session}/now` for the question shown now (`{"question": ... | null}`), since the live line brings only what comes after | nothing |
 | `<Offered name="classroom.Live" session />` | M02, 2.4 | the running lesson: board, captions, teacher | the text "The lesson is not running" |
+
+### Answers made without a line (M05 now, M09 later)
+
+Module 5 keeps its own small queue until module 9 has the general one: the page keeps every answer in `localStorage` under `uav-learning-<quiz id>` (`outbox`: answers not yet sent; `refused`: answers the service did not take, shown to the student with the reason; `late`: ids the service took as late) and sends each with an id that the page made, so that one sent twice counts once. With each answer go `made_after` (seconds since the start that the service gave, `started_at` of `/learning/quizzes/{id}/play`, counted with the clock of the service) and `language` (of the page). The service never drops an answer that comes late: it keeps it with `late` (`time`, `closed`, `handed_in`) and the teacher decides. To move over to module 9: put `POST /learning/quizzes/{id}/answers` with that body into its queue as it is, keep the id and `made_after` unchanged, and treat a `409` as an answer to show to the student, never one to drop; then the outbox of module 5 can go.
 
 ## 3. The avatar
 
@@ -88,6 +100,7 @@ Module 1 lives in `trainer/` with rules, calls and a service of its own (port 87
 - **The one place that decides:** `rights.may_manage_knowledge(me, school_id=None)` and, for the calls, `me: Person = rights.knowledge_admin()`. The switch `rights.KNOWLEDGE_BY_SCHOOL_OFFICE` gives the right later to the office of each school, for its own school only (PDF 2.3), without building anything again.
 - **An avatar answers only from the sets attached to it** (`avatar_id` in `knowledge.search` and `knowledge.answer`, `avatar` in the two doors of KNOWLEDGE.md). Without a set it says that it has no lessons yet, and teaches nothing.
 - **A teacher** chooses among the lessons of the attached sets (PDF 2.2) and may hand in material of his own as a proposal, which the admin accepts or refuses (PDF 4.2).
+
 
 ## 6. Parts with numbers of their own (27 December 2026)
 

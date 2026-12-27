@@ -46,5 +46,8 @@
   "problem.no_right": "אין לכם הרשאה לפעולה הזאת.",
   "problem.no_line": "אין חיבור. בדקו את האינטרנט ונסו שוב.",
   "problem.mistake": "משהו השתבש אצלנו. נסו שוב.",
-  "problem.no_call": "זה לא קיים."
+  "problem.wrong_input": "משהו בטופס לא מולא נכון. בדקו את השדות ושלחו שוב.",
+  "problem.wrong_field": "השדה ”{field}“ לא מולא נכון. בדקו אותו ושלחו שוב.",
+  "problem.no_call": "זה לא קיים.",
+  "problem.not_ready": "החלק הזה של בית הספר עדיין לא מוכן."
 }

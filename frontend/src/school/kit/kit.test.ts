@@ -73,9 +73,12 @@ test("keepMath(): 100,000 signs, also the worst ones, in less than 50 ms; a long
   const worst = [fill("א x", ")"), fill("א ", "(", "x"), fill("א x", "."), fill("א x", " ", "y"), fill("א x", "]"), fill("", "א 1 = 2, ")];
   keepMath(worst[0]); // the first call also builds the patterns
   for (const text of worst) {
-    const start = performance.now();
-    const out = keepMath(text);
-    const took = performance.now() - start;
+    let out = "", took = Infinity;
+    for (let n = 0; n < 3; n++) { // the fastest of three counts: another program on this PC must not make it red
+      const start = performance.now();
+      out = keepMath(text);
+      took = Math.min(took, performance.now() - start);
+    }
     assert.ok(took < 50, `${took.toFixed(1)} ms for ${JSON.stringify(text.slice(0, 6))}…`);
     assert.equal(out.replace(/[\u2066\u2069]/g, "").replace(/\u00a0/g, " "), text, "nothing but the marks and the spaces that do not break");
   }

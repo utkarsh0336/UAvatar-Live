@@ -72,6 +72,13 @@ MODELS = {  # by the id in trainer/data/models.json
     "between": Model("RIFE-4.25", "mlx-community/RIFE-4.25", "6b650eaa5664aab280119511fe944861491aa15e", ("config.json", "model.safetensors"), "mit", "finish", 3.0),
     "tip": Model("SAM-2.1-small", "facebook/sam2.1-hiera-small", "ee5bba1d82bb8749febdf90f45e84b687142ba03",
                  ("config.json", "model.safetensors", "preprocessor_config.json", "processor_config.json", "video_preprocessor_config.json"), "apache-2.0", "finish", 3.0),
+    # His films for the known sentences of a lesson (steps/speaking_program.py): the code and the weights that ran in this repository on 22 December 2026 (docs/STATUS.md, Phase 3
+    # Run A). It runs in the Python of the live face: the program says how. The pages: "apache-2.0" and "mit"
+    "speaking": Model("SoulX-FlashTalk-14B", "Soul-AILab/SoulX-FlashTalk-14B", "f3fda6499a6022862cadd39fc41ae63b64706e1b",
+                      ("*.safetensors", "*.json", "*.pth", "google/*", "xlm-roberta-large/*", "LICENSE.txt"), "apache-2.0", "face", 3.0, with_it=("speaking-ear",),
+                      code=("https://github.com/Soul-AILab/SoulX-FlashTalk", "2ba2e1e801d59a9f526212a5aae5d374db8f2978")),
+    "speaking-ear": Model("chinese-wav2vec2-base", "TencentGameMate/chinese-wav2vec2-base", "3991242c806928916fff4a8c0e4f76acf661b743",
+                          ("config.json", "preprocessor_config.json", "pytorch_model.bin"), "mit"),
     "voice": Model("VoxCPM2", "openbmb/VoxCPM2", "7936080b41163874f38610f46f438e2c0757f9fd", ("*.json", "*.py", "model.safetensors", "audiovae.pth"), "apache-2.0", "voxcpm", 3.0),
 }
 

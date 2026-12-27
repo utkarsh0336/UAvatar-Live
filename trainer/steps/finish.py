@@ -91,8 +91,8 @@ def finish(frames: np.ndarray, job: Job, given: Path, out: Path) -> tuple[dict[s
 
 
 def _each(work: Callable, *what: Iterable) -> list:
-    """The same for every picture, several at a time: half of the processors, the pages and the service go on beside it."""
-    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+    """The same for every picture, several at a time: half of the processors, the pages and the service go on beside it. TRAINER_AT_ONCE: so many, where a card films beside it."""
+    with ThreadPoolExecutor(int(os.environ.get("TRAINER_AT_ONCE", 0)) or max(1, (os.cpu_count() or 2) // 2)) as pool:
         return list(pool.map(work, *what))
 
 
@@ -466,8 +466,8 @@ def no_net(layers: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.ndarra
     return np.stack(_each(one, layers, turned))
 
 
-def _here(side: int) -> np.ndarray:
-    y, x = np.mgrid[:side, :side].astype(np.float32)
+def _here(high: int, wide: int = 0) -> np.ndarray:
+    y, x = np.mgrid[:high, :wide or high].astype(np.float32)
     return np.dstack([x, y])
 
 
@@ -475,7 +475,7 @@ def _flow(a: np.ndarray, b: np.ndarray, finest: int = 1) -> np.ndarray:
     """From where in `b` each pixel of `a` comes, as places. `finest` 0 is exact to a tenth of a pixel."""
     grey, flow = [cv2.cvtColor(p, cv2.COLOR_RGB2GRAY) for p in (a, b)], cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
     flow.setFinestScale(finest)
-    return _here(len(a)) + flow.calc(*grey, None)
+    return _here(*a.shape[:2]) + flow.calc(*grey, None)
 
 
 def _from(picture: np.ndarray, places: np.ndarray, how: int = cv2.INTER_LINEAR) -> np.ndarray:

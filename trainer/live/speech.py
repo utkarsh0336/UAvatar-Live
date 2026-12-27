@@ -21,7 +21,8 @@ from .. import store
 from ..settings import REPO, big
 from ..tools import TOOLS, card_is_taken, taken
 from . import windows
-from .sentences import TRIES, Kept, make, style
+from .sentences import TRIES, Kept, make, style, tone_of
+from .sound import open_wav, stretch, wav
 from .spoken import spoken
 
 STAND_IN = "am_michael"  # the voice of the sounds of the sample lesson
@@ -145,24 +146,63 @@ class Speech:
                 p.kill()
                 p.wait()
 
-    def speak(self, text: str, tone: str = "calm", own: bool = True) -> Spoken:
-        """Sentences that come again and again are made once. Not `own`: the stand-in, also where the own voice could speak."""
-        return own and (self._made.get((text, tone)) or self._own(text, tone)) or self._stand_in(text, tone) or _without_voice(text)
+    def speak(self, text: str, tone: str = "calm", own: bool = True, take: int = 0, pace: float = 1.0) -> Spoken:
+        """Sentences that come again and again are made once. Not `own`: the stand-in, also where the own voice could speak.
+        `take`: the how-manieth reading of this sentence in a talk (0: the first): a new one each time, as a person never says a thing twice in the same way.
+        `pace`: so many times as long (1.18: slower), at the same height."""
+        made = own and (not take and self._made.get((text, tone)) or self._own(text, tone, take)) or self._stand_in(text, tone, take) or _without_voice(text)
+        return slower(made, pace)
 
-    def _own(self, text: str, tone: str) -> Spoken | None:
+    def ready(self, text: str, tone: str = "calm") -> bool:
+        """This sentence would sound at once, in the voice in which he answers: never a beginning of the stand-in before a sentence of his own voice."""
+        made = self._made.get((text, tone))
+        return made is not None and not (made.stand_in and self.own is not None)
+
+    def warm_talk(self, texts: Iterable[str], mood: str = "cheerful", within: float = 240) -> dict:
+        """Everything that a talk needs, before its first "Hello": his voice, the ear and the stand-in are loaded, and what he says around his answers is laid ready.
+        The seconds of each part, and why his own voice is not there. `within`: so many seconds for the sentences; the most needed ones stand first."""
+        said: dict = {}
+
+        def part(name: str, work) -> None:  # noqa: ANN001
+            began = time.monotonic()
+            out = work()
+            said[name] = round(time.monotonic() - began, 1)
+            if isinstance(out, str) and out:
+                said[f"{name}: not"] = out
+
+        if self.own is not None:
+            part("voice", self.warm)
+        part("ear", lambda: self.hear(bytes(32000)) and "" or "")
+        part("stand-in", lambda: self.there() and self._stand_in("Hello.", "calm") and "" or "")
+        ready: list[str] = []
+
+        def sentences() -> None:
+            end = time.monotonic() + within
+            for text in texts:
+                if time.monotonic() > end:
+                    break
+                self.keep(text, tone_of(text, mood=mood))
+                ready.append(text)
+        part("sentences", sentences)
+        return said | {"ready": len(ready)}
+
+    def _own(self, text: str, tone: str, take: int = 0) -> Spoken | None:
         if self.own is None:
             return None
-        made, until = self.own.kept.get(text, tone), time.monotonic() + PATIENCE
+        made, until = self.own.kept.get(text, tone, take), time.monotonic() + PATIENCE
         if made is None and self._works("own"):
             try:
                 made = make(lambda q: self._ask("own", q | {"within": until - time.monotonic()}), text, about=style(tone), like=self.own.like, addon=self.own.addon,
-                            names=self.own.names, tries=TRIES)
+                            names=self.own.names, tries=TRIES, seed=1 + 10 * take)
             except (OSError, ValueError, KeyError):  # it ended, or it says that the time is over
                 return None
-            self.own.kept.put(text, tone, made)
+            self.own.kept.put(text, tone, made, take=take)
         return Spoken(made.sound, made.seconds, made.words) if made and not made.missing else None
 
-    def _stand_in(self, text: str, tone: str) -> Spoken | None:
+    def _stand_in(self, text: str, tone: str, take: int = 0) -> Spoken | None:
+        if take:  # Kokoro and Windows read a sentence the same way each time: here another reading is a little quicker or slower
+            first = self._stand_in(text, tone)
+            return first and slower(first, (0.95, 1.06, 0.92, 1.03)[(take - 1) % 4])
         if done := self._stood_in.get((text, tone)):
             return done
         try:
@@ -202,6 +242,18 @@ class Speech:
         for p in self._programs.values():
             p.stdin.close()
         self._programs.clear()
+
+
+def slower(spoken: Spoken, pace: float) -> Spoken:
+    """The same reading, `pace` times as long, with the times of its words."""
+    if abs(pace - 1) < 0.005:
+        return spoken
+    if not spoken.sound:
+        return Spoken(b"", round(spoken.seconds * pace, 3), tuple((w, round(a * pace, 3), round(s * pace, 3)) for w, a, s in spoken.words), spoken.stand_in)
+    sound, rate = open_wav(spoken.sound)
+    made = stretch(sound, rate, pace)
+    by = len(made) / max(1, len(sound))
+    return Spoken(wav(made, rate), round(len(made) / rate, 3), tuple((w, round(a * by, 3), round(s * by, 3)) for w, a, s in spoken.words), spoken.stand_in)
 
 
 def names(*some: str) -> tuple[str, ...]:
