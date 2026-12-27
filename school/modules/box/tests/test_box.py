@@ -42,7 +42,7 @@ def clean():
     yield
     with db.pool().connection() as c:
         c.execute("delete from core.session where planned_at = '2001-01-01'")
-        for table in ("box.answer", "box.round", "box.line"):
+        for table in ("box.answer", "box.round", "box.line", "box.word"):
             c.execute(f"delete from {table} where device like %s", ("test-%",))
 
 
@@ -162,7 +162,7 @@ def test_a_wrong_clock_and_broken_input(client, as_):
     assert send(client, as_, "student4@haifa", [wrong]).json()["saved"] == [wrong["id"]]
     with db.pool().connection() as c:
         row = c.execute("select made_at, came_at, clock_ok from box.answer where id = %s", (wrong["id"],)).fetchone()
-    assert row["clock_ok"] is False and abs((row["came_at"] - row["made_at"]).total_seconds()) < 5, "our time of arrival stands in its place"
+    assert row["clock_ok"] is False and abs((row["came_at"] - row["made_at"]).total_seconds()) < 5, "a time that cannot be: our time of arrival stands in its place"
     bad = [item("student4@haifa", "box-1", 3), item("student4@haifa", "nope"), item("student4@haifa", "box-1", True)]
     assert [r["code"] for r in send(client, as_, "student4@haifa", bad).json()["refused"]] == ["wrong_input", "no_question", "wrong_input"]
     assert send(client, as_, "student4@haifa", []).status_code == 422
@@ -229,3 +229,164 @@ def test_the_answers_of_another_module_go_to_its_take_answer(client, as_, monkey
     assert said["saved"] == [one["id"]] and said["later"] == [broken["id"]]
     assert stored[one["id"]]["who"] == uid("student1@haifa") and stored[one["id"]]["device"] == DEVICE
     assert send(client, as_, "student1@haifa", [one]).json()["had"] == [one["id"]]
+
+
+# ---- after the first review: who is away, the lesson by its time, wrong clocks, practice
+
+def word(client, as_, who: str, page: str, device: str = "test-word", **more):
+    return client.post("/box/here", headers=as_(who), json={"device": device, "page": page} | more)
+
+
+def seen_before(seconds: float, device: str = "test-word", page: str = "%") -> None:
+    """As if the last word of these pages had come so many seconds ago."""
+    with db.pool().connection() as c:
+        c.execute("update box.word set seen_at = clock_timestamp() - make_interval(secs => %s) where device = %s and page::text like %s", (seconds, device, page))
+
+
+def overview(client, as_, who: str = "teacher@haifa") -> dict:
+    said = client.get("/box/overview", headers=as_(who))
+    assert said.status_code == 200, said.text
+    return said.json()
+
+
+def end(session: str, minutes: float = 0) -> None:
+    with db.pool().connection() as c:
+        c.execute("update core.session set state = 'ended', ended_at = %s where id = %s", (now(minutes), session))
+
+
+def test_a_device_that_went_silent_is_named_and_nobody_says_all_saved(client, as_):
+    """The blocker of both reviewers: two answers wait on a device without line, and the teacher read "All saved"."""
+    page = str(uuid.uuid4())
+    assert word(client, as_, "student1@haifa", page).status_code == 200
+    seen = overview(client, as_)
+    assert seen["known"] and seen["away"] == 0 and seen["here"] >= 1 and seen["waiting"] == 0
+    seen_before(40)  # its line is gone: no word for 40 seconds
+    seen = overview(client, as_)
+    assert seen["known"] is False and seen["away"] == 1
+    lost = [d for d in seen["devices"] if d["state"] == "away"]
+    assert [d["who"] for d in lost] == ["Noam"] and lost[0]["practice"] is False
+    assert 35 < (datetime.now(UTC) - datetime.fromisoformat(lost[0]["since"])).total_seconds() < 60, "since its last word"
+    assert overview(client, as_, "teacher2@haifa")["known"], "not his student"
+    word(client, as_, "student1@haifa", page, waiting=2)  # the line is back, and the device says what it holds
+    seen = overview(client, as_)
+    assert seen["known"] and seen["waiting"] == 2 and [(d["who"], d["state"], d["waiting"]) for d in seen["devices"]] == [("Noam", "here", 2)]
+    word(client, as_, "student1@haifa", page, open=False)  # it is closed, with nothing left
+    seen_before(3600)
+    seen = overview(client, as_)
+    assert seen["known"] and seen["closed"] >= 1 and not seen["devices"], "a page that said goodbye is not away"
+
+
+def test_a_practised_cut_is_called_practice(client, as_):
+    page = str(uuid.uuid4())
+    word(client, as_, "student1@haifa", page, practice="cut", mode="offline")
+    seen = overview(client, as_)
+    assert seen["known"] is False and seen["away"] == seen["away_practice"] == 1 and seen["devices"][0]["practice"] is True, "at once, and as practice"
+    running = lesson()
+    cut = item("teacher@haifa", to="line", question="", answer={"was": "online", "mode": "offline", "practice": True}, waited=True)
+    assert send(client, as_, "teacher@haifa", [cut], device="test-board").json()["saved"] == [cut["id"]]
+    seen = overview(client, as_)
+    mine = next(c for c in seen["changes"] if c["practice"])
+    assert mine["mode"] == "offline" and mine["class_name"] is None and mine["late"] is True
+    assert [x["mode"] for x in seen["lessons"] if x["id"] == running] == ["online"], "a practised cut is no outage of the lesson"
+    with db.school(by_email("teacher@haifa.example")) as c:
+        assert offers.mode(c, running) == "online"
+        assert not c.execute("select 1 from core.event where session_id = %s and kind = 'session.mode'", (running,)).fetchone()
+
+
+def test_pages_of_one_device_share_their_rows_and_the_newest_word_counts(client, as_):
+    a, b, c_ = (str(uuid.uuid4()) for _ in range(3))
+    word(client, as_, "student2@haifa", a, waiting=1)
+    word(client, as_, "student2@haifa", b, waiting=1)
+    seen_before(40, page=a)  # one of two pages is gone without a word; the other still speaks for the same store
+    assert overview(client, as_)["known"], "the device is here"
+    word(client, as_, "student2@haifa", b, open=False)
+    seen_before(5, page=b)
+    seen_before(12, page=a)
+    assert overview(client, as_)["known"] is True, "still in its time"
+    seen_before(30, page=a)
+    seen_before(28, page=b)
+    assert overview(client, as_)["known"] is False, "one page closed, the other went silent at the same time: it may hold something"
+    seen_before(120)
+    word(client, as_, "student2@haifa", c_)
+    assert count("box.word where device = 'test-word'") == 2, "a new page takes over an old row"
+    word(client, as_, "student2@haifa", str(uuid.uuid4()), waiting=999_999)
+    assert max(d["waiting"] for d in overview(client, as_)["devices"]) <= 500, "no device holds 999,999 answers"
+
+
+def test_an_answer_belongs_to_the_lesson_in_which_it_was_given(client, as_):
+    before = item("student5@haifa", "box-1")  # the page was opened before the lesson, and the line was cut: it does not know the lesson
+    running = lesson(started=-5)
+    in_it = item("student5@haifa", "box-2", made_at=now(-3))
+    early = item("student5@haifa", "box-3", made_at=now(-8))
+    last = item("student5@haifa", "box-4", session=running, made_at=now(-2))
+    after = item("student5@haifa", "box-5", session=running, made_at=now(-0.5))
+    end(running, -1)
+    said = send(client, as_, "student5@haifa", [in_it, early, last, after, before]).json()
+    assert not said["refused"] and len(said["saved"]) == 5
+    with db.pool().connection() as c:
+        rows = {str(r["id"]): (str(r["session_id"] or ""), str(r["named"] or "")) for r in c.execute("select id, session_id, named from box.answer where person_id = %s and device = %s",
+                                                                                                      (by_email("student5@haifa.example").id, DEVICE)).fetchall()}
+    assert rows[in_it["id"]] == (running, ""), "given while the lesson ran, by a page that did not know it: it counts in the lesson"
+    assert rows[early["id"]] == ("", ""), "given before the lesson"
+    assert rows[last["id"]] == (running, ""), "given in the lesson, arrived after its end"
+    assert rows[after["id"]] == ("", running), "given after the end: kept, but not in the lesson"
+    assert rows[before["id"]] == ("", ""), "given now, after the end"
+    seen = client.get(f"/box/questions?shown={running}", headers=as_("student5@haifa")).json()
+    assert seen["lesson"] is None and seen["ended"]["id"] == running and seen["ended"]["ended_at"], "the open page learns that its lesson has ended"
+    assert {m["question"] for m in seen["mine"] if m["session_id"] == running} == {"box-2", "box-4"}
+    assert [m["question"] for m in seen["mine"] if m["after"] == running] == ["box-5"]
+    mine = next(x for x in overview(client, as_)["lessons"] if x["id"] == running)
+    assert mine["state"] == "ended" and mine["answers"] == 2, "the teacher still sees the lesson that ended during the cut"
+    assert client.get(f"/box/questions?shown={running}", headers=as_("student9@haifa")).json()["ended"] is None, "8B never had it"
+
+
+def test_an_answer_after_the_end_goes_into_the_next_lesson_that_runs(client, as_):
+    first, second = lesson(started=-20), lesson(started=-5)
+    end(first, -10)
+    late = item("student6@haifa", "box-1", session=first, made_at=now(-1))
+    assert send(client, as_, "student6@haifa", [late]).json()["saved"]
+    with db.pool().connection() as c:
+        row = c.execute("select session_id, named from box.answer where id = %s", (late["id"],)).fetchone()
+    assert (str(row["session_id"]), str(row["named"])) == (second, first)
+
+
+def test_a_clock_that_is_a_day_wrong_is_seen_and_put_right(client, as_):
+    for days in (-1, 1):
+        who = "student7@haifa" if days < 0 else "student8@haifa"
+        off = days * 24 * 60
+        given = item(who, "box-1", made_at=now(off - 3))  # three minutes ago, by a clock that is a day wrong
+        said = client.post("/box/answers", headers=as_(who), json={"device": DEVICE, "now": now(off), "items": [given]})
+        assert said.json()["saved"] == [given["id"]], said.text
+        with db.pool().connection() as c:
+            row = c.execute("select made_at, came_at, clock_ok from box.answer where id = %s", (given["id"],)).fetchone()
+        assert row["clock_ok"] is False and 170 < (row["came_at"] - row["made_at"]).total_seconds() < 190, "wrong, and put right by the difference"
+
+
+def test_a_time_without_a_zone_is_refused_not_a_mistake(client, as_):
+    assert send(client, as_, "student4@haifa", [item("student4@haifa", made_at="2026-12-27T10:00:00")]).status_code == 422
+
+
+def test_came_later_is_what_the_device_says_not_a_hidden_minute(client, as_):
+    running = lesson()
+    waited, at_once = item("student3@haifa", "box-1", 0, running, waited=True), item("student3@haifa", "box-2", 0, running, waited=False)
+    send(client, as_, "student3@haifa", [waited, at_once])
+    mine = next(x for x in overview(client, as_)["lessons"] if x["id"] == running)
+    assert (mine["answers"], mine["late"]) == (2, 1), "a cut of twenty seconds counts too"
+
+
+def test_a_piece_that_must_wait_fills_no_log(client, as_):
+    later = item("student2@haifa", to="nosuch")
+    for _ in range(12):
+        assert send(client, as_, "student2@haifa", [later], device="test-later").json()["later"] == [later["id"]]
+    assert count("box.round where device = 'test-later'") == 1, "once in ten minutes, however often it comes"
+
+
+def test_one_cut_seen_by_three_pages_is_one_change(client, as_):
+    change = lambda was, to, minutes: item("teacher@haifa", to="line", question="", answer={"was": was, "mode": to}, made_at=now(minutes), waited=True)
+    pages = [[change("online", "offline", -3 + n / 100), change("offline", "online", -1 + n / 100)] for n in range(3)]
+    said = []
+    tabs = [threading.Thread(target=lambda p=p: said.append(send(client, as_, "teacher@haifa", p, device="test-three").json())) for p in pages]
+    [t.start() for t in tabs]
+    [t.join() for t in tabs]
+    assert all(len(s["saved"]) + len(s["had"]) == 2 for s in said), "every page may let its pieces go"
+    assert [count("box.line where device = 'test-three' and mode = %s", m) for m in ("offline", "online")] == [1, 1]
