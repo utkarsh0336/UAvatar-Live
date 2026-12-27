@@ -20,6 +20,7 @@ NO_SCHOOL |= {"people.platform_secret", "people.session", "people.attempt"}
 NO_SCHOOL |= {"core.platform_audit"}  # what the people of UAvatar itself did: they belong to no school (events.audit)
 NO_SCHOOL |= {"licences.plan", "licences.counter"}  # module 12: UAvatar's plans and the counter of its invoice numbers belong to no school. Only school_platform writes them; a school reads only the plans of its own licences
 NO_SCHOOL |= {f"knowledge.{t}" for t in ("book", "passage", "kset", "set_book", "attached")}  # module 4: UAvatar's own knowledge base. Only the role school_knowledge writes; a school reads approved rows, never another school's (owner_school), through row level security
+NO_SCHOOL |= {"professions.visit"}  # module 13: the demo class of a visitor has no school and no person (13.6); only the role school_visitor of the open calls writes it, totals only
 MADE_BY_POSTGRES = ("pg_catalog", "information_schema", "public", "pg_toast")
 
 

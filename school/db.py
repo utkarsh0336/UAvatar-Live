@@ -107,6 +107,13 @@ def platform() -> Iterator[psycopg.Connection]:
 
 
 @contextmanager
+def visitor() -> Iterator[psycopg.Connection]:
+    """For the open calls, which nobody has to sign in for (module 13, the demo class): only the tables that a migration gave to school_visitor. No school, no person."""
+    with _as("school_visitor") as c:
+        yield c
+
+
+@contextmanager
 def door() -> Iterator[psycopg.Connection]:
     """Only to find out who signs in: it reads people and roles of all schools, and nothing else."""
     with _as("school_door") as c:
