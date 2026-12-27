@@ -255,13 +255,14 @@ def lessons(me: Person = need(*STAFF)) -> list[Row]:
 
 
 def _waits(r: dict) -> bool:
-    """For the maths teacher: the ten that an AI wrote, and every lesson with sentences that are not in the book or that he said no to."""
-    return str(r["plan"].get("id", "")).startswith("class8-") or r["reviewed"] == "no" or any(x["name"] == "words" and x["ok"] is False for x in r["checks"])
+    """For the maths teacher: every lesson, read or not, so that what the other pages call "not read" is counted here too. Only a withdrawn one is no work
+    any more, unless he said no to it, or it is one of the ten that an AI wrote."""
+    return r["state"] != "withdrawn" or r["reviewed"] == "no" or str(r["plan"].get("id", "")).startswith("class8-")
 
 
 @router.get("/review")
 def for_review(me: Person = need("teacher", "school_admin")) -> list[dict]:
-    """The page for the maths teacher: what waits for his yes or no, with its facts and pages; the ten of the book first."""
+    """The page for the maths teacher: the lessons for his yes or no, with their facts and pages; the ten of the book first."""
     with db.school(me) as c:
         ensure_practice(c, me)
         rows = [r for r in c.execute(f"{LIST} order by coalesce(m.topic, '') = '', m.topic, l.title").fetchall() if _waits(r)]

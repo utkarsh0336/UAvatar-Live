@@ -289,6 +289,9 @@ def test_the_maths_teacher_says_yes_or_no(client, as_, made):
     id = made["id"]
     assert client.post(f"/lessons/{id}/review", headers=as_("admin@haifa"), json={"verdict": "yes"}).status_code == 403
     assert client.post(f"/lessons/{id}/review", headers=as_("teacher@bergen"), json={"verdict": "yes"}).status_code == 404
+    on_his_page = lambda: {p["id"]: p["reviewed"] for p in client.get("/lessons/review", headers=as_("teacher@haifa")).json()}  # noqa: E731
+    assert made["words_ok"] and client.post(f"/lessons/{id}/approve", headers=as_("teacher@haifa")).json()["state"] == "approved", "every sentence is in the book: approved without him"
+    assert on_his_page().get(id) == "waits", "but his page counts the new lesson too, not only the ten"
     said = client.post(f"/lessons/{id}/review", headers=as_("teacher@haifa"), json={"verdict": "no", "remark": "Step 3 is too fast.", "looked": ["sums", "facts"]})
     assert said.status_code == 201 and said.json()["reviewed"] == "no"
     refused = client.post(f"/lessons/{id}/approve", headers=as_("teacher@haifa"))
