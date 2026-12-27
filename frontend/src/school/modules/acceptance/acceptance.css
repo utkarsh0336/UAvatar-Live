@@ -8,8 +8,10 @@
 .acc-fact[aria-pressed="true"] { background: var(--uav-violet-50); border-color: var(--uav-violet-700); box-shadow: inset 0 -3px 0 var(--uav-violet-700); }
 .acc-fact:focus-visible { outline: 3px solid var(--uav-violet-600); outline-offset: -6px; } /* inside the tile, pressed or not; an outline also shows in Windows' high contrast */
 .acc-fact b { font-size: 1.875rem; font-weight: var(--uav-fw-bold); line-height: 1.1; font-variant-numeric: tabular-nums; }
-.acc-fact .ks-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+:is(.acc-fact, .acc-means) .ks-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; } /* letters twice as large on a phone: the word wraps, the page never grows */
+.acc .acc-open { background: var(--uav-border); color: var(--uav-ink); }
 @media (max-width: 600px) {
+  .acc-state .ks-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; } /* in the table only here: on a wide screen a state stays on one line */
   .acc-facts > li:first-child, .acc-facts > li:nth-child(6) { grid-column: 1 / -1; } /* on a phone "All" stands alone above the states: no empty place */
 }
 
@@ -19,7 +21,7 @@
 .acc-bar .acc--works { background: var(--uav-success); }
 .acc-bar .acc--first { background: var(--uav-violet-700); }
 .acc-bar .acc--practice { background: var(--uav-warning-ink); }
-.acc-bar .acc--open { background: var(--uav-danger-ink); }
+.acc-bar .acc--open { background: var(--uav-border-strong); }
 .acc-bar .acc--unknown { background: var(--uav-muted); }
 
 .acc-means { display: grid; gap: var(--uav-s-2); padding: 0; margin: 0; list-style: none; color: var(--uav-muted); font-size: var(--uav-fs-sm); }
@@ -45,10 +47,14 @@
 }
 /* On paper: only the table or the guide, all chosen lines (Done.tsx), no heading alone at the foot of a page, no line of the table torn in two. */
 @media print {
-  .ks-app:has(.acc) :is(.ks-header, .ks-menu, .ks-head__do, .ks-tabs__row, .ks-skip, .acc-find, .ks-pager, .ks-messages) { display: none !important; }
+  .ks-app:has(.acc) :is(.ks-header, .ks-menu, .ks-head__do, .ks-tabs__row, .ks-skip, .acc-find, .ks-pager, .ks-messages, .acc-screen) { display: none !important; }
   .ks-app:has(.acc), .acc, .acc-guide { display: block; }
   .ks-app:has(.acc) .ks-main { max-width: none; padding: 0; }
   .acc > * + *, .acc-guide > * + * { margin-block-start: 4mm; }
+  .acc { padding-inline: 1px; } /* the line at the edge of the table stays on the paper */
+  .acc-facts { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } /* all tiles in one row */
+  .acc-fact { padding: 2.5mm; }
+  .acc-fact .ks-pill { white-space: nowrap; font-size: 0.6875rem; padding-inline: 1.5mm; } /* a word never breaks inside a tile */
   .acc-guide { max-width: none; color: #000; }
   .acc-guide a { color: #000; }
   .acc-guide :is(h2, h3) { break-after: avoid; }

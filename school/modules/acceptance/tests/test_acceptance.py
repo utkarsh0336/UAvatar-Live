@@ -19,12 +19,12 @@ Some words before the table | with a bar.
 | No | PDF | What is wanted | 26 Dec | Tasks | Line | Now | Evidence |
 |---|---|---|---|---|---|---|---|
 | 3 | 2.1 | A sample wish about classes | Open | 2.2 2.5 4.6 | 3 (02) | first version | branch abc, three rounds |
-| 1 | 1.2 | Another invented wish | Partly | 1.1 1.2 | 0 | Works. | tried by hand \\| with a picture |
+| 1 | 1.9 | Another invented wish | Partly | 1.8 7.9 | 6 | Works. | tried by hand \\| with a picture |
 
 | 2 | A7 | A wish with a letter | Open | 9.8 16.8 | 12 (11) | open | |
 Words of the lead between two rows.
-| 4 | 9.1 | Practice only | Open | 3.2 | 5 (03) | practice | stand-in |
-| 5 | 17 | Something odd | Document | 16.2 | 20 (16) | waits for a lawyer | |
+| 4 | 9.8 | Practice only | Open | 3.9 | 4 (07) | practice | stand-in |
+| 5 | 21 | Something odd | Document | 11.9 | 13 (12) | waits for a lawyer | |
 | 6 | 14.2 | Not yet | Open | 14.2 | 2nd | works not yet | |
 | x | 9 | not a number | Open | | | open | |
 | 2 | A7 | the same number twice | Open | | | works | |
@@ -231,7 +231,7 @@ def test_guides_are_for_adults_of_the_school_and_nothing_else(client, as_):
 @pytest.mark.parametrize("code", CODES)
 def test_every_quoted_word_of_a_guide_is_a_word_of_the_app(code):
     """What a guide puts in quotes is what the person sees on a button, a tab or a field, in the same language ({name} stands for any name)."""
-    labels = [re.compile("^" + re.sub(r"\\\{\w+\\\}", ".+", re.escape(v)) + "$") for v in _texts(code).values()]
+    labels = [re.compile("^" + re.sub(r"\\\{\w+\\\}", ".+", re.escape(v)) + "$") for v in (re.sub(r'"([^"]*)"', r"«\1»", v) for v in _texts(code).values())]  # quotes inside a word of the app are «» in a guide
     for who in WHO:
-        for quoted in re.findall(r'"([^"]+)"', guide.cut(_guide(who, code), guide.modules())):
+        for quoted in re.findall(r'"([^"]+)"', re.sub(r"`[^`]+`", "", guide.cut(_guide(who, code), guide.modules()))):
             assert any(l.match(quoted) for l in labels), f"{who}.{code}.md: \"{quoted}\" is no word of the app"

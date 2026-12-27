@@ -21,9 +21,9 @@ You keep the lists of your school and give your people their first sign-in. Nobo
 ## Sign-in of people
 
 1. [Sign-in of people](#/people/accounts): a student gets a "Card", a parent or a member of staff an "Invitation".
-2. Give each new person the address of UAvatar and this guide on paper as well: [Guides](#/acceptance/guides), "Print".
+2. Give each teacher the guide for teachers on paper as well: [Guides](#/acceptance/guides), press "Teachers", then "Print". Write the address of UAvatar on it. Students and parents get only the card or the invitation.
 3. With "First time here" a student types the ID and the start code of the card; staff and parents type their e-mail and the start code of the invitation. Then each one chooses a password.
-4. A new card also helps when a password is forgotten or a phone is lost.
+4. A forgotten password: a student gets a new card, everybody else a new invitation. The new invitation also helps when a phone is lost.
 
 ## Reports
 
@@ -31,7 +31,7 @@ You keep the lists of your school and give your people their first sign-in. Nobo
 
 ## Lessons, quizzes and material
 
-- [Lessons](#/lessons) and [Quizzes](#/learning) show what your teachers made. Only a teacher makes a lesson or a quiz and gives the marks.
+- [Lessons](#/lessons), [Quizzes](#/learning), [Question bank](#/learning/bank) and [Question papers](#/learning/papers) show what there is at your school. [For the maths teacher](#/lessons/review) shows the sentences that wait for a maths teacher. Only a teacher makes a lesson or a quiz and gives the marks.
 - [Teaching material](#/knowledge/material) shows what the AI teacher knows. UAvatar's knowledge admin decides that, not the school.
 
 ## Your licence
@@ -45,15 +45,15 @@ You keep the lists of your school and give your people their first sign-in. Nobo
 3. [Student lists in and out](#/links/lists): take your student list out with "Download Excel", or bring one in. First you see a preview; then "Bring the list in".
 4. [Google and Microsoft](#/links/accounts): enter the settings of your school. Nothing is connected yet: the page says "Account needed".
 
-## Safety and data <!-- safety: The page of the audit log, and of how long data stays. -->
+## Safety and data <!-- safety: The page of the safety log, and of how long data stays. -->
 
-1. [Safety](#/safety): "Worth a look" shows what was unusual. Below it, "The audit log" tells who did what, and when.
-2. "How long data stays": choose the number of days. "Look what would go" only shows it; "Yes, delete them" deletes it for good.
+1. [Safety](#/safety): "Worth a look" shows what was unusual. Below it, the safety log tells who did what, and when.
+2. "How long data stays": choose the number of days. "Look what would go" only shows it. Then comes a button with the number, such as "Delete these 18 entries", and only after it "Yes, delete them": that deletes them for good.
 3. [What we store](#/safety/map): the page for everybody who asks which data you keep.
 
 ## The classroom camera <!-- camera: The classroom camera that counts people and raised hands. -->
 
-1. It is off everywhere. On the page [Classroom camera](#/camera) you allow it for one class with "Switch on" and one sentence that says why; "Switch off" ends it at once.
+1. It is off everywhere. Three things are needed: UAvatar has switched it on for your school, every student of the class has a yes, and you allow it for that class. You do that on the page [Classroom camera](#/camera), with one sentence that says why, and "Switch on". "Switch off" ends it at once.
 2. The page lists who switched it, when and why. No picture is kept or sent, and nobody is recognised.
 3. [What the classroom camera does and does not do](#/camera/sheet): one page for parents and students, also for printing.
 
@@ -71,9 +71,9 @@ You keep the lists of your school and give your people their first sign-in. Nobo
 ## Still practice
 
 - The practice schools and all their people and answers are invented; reports of a practice school say so.
-- The AI teacher speaks with a stand-in voice, plays the lesson as prepared and cannot understand spoken questions yet.
-- On this computer a practice tool without a language model writes a new lesson from the sentences of the book.
-- The camera was tried only with practice pictures so far, never in a real class. <!-- camera -->
+- The AI teacher speaks with a temporary voice, plays the lesson as prepared and cannot understand spoken questions yet.
+- On this computer a practice tool puts a new lesson together from the sentences of the book. It does not write sentences of its own yet.
+- The camera was tried only with practice pictures so far, never in a real class. At a practice school the yes of the students is only assumed. On a real server the camera cannot start yet, because the page that asks for this yes is not built. <!-- camera -->
 - The number of days that data stays is a proposal until a lawyer has checked it. Nothing is deleted by itself: you say yes on the page. <!-- safety -->
 
 ## Not there yet

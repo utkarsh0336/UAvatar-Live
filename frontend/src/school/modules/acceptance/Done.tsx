@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useCall } from "../../kit/api";
 import { link } from "../../kit/router";
@@ -7,8 +7,9 @@ import { Busy, Button, Card, Notice, PageHead, Pager, Pill, Table, Wrong, ltr, p
 import { choose, some, was, type Line, type State } from "./find";
 
 export const ORDER: State[] = ["works", "first", "practice", "open", "unknown"];
-/** The colour only repeats the word beside it: never by colour alone. */
-export const KIND = { works: "good", first: "info", practice: "warning", open: "bad", unknown: "warning" } as const;
+/** The colour only repeats the word beside it: never by colour alone. Open is no fault: grey, without a sign. */
+const KIND = { works: "good", first: "info", practice: "warning", unknown: "warning" } as const;
+const Mark = ({ state, children }: { state: State; children: ReactNode }) => (state === "open" ? <span className="ks-pill acc-open">{children}</span> : <Pill kind={KIND[state]}>{children}</Pill>);
 
 interface Lines {
   there: boolean;
@@ -75,7 +76,7 @@ export function Done() {
                   <li key={s}>
                     <button type="button" className="acc-fact" aria-pressed={state === s} onClick={() => pick(s)}>
                       <b>{number(s === "all" ? data.total : data.counts[s])}</b>
-                      {s === "all" ? <span>{t("acceptance.state.all")}</span> : <Pill kind={KIND[s]}>{t(`acceptance.state.${s}`)}</Pill>}
+                      {s === "all" ? <span>{t("acceptance.state.all")}</span> : <Mark state={s}>{t(`acceptance.state.${s}`)}</Mark>}
                     </button>
                   </li>
                 ))}
@@ -83,6 +84,7 @@ export function Done() {
             <div className="acc-bar" aria-hidden="true">
               {ORDER.map((s) => data.counts[s] > 0 && <i key={s} className={`acc--${s}`} style={{ inlineSize: `${(100 * data.counts[s]) / data.total}%` }} />)}
             </div>
+            <p>{t("acceptance.parts", { n: number(data.counts.works + data.counts.first + data.counts.practice), total: number(data.total) })}</p>
             <p className="acc-small">
               {t("acceptance.where", { folder: ltr(data.folder), date: data.changed_at ? date(data.changed_at, { dateStyle: "medium", timeStyle: "short" }) : "" })}
               {data.skipped > 0 && <> {t("acceptance.skipped", { n: data.skipped })}</>}
@@ -93,18 +95,19 @@ export function Done() {
             <ul className="acc-means">
               {ORDER.filter((s) => s !== "unknown" || data.counts.unknown > 0).map((s) => (
                 <li key={s}>
-                  <Pill kind={KIND[s]}>{t(`acceptance.state.${s}`)}</Pill>
+                  <Mark state={s}>{t(`acceptance.state.${s}`)}</Mark>
                   <span>{t(`acceptance.means.${s}`)}</span>
                 </li>
               ))}
               {data.lines.some(partly) && (
                 <li>
-                  <Pill kind={KIND.open}>{t("acceptance.state.open_partly")}</Pill>
+                  <Mark state="open">{t("acceptance.state.open_partly")}</Mark>
                   <span>{t("acceptance.means.open_partly")}</span>
                 </li>
               )}
             </ul>
             {language !== "en" && <p className="acc-small">{t("acceptance.english")}</p>}
+            <p className="acc-small acc-screen">{t("acceptance.evidence_only")}</p>
           </Card>
 
           <div className="acc-find">
@@ -133,13 +136,13 @@ export function Done() {
                 title: t("acceptance.col.state"),
                 cell: (l) => (
                   <span className="acc-state">
-                    <Pill kind={KIND[l.state]}>{l.state === "unknown" ? <span lang="en" dir="auto">{l.said}</span> : t(partly(l) ? "acceptance.state.open_partly" : `acceptance.state.${l.state}`)}</Pill>
+                    <Mark state={l.state}>{l.state === "unknown" ? <span lang="en" dir="auto">{l.said}</span> : t(partly(l) ? "acceptance.state.open_partly" : `acceptance.state.${l.state}`)}</Mark>
                     {l.before && <span className="acc-small">{t("acceptance.before", { said: was(l.before) ? t(`acceptance.was.${was(l.before)}`) : ltr(l.before) })}</span>}
                   </span>
                 ),
               },
               { title: t("acceptance.col.tasks"), cell: (l) => (l.tasks.length ? <bdi dir="ltr">{l.tasks.join(" · ")}</bdi> : "–") },
-              { title: t("acceptance.col.evidence"), cell: (l) => (l.evidence ? <span className="acc-evidence" lang="en" dir="auto">{l.evidence}</span> : <span className="acc-small">{t("acceptance.no_evidence")}</span>) },
+              ...(printing ? [] : [{ title: t("acceptance.col.evidence"), cell: (l: Line) => (l.evidence ? <span className="acc-evidence" lang="en" dir="auto">{l.evidence}</span> : <span className="acc-small">{t("acceptance.no_evidence")}</span>) }]), // for UAvatar only, never on paper
             ]}
           />}
           {!printing && <Pager page={at} pages={pages} onPage={setPage} />}

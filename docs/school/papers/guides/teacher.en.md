@@ -13,10 +13,10 @@ The AI teacher works for you: you lead the lesson and you decide. First version 
 ## Teach a lesson in the classroom
 
 1. Open [Classroom](#/classroom) and press "Prepare the lesson". Only an approved lesson can be prepared.
-2. Open "Big screen" on the computer of the smart board. It shows the AI teacher at the board, the code of the lesson and a QR code.
+2. Sign in on the computer of the smart board too, and open "Big screen" there. It shows the AI teacher at the board, the code of the lesson and a QR code.
 3. Open "Console" on your own computer and press "Start the lesson".
 4. Students join with the QR code, the code or their own sign-in. You can also mark a student as here yourself. The AI teacher uses a name only after a sign-in or your yes.
-5. In the console you can press "Stop", "Mute" or "Take over" at any moment.
+5. While the lesson runs, you can press "Stop", "Mute" or "Take over" in the console at any moment.
 6. Students type a question on their own page and press "Ask", or choose a picture. On the big screen it is the other way round: first "Ask", then the question.
 7. At the start every answer of the AI teacher waits for you: press "Yes, Eitan answers" or "No, I answer" (with the name of your AI teacher). You can switch this off in the console.
 8. When the AI teacher is not sure from his books, the question comes to you.
@@ -64,7 +64,7 @@ The AI teacher works for you: you lead the lesson and you decide. First version 
 
 ## The classroom camera <!-- camera: The classroom camera that counts people and raised hands. -->
 
-1. [Classroom camera](#/camera) counts people and raised hands. It works only for a class for which UAvatar and your school office allowed it.
+1. [Classroom camera](#/camera) counts people and raised hands. It works only when UAvatar has switched it on for your school, the school office has allowed it for the class, and every student of the class has a yes.
 2. You start it with "Start the camera" and end it with "Stop the camera". Two numbers go to your console. No picture is kept or sent, and nobody is recognised.
 3. "Try it with a practice picture" shows how it counts, without opening a camera.
 4. [What the classroom camera does and does not do](#/camera/sheet): one page for parents and students, also for printing.
@@ -77,13 +77,13 @@ The AI teacher works for you: you lead the lesson and you decide. First version 
 
 ## Still practice
 
-- The AI teacher speaks with a stand-in voice until his own voice is trained, and his lips do not follow the voice yet.
+- The AI teacher speaks with a temporary voice until his own voice is trained, and his lips do not follow the voice yet.
 - The lesson plays as prepared; free talk with the class comes later.
 - He cannot understand spoken questions yet: students type or choose a picture.
-- On this computer a practice tool without a language model writes a new lesson from the sentences of the book.
+- On this computer a practice tool puts a new lesson together from the sentences of the book. It does not write sentences of its own yet.
 - The questions in the question bank were written by UAvatar for practice.
-- An avatar of your own is made of stand-ins for now and does not teach a class yet. A real training needs UAvatar's yes: "Ask for a real training".
-- The camera was tried only with practice pictures so far, never in a real class. <!-- camera -->
+- An avatar of your own is only a practice version for now and does not teach a class yet. A real training needs UAvatar's yes: "Ask for a real training".
+- The camera was tried only with practice pictures so far, never in a real class. At a practice school the yes of the students is only assumed. On a real server the camera cannot start yet, because the page that asks for this yes is not built. <!-- camera -->
 
 ## Not there yet
 
