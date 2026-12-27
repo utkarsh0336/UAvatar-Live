@@ -5,7 +5,7 @@
  *
  *   node scripts/school/safety.mjs                everything
  *   node scripts/school/safety.mjs C:\pictures    the same, with a picture of every step
- *   LOOK_ONLY=1 node scripts/school/safety.mjs    in an app that others use too: it changes no number and deletes nothing
+ *   LOOK_ONLY=1 node scripts/school/safety.mjs    in an app that others use too: it saves no file, changes no number and deletes nothing
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -74,6 +74,7 @@ await step(office, "office searches and saves the file", async () => {
   await office.getByLabel("Part of the platform").selectOption("masters");
   await office.getByRole("button", { name: "Search" }).click();
   await office.locator(".sf-lines tbody").getByText("Rights changed").first().waitFor();
+  if (LOOK_ONLY) return; // the export itself writes a line into the log
   const [file] = await Promise.all([office.waitForEvent("download"), office.getByRole("button", { name: "Save as a file" }).click()]);
   need(/^audit-log-school-.*\.csv$/.test(file.suggestedFilename()), file.suggestedFilename());
   await office.getByText("The file was saved").waitFor();
