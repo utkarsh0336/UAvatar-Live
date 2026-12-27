@@ -65,6 +65,7 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `licences.state(c, school_id)` | M12, 12.1 | `{"state": "none", "future", "active", "ending" or "ended", "plan", "until", "seats", "students", "open_until", "practice"}`, without a price: for start pages | `{"state": "none", ...}` |
 | `machines.face(c, session_id)` | M15, 15.2 | `{"state": "starting", "ready", "waiting" or "none", "address": str, "wait": seconds}` | `{"state": "none", "address": "", "wait": 0}`: the practice teacher |
 | `machines.health(c, school_id)` | M15, 15.1 | `"good"`, `"warning"`, `"bad"` or `"unknown"`: the health of the services of this school, for the page of all schools (M12). `c` is a connection of `db.platform()` | `"unknown"` |
+| `camera.on(c, session_id)` | M10, 10.1 | True while a camera counts people and raised hands in this lesson. Never a picture, never a number | `False` |
 | `safety.keep_days(kind)` | M14, 14.1 | days until deletion | `365` |
 | `languages.of(c, person_id)` | M07, 7.1 | `"en"`, `"he"` or `"ar"`: the language in which this person reads the pages and the avatar speaks with him (his choice on the page "Languages", else his own, else that of the school) | `"en"` |
 | `home.practice_schools()` | M17, 17.3 | the keys of the practice schools that module 17 builds by itself, e.g. `["cedar"]`: their people are `principal@cedar` and so on; only on a PC | `[]` |
@@ -73,6 +74,8 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `<Offered name="access.Captions" text lang />` | M08, 8.1 | captions as the student has set them | the text in a `<p>` |
 | `<Offered name="learning.Question" question onAnswer />` | M05, 5.1 | one question with all ways to answer | nothing |
 | `<Offered name="learning.Board" question />` | M05, 5.1 | the question of a quiz in class for the big screen (`classroom.send(..., "quiz", {"question": ...}, to="board")`), never with its key; `question` null: nothing. A screen that opens later asks `GET /learning/lessons/{session}/now` for the question shown now (`{"question": ... | null}`), since the live line brings only what comes after | nothing |
+| `<Offered name="camera.Sign" session turn more />` | M10, 10.1 | the sign "a camera counts here" for every screen of a lesson; `turn`: a number that grows with each message of the kind `camera`; `more`: with the link to the sheet | nothing |
+| `<Offered name="camera.Hands" session turn />` | M10, 10.1 | for the console of the teacher: "3 hands up", how many people, and that it is not certain. Nothing while no camera counts | nothing |
 | `<Offered name="classroom.Live" session />` | M02, 2.4 | the running lesson: board, captions, teacher | the text "The lesson is not running" |
 
 ### Answers made without a line (M05 now, M09 later)
