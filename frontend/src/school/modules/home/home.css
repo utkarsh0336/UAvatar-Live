@@ -179,3 +179,4 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 .ho-two:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
 .ho-more { margin-block-start: var(--uav-s-3); }
 .ho-accent { color: var(--uav-violet-700); }
+.ho-old { margin: 0; color: var(--uav-warning-ink); font-size: var(--uav-fs-sm); }

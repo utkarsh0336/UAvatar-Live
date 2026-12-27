@@ -84,7 +84,7 @@ class Availability(BaseModel):
 
 class Alarms(BaseModel):
     open: int  # not acknowledged yet
-    unread: int
+    over: int  # of these: over already
     urgent: int  # not acknowledged, urgent and still there
 
 
@@ -164,7 +164,7 @@ def _state(me: Person) -> State:
         rows = {r["what"]: r for r in c.execute("select what, state, why, since, checked_at, answered_at, numbers from machines.state").fetchall()}
         days = c.execute("""select what, sum(checks)::int as checks, sum(good)::int as good, count(*)::int as days from machines.day
                             where day > current_date - 30 group by what""").fetchall()
-        counts = c.execute(f"""select count(*)::int as open, count(*) filter (where read_at is null)::int as unread,
+        counts = c.execute(f"""select count(*)::int as open, count(*) filter (where cleared_at is not null)::int as over,
                                       count(*) filter (where cleared_at is null and level = 'urgent')::int as urgent from machines.alarm
                                where acknowledged_at is null and {MINE}""", {"real": real}).fetchone()
     return State(checked_at=max((r["checked_at"] for r in rows.values()), default=None), things=_things(rows, real),
@@ -207,7 +207,7 @@ def alarms(page: int = Query(1, ge=1, le=10000), only_open: bool = False, me: Pe
     values = {"real": real_numbers(me), "most": ON_A_PAGE, "from": (page - 1) * ON_A_PAGE}
     with watch.connection(me) as c:
         total = c.execute(f"select count(*)::int as n from machines.alarm {where}", values).fetchone()["n"]
-        rows = c.execute(f"{SELECT} {where} order by (acknowledged_at is null) desc, raised_at desc limit %(most)s offset %(from)s", values).fetchall()
+        rows = c.execute(f"{SELECT} {where} order by (acknowledged_at is null) desc, (cleared_at is null) desc, raised_at desc limit %(most)s offset %(from)s", values).fetchall()
     return AlarmPage(alarms=[_alarm(r) for r in rows], page=page, pages=max(1, -(-total // ON_A_PAGE)), total=total)
 
 
@@ -223,22 +223,30 @@ def _one(c, id: UUID, me: Person) -> dict:
     return row
 
 
-@router.post("/alarms/{id}/read")
-def read(id: UUID, me: Person = ADMIN) -> Alarm:
+class Seen(BaseModel):
+    n: int
+
+
+@router.post("/alarms/over/seen")
+def over_seen(me: Person = ADMIN) -> Seen:
+    """One click for all alarms that are over; what still burns is answered one by one."""
     with watch.connection(me) as c:
-        row = _one(c, id, me)
-        if c.execute("update machines.alarm set read_at = now(), read_by = %s where id = %s and read_at is null returning id", (me.id, str(id))).fetchone():
-            events.audit(c, me, "machines.alarm_read", row["uid"], kind=row["kind"], about=row["about"])
-        return _alarm(_one(c, id, me))
+        rows = c.execute(f"""update machines.alarm set read_at = coalesce(read_at, now()), read_by = coalesce(read_by, %(me)s), acknowledged_at = now(), acknowledged_by = %(me)s
+                             where cleared_at is not null and acknowledged_at is null and {MINE} returning uid""", {"me": me.id, "real": real_numbers(me)}).fetchall()
+        if rows:
+            events.audit(c, me, "machines.alarms_over_seen", rows[0]["uid"], alarms=sorted(r["uid"] for r in rows))
+    return Seen(n=len(rows))
 
 
 @router.post("/alarms/{id}/acknowledge")
 def acknowledge(id: UUID, said: Acknowledge, me: Person = ADMIN) -> Alarm:
-    with watch.connection(me) as c:
+    with watch.alone(), watch.connection(me) as c:  # no look of the watch in between
         row = _one(c, id, me)
         # one statement decides: of two clicks at the same moment the second one waits here, finds it acknowledged and is told so
         if not c.execute("""update machines.alarm set read_at = coalesce(read_at, now()), read_by = coalesce(read_by, %(me)s), acknowledged_at = now(), acknowledged_by = %(me)s,
                             note = %(note)s where id = %(id)s and acknowledged_at is null returning id""", {"me": me.id, "note": said.note.strip(), "id": str(id)}).fetchone():
             raise Refused(409, "This alarm was acknowledged already.", code="already_acknowledged")
         events.audit(c, me, "machines.alarm_acknowledged", row["uid"], kind=row["kind"], about=row["about"], still_there=row["cleared_at"] is None)
+        if row["kind"] == "down" and row["about"] == "trainer" and not row["cleared_at"]:
+            watch.ended_on_purpose(c, row)
         return _alarm(_one(c, id, me))

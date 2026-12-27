@@ -57,7 +57,10 @@ export function Start({ me }: { me: Me }) {
     const every = window.setInterval(() => document.visibilityState === "visible" && again(), 60_000);
     return () => window.clearInterval(every);
   }, [watches, again]);
-  if (error) return <Wrong error={error} again={again} />;
+  const [goodAt, setGoodAt] = useState("");
+  useEffect(() => (data ? setGoodAt(new Date().toISOString()) : undefined), [data]);
+  // one lost refresh takes nothing away: what is there stays, with the time of the last good answer
+  if (error && (!data || error.status === 401 || error.status === 403)) return <Wrong error={error} again={again} />;
   if (!data) return <Busy />;
   const hour = Number(data.clock.slice(0, 2));
   const greeting = hour < 12 ? "home.hello.morning" : hour < 18 ? "home.hello.afternoon" : "home.hello.evening";
@@ -78,6 +81,7 @@ export function Start({ me }: { me: Me }) {
 
   return (
     <div className="ho">
+      {error && goodAt && <p className="ho-old" role="status">{t("home.not_fresh", { at: date(goodAt, { timeStyle: "short" }) })}</p>}
       <section className="ho-hero" aria-labelledby="ho-hello">
         <div className="ho-hero__lines" aria-hidden="true" />
         <div className="ho-hero__glow" aria-hidden="true" />
@@ -91,7 +95,7 @@ export function Start({ me }: { me: Me }) {
           <p className="ho-lead">{t(`home.lead.${data.who}`)}</p>
           <div className="ho-hero__do">
             {first && (
-              <a className="uav-btn uav-btn--primary" href={link(first.page!.path)}>
+              <a className="uav-btn uav-btn--primary" href={wayTo(first.s, first.page!)}>
                 {t(`home.step.${first.s.key}`, { n: first.s.n ?? 0 })}
                 <span className="ks-flip" aria-hidden="true">→</span>
               </a>
@@ -213,6 +217,9 @@ function Today({ page }: { page: StartPage }) {
   );
 }
 
+/** The page of this person, with the part of it that the step names: /machines?tab=alarms. */
+const wayTo = (step: Step, page: { path: string }) => link(page.path + (step.path.includes("?") ? step.path.slice(step.path.indexOf("?")) : ""));
+
 function StepLink({ step, me }: { step: Step; me: Me }) {
   const { t } = useTexts();
   const page = pageFor(step.path, me);
@@ -234,7 +241,7 @@ function StepLink({ step, me }: { step: Step; me: Me }) {
     );
   }
   return (
-    <a className="ho-step" href={link(page.path)}>
+    <a className="ho-step" href={wayTo(step, page)}>
       {body}
       <span className="ho-step__go ks-flip" aria-hidden="true">→</span>
     </a>

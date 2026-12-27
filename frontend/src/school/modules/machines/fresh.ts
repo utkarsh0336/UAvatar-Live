@@ -50,6 +50,27 @@ export function shown(heard: Heard, now: number): Thing[] {
   });
 }
 
+export type TabId = "services" | "gpus" | "pc" | "money" | "alarms";
+export const TABS: TabId[] = ["services", "gpus", "pc", "money", "alarms"];
+/** The tab stands in the address: school.html#/machines?tab=alarms. Anything else is the first tab. */
+export const tabIn = (address: string): TabId => TABS.find((t) => t === new URLSearchParams(address.split("?")[1] ?? "").get("tab")) ?? "services";
+
+/** The one sentence on top of the page: what needs a look now, the worst first, and on which tab it stands. */
+export interface Trouble {
+  what: string;
+  why: string;
+  bad: boolean;
+  tab: TabId;
+}
+export const TAB_OF: Record<Thing["group"], TabId> = { school: "services", module1: "services", gpu: "gpus", money: "money", pc: "pc" };
+export function troubles(things: Thing[], money?: { why?: string }): Trouble[] {
+  const found = things.filter((x) => x.state === "slow" || x.state === "down").map((x): Trouble => ({ what: x.what, why: x.why, bad: x.state === "down", tab: TAB_OF[x.group] }));
+  if (money?.why === "near" || money?.why === "very_near") found.push({ what: "money", why: money.why, bad: money.why === "very_near", tab: "money" });
+  return found.sort((a, b) => Number(b.bad) - Number(a.bad));
+}
+/** Nobody has looked for a while: then "everything works" would be a guess. */
+export const unsure = (things: Thing[]) => things.some((x) => x.state === "not_checked" && ["old_look", "no_line", "no_database"].includes(x.why));
+
 /** A name inside a sentence of the other direction: without this a Latin name and the date after it run into each other in Hebrew and Arabic. */
 export const apart = (name: string) => (name ? `\u2068${name}\u2069` : name);
 

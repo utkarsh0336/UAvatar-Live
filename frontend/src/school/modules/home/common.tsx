@@ -62,7 +62,8 @@ export const LESSON = import.meta.env.VITE_TRAINER === "1" ? "index.html#teacher
 export const useLookThere = () => useCall<{ there: boolean }>("/home/look/there").data?.there;
 
 /** The first page under this beginning that this person may open, or null: then its module is not on main yet, and nothing links to an empty page. */
-export function pageFor(path: string, me: Me): Page | null {
+export function pageFor(way: string, me: Me): Page | null {
+  const path = way.split("?")[0]; // what stands behind the ? opens a part of the page
   const fits = (p: Page) => (p.path === path || p.path.startsWith(`${path}/`)) && !p.path.includes(":") && p.roles.some((r) => me.roles.includes(r));
   return PAGES.find((p) => fits(p) && p.path === path) ?? PAGES.find((p) => fits(p) && p.menu) ?? PAGES.find(fits) ?? null;
 }

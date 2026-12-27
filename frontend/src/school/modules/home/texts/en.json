@@ -327,5 +327,6 @@
   "home.look.notes": "Good to know",
   "home.look.made": "Made on {date}.",
   "home.look.private": "Only UAvatar's admin can open this page, and only in practice mode.",
-  "problem.no_look": "There is no film, no recording and no clip on this computer yet."
+  "problem.no_look": "There is no film, no recording and no clip on this computer yet.",
+  "home.not_fresh": "Not up to date since {at}. The page tries again by itself."
 }

@@ -301,9 +301,7 @@ def _office(c, me: Person, page: Start, school: dict) -> None:
     page.numbers = [Number(key="students", n=n["students"]), Number(key="teachers", n=n["teachers"]), Number(key="classes", n=n["classes"]),
                     Number(key="parents", n=n["parents"]), Number(key="devices_seen", n=n["devices_seen"], of=n["devices"]), Number(key="today_lessons", n=today)]
     _period(page, c, school)
-    away = n["devices"] - n["devices_seen"]
-    page.steps = [s for s in (Step(key="devices", path="/machines", module=15, n=away) if away else None,
-                              Step(key="without_class", path="/masters", module=18, n=n["without_class"]) if n["without_class"] else None,
+    page.steps = [s for s in (Step(key="without_class", path="/masters", module=18, n=n["without_class"]) if n["without_class"] else None,
                               Step(key="without_charge", path="/masters", module=18, n=n["without_charge"]) if n["without_charge"] else None,
                               Step(key="add", path="/masters", module=18), Step(key="timetable", path="/masters", module=18), Step(key="people", path="/people/accounts", module=3),
                               Step(key="licences", path="/licences", module=12), Step(key="studio", path="/studio", module=19)) if s]
@@ -395,7 +393,7 @@ def _platform(me: Person) -> Start:
                         Step(key="show", path="/home/show", module=17)],
                  tables=[Table(kind="schools", rows=rows)])
     if alarms:  # then the way to the servers comes first, with the number
-        page.steps = [Step(key="alarms", path="/machines", module=15, n=alarms), *(s for s in page.steps if s.path != "/machines")]
+        page.steps = [Step(key="alarms", path="/machines?tab=alarms", module=15, n=alarms), *(s for s in page.steps if s.path != "/machines")]
     return page
 
 
