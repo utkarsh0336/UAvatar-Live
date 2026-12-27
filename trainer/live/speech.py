@@ -20,6 +20,7 @@ from pathlib import Path
 from .. import store
 from ..settings import REPO, big
 from ..tools import TOOLS, card_is_taken, taken
+from . import windows
 from .sentences import TRIES, Kept, make, style
 from .spoken import spoken
 
@@ -27,6 +28,7 @@ STAND_IN = "am_michael"  # the voice of the sounds of the sample lesson
 SPEED = {"calm": 0.95, "numbers": 0.9, "question": 1.0, "praise": 1.03, "serious": 0.92, "lead": 1.0}
 MOST_SOUND = 30 * 32000  # half a minute
 MOST_KEPT = 40  # sentences of the stand-in that one lesson keeps, about 10 MB
+WINDOWS_RATE = {"numbers": -1, "serious": -1, "calm": 0, "question": 0, "praise": 1, "lead": 0}  # the voice of Windows: -10 to 10
 PATIENCE = 8.0  # seconds for one sentence of an answer. Then Kokoro speaks it
 LIVE_GB = 3.2  # what the own voice took of the graphics card in a lesson (its smaller form, measured beside the answer model, which left 3.4 free)
 
@@ -76,8 +78,24 @@ class Speech:
     def python() -> Path:
         return big("envs/speech") / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
-    def there(self) -> bool:
+    def kokoro(self) -> bool:
         return os.environ.get("TRAINER_SPEECH", "") != "off" and self.python().is_file() and (big("models/kokoro") / "kokoro-v1.0.onnx").is_file()
+
+    def there(self) -> bool:
+        """A voice and an ear: Kokoro and faster-whisper, or for practice those of Windows (windows.py)."""
+        return self.kokoro() or windows.on()
+
+    def kind(self) -> str:
+        """For the label of the page, in its language: "own" (his own voice), "kokoro" or "windows" (stand-ins), "none"."""
+        if self.kokoro():
+            return "own" if self.own else "kokoro"
+        return "windows" if windows.on() else "none"
+
+    def practice(self) -> str:
+        """What stands in for his own voice and the real ear, for the label of the page: "" when nothing does."""
+        if self.kokoro():
+            return "" if self.own else "the stand-in voice Kokoro"
+        return windows.NAME if windows.on() else "no voice and no ear on this device"
 
     def _works(self, kind: str) -> bool:
         return (p := self._programs.get(kind)) is not None and p.poll() is None
@@ -148,12 +166,16 @@ class Speech:
         if done := self._stood_in.get((text, tone)):
             return done
         try:
-            out = self._ask("speak", {"speak": spoken(text), "speed": SPEED.get(tone, 1.0), "shown": text}) if self.there() else {}
-        except (OSError, ValueError):
-            out = {}
-        if "wav" not in out:
+            if windows.on() and not self.kokoro():
+                made = Spoken(*windows.shared().speak(text, rate=WINDOWS_RATE.get(tone, 0)), stand_in=True)
+            elif self.there():
+                out = self._ask("speak", {"speak": spoken(text), "speed": SPEED.get(tone, 1.0), "shown": text})
+                made = Spoken(base64.b64decode(out["wav"]), out["seconds"], tuple(tuple(w) for w in out["words"]), stand_in=True)
+            else:
+                return None
+        except (OSError, ValueError, KeyError):
             return None
-        made = self._stood_in[text, tone] = Spoken(base64.b64decode(out["wav"]), out["seconds"], tuple(tuple(w) for w in out["words"]), stand_in=True)
+        self._stood_in[text, tone] = made
         if len(self._stood_in) > MOST_KEPT:
             self._stood_in.pop(next(iter(self._stood_in)))
         return made
@@ -163,12 +185,18 @@ class Speech:
 
     def hear(self, sound: bytes, hint: str = "") -> str | None:
         """None: this device cannot hear. Empty: nothing was understood. The sound is not kept."""
+        return self.hear_sure(sound, hint)[0]
+
+    def hear_sure(self, sound: bytes, hint: str = "") -> tuple[str | None, float]:
+        """The text, and how sure the ear is (0 to 1; faster-whisper gives only what it is sure enough of, so 1)."""
         if not self.there() or os.environ.get("TRAINER_EAR") == "off":  # a test without a spoken question saves its 1.6 GB
-            return None
+            return None, 0.0
         try:
-            return self._ask("hear", {"hear": base64.b64encode(sound[:MOST_SOUND]).decode(), "hint": hint}).get("text", "")
+            if windows.on() and not self.kokoro():
+                return windows.shared().hear(sound[:MOST_SOUND])
+            return self._ask("hear", {"hear": base64.b64encode(sound[:MOST_SOUND]).decode(), "hint": hint}).get("text", ""), 1.0
         except (OSError, ValueError):
-            return None
+            return None, 0.0
 
     def close(self) -> None:
         for p in self._programs.values():
