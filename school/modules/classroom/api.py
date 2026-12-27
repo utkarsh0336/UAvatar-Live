@@ -668,10 +668,15 @@ def spoken(reply: Reply, language: str, name: str, not_sure: dict, sayings: dict
     return ([first] if reply.greet else []) + [{"text": s, "audio": (reply.audio[i] if i < len(reply.audio) else "") or sayings.get(s, "")} for i, s in enumerate(reply.sentences)]
 
 
+def lasts(parts: list[dict], media: Media | None) -> float:
+    """How long the class waits while he says these sentences: their sounds, the moment that a screen needs before each of them, and a short pause at the end.
+    Without that moment the lesson went on before he had finished the last word of a long answer."""
+    return round(sum(((media.seconds(p["audio"]) if media and p.get("audio") else 0) or max(1.6, len(p["text"].split()) / 2.4)) + 0.25 for p in parts) + 0.8, 2)
+
+
 def deliver(c, row: dict, qid: str, answer: dict, shown: str) -> None:
     """He answers on the big screen. The lesson stands still meanwhile and goes on by itself afterwards."""
-    media = Media(row["trainer_id"]) if row["trainer_id"] else None
-    seconds = round(sum((media.seconds(p["audio"]) if media and p.get("audio") else 0) or max(1.6, len(p["text"].split()) / 2.4) for p in answer["parts"]) + 0.8, 2)
+    seconds = lasts(answer["parts"], Media(row["trainer_id"]) if row["trainer_id"] else None)
     if row["state"] == "running":
         t = taken_up(row, clock(row).t)
         c.execute("update classroom.run set position = %s, since = clock_timestamp() + make_interval(secs => %s) where session_id = %s", (t, seconds, row["id"]))

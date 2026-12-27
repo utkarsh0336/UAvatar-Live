@@ -457,6 +457,9 @@ def test_every_sentence_of_an_answer_has_its_own_sound(module_1):
     assert said("What does 3x mean?", "Noam") == [("Good question, Noam.", ""), *answer]
     assert said("Who will win the football game tonight?", "Noam") == [("That is not part of our lesson.", "b1.wav")]
     assert media.seconds("lesson/try-01/lesson-audio/a2.wav") == 1.3 and media.seconds("lesson/try-01/lesson-audio/none.wav") == 0
+    parts = api.spoken(teacher.from_the_lesson(made, "What does 3x mean?"), "en", "", made["not_sure"], look["sayings"])
+    assert api.lasts(parts, media) == 7.3, "1.6 + 1.2 + 1.3 + 1.4 of sound, a moment before each, a pause at the end: he is not cut off in his last word"
+    assert api.lasts([{"text": "No sound for this one.", "audio": ""}], None) == round(5 / 2.4 + 0.25 + 0.8, 2)
 
 
 def test_he_pauses_between_two_sentences_and_waits_after_a_question(module_1):
