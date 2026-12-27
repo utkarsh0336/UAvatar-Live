@@ -176,6 +176,7 @@ class Store:
                 book.write(f"{datetime.now().astimezone():%Y-%m-%d %H:%M %z}  An avatar of {person} was deleted with its photos, results and signed form.\n")
             self.db.execute("delete from avatars where id = ?", (id,))
             self.db.execute("delete from events where avatar = ?", (id,))
+            self.db.execute("pragma wal_checkpoint(truncate)")  # secure_delete clears the pages of the file; the write-ahead log still holds them until it is emptied
             self.version[id] += 1
 
     def remove(self, id: str, name: str) -> None:

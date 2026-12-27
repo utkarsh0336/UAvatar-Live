@@ -170,7 +170,7 @@ class Service:
             p = _photo(a, photo)
             p.place, p.by_me = to.place, True
             if picture := look_at.open_photo(self.store.file(id, p.file)):
-                p.checks = look_at.check(picture, p.place, seen=self._look(id, p).seen)  # from behind there may be no face
+                p.checks = look_at.check(picture, p.place, seen=self._look(id, p).seen) + [look_at.sharp(picture)]  # from behind there may be no face
             self._compare(id, a)
         return a
 
@@ -193,6 +193,8 @@ class Service:
         name = Path(file.filename or "").name
         if file.size > self.limits.photo_mb * 1_000_000:
             return Upload(file=name, problem=f"Too large: {file.size / 1_000_000:.0f} MB. A photo may have {self.limits.photo_mb:g} MB.")
+        if big := look_at.too_many_pixels(file.file):
+            return Upload(file=name, problem=f"Too many pixels: {big}. A photo may have {look_at.MOST_PIXELS / 1_000_000:,.0f} million (for example 10,000 × 10,000).")
         picture = look_at.open_photo(file.file)
         if not picture:
             return Upload(file=name, problem="This is not a picture that can be read. Use JPEG, PNG, WebP or HEIC.")
@@ -203,7 +205,7 @@ class Service:
         look = self.looks[avatar, id] = Look.of(picture)
         hint = next((p for p in sorted(PICTURES, key=len, reverse=True) if p in name.lower().replace("-", "_")), "")
         place = chosen or hint or look.seen.place  # the name of the file first: the program is less sure than that
-        found = look_at.check(picture, place, seen=look.seen)
+        found = look_at.check(picture, place, seen=look.seen) + [look_at.sharp(picture)]
         return Upload(file=name, problem=problem(found), photo=Photo(id=id, place=place, by_me=bool(chosen), file=f"photos/{id}.jpg", size=picture.size, checks=found, problem=problem(found)))
 
     def _look(self, avatar: str, p: Photo) -> Look:
