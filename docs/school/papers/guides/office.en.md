@@ -1,0 +1,82 @@
+# Guide for the school office
+
+You keep the lists of your school and give your people their first sign-in. Nobody from another school sees them. First version of 27 December 2026. This guide names what works today; what is still practice has a part of its own near the end.
+
+## Sign in
+
+1. Open the address of UAvatar in your browser. UAvatar gives it to you, together with an invitation for the person who runs the system at your school.
+2. The first time: choose "First time here", type your e-mail and the start code, and choose your own password. Then add UAvatar to an authenticator app on your phone.
+3. From then on: your e-mail, your password and the six digits from the app.
+4. The names in this guide are the names in the menu. If one is not in your menu, that part has not come to your school yet.
+5. [Start](#/home/start) shows classes, people and what needs your hand today.
+
+## The lists of the school
+
+1. [UMaster](#/masters) has one list each for school years, subjects, curriculum, classes, timetable, students, parents, staff, devices and avatars. Each list has a form to add and change.
+2. A whole school at once: press "Download the template", fill it in, then "Import from Excel".
+3. The preview counts for each sheet what is new, changed and unchanged, and names every row with a fault. Nothing is saved while a fault is left. Then "Save everything".
+4. "Download everything as Excel" gives all lists back in one file.
+5. Every student has a U Avatar ID that never changes.
+
+## Sign-in of people
+
+1. [Sign-in of people](#/people/accounts): a student gets a "Card", a parent or a member of staff an "Invitation".
+2. Give each new person the address of UAvatar and this guide on paper as well: [Guides](#/acceptance/guides), "Print".
+3. With "First time here" a student types the ID and the start code of the card; staff and parents type their e-mail and the start code of the invitation. Then each one chooses a password.
+4. A new card also helps when a password is forgotten or a phone is lost.
+
+## Reports
+
+- On the page [Reports](#/reports) you find [Report of the school](#/reports/school): every class and every subject, without any student's name. [Report of the day](#/reports/day) sums up one school day. Save a report with "File for Excel", or put it on paper with "Print".
+
+## Lessons, quizzes and material
+
+- [Lessons](#/lessons) and [Quizzes](#/learning) show what your teachers made. Only a teacher makes a lesson or a quiz and gives the marks.
+- [Teaching material](#/knowledge/material) shows what the AI teacher knows. UAvatar's knowledge admin decides that, not the school.
+
+## Your licence
+
+- [Our licence](#/licences/mine): the plan of your school, its time, seats and use, what is switched on, and the invoices of UAvatar. Only UAvatar changes it. On a practice computer every amount is invented, not a price.
+
+## Links to other programs <!-- links: Links to other programs: keys, and student lists in and out. -->
+
+1. [Links to other programs](#/links) works when your licence includes it.
+2. [Keys for other programs](#/links/keys): "New key" lets one program, such as your timetable, read classes and class lists. The key is shown only once: "Copy the key". "Revoke" ends it at once.
+3. [Student lists in and out](#/links/lists): take your student list out with "Download Excel", or bring one in. First you see a preview; then "Bring the list in".
+4. [Google and Microsoft](#/links/accounts): enter the settings of your school. Nothing is connected yet: the page says "Account needed".
+
+## Safety and data <!-- safety: The page of the audit log, and of how long data stays. -->
+
+1. [Safety](#/safety): "Worth a look" shows what was unusual. Below it, "The audit log" tells who did what, and when.
+2. "How long data stays": choose the number of days. "Look what would go" only shows it; "Yes, delete them" deletes it for good.
+3. [What we store](#/safety/map): the page for everybody who asks which data you keep.
+
+## The classroom camera <!-- camera: The classroom camera that counts people and raised hands. -->
+
+1. It is off everywhere. On the page [Classroom camera](#/camera) you allow it for one class with "Switch on" and one sentence that says why; "Switch off" ends it at once.
+2. The page lists who switched it, when and why. No picture is kept or sent, and nobody is recognised.
+3. [What the classroom camera does and does not do](#/camera/sheet): one page for parents and students, also for printing.
+
+## When the internet is weak or gone <!-- box: Answers that are kept on the device while the internet is gone. -->
+
+- [Connection and sync](#/box): under "Has everything arrived?" you see whether an answer of a student still waits on a device. Answers stay there without a line and are sent once, when it is back.
+
+## Also in your menu
+
+- "Accessibility" at the top of every page: larger letters, high contrast, captions, simple mode. Everybody chooses their own. <!-- access: The button for accessibility: larger letters, contrast, captions, more time. -->
+- [My avatars](#/studio): every adult can make an AI avatar of his own from pictures, never from pictures of a child. Nobody else at the school sees it, not even you.
+- [My sign-in](#/people/mine): change your password, make new spare codes, or sign out on all devices.
+- [Demo class](#/professions/demo): a short sample lesson, in English, that anybody can try without signing in. <!-- professions: The demo class for visitors. -->
+
+## Still practice
+
+- The practice schools and all their people and answers are invented; reports of a practice school say so.
+- The AI teacher speaks with a stand-in voice, plays the lesson as prepared and cannot understand spoken questions yet.
+- On this computer a practice tool without a language model writes a new lesson from the sentences of the book.
+- The camera was tried only with practice pictures so far, never in a real class. <!-- camera -->
+- The number of days that data stays is a proposal until a lawyer has checked it. Nothing is deleted by itself: you say yes on the page. <!-- safety -->
+
+## Not there yet
+
+- A page where parents give their consent.
+- Sign-in with Google or Microsoft.

@@ -1,0 +1,60 @@
+/* Module 16. Prefix acc-. Only the colours and sizes of the kit. */
+.acc { display: grid; gap: var(--uav-s-6); }
+
+/* The numbers: each tile is also the button that shows its lines. Each stands for itself, so nothing cuts its focus ring and no row has a grey rest. */
+.acc-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--uav-s-2); padding: 0; margin: 0; list-style: none; }
+.acc-fact { display: flex; flex-direction: column; align-items: flex-start; gap: var(--uav-s-2); width: 100%; height: 100%; min-height: 44px; padding: var(--uav-s-5); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); background: var(--uav-surface); color: var(--uav-ink); font: inherit; text-align: start; cursor: pointer; transition: background var(--uav-dur) var(--uav-ease); }
+.acc-fact:hover { background: var(--uav-violet-50); }
+.acc-fact[aria-pressed="true"] { background: var(--uav-violet-50); border-color: var(--uav-violet-700); box-shadow: inset 0 -3px 0 var(--uav-violet-700); }
+.acc-fact:focus-visible { outline: 3px solid var(--uav-violet-600); outline-offset: -6px; } /* inside the tile, pressed or not; an outline also shows in Windows' high contrast */
+.acc-fact b { font-size: 1.875rem; font-weight: var(--uav-fw-bold); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.acc-fact .ks-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .acc-facts > li:first-child, .acc-facts > li:nth-child(6) { grid-column: 1 / -1; } /* on a phone "All" stands alone above the states: no empty place */
+}
+
+/* One bar for all lines; the numbers stand in the strip above it, so the bar is only for the eye. */
+.acc-bar { display: flex; height: 10px; overflow: hidden; border-radius: var(--uav-r-pill); background: var(--uav-border); }
+.acc-bar i { display: block; height: 100%; }
+.acc-bar .acc--works { background: var(--uav-success); }
+.acc-bar .acc--first { background: var(--uav-violet-700); }
+.acc-bar .acc--practice { background: var(--uav-warning-ink); }
+.acc-bar .acc--open { background: var(--uav-danger-ink); }
+.acc-bar .acc--unknown { background: var(--uav-muted); }
+
+.acc-means { display: grid; gap: var(--uav-s-2); padding: 0; margin: 0; list-style: none; color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.acc-means li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2); }
+.acc-small { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.acc-find { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--uav-s-4); }
+.acc-find > .uav-field { flex: 1 1 280px; max-width: 520px; }
+.acc-state { display: grid; justify-items: start; gap: var(--uav-s-1); }
+.acc-wanted { max-width: 46ch; }
+.acc-evidence { max-width: 52ch; color: var(--uav-muted); font-size: var(--uav-fs-sm); overflow-wrap: anywhere; }
+
+/* A guide: plain reading, steps with their numbers. */
+.acc-guide { display: grid; gap: var(--uav-s-4); max-width: 72ch; line-height: 1.6; }
+.acc-guide h2 { font-size: var(--uav-fs-xl); }
+.acc-guide h3 { font-size: var(--uav-fs-lg); margin-block-start: var(--uav-s-4); }
+.acc-guide ol, .acc-guide ul { display: grid; gap: var(--uav-s-2); margin: 0; padding-inline-start: var(--uav-s-6); }
+.acc-guide code { padding: 1px var(--uav-s-1); border-radius: var(--uav-r-sm); background: var(--uav-violet-50); color: var(--uav-violet-900); font-size: 0.92em; overflow-wrap: anywhere; }
+.acc-guide a { color: var(--uav-violet-700); font-weight: var(--uav-fw-medium); }
+.acc-guide b { font-weight: var(--uav-fw-semibold); }
+
+@media (prefers-reduced-motion: reduce) {
+  .acc-fact { transition: none; }
+}
+/* On paper: only the table or the guide, all chosen lines (Done.tsx), no heading alone at the foot of a page, no line of the table torn in two. */
+@media print {
+  .ks-app:has(.acc) :is(.ks-header, .ks-menu, .ks-head__do, .ks-tabs__row, .ks-skip, .acc-find, .ks-pager, .ks-messages) { display: none !important; }
+  .ks-app:has(.acc), .acc, .acc-guide { display: block; }
+  .ks-app:has(.acc) .ks-main { max-width: none; padding: 0; }
+  .acc > * + *, .acc-guide > * + * { margin-block-start: 4mm; }
+  .acc-guide { max-width: none; color: #000; }
+  .acc-guide a { color: #000; }
+  .acc-guide :is(h2, h3) { break-after: avoid; }
+  .acc-guide :is(li, p) { break-inside: avoid; }
+  .acc-guide :is(ol, ul) { display: block; }
+  .acc-guide li + li { margin-block-start: 1.5mm; }
+  .acc .ks-table tr { break-inside: avoid; }
+  .acc .ks-table thead { display: table-header-group; }
+}
