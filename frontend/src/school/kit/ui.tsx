@@ -29,7 +29,7 @@ export function Button({ kind = "secondary", icon, small, busy, children, classN
     work.then(stop, stop);
   };
   return (
-    <button type="button" {...rest} onClick={click} disabled={disabled} aria-busy={now || undefined} aria-disabled={now || undefined} className={`uav-btn uav-btn--${kind} ${small ? "ks-btn--small" : ""} ${now ? "ks-btn--busy" : ""} ${className}`}>
+    <button type="button" {...rest} onClick={click} disabled={disabled} aria-busy={now || rest["aria-busy"] || undefined} aria-disabled={now || rest["aria-disabled"] || undefined} className={`uav-btn uav-btn--${kind} ${small ? "ks-btn--small" : ""} ${now ? "ks-btn--busy" : ""} ${className}`}>
       {now ? <span className="ks-spin" aria-hidden="true" /> : icon && <Icon name={icon} size={18} />}
       {children}
     </button>
