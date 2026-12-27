@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { call, Refused, useCall } from "../../kit/api";
-import { link } from "../../kit/router";
+import { link, newTab } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, keepMath, Notice, PageHead, Pager, Pill, Select, Table, Tabs, TextInput, Wrong, pageCount, pageOf, tell } from "../../kit/ui";
 import { Answered, Board, clock, named, number, PICTURES, Picture, RightAnswer, Said, subjectName, type Given, type Item, type Kind, type Marked, type Names } from "./parts";
@@ -282,7 +282,7 @@ function InClass({ q, act, busy, teacher }: { q: QuizOut; act: (what: string, mo
           {teacher && lessons.length > 0 && q.state === "open" && <div className="ks-row">{lessons.map((l) => <Button key={l.id} small onClick={() => act("show", { n: q.shown || 1, session_id: l.id })}>{t("learning.class.send_to", { title: l.title || l.class_name })}</Button>)}</div>}
         </Notice>
       )}
-      {q.state === "open" && <p><a className="ln-link" href={link(`/learning/board/${q.id}`)} target="_blank" rel="noopener">{t("learning.class.big_screen")}</a></p>}
+      {q.state === "open" && <p><a className="ln-link" href={link(`/learning/board/${q.id}`)} {...newTab}>{t("learning.class.big_screen")}</a></p>}
       {now && <Board question={{ quiz: q.id, id: now.id, n: now.n, of: q.questions, kind: now.kind, text: now.text, body: now.body, language: q.language, marks: now.marks }} answers={now.answers ?? 0} students={q.students} />}
     </div>
   );

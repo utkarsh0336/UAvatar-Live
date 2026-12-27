@@ -17,3 +17,6 @@ export function match(pattern: string, address: string): Record<string, string> 
   }
   return params;
 }
+
+/** A page of the app in a new tab. With its opener the tab gets a copy of this tab's sessionStorage, where the stand-in of the practice is kept: without it the big screen asked to sign in. */
+export const newTab = { target: "_blank", rel: "opener" } as const;

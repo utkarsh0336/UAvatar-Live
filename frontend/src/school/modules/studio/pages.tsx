@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Me, Page, Role } from "../../kit/pages";
-import { go, link } from "../../kit/router";
+import { go, link, newTab } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, TextInput, Wrong } from "../../kit/ui";
 import { AWAY, fileOf, forget, RUNNING, useAgain, useAvatar, useFile, type Detail, type Example, type From, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
@@ -171,7 +171,7 @@ function New() {
             <div className="sd-consent">
               <p className="sd-small">{t("studio.consent.how")}</p>
               <div className="ks-row">
-                <a className="uav-btn uav-btn--secondary" href={link("/studio/consent-form")} target="_blank" rel="noopener">
+                <a className="uav-btn uav-btn--secondary" href={link("/studio/consent-form")} {...newTab}>
                   <Icon name="browser" size={18} />
                   {t("studio.consent.print")}
                 </a>

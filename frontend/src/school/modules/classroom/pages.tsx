@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { call, Refused, useCall } from "../../kit/api";
 import type { Page } from "../../kit/pages";
 import { Offered } from "../../kit/offers";
-import { go, link } from "../../kit/router";
+import { go, link, newTab } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, Extra, Icon, Notice, PageHead, Pill, Select, TextInput, Wrong } from "../../kit/ui";
 import { Practice, Stage, useLesson } from "./Lesson";
@@ -79,7 +79,7 @@ function TeacherHome() {
                     {s.state !== "ended" && (
                       <div className="ks-row">
                         <a className="uav-btn uav-btn--primary ks-btn--small" href={link(`/classroom/console/${s.id}`)}>{t("classroom.open_console")}</a>
-                        <a className="uav-btn uav-btn--secondary ks-btn--small" href={link(`/classroom/screen/${s.id}`)} target="_blank" rel="noopener">{t("classroom.open_screen")}</a>
+                        <a className="uav-btn uav-btn--secondary ks-btn--small" href={link(`/classroom/screen/${s.id}`)} {...newTab}>{t("classroom.open_screen")}</a>
                       </div>
                     )}
                   </li>
@@ -465,7 +465,7 @@ function Console({ params }: { params: Record<string, string> }) {
       <PageHead title={`${s.lesson_title} · ${s.class_name}`} text={t("classroom.console_about", { name: s.avatar_name })}>
         <StatePill state={state} />
         <span className="cl-code-chip" aria-label={`${t("classroom.code")}: ${s.code.split("").join(" ")}`}>{t("classroom.code")}: <b>{s.code}</b></span>
-        <a className="uav-btn uav-btn--secondary ks-btn--small" href={link(`/classroom/screen/${s.id}`)} target="_blank" rel="noopener">
+        <a className="uav-btn uav-btn--secondary ks-btn--small" href={link(`/classroom/screen/${s.id}`)} {...newTab}>
           <Icon name="browser" size={18} />{t("classroom.open_screen")}
         </a>
       </PageHead>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { call, Refused, standIn } from "../../kit/api";
-import { link } from "../../kit/router";
+import { link, newTab } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Button, Card, Check, Icon, Notice, Pill, Select, Wrong } from "../../kit/ui";
 import type { Counted } from "./counting";
@@ -189,7 +189,7 @@ export function CountNow({ groups, changed, running }: { groups: Group[]; change
           {now.seen && <Check label={t("camera.show")} checked={show} onChange={(e) => (setShow(e.target.checked), setDrawn(false), (shown.current = e.target.checked))} />}
           {show && !drawn && <p className="cam-small">{t("camera.show.wait")}</p>}
           <canvas ref={canvas} hidden={!show || !drawn} className="cam-picture" width={960} height={540} role="img" aria-label={t("camera.picture")} />
-          {now.lesson && <p><a href={link(`/classroom/console/${now.lesson.id}`)} target="_blank" rel="noopener">{t("camera.console")}</a></p>}
+          {now.lesson && <p><a href={link(`/classroom/console/${now.lesson.id}`)} {...newTab}>{t("camera.console")}</a></p>}
         </>
       )}
     </Card>
