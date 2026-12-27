@@ -323,7 +323,7 @@ function Plan({ preview }: { preview: Preview }) {
       {preview.notes.map((x) => (
         <details key={x.code} className="lk-more lk-note" open={x.values.length <= 5}>
           <summary>{t(`links.note.${x.code}`, n(x.n))}</summary>
-          <ul className="lk-names">{x.values.map((v, i) => <li key={i} dir="auto">{v}</li>)}</ul>
+          <ul className="lk-names">{x.values.map((v, i) => <li key={i}><bdi>{v}</bdi></li>)}</ul>
         </details>
       ))}
       {preview.nothing ? <Notice kind="good" title={t("links.lists.nothing")} /> : preview.ready ? <Notice title={t("links.lists.all_or_nothing")} /> : <Notice kind="warning" title={t("links.lists.first_questions")} />}

@@ -20,7 +20,7 @@
 .lk-keyname { display: grid; gap: 2px; justify-items: start; }
 .lk-keyname code, .lk-redirect code { font-family: var(--uav-mono); font-size: var(--uav-fs-sm); color: var(--uav-muted); overflow-wrap: anywhere; }
 .lk-scopes { display: flex; flex-wrap: wrap; gap: var(--uav-s-1); }
-.lk-scope { display: inline-block; padding: 2px var(--uav-s-2); border-radius: var(--uav-r-pill); background: var(--uav-violet-50); color: var(--uav-violet-900); font-size: var(--uav-fs-sm); white-space: nowrap; }
+.lk-scope { display: inline-block; padding: 2px var(--uav-s-2); border-radius: var(--uav-r-pill); background: var(--uav-violet-50); color: var(--uav-violet-900); font-size: var(--uav-fs-sm); overflow-wrap: normal; }
 .lk-two { display: grid; gap: 2px; }
 .lk-step { display: grid; gap: var(--uav-s-4); }
 .lk-rights { display: grid; gap: var(--uav-s-3); margin: 0; padding: 0; border: 0; }
