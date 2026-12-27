@@ -183,6 +183,7 @@ export function CountNow({ groups, changed, running }: { groups: Group[]; change
   const { now, ended, start, stop } = useCount(canvas, shown, changed);
   const group = groups.find((g) => g.id === chosen) ?? groups.find((g) => g.lesson) ?? groups[0];
   const counts = now.step !== "off";
+  useEffect(() => void (!counts && (setShow(false), (shown.current = false))), [counts]); // each start begins without the picture
   useEffect(() => running(counts), [counts, running]);
   if (!group && !counts) return ended && ended !== "stopped" ? <Wrong error={ended} /> : null;
   return (
@@ -207,8 +208,8 @@ export function CountNow({ groups, changed, running }: { groups: Group[]; change
           </div>
           {now.seen && <TwoNumbers {...now.seen} />}
           <p className="cam-small">{t("camera.uncertain")} {t("camera.leave")}</p>
-          <Check label={t("camera.show")} checked={show} onChange={(e) => (setShow(e.target.checked), (shown.current = e.target.checked))} />
-          <canvas ref={canvas} hidden={!show} className="cam-picture" width={960} height={540} role="img" aria-label={t("camera.picture")} />
+          {now.seen && <Check label={t("camera.show")} checked={show} onChange={(e) => (setShow(e.target.checked), (shown.current = e.target.checked))} />}
+          <canvas ref={canvas} hidden={!show || !now.seen} className="cam-picture" width={960} height={540} role="img" aria-label={t("camera.picture")} />
           {now.lesson && <p><a href={link(`/classroom/console/${now.lesson.id}`)} target="_blank" rel="noopener">{t("camera.console")}</a></p>}
         </>
       )}

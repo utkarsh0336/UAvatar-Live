@@ -69,7 +69,7 @@ function Classes({ data, changed }: { data: State; changed: () => void }) {
           },
           { title: t("camera.who"), cell: (g) => (g.at ? `${g.who}, ${date(g.at, { dateStyle: "medium", timeStyle: "short" })}` : "—") },
           ...(data.may_switch
-            ? [{ title: t("camera.do"), cell: (g: Group) => <Button small kind={g.on ? "danger" : "secondary"} disabled={!g.on && !data.uavatar_on} aria-label={t(g.on ? "camera.switch.off_for" : "camera.switch.on_for", { class: g.name })} onClick={() => setOpen(g)}>{t(g.on ? "camera.switch.off" : "camera.switch.on")}</Button> }]
+            ? [{ title: t("camera.do"), cell: (g: Group) => <Button small kind={g.on ? "danger" : "secondary"} disabled={!g.on && !data.uavatar_on} aria-label={`${t(g.on ? "camera.switch.off" : "camera.switch.on")}: ${g.name}`} onClick={() => setOpen(g)}>{t(g.on ? "camera.switch.off" : "camera.switch.on")}</Button> }]
             : []),
         ]}
       />
