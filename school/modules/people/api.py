@@ -401,8 +401,11 @@ def start(typed: Start, request: Request, answer: Response) -> Step:
 def sign_out(request: Request, answer: Response) -> None:
     """Also without a session: then there is nothing to end. The header of the pages calls it."""
     if token := request.cookies.get(cookie()):
+        me = by_cookie(request)
         with db.door() as c:
             c.execute("delete from people.session where token = %s", (guard.token_hash(token),))
+        if me:
+            logged(me, "people.signed_out", me.uid)
     answer.delete_cookie(cookie(), path="/", httponly=True, samesite="strict", secure=not practice())
 
 

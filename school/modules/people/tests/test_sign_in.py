@@ -59,6 +59,17 @@ def test_a_student_signs_in_with_the_card_and_the_id(client, as_):
     assert first_time(fresh(), made["uid"], made["code"]).status_code == 401, "a start code works once"
 
 
+def test_signing_out_stands_in_the_log(client, as_):
+    """PDF 9.5 asks for sign-ins and sign-outs. Without a session there is nothing to write down (module 14, 27 Dec)."""
+    made, me = card(client, as_, "student4@haifa"), fresh()
+    assert first_time(me, made["uid"], made["code"]).json()["next"] == "done"
+    for _ in range(2):  # the second time there is no session any more
+        assert me.post("/people/sign-out").status_code == 204
+    with db.school(by_email("admin@haifa.example")) as c:
+        lines = c.execute("select what from core.audit where person_id = %s and what like 'people.%%' order by n", (made["id"],)).fetchall()
+    assert [r["what"] for r in lines] == ["people.start_used", "people.signed_in", "people.signed_out"]
+
+
 def test_staff_get_in_only_with_the_second_factor(client, as_):
     made = card(client, as_, "teacher2@bergen")
     me = fresh()
