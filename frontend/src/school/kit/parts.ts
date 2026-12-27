@@ -7,6 +7,37 @@ const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 const MATH_RUN = /(?:(?<=^|[\s(])[-−])?[0-9A-Za-z(√π∑∫][0-9A-Za-z\s+\-−±×÷·*/=<>≤≥≠≈^()[\].,:'²³√π∑∫%°]*/g;
 const MOST_READ = 100_000; // a caption is never longer; a longer text comes back as it is
 const END_OF_SENTENCE = /^[\s.,:]$/;
+const BETWEEN = /(?<=[^\s:.][:.])(\s+)/; // "2: x = 4", "x = 4. 2x = 9"; not 3 : 5, 12:30 or 2.5
+const WORDS = /(?!sin|cos|tan|log|max|min|lim)[A-Za-z]{3}/; // English words and names stay whole with their colon: "Prealgebra 2e: Whole numbers"
+
+/** "by 2: x = 4" is two pieces: the colon and the full stop between them belong to the sentence, and the eye reads them in its direction. */
+function pieces(run: string): string {
+  const parts = run.split(BETWEEN); // a piece, a space, a piece ...
+  let out = "", now = parts[0], words = WORDS.test(now);
+  for (let i = 2; i < parts.length; i += 2) {
+    const next = WORDS.test(parts[i]);
+    if (words || next) now += parts[i - 1] + parts[i];
+    else (out += whole(now) + parts[i - 1], now = parts[i]);
+    words = next;
+  }
+  return out + whole(now);
+}
+
+function whole(run: string): string {
+  // one pass over the run: how many brackets open and close; then the ends are cut, each sign looked at once
+  let opened = 0, closed = 0, start = 0, end = run.length;
+  for (const sign of run) (sign === "(" || sign === "[" ? opened++ : sign === ")" || sign === "]" ? closed++ : 0);
+  for (;;) {
+    const last = run[end - 1];
+    if (end > start && END_OF_SENTENCE.test(last)) end--; // the full stop at the end belongs to the sentence
+    else if (end > start && (last === ")" || last === "]") && closed > opened) (end--, closed--); // so does a bracket that it opened
+    else break;
+  }
+  while (start < end && run[start] === "(" && opened > closed) (start++, opened--);
+  const math = run.slice(start, end);
+  if (!/[0-9A-Za-z]/.test(math)) return run; // a bracket alone belongs to the sentence
+  return run.slice(0, start) + ltr(math.replace(/ /g, "\u00a0")) + run.slice(end); // and never over two lines
+}
 
 /**
  * Mathematics inside a sentence of Hebrew or Arabic (a caption, a sentence of the teacher, a title, a text from data):
@@ -16,21 +47,7 @@ const END_OF_SENTENCE = /^[\s.,:]$/;
  */
 export function keepMath(text: string): string {
   if (text.length > MOST_READ || !RIGHT_TO_LEFT.test(text)) return text;
-  return text.replace(MATH_RUN, (run) => {
-    // one pass over the run: how many brackets open and close; then the ends are cut, each sign looked at once
-    let opened = 0, closed = 0, start = 0, end = run.length;
-    for (const sign of run) (sign === "(" || sign === "[" ? opened++ : sign === ")" || sign === "]" ? closed++ : 0);
-    for (;;) {
-      const last = run[end - 1];
-      if (end > start && END_OF_SENTENCE.test(last)) end--; // the full stop at the end belongs to the sentence
-      else if (end > start && (last === ")" || last === "]") && closed > opened) (end--, closed--); // so does a bracket that it opened
-      else break;
-    }
-    while (start < end && run[start] === "(" && opened > closed) (start++, opened--);
-    const math = run.slice(start, end);
-    if (!/[0-9A-Za-z]/.test(math)) return run; // a bracket alone belongs to the sentence
-    return run.slice(0, start) + ltr(math.replace(/ /g, "\u00a0")) + run.slice(end); // and never over two lines
-  });
+  return text.replace(MATH_RUN, (run) => (/[:.]\s/.test(run) ? pieces(run) : whole(run)));
 }
 
 /** Tabs: the arrow keys follow the eye. From right to left, the arrow to the left goes to the next tab. */
