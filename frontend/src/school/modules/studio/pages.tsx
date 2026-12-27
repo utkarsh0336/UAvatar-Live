@@ -5,6 +5,7 @@ import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, TextInput, Wrong } from "../../kit/ui";
 import { AWAY, fileOf, forget, RUNNING, useAgain, useAvatar, useFile, type Detail, type Example, type From, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
+import { Clip } from "./Clip";
 import "./studio.css";
 
 /** The studio (module 19): every adult makes avatars from pictures and sees only his own. Module 1 makes them; these pages talk only to the school's service. */
@@ -64,7 +65,7 @@ function List({ me }: { me: Me }) {
           ))}
         </ol>
       </section>
-      {data?.practice && <Notice title={t("studio.practice")}>{t("studio.practice.text")}</Notice>}
+      {data?.practice && data.trainer && <Notice title={t("studio.practice")}>{t("studio.practice.text")}</Notice>}
       {data && !data.trainer && <Notice kind="warning" title={t("studio.no_trainer")}>{t("studio.no_trainer.text")}</Notice>}
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
@@ -126,7 +127,7 @@ const PICTURES_AT_ONCE = 27, PICTURE_BYTES = 25_000_000, PICTURES_BYTES = 300 * 
 /* ---------- A new avatar ---------- */
 function New() {
   const { t } = useTexts();
-  const { data: shelf, again } = useCall<Shelf>("/studio/avatars"); // is the Avatar Trainer there? Said before the form is filled in, not after it
+  const { data: shelf, error, again } = useCall<Shelf>("/studio/avatars"); // is the Avatar Trainer there? Said before the form is filled in, not after it
   useAgain(shelf && !shelf.trainer, again, AWAY);
   const [person, setPerson] = useState<"ai" | "real">("ai");
   const [paper, setPaper] = useState<File>();
@@ -151,8 +152,9 @@ function New() {
     <>
       <a className="sd-back" href={link("/studio")}><Icon name="arrowLeft" size={16} />{t("studio.title")}</a>
       <PageHead title={t("studio.new.title")} text={t("studio.new.about")} />
+      {!shelf && !error && <Busy />}
       {shelf && !shelf.trainer && <Notice kind="warning" title={t("studio.no_trainer")}>{t("studio.no_trainer.new")}</Notice>}
-      <form className="sd-new-form" onSubmit={make}>
+      <form className="sd-new-form" onSubmit={make} hidden={!shelf && !error}>
         <Card title={t("studio.new.who")}>
           <div className="sd-choices" role="radiogroup" aria-label={t("studio.new.who")}>
             {(["ai", "real"] as const).map((p) => (
@@ -208,14 +210,15 @@ function New() {
   );
 }
 
-function Speed({ value, onChange, onDone }: { value: number; onChange: (n: number) => void; onDone?: (n: number) => void }) {
+/** `heard`: the voices stand beside it, and the change is heard at once. */
+function Speed({ value, onChange, onDone, heard }: { value: number; onChange: (n: number) => void; onDone?: (n: number) => void; heard?: boolean }) {
   const { t, language } = useTexts();
   const id = useId();
   return (
     <div className="uav-field sd-speed">
       <label className="uav-field__label" htmlFor={id}>{t("studio.speed")}: <output htmlFor={id}>{new Intl.NumberFormat(language, { style: "percent" }).format(value)}</output></label>
       <input id={id} type="range" min={0.7} max={1.3} step={0.05} value={value} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={() => onDone?.(value)} onKeyUp={() => onDone?.(value)} aria-describedby={`${id}-hint`} />
-      <p id={`${id}-hint`} className="uav-field__hint">{t("studio.speed.hint")}</p>
+      <p id={`${id}-hint`} className="uav-field__hint">{t(heard ? "studio.speed.hint" : "studio.speed.range")}</p>
     </div>
   );
 }
@@ -248,7 +251,7 @@ function ExamplePage() {
           </header>
           <Card title={t("studio.example.title")}>
             <p className="sd-lead">{t("studio.example.about")}</p>
-            <Notice kind={e.again ? "warning" : "info"} title={moves(t, e)}>{e.made < e.movements ? t("studio.example.later", { n: e.movements - e.made }) : null}</Notice>
+            <Notice kind={e.again ? "warning" : "info"} title={moves(t, e)}>{e.made > 0 && e.made < e.movements ? t("studio.example.later", { n: e.movements - e.made }) : null}</Notice>
             {e.sound && (
               <div className="sd-hear">
                 <Icon name="voice" size={22} />
@@ -377,7 +380,7 @@ function One({ params }: { params: Record<string, string> }) {
           ))}
         </ol>
       )}
-      {a.practice && <Notice title={t("studio.practice")}>{t(a.stand_in ? "studio.practice.stand_in" : "studio.practice.text")}</Notice>}
+      {a.practice && a.trainer && <Notice title={t("studio.practice")}>{t(a.stand_in ? "studio.practice.stand_in" : "studio.practice.text")}</Notice>}
       <Wrong error={wrong ?? error} again={() => (setWrong(undefined), load())} />
       <div className="sd-two">
         <div className="sd-main">
@@ -450,13 +453,13 @@ function Pictures({ a, busy, act, set }: StepProps) {
       )}
       {a.photos.length > 0 ? (
         <ul className="sd-photos" aria-label={t("studio.pictures.yours", { n: a.photos.length })}>
-          {a.photos.map((p) => {
-            const name = p.place ? t(`studio.place.${p.place}`) : t("studio.place.none");
+          {a.photos.map((p, i) => {
+            const name = p.place ? t(`studio.place.${p.place}`) : t("studio.queue.picture", { n: i + 1 });
             return (
               <li key={p.id} data-state={p.code ? "bad" : p.checked ? "good" : "open"}>
                 <Face avatar={a.id} path={p.file} alt={name} />
                 <div>
-                  {p.place ? <b>{name}</b> : (
+                  {p.place || p.code ? <b>{name}</b> : ( // with nobody in it, or blurred, another picture is needed: no use to ask what it shows
                     <Select label={t("studio.pictures.which")} value="" disabled={busy} onChange={(e) => e.target.value && move(p.id, e.target.value)}
                       options={[{ value: "", label: t("studio.place.none") }, ...PLACES_ALL.map((x) => ({ value: x, label: t(`studio.place.${x}`) }))]} />
                   )}
@@ -577,7 +580,7 @@ function Voices({ a, busy, act, set }: StepProps) {
             </div>
           ))}
         </div>
-        <Speed value={speed} onChange={setSpeed} onDone={keep} />
+        <Speed value={speed} onChange={setSpeed} onDone={keep} heard />
         <div className="sd-foot">
           <Button kind="primary" disabled={!chosen || busy} onClick={() => act("POST", "voice", { voice: chosen })} icon="check">{t("studio.voice.yes")}</Button>
         </div>
@@ -624,16 +627,6 @@ function Train({ a, busy, act }: StepProps) {
       </Card>
       <Gallery a={a} title={t("studio.pictures.made")} items={a.pictures.slice(0, 8)} names="place" />
     </>
-  );
-}
-
-function Clip({ avatar, item, label, from }: { avatar: string; item: Made; label: string; from?: From }) {
-  const url = useFile(avatar, item.file, from);
-  return (
-    <figure className="sd-clip">
-      <div className="sd-clip__frame">{url ? <video src={url} muted loop playsInline autoPlay aria-label={label} /> : <Icon name="play" size={28} />}</div>
-      <figcaption>{label}</figcaption>
-    </figure>
   );
 }
 
@@ -729,20 +722,21 @@ function Lessons({ a }: { a: Detail }) {
 
 function Settings({ a, set }: { a: Detail; set: (a: Detail) => void }) {
   const { t } = useTexts();
+  const slider = !(a.trainer && a.state === "first_yes" && !a.first_yes); // the step "Voice" beside it has the one slider, with the voices to hear it
   const [speed, setSpeed] = useState(a.speed);
   useEffect(() => setSpeed(a.speed), [a.speed]);
   const [said, setSaid] = useState<"saved" | Refused>();
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    call<Detail>("PATCH", `/studio/avatars/${a.id}`, { ...(a.trainer ? { name: String(f.get("name")) } : {}), language: f.get("language"), speed, ...(a.trainer && a.state === "draft" ? { voice_words: String(f.get("voice_words") ?? "") } : {}) }).then((d) => (set(d), setSaid("saved")), setSaid);
+    call<Detail>("PATCH", `/studio/avatars/${a.id}`, { ...(a.trainer ? { name: String(f.get("name")) } : {}), language: f.get("language"), ...(slider ? { speed } : {}), ...(a.trainer && a.state === "draft" ? { voice_words: String(f.get("voice_words") ?? "") } : {}) }).then((d) => (set(d), setSaid("saved")), setSaid);
   };
   return (
     <Card title={t("studio.settings")}>
       <form className="ks-form" onSubmit={save} onChange={() => setSaid(undefined)} key={`${a.name}|${a.language}`}>
         {a.trainer && <TextInput label={t("studio.name")} name="name" defaultValue={a.name} maxLength={20} autoComplete="off" />}
         <Select label={t("studio.language")} name="language" defaultValue={a.language} options={LANGUAGES.map((l) => ({ value: l, label: t(`studio.language.${l}`) }))} />
-        <Speed value={speed} onChange={(n) => (setSpeed(n), setSaid(undefined))} />
+        {slider && <Speed value={speed} onChange={(n) => (setSpeed(n), setSaid(undefined))} />}
         {a.trainer && a.state === "draft" && <TextInput label={t("studio.voice_words")} name="voice_words" defaultValue={a.voice_words} maxLength={80} optional />}
         {said === "saved" ? <Notice kind="good" title={t("studio.saved")} /> : <Wrong error={said} />}
         <Button type="submit">{t("kit.save")}</Button>
@@ -770,9 +764,9 @@ function Privacy({ a }: { a: Detail }) {
         <Button kind="danger" small onClick={() => setWhy("delete")}>{t("studio.delete")}</Button>
         {a.person === "real" && <Button small onClick={() => setWhy("consent_withdrawn")}>{t("studio.withdraw")}</Button>}
       </div>
-      <Dialog open={!!why} title={t(why === "consent_withdrawn" ? "studio.withdraw" : "studio.delete")} onClose={() => (setWhy(undefined), setWrong(undefined))}>
+      <Dialog open={!!why} title={t(why === "consent_withdrawn" ? "studio.withdraw" : "studio.delete")} busy={going} onClose={() => (setWhy(undefined), setWrong(undefined))}>
         <form className="ks-form" onSubmit={away}>
-          <p>{t("studio.delete.text", { name: a.name })}</p>
+          <p>{t(a.person === "real" ? "studio.delete.text_real" : "studio.delete.text", { name: a.name })}</p>
           <TextInput label={t("studio.delete.type", { name: a.name })} name="name" autoComplete="off" data-first />
           {going && <Progress label={t("studio.delete.busy")} />}
           <Wrong error={wrong} />
@@ -824,7 +818,12 @@ function Asked({ q, again }: { q: Queued; again: () => void }) {
   const [say, setSay] = useState("");
   const [no, setNo] = useState(false);
   const [wrong, setWrong] = useState<Refused>();
-  const answer = (yes: boolean) => call("POST", `/studio/queue/${q.id}`, { yes, checked, say }).then(() => (forget(q.id), again()), setWrong);
+  const [going, setGoing] = useState(false);
+  const answer = (yes: boolean) => {
+    setGoing(true);
+    setWrong(undefined);
+    return call("POST", `/studio/queue/${q.id}`, { yes, checked, say }).then(() => (forget(q.id), again()), setWrong).finally(() => (setGoing(false), setNo(false)));
+  };
   const form = () => fileOf(q.id, "form", "queue").then((url) => window.open(url, "_blank", "noopener"), () => setWrong(new Refused(404, { say: "This file does not exist.", do: "", code: "no_file" })));
   return (
     <Card title={q.avatar}>
@@ -856,16 +855,16 @@ function Asked({ q, again }: { q: Queued; again: () => void }) {
           <TextInput label={t("studio.queue.say")} value={say} onChange={(e) => setSay(e.currentTarget.value)} maxLength={300} optional />
           <Wrong error={wrong} />
           <div className="sd-foot">
-            <Button kind="danger" onClick={() => setNo(true)}>{t("studio.queue.no")}</Button>
-            <Button kind="primary" disabled={!checked} onClick={() => answer(true)}>{t("studio.queue.yes")}</Button>
+            <Button kind="danger" disabled={going} onClick={() => setNo(true)}>{t("studio.queue.no")}</Button>
+            <Button kind="primary" disabled={!checked || going} onClick={() => answer(true)}>{t("studio.queue.yes")}</Button>
           </div>
         </>
       )}
-      <Dialog open={no} title={t("studio.queue.no.title", { name: q.avatar })} onClose={() => setNo(false)}>
-        <p>{t("studio.queue.no.text")}</p>
+      <Dialog open={no} title={t("studio.queue.no.title", { name: q.avatar })} busy={going} onClose={() => setNo(false)}>
+        <p>{t(q.who === "real" ? "studio.queue.no.text_real" : "studio.queue.no.text")}</p>
         <div className="sd-foot">
-          <Button onClick={() => setNo(false)}>{t("kit.cancel")}</Button>
-          <Button kind="danger" onClick={() => (setNo(false), answer(false))}>{t("studio.queue.no.yes")}</Button>
+          <Button disabled={going} onClick={() => setNo(false)}>{t("kit.cancel")}</Button>
+          <Button kind="danger" onClick={() => answer(false)}>{t(going ? "studio.delete.busy" : "studio.queue.no.yes")}</Button>
         </div>
       </Dialog>
     </Card>
@@ -878,18 +877,23 @@ function EraseOne({ a, done }: { a: Everyone; done: () => void }) {
   const [name, setName] = useState("");
   const [say, setSay] = useState("");
   const [wrong, setWrong] = useState<Refused>();
-  const erase = () => call("DELETE", `/studio/everyone/${a.id}`, { name, why: "consent_withdrawn", say }).then(() => (setOpen(false), done()), setWrong);
+  const [going, setGoing] = useState(false);
+  const erase = () => {
+    setGoing(true);
+    setWrong(undefined);
+    return call("DELETE", `/studio/everyone/${a.id}`, { name, why: "consent_withdrawn", say }).then(() => (setOpen(false), done()), setWrong).finally(() => setGoing(false));
+  };
   return (
     <>
       <Button small kind="danger" onClick={() => setOpen(true)}>{t("studio.everyone.erase", { name: a.avatar })}</Button>
-      <Dialog open={open} title={t("studio.everyone.erase", { name: a.avatar })} onClose={() => setOpen(false)}>
-        <p>{t("studio.everyone.erase.text", { name: a.avatar, maker: a.maker })}</p>
+      <Dialog open={open} title={t("studio.everyone.erase", { name: a.avatar })} busy={going} onClose={() => (setOpen(false), setWrong(undefined))}>
+        <p>{t(a.who === "real" ? "studio.everyone.erase.text_real" : "studio.everyone.erase.text", { name: a.avatar, maker: a.maker })}</p>
         <TextInput label={t("studio.delete.type", { name: a.avatar })} value={name} onChange={(e) => setName(e.currentTarget.value)} />
         <TextInput label={t("studio.queue.say")} value={say} onChange={(e) => setSay(e.currentTarget.value)} maxLength={300} optional />
         <Wrong error={wrong} />
         <div className="sd-foot">
-          <Button onClick={() => setOpen(false)}>{t("kit.cancel")}</Button>
-          <Button kind="danger" disabled={name.trim() !== a.avatar} onClick={erase}>{t("studio.delete.yes")}</Button>
+          <Button disabled={going} onClick={() => setOpen(false)}>{t("kit.cancel")}</Button>
+          <Button kind="danger" disabled={name.trim() !== a.avatar} onClick={erase}>{t(going ? "studio.delete.busy" : "studio.delete.yes")}</Button>
         </div>
       </Dialog>
     </>

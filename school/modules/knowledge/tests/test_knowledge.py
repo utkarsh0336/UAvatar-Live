@@ -12,6 +12,7 @@ import pytest
 from school import db
 from school.modules.knowledge import find, offers, practice, read, sums
 from school.people import by_email
+from school.problems import Refused
 
 from . import files
 
@@ -318,6 +319,26 @@ def test_the_wall_for_sets_and_avatars(client):
     assert client.post("/knowledge/admin/sets", headers=ADMIN, json={"name": "", "subject": "maths", "grade": 8, "language": "en"}).status_code == 422
     assert client.post("/knowledge/admin/sets", headers=ADMIN, json={"name": "x", "subject": "maths", "grade": 99, "language": "en"}).status_code == 422
     assert client.delete(f"/knowledge/admin/avatars/eitan/sets/{s['id']}", headers=ADMIN).status_code == 404
+
+
+def test_the_sets_of_an_avatar_that_is_still_there_stay(client, haifa, bergen):
+    """forget_avatar looks for itself: a wrong call (Eitan, an avatar of another school) takes nothing away, whoever asks; one whose own row is gone goes."""
+    attach(client, a_set(client, approved(client)))
+    sets = lambda avatar: [s["name"] for a in client.get("/knowledge/admin/avatars", headers=ADMIN).json() if a["avatar"] == avatar for s in a["sets"]]
+    key = f"their-avatar-{uuid.uuid4().hex[:4]}"
+    with db.school(bergen) as c:
+        theirs = c.execute("insert into core.avatar (school_id, name, trainer_id, active) values (%s, 'Mr Berg', %s, false) returning id", (bergen.school_id, key)).fetchone()["id"]
+    set_id = client.get("/knowledge/admin/avatars", headers=ADMIN).json()
+    set_id = next(s["id"] for a in set_id if a["avatar"] == "eitan" for s in a["sets"])
+    assert client.post(f"/knowledge/admin/avatars/{key}/sets", headers=ADMIN, json={"set_id": set_id}).status_code == 200
+    for avatar in ("eitan", " Eitan ", key):
+        with pytest.raises(Refused) as no, db.school(haifa) as c:
+            offers.forget_avatar(c, avatar, by="Dana Levi", person_id=haifa.id)
+        assert no.value.problem.code == "avatar_there" and sets(avatar.strip().lower())
+    with db.school(bergen) as c:
+        c.execute("delete from core.avatar where id = %s", (theirs,))
+        assert offers.forget_avatar(c, key, by="UAvatar", person_id=haifa.id) == 1, "its own row went in the same transaction"
+    assert not sets(key) and sets("eitan")
 
 
 def test_the_pages_are_named_as_in_the_book(client):
