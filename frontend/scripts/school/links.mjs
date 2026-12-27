@@ -88,6 +88,8 @@ try {
     await page.getByRole("button", { name: "New key" }).first().click();
     await page.locator("input[name=name]").fill("Library program (flow test)");
     await page.getByRole("checkbox", { name: /Teachers/ }).check();
+    const boxes = await page.locator(".lk-rights input").evaluateAll((all) => all.map((b) => `${Math.round(b.getBoundingClientRect().width)}x${Math.round(b.getBoundingClientRect().height)}`));
+    check(boxes.length === 4 && boxes.every((b) => b === "22x22"), `the boxes of the four rights have one size (${boxes.join(", ")})`);
     await picture(page, "1-new-key-en");
     await page.getByRole("button", { name: "Make the key" }).click();
     const secret = (await page.locator(".lk-secret").innerText()).trim();
@@ -232,6 +234,7 @@ try {
       const said = await page.locator("main").innerText();
       check([`${a.name} new`, "12Z", "changed@example.org", "Changed", "כהן-לוי", "حداد", "Off There"].every((x) => said.includes(x)), `${language}, ${screen}: every change stands there by name, from and to`);
       check(!(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth > 1)), `${language}, ${screen}: the preview is not wider than the screen`);
+      check(await page.locator(".lk-fact--words b").evaluate((b) => b.scrollWidth <= b.clientWidth && (screen.width > 400 || b.offsetHeight < 2 * parseFloat(getComputedStyle(b).fontSize))), `${language}, ${screen}: the date of the last list is not broken inside`);
       await picture(page, `5d-everything-${language}-${screen}`);
       await page.locator("input[type=file]").setInputFiles(faulty);
       await page.locator(".ks-notice--bad").first().waitFor({ timeout: 30000 });

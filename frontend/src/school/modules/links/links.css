@@ -50,6 +50,7 @@
 .lk-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--uav-s-4); }
 .lk-fact { display: grid; gap: var(--uav-s-1); align-content: start; padding: var(--uav-s-4) var(--uav-s-5); background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); }
 .lk-fact b { font-size: var(--uav-fs-xl); font-weight: var(--uav-fw-bold); overflow-wrap: anywhere; }
+.lk-fact--words b { font-size: var(--uav-fs-lg); overflow-wrap: normal; }
 .lk-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--uav-s-5); align-items: start; }
 .lk-out { display: grid; gap: var(--uav-s-4); }
 .lk-out__one { display: grid; gap: var(--uav-s-1); justify-items: start; padding: var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); }

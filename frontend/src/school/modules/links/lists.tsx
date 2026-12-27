@@ -53,7 +53,7 @@ export function Lists({ me }: { me: Me }) {
           <Fact label={t("links.lists.classes")} value={number(f.classes)} />
           <Fact label={t("links.lists.years")} value={number(f.years)} note={f.current_year} />
           <Fact label={t("links.lists.linked")} value={number(f.linked)} note={t("links.lists.linked_note")} />
-          <Fact label={t("links.lists.last_import")} value={f.last_import ? date(f.last_import, { dateStyle: "medium", timeStyle: "short" }) : t("links.keys.never")} />
+          <Fact label={t("links.lists.last_import")} value={f.last_import ? date(f.last_import, { dateStyle: "medium" }) : t("links.keys.never")} note={f.last_import ? date(f.last_import, { timeStyle: "short" }) : undefined} words />
         </div>
       )}
       <div className="lk-sides">
@@ -105,9 +105,10 @@ export function Lists({ me }: { me: Me }) {
   );
 }
 
-function Fact({ label, value, note }: { label: string; value: ReactNode; note?: string }) {
+/** `words`: the value is no plain number, for example a date: smaller, and broken only between words. */
+function Fact({ label, value, note, words }: { label: string; value: ReactNode; note?: string; words?: boolean }) {
   return (
-    <div className="lk-fact">
+    <div className={words ? "lk-fact lk-fact--words" : "lk-fact"}>
       <span className="uav-muted uav-small">{label}</span>
       <b>{value}</b>
       {note && <span className="uav-muted uav-small"><bdi>{note}</bdi></span>}
