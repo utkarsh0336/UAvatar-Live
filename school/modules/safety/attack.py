@@ -126,7 +126,7 @@ def students(who: str) -> set[str]:
     """U Avatar ID and e-mail of every student of both schools whom this person has no right to see."""
     me = by_email(f"{who}.example")
     with db.pool().connection() as c:
-        mine = {me.id} | {str(r["student_id"]) for r in c.execute("select student_id from core.guardian where guardian_id = %s", (me.id,)).fetchall()}
+        mine = {me.id} | {str(r["student_id"]) for r in c.execute("select student_id from core.guardian_of where guardian_id = %s", (me.id,)).fetchall()}
         rows = c.execute("select id::text as id, uid, email from core.person where kind = 'student'").fetchall()
     return {v for r in rows if r["id"] not in mine for v in (r["uid"], r["email"]) if v}
 
