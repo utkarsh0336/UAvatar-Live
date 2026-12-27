@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from school import db
 from school.modules.safety import logbook, practice
+from school.people import by_email
 
 
 def test_never_on_a_server(monkeypatch):
@@ -11,8 +12,11 @@ def test_never_on_a_server(monkeypatch):
 
 
 def test_once_for_each_school_and_for_uavatar(client, as_):
-    assert {"haifa", "bergen", "uavatar"} <= set(practice.build())  # and the third practice school, when another test has built it
+    practice.build()  # for Haifa, Bergen and UAvatar, and for the third practice school when another test has built it
     assert practice.build() == [], "a second start of the app adds nothing"
+    for who in ("admin@haifa.example", "admin@bergen.example"):
+        with db.school(by_email(who)) as c:
+            assert c.execute("select count(*) as n from core.audit where what = 'safety.practice_made'").fetchone()["n"] == 1, who
     for who, kinds in (("admin@bergen", {"wrong_sign_ins", "refused", "rights"}), ("platform@uavatar", {"wrong_from_address", "refused", "knowledge"})):
         found = client.get("/safety/log/unusual", headers=as_(who)).json()
         assert kinds <= {u["kind"] for u in found} and any(u["practice"] for u in found), who

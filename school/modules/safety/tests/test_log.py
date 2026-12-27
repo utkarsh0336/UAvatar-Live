@@ -132,7 +132,7 @@ def test_what_is_unusual_stands_on_top(client, as_, lines, haifa):
         events.audit(c, lines, "masters.rights_changed", haifa.id, before={"roles": ["teacher"]}, after={"roles": ["school_admin"]})
     kinds = {(u["kind"], u["who_uid"]): u for u in ask("admin@haifa")}
     assert kinds["wrong_sign_ins", haifa.uid]["n"] == logbook.WRONG_SIGN_INS and kinds["rights", lines.uid]["what"] == "masters.rights_changed"
-    assert not ask("admin@bergen")
+    assert not {u["who_uid"] for u in ask("admin@bergen")} & {student.uid, haifa.uid, lines.uid}, "the other school sees nothing of it"
     assert client.get("/safety/log", headers=as_("admin@haifa"), params={k: kinds["wrong_sign_ins", haifa.uid][v] for k, v in (("what", "what"), ("who", "who_uid"), ("since", "day"), ("until", "day"))}).json()["total"] == logbook.WRONG_SIGN_INS
 
 
@@ -144,8 +144,11 @@ def test_uavatar_sees_a_changed_set_and_one_address_that_tries_many_names(client
         for i in range(logbook.WRONG_FROM_ADDRESS):
             c.execute("insert into people.attempt (address, login, step, ok) values ('198.51.100.9', %s, 'password', false)", (f"n{i}",))
     try:
-        found = {u["kind"]: u for u in client.get("/safety/log/unusual", headers=as_("platform@uavatar")).json()}
-        assert found["knowledge"]["what"] == "knowledge.set_book_removed" and found["wrong_from_address"]["address"] == "198.51.100.9"
+        found = [u for u in client.get("/safety/log/unusual", headers=as_("platform@uavatar")).json() if u["who_uid"] == platform.uid or u["address"] == "198.51.100.9"]
+        assert {u["kind"] for u in found} >= {"knowledge", "wrong_from_address"}
+        with db.platform() as c:
+            n = c.execute("select count(*) as n from core.platform_audit where what = any(%s) and at::date = now()::date and person_id = %s", (list(logbook.CHANGED_KNOWLEDGE), platform.id)).fetchone()["n"]
+        assert next(u["n"] for u in found if u["kind"] == "knowledge") == n, "every change of that day by this person"
         assert "wrong_from_address" not in json.dumps(client.get("/safety/log/unusual", headers=as_("admin@haifa")).json())
     finally:
         with db.door() as c:

@@ -15,7 +15,12 @@ URL = "/safety/clean-up"
 
 @pytest.fixture
 def old_lesson(haifa):
-    """A lesson of 800 days ago with 3 people and 4 events, a question of 400 days ago in a newer lesson, and one of today."""
+    """A lesson of 800 days ago with 3 people and 4 events, a question of 400 days ago in a newer lesson, and one of today. What tests of other modules left
+    behind goes first, so that only this is counted."""
+    now = datetime.now(UTC)
+    with db.school(by_email("admin@haifa.example")) as c:
+        keeping.clean(c, now, really=True)
+    keeping.clean_uavatar(now, really=True)
     ago = lambda days: datetime.now(UTC) - timedelta(days=days)
     with db.school(haifa) as c:
         group = c.execute("select class_id, subject_id from core.teaches where person_id = %s limit 1", (haifa.id,)).fetchone()
@@ -123,7 +128,7 @@ def test_the_database_itself_keeps_the_clean_up_in_its_borders(haifa, bergen):
             c.execute("select 1 from core.audit")
 
 
-def test_a_person_who_left_goes_with_everything_and_what_is_needed_stays(client, as_, haifa):
+def test_a_person_who_left_goes_with_everything_and_what_is_needed_stays(client, as_, haifa, old_lesson):
     """Two people left long ago. One made an avatar that is still there (module 19): he cannot go yet, and the page says so. The other one goes with all that is his."""
     with db.school(haifa) as c:
         person = lambda name: str(c.execute("""insert into core.person (school_id, kind, given_name, shown_name, left_on) values (%s, 'student', %s, %s, current_date - 400) returning id""",
@@ -147,7 +152,7 @@ def test_a_person_who_left_goes_with_everything_and_what_is_needed_stays(client,
             c.execute("delete from core.person where id = any(%s::uuid[])", ([goes, stays],))
 
 
-def test_what_the_school_may_not_delete_is_said_and_not_hidden(client, as_, haifa):
+def test_what_the_school_may_not_delete_is_said_and_not_hidden(client, as_, haifa, old_lesson):
     """Two old proposals, one of them decided by UAvatar: the school's service may delete only the other one (module 4), and the look says that one stays."""
     with db.pool().connection() as c:
         for state in ("proposed", "refused"):

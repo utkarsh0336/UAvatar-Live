@@ -1,7 +1,7 @@
 """Practice data of module 14: once in a practice database, never on a server. Every line of the log says that it is practice; all names are invented.
 
 For each practice school and for UAvatar itself: a few lines as an office sees them after a week, some of them unusual (many wrong sign-ins, many refused calls, a changed
-right, a changed knowledge set), and something that is over its time: a lesson of more than two years ago with its questions, and a student who left long ago."""
+right, a changed knowledge set), and something that is over its time: a lesson of more than two years ago with its questions, and a parent who left long ago."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -60,7 +60,7 @@ def _school(key: str, admin: Person) -> bool:
             c.execute("""insert into safety.refused (school_id, person_id, hour, call, n, practice) values (%s, %s, date_trunc('hour', %s::timestamptz), %s, %s, true)""",
                       (admin.school_id, student.id, now - timedelta(hours=hours), call, n))
         _old_lesson(c, by_email(f"teacher@{key}.example"), now - timedelta(days=800))
-        c.execute("""insert into core.person (school_id, kind, given_name, family_name, shown_name, since, left_on) values (%s, 'student', 'Alon', 'Practice', 'Alon', %s, %s)""",
+        c.execute("""insert into core.person (school_id, kind, given_name, family_name, shown_name, since, left_on) values (%s, 'guardian', 'Alon', 'Practice', 'Alon', %s, %s)""",  # not a student: a student without a class does not come in again with the school's own Excel file
                   (admin.school_id, (now - timedelta(days=1100)).date(), (now - timedelta(days=500)).date()))
         events.audit(c, admin, "safety.practice_made", "", practice="yes")
     return True
