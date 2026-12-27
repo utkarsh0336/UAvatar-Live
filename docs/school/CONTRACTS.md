@@ -57,8 +57,11 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `reports.pdf(html, landscape=False)` | M06, 6.4 | bytes of a PDF, A4 | `None`: the browser prints |
 | `access.settings(c, person_id)` | M08, 8.2 | `{"captions": {...}, "text_size": 1.0, "contrast": False, "more_time": 1.0, "speech": 1.0, "simple": False, "answer_by": [...]}` | `{}` |
 | `box.mode(c, session_id)` | M09, 9.3 | `online`, `weak` or `offline` | `"online"` |
-| `licences.allows(c, school_id, what)` | M12, 12.1 | True for `session`, `student`, `camera`, `assistant`, `api` | `True` in practice |
+| `licences.allows(c, school_id, what)` | M12, 12.1 | True for `session`, `student`, `camera`, `assistant`, `api`, and the other switches `quizzes`, `reports`, `offline`, `knowledge_office`. `c` is a connection of that school. An ended licence closes new lessons and students, never old data; a switch is off until UAvatar switches it on (camera, assistant, api and knowledge_office also in practice) | `True` in practice |
+| `licences.switched(c, school_id, key)` | M12, 12.2 | True when UAvatar switched this function on for the school, without asking the plan. `knowledge_office` stays off until the owner gives that right (then `rights.may_manage_knowledge` may ask it) | `False` |
+| `licences.state(c, school_id)` | M12, 12.1 | `{"state": "none", "future", "active", "ending" or "ended", "plan", "until", "seats", "students", "open_until", "practice"}`, without a price: for start pages | `{"state": "none", ...}` |
 | `machines.face(c, session_id)` | M15, 15.2 | `{"state": "starting", "ready", "waiting" or "none", "address": str, "wait": seconds}` | `{"state": "none", "address": "", "wait": 0}`: the practice teacher |
+| `machines.health(c, school_id)` | M15, 15.1 | `"good"`, `"warning"`, `"bad"` or `"unknown"`: the health of the services of this school, for the page of all schools (M12). `c` is a connection of `db.platform()` | `"unknown"` |
 | `safety.keep_days(kind)` | M14, 14.1 | days until deletion | `365` |
 | `languages.of(c, person_id)` | M07, 7.1 | `"en"`, `"he"` or `"ar"`: the language in which this person reads the pages and the avatar speaks with him (his choice on the page "Languages", else his own, else that of the school) | `"en"` |
 | `<module>.export_person(c, person_id)` | every module with data of a person | a dictionary with everything it holds about him | `{}` |
