@@ -48,7 +48,7 @@ export function LookPage(_: { me: Me }) {
               <p className="ho-eyebrow">{t("home.look.eyebrow")}</p>
               <h1>{t("home.look.title")}</h1>
             </div>
-            <p className="hl-lead">{t("home.look.lead")}</p>
+            <p className="hl-lead">{t(data?.recording && data.clips.length ? "home.look.lead" : "home.look.lead.short")}</p>
           </div>
           {waits ? <Busy /> : error ? <Wrong error={error} again={again} /> : data?.film ? <Film film={data.film} /> : <PracticeLesson />}
         </div>
@@ -371,8 +371,9 @@ function PairView({ pair, room }: { pair: Pair; room?: string }) {
   }, []);
   useEffect(() => stop, [stop]);
   const go = async () => {
-    if (usable().every((v) => v.ended)) for (const v of usable()) v.currentTime = 0;
-    await Promise.all(usable().filter((v) => !v.ended).map((v) => v.play())).catch(stop);
+    const live = usable().filter((v) => !v.ended), both = live.length ? live : usable(), at = live.length ? Math.min(...live.map((v) => v.currentTime)) : 0;
+    for (const v of both) if (v.ended || Math.abs(v.currentTime - at) > 0.02) v.currentTime = at;
+    await Promise.all(both.map((v) => v.play())).catch(stop);
   };
   const start = async () => {
     begins(stop);

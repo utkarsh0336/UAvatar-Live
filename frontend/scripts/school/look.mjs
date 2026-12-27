@@ -33,6 +33,8 @@ const lost = structuredClone(all);
 lost.clips[0].old.file = "not-here.mp4";
 if (lost.clips[1]) lost.clips[1].new.file = "not-here.mp4";
 const STATES = { all, film: { made: all.made, film: all.film }, nofilm: { ...all, film: null }, missing: lost, nothing: null };
+/** How many clips look.json names that are not on this PC. A pair without both is left out. */
+const missing = (state) => (state?.clips ?? []).map((p) => [p.old, p.new].filter((c) => !c?.file || !existsSync(join(LOOK, c.file))).length).reduce((n, gone) => n + (gone === 1), 0);
 const set = (state) => {
   if (!STATES[state]) return existsSync(FILE) && renameSync(FILE, `${FILE}.away`);
   writeFileSync(FILE, JSON.stringify(STATES[state]));
@@ -121,6 +123,12 @@ async function buttons() {
   must((await both.innerText()) === "Stop both", where, `the button says ${await both.innerText()}`);
   const cut = await pair.locator("canvas").first().evaluate((c) => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let clear = 0, solid = 0; for (let i = 3; i < d.length; i += 4) d[i] < 20 ? clear++ : d[i] > 235 && solid++; return { clear: clear / (d.length / 4), solid: solid / (d.length / 4) }; });
   must(cut.clear > 0.1 && cut.solid > 0.1, where, `the clip is not cut out: ${JSON.stringify(cut)}`);
+  must(await pair.locator("video").evaluateAll((v) => v.every((x) => getComputedStyle(x).display === "none")), where, "the file itself, with its green and its outline, lies over the clip");
+  const picture = () => pair.locator("canvas").evaluateAll((c) => c.map((x) => x.toDataURL().length + x.toDataURL().slice(-4000)));
+  const first = await picture();
+  await page.waitForTimeout(700);
+  const later = await picture();
+  must(first.length === 2 && first.every((p, i) => p !== later[i]), where, "the clip plays, but its picture stands still");
   if (OUT) await pair.screenshot({ path: join(OUT, "pair_plays.png") });
   const long = await pair.locator("video").evaluateAll((v) => Math.max(...v.map((x) => x.duration)));
   await page.waitForTimeout(long * 1000 + 400);
@@ -186,7 +194,7 @@ try {
           await as("platform@uavatar", "/home/look");
           const where = `look ${state}, ${language}, ${screen}`;
           must((await page.locator(".hl-frame--lesson").count()) === (state === "nofilm" || state === "nothing" ? 1 : 0), where, "the practice lesson stands only in the place of a film that is missing");
-          must((await page.locator(".hl-side__stage--gone").count()) === (state === "missing" ? 2 : all.clips.length && state !== "film" && state !== "nothing" ? await page.locator(".hl-side__stage--gone").count() : 0), where, "a missing clip is not said");
+          must((await page.locator(".hl-side__stage--gone").count()) === missing(STATES[state]), where, "a clip that is missing is not said, or one that is there is");
           await look(page, where, seen, viewport);
         }
         await context.close();
@@ -196,5 +204,5 @@ try {
   back();
   await browser.close();
 }
-console.log(failed ? `${failed} faults on ${looked} pages` : `PASS  ${looked} pages "His look": every state, nothing cut off, nothing too wide, no mistake in the console, no fault of WCAG 2.2 AA that a program can find, and its buttons do what they say`);
+console.log(failed ? `${failed} faults on ${looked} pages` : `PASS  "His look":${looked ? ` ${looked} pages, nothing cut off, nothing too wide, no mistake in the console, no fault of WCAG 2.2 AA that a program can find.` : ""}${ONLY && ONLY !== "buttons" ? "" : " Its buttons and the links there do what they say."}`);
 process.exit(failed ? 1 : 0);

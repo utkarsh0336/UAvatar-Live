@@ -136,6 +136,7 @@
 .hl-side { display: grid; gap: var(--uav-s-3); min-inline-size: 0; }
 .hl-side__stage { position: relative; overflow: hidden; aspect-ratio: var(--ratio, 1); border-radius: var(--uav-r-lg); background: radial-gradient(circle at 50% 28%, var(--uav-violet-100), var(--uav-violet-50) 72%); }
 .hl-side__stage > :is(img, canvas, video) { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: contain; object-position: 50% 100%; }
+.hl-side__stage > [hidden] { display: none; } /* the file of a cut-out clip itself, with its green and its outline, is never seen */
 .hl-side__stage > .hl-side__room { object-fit: cover; object-position: 50% 50%; }
 .hl-side__stage > .hl-side__measure { visibility: hidden; }
 .hl-side__stage--gone { display: grid; place-items: center; border: 1px dashed var(--uav-border-strong); background: var(--uav-surface); color: var(--uav-muted); text-align: center; }
