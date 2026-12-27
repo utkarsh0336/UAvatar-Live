@@ -109,7 +109,7 @@ await step(uavatar, "UAvatar sees its own log", async () => {
   await uavatar.getByText(/wrong tries from one address/).waitFor();
   await uavatar.getByText(/What an avatar knows was changed/).first().waitFor();
   await uavatar.locator(".sf-lines tbody tr").first().waitFor();
-  need(!(await uavatar.locator("main").innerText()).includes("Bergen Practice"), "a school stands in UAvatar's own log");
+  need(!/Ruth Halevi|Tamar|Karim|S-[0-9A-Z]{4}-/.test(await uavatar.locator("main").innerText()), "a person of a school stands in UAvatar's own log"); // licences name the school: they are UAvatar's own work
 });
 await step(uavatar, "UAvatar looks what would go", async () => {
   await uavatar.getByRole("tab", { name: "How long data stays" }).click();
@@ -121,7 +121,9 @@ const student = await as("student1@haifa", { width: 390, height: 844 });
 await step(student, "a student reads what we store", async () => {
   await student.goto(`${BASE}#/safety/map`);
   await student.getByRole("heading", { name: "What we store" }).waitFor();
-  need((await student.locator("main").getByText("Exactly").count()) === 0, "a student sees names of tables");
+  await student.getByText(/^Exactly: /).first().click();
+  await student.locator(".sf-all[open] table").first().waitFor();
+  need(!/core\.person|core\.role/.test(await student.locator("main").innerText()), "a student sees names of tables");
 });
 await step(student, "a student has no right to the log", async () => {
   await student.goto(`${BASE}#/safety`);

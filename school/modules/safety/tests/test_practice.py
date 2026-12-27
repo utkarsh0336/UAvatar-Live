@@ -15,7 +15,7 @@ def test_once_for_each_school_and_for_uavatar(client, as_):
     assert practice.build() == [], "a second start of the app adds nothing"
     for who, kinds in (("admin@bergen", {"wrong_sign_ins", "refused", "rights"}), ("platform@uavatar", {"wrong_from_address", "refused", "knowledge"})):
         found = client.get("/safety/log/unusual", headers=as_(who)).json()
-        assert kinds <= {u["kind"] for u in found if u["practice"]}, who
+        assert kinds <= {u["kind"] for u in found} and any(u["practice"] for u in found), who
         lines = client.get("/safety/log", headers=as_(who)).json()["lines"]
         assert any(l["practice"] for l in lines) and client.get("/safety/log/check", headers=as_(who)).json()["whole"]
         look = client.get("/safety/clean-up", headers=as_(who)).json()

@@ -96,8 +96,8 @@ def lines(c: psycopg.Connection, uavatar: bool, f: Filters, limit: int, offset: 
         r["practice"] = r["detail"].pop("practice", "") == "yes"
     names = _names(c, uavatar, {r["target"] for r in rows} | {i for r in rows for i in _ids(r["detail"])})
     for r in rows:
-        r["detail"] = {k: v for k, value in r["detail"].items() if (v := _named(value, names)) not in ("", [], {})}
-        r["target_name"] = names.get(r["target"], "")
+        r["detail"] = {k: v for k, value in r["detail"].items() if (v := _named(value, names)) not in ("", None, [], {})}
+        r["target_name"] = names.get(r["target"]) or next((str(r["detail"][k]) for k in ("title", "name", "set") if AN_ID.fullmatch(r["target"]) and r["detail"].get(k)), "")
         r["module"] = module_of(r["what"])
     return rows, count
 

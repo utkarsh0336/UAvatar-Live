@@ -31,7 +31,7 @@
   "safety.log.target": "לגבי",
   "safety.log.detail": "פרטים",
   "safety.log.system": "התוכנה עצמה",
-  "safety.log.gone": "כבר לא קיים",
+  "safety.log.gone": "השם לא ידוע כאן",
   "safety.log.practice": "תרגול",
   "safety.keep.title": "ימים לכל סוג של נתונים",
   "safety.keep.about": "אחרי מספר הימים הזה הניקוי רשאי למחוק. אפשר לבחור מספר אחר בתוך הגבולות. שמירת מספר לא מוחקת דבר.",
@@ -353,6 +353,9 @@
   "safety.clean.done.one": "רשומה אחת נמחקה.",
   "safety.clean.done.two": "שתי רשומות נמחקו.",
   "safety.clean.done.other": "{n} רשומות נמחקו.",
+  "safety.map.all.one": "במדויק: סוג אחד של רשומות",
+  "safety.map.all.two": "במדויק: שני סוגי רשומות",
+  "safety.map.all.other": "במדויק: {n} סוגי רשומות",
   "safety.map.columns_n.one": "שדה אחד",
   "safety.map.columns_n.two": "שני שדות",
   "safety.map.columns_n.other": "{n} שדות"

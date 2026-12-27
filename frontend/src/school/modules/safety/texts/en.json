@@ -31,7 +31,7 @@
   "safety.log.target": "About",
   "safety.log.detail": "Details",
   "safety.log.system": "The program itself",
-  "safety.log.gone": "no longer there",
+  "safety.log.gone": "name not known here",
   "safety.log.practice": "Practice",
   "safety.keep.title": "Days for each kind of data",
   "safety.keep.about": "After this many days the clean-up may delete it. You can choose another number within the limits. Saving a number deletes nothing.",
@@ -236,7 +236,7 @@
   "safety.key.ends_on": "Until",
   "safety.key.functions": "Functions",
   "safety.key.number": "Number",
-  "safety.key.total": "Together",
+  "safety.key.total": "Total",
   "safety.key.currency": "Currency",
   "safety.key.paid_on": "Paid on",
   "safety.key.paid_was": "Before that",
@@ -335,6 +335,8 @@
   "safety.clean.sure.other": "Delete {n} entries for good?",
   "safety.clean.done.one": "{n} entry was deleted.",
   "safety.clean.done.other": "{n} entries were deleted.",
+  "safety.map.all.one": "Exactly: {n} kind of entry",
+  "safety.map.all.other": "Exactly: {n} kinds of entries",
   "safety.map.columns_n.one": "{n} field",
   "safety.map.columns_n.other": "{n} fields"
 }

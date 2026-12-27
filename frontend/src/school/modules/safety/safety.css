@@ -27,12 +27,16 @@
 /* how long data stays */
 .sf-rules, .sf-list { display: grid; gap: var(--uav-s-3); margin: 0; padding: 0; list-style: none; }
 .sf-rule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); gap: var(--uav-s-5); padding-block: var(--uav-s-4); border-block-start: 1px solid var(--uav-border); }
-.sf-rule h3 { font-size: var(--uav-fs-md); }
+.sf-rule h3 { margin: 0; font-size: var(--uav-fs-md); }
+.sf-when { white-space: nowrap; }
 .sf-rule__what, .sf-rule__days { display: grid; gap: var(--uav-s-2); align-content: start; justify-items: start; }
 .sf-rule__days > * { width: 100%; }
 .sf-rule__days > .ks-pill { width: fit-content; white-space: normal; }
 .sf-rule p { margin: 0; color: var(--uav-muted); }
-.sf-rule summary, .sf-exact summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; color: var(--uav-violet-900); font-weight: var(--uav-fw-semibold); }
+.sf-sure { display: grid; gap: var(--uav-s-4); margin-block-start: var(--uav-s-3); }
+.sf-sure p { margin: 0; }
+.sf-all[open] > summary { margin-block-end: var(--uav-s-2); }
+.sf-rule summary, .sf-exact summary, .sf-all summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; color: var(--uav-violet-900); font-weight: var(--uav-fw-semibold); }
 .sf-rule details ul { margin: 0; padding-inline-start: var(--uav-s-5); }
 .sf-list li { display: grid; gap: 2px; padding-block: var(--uav-s-3); border-block-start: 1px solid var(--uav-border); }
 .sf-list li:first-child, .sf-rule:first-child { border-block-start: 0; }

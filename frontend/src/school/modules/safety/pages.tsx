@@ -248,10 +248,12 @@ function CleanUp({ onDone }: { onDone: () => void }) {
       )}
       {look && (
         <Dialog open={sure} title={t("safety.clean.sure", { n: look.total })} onClose={() => setSure(false)}>
-          <p>{t("safety.clean.sure_text")}</p>
-          <div className="ks-row">
-            <Button kind="danger" onClick={yes}>{t("safety.clean.yes")}</Button>
-            <Button onClick={() => setSure(false)}>{t("kit.cancel")}</Button>
+          <div className="sf-sure">
+            <p>{t("safety.clean.sure_text")}</p>
+            <div className="ks-row">
+              <Button kind="danger" onClick={yes}>{t("safety.clean.yes")}</Button>
+              <Button onClick={() => setSure(false)}>{t("kit.cancel")}</Button>
+            </div>
           </div>
         </Dialog>
       )}
@@ -331,26 +333,30 @@ function WhatWeStore({ me }: { me: Me }) {
             <div><dt>{t("safety.map.whose")}</dt><dd>{pick(g.whose)}</dd></div>
             <div><dt>{t("safety.map.why")}</dt><dd>{pick(g.why)}</dd></div>
             <div><dt>{t("safety.map.who")}</dt><dd>{pick(g.who)}</dd></div>
+            {g.tables.length > 0 && <div><dt>{t("safety.map.how_long")}</dt><dd>{[...new Set(g.tables.map(stays))].join(" · ")}</dd></div>}
           </dl>
           {g.tables.length > 0 && (
-            <Table
-              title={pick(g.title)}
-              rows={g.tables}
-              rowKey={(r) => r.name}
-              columns={[
-                { title: t("safety.map.what"), cell: (r) => <b>{pick(r.what)}</b> },
-                { title: t("safety.map.kinds"), cell: (r) => <span className="sf-kinds">{[...new Set(r.columns.map((c) => c.kind))].filter((k) => k !== "key" && k !== "time").map((k) => <span key={k}>{pick(data.data_kinds[k])}</span>)}</span> },
-                { title: t("safety.map.how_long"), cell: (r) => <span className="sf-two"><span>{stays(r)}</span>{r.self && <small>{pick(r.self)}</small>}</span> },
-                ...(exact ? [{ title: t("safety.map.exact"), cell: (r: MapTable) => (
-                  <details className="sf-exact">
-                    <summary>{t("safety.map.columns_n", { n: r.columns.length })}</summary>
-                    <p><bdi dir="ltr" className="sf-mono">{r.name}</bdi></p>
-                    <p>{t("safety.map.reads")} {r.readers.length ? r.readers.map((w) => t(`safety.reads.${w}`)).join(", ") : t("safety.reads.nobody")}</p>
-                    <ul>{r.columns.map((c) => <li key={c.name}><bdi dir="ltr" className="sf-mono">{c.name}</bdi> <span>{pick(data.data_kinds[c.kind])}</span></li>)}</ul>
-                  </details>
-                ) }] : []),
-              ]}
-            />
+            <details className="sf-all" open={exact && window.innerWidth > 720}>
+              <summary>{t("safety.map.all", { n: g.tables.length })}</summary>
+              <Table
+                title={pick(g.title)}
+                rows={g.tables}
+                rowKey={(r) => r.name}
+                columns={[
+                  { title: t("safety.map.what"), cell: (r) => <b>{pick(r.what)}</b> },
+                  { title: t("safety.map.kinds"), cell: (r) => <span className="sf-kinds">{[...new Set(r.columns.map((c) => c.kind))].filter((k) => k !== "key" && k !== "time").map((k) => <span key={k}>{pick(data.data_kinds[k])}</span>)}</span> },
+                  { title: t("safety.map.how_long"), cell: (r) => <span className="sf-two"><span>{stays(r)}</span>{r.self && <small>{pick(r.self)}</small>}</span> },
+                  ...(exact ? [{ title: t("safety.map.exact"), cell: (r: MapTable) => (
+                    <details className="sf-exact">
+                      <summary>{t("safety.map.columns_n", { n: r.columns.length })}</summary>
+                      <p><bdi dir="ltr" className="sf-mono">{r.name}</bdi></p>
+                      <p>{t("safety.map.reads")} {r.readers.length ? r.readers.map((w) => t(`safety.reads.${w}`)).join(", ") : t("safety.reads.nobody")}</p>
+                      <ul>{r.columns.map((c) => <li key={c.name}><bdi dir="ltr" className="sf-mono">{c.name}</bdi> <span>{pick(data.data_kinds[c.kind])}</span></li>)}</ul>
+                    </details>
+                  ) }] : []),
+                ]}
+              />
+            </details>
           )}
           {g.files.length > 0 && (
             <ul className="sf-list">
