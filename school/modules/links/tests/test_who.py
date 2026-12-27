@@ -67,7 +67,7 @@ def classes(sid: str) -> dict[str, str]:
 
 def test_two_rows_with_one_name_are_two_students():
     """Before: "New: 1", and one child was lost."""
-    sid, office = school("Two Gal Paz", 0, ("8A",))
+    sid, office = school("Two In One Class", 0, ("8A",))
     data = sheet(["", "Gal", "Paz", "8A", 8, "gal1@example.org"], ["", "Gal", "Paz", "8A", 8, "gal2@example.org"])
     p = look(office, data)
     assert p.ready and p.counts()["new"] == 2
