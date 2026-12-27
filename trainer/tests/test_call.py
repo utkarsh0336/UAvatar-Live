@@ -146,6 +146,12 @@ class Talking(unittest.TestCase):
                             break
                         await self.feed(call, quiet(0.02), pieces)
                     continue
+                if isinstance(what, tuple) and what[0] == "until_said":  # quiet until he has said one of these lines; at most so many seconds, then go on
+                    for _ in range(int(what[2] / 0.02)):
+                        if any(w == "says" and d["text"] in what[1] for _, w, d in call.record.events):
+                            break
+                        await self.feed(call, quiet(0.02), pieces)
+                    continue
                 if isinstance(what, tuple) and what[0] == "into":  # wait until he speaks, then the next words come into it
                     for _ in range(400):
                         if call._speaks() and call.spoke:
@@ -317,13 +323,15 @@ class Talking(unittest.TestCase):
         import trainer.live.call as c
         old, c.NUDGE = c.NUDGE, 0.6
         try:
-            call = self.run_call([("until_quiet",), 3.0], greet=True)
+            # not a fixed window: a slow machine may need longer for the two friendly words; the end is when he helps
+            call = self.run_call([("until_quiet",), ("until_said", turns.SAY["together"], 15.0)], greet=True)
         finally:
             c.NUDGE = old
         said = self.says(call)
         self.assertTrue(any(s in said for s in turns.SAY["nudge"]), said)
+        self.assertTrue(any(s in said for s in turns.SAY["together"]), said)  # after two friendly words he helps
         nudges = [d["n"] for _, w, d in call.record.events if w == "nudge"]
-        self.assertEqual(nudges, [1, 2])
+        self.assertEqual(nudges, [1, 2])  # twice at most
 
 
 class TheDoor(unittest.TestCase):

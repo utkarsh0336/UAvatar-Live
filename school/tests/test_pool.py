@@ -14,6 +14,18 @@ def test_a_commit_or_a_rollback_inside_keeps_the_wall(haifa):
         assert (row["n"], row["schools"], row["who"]) == (18, 1, "school_app"), end
 
 
+def test_a_transaction_inside_is_a_savepoint_of_the_whole(haifa):
+    """Between 02:50 and the fix nothing began the transaction: a module's first `with c.transaction()` was the whole transaction and committed at its
+    own end, so a preview or an "everything or nothing" kept half of its rows (module 18). Now the whole `with db.school(me)` is one transaction."""
+    from psycopg import pq
+    for name, enter in (("school", lambda: db.school(haifa)), ("school_by_id", lambda: db.school_by_id(haifa.school_id)), ("platform", db.platform)):
+        with enter() as c:
+            assert c.info.transaction_status == pq.TransactionStatus.INTRANS, name
+            with c.transaction():
+                c.execute("select 1")
+            assert c.info.transaction_status == pq.TransactionStatus.INTRANS, name  # the block inside was a savepoint: nothing is committed yet
+
+
 def test_a_connection_back_in_the_pool_is_nobody(haifa):
     with db.school(haifa) as c:
         c.commit()
