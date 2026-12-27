@@ -49,7 +49,7 @@ def _school(key: str, admin: Person) -> bool:
     now = datetime.now(UTC)
     with db.school(admin) as c:
         c.execute("select pg_advisory_xact_lock(hashtextextended('safety-practice', 0))")  # two services that start together
-        if c.execute("select from core.audit where what = 'safety.practice_made' limit 1").fetchone():
+        if c.execute("select from core.audit where what = 'safety.practice_made' limit 1").fetchone() is not None:
             return False
         for who, what, whom, detail in LINES:
             me, target = by_email(f"{who}@{key}.example"), by_email(f"{whom}@{key}.example")
@@ -87,7 +87,7 @@ def _uavatar(me: Person) -> bool:
     now = datetime.now(UTC)
     with db.platform() as c:
         c.execute("select pg_advisory_xact_lock(hashtextextended('safety-practice', 0))")
-        if c.execute("select from core.platform_audit where what = 'safety.practice_made' limit 1").fetchone():
+        if c.execute("select from core.platform_audit where what = 'safety.practice_made' limit 1").fetchone() is not None:
             return False
         for what, target, detail in OWN:
             events.audit(c, me, what, target, practice="yes", **detail)

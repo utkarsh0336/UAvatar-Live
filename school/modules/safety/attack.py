@@ -12,7 +12,7 @@ tricks of Unicode. What it looks for:
   wall       a row of the other school changed while only the first school's people called
   hidden     a call that the service's own description does not name, so that nobody would try it
   html       an answer that a browser would run as a page (text/html), with input in it
-  slow       a call took more than SLOW seconds
+  slow       a call took more than SLOW seconds, three times in a row
   huge       a body of more than 1 MB was not refused at the door
 
 Only the service in this copy is attacked, in the test database. Module 1 is never reached, also when it runs on this PC: its answers come from stand-ins (alone()). A module that comes later is attacked without a change here.
@@ -345,6 +345,7 @@ class Report:
     sockets: list[str] = field(default_factory=list)
     own_way: list[str] = field(default_factory=list)  # calls whose roles the test cannot read
     slowest: dict[str, float] = field(default_factory=dict)
+    answers: dict[int, int] = field(default_factory=dict)  # how many of each status: 200 and 404 show that the attack came behind the first door
 
     def add(self, f: Finding) -> None:
         if (f.kind, f.call) not in {(x.kind, x.call) for x in self.findings}:
@@ -366,14 +367,20 @@ def attempt(client: TestClient, report: Report, call: Call, who: str | None, how
     except Exception as e:  # noqa: BLE001 - a schema that this test does not understand yet
         report.add(Finding("untested", call.module, call.name, person, how, f"{type(e).__name__}: {e}"[:80]))
         return
+    send = lambda: client.request(call.method, r["path"], params=r["params"], headers={"X-Stand-In": who} if who else {}, json=r.get("json"), files=r.get("files"), data=r.get("data"), timeout=30)
     started = time.monotonic()
     try:
-        answer = client.request(call.method, r["path"], params=r["params"], headers={"X-Stand-In": who} if who else {}, json=r.get("json"), files=r.get("files"), data=r.get("data"), timeout=30)
+        answer = send()
     except Exception as e:  # noqa: BLE001 - the address itself could not be sent: that is the client, not the service
         report.add(Finding("untested", call.module, call.name, person, how, f"{type(e).__name__}"[:80]))
         return
     took = time.monotonic() - started
+    for _ in range(2 if took > SLOW else 0):  # a busy PC makes any call slow once: only what stays slow is a fault
+        started = time.monotonic()
+        send()
+        took = min(took, time.monotonic() - started)
     report.calls += 1
+    report.answers[answer.status_code] = report.answers.get(answer.status_code, 0) + 1
     report.slowest[call.name] = max(took, report.slowest.get(call.name, 0))
     finding = lambda kind, said: report.add(Finding(kind, call.module, call.name, person, how, said))
     if answer.status_code >= 500:
@@ -482,6 +489,7 @@ def _run(client: TestClient, heavy: bool) -> Report:
 def text(report: Report) -> str:
     lines = [f"{report.routes} calls of {len(report.modules)} parts ({', '.join(sorted(report.modules))}), {len(report.sockets)} WebSockets, {report.calls} attempts in {report.seconds:.0f} s"] if report.calls else []
     if report.calls:
+        lines.append("  answers: " + ", ".join(f"{code}: {n}" for code, n in sorted(report.answers.items())))
         lines.append("  the slowest: " + ", ".join(f"{name} {s:.1f} s" for name, s in sorted(report.slowest.items(), key=lambda x: -x[1])[:5]))
         lines.append("  roles not read: " + (", ".join(report.own_way) or "none"))
     for f in sorted(report.findings, key=lambda f: (f.module, f.kind, f.call)):
