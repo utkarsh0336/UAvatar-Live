@@ -66,6 +66,8 @@ let hold = new Hold("online"), who: Who | undefined, started = false, probing = 
 let standsFor = ""; // the practice stand-in that had this page open (only on a PC)
 const isStaff = () => !!who?.roles.some((r) => r === "teacher" || r === "school_admin");
 const speaks = () => !!who?.roles.some((r) => r !== "platform_admin");
+/** False in the moment when the next stand-in of the practice has been chosen and this page is still that of the one before: it says nothing then, and sends no answer in the wrong name. */
+const sameOne = () => standIn.get() === standsFor;
 
 /** The browser's small memory for all pages; without it, this page's own. */
 const own = new Map<string, string>();
@@ -245,7 +247,7 @@ const word = (open: boolean) => ({ device: device(), page: page(), mode: state.m
 
 /** "I am here, and so much still waits on this device." */
 async function say(open = true) {
-  if (!who || !speaks() || (bye && open)) return;
+  if (!who || !speaks() || !sameOne() || (bye && open)) return;
   spoke = Date.now();
   try {
     await call("POST", "/box/here", word(open), { seconds: 5 });
@@ -297,7 +299,7 @@ async function toItsModule(piece: Kept): Promise<Outcome> {
  * Two pages never send at the same time for long: a page that hangs holds the others up for half a minute at most, and the service keeps each piece once anyway. */
 export async function flush({ now = false, all = false }: { now?: boolean; all?: boolean } = {}): Promise<void> {
   const me = who;
-  if (!me || bye || state.sending || state.practice === "cut" || (!now && !all && (state.mode === "offline" || Date.now() < pause.until))) return;
+  if (!me || bye || !sameOne() || state.sending || state.practice === "cut" || (!now && !all && (state.mode === "offline" || Date.now() < pause.until))) return;
   if (!(await kept.all()).some((k) => k.by === me.uid && (all ? !k.refused : isDue(k, Date.now())))) return;
   if (state.sending) return;
   const run = async () => {
