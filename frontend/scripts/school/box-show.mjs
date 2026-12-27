@@ -34,7 +34,7 @@ for (let said = false; ; said = true) { // one browser at a time on a PC, as in 
   const door = createServer().unref();
   if (await new Promise((free) => door.once("error", () => free(false)).listen(5299, "127.0.0.1", () => free(true)))) break;
   if (!said) console.log("Another session is looking at its pages. Waiting ...");
-  await new Promise((next) => setTimeout(next, 2000));
+  await new Promise((next) => setTimeout(next, 300));
 }
 
 let failed = 0;

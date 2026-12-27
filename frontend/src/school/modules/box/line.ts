@@ -130,7 +130,7 @@ export function start(me?: Who) {
     setInterval(beat, 1000);
   }
   beat(true);
-  void keepPages();
+  setTimeout(() => void keepPages(), 4000); // first what the person waits for
 }
 
 /** A reload without a line shows the page all the same: public/school-sw.js keeps the program of the pages (never what a call of the service said). */

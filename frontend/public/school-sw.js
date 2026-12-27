@@ -60,11 +60,15 @@ self.addEventListener("message", (event) => {
   if (!Array.isArray(event.data?.keep)) return;
   event.waitUntil((async () => {
     const store = await caches.open(STORE);
-    for (const address of event.data.keep) {
-      if (new URL(address, location.href).origin !== location.origin || (await store.match(address, { ignoreVary: true }))) continue;
-      const said = await fetch(address).catch(() => undefined);
-      if (said && right(said)) await keep(address, said);
-    }
+    const missing = [...event.data.keep];
+    const one = async () => {
+      for (let address = missing.shift(); address; address = missing.shift()) {
+        if (new URL(address, location.href).origin !== location.origin || (await store.match(address, { ignoreVary: true }))) continue;
+        const said = await fetch(address).catch(() => undefined);
+        if (said && right(said)) await keep(address, said);
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, one));
     const all = await store.keys();
     for (const old of all.slice(0, Math.max(0, all.length - MOST))) await store.delete(old);
   })());

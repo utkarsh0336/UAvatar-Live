@@ -9,7 +9,7 @@
  *   5. a real sign-in with a password, and "Sign out" without a line: the sign-in page at once, in every tab, and the service is told first thing when the line is back;
  *   6. the service itself is stopped by the number of its process: answers are kept; `python -m school` is started again, and they arrive once.
  *
- *   SCHOOL_PYTHON=<python of the school> node scripts/school/box.mjs [folder for pictures]
+ *   SCHOOL_PYTHON=<python of the school> node scripts/school/box.mjs [folder for pictures] [parts, such as 1,5]
  *
  * Step 6 stops the app that runs (its service, and with it its pages) and starts a new one, which it leaves running; its process number is printed.
  */
@@ -32,7 +32,7 @@ for (let said = false; ; said = true) { // one browser at a time on a PC, as in 
   const door = createServer().unref();
   if (await new Promise((free) => door.once("error", () => free(false)).listen(5299, "127.0.0.1", () => free(true)))) break;
   if (!said) console.log("Another session is looking at its pages. Waiting ...");
-  await new Promise((next) => setTimeout(next, 2000));
+  await new Promise((next) => setTimeout(next, 300));
 }
 
 let failed = 0;
@@ -67,15 +67,38 @@ const keptHere = (page) => again(() => page.evaluate(() => new Promise((done) =>
 /** The text comes within so many seconds. */
 const seen = (where, seconds = 20) => where.first().waitFor({ timeout: seconds * 1000 }).then(() => true, () => false);
 const question = (page, n) => page.locator(".box-question").nth(n);
+const wanted = (name) => !process.argv[3] || process.argv[3].split(",").includes(name);
+/** One part of the walk; when it breaks, the next one is walked all the same. */
+async function part(name, walk) {
+  if (!wanted(name)) return;
+  try {
+    await walk();
+  } catch (e) {
+    check(false, `part ${name}: ${e.message.split("\n")[0]}`);
+  }
+}
+/** The browser has kept the program of the pages (public/school-sw.js): nothing more was added for two seconds. */
+async function pagesKept(page) {
+  const count = () => again(() => page.evaluate(async () => (await (await caches.open("uav-school-pages-1")).keys()).length));
+  let n = await count();
+  for (let same = 0, i = 0; i < 90 && same < 2; i++) {
+    await sleep(1000);
+    const now = await count();
+    same = now === n && now > 0 ? same + 1 : 0;
+    n = now;
+  }
+  return n;
+}
 const answer = async (page, n, choice) => page.locator(".box-question").nth(n).locator(".box-choice").nth(choice).click();
 
 // 1. The browser goes offline.
-{
+await part("1", async () => {
   const made = await context("student6@haifa");
   let page = await open(made, "/box/answers");
   await page.locator(".box-question").first().waitFor();
   check(await sign(page, "Online"), "the sign says Online");
   const before = (await arrived(page)).length;
+  console.log(`      the browser keeps ${await pagesKept(page)} files of the pages for a reload without a line`);
   await made.setOffline(true);
   const began = Date.now();
   check(await sign(page, "Offline"), `the line is cut: the sign says Offline after ${((Date.now() - began) / 1000).toFixed(1)} s`);
@@ -101,10 +124,10 @@ const answer = async (page, n, choice) => page.locator(".box-question").nth(n).l
   check((await keptHere(page)).length === 0, "and only then they were deleted on the device");
   await picture(page, "1-back-saved");
   await made.close();
-}
+});
 
 // 2. A slow line, seen by the teacher.
-{
+await part("2", async () => {
   const made = await context("teacher@haifa");
   const page = await open(made, "/box");
   await page.locator(".box-now").waitFor();
@@ -121,10 +144,10 @@ const answer = async (page, n, choice) => page.locator(".box-question").nth(n).l
   check(changes.includes("Weak line") && changes.includes("Online"), "the teacher's page names the changes of the line");
   await picture(page, "2-teacher-changes");
   await made.close();
-}
+});
 
 // 2b. Three pages of one teacher, one cut: one change.
-{
+await part("2b", async () => {
   const made = await context("teacher2@haifa");
   const pages = [await open(made, "/box"), await open(made, "/box"), await open(made, "/")];
   for (const page of pages) await sign(page, "Online");
@@ -140,10 +163,10 @@ const answer = async (page, n, choice) => page.locator(".box-question").nth(n).l
   const now = mine(await changes());
   check(now.filter((c) => c.mode === "offline" && !c.practice).length === 1 && now.filter((c) => c.mode === "online" && !c.practice).length === 1, `one cut in three pages is listed once: ${now.map((c) => c.mode).join(", ")}`);
   await made.close();
-}
+});
 
 // 3. The browser cannot write.
-{
+await part("3", async () => {
   const made = await context("student5@haifa");
   await made.addInitScript(() => { IDBObjectStore.prototype.put = () => { throw new DOMException("full", "QuotaExceededError"); }; });
   const page = await open(made, "/box/answers");
@@ -159,10 +182,10 @@ const answer = async (page, n, choice) => page.locator(".box-question").nth(n).l
   check(await seen(question(page, 3).getByText("Saved in the school"), 30), "the line is back: it is saved in the school");
   check((await arrived(page)).length === before + 1, "once");
   await made.close();
-}
+});
 
 // 4. One page hangs while it sends.
-{
+await part("4", async () => {
   const made = await context("student5@haifa");
   const stuck = await open(made, "/box/answers");
   await question(stuck, 4).waitFor();
@@ -174,10 +197,10 @@ const answer = async (page, n, choice) => page.locator(".box-question").nth(n).l
   const began = Date.now();
   check(await seen(question(other, 4).getByText("Saved in the school"), 60), `the sending of one page hangs: the other page has it in the school after ${((Date.now() - began) / 1000).toFixed(0)} s`);
   await made.close();
-}
+});
 
 // 5. A real sign-in, and signing out without a line.
-{
+await part("5", async () => {
   const office = await context("principal@haifa"), desk = await open(office, "/");
   const card = await again(() => desk.evaluate(async () => {
     const as = { "X-Stand-In": "principal@haifa" };
@@ -193,6 +216,7 @@ const answer = async (page, n, choice) => page.locator(".box-question").nth(n).l
   await page.reload();
   const second = await open(made, "/");
   check(await seen(question(page, 0)) && await sign(second, "Online"), "two tabs of the student are open");
+  await pagesKept(page);
   await made.setOffline(true);
   await sign(page, "Offline");
   await answer(page, 0, 0);
@@ -227,10 +251,10 @@ const answer = async (page, n, choice) => page.locator(".box-question").nth(n).l
   await page.reload();
   check(await seen(question(page, 0).getByText("Saved in the school"), 20), "and his answer is sent");
   await made.close();
-}
+});
 
 // 5b. A quiz at home (module 5) goes through the same box.
-{
+await part("5b", async () => {
   const made = await context("student6@haifa"), page = await open(made, "/learning/mine");
   const of = (path) => again(() => page.evaluate(async (path) => (await fetch(`/school-api${path}`, { headers: { "X-Stand-In": "student6@haifa" } })).json(), path));
   const quiz = (await of("/learning/quizzes")).find((q) => q.place === "home" && q.state === "open" && !q.sent);
@@ -240,6 +264,7 @@ const answer = async (page, n, choice) => page.locator(".box-question").nth(n).l
     if (!quiz.started) await page.getByRole("button", { name: "Start" }).click();
     await page.locator(".ln-dot").first().waitFor();
     const before = Object.keys((await of(`/learning/quizzes/${quiz.id}/play`)).answers).length;
+    await pagesKept(page);
     await made.setOffline(true);
     await sign(page, "Offline");
     let given = 0;
@@ -273,10 +298,10 @@ const answer = async (page, n, choice) => page.locator(".box-question").nth(n).l
     await picture(page, "5b-quiz-back");
   }
   await made.close();
-}
+});
 
 // 6. The service is stopped by the number of its process, and started again.
-if (process.env.SCHOOL_PYTHON) {
+if (process.env.SCHOOL_PYTHON && wanted("6")) await part("6", async () => {
   const listening = () => {
     const line = execSync("netstat -ano -p tcp", { encoding: "utf8" }).split("\n").find((l) => l.includes(`127.0.0.1:${PORT} `) && l.includes("LISTENING"));
     return line ? Number(line.trim().split(/\s+/).at(-1)) : 0;
@@ -307,7 +332,8 @@ if (process.env.SCHOOL_PYTHON) {
   check((await keptHere(page)).length === 0, "and is gone from the device");
   await picture(page, "6-service-back");
   await made.close();
-} else console.log("skip  6. stopping the service: SCHOOL_PYTHON is not set");
+});
+else console.log("skip  6. stopping the service: SCHOOL_PYTHON is not set, or the part is not asked for");
 
 await browser.close();
 console.log(failed ? `${failed} FAILED` : "all ok");

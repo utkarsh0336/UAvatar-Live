@@ -8,6 +8,8 @@
     <link rel="preload" href="/assets/fonts/cal-sans-ui-v1.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>UAvatar school</title>
+    <!-- the browser lists only 250 files of a page by itself; public/school-sw.js wants all of them for a reload without a line -->
+    <script>performance.setResourceTimingBufferSize?.(3000);</script>
   </head>
   <body>
     <div id="root"></div>
