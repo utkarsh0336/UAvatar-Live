@@ -2,6 +2,7 @@
 
     ask("access.settings", c, student_id, stand_in={})              the help this person chose, in the form of CONTRACTS.md
     ask("access.time_for", c, student_id, 600, stand_in=600)        seconds for a task of 600 seconds, None: no limit for him
+    ask("access.more_time", c, student_id, stand_in=(1.0, None))    1.0, 1.5, 2.0 or None (no limit), and since when he has it: for a task that runs already
 
 `c` is a connection of his school. The database lets it see the row only for the person himself, a teacher of one of his classes of this school year,
 or work without a person: for everybody else he has the standard settings. Which help he uses never goes into a report (PDF A1, module 14).
@@ -9,6 +10,7 @@ or work without a person: for everybody else he has the standard settings. Which
 from __future__ import annotations
 
 import math
+from datetime import datetime
 
 import psycopg
 
@@ -51,7 +53,13 @@ def time_for(c: psycopg.Connection, person_id: object, seconds: int | float) -> 
     return None if factor is None else math.ceil(seconds * factor)
 
 
+def more_time(c: psycopg.Connection, person_id: object) -> tuple[float | None, datetime | None]:
+    """How much more time he chose (None: no limit), and when: a task that is over already does not begin again because of it. Nothing chosen: (1.0, None)."""
+    row = c.execute("select more_time, more_time_at from access.setting where person_id = %s", (str(person_id),)).fetchone()
+    return (1.0, None) if not row else (None if row["more_time"] is None else float(row["more_time"]), row["more_time_at"])
+
+
 def export_person(c: psycopg.Connection, person_id: object) -> dict:
     """Everything module 8 holds about a person: the help he chose, and when he last changed it."""
-    row = c.execute(f"select {COLUMNS}, changed_at from access.setting where person_id = %s", (str(person_id),)).fetchone()
-    return {**shaped(row), "changed_at": row["changed_at"].isoformat()} if row else {}
+    row = c.execute(f"select {COLUMNS}, changed_at, more_time_at from access.setting where person_id = %s", (str(person_id),)).fetchone()
+    return {**shaped(row), "changed_at": row["changed_at"].isoformat(), "more_time_at": row["more_time_at"].isoformat()} if row else {}

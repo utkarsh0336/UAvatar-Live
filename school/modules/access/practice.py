@@ -5,7 +5,7 @@ four in Haifa (8A and 8B of teacher@haifa) and four in 8A of Cedar Hill, the sch
 without help: the tests of others count on them, and student1@cedar chooses his own help in the show.
 Each row is written by the student himself (db.school(student)): the database lets nobody else write it.
 
-School by school and once: Cedar Hill is built by module 17 after this runs on the very first start, so its students get their help on the next start.
+School by school and once. Cedar Hill is built by module 17, whose practice data school/demo.py loads first: its students have their help at the very first start.
 A school where one of them has a row already is left alone, also when he went back to the standard."""
 from __future__ import annotations
 

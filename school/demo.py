@@ -27,11 +27,12 @@ def there() -> bool:
 
 
 def modules() -> list[str]:
-    """At every start of the app, after build(), never in the tests: each module with a practice.py puts its own practice data in, once."""
+    """At every start of the app, after build(), never in the tests: each module with a practice.py puts its own practice data in, once.
+    Module 17 (home) goes first: it builds Cedar Hill, the school of the show, and the others have something for its people too."""
     import importlib
 
     done = []
-    for found in sorted((REPO / "school" / "modules").glob("*/practice.py")):
+    for found in sorted((REPO / "school" / "modules").glob("*/practice.py"), key=lambda f: (f.parent.name != "home", f.parent.name)):
         try:
             if importlib.import_module(f"school.modules.{found.parent.name}.practice").build():
                 done.append(found.parent.name)

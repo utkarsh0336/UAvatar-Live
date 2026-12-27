@@ -388,58 +388,128 @@ def test_with_quizzes_switched_off_nothing_new_begins(client, as_, made, monkeyp
     assert do(client, as_, quiz, "close").json()["state"] == "closed"
     assert client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).status_code == 200
 
-def test_more_time_of_module_8(client, as_, made, monkeypatch):
-    monkeypatch.setattr(api, "ask", lambda what, *a, stand_in, **k: {"more_time": 1.5} if what == "access.settings" else stand_in)
+
+@pytest.fixture
+def chooses(client, as_):
+    """A student chooses his time with module 8, as in the panel. `since`: when he chose it. Afterwards nobody has chosen anything."""
+    asked = set()
+
+    def choose(more_time, who=S, since=None):
+        answer = client.patch("/access/mine", headers=as_(who), json={"more_time": more_time})
+        assert answer.status_code == 200, answer.text
+        asked.add(who)
+        if since:
+            with db.pool().connection() as c, c.transaction():
+                c.execute("alter table access.setting disable trigger user")
+                c.execute("update access.setting set more_time_at = %s where person_id = %s", (since, by_email(f"{who}.example").id))
+                c.execute("alter table access.setting enable trigger user")
+
+    yield choose
+    for who in asked:
+        client.delete("/access/mine", headers=as_(who))
+
+
+def begun(quiz, ago: int, minutes: int) -> None:
+    """He began `ago` minutes ago and had `minutes`."""
+    with db.pool().connection() as c:
+        c.execute("update learning.attempt set started_at = now() - make_interval(mins => %s), until = now() - make_interval(mins => %s) where quiz_id = %s", (ago, ago - minutes, quiz["id"]))
+
+
+def left(client, as_, quiz, who=S):
+    now = client.get(f"/learning/quizzes/{quiz['id']}/play", headers=as_(who)).json()
+    return now["until"] and round((datetime.fromisoformat(now["until"]) - datetime.fromisoformat(now["now"])).total_seconds() / 60)
+
+
+def listed(client, as_, quiz, who=S):
+    return next(q for q in client.get("/learning/quizzes", headers=as_(who)).json() if q["id"] == quiz["id"])["more_time"]
+
+
+def test_more_time_of_module_8(client, as_, made, chooses):
     quiz = made(minutes=20)
     do(client, as_, quiz, "open")
+    chooses(1.5)
     started = client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S)).json()
     minutes = (datetime.fromisoformat(started["until"]) - datetime.fromisoformat(started["now"])).total_seconds() / 60
     assert 29 < minutes <= 30 and started["more_time"] == 1.5
 
 
-def test_more_time_chosen_after_the_start_counts_at_once(client, as_, made, monkeypatch):
-    """The clock runs, and he opens the one button of module 8 only now: half as much again, double, no limit. It never gets shorter, and his answer is not late."""
-    help = {"more_time": 1.0}
-    monkeypatch.setattr(api, "ask", lambda what, *a, stand_in, **k: help if what == "access.settings" else stand_in)
+def test_more_time_chosen_while_his_time_runs_counts_at_once(client, as_, made, chooses):
+    """The clock runs, and he opens the one button of module 8 only now: half as much again, double, no limit. It never gets shorter."""
     quiz = made(minutes=10)
     do(client, as_, quiz, "open")
     client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
-    with db.pool().connection() as c:  # he began twelve minutes ago: over since two minutes
-        c.execute("update learning.attempt set started_at = now() - interval '12 minutes', until = now() - interval '2 minutes' where quiz_id = %s", (quiz["id"],))
-
-    def left():
-        now = client.get(f"/learning/quizzes/{quiz['id']}/play", headers=as_(S)).json()
-        return now["until"] and round((datetime.fromisoformat(now["until"]) - datetime.fromisoformat(now["now"])).total_seconds() / 60)
-    listed = lambda: next(q for q in client.get("/learning/quizzes", headers=as_(S)).json() if q["id"] == quiz["id"])["more_time"]  # noqa: E731
-    assert left() == -2 and listed() == 1.0
-    help["more_time"] = 1.5
-    assert left() == 3 and listed() == 1.5, "the list of his quizzes says his own time too"
+    begun(quiz, 8, 10)
+    assert left(client, as_, quiz) == 2 and listed(client, as_, quiz) == 1.0
+    chooses(1.5)
+    assert left(client, as_, quiz) == 7 and listed(client, as_, quiz) == 1.5, "the list of his quizzes says his own time too"
+    begun(quiz, 13, 15)
+    chooses(2)
+    assert left(client, as_, quiz) == 7, "in the time that he had longer already"
     assert give(client, as_, quiz, quiz["items"][0]).json()["late"] is False
-    help["more_time"] = 2.0
-    assert left() == 8
-    help["more_time"] = None
-    assert left() is None and listed() is None, "no clock"
-    with db.pool().connection() as c:
-        c.execute("update learning.attempt set started_at = now() - interval '3 hours', until = now() - interval '2 hours' where quiz_id = %s", (quiz["id"],))
+    chooses(1)
+    assert left(client, as_, quiz) == 7, "it never gets shorter"
+    chooses(None)
+    assert left(client, as_, quiz) is None and listed(client, as_, quiz) is None, "no clock"
+    begun(quiz, 180, 20)
     assert give(client, as_, quiz, quiz["items"][1]).json()["late"] is False, "no limit: three hours later it still counts"
-    help["more_time"] = 1.0
-    assert left() == -120, "back to the time of everybody"
+    chooses(1)
+    assert left(client, as_, quiz) == -160, "and when he takes it back, the time he had before holds"
+    assert give(client, as_, quiz, quiz["items"][2]).json()["late"] is True
 
 
-def test_no_time_limit_of_module_8_and_normal_time_without_it(client, as_, made, monkeypatch):
-    """Module 8 gives more_time None: no time limit for this student, no clock, answers taken until the teacher closes, also after the due time.
-    Without module 8 (the stand-in): the normal time."""
+@pytest.mark.parametrize("more", [1.5, 2, None])
+def test_a_quiz_that_is_over_does_not_begin_again(client, as_, made, chooses, more):
+    """His time was over, and only then he chose more: nothing changes for this quiz. Chosen in time, but the page heard of it later: it counts."""
+    quiz = made(minutes=10)
+    do(client, as_, quiz, "open")
+    client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
+    begun(quiz, 12, 10)
+    chooses(more)
+    assert left(client, as_, quiz) == -2 and listed(client, as_, quiz) == 1.0, "over is over, and the page never promises him more"
+    assert give(client, as_, quiz, quiz["items"][0]).json()["late"] is True
+    chooses(1)
+    chooses(more, since=datetime.now(UTC) - timedelta(minutes=5))
+    assert give(client, as_, quiz, quiz["items"][1]).json()["late"] is False
+
+
+def test_no_time_limit_of_module_8_and_normal_time_without_it(client, as_, made, chooses):
+    """No time limit: no clock, answers taken until the teacher closes, also after the due time, if he chose it before. Chosen after the due time: it changes nothing."""
     number = next(q for q in client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json() if q["kind"] == "number")
     quiz = made(minutes=20, question_ids=[number["id"]], due_at=(datetime.now(UTC) - timedelta(minutes=5)).isoformat())
     do(client, as_, quiz, "open")
-    monkeypatch.setattr(api, "ask", lambda what, *a, stand_in, **k: {"more_time": None} if what == "access.settings" else stand_in)
+    chooses(None, since=datetime.now(UTC) - timedelta(minutes=6))
     free = client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S)).json()
     assert (free["until"], free["more_time"]) == (None, None), "no clock"
     assert give(client, as_, quiz, number).json()["late"] is False, "the due time does not hold for him"
-    monkeypatch.setattr(api, "ask", lambda what, *a, stand_in, **k: stand_in)
     normal = client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_("student2@haifa")).json()
     assert normal["more_time"] == 1.0 and 19 < (datetime.fromisoformat(normal["until"]) - datetime.fromisoformat(normal["now"])).total_seconds() / 60 <= 20
+    chooses(None, who="student2@haifa")
+    assert left(client, as_, quiz, "student2@haifa") == 20, "chosen after the due time"
     assert give(client, as_, quiz, number, who="student2@haifa").json()["late"] is True, "after the due time: late, the teacher decides"
+    chooses(None, who="student5@haifa")
+    assert client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_("student5@haifa")).json()["more_time"] == 1.0, "nor when he begins after that"
+
+
+def test_who_uses_more_time_only_his_teachers_learn(client, as_, made, chooses):
+    """The teacher sees "with more time" beside an answer that counts only because of it, and the time of a late one. The office: late or not, without any time."""
+    quiz = made(minutes=10)
+    do(client, as_, quiz, "open")
+    chooses(2)
+    client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
+    assert give(client, as_, quiz, quiz["items"][0]).status_code == 201
+    begun(quiz, 15, 20)
+    assert give(client, as_, quiz, quiz["items"][1]).json()["late"] is False
+    begun(quiz, 25, 20)
+    assert give(client, as_, quiz, quiz["items"][2]).json()["late"] is True
+    see = lambda who: {a["n"]: a for a in client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(who)).json()["answers"]}  # noqa: E731
+    his = see(T)
+    assert [his[n]["more_time"] for n in (1, 2, 3)] == [False, True, False]
+    assert his[3]["mark"]["why"]["late"]["allowed"] == 1200
+    for who in ("admin@haifa", "principal@haifa"):
+        office = see(who)
+        assert [office[n]["more_time"] for n in (1, 2, 3)] == [None] * 3, who
+        assert set(office[3]["mark"]["why"]["late"]) == {"reason", "suggested"} and office[3]["mark"]["how"] == "late", who
+        assert office[1]["mark"]["points"] == his[1]["mark"]["points"], "everything else as before"
 
 
 def test_an_answer_that_comes_late_is_kept_and_the_teacher_decides(client, as_, made, haifa):

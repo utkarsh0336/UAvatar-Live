@@ -328,6 +328,7 @@
   "learning.marks.turned.one": "רעיון אחד נאמר עם „לא” ולא מקבל נקודה.",
   "learning.marks.turned.two": "שני רעיונות נאמרו עם „לא” ולא מקבלים נקודה.",
   "learning.marks.turned.other": "{n} רעיונות נאמרו עם „לא” ולא מקבלים נקודה.",
+  "learning.marks.more_time": "עם זמן נוסף",
   "learning.late.time": "התשובה הזאת הגיעה אחרי שהזמן של התלמיד נגמר.",
   "learning.late.closed": "התשובה הזאת הגיעה אחרי שהבוחן נסגר או אחרי מועד ההגשה.",
   "learning.late.handed_in": "התשובה הזאת הגיעה אחרי שהתלמיד הגיש.",

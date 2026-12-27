@@ -17,6 +17,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from school import db, events
 from school.people import Person, need
 from school.problems import Refused
+from school.settings import practice
 
 from .offers import COLUMNS, shaped
 
@@ -68,6 +69,7 @@ class Group(BaseModel):
     id: UUID
     name: str
     students: int
+    practice: bool = Field(description="Invented students of a practice PC: the page says so")
 
 
 class Student(BaseModel):
@@ -98,6 +100,9 @@ def mine(me: Person = need(*EVERYONE)) -> Mine:
         return _mine(c, me)
 
 
+# The word in the audit log, which the office reads: a person changed his own settings. Never that it was help for seeing, hearing, reading or time, and not whether
+# he chose something or took it back: that can say something about his health, and the panel promises "only you and your teachers".
+CHANGED = "people.settings_changed"
 CAPTIONS = {"on": "captions", "size": "caption_size", "colour": "caption_colour", "place": "caption_place", "sounds": "caption_sounds", "read": "caption_read"}
 
 
@@ -112,7 +117,7 @@ def choose(new: Settings, who: str = "", me: Person = need(*IN_A_SCHOOL)) -> Min
         if row:  # the names of the columns come from the model above, never from the call
             c.execute(f"""insert into access.setting (school_id, person_id, {", ".join(row)}) values (%s, %s{", %s" * len(row)})
                           on conflict (school_id, person_id) do update set {", ".join(f"{k} = excluded.{k}" for k in row)}""", (me.school_id, me.id, *row.values()))
-            events.audit(c, me, "access.chosen", str(me.id))  # that he changed it, never what: it can say something about his health
+            events.audit(c, me, CHANGED, str(me.id))
         return _mine(c, me)
 
 
@@ -122,7 +127,7 @@ def standard(who: str = "", me: Person = need(*IN_A_SCHOOL)) -> Mine:
     _his(me, who)
     with db.school(me) as c:
         if c.execute("delete from access.setting where person_id = %s", (me.id,)).rowcount:
-            events.audit(c, me, "access.standard", str(me.id))
+            events.audit(c, me, CHANGED, str(me.id))
         return _mine(c, me)
 
 
@@ -134,7 +139,7 @@ MY_CLASSES = """select k.id, k.name, (select count(*) from core.class_student s 
 def classes(me: Person = need("teacher")) -> list[Group]:
     """The classes he teaches or is in charge of this school year. Not those of last year, and not all classes of the school: the office does not see this help (M08, 8.2)."""
     with db.school(me) as c:
-        return c.execute(f"{MY_CLASSES} order by k.name").fetchall()
+        return [g | {"practice": practice()} for g in c.execute(f"{MY_CLASSES} order by k.name").fetchall()]
 
 
 @router.get("/classes/{class_id}")

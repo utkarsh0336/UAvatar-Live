@@ -311,6 +311,7 @@
   "learning.marks.why.unsure": "The computer could not decide whether this equals the right answer. Please mark it yourself.",
   "learning.marks.turned.one": "{n} idea is said with “not” and gets no point.",
   "learning.marks.turned.other": "{n} ideas are said with “not” and get no point.",
+  "learning.marks.more_time": "With more time",
   "learning.late.time": "This answer came after the student's time was over.",
   "learning.late.closed": "This answer came after the quiz was closed or after the due date.",
   "learning.late.handed_in": "This answer came after the student had handed in.",
