@@ -855,8 +855,9 @@ def marks(id: UUID, me: Person = need("teacher", "school_admin")) -> Marks:
                               where a.quiz_id = %s order by m.at desc""", (str(id),)).fetchall():
             history.setdefault(str(m["answer_id"]), []).append(m if teaches else without_time(m))
         rows = [AnswerRow(**(a if teaches else a | {"more_time": None}), mark=Marked(**history[str(a["id"])][0]), before=[Marked(**m) for m in history[str(a["id"])][1:]]) for a in answers]
-        people = c.execute("""select p.id, p.shown_name as name, exists (select from learning.attempt t where t.quiz_id = %(q)s and t.person_id = p.id and t.sent_at is not null) as sent
-                              from core.class_student s join core.person p on p.id = s.person_id where s.class_id = %(k)s order by p.shown_name""",
+        # the full name, as in the reports: a class may have two of the same first name
+        people = c.execute("""select p.id, coalesce(nullif(trim(p.given_name || ' ' || p.family_name), ''), p.shown_name) as name, exists (select from learning.attempt t where t.quiz_id = %(q)s and t.person_id = p.id and t.sent_at is not null) as sent
+                              from core.class_student s join core.person p on p.id = s.person_id where s.class_id = %(k)s order by name, p.id""",
                            {"q": str(id), "k": str(quiz["class_id"])}).fetchall()
         students = []
         for p in people:
