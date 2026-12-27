@@ -32,6 +32,24 @@
   background: #d9d8d3;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
 }
+/* In a call the frame leaves room for the bar below it: face, captions and the call in view together (1366x768 too). */
+.tc-talking .tc-frame:not(:fullscreen) {
+  max-width: calc((100dvh - 170px) * var(--tc-ratio, 1.7778));
+  margin-inline: auto;
+}
+.tc-ai-tag {
+  position: absolute;
+  top: 10px;
+  inset-inline-start: 10px;
+  z-index: 2;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: clamp(0.72rem, 1.2vw, 0.9rem);
+  font-weight: 600;
+  pointer-events: none;
+}
 .tc-frame canvas {
   display: block;
   width: 100%;
@@ -187,4 +205,117 @@
   flex: none;
   width: 18px;
   height: 18px;
+}
+/* The talk as on a video call (player/calling.ts): a light that shows that he listens (PDF 5.3). */
+/* A video call: his face and the call are in view together. The bar stays at the foot of the window until its own place comes. */
+.tc-call {
+  position: sticky;
+  bottom: 8px;
+  z-index: 5;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid #dfe1e7;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(20, 22, 40, 0.16);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  align-items: center;
+}
+.tc-call-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.tc-call .tc-source {
+  justify-self: start;
+  margin: 0;
+}
+.tc-call .tc-heard {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.tc-call .tc-status {
+  grid-column: 1 / -1;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+.tc-call .tc-status:empty {
+  display: none;
+}
+.tc-talk {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid #5b3df5;
+  background: #fff;
+  color: #3a24c9;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tc-talk[aria-pressed="true"] {
+  background: #5b3df5;
+  color: #fff;
+}
+.tc-talk:focus-visible {
+  outline: 3px solid #b9adff;
+  outline-offset: 2px;
+}
+.tc-mic {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #ece9ff;
+  color: #3a24c9;
+  transition: box-shadow 80ms linear, background 160ms;
+}
+.tc-mic.on {
+  background: #33c27a;
+  color: #fff;
+}
+.tc-mic.hears {
+  background: #ffd24a;
+  color: #3b2f00;
+}
+.tc-talk:disabled {
+  cursor: progress;
+  opacity: 0.8;
+}
+.tc-call-about {
+  margin: 0;
+  color: #555b66;
+  font-size: 0.95rem;
+}
+@media (max-width: 560px) {
+  .tc-call {
+    grid-template-columns: 1fr;
+  }
+  .tc-talk {
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-mic {
+    transition: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .tc-call.in-call .tc-call-about {
+    display: none;
+  }
+  .tc-call {
+    bottom: 4px;
+    padding: 10px;
+  }
 }
