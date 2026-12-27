@@ -392,7 +392,8 @@ def send_back(reasons: dict[str, str]) -> dict:
 
 
 def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | None = None, changes: dict | None = None, minutes: float = 10,
-         command: list[str] | None = None, compiled: bool = False, clip_only: bool = False, pictures: list[str] | None = None) -> list[dict]:
+         command: list[str] | None = None, compiled: bool = False, clip_only: bool = False, pictures: list[str] | None = None,
+         talk: bool = False) -> list[dict]:
     """One step of the lead session. Each piece runs in its wall and ends with everything stopped and the proof."""
     a, folder = avatar()
     if name == "a":  # each kind once and very short: the picture model (a middle), the whole video model, the finishing; then in ONE live container the face, two answers, a short film and the bridge
@@ -426,6 +427,14 @@ def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | Non
             middle_jobs(a, folder, pictures)
             upload_jobs("d-pictures", shown)
             return [cloud.gpu_step("d", "pictures", {"run": "d-pictures"}, shown, dollars=most)]
+        if talk:  # HIS TALK alone, for the judges of the talk: three short talks in one start, with its own wall inside d; not one of the two rounds
+            if why := cloud.in_order(book, "d", "talk"):
+                raise cloud.Refused(why)
+            most = cloud.walls()["STEPS"].get("d_talk")
+            if not most:
+                raise cloud.Refused("The wall of d's talk (steps.d_talk) is not in the private walls file: nothing starts without it.")
+            upload_avatar(folder, shown)
+            return [cloud.gpu_step("d", "talk", {"run": "d-talk", "minutes": 0, "only": "talk"}, shown, dollars=most)]
         if not clips:
             raise cloud.Refused("Step d needs the clips that the judges sent back: --clips wait_1,ask_1")
         if clips == ["film"]:  # after the new tries are fetched, judged and chosen: the film again, if one of its clips was made again

@@ -419,8 +419,8 @@ def _call(word: str, order: dict):
     options = dict(timeout=int(deadline) + SAFE, env=env)
     if real:
         options |= dict(gpu=GPU, cpu=CPU, memory=MEMORY)
-    function = {"jobs": jobs, "measure": measure, "pictures": jobs}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
-    return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word == "measure" else []))
+    function = {"jobs": jobs, "measure": measure, "pictures": jobs, "talk": measure}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
+    return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word in ("measure", "talk") else []))
 
 
 def _order_file(order: dict) -> str:
