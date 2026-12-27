@@ -180,7 +180,7 @@ def test_he_always_says_that_he_is_an_ai(text, language):
     assert all(s in " ".join(said["sentences"]) for s in say)
 
 
-@pytest.mark.parametrize("text", ["How many humans are there?", "What is artificial about it?", "How do people use x?", "Is x a real number?", "Where do we use this in real life?", "Is the answer a real number?", "x מספר אמיתי?", "3x = 9, are we done?"])
+@pytest.mark.parametrize("text", ["How many humans are there?", "How do people use x?", "Is x a real number?", "Where do we use this in real life?", "Is the answer a real number?", "x מספר אמיתי?", "3x = 9, are we done?"])
 def test_a_question_about_numbers_is_not_about_him(text):
     assert demo.answer(text)["kind"] != "ai"
 

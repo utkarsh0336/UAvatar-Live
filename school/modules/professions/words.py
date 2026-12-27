@@ -108,8 +108,10 @@ ABOUT = YOU | _set("this that it these who זה זו זאת מי האם هذا �
 STRONG = _set("ai human humans robot robots bot chatbot chatgpt gpt artificial avatar deepfake android alive אדם בנאדם אנושי אנושית רובוט בוט בינה מלאכותית מלאכותי אווטאר انسان انسانا بشر بشري بشريا بشرا روبوت روبوتا ربوت بوت اصطناعي اصطناعيا ذكاء")
 WEAK = _set("""real really person people machine computer program software fake actor man woman living made generated animated recorded filmed film flesh
 אמיתי אמיתית אמתי באמת מחשב מכונה תוכנה תוכנית שחקן מזויף מזוייף חי איש בשר הקלטה מוקלט حقيقي حقيقيه حقيقيا حاسوب كمبيوتر اله برنامج ممثل مزيف حي شخص شخصا رجل مسجل""")
+TALK = _set("""am i me talking talk speaking speak chatting chat answers answering replies writes here אני לי איתי מדבר מדברת מדברים לדבר עונה עונים כותב כאן פה
+انا معي اتحدث اتكلم التحدث يجيبني يرد يكتب هنا يوجد هناك""")  # "am I talking to a human?", "is there a person here?"
 NOT_HIM = _set("number numbers life example world x מספר מספרים חיים עדד عدد اعداد حياه مثال")
-WHO = [_set(p) for p in ("who are you", "what are you", "who r u", "who is this", "who is he", "who is that", "who is eitan", "what is your name", "whats your name", "who made you",
+WHO = [_set(p) for p in ("who are you", "what are you", "who r u", "who is this", "who is he", "who is that", "who is eitan", "what is your name", "whats your name", "who made you", "who answers me", "who is answering", "is anybody there", "is anyone there", "is someone there", "is somebody there", "מי עונה", "מי כותב", "יש כאן מישהו", "من يجيبني", "من يجيب",
                          "מי אתה", "מה אתה", "מי זה", "מי הוא", "מה שמך", "איך קוראים לך", "מה השם שלך", "מי המורה", "من انت", "ما انت", "من هذا", "من هو", "ما اسمك", "من المعلم", "من صنعك")]
 
 
@@ -133,7 +135,7 @@ def asks_who(text: str) -> bool:
     if some & NOT_HIM or "=" in text:
         return False
     strong, weak = some & STRONG, some & WEAK
-    return bool(strong and (some & ABOUT or len(said) <= 3) or weak and (some & YOU or some & ABOUT and len(said) <= 4) or len(weak) > 1)
+    return bool(strong and (some & (ABOUT | TALK) or len(said) <= 3) or weak - {"computer", "program", "מחשב", "תוכנית"} and some & TALK or weak and (some & YOU or some & ABOUT and len(said) <= 4) or len(weak) > 1)
 
 
 # ---------------------------------------------------------------- other questions
