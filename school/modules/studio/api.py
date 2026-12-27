@@ -138,6 +138,8 @@ class Shelf(BaseModel):
 
 
 class Detail(Mine):
+    trainer: bool
+    """False: module 1 does not answer. Then this holds what the school itself knows: the name, the language, the speed, the state of the last time, the lessons, the request."""
     avatar_id: UUID
     look: str
     voice_words: str
@@ -228,6 +230,8 @@ class Queued(BaseModel):
     rented: bool = False
     form: bool = False
     photos: list[Seen] = []
+    trainer: bool = True
+    """False: module 1 does not answer, so the pictures cannot be looked at now, and nothing can be answered."""
 
 
 class Everyone(BaseModel):
@@ -280,8 +284,19 @@ def _mine(row: dict, a: dict | None, waiting: bool) -> Mine:
                 face=(a or {}).get("face", ""), practice=practice() or (a or {}).get("practice", True), created_at=row["created_at"], waiting=waiting)
 
 
-def _detail(c: psycopg.Connection, row: dict, a: dict, t: trainer.Trainer) -> Detail:
-    _sync(c, row, a)
+def _look(t: trainer.Trainer, trainer_id: str) -> dict | None:
+    """What module 1 says about an avatar, or None when it does not run: a page that only opens never gets a 503 for it."""
+    try:
+        return t.avatar(trainer_id)
+    except Refused as no:
+        if not trainer.away(no):
+            raise
+        return None
+
+
+def _detail(c: psycopg.Connection, row: dict, there: dict | None, t: trainer.Trainer) -> Detail:
+    _sync(c, row, there)
+    a = there or {}
     request = c.execute("select id, place, state, asked_at, answer from studio.request where studio_id = %s order by asked_at desc limit 1", (row["id"],)).fetchone()
     lessons = []
     for s in ask("knowledge.sets", c, str(row["avatar_id"]), stand_in=[]) or []:
@@ -292,7 +307,7 @@ def _detail(c: psycopg.Connection, row: dict, a: dict, t: trainer.Trainer) -> De
     voice = next((v for v in a.get("voices", []) if v["id"] == a.get("voice")), None)
     progress = a.get("progress") or {}
     return Detail(
-        **_mine(row, a, bool(request and request["state"] == "waiting")).model_dump(), avatar_id=row["avatar_id"], look=a.get("look", "man"), voice_words=a.get("voice_words", ""),
+        **_mine(row, there, bool(request and request["state"] == "waiting")).model_dump(), trainer=there is not None, avatar_id=row["avatar_id"], look=a.get("look", "man"), voice_words=a.get("voice_words", ""),
         voice=a.get("voice", ""), first_yes=bool((a.get("yes") or {}).get("first")), consent_at=row["consent_at"], rented=row["rented"],
         seconds_left=progress.get("seconds_left"), working=progress.get("now", []), problem=((a.get("problem") or {}).get("say", "")),
         stopped=words.stopped((a.get("problem") or {}).get("say", "")), photos=[_photo(p) for p in a.get("photos", [])],
@@ -319,7 +334,7 @@ def _show(me: Person, id: UUID, t: trainer.Trainer | None = None) -> Detail:
     t = t or trainer.door()
     with db.school(me) as c:
         row = _row(c, me, id)
-    a = t.avatar(row["trainer_id"])
+    a = _look(t, row["trainer_id"])
     with db.school(me) as c:
         return _detail(c, _row(c, me, id), a, t)
 
@@ -408,6 +423,8 @@ def change(id: UUID, new: Change, me: Person = maker()) -> Detail:
         raise Refused(422, "Please enter a name.", code="no_name")
     if "voice_words" in there and row["state"] != "draft":
         raise Refused(409, "The words about the voice can be changed only before the check: the four voices are made from them.", code="voice_fixed")
+    if there.get("name") == row["name"]:
+        del there["name"]  # as it was: the language and the speed belong to the school, they are kept also while module 1 does not run
     if there:
         t.change(row["trainer_id"], **there)
     with db.school(me) as c:
@@ -609,37 +626,45 @@ def file(id: UUID, path: str, me: Person = maker(), range: Annotated[str, Header
 
 # --- The example of the app: module 1's Eitan, an adult made by AI. Everybody who may make avatars sees him ---
 class Example(BaseModel):
-    id: str
-    name: str
-    face: str
-    photos: list[Seen]
-    pictures: list[Made]
-    clips: list[Made]
-    sound: str
-    movements: int
+    trainer: bool
+    """False: module 1 does not answer, so nobody can say whether there is an example."""
+    there: bool
+    """False: there is no example to show now, and everything below is empty."""
+    id: str = ""
+    name: str = ""
+    face: str = ""
+    photos: list[Seen] = []
+    pictures: list[Made] = []
+    clips: list[Made] = []
+    sound: str = ""
+    movements: int = 0
     """All movements that the avatar will have."""
-    made: int
+    made: int = 0
     """Movements with a clip: they passed, or they are being made again."""
-    passed: int
-    again: int
+    passed: int = 0
+    again: int = 0
 
 
-def _sample(t: trainer.Trainer) -> dict:
+def _sample(t: trainer.Trainer) -> dict | None:
     sample = next((a for a in t.avatars() if a.get("example")), None)
-    if not sample:
-        raise Refused(404, "There is no example avatar on this PC.", code="no_sample")
-    return t.avatar(sample["id"])
+    return t.avatar(sample["id"]) if sample else None
 
 
 @router.get("/example")
 def example(me: Person = maker()) -> Example:
-    """Never "failed": module 1 marks the example failed while some of its clips are made again; the page says how many movements passed and how many are made again."""
-    a = _sample(trainer.door())
+    """Never "failed": module 1 marks the example failed while some of its clips are made again; the page says how many movements passed and how many are made again.
+    The pages ask it by themselves: without module 1, or without an example in it, it answers 200 and says so."""
+    try:
+        a = _sample(trainer.door())
+    except Refused:
+        return Example(trainer=False, there=False)
+    if not a:
+        return Example(trainer=True, there=False)
     moves = a.get("movements", [])
     made = [m for m in moves if m.get("file")]
     passed = sum(m.get("state", "done") == "done" for m in made)
     voice = next((v for v in a.get("voices", []) if v["id"] == a.get("voice")), None)
-    return Example(id=a["id"], name=a.get("name", a["id"]), face=a.get("face", ""), photos=[Seen(id=p["id"], place=p.get("place", ""), file=p["file"]) for p in a.get("photos", []) if p.get("place") in PLACES],
+    return Example(trainer=True, there=True, id=a["id"], name=a.get("name", a["id"]), face=a.get("face", ""), photos=[Seen(id=p["id"], place=p.get("place", ""), file=p["file"]) for p in a.get("photos", []) if p.get("place") in PLACES],
                    pictures=_made(a.get("pictures", []))[:12], clips=_made(_one_of_each(moves)), sound=(voice or {}).get("file", ""), movements=len(moves), made=len(made),
                    passed=passed, again=len(made) - passed)
 
@@ -649,7 +674,9 @@ def example_file(path: str, me: Person = maker(), range: Annotated[str, Header()
     if not FILES.match(path) or ".." in path:
         raise Refused(404, "This file does not exist.", code="no_file")
     t = trainer.door()
-    status, headers, pieces = t.file(_sample(t)["id"], path, range)
+    if not (sample := _sample(t)):
+        raise Refused(404, "There is no example avatar on this PC.", code="no_sample")
+    status, headers, pieces = t.file(sample["id"], path, range)
     return StreamingResponse(pieces, status_code=status, headers={k: v for k, v in headers.items() if k.lower() != "content-type"} | {"Cache-Control": "private, no-store"},
                              media_type=headers.get("content-type", "application/octet-stream"))
 
@@ -680,10 +707,11 @@ def _waiting(id: UUID | None = None) -> list[tuple[dict, str]]:
 
 def _queued(r: dict, school: str, t: trainer.Trainer) -> Queued:
     try:
-        photos = [Seen(id=p["id"], place=p.get("place", ""), file=p["file"]) for p in t.avatar(r["trainer_id"]).get("photos", [])]
-    except Refused:
-        photos = []
-    return Queued(id=r["id"], school=school, avatar=r["avatar"], person=r["person"], place=r["place"], asked_at=r["asked_at"], who=r["who"], consent_at=r["consent_at"],
+        there = t.avatar(r["trainer_id"])
+    except Refused as no:
+        there = None if trainer.away(no) else {}  # {}: module 1 runs and has nothing of this avatar any more
+    photos = [Seen(id=p["id"], place=p.get("place", ""), file=p["file"]) for p in (there or {}).get("photos", [])]
+    return Queued(trainer=there is not None, id=r["id"], school=school, avatar=r["avatar"], person=r["person"], place=r["place"], asked_at=r["asked_at"], who=r["who"], consent_at=r["consent_at"],
                   rented=r["rented"], form=kept.form(r["studio_id"]) is not None, photos=photos)
 
 
@@ -723,6 +751,8 @@ def answer(id: UUID, said: Answer, me: Person = need("platform_admin")) -> Queue
     r, school = found[0]
     t = trainer.door()
     queued = _queued(r, school, t)
+    if not queued.trainer:  # a yes needs the look at the pictures, and a no deletes them in module 1: neither is noted while it cannot be done
+        raise Refused(503, "The avatar trainer (module 1) does not answer: the pictures cannot be looked at or deleted now.", "Answer when it runs again.", code="no_trainer")
     with db.school_by_id(r["school_id"]) as c:
         c.execute("update studio.request set state = %s, answer = %s, answered_at = now() where id = %s", ("yes" if said.yes else "no", said.say.strip(), id))
         _audit(c, r["school_id"], me, "training.answered", str(id), yes=said.yes, checked=said.checked)
