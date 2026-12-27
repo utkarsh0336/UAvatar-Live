@@ -21,7 +21,7 @@ Found nothing: no call answers without a sign-in that does not say so, no answer
 
 New in the attack: the calls and the roles that may use them are read from the app itself, so that every wrong role is tried at every call and must get 403; a call that the service's description hides is a fault; the WebSocket of the classroom without a ticket, with a wrong one and with the other school's lesson; ids of somebody else in the own school; no U Avatar ID and no e-mail of a student may stand in an answer to another student, to somebody else's parent, to the trustee or to UAvatar's admin. Module 1 is closed off: no hostile call can reach a real avatar on the same PC. The test proves itself on a module with four holes built in: it finds all four.
 
-Attacked: 226 calls of classroom, home, knowledge, languages, learning, lessons, licences, masters, pattern, people, reports, safety, studio and the core, and 1 WebSocket. The quick round: 3,149 attempts.
+Attacked: 230 calls of classroom, home, knowledge, languages, learning, lessons, licences, masters, pattern, people, reports, safety, studio and the core, and 1 WebSocket. The quick round: 3,204 attempts, no answer 500 or above.
 
 Found: nothing new. F1 did not come back.
 
