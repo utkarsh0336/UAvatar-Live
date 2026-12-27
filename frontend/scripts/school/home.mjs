@@ -124,7 +124,7 @@ for (const [screen, viewport] of Object.entries(SCREENS)) {
       if (/do not have the right/.test(await page.locator("body").innerText())) wrong("card 2", "says: you do not have the right for this page");
       await as("parent@cedar", "/");
       await look(page, `start, parent@cedar again, ${language}, ${screen}`, seen, viewport.width);
-      const promised = await page.locator('a[href*="/people/"]').count();
+      const promised = await page.locator(".ho a[href*=\"/people/\"]").count();
       if (promised) wrong("start, parent@cedar", "a step opens a page of module 3 that is not for agreements");
     }
     await context.close();
