@@ -57,7 +57,9 @@ for (const [screen, viewport] of Object.entries(SCREENS))
     await page.waitForSelector(".ks-visit a");
     await page.click(".ks-visit a");
     await page.waitForSelector(".pr-hero h1");
-    check(await page.locator(".pr-facts dd").count() === 4, `the overview without sign-in, with its numbers (${what})`);
+    await page.waitForSelector(".pr-portrait img");
+    const week = await page.evaluate(async () => (await (await fetch("/school-api/professions/numbers")).json()).week);
+    check(await page.locator(".pr-facts dd").count() === (week ? 4 : 0), `the overview without sign-in, with its numbers if there are any (${what}, ${week} in the week)`);
     check(await wide(), `nothing wider than the screen on the overview (${what})`);
     await page.waitForTimeout(700);
     await picture("overview");
