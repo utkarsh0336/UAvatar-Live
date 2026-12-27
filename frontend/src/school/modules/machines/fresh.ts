@@ -25,6 +25,7 @@ export interface Heard {
 }
 
 export const ASK_EVERY = 15_000; // milliseconds between two questions of an open page
+export const GIVE_UP_AFTER = 20_000; // a question without any answer is given up, so that the page asks again when the service is back
 export const OLD_AFTER = 40_000; // an answer older than this says nothing about now: with one lost question in between, well within a minute
 
 /** fresh: as the service said. no_database: the service answers, its database does not. silent: nobody answers. */

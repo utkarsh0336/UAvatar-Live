@@ -3,7 +3,7 @@ import { call, Refused, useCall } from "../../kit/api";
 import type { Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
 import { BarChart, Busy, Button, Card, Check, Dialog, Empty, Notice, PageHead, Pager, Pill, Progress, Table, Tabs, tell, TextInput, Wrong } from "../../kit/ui";
-import { ASK_EVERY, heardGood, heardNothing, lineOf, shown, type Heard, type Line, type StateWord, type Thing } from "./fresh";
+import { ASK_EVERY, GIVE_UP_AFTER, heardGood, heardNothing, lineOf, shown, type Heard, type Line, type StateWord, type Thing } from "./fresh";
 import "./machines.css";
 
 /**
@@ -128,7 +128,7 @@ function useHeard() {
   const [heard, setHeard] = useState<Heard>();
   const [error, setError] = useState<Refused>(); // before the first answer, or when this person has no right any more
   const [now, setNow] = useState(() => Date.now());
-  const asking = useRef(false), asked = useRef(0);
+  const waiting = useRef(0), asked = useRef(0), turn = useRef(0);
   const good = useCallback((s: State) => (setState(s), setHeard(heardGood(s.things, Date.now())), setError(undefined), setNow(Date.now())), []);
   const bad = useCallback((e: Refused) => {
     setNow(Date.now());
@@ -136,10 +136,12 @@ function useHeard() {
     setError(e);
   }, []);
   const again = useCallback(() => {
-    if (asking.current) return;
-    asking.current = true;
+    // one question at a time; one that gets no answer at all (a frozen service) is given up after a while, and its late answer does not count any more
+    if (waiting.current && Date.now() - asked.current < GIVE_UP_AFTER) return;
+    const mine = (waiting.current = ++turn.current);
     asked.current = Date.now();
-    call<State>("GET", "/machines/state").then(good, bad).finally(() => (asking.current = false));
+    const still = () => waiting.current === mine && ((waiting.current = 0), true);
+    call<State>("GET", "/machines/state").then((s) => still() && good(s), (e: Refused) => still() && bad(e));
   }, [good, bad]);
   const running = !!state?.proof.running, silent = !!heard?.failed || !heard;
   useEffect(() => {

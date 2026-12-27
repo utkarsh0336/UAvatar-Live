@@ -129,6 +129,10 @@ const narrow = (page, width) => page.evaluate((w) => document.documentElement.sc
   const silent = await until("The school's service has not answered since");
   check(silent.there && silent.seconds < 60 && !/Works|Slow/.test(silent.seen), `without the service nothing "Works" any more (${silent.seconds} s)`);
   await picture(page, "3-silent-en");
+  await page.unroute("**/machines/state");
+  const back = Date.now();
+  while ((await page.getByText("The school's service has not answered since").count()) && Date.now() - back < 60000) await page.waitForTimeout(500);
+  check(Date.now() - back < 40000 && /School service\s+Works/.test(await table()), `the page finds the service again by itself, although one question never got an answer (${Math.round((Date.now() - back) / 1000)} s)`);
   await context.close();
 }
 
