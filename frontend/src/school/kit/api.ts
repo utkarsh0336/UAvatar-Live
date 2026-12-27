@@ -5,6 +5,8 @@ export interface Problem {
   say: string;
   do: string;
   code: string;
+  /** Which field of a form it is about, if one (wrong_input and the own checks of a module). */
+  field?: string;
 }
 export class Refused extends Error {
   constructor(

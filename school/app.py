@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import importlib
 import logging
+from typing import get_args
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic_core.core_schema import ErrorType
 from starlette.exceptions import HTTPException
 
 from .limits import BodyLimit, NotSignedIn, TooLarge, too_large
@@ -44,13 +46,24 @@ def application() -> FastAPI:
 
 
 def _answer(no: Refused) -> JSONResponse:
-    return JSONResponse(no.problem.model_dump(), no.status)
+    body = no.problem.model_dump()
+    if not body["field"]:
+        del body["field"]
+    return JSONResponse(body, no.status)
+
+
+BUILT_IN = frozenset(get_args(ErrorType))  # the checks of pydantic itself; their words are for programmers, never for a page
 
 
 def _wrong(_: Request, e: RequestValidationError) -> JSONResponse:
+    """A form that does not fit. A module's own check (raise PydanticCustomError("year_order", "The year ...")) gives its code and sentence;
+    every other gives wrong_input and the name of the field, and the page says it in its own words and language."""
     first = e.errors()[0]
-    place = ", ".join(str(p) for p in first["loc"][1:]) or "This"
-    return _answer(Refused(422, f"{place}: {first['msg']}.", code="wrong_input"))
+    names = [p for p in first["loc"][1:] if isinstance(p, str)]
+    field = names[-1] if names else ""
+    if first["type"] not in BUILT_IN:
+        return _answer(Refused(422, f"{first['msg']}.", code=first["type"], field=field))
+    return _answer(Refused(422, f"{field or 'Something'} is not filled in right.", "Check it and send it again.", code="wrong_input", field=field))
 
 
 def _failed(_: Request, e: Exception) -> JSONResponse:
