@@ -42,8 +42,8 @@ class TheSound(InAFolder):
         files = [(id, tone(self.folder / f"{id}.wav", s)) for id, s in (("s01", 1.68), ("s02", 3.84), ("s03", 4.28))]
         sound, places = speaking.one_sound(files)
         self.assertEqual(places, [{"id": "s01", "at": 0.8, "seconds": 1.68}, {"id": "s02", "at": 2.83, "seconds": 3.84}, {"id": "s03", "at": 7.02, "seconds": 4.28}])
-        self.assertAlmostEqual(len(sound) / speaking.VOICE, 12.5, places=3)
-        for a, b in ((0.0, 0.8), (2.48, 2.83), (6.67, 7.02), (11.3, 12.5)):  # before, between, after: low, and never a dead zero
+        self.assertAlmostEqual(len(sound) / speaking.VOICE, 11.3 + speaking.AFTER, places=3)
+        for a, b in ((0.0, 0.8), (2.48, 2.83), (6.67, 7.02), (11.3, 13.6)):  # before, between, after: low, and never a dead zero
             part = sound[round(a * speaking.VOICE):round(b * speaking.VOICE)]
             loud = 20 * np.log10(np.sqrt((part**2).mean()))
             self.assertTrue(-72 < loud < -55, f"{a} s: {loud:.0f} dB")
@@ -77,38 +77,54 @@ class ThePieces(InAFolder):
     def setUp(self) -> None:
         super().setUp()
         self.a = types.SimpleNamespace(poses=[types.SimpleNamespace(id="ready", file="poses/ready/try-01/pose.png")])
-        self.at, self.room = self.folder / "avatar", self.folder / "classroom.png"
+        self.at = self.folder / "avatar"
         file = self.at / "poses/ready/try-01/pose.png"
         file.parent.mkdir(parents=True)
         figure = Image.new("RGBA", (960, 960))
         ImageDraw.Draw(figure).rectangle((40, 150, 630, 959), fill=(90, 120, 200, 255))
         figure.save(file)
-        (self.at / "photos").mkdir()
-        Image.new("RGB", (1024, 1024), (120, 100, 90)).save(self.at / "photos/board_closeup.png")
-        Image.new("RGB", (1536, 864), (230, 225, 215)).save(self.room)
         for id, s in (("s01", 1.0), ("s02", 1.5), ("s03", 2.0)):
             tone(self.at / f"lesson/try-01/lesson-audio/{id}.wav", s)
         patch = mock.patch.object(cloud, "folder", return_value=self.folder / "modal")
         patch.start()
         self.addCleanup(patch.stop)
 
-    def test_the_job_file_of_the_first_look(self) -> None:
-        pieces = run.try_pieces(self.a, self.at, self.room)
-        jobs = self.folder / "modal/runs/speaking-try/jobs"
+    def test_the_job_file_of_the_second_look(self) -> None:
+        pieces = run.try_pieces(self.a, self.at)
+        jobs = self.folder / "modal/runs/speaking-try-2/jobs"
         self.assertEqual(json.loads((jobs / "pieces.json").read_text("utf-8")), pieces)
-        self.assertEqual([p["id"] for p in pieces], [f"{n}-{s}" for s in (11, 12) for n in ("a-green", "b-classroom", "listens", "nods", "c-closer")])  # every form once, then again
+        self.assertEqual([p["id"] for p in pieces], ["board-21", "board-22", "close-21", "waits-21"])
         for p in pieces:
             with Image.open(jobs / p["picture"]) as picture:
                 self.assertEqual(list(picture.size), p["size"])
             self.assertFalse(any(edge % 16 for edge in p["size"]))
             self.assertEqual(len(program.read(jobs / p["sound"])), p["samples"])  # 16 kHz, one channel, or read() refuses it
             self.assertAlmostEqual(len(read_sound(jobs / p["voice"], speaking.VOICE)) / speaking.VOICE, p["samples"] / program.RATE, places=3)
-            silent = p["id"].startswith(("listens", "nods"))
+            silent = p["id"].startswith("waits")
             self.assertEqual(("level" in p, "sentences" in p), (silent, not silent))
             self.assertEqual("lips stay closed" in p["sentence"], silent)
-        self.assertEqual((pieces[1]["size"], "whole" in pieces[1]), ([416, 720], False))
+            self.assertIn("hands", p["sentence"])
+            self.assertNotIn("stylus", p["sentence"])  # a thing that is named comes into the picture
         left, top, right, bottom = pieces[0]["whole"]["window"]
-        self.assertEqual((pieces[0]["whole"]["side"], bottom, [right - left, bottom - top]), (640, 640, pieces[0]["size"]))
+        self.assertEqual((pieces[0]["whole"]["side"], bottom, [right - left, bottom - top]), (speaking.LARGE, speaking.LARGE, pieces[0]["size"]))
+        self.assertEqual((pieces[2]["size"], "whole" in pieces[2]), ([704, 592], False))
+        last = pieces[0]["sentences"][-1]
+        self.assertGreater(pieces[0]["samples"] / program.RATE - last["at"] - last["seconds"], 2.2)  # quiet behind his last word, so that his hands come to rest
+
+    def test_every_film_begins_with_his_calm_picture_if_there_is_one(self) -> None:
+        self.assertEqual(run.begins_with(self.a, self.at), self.at / "poses/ready/try-01/pose.png")
+        before = run.try_pieces(self.a, self.at)
+        jobs = self.folder / "modal/runs/speaking-try-2/jobs"
+        old = [(jobs / p["picture"]).read_bytes() for p in before]
+        calm = Image.new("RGBA", (960, 960))
+        ImageDraw.Draw(calm).rectangle((40, 150, 630, 959), fill=(200, 60, 60, 255))
+        (self.at / run.START).parent.mkdir()
+        calm.save(self.at / run.START)
+        self.assertEqual(run.begins_with(self.a, self.at), self.at / run.START)
+        for p, was in zip(run.try_pieces(self.a, self.at), old):
+            self.assertNotEqual((jobs / p["picture"]).read_bytes(), was)
+            with Image.open(jobs / p["picture"]) as picture:
+                self.assertEqual(picture.getpixel((picture.width // 2, picture.height - 40)), (200, 60, 60))
 
     def test_around_the_window_the_wall_goes_on(self) -> None:
         pictures = np.zeros((2, 592, 512, 3), np.uint8)
@@ -119,18 +135,16 @@ class ThePieces(InAFolder):
         self.assertTrue((out == (0, 177, 64)).all())
 
     def test_what_is_missing_is_said(self) -> None:
-        self.room.unlink()
-        self.assertRaisesRegex(cloud.Refused, "classroom.png", run.try_pieces, self.a, self.at, self.room)
         (self.at / "lesson/try-01/lesson-audio/s02.wav").unlink()
-        self.assertRaisesRegex(cloud.Refused, "s02", run.try_pieces, self.a, self.at, self.room)
+        self.assertRaisesRegex(cloud.Refused, "s02", run.try_pieces, self.a, self.at)
 
     def test_the_cost_is_an_estimate_until_films_have_come_back(self) -> None:
-        pieces = run.try_pieces(self.a, self.at, self.room)
+        pieces = run.try_pieces(self.a, self.at)
         with mock.patch.object(cloud, "rates", return_value=RATES):
             before = run.expected(pieces)
             self.assertIn("an estimate", before["from"])
             for id, practice in (("one", False), ("two", True)):
-                file = self.folder / f"modal/runs/speaking-try/came/done/{id}/result.json"
+                file = self.folder / f"modal/runs/speaking-try-2/came/done/{id}/result.json"
                 file.parent.mkdir(parents=True)
                 file.write_text(json.dumps({"a_step": 4.0 if not practice else 0.01, "size": list(run.FRAME), "practice": practice}), "utf-8")
             after = run.expected(pieces)
@@ -153,7 +167,7 @@ class TheWallAndTheOrder(unittest.TestCase):
 
     def test_it_is_booked_in_d_with_its_own_wall_and_is_no_round(self) -> None:
         call, made, sent = self.start(self.book())
-        self.assertEqual((call.args[:3], call.kwargs, made, sent), (("d", "speaking_try", {"run": "speaking-try"}), {"dollars": 1.2}, True, ["speaking-try"]))
+        self.assertEqual((call.args[:3], call.kwargs, made, sent), (("d", "speaking_try", {"run": "speaking-try-2"}), {"dollars": 1.2}, True, ["speaking-try-2"]))
         films = [{"step": "d", "word": w, "dollars": 0.4, "open": False} for w in ("speaking_try", "speaking", "speaking")]
         with mock.patch.object(cloud, "walls", return_value=WALLS):
             self.assertGreater(cloud.wall("d", 3.0, self.book(*films), word="jobs"), 0)  # d's two rounds are still there
@@ -221,25 +235,6 @@ class InTheContainer(InAFolder):
         self.assertIn("ended with 7", said["problem"])
         self.assertIn("Something ended here", said["problem"])
         self.assertIn("one", said["pieces"])
-
-    def test_the_films_of_a_lesson_are_cut_out_beside_the_filming(self) -> None:
-        """With the real second program: it ends by itself when no film comes any more, and what it did stands in measured.json."""
-        root = self.folder / "run"
-        (root / "jobs").mkdir(parents=True)
-        wall = np.zeros((64, 64, 3), np.uint8) + np.uint8([0, 177, 64])
-        wall[10:, 16:48] = (120, 150, 200)
-        Image.fromarray(wall).save(root / "jobs/p.png")
-        (root / "done/one").mkdir(parents=True)
-        clips.keep_raw(root / "done/one/raw.mkv", np.repeat(wall[None], 6, axis=0), 25)
-        (root / "done/one/result.json").write_text(json.dumps({"id": "one", "pictures": 6}), "utf-8")
-        said: dict = {}
-        for piece in ({"id": "one"}, {"id": "one", "film": "s01", "picture": "p.png", "size": [64, 64]}):  # a first look is only looked at: nothing to cut out
-            (root / "jobs/pieces.json").write_text(json.dumps([piece]), "utf-8")
-            self.assertEqual(said, {})
-            with run._cutting(root, [], 60, lambda _: None, said, lambda: None):
-                pass
-        self.assertEqual(said["one"]["cut"]["pictures"], 6)
-        self.assertTrue((root / "done/one/cut/clip.mp4").is_file())
 
     def test_without_the_model_it_says_what_to_do(self) -> None:
         self.assertIn("gpu fill speaking", self.go(there=False)[0]["problem"])

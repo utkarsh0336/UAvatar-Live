@@ -2,11 +2,13 @@
 
     python -m trainer gpu fill speaking              the model into the Volume, without a GPU (once)
     python -m trainer gpu practise speaking          the same way in the container without a GPU: the real packages, files and folders, a tiny random network (no film)
-    python -m trainer gpu step speaking --try        the first look: ten pieces of 10 to 13 seconds, the most telling ones first
-    python -m trainer gpu fetch speaking-try         all of it onto this PC; done/<piece>/film.mp4 is the one to look at
-    python -m trainer gpu step speaking [--seeds 11,12] [--cost]     every film of the lesson, from two cameras (steps/speaking_lesson.py): first each once, then what he says
-                                                     with the second seed, as far as the wall allows. --cost says only what it is likely to cost
+    python -m trainer gpu step speaking --try [--cost]     the second look: four pieces from his calm start picture. (The first one, ten pieces, is the run speaking-try.)
+    python -m trainer gpu fetch speaking-try-2       all of it onto this PC; done/<piece>/film.mp4 is the one to look at
+    python -m trainer gpu step speaking [--seeds 11,12] [--films a,b] [--cost]     every film of the lesson (steps/speaking_lesson.py): first each once, then what he says with
+                                                     the second seed, as far as the wall allows. --cost says only what it is likely to cost. <avatar>/speaking/near.json:
+                                                     only these sentences are seen by the near camera, [] and camera 1 films the whole lesson
     python -m trainer gpu fetch speaking-lesson-01   all of it onto this PC (the number is that of the lesson)
+    python -m trainer.steps.speaking_finish raw <run> <run>/repaired     mouth, seams and blinks, on this PC
     python -m trainer gpu films [s05-s07-board=12] [s17-close=again] [--cameras 1|2]     into the lesson, speaking.json beside it; another seed, or a word, for a film.
                                                      --cameras 1: the lesson stays on camera 1, whole; the films for that are among them
 
@@ -16,14 +18,11 @@ d's two rounds of new clips. One at a time as everything: it runs before, betwee
 The first half runs on this PC and costs nothing, `on_the_card` in the container (modal_app.speaking)."""
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 from typing import Callable, Iterable
@@ -31,12 +30,16 @@ from typing import Callable, Iterable
 from ..steps import speaking_program as program
 from . import cloud
 
-TRY, PRACTICE, LESSON = "speaking-try", "practice-speaking", "speaking-lesson-"  # and the number of the lesson: its sentences are in the films
+TRY, PRACTICE, LESSON = "speaking-try-2", "practice-speaking", "speaking-lesson-"  # and the number of the lesson: its sentences are in the films
 SENTENCES = ["s01", "s02", "s03"]
 SEEDS = (11, 12)
+LOOKS = (("board", 21), ("board", 22), ("close", 21), ("waits", 21))  # the second look: which camera, or how he waits; the seed
+START = "speaking/start.png"  # in the folder of the avatar: his calm start picture, in the frame of his poses. No stylus, the hands loosely together
 LOAD = 65.0  # seconds until the model stands on the card. Measured: 62.7
 AROUND = 90.0  # seconds that Modal counts before and after the work. Measured: about 60
-LAST_CUT = 150.0  # seconds that the last films may still take to be cut out when the card has filmed the last one. What is not cut out then, the PC does
+LAST = 50.0  # seconds that stay for the last film on its way into the Volume
+NEAR = "speaking/near.json"  # in the folder of the avatar: the only sentences for the near camera, ["s01", "s23"]; [] and camera 1 films the whole lesson. Without the file the
+#                              rules of speaking_lesson.close_ones choose them
 FRAME = (544, 592)  # the window of his pose "ready": the size for which the seconds of a step are given
 
 
@@ -51,6 +54,12 @@ def pose(a, folder: Path, kind: str = "ready") -> Path:
     raise cloud.Refused(f"The avatar has no pose {kind}.")
 
 
+def begins_with(a, folder: Path) -> Path:
+    """What every speaking, waiting and listening film begins with: his calm start picture if there is one, else his pose. What is wrong in it is wrong in every film: with the
+    stylus in his hand the model let it bend and vanish, and scribbles on the skin moved with him."""
+    return folder / START if (folder / START).is_file() else pose(a, folder)
+
+
 def newest_lesson(folder: Path) -> Path:
     for lesson in sorted(folder.glob("lesson/try-*"), reverse=True):
         if any((lesson / "lesson-audio").glob("*.wav")):
@@ -63,29 +72,30 @@ def lesson_sounds(folder: Path) -> dict[str, Path]:
     return {f.stem: f for f in sorted((newest_lesson(folder) / "lesson-audio").glob("*.wav"))}
 
 
-def try_pieces(a, folder: Path, classroom: Path, run: str = TRY) -> list[dict]:
-    """The first look: three sentences as one sound with (a) him before the green wall, (b) him in the classroom, (c) his head and chest; and he listens, and he nods, without a
-    word. Each with two seeds. First every form once: if the wall comes before the end, all forms are there."""
+def try_pieces(a, folder: Path, run: str = TRY) -> list[dict]:
+    """The second look: three sentences as one sound from camera 1 with two seeds, the greeting from the near camera (its pictures cost most), and he waits without a word. Pictures,
+    sentences and quiet ends are those of the lesson, so what is good here is good there. The most telling one first: if the wall comes before the end, it is there."""
     from ..steps import speaking
+    from ..steps import speaking_lesson as films
 
     lines = lesson_sounds(folder)
     if missing := [s for s in SENTENCES if s not in lines]:
         raise cloud.Refused(f"The lesson has no sound for {', '.join(missing)}.")
-    ready, close = pose(a, folder), folder / "photos/board_closeup.png"
-    if missing := [f.name for f in (classroom, close) if not f.is_file()]:
-        raise cloud.Refused(f"A picture for the first look is missing: {', '.join(missing)}")
-    root = cloud.folder() / "runs" / run / "jobs"
+    picture, root = begins_with(a, folder), cloud.folder() / "runs" / run / "jobs"
     shutil.rmtree(root, ignore_errors=True)
     work = speaking.Pieces(root)
     said, places = speaking.one_sound([(s, lines[s]) for s in SENTENCES])
-    voice, quiet = work.sound("three-sentences", said), work.sound("quiet", speaking.room(10 * speaking.VOICE, speaking.VOICE, seed=5))
-    green, there = work.picture("ready", *speaking.on_the_wall(ready)), work.picture("classroom", speaking.in_the_classroom(ready, classroom))
-    near, silent = work.picture("closer", speaking.head_and_chest(close)), quiet | {"level": voice["sound"]}
-    forms = [("a-green", green, voice, speaking.SPEAKS), ("b-classroom", there, voice, speaking.SPEAKS), ("listens", green, silent, speaking.LISTENS),
-             ("nods", green, silent, speaking.NODS), ("c-closer", near, voice, speaking.SPEAKS)]
-    for seed in SEEDS:
-        for name, picture, sound, sentence in forms:
-            work.add(f"{name}-{seed}", picture, sound, sentence, seed, **({"sentences": places} if sound is voice else {}))
+    hello, place = speaking.one_sound([(SENTENCES[0], lines[SENTENCES[0]])])
+    voice, quiet = work.sound("three-sentences", said), work.sound("quiet", speaking.room(6 * speaking.VOICE, speaking.VOICE, seed=5))
+    says, begins = {"board": (voice, places), "close": (work.sound("greeting", hello), place)}, {}
+    for view in ("board", "close"):
+        start, more, _ = films.start(view, picture)
+        begins[view] = work.picture(f"start-{view}", start) | more
+    for what, seed in LOOKS:
+        if what == "waits":
+            work.add(f"waits-{seed}", begins["board"], quiet | {"level": voice["sound"]}, films.WAITS, seed)
+        else:
+            work.add(f"{what}-{seed}", begins[what], says[what][0], speaking.SPEAKS, seed, sentences=says[what][1])
     return work.write()
 
 
@@ -140,7 +150,7 @@ def has_come(run: str, piece: dict) -> bool:
     return not said.get("problem") and not said.get("practice")
 
 
-def lesson_pieces(a, folder: Path, seeds: Iterable[int] = SEEDS, root: Path | None = None) -> list[dict]:
+def lesson_pieces(a, folder: Path, seeds: Iterable[int] = SEEDS, root: Path | None = None, only: Iterable[str] = ()) -> list[dict]:
     """Every film of the newest lesson: its sentences to the class, the ready answers, and how he waits and listens. What has come of an earlier order stays in the list."""
     from ..contract import Lesson
     from ..steps import speaking_lesson as films
@@ -151,24 +161,32 @@ def lesson_pieces(a, folder: Path, seeds: Iterable[int] = SEEDS, root: Path | No
     if missing := [s for s in told.sounds() if "question" not in s and not (at / s).is_file()]:
         raise cloud.Refused(f"The lesson has no sound {missing[0]}.")
     before = json.loads((root / "pieces.json").read_text("utf-8")) if (root / "pieces.json").is_file() else []
-    made = films.pieces(root, told, at, pose(a, folder), seeds)
+    near = set(json.loads((folder / NEAR).read_text("utf-8"))) if (folder / NEAR).is_file() else None
+    if unknown := (near or set()) - {s.id for s in told.steps if films.to_the_class(s)}:
+        raise cloud.Refused(f"{NEAR} names {', '.join(sorted(unknown))}: the lesson has no such sentence to the class.")
+    made = films.pieces(root, told, at, begins_with(a, folder), seeds, near)
+    if only:  # these films, in this order; what has come stays in the list, because it is the list of the lesson too
+        if unknown := set(only) - {p["film"] for p in made}:
+            raise cloud.Refused(f"The lesson has no film {', '.join(sorted(unknown))}. It has: {', '.join(dict.fromkeys(p['film'] for p in made))}")
+        made = sorted((p for p in made if p["film"] in only), key=lambda p: list(only).index(p["film"])) + [p for p in made if p["film"] not in only and has_come(run, p)]
     made += [p for p in before if p["id"] not in {m["id"] for m in made} and has_come(run, p)]
     (root / "pieces.json").write_text(json.dumps(made, indent=1, ensure_ascii=False), "utf-8")
     return made
 
 
-def step(shown: Callable[[str], None] = print, first_look: bool = False, seeds: Iterable[int] = SEEDS, only_cost: bool = False) -> list[dict]:
-    from ..settings import data
+def step(shown: Callable[[str], None] = print, first_look: bool = False, seeds: Iterable[int] = SEEDS, only_cost: bool = False, only: Iterable[str] = ()) -> list[dict]:
     from . import prompt14
 
     a, folder = prompt14.avatar()
     if first_look:
-        word, run, make = "speaking_try", TRY, lambda: try_pieces(a, folder, data() / "classroom/classroom.png")
+        word, run, make = "speaking_try", TRY, lambda: try_pieces(a, folder)
+        if only_cost:
+            return [expected(make())]
     else:
-        word, run, make = "speaking", lesson_run(folder), lambda: lesson_pieces(a, folder, seeds)
+        word, run, make = "speaking", lesson_run(folder), lambda: lesson_pieces(a, folder, seeds, only=only)
         if only_cost:
             with tempfile.TemporaryDirectory(prefix="speaking-") as room:
-                return [expected([p for p in lesson_pieces(a, folder, seeds, Path(room)) if not has_come(run, p)])]
+                return [expected([p for p in lesson_pieces(a, folder, seeds, Path(room), only) if not has_come(run, p)])]
     return on_card(word, run, make, shown)
 
 
@@ -177,9 +195,10 @@ def _runs(word: str) -> bool:
 
 
 def films(words: list[str], shown: Callable[[str], None] = print) -> dict:
-    """After the fetch: the films go into the lesson of the avatar. What was not cut out in the container is cut out on this PC. `words`: <film>=<seed>, <film>=good or
+    """The films go into the lesson of the avatar, cut out on this PC: the ones that it has repaired (runs/<run>/repaired, steps/speaking_finish.py), else as they came. `words`: <film>=<seed>, <film>=good or
     <film>=again, and --cameras 1 or 2."""
     from ..steps import speaking_lesson
+    from ..steps.speaking_finish import REPAIRED
     from . import prompt14
 
     _, folder = prompt14.avatar()
@@ -187,6 +206,7 @@ def films(words: list[str], shown: Callable[[str], None] = print) -> dict:
     if not (run / "jobs/pieces.json").is_file():
         raise cloud.Refused("The films of the lesson have not been made yet: python -m trainer gpu step speaking")
     chosen, said, cameras, words = {}, {}, None, list(words)
+    at_once, words = 1 + ("--two" in words), [w for w in words if w != "--two"]
     if "--cameras" in words:
         at = words.index("--cameras")
         if words[at + 1:at + 2] not in (["1"], ["2"]):
@@ -203,14 +223,14 @@ def films(words: list[str], shown: Callable[[str], None] = print) -> dict:
             raise cloud.Refused(f"“{word}” is not understood: s17-close=12 takes another seed, s17-close=again leaves the film out, s17-close=good takes it back.")
     at = newest_lesson(folder)
     try:
-        made = speaking_lesson.take_in(at, run / "jobs", run / "came/done", chosen, said, shown, cameras)
+        made = speaking_lesson.take_in(at, run / "jobs", [run / REPAIRED, run / "came/done"], chosen, said, shown, cameras, at_once)
     except ValueError as e:
         raise cloud.Refused(str(e)) from None
     return {"lesson": at.name, "cameras": made["cameras"], "films": {e["id"]: {k: e[k] for k in ("cameras", "seed", "seconds", "word", "practice", "blinks")} for e in made["films"]}}
 
 
 def practise(shown: Callable[[str], None] = print) -> dict:
-    """The way of the lesson's films in the container without a card, with the cut-out beside it. It finds what a rented card would find first: a missing package, a missing
+    """The way of the lesson's films in the container without a card. It finds what a rented card would find first: a missing package, a missing
     file, another folder."""
     from . import prompt14
 
@@ -235,10 +255,10 @@ def on_the_card(root: Path, left: float, programs: list, commit: Callable[[], No
     elif not (root / "jobs/pieces.json").is_file():
         said["problem"] = "The pieces are not in the Volume: jobs/pieces.json is missing"
     else:
-        with open(root / "program.log", "ab") as log, _cutting(root, programs, left, say, said["pieces"], commit):
+        with open(root / "program.log", "ab") as log:
             # -P: the folder of the program is not a place for packages (it has a voice.py and others)
             running = subprocess.Popen([str(store.python("face")), "-P", str(Path(program.__file__).resolve()), str(store.folder("speaking")), str(store.folder("speaking-ear")),
-                                        str(root), str(max(1.0, left - LAST_CUT / 3))], stdout=subprocess.PIPE, stderr=log, encoding="utf-8")
+                                        str(root), str(max(1.0, left - LAST))], stdout=subprocess.PIPE, stderr=log, encoding="utf-8")
             programs.append(running)
             for line in running.stdout:
                 say(line.strip())
@@ -262,43 +282,6 @@ def on_the_card(root: Path, left: float, programs: list, commit: Callable[[], No
     (root / "measured.json").write_text(json.dumps(said, indent=1, ensure_ascii=False), "utf-8")
     commit()
     return said
-
-
-@contextlib.contextmanager
-def _cutting(root: Path, programs: list, left: float, say: Callable[[str], None], pieces: dict, commit: Callable[[], None]):
-    """While the card films, the processors cut out what has come (steps/speaking_lesson.py). Whatever happens to this program, the films themselves are safe in done/."""
-    if not any("film" in p for p in json.loads((root / "jobs/pieces.json").read_text("utf-8"))):  # the first look is only looked at
-        yield
-        return
-    began = time.monotonic()
-    with open(root / "cut.log", "ab") as log:
-        behind = ["nice", "-n", "10"] if os.name == "posix" else []  # the card never waits for it
-        few = {"TRAINER_AT_ONCE": "2", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"}  # of the 4 processors: with all of them the container would be held back, also the card
-        cutter = subprocess.Popen([*behind, sys.executable, "-m", "trainer.steps.speaking_lesson", str(root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, encoding="utf-8",
-                                  cwd=Path(__file__).resolve().parents[2], env=os.environ | few)
-    programs.append(cutter)
-
-    def hear() -> None:
-        for line in cutter.stdout:
-            say(line.strip())
-            with contextlib.suppress(ValueError):
-                m = json.loads(line)
-                pieces.setdefault(m.pop("cut"), {})["cut"] = m
-                commit()
-
-    ear = threading.Thread(target=hear, daemon=True)
-    ear.start()
-    try:
-        yield
-    finally:
-        with contextlib.suppress(OSError):
-            cutter.stdin.close()  # no film comes any more
-        try:
-            cutter.wait(timeout=max(1.0, min(LAST_CUT, left - (time.monotonic() - began))))
-        except subprocess.TimeoutExpired:
-            cutter.kill()
-            say("What is not cut out yet, the PC does: python -m trainer gpu films")
-        ear.join(timeout=5)
 
 
 def last_words(file: Path) -> str:

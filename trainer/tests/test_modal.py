@@ -55,7 +55,7 @@ class TheCodeHasItsNets(unittest.TestCase):
                     self.assertIn(None, words, f"{name}: **LIMITS")  # max_containers=1, scaledown_window=2, retries=0
                     self.assertFalse(words & {"min_containers", "buffer_containers", "region", "keep_warm"}, name)
                     made += 1
-        self.assertEqual(made, 6)  # fill, jobs, speaking, measure, idle, Live
+        self.assertEqual(made, 7)  # fill, jobs, speaking, late, measure, idle, Live
 
     def test_every_processor_has_a_limit(self) -> None:
         """A plain number is a request only: Modal then allows 16 cores more and bills what is used (modal/_resources.py)."""
@@ -835,7 +835,7 @@ class Steps(unittest.TestCase):
             self.assertGreater(cloud.wall("d", 1.5, book, word="jobs"), 0)  # not one of the two rounds
         call = next(n for n in ast.parse(APP.read_text("utf-8")).body if isinstance(n, ast.FunctionDef) and n.name == "_call")  # Modal itself is not installed here
         on_the_card = mock.Mock()
-        parts = {"jobs": mock.Mock(), "speaking": mock.Mock(), "measure": on_the_card, "GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60}
+        parts = {"jobs": mock.Mock(), "speaking": mock.Mock(), "late": mock.Mock(), "measure": on_the_card, "GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60}
         exec(compile(ast.Module([call], []), "modal_app", "exec"), parts)
         parts["_call"]("talk", {"run": "d-talk", "deadline": 700, "gpu": True, "minutes": 0, "only": "talk"})
         options = on_the_card.with_options.call_args.kwargs

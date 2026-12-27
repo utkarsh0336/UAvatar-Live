@@ -18,18 +18,22 @@ from . import clips
 from .speaking_program import RATE
 
 VOICE = 48000  # as his sounds in the lesson
-BEFORE, BETWEEN, AFTER = 0.8, 0.35, 1.2  # seconds: he breathes in, he breathes between two sentences, he looks at the class
+BEFORE, BETWEEN, AFTER = 0.8, 0.35, 2.3  # seconds: he breathes in, he breathes between two sentences, his hands come to rest and he looks at the class. With 1.2 the films
+#                                            were cut off in the middle of a gesture; what is too long is cut away afterwards, where he is quiet (steps/speaking_finish.py)
 QUIET = 10 ** (-62 / 20)  # a quiet room in a good recording. A dead zero between two sentences sounds cut, and the judges heard it
 SOFT = 0.02  # seconds in which a sound begins and ends in the room, without a click
 SIZE = 640  # as his clips
+LARGE = 832  # his speaking films from camera 1. At 640 his face is 130 pixels wide, and the teeth turned green or fell apart in 6 of 125 pictures; at 832 in one, at
+#              960 in two (the same sound and seed, 27 December), and a step takes 13.0 s instead of 7.4 (18.8 at 960)
 
 # In the manner of the model: its own sentence is "A person is talking. Only the foreground characters are moving, the background remains static."
-SPEAKS = ("A teacher is talking to the class. The teacher stands and explains calmly with small natural movements of the hands, has a calm and friendly face and looks into the "
-          "camera. Only the teacher is moving, the background remains static.")
-LISTENS = ("The teacher stands before the class, listens calmly and breathes, blinks now and then, shifts the weight a little, the lips stay closed. "
-           "Only the teacher is moving, the background remains static.")
-NODS = ("The teacher stands before the class, listens calmly and breathes, blinks now and then, nods once slowly while listening, the lips stay closed. "
-        "Only the teacher is moving, the background remains static.")
+# Fast hands melt into mittens and he blinked 11 to 13 times in 12 s (three judges, 27 December): so calm hands that stay near each other, and calm eyes.
+SPEAKS = ("A teacher is talking to the class. The teacher stands still and speaks calmly, with a friendly face, and looks into the camera with calm open eyes that rarely blink. "
+          "The empty hands stay near each other in front of the belly and move slowly and gently. Only the teacher is moving, the background remains static.")
+LISTENS = ("The teacher stands still before the class, listens calmly and breathes, looks into the camera with calm open eyes that rarely blink, the empty hands rest together in "
+           "front of the belly, the lips stay closed. Only the teacher is moving, the background remains static.")
+NODS = ("The teacher stands still before the class, listens calmly and breathes, nods once slowly while listening, with calm open eyes that rarely blink, the empty hands rest "
+        "together in front of the belly, the lips stay closed. Only the teacher is moving, the background remains static.")
 
 
 # --- the sound ---
@@ -74,11 +78,11 @@ def write_sound(file: Path, sound: np.ndarray, rate: int) -> None:
 def on_the_wall(pose: Path) -> tuple[Image.Image, dict]:
     """The pose in front of the green wall in the frame of the clips. Only the window in which he moves is filmed; the wall around it costs nothing."""
     with Image.open(pose) as p:
-        cut = p.convert("RGBA").resize((SIZE, SIZE), Image.LANCZOS)
+        cut = p.convert("RGBA").resize((LARGE, LARGE), Image.LANCZOS)
     wall = Image.new("RGBA", cut.size, (*GREEN, 255))
     wall.alpha_composite(cut)
-    box = clips.window([pose], SIZE, "wait_1")
-    return wall.convert("RGB").crop(tuple(box)), {"side": SIZE, "window": box}
+    box = clips.window([pose], LARGE, "wait_1")
+    return wall.convert("RGB").crop(tuple(box)), {"side": LARGE, "window": box}
 
 
 HIGH, WIDE = 720, 1280  # the film of the lesson

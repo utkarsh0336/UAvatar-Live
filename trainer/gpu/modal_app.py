@@ -242,6 +242,24 @@ def speaking(run: str, deadline: float) -> dict:
         watch.end("ended by the wall" if watch.state == "ended by the wall" else "finished")
 
 
+# --- the late pass: his finished films once more through the whole Wan 2.2, for teeth, fingers, eyelids, hair and cloth ---
+@app.function(image=CLIPS, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
+def late(run: str, deadline: float) -> dict:
+    """trainer/steps/late_program.py does the work, trainer/gpu/late.py gives it one film after the other; here only the watch and the Volume."""
+    from trainer.gpu.late import on_the_card
+
+    root, program = Path("/work/runs") / run, []
+    watch = Watch(root, deadline, lambda: [p.kill() for p in program])
+    _say(root, f"start {watch.starts}, {watch.before:.0f} s used before, wall {deadline:.0f} s")
+    try:
+        return on_the_card(root, deadline - SAFE - watch.used(), program, commit, lambda line: _say(root, line))
+    finally:
+        for p in program:
+            p.kill()
+        commit()
+        watch.end("ended by the wall" if watch.state == "ended by the wall" else "finished")
+
+
 # --- the live face, the voice and the answers on one card: measured without a person, then the 20 second film ---
 @app.function(image=LIVE, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
 def measure(run: str, deadline: float, minutes: float = 10.0) -> dict:
@@ -435,7 +453,7 @@ def _call(word: str, order: dict):
     options = dict(timeout=int(deadline) + SAFE, env=env)
     if real:
         options |= dict(gpu=GPU, cpu=CPU, memory=MEMORY)
-    function = {"jobs": jobs, "measure": measure, "speaking": speaking, "speaking_try": speaking, "pictures": jobs, "talk": measure}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
+    function = {"jobs": jobs, "measure": measure, "speaking": speaking, "speaking_try": speaking, "late": late, "late_try": late, "pictures": jobs, "talk": measure}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
     return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word in ("measure", "talk") else []))
 
 

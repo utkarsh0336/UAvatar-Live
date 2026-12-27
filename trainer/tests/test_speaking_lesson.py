@@ -19,7 +19,7 @@ from trainer.gpu import cloud, prompt14, speaking as run
 from trainer.lists import load
 from trainer.live import timeline
 from trainer.live.sentences import ALWAYS
-from trainer.steps import clips, finish, speaking, speaking_lesson as films, speaking_program as program
+from trainer.steps import clips, finish, speaking, speaking_cut, speaking_lesson as films, speaking_program as program
 from trainer.video import read_clip
 
 from .test_speaking import RATES, WALLS, tone
@@ -142,7 +142,7 @@ class ThePieces(InAFolder):
         self.assertEqual(json.loads((self.folder / "jobs/pieces.json").read_text("utf-8")), made)
         for p in made:
             sound = program.read(self.folder / "jobs" / p["sound"])
-            self.assertEqual((len(sound), p["size"]), (p["samples"], [512, 592] if p["view"] == "board" else [704, 592]))
+            self.assertEqual((len(sound), p["size"]), (p["samples"], [656, 752] if p["view"] == "board" else [704, 592]))
             self.assertEqual("level" in p, p["what"] != "speak")  # silent films are heard beside his voice
             self.assertEqual("lips stay closed" in p["sentence"], p["what"] != "speak")
         self.assertEqual(made[1]["sentences"][0], {"id": "s02", "at": 1.55, "seconds": 3.73, "text": "Today we look for a number that is hiding. Its name is x."})
@@ -166,6 +166,14 @@ class ThePieces(InAFolder):
             self.assertEqual(where["near"], view == "close")
         self.assertGreater(top + high, y + films.CLOSE)  # nobody sees where the near film ends
 
+    def test_without_a_sentence_for_it_camera_1_films_the_whole_lesson(self) -> None:
+        """The near camera only where somebody says so: near.json in the folder of the avatar."""
+        make = lambda near: films.pieces(self.folder / "jobs", self.lesson, sample(), figure(self.folder / "pose.png"), [11], near)  # noqa: E731
+        made = make(set())
+        self.assertEqual({(p["view"], tuple(p["cameras"])) for p in made}, {("board", (1, 2))})
+        self.assertEqual([p["film"] for p in made][:5], ["s01-s03-board", "s05-s07-board", "s12-s13-board", "s17-board", "s20-s23-board"])
+        self.assertEqual([p["film"] for p in make({"s01"}) if p["view"] == "close"], ["s01-close"])
+
 
 class CutOut(InAFolder):
     def film(self, many: int = 90, light=lambda n: 1.0) -> tuple[Path, np.ndarray]:
@@ -176,7 +184,7 @@ class CutOut(InAFolder):
 
     def test_all_pictures_come_out_in_order_and_he_is_whole(self) -> None:
         raw, layer = self.film()
-        out = np.stack(list(films.cut(raw, None, finish.on_wall(layer[None])[0])))
+        out = np.stack(list(films.cut(films.frames_of(raw), finish.on_wall(layer[None])[0])))
         self.assertEqual(out.shape, (90, 160, 160, 4))  # over two groups of pictures: none is lost or double
         for n in (0, 29, 39, 40, 41, 79, 80, 89):
             wanted = np.roll(layer, n // 30, axis=1)
@@ -186,13 +194,33 @@ class CutOut(InAFolder):
 
     def test_when_the_model_lets_the_light_wander_he_keeps_his_colours(self) -> None:
         raw, layer = self.film(120, lambda n: 1 - 0.1 * min(1, n / 60))
-        out = list(films.cut(raw, None, finish.on_wall(layer[None])[0]))
+        out = list(films.cut(films.frames_of(raw), finish.on_wall(layer[None])[0]))
         solid = np.roll(layer, 3, axis=1)[..., 3] > 250
         self.assertLess(abs(float(out[-1][solid][:, :3].mean()) - float(np.roll(layer, 3, axis=1)[solid][:, :3].mean())), 4)
 
     def test_only_the_window_is_cut_out(self) -> None:
         raw, layer = self.film(3)
-        self.assertEqual(next(films.cut(raw, [0, 20, 120, 160], finish.on_wall(layer[None])[0][20:160, 0:120])).shape, (140, 120, 4))
+        self.assertEqual(next(films.cut(films.frames_of(raw, [0, 20, 120, 160]), finish.on_wall(layer[None])[0][20:160, 0:120])).shape, (140, 120, 4))
+
+    def test_the_quick_way_gives_the_numbers_of_finish(self) -> None:
+        layer = finish.pose(figure(self.folder / "pose.png"), 320)
+        his = finish.on_wall(layer[None])[0]
+        pictures = [np.roll(his, n, axis=1).copy() for n in range(3)]
+        masks = [films.person(p) for p in pictures]
+        old = np.stack([finish._cut(p.astype(np.float32), m.astype(np.float32) / 255)[0] for p, m in zip(pictures, masks)])
+        new = [speaking_cut.layer(p, m) for p, m in zip(pictures, masks)]
+
+        def apart(a, b) -> tuple[float, float]:
+            mask = np.abs(a[..., 3].astype(int) - b[..., 3])
+            colour = np.abs(a[..., :3].astype(int) - b[..., :3]).max(-1) * (np.minimum(a[..., 3], b[..., 3]) / 255)
+            return float(max(mask.mean(), colour.mean())), float(np.percentile(np.maximum(mask, colour), 99.8))
+        for a, b in zip(old, new):
+            mean, most = apart(a, b)
+            self.assertLess(mean, 0.1)
+            self.assertLess(most, 6)
+        mean, most = apart(finish.calm(old, np.stack(pictures))[1], speaking_cut.calm(new, pictures)[1])
+        self.assertLess(mean, 0.1)
+        self.assertLessEqual(np.abs(finish.both(old[0]).astype(int) - speaking_cut.both(old[0])).max(), 1)
 
     def test_blinks_are_counted_and_eyes_that_stay_closed_are_found(self) -> None:
         eyes = [0.3] * 250
@@ -237,12 +265,12 @@ class IntoTheLesson(InAFolder):
 
     def test_the_lesson_gets_the_films_as_every_clip_is(self) -> None:
         got = self.take()
-        self.assertEqual(got["s17"], {"id": "s17-close", "cameras": [2], "what": "speak", "sentences": [{"id": "s17", "at": 0.8, "seconds": 0.2, "text": "A."}], "file": "speaking/s17-close-11/clip.mp4", "seconds": 0.4,
+        self.assertEqual(got["s17"], {"id": "s17-close", "cameras": [2], "what": "speak", "sentences": [{"id": "s17", "at": 0.8, "seconds": 0.2, "text": "A."}], "file": "speaking/s17-close-11/clip.mp4", "seconds": 0.44,
                                       "seed": 11, "practice": False, "word": "", "blinks": None, "place": [0, 0, 160, 160], "camera": [0, 0, 990], "near": True})
         pictures = list(read_clip(self.at / got["s17"]["file"]))
-        self.assertEqual((len(pictures), pictures[0].shape), (10, (320, 160, 3)))  # colour above, mask below
+        self.assertEqual((len(pictures), pictures[0].shape), (11, (320, 160, 3)))  # colour above, mask below; the first picture stands one longer, so that lips and sound fit
         self.assertTrue(pictures[5][160 + 100, 50].min() > 240 and pictures[5][160 + 5, 150].max() < 15)
-        self.assertEqual(len(json.loads((self.at / "speaking/s17-close-11/clip.json").read_text("utf-8"))["head"]), 10)
+        self.assertEqual(len(json.loads((self.at / "speaking/s17-close-11/clip.json").read_text("utf-8"))["head"]), 11)
         self.assertEqual(got["q1"]["seed"], 11)  # cut short, but the other one broke
 
     def test_another_seed_and_a_word_stay_until_they_are_changed_and_nothing_is_cut_out_twice(self) -> None:
@@ -262,19 +290,19 @@ class IntoTheLesson(InAFolder):
         self.take(cameras=1), self.take()
         self.assertEqual(self.made["cameras"], 1)
 
-    def test_what_the_container_cut_out_is_taken_and_the_seed_with_natural_blinks_wins(self) -> None:
-        said: list[str] = []
-        root = self.folder
-        (self.done / "q1-close-11/raw.mkv").write_bytes(b"broken")
-        asks = iter([True])
-        self.assertEqual(films.cut_all(root, lambda: next(asks, False), said.append), 2)  # one breaks, the two others are made
-        self.assertEqual({json.loads(x)["cut"]: "problem" in json.loads(x) for x in said}, {"s17-close-11": False, "s17-close-12": False, "q1-close-11": True})
-        (self.done / "s17-close-11/cut/about.json").write_text(json.dumps({"pictures": 10, "blinks": {"many": 1, "longest": 0.52, "at": 3.8}}), "utf-8")
-        self.come("q1-close-11", pictures=10)
-        with mock.patch.object(films, "finished", wraps=films.finished) as made:
-            got = self.take()
-        self.assertEqual((got["s17"]["seed"], got["s17"]["file"], made.call_count), (12, "speaking/s17-close-12/clip.mp4", 1))  # only q1 was still to do
-        self.assertTrue((self.at / "speaking/s17-close-12/clip.mp4").is_file())
+    def test_the_seed_with_natural_blinks_wins(self) -> None:
+        self.come("s17-close-11", finish={"blinks": {"many": 1, "longest": 0.52, "at": 3.8}})
+        self.assertEqual({k: v["seed"] for k, v in self.take().items()}, {"s17": 12, "q1": 11})
+
+    def test_a_repaired_film_goes_before_the_one_of_the_card_and_a_change_of_the_film_is_seen(self) -> None:
+        fixed = self.folder / "repaired"
+        self.done, came = fixed, self.done
+        self.come("s17-close-11", finish={"blinks": {"many": 0, "longest": 0, "at": 0}}, pictures=9, of=9)
+        self.done = [fixed, came]
+        self.assertEqual({k: (v["seed"], v["seconds"]) for k, v in self.take().items()}, {"s17": (11, 0.4), "q1": (11, 0.2)})
+        self.done = came
+        self.assertEqual(self.take()["s17"]["seconds"], 0.44)  # the older film again: it is cut out again too
+        self.assertEqual(len(self.said), 1)
 
 
 class TheStep(InAFolder):

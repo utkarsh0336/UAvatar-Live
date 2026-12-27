@@ -4,17 +4,18 @@
  *   REAL=<data folder> node scripts/film-teacher.mjs <film.mp4> [seconds, 24]      Eitan as he is in that folder (a copy is made, the folder stays as it is)
  *   PRACTICE=1 takes also practice films and drawn clips: only to look at the way, never to show
  *   FROM=60 begins at that second of the lesson. PICTURES=1 writes only one picture for each second beside the film, no film
+ *   AT_ONCE=2 draws the film on two pages at the same time, each of them one half: faster where the processor has room, and about 0.5 GB more memory
  *
  * 1920 x 1080, 25 pictures a second, with the lesson's own sounds at the seconds at which they are heard, and a quiet room under them (-62 dB), as a recording has it. The page
  * itself says on the picture that he is an AI teacher; the film shows only the picture under that label, so say it where the film is shown.
  */
 import { spawn, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 
-const { TRAINER_PORT = "8806", TRAINER_PAGE = "5191", REAL, PRACTICE, PICTURES } = process.env;
+const { TRAINER_PORT = "8806", TRAINER_PAGE = "5191", REAL, PRACTICE, PICTURES } = process.env, AT_ONCE = Math.max(1, Number(process.env.AT_ONCE ?? 1));
 const OUT = process.argv[2] && resolve(process.argv[2]), FROM = Number(process.env.FROM ?? 0), LONG = Number(process.argv[3] ?? 24), RATE = 25;
 if (!OUT || !REAL || !(LONG > 0)) {
   console.error("REAL=<data folder> node scripts/film-teacher.mjs <film.mp4> [seconds]");
@@ -46,18 +47,23 @@ try {
     await wait(250);
   }
   browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--disable-gpu", "--enable-unsafe-swiftshader"] });
-  const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage(), errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(`${BASE}#teacher/eitan${PRACTICE ? "/clips" : ""}`);
-  await page.waitForFunction(() => window.__lesson && window.__teacher, null, { timeout: 60000 });
-  await page.evaluate(async () => { await __lesson.ready(); await __lesson.learn(); __lesson.exactly(true); await __lesson.filmsReady(); });
+  const errors = [];
+  const open = async () => {
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(`${BASE}#teacher/eitan${PRACTICE ? "/clips" : ""}`);
+    await page.waitForFunction(() => window.__lesson && window.__teacher, null, { timeout: 60000 });
+    await page.evaluate(async () => { await __lesson.ready(); await __lesson.learn(); __lesson.exactly(true); await __lesson.filmsReady(); });
+    return page;
+  };
+  const page = await open();
   const { cues, length, films, stretches } = await page.evaluate(() => ({ cues: __lesson.cues, length: __lesson.length, films: __lesson.films.films.length,
     stretches: __lesson.films.stretches.map((s) => `${s.film.id} ${s.from.toFixed(1)}–${s.until.toFixed(1)} ${s.near ? "near" : "at the board"}${s.film.practice ? " (practice)" : ""}`) }));
   const until = Math.min(length, FROM + LONG), many = Math.round((until - FROM) * RATE);
   console.log(films ? `his films: ${stretches.join(", ")}` : "no speaking films in this lesson: he is shown as the live lesson shows him, without the live face");
 
   /** The canvas at this second, when everything in it has been found. */
-  const picture = (t) => page.evaluate(async (t) => {
+  const picture = (t, on = page) => on.evaluate(async (t) => {
     const until = performance.now() + 8000, frame = () => new Promise((r) => requestAnimationFrame(r));
     await __lesson.loaded(t);
     __lesson.go(t, false);
@@ -67,9 +73,9 @@ try {
     return [document.querySelector(".tc-frame canvas").toDataURL("image/jpeg", 0.96), __teacher.camera || "as before", performance.now() < until];
   }, t);
 
-  let late = 0, cuts = [], was = "";
+  let late = [], cuts = [], was = "";
   const parts = (n, [data, camera, found]) => {
-    if (!found) late++;
+    if (!found) late.push((FROM + n / RATE).toFixed(2));
     if (camera !== was) cuts.push(`${(FROM + n / RATE).toFixed(2)} s ${camera}`);
     was = camera;
     return Buffer.from(data.slice(data.indexOf(",") + 1), "base64");
@@ -95,16 +101,35 @@ try {
     let said = "";
     film.stderr.on("data", (d) => (said += d));
     film.stdin.on("error", () => undefined); // ffmpeg gave up: its own words say why
-    const over = new Promise((r) => film.on("close", r));
+    const over = new Promise((r) => film.on("close", r)), began = performance.now();
+    // Every page draws one part of the film into files. It begins a second earlier, so that a soft change at the seam is drawn as in one run.
+    const seam = (k) => Math.round((many * k) / AT_ONCE), all = Array.from({ length: many }, () => { const x = {}; x.is = new Promise((r) => (x.drawn = r)); return x; }), file = (n) => join(room, `${n}.jpg`);
+    let drawn = 0;
+    const draw = async (k) => {
+      const on = k ? await open() : page;
+      for (let n = Math.max(0, seam(k) - (k ? RATE : 0)); n < seam(k + 1) && film.exitCode === null; n++) {
+        let got = await picture(FROM + n / RATE, on);
+        for (let again = 0; !got[2] && again < 3; again++) got = await picture(FROM + n / RATE, on); // the PC is busy: once more
+        const [data, ...rest] = got;
+        if (n < seam(k)) continue;
+        writeFileSync(file(n), data);
+        all[n].drawn(rest);
+        if (++drawn % (5 * RATE) === 0) console.log(`${drawn / RATE} of ${(many / RATE).toFixed(0)} s are drawn, after ${((performance.now() - began) / 1000).toFixed(0)} s`);
+      }
+    };
+    const pages = Promise.all(Array.from({ length: AT_ONCE }, (_, k) => draw(k)));
     for (let n = 0; n < many && film.exitCode === null; n++) {
-      if (!film.stdin.write(parts(n, await picture(FROM + n / RATE)))) await Promise.race([new Promise((r) => film.stdin.once("drain", r)), over]);
-      if (n % (5 * RATE) === 0) console.log(`${(n / RATE).toFixed(0)} of ${(many / RATE).toFixed(0)} s are drawn`);
+      const rest = await Promise.race([all[n].is, over, pages.then(() => all[n].is)]);
+      if (film.exitCode !== null) break;
+      if (!film.stdin.write(parts(n, [readFileSync(file(n), "utf-8"), ...rest]))) await Promise.race([new Promise((r) => film.stdin.once("drain", r)), over]);
+      rmSync(file(n));
     }
+    await pages;
     film.stdin.end();
     if (await over) throw new Error(`The film could not be written: ${said.trim().split("\n").pop()}`);
   }
   console.log(`the camera: ${cuts.join(", ")}`);
-  if (late) failed = `${late} pictures were not found within 8 seconds: the film is not right there`;
+  if (late.length) failed = `${late.length} pictures were not found within 8 seconds, the film is not right there: ${late.join(", ")} s`;
   if (errors.length) failed ||= `the page says: ${errors[0]}`;
   if (!failed) console.log(`${PICTURES ? "The pictures are" : "The film is"} ready: ${OUT}`);
 } catch (e) {

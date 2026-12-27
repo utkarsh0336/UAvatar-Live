@@ -15,8 +15,15 @@
     step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall; only when nothing runs at Modal; the same step again while it still runs follows it.
                          a [--compiled | --clip-only]: each kind once, very short (--clip-only: its clip again with the rest of its wall, before b); d: --pictures talk_open,ask_1,listen_3 (pictures of the middle, its own wall), --talk (HIS TALK: three talks of a minute, its own wall), --clips wait_1,ask_1 [--changes file.json], then d --clips film: the film again
     step speaking --try  his speaking films (trainer/gpu/speaking.py), booked in d with a wall of its own: the first look, ten pieces. First: fill speaking
-    step speaking [--seeds 11,12] [--cost]    every film of the lesson from two cameras, cut out beside the filming; --cost: only what it is likely to cost
-    films [film=seed|good|again ...] [--cameras 1|2]  after fetch speaking-lesson-01: the films go into the lesson; --cameras 1: it stays on camera 1
+    step speaking [--seeds 11,12] [--films s01-close,...] [--cost]    every film of the lesson, or only these; which sentences the near camera sees: trainer/gpu/speaking.py; --cost: only the estimate
+    films [film=seed|good|again ...] [--cameras 1|2] [--two]  after fetch speaking-lesson-01, and after this PC has repaired them (steps/speaking_finish.py): the films go into the lesson; --cameras 1: it stays on camera 1; --two: two films at a time, if 4 GB of memory are free
+    practise late        the way of the late pass without a GPU
+    step late --try --from speaking-try-2  the late pass (trainer/gpu/late.py): finished films once more through the whole Wan 2.2, for teeth, fingers, eyelids, hair and cloth;
+                         booked in d with walls of its own. The first look: one film with a seam at three strengths, the near camera at two
+    step late --from speaking-lesson-01 [--films a,b] [--sigma 0.55] [--steps 6] [--high 960] [--near 832] [--repaired] [--cost]    every film that the lesson plays, from its beginning;
+                         --repaired: films that this PC has repaired (runs/<run>/repaired/<film>/raw.mkv) go up and are taken instead
+    late sheet late-<run>  after fetch late-<run>: before and after beside each other, for the eye
+    films --late [...]   after fetch late-speaking-lesson-01: the films with the late pass go into the lesson, the others stay as they are
     again reasons.json   every clip in it gets "again" with its reason (the judges'), through the trainer's own word: no longer shown, made again in d
     choose clip=run|old,...  after b (or d) is fetched and judged: the new try of that run goes into the avatar as its next try and is used (the old ones stay)
     judge c good|bad     what the judges said: e begins only after "c good"
@@ -34,7 +41,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import cloud, keys, prompt14, speaking
+from . import cloud, keys, late, prompt14, speaking
 
 
 def _say(said) -> None:
@@ -180,7 +187,17 @@ def main(words: list[str]) -> int:
             _say(speaking.practise())
         elif word == "step" and rest[:1] == ["speaking"]:
             seeds = next((rest[i + 1] for i, w in enumerate(rest[:-1]) if w == "--seeds"), "11,12")
-            _say(speaking.step(first_look="--try" in rest, seeds=[int(s) for s in seeds.split(",")], only_cost="--cost" in rest))
+            only = next((rest[i + 1].split(",") for i, w in enumerate(rest[:-1]) if w == "--films"), [])
+            _say(speaking.step(first_look="--try" in rest, seeds=[int(s) for s in seeds.split(",")], only_cost="--cost" in rest, only=only))
+        elif word == "practise" and rest == ["late"]:
+            _say(late.practise())
+        elif word == "step" and rest[:1] == ["late"]:
+            _say(late.step(**late_words(rest[1:])))
+        elif word == "late" and rest[:1] == ["sheet"] and len(rest) == 2:
+            from . import late_sheet
+            _say(late_sheet.sheet(rest[1]))
+        elif word == "films" and "--late" in rest:
+            _say(late.films([w for w in rest if w != "--late"]))
         elif word == "films":
             _say(speaking.films(rest))
         elif word == "practise":
@@ -214,6 +231,24 @@ def main(words: list[str]) -> int:
         print(keys.hide(str(e)), file=sys.stderr)
         return 1
     return 0
+
+
+def late_words(words: list[str]) -> dict:
+    """What stands behind `step late`. A word that is not known is refused: it would cost money for something else than was meant."""
+    takes, out, words = {"--from": ("run", str), "--films": ("films", lambda v: v.split(",")), "--sigma": ("sigma", float), "--steps": ("steps", int), "--high": ("high", int), "--near": ("near", int)}, {}, list(words)
+    while words:
+        w = words.pop(0)
+        if w in (alone := {"--try": "first", "--cost": "only_cost", "--repaired": "mended"}):
+            out[alone[w]] = True
+        elif w in takes and words:
+            name, kind = takes[w]
+            try:
+                out[name] = kind(words.pop(0))
+            except ValueError:
+                raise cloud.Refused(f"{w} needs a number") from None
+        else:
+            raise cloud.Refused(f"“{w}” is not understood: step late --from <run> [--try] [--films a,b] [--sigma 0.55] [--steps 6] [--high 960] [--near 832] [--repaired] [--cost]")
+    return out
 
 
 PRACTICE_RUNS = ("practice-clips", "practice-measure", "practice-live")

@@ -174,7 +174,11 @@ export function prepareFilms(films: SpeakingFilm[], cues: Cue[], ways: Record<st
   if (!films.length) return NONE;
   const work = cues.filter((c) => c.what === "say" || c.what === "write" || c.what === "page"), says = new Map(cues.filter((c) => c.what === "say").map((c) => [c.step, c]));
   const moves = cues.filter((c) => c.what === "movement").sort((a, b) => a.at - b.at);
-  const clips = joined(moves.filter((m) => has(m.id)).map((m) => [m.at, m.at + m.seconds]));
+  const clips = joined(moves.filter((m) => has(m.id)).map((m) => [m.at, m.at + m.seconds])).map(([from, until]): Span => {
+    // No clip leads him away from the board: the camera changes when his last stroke is done. Else he would glide back to his place, with his back to the class.
+    const strokes = cues.filter((c) => c.what === "write" && c.id !== "glow" && c.at < until && c.at + c.seconds > from), end = Math.max(...strokes.map((c) => c.at + c.seconds)) + CUT;
+    return strokes.length && moves.some((m) => m.id.startsWith("write") && m.at < until && m.at + m.seconds > until - 1e-3) ? [from, Math.min(until, end)] : [from, until];
+  });
   // When he stands before the class: in "ready", and no movement leads away from it.
   const ready: Span[] = [];
   let since: number | null = 0;
@@ -203,7 +207,10 @@ export function prepareFilms(films: SpeakingFilm[], cues: Cue[], ways: Record<st
     const past = laid[n - 1];
     if (past && Math.abs(s.before - past.last) < 0.02) { // one sentence follows the other, seen by the other camera: he looks at the class until the cut
       s.from = Math.max(s.first - Math.min(EARLY, (s.first - past.last) / 2), s.first - s.lead);
-      past.until = Math.max(past.last, Math.min(s.from, past.first - past.lead + past.film.seconds));
+      const ends = Math.max(past.last, past.first - past.lead + past.film.seconds), short = s.from - ends;
+      // The film before ends a moment too early: the next one begins earlier, and for what is left its last picture stays. Else the board would flash up between the two.
+      if (short > 0 && short < STILL) s.from = Math.max(ends, s.first - s.lead);
+      past.until = short < STILL ? s.from : ends;
     }
     s.starts = s.lead - (s.first - s.from);
   }

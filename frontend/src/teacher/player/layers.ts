@@ -59,6 +59,9 @@ export class Still implements Teacher {
   }
 }
 
+/** Where to go for the picture that is seen at `seconds`: its middle. At its border the browser may show the one before, and then a film drawn picture by picture shows every second one twice. */
+export const middle = (seconds: number, rate: number) => (Math.floor(seconds * rate + 0.02) + 0.5) / rate;
+
 /** A clip as the module makes it: colour above, its mask below (white is the teacher). It is cut out picture by picture. */
 export class Clip implements Teacher {
   ready: Promise<void>;
@@ -166,7 +169,15 @@ export class Clip implements Teacher {
   }
   settled(seconds: number) {
     const v = this.video;
-    return !v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - seconds) <= 0.03 && this.shown === v.currentTime;
+    return !v.seeking && v.readyState >= 2 && this.stands(seconds) && this.shown === v.currentTime;
+  }
+  /** Where the paused video goes for these seconds. */
+  private place(seconds: number) {
+    return Math.min(this.track ? middle(seconds, this.track.rate) : seconds, (this.video.duration || Infinity) - 0.01);
+  }
+  /** It stands in the very picture of these seconds. */
+  private stands(seconds: number) {
+    return Math.abs(this.video.currentTime - this.place(seconds)) <= (this.track ? 0.45 / this.track.rate : 0.03);
   }
   showing() {
     return this.shown >= 0;
@@ -182,7 +193,7 @@ export class Clip implements Teacher {
   draw(ctx: CanvasRenderingContext2D, seconds: number, x: number, y: number, w: number, h: number, arm?: Arm) {
     const v = this.video;
     if (!this.showing()) return;
-    if (v.paused && !v.seeking && Math.abs(v.currentTime - seconds) > 0.03) v.currentTime = Math.min(seconds, (v.duration || seconds) - 0.01); // paused: the right picture
+    if (v.paused && !v.seeking && !this.stands(seconds)) v.currentTime = this.place(seconds); // paused: the right picture
     // While it seeks, the last picture that was cut out stays: the new one is not there yet.
     if (!v.seeking && (this.fresh || (this.stamp < 0 && this.shown !== v.currentTime))) this.take();
     // The video may be a little behind or ahead: his hand goes to where it belongs at these seconds.

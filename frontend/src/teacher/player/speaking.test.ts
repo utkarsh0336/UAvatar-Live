@@ -92,6 +92,30 @@ test("camera 2 only between two sentences, and never two cuts within two seconds
   }
 });
 
+test("a film that ends a moment too early goes on until the cut: the board never flashes up between two films", () => {
+  const at = (id: string) => says.get(id)!, end = at("s22").at + at("s22").seconds, room = at("s23").at - 0.25 - end; // from his last word to the cut
+  for (const missing of [0.04, 0.12, 0.4]) for (const lead of [0.8, 0.25]) {
+    const s23 = data(2).films.find((f) => f.id === "s23-close")!;
+    const f = lay(data(2, { "s22-board": { seconds: 0.8 + at("s22").seconds + room - missing }, "s23-close": { sentences: [{ ...s23.sentences[0], at: lead }], seconds: s23.seconds - 0.8 + lead } }), (id) => /^(wait|talk)_/.test(id));
+    const [a, b] = f.stretches.slice(-2);
+    close(a.until, b.from);
+    close(b.starts, lead - (at("s23").at - b.from));
+    assert.ok(b.starts >= -1e-9);
+    if (lead > 0.7) close(at("s23").at - b.from, 0.25 + missing); // the next film runs already
+    assert.ok(!f.alone.some(([x, y]) => y > a.from && x < b.until), JSON.stringify(f.alone));
+  }
+});
+
+test("when his last stroke is done and no clip leads him away, the board alone is seen: he does not glide back to his place", () => {
+  const strokes = cues.filter((c) => c.what === "write" && c.id !== "glow" && c.step === "s09"), last = strokes[strokes.length - 1], end = last.at + last.seconds, away = cues.find((c) => c.id === "down_2")!;
+  const by = { ...away, id: "write2_1", at: strokes[0].at, seconds: away.at - strokes[0].at }; // the clip in which he writes, until the way back to his place begins
+  const seen = (has: (id: string) => boolean) => prepareFilms(chosen(data(2), false).films, [...cues, by], ways, has, length), f = seen((id) => id === "write2_1");
+  assert.equal(choose(f, now(end - 0.05)), null, "he writes the last stroke");
+  assert.equal(choose(f, now(end + 0.15))!.camera, "alone");
+  const led = seen((id) => /^(write2|down)_/.test(id));
+  assert.equal(choose(led, now(end + 0.15)), null, "a clip follows, and he goes on in it");
+});
+
 test("no still picture of him alone for longer than half a second while he speaks, and with a clip that passed he turns as before", () => {
   for (const has of [() => false, () => true, (id: string) => /^(up|down)_/.test(id)]) {
     const f = lay(data(2), has), moves = cues.filter((c) => c.what === "movement" && has(c.id!));
