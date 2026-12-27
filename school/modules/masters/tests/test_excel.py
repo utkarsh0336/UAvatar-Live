@@ -160,8 +160,16 @@ def test_a_small_file_that_unpacks_to_a_huge_one_is_refused_before_reading(clien
         packed.writestr("xl/sharedStrings.xml", "a" * (30 * 1024 * 1024))
     answer = send(client, "check", out.getvalue())
     assert len(out.getvalue()) < 200_000 and answer.status_code == 413 and answer.json()["code"] == "too_large_unpacked"
-    long = send(client, "check", book({"Students": [["Given name", "Family name", "Class"], ["x" * 3000, "Long", "8A"]]})).json()
-    assert ("students", 2, "given_name", "too_long") in {(f["sheet"], f["row"], f["column"], f["code"]) for f in long["faults"]}
+    long = send(client, "check", book({"Students": [["Given name", "Family name", "Class"], ["x" * 3000, "Long", "8A"], ["y" * 200, "Long", "8A"]]})).json()
+    named = [(f["sheet"], f["row"], f["column"], f["code"], f["values"].get("most")) for f in long["faults"]]
+    assert named == [("students", 2, "given_name", "too_long", "2000"), ("students", 3, "given_name", "too_long", "80")], "named once, with the limit"
+    bomb = '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><x>&b;</x>'
+    out = BytesIO()
+    with zipfile.ZipFile(BytesIO(book({"Students": [["Given name"], ["Ofir"]]}))) as good, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as bad:
+        for n in good.namelist():
+            bad.writestr(n, bomb.encode("utf-16") if n == "xl/worksheets/sheet1.xml" else good.read(n))
+    answer = send(client, "check", out.getvalue())
+    assert answer.status_code == 422 and answer.json()["code"] == "xml_entities", "refused before anything parses it, also in UTF-16"
 
 
 def test_a_damaged_file_is_not_excel(client):

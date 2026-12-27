@@ -238,7 +238,6 @@
   "problem.year_order": "The school year has to end after it begins.",
   "problem.lesson_past_midnight": "The lesson has to end on the same day. Choose an earlier time or fewer minutes.",
   "problem.no_language": "Choose at least one language.",
-  "problem.nul_character": "A text holds an invisible character. Type it again instead of pasting it.",
   "problem.trainer_id_fixed": "The name in the Avatar Trainer is given once and never changes. For another one, add a new avatar.",
   "problem.student_twice": "A student of this class is already in another class of that school year. Take the student out of one of the two first.",
   "problem.too_large_unpacked": "Unpacked, this file is far larger than the lists of a school. Save it again from the template, or split it into two files.",
@@ -266,5 +265,7 @@
   "masters.back_classes": "Back to the classes",
   "masters.excel.not_ready.one": "{n} row has a fault. Mend it in your file and choose it again.",
   "masters.excel.not_ready.other": "{n} rows have a fault. Mend them in your file and choose it again.",
-  "masters.class.sure_remove": "Take {name} out of this class?"
+  "masters.class.sure_remove": "Take {name} out of this class?",
+  "problem.hidden_character": "A text holds an invisible character, such as a direction mark. Type it again instead of pasting it.",
+  "problem.xml_entities": "This file declares XML entities of its own, which Excel never writes. Save it again from Excel or from the template."
 }

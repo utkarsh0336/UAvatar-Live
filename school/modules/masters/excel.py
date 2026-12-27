@@ -106,6 +106,22 @@ MOST_PART, MOST_UNPACKED, MOST_CELL = 24 * 1024 * 1024, 64 * 1024 * 1024, 2000
 BROKEN = (zipfile.BadZipFile, zlib.error, InvalidFileException, KeyError, OSError, ValueError, EOFError, SyntaxError)  # SyntaxError: XML cut in half
 
 
+# Excel never writes a DOCTYPE or an ENTITY; an entity can unpack a few bytes into hundreds of megabytes while the XML is parsed.
+MARKERS = tuple(m.encode(e) for m in ("<!DOCTYPE", "<!ENTITY") for e in ("utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"))
+
+
+def _declares(packed: zipfile.ZipFile, part: zipfile.ZipInfo) -> bool:
+    """Read in pieces, before anything parses the part: does it declare a DOCTYPE or an ENTITY, in any encoding the parser knows?"""
+    tail = b""
+    with packed.open(part) as stream:
+        while piece := stream.read(1 << 20):
+            window = tail + piece
+            if any(m in window for m in MARKERS):
+                return True
+            tail = window[-40:]
+    return False
+
+
 def read(data: bytes) -> tuple[dict[str, list[tuple[int, dict]]], list[dict]]:
     """The rows of every known sheet: {sheet: [(row number, {column: value})]}, and what is wrong with the file itself."""
     if len(data) > MOST_BYTES:
@@ -113,10 +129,13 @@ def read(data: bytes) -> tuple[dict[str, list[tuple[int, dict]]], list[dict]]:
     try:
         with zipfile.ZipFile(BytesIO(data)) as packed:
             parts = packed.infolist()  # the sizes of the header; reading never gives more than they say
+            if any(p.file_size > MOST_PART for p in parts) or sum(p.file_size for p in parts) > MOST_UNPACKED:
+                raise Refused(413, "Unpacked, this file is far larger than the lists of a school.", "Save it again from the template, or split it into two files.",
+                              code="too_large_unpacked")
+            if any(_declares(packed, p) for p in parts if not p.is_dir()):
+                raise Refused(422, "This file declares XML entities of its own, which Excel never writes.", "Save it again from Excel or from the template.", code="xml_entities")
     except BROKEN as e:
         raise Refused(422, *NOT_EXCEL, code="not_excel") from e
-    if any(p.file_size > MOST_PART for p in parts) or sum(p.file_size for p in parts) > MOST_UNPACKED:
-        raise Refused(413, "Unpacked, this file is far larger than the lists of a school.", "Save it again from the template, or split it into two files.", code="too_large_unpacked")
     try:
         book = load_workbook(BytesIO(data), read_only=True, data_only=True)
     except BROKEN as e:
@@ -142,15 +161,16 @@ def read(data: bytes) -> tuple[dict[str, list[tuple[int, dict]]], list[dict]]:
                     faults.append(_fault(key, 1, name, "no_column", f"The column {labels()['columns'][name]['en']} is missing."))
             got = []
             for n, values in enumerate(rows, start=2):
-                row = {}
+                row, long = {}, False
                 for column, v in zip(columns, values, strict=False):
                     if column not in dict(SHEETS[key]) or v in (None, ""):
                         continue
                     if isinstance(v, str) and len(v) > MOST_CELL:
                         faults.append(_fault(key, n, column, "too_long", f"More than {MOST_CELL} letters in one cell.", most=MOST_CELL))
+                        long = True
                         continue
                     row[column] = v
-                if not row:
+                if not row or long:  # a row with a cell far too long is named once, and not worked through
                     continue
                 if len(got) >= MOST_ROWS:
                     faults.append(_fault(key, n, None, "too_many", f"More than {MOST_ROWS} rows in one sheet.", most=MOST_ROWS))
@@ -470,6 +490,9 @@ def run(c: psycopg.Connection, me: Person, data: bytes, save: bool) -> dict:
                         first = e.errors()[0]
                         field = str(first["loc"][0]) if first["loc"] else None
                         column = {"class_id": "class", "subject_id": "subject", "person_id": "teacher", "year_id": "year", "weekday": "day"}.get(field, field)
+                        if first["type"] == "string_too_long":  # the page says the limit: "More than 80 letters in one cell."
+                            faults.append(_fault(key, n, column, "too_long", f"More than {first['ctx']['max_length']} letters.", most=first["ctx"]["max_length"]))
+                            continue
                         code = first["type"] if first["type"] not in BUILT_IN else "wrong_value"  # pydantic's own words are never shown: the page says it per column
                         faults.append(_fault(key, n, column, code, f"{first['msg']}.", value=_text(row.get(column or "", ""))))
                     except Refused as e:

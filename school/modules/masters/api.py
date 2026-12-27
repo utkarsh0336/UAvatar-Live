@@ -326,7 +326,7 @@ def look_alike(kind: str, given_name: str, family_name: str = "", but: UUID | No
     try:
         s.no_nul([kind, given_name, family_name])
     except ValueError as e:  # PydanticCustomError is a ValueError
-        raise Refused(422, "A text holds an invisible NUL character.", code="nul_character") from e
+        raise Refused(422, "A text holds an invisible character.", code="hidden_character") from e
     with s.school(me) as c:
         return s.alike(c, kind, given_name, family_name, but)
 

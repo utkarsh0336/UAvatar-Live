@@ -236,7 +236,9 @@ def test_every_change_and_deletion_is_audited(ask, undo):
         assert what in done, (what, done)
 
 
-def test_a_nul_character_is_refused_cleanly(ask):
-    assert ask("POST", "/years", name="A\x00B", starts_on="2040-09-01", ends_on="2041-06-30").json()["code"] == "nul_character"
-    assert ask("POST", "/devices", name="Room\x00", kind="box").json()["code"] == "nul_character"
-    assert ask("GET", "/alike?kind=student&given_name=A%00B").json()["code"] == "nul_character"
+def test_a_nul_character_or_a_direction_mark_is_refused_cleanly(ask):
+    assert ask("POST", "/years", name="A\x00B", starts_on="2040-09-01", ends_on="2041-06-30").json()["code"] == "hidden_character"
+    assert ask("POST", "/devices", name="Room\x00", kind="box").json()["code"] == "hidden_character"
+    assert ask("GET", "/alike?kind=student&given_name=A%00B").json()["code"] == "hidden_character"
+    for mark in ("\u202e", "\u202a", "\u2066", "\u2069"):
+        assert ask("POST", "/people/students", given_name=f"live{mark}evil", family_name="Mark").json()["code"] == "hidden_character", "no name turns a sentence around"

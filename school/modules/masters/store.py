@@ -6,6 +6,7 @@ An ID never changes, nobody is deleted: who leaves gets left_on. What an avatar 
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, time
@@ -45,11 +46,14 @@ def school(me: Person) -> Iterator[psycopg.Connection]:
 
 
 
+HIDDEN = re.compile("[\x00\u202a-\u202e\u2066-\u2069]")  # NUL, which the database refuses, and the marks that turn the direction of a sentence around
+
+
 def no_nul(v: object) -> None:
-    """The database takes no NUL character (0x00) in a text: it is refused as a fault of the form, never as a mistake of the service."""
+    """No NUL and no direction mark in a text: refused as a fault of the form, never as a mistake of the service, and no name turns a sentence around."""
     texts = [v] if isinstance(v, str) else [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
-    if any("\x00" in t for t in texts):
-        raise PydanticCustomError("nul_character", "A text holds an invisible NUL character")
+    if any(HIDDEN.search(t) for t in texts):
+        raise PydanticCustomError("hidden_character", "A text holds an invisible character")
 
 
 class In(BaseModel):
