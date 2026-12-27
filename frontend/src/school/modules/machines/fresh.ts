@@ -50,6 +50,9 @@ export function shown(heard: Heard, now: number): Thing[] {
   });
 }
 
+/** A name inside a sentence of the other direction: without this a Latin name and the date after it run into each other in Hebrew and Arabic. */
+export const apart = (name: string) => (name ? `\u2068${name}\u2069` : name);
+
 /** After an answer or a failed try: what the page knows now. */
 export function heardGood(things: Thing[], now: number): Heard {
   return { things, goodAt: now };

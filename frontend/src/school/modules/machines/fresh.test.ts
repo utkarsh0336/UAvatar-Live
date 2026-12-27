@@ -1,7 +1,7 @@
 /** node --test: an open page never says "Works" about something that nobody has heard of for a while. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ASK_EVERY, heardGood, heardNothing, lineOf, OLD_AFTER, shown, type StateWord, type Thing } from "./fresh.ts";
+import { apart, ASK_EVERY, heardGood, heardNothing, lineOf, OLD_AFTER, shown, type StateWord, type Thing } from "./fresh.ts";
 
 const T = Date.parse("2026-12-27T10:00:00Z");
 const thing = (what: string, state: StateWord = "works", group: Thing["group"] = "school"): Thing =>
@@ -48,4 +48,9 @@ test("after a good answer everything is as before", () => {
   const heard = heardGood(all, T + 90_000);
   assert.equal(lineOf(heard, T + 91_000), "fresh");
   assert.equal(heard.failed, undefined);
+});
+
+test("a name in a sentence of the other direction stands apart", () => {
+  assert.equal(apart("Platform Practice"), "\u2068Platform Practice\u2069");
+  assert.equal(apart(""), "");
 });

@@ -3,7 +3,7 @@ import { call, Refused, useCall } from "../../kit/api";
 import type { Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
 import { BarChart, Busy, Button, Card, Check, Dialog, Empty, Notice, PageHead, Pager, Pill, Progress, Table, Tabs, tell, TextInput, Wrong } from "../../kit/ui";
-import { ASK_EVERY, GIVE_UP_AFTER, heardGood, heardNothing, lineOf, shown, type Heard, type Line, type StateWord, type Thing } from "./fresh";
+import { apart, ASK_EVERY, GIVE_UP_AFTER, heardGood, heardNothing, lineOf, shown, type Heard, type Line, type StateWord, type Thing } from "./fresh";
 import "./machines.css";
 
 /**
@@ -328,7 +328,7 @@ function Gpus({ things, state, line, busy, look }: { things: Thing[]; state: Sta
             </p>
             {x.why && <p className="mc-do">{t(`machines.do.${x.why}`)}</p>}
             {x.what === "graphics" && (x.state === "works" || x.state === "slow") && typeof x.numbers.name === "string" && (
-              <p>{t("machines.gpu.card", { name: x.numbers.name, percent: num(x.numbers.percent), used: num(x.numbers.used_gb), total: num(x.numbers.total_gb) })}</p>
+              <p>{t("machines.gpu.card", { name: apart(x.numbers.name), percent: num(x.numbers.percent), used: num(x.numbers.used_gb), total: num(x.numbers.total_gb) })}</p>
             )}
           </Card>
         ))}
@@ -532,12 +532,12 @@ function AlarmList({ turn, changed, standIn }: { turn: number; changed: () => vo
                   {a.practice && <Pill>{t("machines.alarm.practice")}</Pill>}
                   <h3>{t(`machines.alarm.${a.kind}`, { what: t(`machines.what.${a.about}`) })}</h3>
                 </div>
-                <p>{a.why ? t(`machines.why.${a.why}`) : ""}</p>
+                {a.why && a.kind !== "memory" && a.kind !== "disk" && <p>{t(`machines.why.${a.why}`)}</p>}
                 <p className="mc-quiet">
-                  {t("machines.alarm.number", { uid: a.uid })} · {t("machines.alarm.raised", { at: when(a.raised_at) })} · {a.cleared_at ? t("machines.alarm.over", { at: when(a.cleared_at) }) : t("machines.alarm.still")}
+                  {t("machines.alarm.number", { uid: apart(a.uid) })} · {t("machines.alarm.raised", { at: when(a.raised_at) })} · {a.cleared_at ? t("machines.alarm.over", { at: when(a.cleared_at) }) : t("machines.alarm.still")}
                 </p>
-                {a.read_at && a.read_by && <p className="mc-quiet">{t("machines.alarm.read_by", { name: a.read_by, at: when(a.read_at) })}</p>}
-                {a.acknowledged_at && <p className="mc-quiet">{t("machines.alarm.done_by", { name: a.acknowledged_by ?? "", at: when(a.acknowledged_at) })}</p>}
+                {a.read_at && a.read_by && <p className="mc-quiet">{t("machines.alarm.read_by", { name: apart(a.read_by), at: when(a.read_at) })}</p>}
+                {a.acknowledged_at && <p className="mc-quiet">{t("machines.alarm.done_by", { name: apart(a.acknowledged_by ?? ""), at: when(a.acknowledged_at) })}</p>}
                 {a.note && <blockquote dir="auto">{a.note}</blockquote>}
                 {!a.acknowledged_at && (
                   <div className="mc-actions">

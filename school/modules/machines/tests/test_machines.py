@@ -327,6 +327,12 @@ def test_what_is_not_checked_ends_no_alarm(client):
     assert listed(client)[0]["cleared_at"]
 
 
+def test_a_practice_alarm_is_one_that_the_watch_could_raise(client):
+    found = [a for a in client.get("/machines/alarms", headers=ADMIN).json()["alarms"] if a["practice"]]
+    assert {(a["kind"], a["about"]) for a in found} >= {("down", "trainer"), ("memory", "memory"), ("disk", "disk")}
+    assert all(a["why"] != "trainer_off" for a in found), "normally off is no alarm, so no practice alarm may say so"
+
+
 def test_memory_gets_worse_and_better(client):
     low = lambda state, share: [look.Seen("memory", "pc", state, "memory_low" if state == "slow" else "memory_very_low" if state == "down" else "", {"free_share": share})]
     watch.save(low("slow", 0.11))

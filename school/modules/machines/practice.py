@@ -11,7 +11,7 @@ from school.settings import practice
 from . import watch
 
 ALARMS = (  # kind, about, level, why, raised days ago, minutes until over, note
-    ("down", "trainer", "urgent", "trainer_off", 3, 12, "Practice: the service of the avatar was started again."),
+    ("down", "trainer", "urgent", "trainer_fell", 3, 12, "Practice: the service of the avatar was started again."),
     ("memory", "memory", "warn", "memory_low", 2, 25, "Practice: two programs were closed."),
     ("disk", "disk", "warn", "disk_low", 1, 90, "Practice: old practice clips were deleted."),
 )
