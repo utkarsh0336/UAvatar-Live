@@ -23,21 +23,24 @@ export const standIn = {
   set: (name: string) => (name ? sessionStorage.setItem(STAND_IN, name) : sessionStorage.removeItem(STAND_IN)),
 };
 
-/** `await call<Quiz[]>("GET", "/quizzes/list")`. Throws Refused. */
-export async function call<T = unknown>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
+const noLine = () => new Refused(0, { say: "There is no connection.", do: "", code: "no_line" });
+/** `await call<Quiz[]>("GET", "/quizzes/list")`. Throws Refused. `seconds`: it gives up after so long (as without a connection), for a call that something waits for. */
+export async function call<T = unknown>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, { seconds }: { seconds?: number } = {}): Promise<T> {
   let answer: Response;
   try {
     answer = await fetch(`/school-api${path}`, {
       method,
       credentials: "same-origin",
+      signal: seconds ? AbortSignal.timeout(seconds * 1000) : undefined,
       headers: { ...(body !== undefined && { "Content-Type": "application/json" }), ...(standIn.get() && { "X-Stand-In": standIn.get() }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new Refused(0, { say: "There is no connection.", do: "", code: "no_line" });
+    throw noLine();
   }
   if (!answer.ok) throw new Refused(answer.status, await answer.json().catch(() => ({ say: `The service answers ${answer.status}.`, do: "", code: "mistake" })));
-  return (answer.status === 204 ? undefined : await answer.json()) as T;
+  if (answer.status === 204) return undefined as T;
+  return (await answer.json().catch(() => Promise.reject(noLine()))) as T; // the line broke, or the time was over, in the middle of the answer
 }
 
 /**

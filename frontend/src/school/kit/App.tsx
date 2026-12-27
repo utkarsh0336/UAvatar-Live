@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Brand } from "../../components/Brand";
 import { Icon } from "../../components/Icon";
-import { call, standIn, useCall } from "./api";
+import { call, Refused, standIn } from "./api";
+import { Leaving, nextAsk, WISH } from "./leave";
 import { Offered } from "./offers";
 import { PAGES, type Me } from "./pages";
 import { go, link, match, useAddress } from "./router";
@@ -9,12 +10,59 @@ import { setLanguage, useTexts } from "./texts";
 import { LANGUAGES, type Language } from "./texts-core";
 import { Button, Busy, Card, Empty, Messages, Notice, Wrong } from "./ui";
 
+/** What a tab remembers of the person who is signed in begins with this, and goes when he signs out. */
+export const MINE = "uav-mine-";
+const leaving = new Leaving(() => localStorage, () => fetch("/school-api/people/sign-out", { method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(5000) }).then((r) => r.status));
+/** A practice stand-in has no session at the service: a sign-out in another tab of this browser is not his. */
+const hasLeft = () => leaving.wished && !standIn.get();
+const LEFT = "uav-school-left", toStart = () => (window.location.href = "school.html");
+
+/** Signs out: first on this device, then at the service. Without a line the sign-in page is shown and the service hears of it as soon as the line is back. */
+async function leave() {
+  leaving.wish();
+  standIn.set("");
+  for (const key of Object.keys(sessionStorage)) if (key.startsWith(MINE)) sessionStorage.removeItem(key);
+  window.dispatchEvent(new Event(LEFT));
+  if (await leaving.tell()) toStart();
+}
+
+/** Who is signed in. The answer is remembered in this tab: a page that is opened again while the line is gone still knows whose it is (the service checks every call). */
+function useMe(turn: number, left: boolean) {
+  const [state, setState] = useState<{ me?: Me; error?: Refused }>({});
+  useEffect(() => {
+    if (left) return;
+    const KEPT = `${MINE}me`, as = standIn.get();
+    let here = true, timer = 0;
+    const show = (me: Me) => setState((s) => (s.me && !s.error && JSON.stringify(s.me) === JSON.stringify(me) ? s : { me }));
+    const ask = (tries: number) =>
+      call<Me>("GET", `/me?${turn}`, undefined, { seconds: 8 }).then(
+        (me) => {
+          if (!here || hasLeft()) return;
+          sessionStorage.setItem(KEPT, JSON.stringify({ as, me }));
+          show(me);
+        },
+        (error: Refused) => {
+          if (!here) return;
+          if (error.status && error.status < 500) return (sessionStorage.removeItem(KEPT), setState({ error }));
+          const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null") as { as: string; me: Me } | null;
+          if (kept?.as === as) show(kept.me);
+          else setState({ error });
+          timer = window.setTimeout(() => void ask(tries + 1), nextAsk(tries)); // no line, or the service is just starting
+        },
+      );
+    void ask(0);
+    return () => ((here = false), clearTimeout(timer));
+  }, [turn, left]);
+  return state;
+}
+
 /** Finds the page for the address. Header, menu and languages are here; everything else belongs to the modules. */
 export function SchoolApp() {
   const { t } = useTexts();
   const address = useAddress();
   const [turn, setTurn] = useState(0);
-  const { data: me, error } = useCall<Me>(`/me?${turn}`);
+  const [left, setLeft] = useState(hasLeft);
+  const { me, error } = useMe(turn, left);
   const main = useRef<HTMLElement>(null);
   const found = PAGES.map((page) => ({ page, params: match(page.path, address) })).find((f) => f.params);
   const own = me ? PAGES.filter((p) => p.roles.some((r) => me.roles.includes(r))) : [];
@@ -26,6 +74,20 @@ export function SchoolApp() {
     window.scrollTo(0, 0);
   }, [address, title]);
 
+  // another tab of this browser signs out: this one too, in the same moment
+  useEffect(() => {
+    const look = (e?: Event) => {
+      if (e instanceof StorageEvent && e.key !== null && e.key !== WISH) return;
+      if (hasLeft()) setLeft(true);
+      else if (e instanceof StorageEvent && e.oldValue && !standIn.get()) toStart(); // the session has ended
+    };
+    window.addEventListener("storage", look);
+    window.addEventListener(LEFT, look);
+    look();
+    return () => (window.removeEventListener("storage", look), window.removeEventListener(LEFT, look));
+  }, []);
+
+  if (left) return <SignedOut />;
   if (error?.status === 401) return <SignIn done={() => setTurn((n) => n + 1)} />;
   if (error) return <main className="ks-main"><Wrong error={error} again={() => setTurn((n) => n + 1)} /></main>;
   if (!me) return <main className="ks-main"><Busy /></main>;
@@ -62,7 +124,7 @@ function Head({ me }: { me?: Me }) {
           {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
         </select>
         {me && <span className="ks-me">{me.name}</span>}
-        {me && <Button kind="ghost" small onClick={() => { standIn.set(""); call("POST", "/people/sign-out").catch(() => undefined).finally(() => (window.location.href = "school.html")); }}>{t("kit.sign_out")}</Button>}
+        {me && <Offered name="box.SignOut" leave={leave} otherwise={<Button kind="ghost" small onClick={leave}>{t("kit.sign_out")}</Button>} />}
       </div>
     </header>
   );
@@ -110,6 +172,36 @@ function Start({ pages, me }: { pages: typeof PAGES; me: Me }) {
   );
 }
 
+/** Signed out on this device, and the service does not know it yet: nobody can sign in or go on before it does. It asks by itself until the line is back. */
+function SignedOut() {
+  const { t } = useTexts();
+  const [waits, setWaits] = useState(false);
+  const ask = useCallback(async () => {
+    const out = await leaving.tell();
+    if (out) toStart();
+    else setWaits(true);
+    return out;
+  }, []);
+  useEffect(() => {
+    let timer = 0, tries = 0, here = true;
+    const again = () => (timer = window.setTimeout(async () => void ((await ask()) || (here && again())), nextAsk(tries++)));
+    const back = () => ((tries = 0), clearTimeout(timer), void ask().then((out) => out || (here && again())));
+    again();
+    window.addEventListener("online", back);
+    return () => ((here = false), clearTimeout(timer), window.removeEventListener("online", back));
+  }, [ask]);
+  return (
+    <div className="ks-app ks-app--plain">
+      <Head />
+      <main id="content" className="ks-main ks-main--narrow">
+        <div className="ks-head"><h1>{t("kit.sign_in")}</h1></div>
+        <Notice kind="good" title={t("kit.signed_out")}>{waits && <p>{t("kit.signed_out_waits")}</p>}</Notice>
+        <Offered name="box.Left" />
+      </main>
+    </div>
+  );
+}
+
 const PRACTICE = ["admin", "principal", "teacher", "teacher2", "student1", "student2", "parent", "trustee"];
 /** The real sign-in of module 3 (people.SignIn). The practice list below stays only on a PC: the sign-in shows it when the service says it is in practice mode. */
 function SignIn({ done }: { done: () => void }) {
@@ -129,6 +221,7 @@ function SignIn({ done }: { done: () => void }) {
     <div className="ks-app ks-app--plain">
       <Head />
       <main id="content" className="ks-main ks-main--narrow">
+        <Offered name="box.Left" />
         <Offered name="people.SignIn" done={done} practice={practice} otherwise={<><div className="ks-head"><h1>{t("kit.sign_in")}</h1></div><Notice kind="warning" title={t("kit.practice")} />{practice}</>} />
       </main>
     </div>
