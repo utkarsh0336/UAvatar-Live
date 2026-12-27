@@ -16,8 +16,8 @@ export interface Page {
   title: string;
   /** Who sees it. The service checks it again: this only decides what is shown. */
   roles: Role[];
-  /** In the menu, sorted by `order`: module number times 10. `rare`: not needed every day; the simple mode of module 8 folds it away under "More". */
-  menu?: { order: number; icon: IconName; rare?: boolean };
+  /** In the menu, sorted by `order`: module number times 10. `rare`: not needed every day; the simple mode of module 8 folds it away under "More". `not`: roles that may open the page but are not sent to it. */
+  menu?: { order: number; icon: IconName; rare?: boolean; not?: Role[] };
   /** true: the whole screen without header and menu, for the big screen of a class. */
   bare?: boolean;
   /** true: also for visitors who are not signed in, and for every signed-in person. Such a page shows no school data, and its calls are open ones. */
@@ -25,7 +25,7 @@ export interface Page {
   view: ComponentType<{ params: Record<string, string>; me: Me }>;
 }
 
-export { allowed } from "./parts";
+export { allowed, inMenu } from "./parts";
 /** The person on an open page when nobody is signed in. */
 export const VISITOR: Me = { uid: "", name: "", roles: [], positions: [], language: "" };
 

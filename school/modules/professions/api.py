@@ -18,7 +18,7 @@ from school.problems import Refused
 from . import demo, visits
 from .words import SAY
 
-router = APIRouter()
+router = APIRouter(lifespan=visits.keeping)
 
 # Open calls (school/tests/test_core.py): a demo class has no sign-in and no school data; they read only the sample lesson and write only totals.
 OPEN = {"x-open": True}
@@ -70,10 +70,11 @@ class Started(BaseModel):
 class Asked(BaseModel):
     text: str = Field(min_length=1, max_length=demo.MOST_LETTERS)
     language: str = Field(default="en", pattern="^(en|he|ar)$")  # of the page: for a question without words, such as 2x + 3 = 11
+    at: int = Field(default=0, ge=0, le=1000)  # the step of the lesson that he is at: for "I don't understand"
 
 
 class Answer(BaseModel):
-    kind: str  # lesson, sum, hello, ai, unsure, other
+    kind: str  # lesson, sum, hello, ai, about, care, unsure, other
     language: str  # of the sentences: that of the question
     sentences: list[str]
     side_note: str
@@ -137,7 +138,7 @@ def begin(started: Started, request: Request) -> Visit:
 @router.post("/demo/visits/{id}/ask", openapi_extra=OPEN)
 def ask(id: UUID, asked: Asked) -> Answer:
     left = visits.question(id)
-    said = demo.answer_in_time(asked.text, asked.language)
+    said = demo.answer_in_time(asked.text, asked.language, asked.at)
     return Answer(**said | {"sounds": [s for s in said["sounds"] if demo.sound_file(s)]}, left=left)
 
 

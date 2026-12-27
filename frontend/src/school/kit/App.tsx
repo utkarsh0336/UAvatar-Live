@@ -4,7 +4,7 @@ import { Icon } from "../../components/Icon";
 import { call, leaving as lastSaved, Refused, standIn } from "./api";
 import { Leaving, MINE, nextAsk, WISH } from "./leave";
 import { Offered } from "./offers";
-import { allowed, PAGES, VISITOR, type Me } from "./pages";
+import { allowed, inMenu, PAGES, VISITOR, type Me } from "./pages";
 import { go, link, match, useAddress } from "./router";
 import { setLanguage, useTexts } from "./texts";
 import { LANGUAGES, type Language } from "./texts-core";
@@ -89,10 +89,15 @@ export function SchoolApp() {
   if (left) return <SignedOut />;
   if (error?.status === 401 && found?.page.open) return <Visitor page={found.page} params={found.params!} main={main} />;
   if (error?.status === 401) return <SignIn done={() => setTurn((n) => n + 1)} />;
-  if (error) return <main className="ks-main"><Wrong error={error} again={() => setTurn((n) => n + 1)} /></main>;
+  if (error) return ( // the service is away: the page still says whose it is and which one
+    <div className="ks-app ks-app--plain">
+      <Head out />
+      <main className="ks-main ks-main--narrow" ref={main} tabIndex={-1}><div className="ks-head"><h1>{title}</h1></div><Wrong error={error} again={() => setTurn((n) => n + 1)} /></main>
+    </div>
+  );
   if (!me) return <main className="ks-main"><Busy /></main>;
 
-  let content = <Start pages={own.filter((p) => p.menu)} me={me} />;
+  let content = <Start pages={own.filter((p) => inMenu(p, me))} me={me} />;
   if (found && !own.includes(found.page)) content = (
       <Notice kind="warning" title={t("kit.no_right")}>
         <a className="uav-btn uav-btn--secondary" href={link("/")}>{t("kit.back_home")}</a>
@@ -107,7 +112,7 @@ export function SchoolApp() {
     <div className="ks-app">
       <a className="ks-skip" href="#content" onClick={(e) => (e.preventDefault(), main.current?.focus())}>{t("kit.to_content")}</a>
       <Head me={me} />
-      <Menu pages={own} address={address} />
+      <Menu pages={own.filter((p) => inMenu(p, me))} address={address} />
       <main id="content" className="ks-main" ref={main} tabIndex={-1}>{content}</main>
       <Messages />
     </div>
@@ -131,11 +136,12 @@ function Visitor({ page, params, main }: { page: (typeof PAGES)[number]; params:
   );
 }
 
-function Head({ me, visitor }: { me?: Me; visitor?: (typeof PAGES)[number] }) {
+/** `visitor`: the open page he is on. `out`: the sign-in page. In both the logo leads to the first open page, as on a website. */
+function Head({ me, visitor, out }: { me?: Me; visitor?: (typeof PAGES)[number]; out?: boolean }) {
   const { t, language } = useTexts();
   return (
     <header className="ks-header">
-      <a className="ks-logo" href={link(visitor && FIRST ? FIRST.path : "/")}><Brand tone="dark" /></a>
+      <a className="ks-logo" href={link((visitor || out) && FIRST ? FIRST.path : "/")}><Brand tone="dark" /></a>
       {visitor && (
         <nav className="ks-visitor-nav" aria-label={t("kit.menu")}>
           {OPEN.filter((p) => p !== FIRST).map((p) => <a key={p.path} href={link(p.path)} aria-current={p === visitor ? "page" : undefined}>{t(p.title)}</a>)}
@@ -230,7 +236,7 @@ function SignedOut() {
   }, [ask]);
   return (
     <div className="ks-app ks-app--plain">
-      <Head />
+      <Head out />
       <main id="content" className="ks-main ks-main--narrow">
         <div className="ks-head"><h1>{t("kit.sign_in")}</h1></div>
         <Notice kind="good" title={t("kit.signed_out")}>{waits && <p>{t("kit.signed_out_waits")}</p>}</Notice>
@@ -245,7 +251,8 @@ const PRACTICE = ["admin", "principal", "teacher", "teacher2", "student1", "stud
 function SignIn({ done }: { done: () => void }) {
   const { t } = useTexts();
   const as = (name: string) => (standIn.set(name), go("/"), done());
-  const visit = PAGES.find((p) => p.open && p.menu);
+  // right under the title: who only looks finds the open pages at once, on a phone too
+  const visit = FIRST && <p className="ks-visit">{t("kit.visit")} <a href={link(FIRST.path)}>{t(FIRST.title)}<Icon name="arrowRight" size={16} /></a></p>;
   const practice = (
     <>
       {["haifa", "bergen"].map((school) => (
@@ -258,11 +265,10 @@ function SignIn({ done }: { done: () => void }) {
   );
   return (
     <div className="ks-app ks-app--plain">
-      <Head />
+      <Head out />
       <main id="content" className="ks-main ks-main--narrow">
         <Offered name="box.Left" />
-        <Offered name="people.SignIn" done={done} practice={practice} otherwise={<><div className="ks-head"><h1>{t("kit.sign_in")}</h1></div><Notice kind="warning" title={t("kit.practice")} />{practice}</>} />
-        {visit && <p className="ks-visit">{t("kit.visit")} <a href={link(visit.path)}>{t(visit.title)}</a></p>}
+        <Offered name="people.SignIn" done={done} practice={practice} visit={visit} otherwise={<><div className="ks-head"><h1>{t("kit.sign_in")}</h1></div>{visit}<Notice kind="warning" title={t("kit.practice")} />{practice}</>} />
       </main>
     </div>
   );

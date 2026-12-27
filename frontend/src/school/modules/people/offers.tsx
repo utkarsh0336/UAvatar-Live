@@ -23,7 +23,7 @@ interface Practising {
 const AS: Record<string, string> = { office: "people.as_office", principal: "people.as_principal", trustee: "people.as_trustee", class_in_charge: "people.as_class_teacher" };
 const asRole = (p: Practising) => AS[p.position] ?? `people.as_${{ school_admin: "office", platform_admin: "platform", guardian: "parent" }[p.role] ?? p.role}`;
 
-export function SignIn({ done, practice }: { done: () => void; practice?: ReactNode }) {
+export function SignIn({ done, practice, visit }: { done: () => void; practice?: ReactNode; visit?: ReactNode }) {
   const { t } = useTexts();
   const address = useAddress();
   const fromCard = address.startsWith("/people/start") ? new URLSearchParams(address.split("?")[1] ?? "") : null;
@@ -124,6 +124,7 @@ export function SignIn({ done, practice }: { done: () => void; practice?: ReactN
   return (
     <>
       {head(t("people.title"), t("people.lead"))}
+      {visit}
       <div className="pp-tabs" role="radiogroup" aria-label={t("people.who")}>
         {(["staff", "student", "start"] as Tab[]).map((k) => (
           <label key={k} className={`pp-tab ${tab === k ? "is-on" : ""}`}>

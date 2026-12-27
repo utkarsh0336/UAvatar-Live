@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { call, type Refused, useCall } from "../../kit/api";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Formula, keepMath, Notice, Progress, TextInput, Wrong } from "../../kit/ui";
-import { named, picture, type Lesson, type Step } from "./Visit";
+import { type Lesson, named, Others, picture, type Step, titled } from "./Visit";
 
 /**
  * The demo class (task 13.6): module 1's sample lesson, played by the clock or with its sounds in the practice voice, on a board that grows stroke by stroke.
@@ -73,18 +73,19 @@ function play(audio: HTMLAudioElement, name: string, seconds: number, stop: Abor
 export function Demo() {
   const { t, language } = useTexts();
   const { data: lesson, error, again } = useCall<Lesson>("/professions/demo");
-  if (error) return <Wrong error={error} again={again} />;
+  if (error) return <div className="pr pr-demo"><h1 className="pr-h1">{t("professions.demo.title")}</h1><Wrong error={error} again={again} /></div>;
   if (!lesson) return <Busy />;
   return (
     <div className="pr pr-demo">
       <header className="pr-demo__head">
         <p className="pr-eyebrow">{t("professions.demo.eyebrow")}</p>
-        <h1 className="pr-h1" lang={lesson.language}>{lesson.title}</h1>
+        <h1 className="pr-h1">{keepMath(titled(lesson, t))}</h1>
         <p className="pr-lead">{t("professions.demo.lead", { name: named(lesson.teacher, t) })}</p>
         {language !== lesson.language && <p className="pr-quiet">{t("professions.demo.english")}</p>}
       </header>
       <Class lesson={lesson} />
       <Notice kind="info" title={t(`professions.demo.voice.${lesson.voice}`)}><p>{t("professions.demo.private", { days: lesson.keep_days })}</p></Notice>
+      <Others />
     </div>
   );
 }
@@ -109,6 +110,10 @@ function Class({ lesson }: { lesson: Lesson }) {
   const [waiting, setWaiting] = useState(false); // for the service; while he speaks an answer the next question may already come
   const now = useRef({ at: 0, state: "ready" as State, sound: true, ended: false, waiting: false, going: false });
   const talk = useRef<HTMLOListElement>(null);
+  const controls = useRef<HTMLDivElement>(null), pressed = useRef(false); // Start, Pause and Go on take each other's place: the keyboard stays with them
+  useEffect(() => {
+    if (pressed.current && state !== "answering" && document.activeElement === document.body) controls.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [state]);
   now.current = { ...now.current, at, state, sound: soundOn };
 
   const visitId = () => (visit.current ??= call<{ id: string }>("POST", "/professions/demo/visits", { language }).then((v) => v.id, (e) => ((visit.current = undefined), Promise.reject(e))));
@@ -143,6 +148,7 @@ function Class({ lesson }: { lesson: Lesson }) {
       if (own.signal.aborted) return;
       const s = steps[i];
       setAt(i);
+      if (i > from && s.event.startsWith("board.")) setSide(""); // the note belongs to the question; with the next line on the board it is over
       setBoard(boardAt(steps, BOARD_EVENTS.includes(s.event) ? i + 1 : i));
       setGrowing(s.event === "board.write" ? { step: s, turn: Date.now() } : undefined);
       if (s.say || s.parts.length) setCaption({ text: s.say || s.parts.map((p) => p.say).join(" "), language: lesson.language });
@@ -158,9 +164,10 @@ function Class({ lesson }: { lesson: Lesson }) {
     setState("done");
     end(steps.length);
   }
-  const pause = () => (halt(), setState("paused"));
+  const pause = () => ((pressed.current = true), halt(), setState("paused"));
   /** A new demo class: a new visit with all its questions, an empty talk and the lesson from its beginning. */
   const restart = () => {
+    pressed.current = true;
     halt();
     end(now.current.at);
     visit.current = undefined;
@@ -175,6 +182,7 @@ function Class({ lesson }: { lesson: Lesson }) {
     text = text.trim();
     if (!text || now.current.waiting) return;
     now.current.waiting = true;
+    pressed.current = false;
     if (now.current.state !== "answering") now.current.going = now.current.state === "playing"; // a question into an answer: after both the lesson goes on as before
     halt();
     setWaiting(true);
@@ -184,7 +192,8 @@ function Class({ lesson }: { lesson: Lesson }) {
     setSaid((l) => [...l, { who: "you", text }]);
     try {
       const id = await visitId();
-      const a = await call<Answer>("POST", `/professions/demo/visits/${id}/ask`, { text, language });
+      const a = await call<Answer>("POST", `/professions/demo/visits/${id}/ask`, { text, language, at: now.current.at });
+      if (a.kind === "care") now.current.going = false; // the lesson does not go on over this answer
       const words = a.sentences.join(" ");
       setSaid((l) => [...l, { who: "teacher", text: words, language: a.language }]);
       setLeft(a.left);
@@ -235,7 +244,7 @@ function Class({ lesson }: { lesson: Lesson }) {
           </ol>
           {state === "ready" && (
             <div className="pr-board__start">
-              <Button kind="primary" icon="play" onClick={() => void run(0)}>{t("professions.demo.start")}</Button>
+              <Button kind="primary" icon="play" onClick={() => ((pressed.current = true), void run(0))}>{t("professions.demo.start")}</Button>
               <span>{t("professions.demo.minutes")}</span>
             </div>
           )}
@@ -248,9 +257,9 @@ function Class({ lesson }: { lesson: Lesson }) {
         </div>
       </section>
       <p className="pr-caption" role="status" aria-label={t("professions.demo.caption")} lang={caption?.language} dir="auto" hidden={!caption}>{keepMath(caption?.text ?? "")}</p>
-      <div className="pr-controls">
+      <div className="pr-controls" ref={controls}>
         {state === "playing" && <Button kind="primary" icon="pause" onClick={pause}>{t("professions.demo.pause")}</Button>}
-        {state === "paused" && <Button kind="primary" icon="play" onClick={() => void run(at)}>{t("professions.demo.go_on")}</Button>}
+        {state === "paused" && <Button kind="primary" icon="play" onClick={() => ((pressed.current = true), void run(at))}>{t("professions.demo.go_on")}</Button>}
         {(state === "paused" || state === "done" || (state === "ready" && said.length > 0)) && !over && <Button icon="again" onClick={() => void restart()}>{t("professions.demo.again")}</Button>}
         {lesson.voice === "practice" && (
           <Button kind="ghost" icon={soundOn ? "voice" : "micOff"} aria-pressed={soundOn} onClick={() => (setSoundOn(!soundOn), soundOn && audio.current?.pause())}>

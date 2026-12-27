@@ -150,10 +150,30 @@ def test_old_visits_are_deleted(client):
     kept, gone = (client.post("/professions/demo/visits", json={}).json()["id"] for _ in range(2))
     old(kept, f"{visits.KEEP_DAYS - 1} days")
     old(gone, f"{visits.KEEP_DAYS} days 1 minute")
-    client.post("/professions/demo/visits", json={})
+    assert visits.clear() == 1  # nobody has to begin a new one for it
     with db.pool().connection() as c:
         there = {str(r["id"]) for r in c.execute("select id from professions.visit where id = any(%s::uuid[])", ([kept, gone],)).fetchall()}
     assert there == {kept} and client.get("/professions/demo").json()["keep_days"] == visits.KEEP_DAYS
+
+
+def test_old_visits_go_at_the_start_and_every_hour(monkeypatch):
+    """While the service runs, without any visitor; a mistake in one hour does not end it."""
+    import asyncio
+    seen = []
+    monkeypatch.setattr(visits, "HOUR", 0.02)
+    monkeypatch.setattr(visits, "clear", lambda: (seen.append(1), 1 / 0 if len(seen) == 2 else 0))
+
+    async def run() -> None:
+        async with visits.keeping(None):
+            for _ in range(200):
+                await asyncio.sleep(0.02)
+                if len(seen) >= 4:
+                    return
+
+    asyncio.run(run())
+    assert len(seen) >= 4
+    from school.modules.professions import api
+    assert api.router.lifespan_context is not None
 
 
 def test_the_role_of_the_visitors_reaches_one_table(client):

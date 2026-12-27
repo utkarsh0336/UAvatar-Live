@@ -52,7 +52,7 @@ const AREAS: { name: Name; icon: IconName; features: IconName[] }[] = [
 ];
 
 /** The look of the website: grid lines, the violet glow, the eyebrow, the big heading with its violet words, the small line under the buttons. */
-function Hero({ eyebrow, title, bright, lead, children, side }: { eyebrow: string; title: string; bright?: string; lead: string; children: ReactNode; side?: ReactNode }) {
+function Hero({ me, eyebrow, title, bright, lead, children, side }: { me: Me; eyebrow: string; title: string; bright?: string; lead: string; children: ReactNode; side?: ReactNode }) {
   const { t } = useTexts();
   return (
     <section className={`pr-hero${side ? "" : " pr-hero--plain"}`}>
@@ -63,16 +63,20 @@ function Hero({ eyebrow, title, bright, lead, children, side }: { eyebrow: strin
         <h1 className="pr-display">{title}{bright && <> <em>{bright}</em></>}</h1>
         <p className="pr-lead">{lead}</p>
         <div className="pr-hero__do">{children}</div>
-        <p className="pr-print">{t("professions.print")}</p>
+        <p className="pr-print">{t(me.roles.length ? "professions.print.signed_in" : "professions.print")}</p>
       </div>
       {side && <div className="pr-hero__side">{side}</div>}
     </section>
   );
 }
 
+/** The title of the sample lesson in the language of the page; a lesson that has no text of ours keeps its own. */
+export const titled = (lesson: Lesson, t: (key: string) => string) => (lesson.id === "equation-1" ? t("professions.lesson.equation-1") : lesson.title);
+
 /** The AI teacher as on the cards of the website: his face, made by a computer, a chip that says AI, his name on a shade. */
-export function Portrait({ lesson }: { lesson?: Lesson }) {
+export function Portrait({ lesson, away }: { lesson?: Lesson; away?: boolean }) {
   const { t } = useTexts();
+  if (away) return <p className="pr-portrait pr-portrait--away">{t("professions.portrait.none")}</p>;
   if (!lesson) return <div className="pr-portrait pr-portrait--wait" />;
   if (!lesson.pictures.length) return <p className="pr-portrait pr-portrait--away">{t("professions.portrait.none")}</p>;
   return (
@@ -81,7 +85,7 @@ export function Portrait({ lesson }: { lesson?: Lesson }) {
       <span className="pr-chip"><span className="pr-dot" aria-hidden="true" />{t("professions.portrait.chip")}</span>
       <span className="pr-portrait__text">
         <b>{named(lesson.teacher, t)}</b>
-        <span>{t("professions.portrait.lesson", { title: lesson.title })}</span>
+        <span>{keepMath(t("professions.portrait.lesson", { title: titled(lesson, t) }))}</span>
         <span className="pr-portrait__go"><Icon name="play" size={16} />{t("professions.try")}</span>
       </span>
     </a>
@@ -104,25 +108,25 @@ function Next({ me, primary = true }: { me: Me; primary?: boolean }) {
 export function Overview({ me }: { me: Me }) {
   const { t, language } = useTexts();
   const numbers = useCall<Numbers>("/professions/numbers"), lesson = useCall<Lesson>("/professions/demo");
-  // every one of them comes from the service
-  const facts: [string, number | undefined][] = [["week", numbers.data?.week], ["finished", numbers.data?.finished], ["questions", numbers.data?.questions], ["steps", numbers.data?.steps]];
+  // every one of them comes from the service; before the first demo class of the week there is nothing to count, and four zeros say nothing
+  const facts = numbers.data?.week ? (["week", "finished", "questions", "steps"] as const).map((key) => [key, numbers.data![key]] as const) : [];
   return (
     <div className="pr">
-      <Hero eyebrow={t("professions.eyebrow")} title={t("professions.hero.title")} bright={t("professions.hero.bright")} lead={t("professions.hero.lead")} side={<Portrait lesson={lesson.data} />}>
+      <Hero me={me} eyebrow={t("professions.eyebrow")} title={t("professions.hero.title")} bright={t("professions.hero.bright")} lead={t("professions.hero.lead")} side={<Portrait lesson={lesson.data} away={!!lesson.error} />}>
         <Next me={me} />
       </Hero>
       <Wrong error={numbers.error ?? lesson.error} again={() => (numbers.again(), lesson.again())} />
-      <section aria-labelledby="pr-facts">
+      {facts.length > 0 && <section aria-labelledby="pr-facts">
         <h2 id="pr-facts" className="pr-eyebrow pr-eyebrow--muted">{t("professions.facts")}</h2>
         <dl className="pr-facts">
           {facts.map(([key, n], i) => (
             <div key={key} style={{ "--i": i } as CSSProperties}>
               <dt>{t(`professions.facts.${key}`)}</dt>
-              <dd>{n === undefined ? "–" : new Intl.NumberFormat(language).format(n)}</dd>
+              <dd>{new Intl.NumberFormat(language).format(n)}</dd>
             </div>
           ))}
         </dl>
-      </section>
+      </section>}
       <section className="pr-section" aria-labelledby="pr-areas">
         <div className="pr-head pr-head--center">
           <p className="pr-eyebrow">{t("professions.areas.eyebrow")}</p>
@@ -180,7 +184,7 @@ export function Area({ name, me }: { name: Name; me: Me }) {
   const lesson = useCall<Lesson>(name === "education" ? "/professions/demo" : "");
   return (
     <div className="pr">
-      <Hero eyebrow={t("professions.eyebrow")} title={t(`professions.${name}.title`)} lead={t(`professions.${name}.lead`)} side={name === "education" ? <Portrait lesson={lesson.data} /> : undefined}>
+      <Hero me={me} eyebrow={t("professions.eyebrow")} title={t(`professions.${name}.title`)} lead={t(`professions.${name}.lead`)} side={name === "education" ? <Portrait lesson={lesson.data} away={!!lesson.error} /> : undefined}>
         <Next me={me} />
       </Hero>
       <Wrong error={lesson.error} again={lesson.again} />
@@ -200,11 +204,19 @@ export function Area({ name, me }: { name: Name; me: Me }) {
           ))}
         </ul>
       </section>
-      <nav className="pr-others" aria-label={t("professions.areas")}>
-        {AREAS.filter((a) => a.name !== name).map((a) => (
-          <a key={a.name} className="pr-other" href={link(`/professions/${a.name}`)}><Icon name={a.icon} size={20} />{t(`professions.${a.name}.title`)}<Icon name="arrowRight" size={16} /></a>
-        ))}
-      </nav>
+      <Others not={name} />
     </div>
+  );
+}
+
+/** The way to the other pages: on a phone it is the only one, the header has no place for them. */
+export function Others({ not }: { not?: Name }) {
+  const { t } = useTexts();
+  return (
+    <nav className="pr-others" aria-label={t("professions.areas")}>
+      {AREAS.filter((a) => a.name !== not).map((a) => (
+        <a key={a.name} className="pr-other" href={link(`/professions/${a.name}`)}><Icon name={a.icon} size={20} />{t(`professions.${a.name}.title`)}<Icon name="arrowRight" size={16} /></a>
+      ))}
+    </nav>
   );
 }

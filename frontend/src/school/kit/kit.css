@@ -72,16 +72,19 @@
   .ks-visitor-nav { display: none; }  /* there every open page has its links to the others below */
   .ks-app--visitor .ks-main { padding-inline: var(--uav-s-4); }
   .ks-app--visitor .ks-header { padding-inline: var(--uav-s-4); }
+  .ks-app--visitor .ks-header__end { flex-wrap: nowrap; }
 }
-.ks-visit { margin-block-start: var(--uav-s-6); color: var(--uav-muted); text-align: center; }
-.ks-visit a { color: var(--uav-violet-700); font-weight: var(--uav-fw-semibold); }
+.ks-app--visitor .box-sign__place { display: none; } /* the sign of module 9 "Online, your answers are saved" is for a student: of a visitor nothing is saved */
+main:focus-visible { box-shadow: none; } /* it gets the focus after every new page so that the keyboard begins there; a ring around the whole page says nothing */
+.ks-visit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-1) var(--uav-s-3); padding: var(--uav-s-3) var(--uav-s-4); background: var(--uav-violet-50); border: 1px solid var(--uav-violet-100); border-radius: var(--uav-r-md); color: var(--uav-ink); }
+.ks-visit a { display: inline-flex; align-items: center; gap: var(--uav-s-2); padding-block: var(--uav-s-1); color: var(--uav-violet-700); font-weight: var(--uav-fw-semibold); }
 .ks-empty { display: grid; justify-items: center; gap: var(--uav-s-3); padding: var(--uav-s-12) var(--uav-s-4); border: 1px dashed var(--uav-border-strong); border-radius: var(--uav-r-lg); color: var(--uav-muted); text-align: center; }
 .ks-table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); overflow: hidden; }
 .ks-table th { padding: var(--uav-s-3) var(--uav-s-4); background: var(--uav-violet-50); color: var(--uav-violet-900); font-size: var(--uav-fs-sm); text-align: start; }
 .ks-table td { padding: var(--uav-s-3) var(--uav-s-4); border-block-start: 1px solid var(--uav-border); vertical-align: middle; }
 .ks-table .ks-number { text-align: end; font-variant-numeric: tabular-nums; }
 .ks-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-[dir="rtl"] .ks-flip { transform: scaleX(-1); }
+[dir="rtl"] :is(.ks-flip, .ks-visit svg) { transform: scaleX(-1); }
 [dir="rtl"] .uav-dialog h1 { padding-inline: 0 var(--uav-s-8); }
 [dir="rtl"] .uav-dialog__close { right: auto; left: 12px; }
 @media (max-width: 820px) {

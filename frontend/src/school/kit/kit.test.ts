@@ -77,9 +77,20 @@ test("keepMath(): an equation inside a Hebrew or Arabic sentence stays whole, th
   assert.equal(keep("Solve 2x + 3 = 11."), "Solve 2x + 3 = 11.", "English stays as it is");
 });
 
+test("keepMath(): a colon or a full stop between two pieces of mathematics belongs to the sentence; a ratio, a time and English words stay whole", () => {
+  const L = "\u2066", R = "\u2069";
+  const keep = (text: string) => keepMath(text).replace(/\u00a0/g, " ");
+  assert.equal(keep("נחלק את שני האגפים ב-2: x = 4."), `נחלק את שני האגפים ב-${L}2${R}: ${L}x = 4${R}.`, "we divide by 2, and then x = 4");
+  assert.equal(keep("نقسم الطرفين على 3: x = 5."), `نقسم الطرفين على ${L}3${R}: ${L}x = 5${R}.`);
+  assert.equal(keep("نضرب الطرفين في −2: -x = 4."), `نضرب الطرفين في ${L}−2${R}: ${L}-x = 4${R}.`);
+  assert.equal(keep("לשורות אין אותו פתרון. 2x + 3 = 11: x = 4. 2x = 9: x = 9/2."), `לשורות אין אותו פתרון. ${L}2x + 3 = 11${R}: ${L}x = 4${R}. ${L}2x = 9${R}: ${L}x = 9/2${R}.`);
+  assert.equal(keep("(נחלק ב-2: x = 4)"), `(נחלק ב-${L}2${R}: ${L}x = 4${R})`);
+  for (const whole of ["3 : 5", "12:30", "2.5", "f(x) = 2x, x = 4", "Prealgebra 2e: Whole numbers", "Hello. I am Eitan"]) assert.equal(keep(`הנה ${whole} כאן`), `הנה ${L}${whole}${R} כאן`, whole);
+});
+
 test("keepMath(): 100,000 signs, also the worst ones, in less than 50 ms; a longer text comes back as it is", () => {
-  const fill = (head: string, sign: string, tail = "") => head + sign.repeat(100_000 - head.length - tail.length) + tail;
-  const worst = [fill("א x", ")"), fill("א ", "(", "x"), fill("א x", "."), fill("א x", " ", "y"), fill("א x", "]"), fill("", "א 1 = 2, ")];
+  const fill = (head: string, sign: string, tail = "") => head + sign.repeat(Math.floor((100_000 - head.length - tail.length) / sign.length)) + tail;
+  const worst = [fill("א x", ")"), fill("א ", "(", "x"), fill("א x", "."), fill("א x", " ", "y"), fill("א x", "]"), fill("", "א 1 = 2, "), fill("א ", "2x = 4: "), fill("א x", ":"), fill("א ", "ab: abc. ")];
   keepMath(worst[0]); // the first call also builds the patterns
   for (const text of worst) {
     let out = "", took = Infinity;
@@ -232,7 +243,15 @@ test("the letters for Hebrew and Arabic are in the project, with their licence",
   assert.match(css, /--uav-font: "Cal Sans UI", "UAV Hebrew", "UAV Arabic"/);
 });
 
-import { allowed } from "./parts.ts";
+import { allowed, inMenu } from "./parts.ts";
+test("the menu: a page can be open to everybody and still not be offered to a student", () => {
+  const demo = { roles: ["student", "teacher"], open: true, menu: { not: ["student"] } };
+  assert.equal(allowed(demo, { roles: ["student"] }), true, "by address it stays open");
+  assert.equal(inMenu(demo, { roles: ["student"] }), false);
+  assert.equal(inMenu(demo, { roles: ["teacher"] }), true);
+  assert.equal(inMenu({ roles: ["teacher"], menu: {} }, { roles: ["student"] }), false);
+  assert.equal(inMenu({ roles: ["teacher"] }, { roles: ["teacher"] }), false, "no place in the menu");
+});
 test("open pages: a visitor who is not signed in sees only them, a signed-in person sees them and his own", () => {
   const closed = { roles: ["teacher"] }, open = { roles: ["teacher"], open: true };
   assert.equal(allowed(closed), false);
