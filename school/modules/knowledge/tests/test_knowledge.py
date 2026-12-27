@@ -422,7 +422,7 @@ def test_sums_are_worked_out_with_sympy(client):
         assert sums.work_out(bad) is None, bad
     attach(client, a_set(client, approved(client)))
     said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "Solve 3x + 5 = 20"}).json()
-    assert said["sure"] and said["sentences"] == ["x equals 5."] and said["side_note"] == "x = 5"
+    assert said["sure"] and said["sentences"] == ["First we take 5 from both sides: 3x equals 15.", "Then we divide both sides by 3: x equals 5."] and said["side_note"] == "x = 5"
     wrong = approved(client, b"An equation has two sides. So in this book 3 + 4 = 8 is an equation with two sides.", title="Wrong sums")
     attach(client, a_set(client, wrong, name="Wrong"))
     said = client.post("/knowledge/admin/try", headers=ADMIN, json={"avatar": "eitan", "question": "Is 3 + 4 = 8 an equation with two sides?"}).json()
@@ -494,3 +494,16 @@ def test_a_sum_may_be_asked_in_many_words():
     for text in ("How do I solve 2x + 3 = 11?", "Can you solve 2x + 3 = 11?", "What is x if 2x + 3 = 11?", "Solve 2x + 3 = 11"):
         assert sums.work_out(text, "en") == ("x equals 4.", "x = 4"), text
     assert sums.work_out("What is 7 times 8?", "en") == ("7 × 8 equals 56.", "7 × 8 = 56") and sums.work_out("How do we solve an equation?", "en") is None
+
+
+def test_a_question_how_is_answered_with_the_way():
+    """What the English tester saw on 27 December: "x equals 4" is no answer to "How do I solve ...?", and "The variable terms are 7x and 6x." is no answer to "What is a variable?"."""
+    from school.modules.knowledge import find, sums
+
+    assert sums.how("How do I solve 2x + 3 = 11?") == ["First we take 3 from both sides: 2x equals 8.", "Then we divide both sides by 2: x equals 4."]
+    assert sums.how("Solve 5x - 2 = 18") == ["First we add 2 to both sides: 5x equals 20.", "Then we divide both sides by 5: x equals 4."]
+    assert sums.how("Solve x + 7 = 15") == ["We take 7 from both sides: x equals 8."] and sums.how("Solve 4x = 12") == ["We divide both sides by 4: x equals 3."]
+    for other in ("What is 12 + 7?", "Solve 2x + 3 = 10", "Solve 2x + 3 = x + 5", "Solve x = 4", "What is an equation?"):
+        assert sums.how(other) == [], other
+    assert not find.about("The variable terms are 7x and 6x.", "variabl", "What is a variable?") and find.about("A variable is a letter that stands for a number.", "variabl", "What is a variable?")
+    assert find.about("The Subtraction Property of Equality states that both sides stay equal.", "subtract", "What is the subtraction property of equality?")

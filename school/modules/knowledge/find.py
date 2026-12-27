@@ -70,13 +70,20 @@ def shorter(sentence: str) -> str:
     return said[0].upper() + said[1:]
 
 
-def about(sentence: str, head: str) -> bool:
-    """Does this sentence say what the word is? "A variable is a letter ..." and "... is called a variable" do. "A monomial that has no variable is a special case" does not."""
+AFTER = set("""is are was were means mean says say states state tells tell shows show compares compare consists consist describes describe has have can may gives give names name
+uses use of that which who in on with for to by and or from number numbers""".split())  # what may follow the word in a sentence about it
+
+
+def about(sentence: str, head: str, question: str | None = None) -> bool:
+    """Does this sentence say what the word is? "A variable is a letter ..." and "... is called a variable" do. "A monomial that has no variable is a special case" does not,
+    and with the words of the question neither does "The variable terms are 7x and 6x": after the word comes another thing."""
     root = re.escape(head.rstrip("i"))
     if re.search(r"\b(called|named|known\s+as|defined\s+as)\s+(?:the\s+|an?\s+)?(?:\w+\s+){0,2}" + root, sentence, re.I):
         return True
-    at = next((i for i, w in enumerate(re.findall(r"\w+", sentence.lower())) if re.match(root, w)), 99)
-    return at <= 3
+    words = re.findall(r"\w+", sentence.lower())
+    at = next((i for i, w in enumerate(words) if re.match(root, w)), 99)
+    after = words[at + 1] if at + 1 < len(words) else ""
+    return at <= 3 and (question is None or after in AFTER or after in re.findall(r"\w+", question.lower()))
 
 
 def config(language: str) -> str:
@@ -228,7 +235,7 @@ class Extract:
                 sentence = shorter(sentence)
                 if define and (not DEFINITION.search(sentence) or NOT_AN_ANSWER.search(sentence)):
                     continue  # "What is ...?" is answered only by a sentence that says what it is
-                if (head and not about(sentence, head)) or (why and not REASON.search(sentence)) or POINTS.search(sentence):
+                if (head and not about(sentence, head, question)) or (why and not REASON.search(sentence)) or POINTS.search(sentence):
                     continue
                 if sums.wrong(sentence):
                     continue
@@ -284,7 +291,7 @@ def answer(c: psycopg.Connection, question: str, avatar: str | None, language: s
         if not sets:
             return Reply(kind="about the lesson", sure=False, sentences=[SAY["no_lessons"][language]])
     if worked := sums.work_out(question, language):
-        return Reply(kind="about the lesson", sure=True, sentences=[worked[0]], side_note=worked[1][:24], sources=["SymPy"])
+        return Reply(kind="about the lesson", sure=True, sentences=sums.how(question, language) or [worked[0]], side_note=worked[1][:24], sources=["SymPy"])
     if lesson_id and (ready := _prepared(c, question, lesson_id)):
         return ready
     found = find(c, question, sets, 12)

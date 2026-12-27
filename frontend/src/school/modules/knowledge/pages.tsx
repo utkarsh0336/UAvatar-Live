@@ -578,7 +578,7 @@ function TryIt({ first }: { first: string }) {
         <section className="ks-card kn-answer" aria-live="polite" aria-labelledby="kn-answer">
           <div className="kn-set__top">
             <h2 id="kn-answer">{t("knowledge.try.says")}</h2>
-            <Pill kind={answer.sure ? "good" : "warning"}>{answer.sure ? t("knowledge.try.sure") : t(`knowledge.try.kind.${answer.kind.replaceAll(" ", "_")}`)}</Pill>
+            {answer.sources[0] !== "SymPy" && <Pill kind={answer.sure ? "good" : "warning"}>{answer.sure ? t("knowledge.try.sure") : t(`knowledge.try.kind.${answer.kind.replaceAll(" ", "_")}`)}</Pill>}
           </div>
           {answer.sentences.length ? (
             <blockquote className="kn-quote" dir="auto">{answer.sentences.map((s, i) => <p key={i}>{s}</p>)}</blockquote>

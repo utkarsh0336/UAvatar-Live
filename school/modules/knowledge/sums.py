@@ -72,6 +72,36 @@ def wrong(sentence: str) -> bool:
     return False
 
 
+STEPS = {  # how an equation such as 2x + 3 = 11 is solved, said in one or two sentences
+    "en": {"take": "take {n} from both sides", "add": "add {n} to both sides", "divide": "divide both sides by {n}", "one": "We {do}: {is}.", "first": "First we {do}: {is}.", "then": "Then we {do}: {is}."},
+    "he": {"take": "נחסר {n} משני האגפים", "add": "נוסיף {n} לשני האגפים", "divide": "נחלק את שני האגפים ב-{n}", "one": "{do}: {is}.", "first": "קודם {do}: {is}.", "then": "אחר כך {do}: {is}."},
+    "ar": {"take": "نطرح {n} من الطرفين", "add": "نضيف {n} إلى الطرفين", "divide": "نقسم الطرفين على {n}", "one": "{do}: {is}.", "first": "أولًا {do}: {is}.", "then": "ثم {do}: {is}."},
+}
+
+
+def how(question: str, language: str = "en") -> list[str]:
+    """The way to the answer of a plain equation with one unknown and whole numbers: "First we take 3 from both sides: 2x equals 8." Empty: another kind."""
+    m = ASK.match(question.lower()) if len(question) <= 200 else None
+    if not m or m.group(1).count("=") != 1:
+        return []
+    left, right = (_expr(p) for p in _plain(m.group(1)).split("="))
+    if left is None or right is None or not right.is_Integer or len(left.free_symbols) != 1:
+        return []
+    x = next(iter(left.free_symbols))
+    left = sympy.expand(left)
+    a, b = left.coeff(x, 1), left.coeff(x, 0)
+    if sympy.expand(left - a * x - b) != 0 or not (a.is_Integer and b.is_Integer) or a <= 0 or (right - b) % a != 0:
+        return []
+    words, equals = STEPS.get(language, STEPS["en"]), SAID.get(language, SAID["en"]).rstrip(".")
+    steps = []
+    if b != 0:
+        steps.append((words["take" if b > 0 else "add"].format(n=abs(b)), equals.format(left=f"{a if a != 1 else ''}{x}", right=right - b)))
+    if a != 1:
+        steps.append((words["divide"].format(n=a), equals.format(left=x, right=(right - b) / a)))
+    shape = ["one"] if len(steps) == 1 else ["first", "then"]
+    return [words[s].format(do=do, **{"is": now}) for s, (do, now) in zip(shape, steps)]
+
+
 def work_out(question: str, language: str = "en") -> tuple[str, str] | None:
     """A sum that the student asks: "What is 12 + 7?" or "Solve 3x + 5 = 20". The sentence to say and the line for the board, or None."""
     if len(question) > 200:

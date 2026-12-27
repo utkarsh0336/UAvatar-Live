@@ -544,7 +544,9 @@ function Review({ params, me }: { params: Record<string, string>; me: Me }) {
     try {
       await call("POST", `/lessons/${lesson.id}/review`, { verdict, remark, looked });
       tell(t("lessons.review.thanks"));
-      again();
+      window.scrollTo(0, 0); // the buttons stand at the end of a long page, and the next one begins at its top
+      if (lesson.id === params.id) go(`/lessons/${params.id}`); // back to the teacher's lesson, where "Approve" waits
+      else again();
     } catch (x) {
       setWrong(x as Refused);
     } finally {
