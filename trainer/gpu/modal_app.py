@@ -388,7 +388,7 @@ def main(word: str, order: dict) -> dict:
         return {"live": "ended"}
     with modal.enable_output(), app.run(detach=True):
         if word == "fill":
-            return {"said": fill.remote(order["ids"])}
+            return {"said": fill.with_options(timeout=int(float(order["deadline"])) + SAFE).remote(order["ids"])}  # its reservation's time, not the 3 hours of its decorator, if this driver dies
         if word == "idle":
             call = idle.spawn(float(order["deadline"]))
             print(json.dumps({"call": call.object_id}), flush=True)

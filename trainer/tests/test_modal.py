@@ -85,6 +85,12 @@ class TheCodeHasItsNets(unittest.TestCase):
         for word in ("modal endpoint", "Endpoint(", "deploy(", ".deploy", "min_containers", "keep_warm", "region="):
             self.assertFalse(word in code, word)
 
+    def test_the_fill_ends_with_its_deadline_not_its_three_hours(self) -> None:
+        limits = [ast.unparse(k.value) for n in ast.walk(self.tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "with_options"
+                  and getattr(n.func.value, "id", "") == "fill" for k in n.keywords if k.arg == "timeout"]
+        self.assertEqual(limits, ["int(float(order['deadline'])) + SAFE"])  # deadline + 60 s, inside its reservation of deadline + 120 s
+        self.assertNotIn("fill.remote(", self.text)  # never with the decorator's 3 hours alone
+
     def test_the_fill_has_no_gpu(self) -> None:
         fill = _decorators(self.tree)["fill"][0]
         self.assertNotIn("gpu", {k.arg for k in fill.keywords})
