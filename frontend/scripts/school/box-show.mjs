@@ -244,11 +244,11 @@ for (const language of SPEAK) {
         await s.getByRole("button", { name: t["box.leave.stay"] }).click();
         check(await s.getByRole("dialog").count() === 0 && await question(s, 5).isVisible(), `${name}: Stay signed in: the page is as it was`);
         await s.getByRole("banner").getByRole("button", { name: t["kit.sign_out"] }).click();
-        const at = (await ask(teacher.page, "GET", "/box/overview")).rounds[0]?.at ?? 0;
+        const device = await s.evaluate(() => localStorage.getItem("uav-school-device"));
+        const rounds = async () => (await ask(teacher.page, "GET", "/box/overview")).rounds.filter((r) => r.device === device).length, had = await rounds(); // of this student's browser alone
         await Promise.all([s.waitForEvent("load"), s.getByRole("button", { name: t["box.leave.go"] }).click()]);
         check(await seen(s.getByText(says("box.left", { n: 1 }))), `${name}: the sign-in page says: ${says("box.left", { n: 1 })}`);
-        const sent = (await ask(teacher.page, "GET", "/box/overview")).rounds.filter((r) => new Date(r.at) > new Date(at));
-        check(sent.length === 0, `${name}: nothing was sent in his name in the moment of signing out`);
+        check(await rounds() === had, `${name}: nothing was sent in his name in the moment of signing out`);
         check(await s.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("uav-mine-") || k.includes("stand-in")).length) === 0, `${name}: nothing of the person stays in the tab`);
         await picture(s, `${file}-5-left`);
         const as = async (who) => { // another person at the same PC
