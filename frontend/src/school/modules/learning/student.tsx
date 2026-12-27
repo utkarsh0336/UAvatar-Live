@@ -173,6 +173,8 @@ export function Play({ params, me }: { params: Record<string, string>; me: Me })
   if (!data || !q) return error ? <><PageHead title={t("learning.play.title")} /><Wrong error={error} again={again} /></> : <Busy />;
   const left = data.until ? new Date(data.until).getTime() - (tick + offset.current) : null;
   const over = left !== null && left <= 0;
+  // never more minutes than he has: the clocks of the device and the service differ by a second, and "11 minutes left" of ten would be wrong
+  const whole = data.until && data.started_at ? Math.round((new Date(data.until).getTime() - new Date(data.started_at).getTime()) / 60000) : Infinity;
   const begin = () => call<Mine>("POST", `/learning/quizzes/${q.id}/start`).then(again, setWrong);
   const handIn = () => call<Mine>("POST", `/learning/quizzes/${q.id}/send`).then(() => (setHanding(false), tell(t("learning.play.handed_in")), again()), setWrong);
 
@@ -220,7 +222,7 @@ export function Play({ params, me }: { params: Record<string, string>; me: Me })
       {q.practice && <Notice title={t("learning.practice")} />}
       <div className="ln-play">
         <Progress label={t("learning.play.answered", { n: done, of: q.questions })} value={done} max={q.questions} />
-        {left !== null && !closed && <p className={`ln-time ${left < 120000 ? "ln-time--short" : ""}`} role="timer" aria-live={left < 120000 ? "polite" : "off"}>{t("learning.play.left", { n: Math.max(1, Math.ceil(left / 60000)) })}</p>}
+        {left !== null && !closed && <p className={`ln-time ${left < 120000 ? "ln-time--short" : ""}`} role="timer" aria-live={left < 120000 ? "polite" : "off"}>{t("learning.play.left", { n: Math.max(1, Math.min(whole, Math.ceil(left / 60000))) })}</p>}
         {q.minutes && left === null && !closed && q.place === "home" && <p className="ln-time">{t("learning.no_clock")}</p>}
         {over && <Notice kind="warning" title={t("learning.play.over")} />}
         {q.sent && <Notice kind="good" title={t("learning.play.handed_in")}><p>{t("learning.play.no_marks_yet")}</p><a className="uav-btn uav-btn--secondary" href={link("/learning/mine")}>{t("learning.play.back")}</a></Notice>}

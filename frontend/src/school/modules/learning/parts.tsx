@@ -54,7 +54,8 @@ export interface Marked {
     wanted?: string;
     written?: string;
     reason?: "two_ways" | "too_big" | "unreadable" | "unsure";
-    late?: { reason: "time" | "closed" | "handed_in"; made: number | null; allowed: number | null; arrived: number | null; suggested: string };
+    /** made, allowed, arrived: only for a teacher of the class. Who has more time the office does not learn. */
+    late?: { reason: "time" | "closed" | "handed_in"; made?: number | null; allowed?: number | null; arrived?: number | null; suggested: string };
   };
   note: string;
   by: string | null;

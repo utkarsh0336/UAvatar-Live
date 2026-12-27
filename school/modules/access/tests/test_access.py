@@ -1,10 +1,13 @@
 """Module 8: each person's own help. Tried with every role, the wrong class, the wrong school, wrong input, and straight against the database."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import psycopg
 import pytest
 
-from school import db
+from school import db, demo
+from school.modules.access import api as access_api
 from school.modules.access import offers
 from school.offers import ask
 from school.people import by_email
@@ -60,7 +63,7 @@ def test_a_student_chooses_and_it_follows_him(client, as_, clean):
     with db.school(me) as c:
         assert c.execute("select count(*) as n from access.setting where person_id = %s", (me.id,)).fetchone()["n"] == 1
         audit = c.execute("select what, target, detail from core.audit where person_id = %s order by n desc limit 1", (me.id,)).fetchone()
-    assert audit == {"what": "access.chosen", "target": me.id, "detail": {}}, "the log says that he changed it, never what: it can say something about his health"
+    assert audit == {"what": "people.settings_changed", "target": me.id, "detail": {}}, "the office reads the log: it learns neither that it was help nor what"
 
 
 def test_only_what_he_changed_is_written(client, as_, clean):
@@ -101,7 +104,41 @@ def test_back_to_the_standard(client, as_, clean):
     me = person("student3@haifa")
     with db.school(me) as c:
         assert c.execute("select count(*) as n from access.setting where person_id = %s", (me.id,)).fetchone()["n"] == 0, "nothing of it stays"
+        said = c.execute("select what, detail from core.audit where person_id = %s order by n desc limit 2", (me.id,)).fetchall()
+    assert said == [{"what": "people.settings_changed", "detail": {}}] * 2, "chosen or taken back: the same neutral word"
     assert client.delete("/access/mine", headers=as_("student3@haifa")).status_code == 200, "twice is no mistake"
+
+
+def test_since_when_he_has_more_time(client, as_, clean):
+    """Module 7 asks when he chose it. Only a new choice of the time counts, not one of the letters."""
+    me = person("student3@haifa")
+
+    def since():
+        with db.school(me) as c:
+            return offers.more_time(c, me.id)
+    assert since() == (1.0, None)
+    client.patch("/access/mine", headers=as_("student3@haifa"), json={"more_time": 2})
+    factor, first = since()
+    assert factor == 2.0 and first
+    client.patch("/access/mine", headers=as_("student3@haifa"), json={"contrast": True, "more_time": 2})
+    assert since() == (2.0, first)
+    client.patch("/access/mine", headers=as_("student3@haifa"), json={"more_time": None})
+    assert since()[0] is None and since()[1] > first
+
+
+def test_invented_students_are_called_so(client, as_, clean, monkeypatch):
+    groups = lambda: [g["practice"] for g in client.get("/access/classes", headers=as_("teacher@haifa")).json()]  # noqa: E731
+    assert groups() == [True, True]
+    monkeypatch.setattr(access_api, "practice", lambda: False)
+    assert groups() == [False, False], "a real school"
+
+
+def test_cedar_hill_is_there_before_the_others_put_their_practice_data_in(monkeypatch):
+    """The show needs the help of its students at the very first start."""
+    order = []
+    monkeypatch.setattr("importlib.import_module", lambda name: SimpleNamespace(build=lambda: order.append(name.split(".")[2])))
+    demo.modules()
+    assert order[0] == "home" and "access" in order and order[1:] == sorted(order[1:])
 
 
 @pytest.mark.parametrize("wrong", [

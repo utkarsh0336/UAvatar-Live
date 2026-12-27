@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Brand } from "../../components/Brand";
 import { Icon } from "../../components/Icon";
-import { call, Refused, standIn } from "./api";
+import { call, leaving as lastSaved, Refused, standIn } from "./api";
 import { Leaving, MINE, nextAsk, WISH } from "./leave";
 import { Offered } from "./offers";
 import { allowed, PAGES, VISITOR, type Me } from "./pages";
@@ -15,8 +15,9 @@ const leaving = new Leaving(() => localStorage, () => fetch("/school-api/people/
 const hasLeft = () => leaving.wished && !standIn.get();
 const LEFT = "uav-school-left", toStart = () => (window.location.href = "school.html");
 
-/** Signs out: first on this device, then at the service. Without a line the sign-in page is shown and the service hears of it as soon as the line is back. */
+/** Signs out: what was just chosen is saved (module 8, at most three seconds), then first on this device, then at the service. Without a line the sign-in page is shown and the service hears of it as soon as the line is back. */
 async function leave() {
+  await lastSaved();
   leaving.wish();
   standIn.set("");
   for (const key of Object.keys(sessionStorage)) if (key.startsWith(MINE)) sessionStorage.removeItem(key);

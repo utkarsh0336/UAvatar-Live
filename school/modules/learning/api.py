@@ -234,6 +234,7 @@ class AnswerRow(BaseModel):
     given: dict[str, Any]
     way: str
     at: datetime
+    more_time: bool | None = None  # it counts only thanks to the student's more time (module 8). None: said only to a teacher of the class
     mark: Marked
     before: list[Marked]
 
@@ -522,8 +523,8 @@ def quizzes(me: Person = need("teacher", "school_admin", "student")) -> list[Qui
                                              case when z.released_at is not null then (select coalesce(sum(m.points), 0)::float from learning.answer a
                                                join lateral ({CURRENT} where m.answer_id = a.id order by m.answer_id, m.at desc) m on true where a.quiz_id = z.id and a.person_id = %(me)s) end as points) n
                              order by z.state = 'closed', z.made_at desc limit 300""", {"k": mine, "me": me.id}).fetchall()
-        factor = more_time(c, me)
-        return [r | {"more_time": factor} for r in rows]
+        his = more_time(c, me)
+        return [r | {"more_time": his_factor(c, me, r, attempt(c, me, r, his) if r["started"] and r["state"] == "open" else None, his)} for r in rows]
 
 
 @router.post("/quizzes", status_code=201)
@@ -616,32 +617,49 @@ def delete_quiz(id: UUID, me: Person = need("teacher")) -> None:
 
 # --- a student answers ----------------------------------------------------------------------------------------------------------------------------------------
 
-def more_time(c: psycopg.Connection, me: Person) -> float | None:
-    """Module 8: "more time" of this student, between 1 and 3 (1.0 = normal, also without module 8). None: no time limit for him: no clock, and his
-    answers are taken until the teacher closes the quiz (also after its due time)."""
-    settings = ask("access.settings", c, me.id, stand_in={}) or {}
-    if "more_time" in settings and settings["more_time"] is None:
+def more_time(c: psycopg.Connection, me: Person) -> tuple[float | None, datetime | None]:
+    """Module 8: "more time" of this student, between 1 and 3 (1.0 = normal, also without module 8), and since when he has it. None: no time limit for him:
+    no clock, and his answers are taken until the teacher closes the quiz (also after its due time)."""
+    factor, since = ask("access.more_time", c, me.id, stand_in=(1.0, None))
+    return factor if factor is None else min(3.0, max(1.0, factor)), since
+
+
+def before_due(quiz: dict, since: datetime | None) -> bool:
+    return not (since and quiz["due_at"] and since > quiz["due_at"])
+
+
+def attempt(c: psycopg.Connection, me: Person, quiz: dict, his: tuple | None = None) -> dict | None:
+    """His turn: `until` is his own end (None: no clock), `free`: no time limit for him. More time chosen while his time runs counts at once, and his clock only
+    ever gets longer. Chosen after his own time or the due time was over it changes nothing for this quiz: a quiz that is over does not begin again."""
+    turn = c.execute("select started_at, until, sent_at, free or (until is null and %s::int is not null) as free from learning.attempt where quiz_id = %s and person_id = %s",
+                     (quiz["minutes"], str(quiz["id"]), me.id)).fetchone()
+    if not turn:
         return None
-    try:
-        return min(3.0, max(1.0, float(settings.get("more_time") or 1.0)))
-    except (TypeError, ValueError):
-        return 1.0
+    if not turn["sent_at"]:
+        factor, since = his or more_time(c, me)
+        if before_due(quiz, since) and (turn["free"] or not since or not turn["until"] or since <= turn["until"]):
+            until = turn["until"]
+            if until and quiz["minutes"] and factor:
+                until = max(until, turn["started_at"] + timedelta(minutes=quiz["minutes"] * factor))
+            if (until, factor is None) != (turn["until"], turn["free"]):
+                turn |= {"until": until, "free": factor is None}
+                c.execute("update learning.attempt set until = %s, free = %s where quiz_id = %s and person_id = %s", (until, factor is None, str(quiz["id"]), me.id))
+    return turn | {"until": None if turn["free"] else turn["until"]}
 
 
-def attempt(c: psycopg.Connection, me: Person, quiz: dict) -> dict | None:
-    """His turn. More time chosen after he began (module 8) counts at once: his clock only ever gets longer, and it goes away when he chose no limit."""
-    turn = c.execute("select started_at, until, sent_at from learning.attempt where quiz_id = %s and person_id = %s", (str(quiz["id"]), me.id)).fetchone()
-    if turn and turn["until"] and quiz["minutes"] and not turn["sent_at"]:
-        factor = more_time(c, me)
-        turn["until"] = None if factor is None else max(turn["until"], turn["started_at"] + timedelta(minutes=quiz["minutes"] * factor))
-    return turn
+def his_factor(c: psycopg.Connection, me: Person, quiz: dict, turn: dict | None, his: tuple | None = None) -> float | None:
+    """His time for this quiz as a part of everybody's: what holds for his turn, else what he would get if he began now. None: no limit."""
+    if turn and quiz["minutes"]:
+        return None if turn["free"] else round((turn["until"] - turn["started_at"]) / timedelta(minutes=quiz["minutes"]), 2) if turn["until"] else 1.0
+    factor, since = his or more_time(c, me)
+    return factor if before_due(quiz, since) else 1.0
 
 
 def mine(c: psycopg.Connection, me: Person, quiz: dict) -> Mine:
     turn = attempt(c, me, quiz)
     up_to = quiz["shown"] if quiz["place"] == "class" and quiz["state"] == "open" else None
     given = c.execute("select question_id, given, way, at, late from learning.answer where quiz_id = %s and person_id = %s", (str(quiz["id"]), me.id)).fetchall()
-    row = QuizRow(**quiz, started=bool(turn) or bool(given), sent=bool(turn and turn["sent_at"]), more_time=more_time(c, me))
+    row = QuizRow(**quiz, started=bool(turn) or bool(given), sent=bool(turn and turn["sent_at"]), more_time=his_factor(c, me, quiz, turn))
     return Mine(quiz=row, items=items(c, quiz["id"], keys=False, up_to=up_to), answers={str(g["question_id"]): {"given": g["given"], "way": g["way"], "late": g["late"] is not None} for g in given},
                 until=turn["until"] if turn else None, started_at=turn["started_at"] if turn else None, more_time=row.more_time, now=datetime.now(UTC))
 
@@ -661,10 +679,11 @@ def start(id: UUID, me: Person = need("student")) -> Mine:
             raise Refused(409, "This quiz is not open.", code="quiz_closed")
         if not c.execute("select 1 from learning.attempt where quiz_id = %s and person_id = %s", (str(id), me.id)).fetchone():
             licensed(c, me)  # a turn begun before goes on
-        factor = more_time(c, me)
-        until = datetime.now(UTC) + timedelta(minutes=quiz["minutes"] * factor) if quiz["minutes"] and factor is not None else None
-        c.execute("insert into learning.attempt (school_id, quiz_id, person_id, until) values (%s, %s, %s, %s) on conflict (quiz_id, person_id) do nothing",
-                  (me.school_id, str(id), me.id, until))
+        factor = his_factor(c, me, quiz, None)
+        began = datetime.now(UTC)
+        until = began + timedelta(minutes=quiz["minutes"] * (factor or 1)) if quiz["minutes"] else None  # kept also without a limit: if he takes that back, this holds
+        c.execute("""insert into learning.attempt (school_id, quiz_id, person_id, started_at, until, free) values (%s, %s, %s, %s, %s, %s)
+                     on conflict (quiz_id, person_id) do nothing""", (me.school_id, str(id), me.id, began, until, factor is None))
         return mine(c, me, quiz)
 
 
@@ -687,13 +706,16 @@ def answer(id: UUID, new: AnswerIn, me: Person = need("student")) -> Saved:
         if isinstance(found, Saved):
             return found
         quiz, item, turn, given = found
-        free = quiz["due_at"] is not None and more_time(c, me) is None  # no time limit for him: the due time does not hold either
+        free = turn["free"] if turn else his_factor(c, me, quiz, None) is None  # no time limit for him: the due time does not hold either
         late = ("closed" if quiz["state"] != "open" or (quiz["due_at"] and not free and arrived > quiz["due_at"] + GRACE)
                 else "handed_in" if turn and turn["sent_at"]
                 else "time" if turn and turn["until"] and arrived > turn["until"] + GRACE else None)
-        row = c.execute("""insert into learning.answer (id, school_id, quiz_id, question_id, person_id, session_id, way, given, late, made_after)
-                           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict do nothing returning id""",
-                        (str(new.id), me.school_id, str(id), str(item["id"]), me.id, quiz["session_id"], new.way, Jsonb(given), late, new.made_after)).fetchone()
+        # it counts only thanks to his more time: for everybody else the time, or the due time, was over. His teacher sees it beside the answer.
+        longer = not late and bool((turn and quiz["minutes"] and arrived > turn["started_at"] + timedelta(minutes=quiz["minutes"]) + GRACE)
+                                   or (quiz["due_at"] and arrived > quiz["due_at"] + GRACE))
+        row = c.execute("""insert into learning.answer (id, school_id, quiz_id, question_id, person_id, session_id, way, given, late, made_after, more_time)
+                           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict do nothing returning id""",
+                        (str(new.id), me.school_id, str(id), str(item["id"]), me.id, quiz["session_id"], new.way, Jsonb(given), late, new.made_after, longer)).fetchone()
         if not row:
             if c.execute("select 1 from learning.answer where quiz_id = %s and question_id = %s and person_id = %s", (str(id), str(item["id"]), me.id)).fetchone():
                 raise Refused(409, "You have answered this question already.", code="answered")
@@ -807,18 +829,32 @@ def result(id: UUID, me: Person = need("student")) -> Result:
 
 # --- marks: the teacher's yes ---------------------------------------------------------------------------------------------------------------------------------
 
+def teaches_class(c: psycopg.Connection, me: Person, class_id: object) -> bool:
+    """In charge of this class or teaching in it: not the office, which sees every class."""
+    return bool(c.execute("""select 1 from core.class k where k.id = %(k)s and (k.in_charge = %(me)s
+                             or exists (select from core.teaches t where t.class_id = k.id and t.person_id = %(me)s))""", {"k": str(class_id), "me": me.id}).fetchone())
+
+
+def without_time(m: dict) -> dict:
+    """A mark for the office: "late" and why, without the time the student had, and when he wrote."""
+    late = (m["why"] or {}).get("late")
+    return m | {"why": m["why"] | {"late": {k: v for k, v in late.items() if k in ("reason", "suggested")}}} if late else m
+
+
 @router.get("/quizzes/{id}/marks")
 def marks(id: UUID, me: Person = need("teacher", "school_admin")) -> Marks:
+    """Which student uses more time only the teachers of the class learn (module 8). The office sees that an answer was late, never the time he had."""
     with db.school(me) as c:
         quiz = a_quiz(c, me, id)
-        answers = c.execute("""select a.id, a.person_id, a.question_id, x.n, a.given, a.way, a.at from learning.answer a
+        teaches = teaches_class(c, me, quiz["class_id"])
+        answers = c.execute("""select a.id, a.person_id, a.question_id, x.n, a.given, a.way, a.at, a.more_time from learning.answer a
                                join learning.quiz_question x on x.quiz_id = a.quiz_id and x.question_id = a.question_id where a.quiz_id = %s order by x.n, a.at""", (str(id),)).fetchall()
         history: dict[str, list[dict]] = {}
         for m in c.execute("""select m.answer_id, m.points::float as points, m.out_of::float as out_of, m.correct, m.how, m.final, m.why, m.note, p.shown_name as by, m.at
                               from learning.mark m join learning.answer a on a.id = m.answer_id left join core.person p on p.id = m.person_id
                               where a.quiz_id = %s order by m.at desc""", (str(id),)).fetchall():
-            history.setdefault(str(m["answer_id"]), []).append(m)
-        rows = [AnswerRow(**a, mark=Marked(**history[str(a["id"])][0]), before=[Marked(**m) for m in history[str(a["id"])][1:]]) for a in answers]
+            history.setdefault(str(m["answer_id"]), []).append(m if teaches else without_time(m))
+        rows = [AnswerRow(**(a if teaches else a | {"more_time": None}), mark=Marked(**history[str(a["id"])][0]), before=[Marked(**m) for m in history[str(a["id"])][1:]]) for a in answers]
         people = c.execute("""select p.id, p.shown_name as name, exists (select from learning.attempt t where t.quiz_id = %(q)s and t.person_id = p.id and t.sent_at is not null) as sent
                               from core.class_student s join core.person p on p.id = s.person_id where s.class_id = %(k)s order by p.shown_name""",
                            {"q": str(id), "k": str(quiz["class_id"])}).fetchall()
@@ -834,7 +870,7 @@ def marks(id: UUID, me: Person = need("teacher", "school_admin")) -> Marks:
 def give_mark(id: UUID, given: MarkIn, me: Person = need("teacher")) -> AnswerRow:
     """The teacher's yes to a suggestion, or a correction: a new row. The older marks stay readable."""
     with db.school(me) as c:
-        row = c.execute(f"""select a.id, a.quiz_id, a.person_id, a.question_id, x.n, a.given, a.way, a.at, t.code as topic, m.out_of, m.points as before
+        row = c.execute(f"""select a.id, a.quiz_id, a.person_id, a.question_id, x.n, a.given, a.way, a.at, a.more_time, t.code as topic, m.out_of, m.points as before
                             from learning.answer a join learning.quiz_question x on x.quiz_id = a.quiz_id and x.question_id = a.question_id
                             join learning.question q on q.id = a.question_id join learning.topic t on t.id = q.topic_id
                             join lateral ({CURRENT} where m.answer_id = a.id order by m.answer_id, m.at desc) m on true where a.id = %s""", (str(id),)).fetchone()
@@ -856,7 +892,7 @@ def give_mark(id: UUID, given: MarkIn, me: Person = need("teacher")) -> AnswerRo
 
 
 def _answer_row(c: psycopg.Connection, id: object) -> AnswerRow:
-    a = c.execute("""select a.id, a.person_id, a.question_id, x.n, a.given, a.way, a.at from learning.answer a
+    a = c.execute("""select a.id, a.person_id, a.question_id, x.n, a.given, a.way, a.at, a.more_time from learning.answer a
                      join learning.quiz_question x on x.quiz_id = a.quiz_id and x.question_id = a.question_id where a.id = %s""", (str(id),)).fetchone()
     history = c.execute("""select m.points::float as points, m.out_of::float as out_of, m.correct, m.how, m.final, m.why, m.note, p.shown_name as by, m.at
                            from learning.mark m left join core.person p on p.id = m.person_id where m.answer_id = %s order by m.at desc""", (str(id),)).fetchall()

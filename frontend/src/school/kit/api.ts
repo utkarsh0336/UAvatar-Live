@@ -97,3 +97,10 @@ export function useCall<T>(path: string) {
   }, [path, turn]);
   return { ...state, again: useCallback(() => setTurn((n) => n + 1), []) };
 }
+
+/** Before signing out: a module that still has something on its way to the service puts a promise into the event "uav-leaving" (module 8: the help just chosen). */
+export async function leaving(): Promise<void> {
+  const waits: Promise<unknown>[] = [];
+  window.dispatchEvent(new CustomEvent("uav-leaving", { detail: waits }));
+  await Promise.allSettled(waits);
+}

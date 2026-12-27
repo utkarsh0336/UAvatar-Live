@@ -65,6 +65,7 @@ interface AnswerRow {
   given: Given;
   way: string;
   at: string;
+  more_time?: boolean | null; // it counts only thanks to the more time of module 8; said only to a teacher of the class
   mark: Marked;
   before: Marked[];
 }
@@ -335,6 +336,7 @@ function MarksPanel({ q, changed, teacher }: { q: QuizOut; changed: () => void; 
                   <span className="ln-muted">{t("learning.play.n", { n: a.n })} · {named(item.topic, language)}</span>
                   <MarkPill m={a.mark} />
                   {a.way === "voice" && <Pill>{t("learning.way.voice")}</Pill>}
+                  {a.more_time && <Pill>{t("learning.marks.more_time")}</Pill>}
                 </div>
                 <Said as="p" text={item.text} lang={q.language} />
                 <div className="ln-answer"><Answered item={item} given={a.given} found={a.mark.why.found} lang={q.language} /></div>
@@ -383,7 +385,7 @@ function MachineSays({ m }: { m: Marked }) {
       {m.why.turned && m.why.turned.length > 0 && <p className="ln-muted">{t("learning.marks.turned", { n: m.why.turned.length })}</p>}
       {late && (
         <Notice kind="warning" title={t(`learning.late.${late.reason}`)}>
-          <p>{t("learning.late.times", { made: clock(late.made), allowed: clock(late.allowed), arrived: clock(late.arrived) })}</p>
+          {late.arrived !== undefined && <p>{t("learning.late.times", { made: clock(late.made), allowed: clock(late.allowed), arrived: clock(late.arrived) })}</p>}
           <p>{t("learning.late.decide")}</p>
         </Notice>
       )}

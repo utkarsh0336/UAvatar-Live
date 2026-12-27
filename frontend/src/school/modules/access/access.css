@@ -20,7 +20,8 @@
 }
 
 /* ---------- The choices ---------- */
-.uav-dialog:has(.ac-panel) { --ac-edge: min(var(--uav-s-8), 6vw); width: min(94vw, 38rem); padding: var(--ac-edge); }
+/* scroll-padding: the foot stands over the end of the dialog, so what gets the focus by keyboard stops above it */
+.uav-dialog:has(.ac-panel) { --ac-edge: min(var(--uav-s-8), 6vw); width: min(94vw, 38rem); padding: var(--ac-edge); scroll-padding-block: var(--uav-s-4) calc(9rem + var(--ac-edge)); }
 .ac-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--uav-s-5); margin-block-start: var(--uav-s-4); }
 .ac-part { display: grid; gap: var(--uav-s-3); padding-block-end: var(--uav-s-5); border-block-end: 1px solid var(--uav-border); }
 .ac-part h2 { font-size: var(--uav-fs-lg); }
@@ -39,14 +40,21 @@
 .ac-option input:checked + span { border-color: var(--uav-ink); background: var(--uav-ink); color: var(--uav-on-violet); }
 .ac-option input:focus-visible + span { box-shadow: var(--uav-focus-ring); }
 .ac-option input:disabled { cursor: default; }
+/* Windows high contrast takes the colours and the shadows away: the chosen one keeps a filled field, and the focus a line */
+@media (forced-colors: active) {
+  .ac-option input:checked + span { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .ac-option input:focus-visible + span { outline: 3px solid Highlight; outline-offset: 2px; }
+  .ac-option input:checked:focus-visible + span { outline-color: CanvasText; }
+}
 .ac-size { line-height: 1; }
-.ac-swatch { display: inline-grid; place-items: center; min-width: 2.2em; padding: 2px 6px; border-radius: var(--uav-r-sm); font-style: normal; font-weight: var(--uav-fw-bold); }
+.ac-swatch { forced-color-adjust: none; display: inline-grid; place-items: center; min-width: 2.2em; padding: 2px 6px; border-radius: var(--uav-r-sm); font-style: normal; font-weight: var(--uav-fw-bold); }
 .ac-kept { flex: 1 1 9rem; display: flex; align-items: center; gap: var(--uav-s-2); min-width: 0; color: var(--uav-muted); font-size: var(--uav-fs-sm); }
 .ac-kept svg { flex: none; }
 /* not kept yet: said in words, with a sign and a colour of its own */
 .ac-kept--waits { color: var(--uav-warning-ink); font-weight: var(--uav-fw-semibold); }
 .ac-panel__more, .ac-panel__end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); }
 .ac-panel .uav-btn { max-width: 100%; white-space: normal; }
+.ac-panel .uav-btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 /* in the dialog "Done" never scrolls away, also with 200 % text */
 .uav-dialog .ac-panel__end { position: sticky; bottom: calc(-1 * var(--ac-edge)); margin-block-end: calc(-1 * var(--ac-edge)); padding-block: var(--uav-s-3) var(--ac-edge); background: var(--uav-surface); border-block-start: 1px solid var(--uav-border); }
 
@@ -95,6 +103,11 @@ html[data-captions="off"] .cl-stage--small .cl-caption { display: none; }
 html[data-text-size="1.25"] { font-size: 125%; }
 html[data-text-size="1.5"] { font-size: 150%; }
 html[data-text-size="2"] { font-size: 200%; }
+/* what stood on one line may take two now: a button, a sign, and the page is as wide as its words need */
+html[data-text-size] :is(.ks-main, .uav-dialog) .uav-btn { max-width: 100%; white-space: normal; }
+html[data-text-size] .ks-pill { max-width: 100%; min-width: 0; white-space: normal; text-align: start; }
+html[data-text-size] .ks-main { max-width: max(1180px, 73.75rem); }
+html[data-text-size] .ks-main--narrow { max-width: max(720px, 45rem); }
 /* With large text the page needs its room earlier: the menu goes above it and a table becomes cards, as on a phone (WCAG 1.4.4, 1.4.10). */
 @media (max-width: 1100px) { html[data-text-size="1.25"] .ac-page { grid-template-columns: 1fr; } }
 /* Where the menu stays at the side, its column grows with the words in it (15.5rem is the kit's 248 px at the normal size) */

@@ -83,7 +83,8 @@ export function Panel({ close, page, student }: { close?: () => void; page?: boo
 
       {student && <p className="ac-note">{t("access.private")}</p>}
       <div className="ac-panel__more">
-        <Button onClick={() => standard({ ...said, saved: t("access.back_done") })} disabled={!chosen}>{t("access.back")}</Button>
+        {/* aria-disabled, not disabled: after the click there is nothing left to take back, and the focus of the keyboard stays here instead of falling out of the panel */}
+        <Button onClick={() => chosen && standard({ ...said, saved: t("access.back_done") })} aria-disabled={!chosen || undefined}>{t("access.back")}</Button>
         {!page && <a className="uav-btn uav-btn--ghost" href="#/access" onClick={close}>{t("access.more")}</a>}
       </div>
       {/* in the dialog this line stays in sight: whether it is kept, and the way out */}

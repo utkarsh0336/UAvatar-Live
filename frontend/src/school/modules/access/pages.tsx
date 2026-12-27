@@ -71,6 +71,7 @@ interface Group {
   id: string;
   name: string;
   students: number;
+  practice: boolean;
 }
 interface Student {
   id: string;
@@ -102,6 +103,7 @@ function Students() {
   return (
     <>
       <PageHead title={t("access.students.title")} text={t("access.students.about")} />
+      {groups?.some((g) => g.practice) && <Notice title={t("access.students.practice")} />}
       <Notice kind="info" title={t("access.students.private")} />
       <Wrong error={error} again={again} />
       {!groups && !error && <Busy />}
@@ -121,14 +123,15 @@ function Students() {
                 { title: t("access.part.captions"), cell: (r) => said.captions(r.settings) },
                 { title: t("access.text_size"), cell: (r) => (r.settings.text_size === 1 ? <span className="ac-muted">{t("access.said.standard")}</span> : percent(r.settings.text_size, language)) },
                 { title: t("access.said.contrast"), cell: (r) => yes(r.settings.contrast) },
-                { title: t("access.part.time"), cell: (r) => (r.settings.more_time === 1 ? <span className="ac-muted">{said.time(r.settings)}</span> : <Pill kind="warning">{said.time(r.settings)}</Pill>) },
+                { title: t("access.part.time"), cell: (r) => (r.settings.more_time === 1 ? <span className="ac-muted">{said.time(r.settings)}</span> : <Pill>{said.time(r.settings)}</Pill>) },
+                { title: t("access.speech.legend"), cell: (r) => (r.settings.speech === 1 ? <span className="ac-muted">{t("access.said.standard")}</span> : t(`access.speech.${String(r.settings.speech).replace(".", "_")}`)) },
                 { title: t("access.part.simple"), cell: (r) => yes(r.settings.simple) },
               ]} />
             </>
           )}
         </Card>
       )}
-      <p><a href={link("/access")}>{t("access.students.own")}</a></p>
+      <p><a className="uav-btn uav-btn--secondary" href={link("/access")}>{t("access.students.own")}</a></p>
     </>
   );
 }

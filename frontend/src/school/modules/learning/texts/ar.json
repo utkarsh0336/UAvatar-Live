@@ -379,6 +379,7 @@
   "learning.marks.turned.few": "{n} أفكار جاءت مع النفي («لا») فلا تأخذ نقطة.",
   "learning.marks.turned.many": "{n} فكرة جاءت مع النفي («لا») فلا تأخذ نقطة.",
   "learning.marks.turned.other": "{n} فكرة جاءت مع النفي («لا») فلا تأخذ نقطة.",
+  "learning.marks.more_time": "مع وقت إضافي",
   "learning.late.time": "وصلت هذه الإجابة بعد انتهاء وقت الطالب.",
   "learning.late.closed": "وصلت هذه الإجابة بعد إغلاق الاختبار أو بعد موعد التسليم.",
   "learning.late.handed_in": "وصلت هذه الإجابة بعد أن سلّم الطالب.",
