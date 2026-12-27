@@ -35,6 +35,9 @@ SWITCHES: dict[str, Function] = {
     "knowledge_office": Function(4, False, True),  # the office of the school decides what its avatars know (PDF 2.3); the owner's decision: later
 }
 IN_PLAN = [k for k, f in SWITCHES.items() if f.in_plan]
+# The owner's decision of 27 December 2026: only UAvatar decides what an avatar knows. This switch cannot be switched on until he gives the right to the school office;
+# then module 4 asks licences.switched(c, school_id, "knowledge_office") in rights.may_manage_knowledge, and this line goes.
+WAITS_FOR_OWNER = {"knowledge_office"}
 WHATS = ("session", "student", *SWITCHES)
 ENDING_DAYS = 30  # "ends soon" this many days before the end
 

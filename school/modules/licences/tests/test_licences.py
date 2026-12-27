@@ -197,6 +197,9 @@ def test_two_schools_run_side_by_side(client, as_):
     assert one["school"]["name"] == "Bergen Practice School" and len(one["months"]) == 6 and len(one["switches"]) == len(rules.SWITCHES)
     assert {s["key"]: s["allowed_by_plan"] for s in one["switches"]}["camera"] is False
     assert sum(m["sessions"] for m in one["months"]) >= 1, "the given lesson of yesterday is counted"
+    owner = client.put(f"/licences/schools/{school_id('haifa')}/switches/knowledge_office", headers=as_(ADMIN), json={"on": True})
+    assert owner.status_code == 409 and owner.json()["code"] == "owner_decides", "only the owner gives this right to the school office, later"
+    assert not allows("haifa", "knowledge_office")
 
     log = client.get("/licences/log", headers=as_(ADMIN)).json()
     assert {"plan.made", "licence.made", "switch.on"} <= {e["what"] for e in log}

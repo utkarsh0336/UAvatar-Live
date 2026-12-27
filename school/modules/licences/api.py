@@ -104,6 +104,7 @@ class Switch(BaseModel):
     guarded: bool
     on: bool
     allowed_by_plan: bool
+    waits_for_owner: bool
     changed_at: datetime | None
 
 
@@ -234,7 +235,7 @@ def _switches(c: psycopg.Connection, school_id: object, found: dict | None) -> l
     rows = {r["key"]: r for r in c.execute("select key, is_on, changed_at from licences.switch where school_id = %s", (str(school_id),)).fetchall()}
     functions = found["functions"] if found else None
     return [Switch(key=k, module=f.module, in_plan=f.in_plan, guarded=f.guarded, on=bool(rows.get(k, {}).get("is_on")),
-                   allowed_by_plan=not f.in_plan or functions is None or k in functions, changed_at=rows.get(k, {}).get("changed_at")) for k, f in rules.SWITCHES.items()]
+                   allowed_by_plan=not f.in_plan or functions is None or k in functions, waits_for_owner=k in rules.WAITS_FOR_OWNER, changed_at=rows.get(k, {}).get("changed_at")) for k, f in rules.SWITCHES.items()]
 
 
 def _overview(c: psycopg.Connection, only: object = None) -> list[School]:
@@ -378,6 +379,8 @@ def switch(id: UUID, key: Key, change: SwitchIn, me: Person = Depends(admin)) ->
         school = _school(c, id)
         found = rules.licence(c, id)
         function = rules.SWITCHES[key]
+        if change.on and key in rules.WAITS_FOR_OWNER:
+            raise Refused(409, "The owner decides this later. Until then it stays off.", code="owner_decides")
         if change.on and function.in_plan and found and key not in found["functions"]:
             raise Refused(409, "The plan of this school does not include this.", "Choose a plan that includes it first.", code="not_in_plan")
         c.execute("""insert into licences.switch (school_id, key, is_on, changed_by) values (%s, %s, %s, %s)

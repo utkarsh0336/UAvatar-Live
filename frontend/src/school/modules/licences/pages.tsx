@@ -3,7 +3,7 @@ import { call, Refused, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { BarChart, Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Progress, Select, Table, Tabs, TextInput, Wrong, tell } from "../../kit/ui";
+import { BarChart, Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Progress, Select, Table, Tabs, TextInput, Wrong, ltr, tell } from "../../kit/ui";
 import "./licences.css";
 
 /**
@@ -65,6 +65,7 @@ interface Switch {
   guarded: boolean;
   on: boolean;
   allowed_by_plan: boolean;
+  waits_for_owner: boolean;
   changed_at: string | null;
 }
 interface Line {
@@ -148,7 +149,7 @@ function StatePill({ state }: { state: State }) {
 function Stat({ value, label }: { value: string | number; label: string }) {
   const { language } = useTexts();
   return (
-    <div className="lc-stat" role="listitem">
+    <div className={`lc-stat ${typeof value === "string" ? "lc-stat--word" : ""}`} role="listitem">
       <b>{typeof value === "number" ? new Intl.NumberFormat(language).format(value) : value}</b>
       <span>{label}</span>
     </div>
@@ -456,12 +457,13 @@ function Switches({ rows, school, changed }: { rows: Switch[]; school?: string; 
               <b>{t(`licences.switch.${s.key}`)}</b>
               <span className="lc-muted">{t(`licences.switch.${s.key}.about`)}</span>
               {!s.allowed_by_plan && <span className="lc-muted">{t("licences.switch.not_in_plan")}</span>}
+              {s.waits_for_owner && <span className="lc-muted">{t("licences.switch.waits_for_owner")}</span>}
               {s.changed_at && <span className="lc-muted">{t("licences.switch.changed", { date: date(s.changed_at) })}</span>}
             </div>
             <span className="lc-actions">
               <Pill kind={s.on ? "good" : "info"}>{t(s.on ? "licences.switch.is_on" : "licences.switch.is_off")}</Pill>
               {school && (
-                <Button small kind={s.on ? "secondary" : "primary"} disabled={!s.on && !s.allowed_by_plan} onClick={() => flip(s)} aria-label={t(s.on ? "licences.switch.off_named" : "licences.switch.on_named", { name: t(`licences.switch.${s.key}`) })}>
+                <Button small kind={s.on ? "secondary" : "primary"} disabled={!s.on && (!s.allowed_by_plan || s.waits_for_owner)} onClick={() => flip(s)} aria-label={t(s.on ? "licences.switch.off_named" : "licences.switch.on_named", { name: t(`licences.switch.${s.key}`) })}>
                   {t(s.on ? "licences.switch.off" : "licences.switch.on")}
                 </Button>
               )}
@@ -590,7 +592,7 @@ function InvoicePage({ params, me }: { params: Record<string, string>; me: Me })
   const { data, error, again } = useCall<Invoice>(`/licences/invoices/${params.id}`);
   const back = me.roles.includes("platform_admin") ? "/licences" : "/licences/mine";
   if (!data) return error ? (<><a className="lc-back" href={link(back)}><Icon name="compass" size={18} />{t("licences.back")}</a><Wrong error={error} again={again} /></>) : <Busy />;
-  const line = (l: Line) => (l.kind === "plan" ? t("licences.invoice.plan_line", { plan: l.plan, seats: l.seats, months: l.months }) : l.text);
+  const line = (l: Line) => (l.kind === "plan" ? t("licences.invoice.plan_line", { plan: ltr(l.plan), seats: l.seats, months: l.months }) : l.text);
   return (
     <>
       <div className="lc-head lc-noprint">

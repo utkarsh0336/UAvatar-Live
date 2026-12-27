@@ -59,6 +59,6 @@ def build() -> list[str]:
                 bill = api.new_invoice(api.InvoiceIn(licence_id=_id(made), period_from=begin, period_to=_add_months(begin, 4 if i == 0 else 3) - timedelta(days=1),
                                                      extra=[api.Extra(text=PRACTICE_LINE, amount=amount)]), me=me)
                 if i == 0 and code == "B":
-                    api.paid(_id(bill), api.Paid(paid_on=begin + timedelta(days=20), note="Practice: marked by hand"), me=me)
+                    api.paid(_id(bill), api.Paid(paid_on=today, note="Practice: marked by hand"), me=me)
         done.append(school["name"])
     return done

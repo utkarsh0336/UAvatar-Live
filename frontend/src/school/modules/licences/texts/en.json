@@ -113,6 +113,7 @@
   "licences.switch.knowledge_office": "Knowledge by the school office",
   "licences.switch.knowledge_office.about": "The office of the school decides what its AI avatars know. Not given yet: only UAvatar decides (module 4).",
   "licences.switch.not_in_plan": "Not in the plan of this school.",
+  "licences.switch.waits_for_owner": "Waits for the owner's decision: until then only UAvatar decides what an avatar knows.",
   "licences.switch.changed": "Changed on {date}",
   "licences.switch.is_on": "On",
   "licences.switch.is_off": "Off",
@@ -200,6 +201,7 @@
   "problem.no_licence_found": "This licence does not exist.",
   "problem.not_running": "Only a licence that runs today can end today.",
   "problem.not_in_plan": "The plan of this school does not include this. Choose a plan that includes it first.",
+  "problem.owner_decides": "The owner decides this later. Until then it stays off.",
   "problem.no_invoice": "This invoice does not exist.",
   "problem.paid_already": "This invoice is marked as paid already."
 }

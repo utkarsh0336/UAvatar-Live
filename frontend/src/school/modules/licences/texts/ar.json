@@ -121,6 +121,7 @@
   "licences.switch.knowledge_office": "المعرفة بيد إدارة المدرسة",
   "licences.switch.knowledge_office.about": "تقرر إدارة المدرسة ما تعرفه شخصياتها الرمزية بالذكاء الاصطناعي. لم يُمنح بعد: UAvatar وحدها تقرر (الوحدة 4).",
   "licences.switch.not_in_plan": "غير مشمولة في خطة هذه المدرسة.",
+  "licences.switch.waits_for_owner": "ينتظر قرار المالك: حتى ذلك الحين UAvatar وحدها تقرر ما تعرفه الشخصية الرمزية.",
   "licences.switch.changed": "تغيّر في {date}",
   "licences.switch.is_on": "مفعَّل",
   "licences.switch.is_off": "متوقف",
@@ -212,6 +213,7 @@
   "problem.no_licence_found": "هذا الترخيص غير موجود.",
   "problem.not_running": "لا ينتهي اليوم إلا ترخيص ساري اليوم.",
   "problem.not_in_plan": "خطة هذه المدرسة لا تشمل هذا. اختر أولًا خطة تشمله.",
+  "problem.owner_decides": "المالك يقرر هذا لاحقًا. حتى ذلك الحين يبقى متوقفًا.",
   "problem.no_invoice": "هذه الفاتورة غير موجودة.",
   "problem.paid_already": "سُجّل دفع هذه الفاتورة من قبل."
 }

@@ -117,6 +117,7 @@
   "licences.switch.knowledge_office": "ידע בידי מזכירות בית הספר",
   "licences.switch.knowledge_office.about": "מזכירות בית הספר מחליטה מה יודעים האווטארים של בינה מלאכותית שלה. עדיין לא ניתן: רק UAvatar מחליטה (מודול 4).",
   "licences.switch.not_in_plan": "לא כלול בתוכנית של בית הספר הזה.",
+  "licences.switch.waits_for_owner": "ממתין להחלטת הבעלים: עד אז רק UAvatar מחליטה מה אווטאר יודע.",
   "licences.switch.changed": "שונה ב־{date}",
   "licences.switch.is_on": "מופעל",
   "licences.switch.is_off": "כבוי",
@@ -206,6 +207,7 @@
   "problem.no_licence_found": "הרישיון הזה לא קיים.",
   "problem.not_running": "רק רישיון שפעיל היום יכול להסתיים היום.",
   "problem.not_in_plan": "התוכנית של בית הספר לא כוללת את זה. בחרו קודם תוכנית שכוללת אותו.",
+  "problem.owner_decides": "הבעלים יחליט על כך בהמשך. עד אז זה נשאר כבוי.",
   "problem.no_invoice": "החשבונית הזאת לא קיימת.",
   "problem.paid_already": "החשבונית הזאת כבר סומנה כשולמה."
 }
