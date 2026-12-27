@@ -1,0 +1,431 @@
+"""Links to other school software (module 11, PDF section 14: school management systems, LMS and SIS, Google and Microsoft, through documented and secure APIs).
+
+    /links/keys ...        keys for other programs: the school office makes them (or UAvatar's admin, for one school), shown once, kept as a hash
+    /links/v1/...          what another program may read with a key: the school, its classes, the students and teachers of a class, the OneRoster zip
+    /links/lists ...       the student list in and out: OneRoster 1.2 (CSV in a zip) and Excel; in with a preview first, then all of it or nothing
+    /links/accounts ...    Google Workspace and Microsoft 365, prepared: the settings are kept, nothing is sent, the state says "account needed"
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+from uuid import UUID
+
+import psycopg
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, Field, field_validator
+
+from school import db, events
+from school.limits import takes_files
+from school.people import Person, need
+from school.problems import Refused
+from school.settings import port, practice
+
+from . import files, roster
+from .keys import SCOPES, make, program, state
+
+router = APIRouter()
+LIST_MB = 5  # a list of students: 5 MB as a file are tens of thousands of rows
+
+
+# ---- who decides: the office of a school for its own school; UAvatar's admin (with the second factor) for the school he chooses
+
+def _admin_ok(me: Person) -> None:
+    if me.is_a("platform_admin") and not (me.factors >= 2 or practice()):
+        raise Refused(403, "Sign in with your second factor first.", code="second_factor")
+
+
+@contextmanager
+def office(me: Person, school: UUID | None) -> Iterator[tuple[psycopg.Connection, Person]]:
+    """The connection of the school, and the person as the audit log of that school names him. A school_admin always gets his own school."""
+    if me.is_a("school_admin"):
+        with db.school(me) as c:
+            yield c, me
+        return
+    _admin_ok(me)
+    if school is None:
+        raise Refused(422, "Choose a school first.", code="no_school")
+    with db.platform() as c:
+        if not c.execute("select 1 from core.school where id = %s", (school,)).fetchone():
+            raise Refused(404, "There is no such school.", code="no_school")
+    with db.school_by_id(str(school)) as c:  # the id was checked against the list of schools above
+        yield c, replace(me, school_id=str(school))
+
+
+def _platform_note(me: Person, what: str, target: str, **detail) -> None:
+    """UAvatar's own log also says what its admin did in a school."""
+    if not me.is_a("school_admin") and me.is_a("platform_admin"):
+        with db.platform() as c:
+            events.audit(c, me, what, target, **detail)
+
+
+class School(BaseModel):
+    id: UUID
+    name: str
+
+
+@router.get("/schools")
+def schools(me: Person = need("platform_admin")) -> list[School]:
+    _admin_ok(me)
+    with db.platform() as c:
+        return c.execute("select id, name from core.school where state = 'active' order by name").fetchall()
+
+
+# ---- keys
+
+class NewKey(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    scopes: list[Literal["classes.read", "students.read", "teachers.read", "oneroster.read"]] = Field(min_length=1, max_length=4)
+    days: int = Field(default=90, ge=1, le=365)
+    per_minute: int = Field(default=60, ge=1, le=600)
+
+    @field_validator("name")
+    @classmethod
+    def plain(cls, v: str) -> str:
+        v = v.strip()
+        if not v or files.bad(v):
+            raise ValueError("a plain name")
+        return v
+
+
+class Key(BaseModel):
+    id: UUID
+    name: str
+    prefix: str
+    scopes: list[str]
+    per_minute: int
+    expires_at: datetime
+    made_by_name: str
+    made_at: datetime
+    revoked_at: datetime | None
+    revoked_by_name: str
+    revoked_why: str
+    last_used_at: datetime | None
+    uses: int
+    practice: bool
+    state: Literal["active", "ended", "revoked"]
+
+
+class MadeKey(Key):
+    key: str  # shown this once
+
+
+KEY_ROW = """select id, name, prefix, scopes, per_minute, expires_at, made_by_name, made_at, revoked_at, revoked_by_name, revoked_why, last_used_at, uses, practice
+             from links.key"""
+
+
+def _key(row: dict) -> dict:
+    return row | {"state": state(row, datetime.now(UTC))}
+
+
+@router.get("/keys")
+def all_keys(school: UUID | None = None, me: Person = need("school_admin", "platform_admin")) -> list[Key]:
+    with office(me, school) as (c, _):
+        return [_key(r) for r in c.execute(f"{KEY_ROW} order by revoked_at is not null, expires_at < now(), made_at desc").fetchall()]
+
+
+@router.post("/keys", status_code=201)
+def new_key(new: NewKey, school: UUID | None = None, me: Person = need("school_admin", "platform_admin")) -> MadeKey:
+    key, prefix, hashed = make()
+    with office(me, school) as (c, who):
+        row = c.execute("""insert into links.key (school_id, name, prefix, hash, scopes, per_minute, expires_at, made_by, made_by_name)
+                           values (%s, %s, %s, %s, %s, %s, now() + %s, %s, %s) returning id""",
+                        (who.school_id, new.name, prefix, hashed, sorted(set(new.scopes)), new.per_minute, timedelta(days=new.days), me.id, me.name)).fetchone()
+        events.audit(c, who, "key.made", str(row["id"]), name=new.name, scopes=sorted(set(new.scopes)), days=new.days, per_minute=new.per_minute,
+                     by="uavatar" if who is not me else "office")
+        made = _key(c.execute(f"{KEY_ROW} where id = %s", (row["id"],)).fetchone())
+    _platform_note(me, "key.made", str(row["id"]), school=str(school), name=new.name)
+    return made | {"key": key}
+
+
+@router.post("/keys/{id}/revoke")
+def revoke(id: UUID, school: UUID | None = None, me: Person = need("school_admin", "platform_admin")) -> Key:
+    with office(me, school) as (c, who):
+        if not c.execute("update links.key set revoked_at = now(), revoked_by_name = %s, revoked_why = 'office' where id = %s and revoked_at is null", (me.name, id)).rowcount:
+            if not c.execute("select 1 from links.key where id = %s", (id,)).fetchone():
+                raise Refused(404, "There is no such key.", code="no_key")
+        else:
+            events.audit(c, who, "key.revoked", str(id), why="office")
+        row = _key(c.execute(f"{KEY_ROW} where id = %s", (id,)).fetchone())
+    _platform_note(me, "key.revoked", str(id), school=str(school))
+    return row
+
+
+# ---- what another program reads with a key (the description for people is the page /links/docs)
+
+class V1School(BaseModel):
+    id: str
+    name: str
+    country: str
+    language: str
+
+
+class V1Class(BaseModel):
+    id: str
+    name: str
+    grade: int
+    year: str
+    students: int
+
+
+class V1Student(BaseModel):
+    id: str
+    outside_id: str
+    given_name: str
+    family_name: str
+    seat: str
+
+
+class V1Teacher(BaseModel):
+    id: str
+    name: str
+    subject: str
+
+
+UID = re.compile(r"^C-[0-9A-Z]{4}-[0-9A-Z]{4}$")
+
+
+def _class(c: psycopg.Connection, uid: str) -> dict:
+    """A class of the key's own school, by its U Avatar ID. A class of another school is not there, whatever its ID."""
+    row = c.execute("select id from core.class where uid = %s", (uid.upper(),)).fetchone() if UID.match(uid.upper()) else None
+    if not row:
+        raise Refused(404, "There is no such class.", code="no_class")
+    return row
+
+
+CLASSES = """select k.uid as id, k.name, k.grade, y.name as year, (select count(*) from core.class_student s join core.person p on p.id = s.person_id
+             where s.class_id = k.id and p.left_on is null) as students from core.class k join core.year y on y.id = k.year_id"""
+
+
+@router.get("/v1/school")
+def v1_school(me: Person = Depends(program("classes.read"))) -> V1School:
+    with db.school(me) as c:
+        return c.execute("select uid as id, name, country, language from core.school").fetchone()
+
+
+@router.get("/v1/classes")
+def v1_classes(me: Person = Depends(program("classes.read"))) -> list[V1Class]:
+    with db.school(me) as c:
+        return c.execute(f"{CLASSES} order by y.starts_on desc, k.grade, k.name limit 1000").fetchall()
+
+
+@router.get("/v1/classes/{uid}")
+def v1_class(uid: str, me: Person = Depends(program("classes.read"))) -> V1Class:
+    with db.school(me) as c:
+        return c.execute(f"{CLASSES} where k.id = %s", (_class(c, uid)["id"],)).fetchone()
+
+
+@router.get("/v1/classes/{uid}/students")
+def v1_students(uid: str, me: Person = Depends(program("students.read"))) -> list[V1Student]:
+    with db.school(me) as c:
+        return c.execute("""select p.uid as id, coalesce(o.sourced_id, p.uid) as outside_id, p.given_name, p.family_name, s.seat
+                            from core.class_student s join core.person p on p.id = s.person_id left join links.outside o on o.person_id = p.id
+                            where s.class_id = %s and p.left_on is null order by p.family_name, p.given_name, p.uid limit 1000""", (_class(c, uid)["id"],)).fetchall()
+
+
+@router.get("/v1/classes/{uid}/teachers")
+def v1_teachers(uid: str, me: Person = Depends(program("teachers.read"))) -> list[V1Teacher]:
+    with db.school(me) as c:
+        return c.execute("""select p.uid as id, p.shown_name as name, j.name as subject from core.teaches t join core.person p on p.id = t.person_id
+                            join core.subject j on j.id = t.subject_id where t.class_id = %s and p.left_on is null order by p.shown_name, j.name""",
+                         (_class(c, uid)["id"],)).fetchall()
+
+
+def _file(data: bytes, name: str, media: str) -> Response:
+    return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+ZIP, XLSX = "application/zip", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get("/v1/oneroster.zip", response_class=Response, responses={200: {"content": {ZIP: {}}}})
+def v1_oneroster(me: Person = Depends(program("oneroster.read"))) -> Response:
+    with db.school(me) as c:
+        data = files.write_oneroster(roster.read_school(c))
+        events.audit(c, me, "roster.exported", me.school_id, format="oneroster", by="key")
+    return _file(data, "oneroster.zip", ZIP)
+
+
+# ---- the student list in and out, for the school office
+
+class Lists(BaseModel):
+    students: int
+    classes: int
+    years: int
+    current_year: str
+    linked: int  # students with the id of another program
+    last_import: datetime | None
+
+
+@router.get("/lists")
+def lists(me: Person = need("school_admin")) -> Lists:
+    with db.school(me) as c:
+        row = c.execute("""select (select count(*) from core.person where kind = 'student' and left_on is null) as students, (select count(*) from core.class) as classes,
+                                  (select count(*) from core.year) as years, (select count(*) from links.outside where kind = 'person') as linked,
+                                  (select max(at) from core.audit where what = 'roster.imported') as last_import""").fetchone()
+        return row | {"current_year": roster.current_year(c)}
+
+
+@router.get("/lists/oneroster.zip", response_class=Response, responses={200: {"content": {ZIP: {}}}})
+def oneroster_out(me: Person = need("school_admin")) -> Response:
+    with db.school(me) as c:
+        data = files.write_oneroster(roster.read_school(c))
+        events.audit(c, me, "roster.exported", me.school_id, format="oneroster")
+    return _file(data, "oneroster.zip", ZIP)
+
+
+@router.get("/lists/students.xlsx", response_class=Response, responses={200: {"content": {XLSX: {}}}})
+def excel_out(language: Literal["en", "he", "ar"] = "en", me: Person = need("school_admin")) -> Response:
+    with db.school(me) as c:
+        data = files.write_excel(roster.read_school(c), language)
+        events.audit(c, me, "roster.exported", me.school_id, format="excel")
+    return _file(data, "students.xlsx", XLSX)
+
+
+async def _read(file: UploadFile) -> bytes:
+    data = await file.read(LIST_MB * 1024 * 1024 + 1)
+    if len(data) > LIST_MB * 1024 * 1024:
+        raise Refused(413, f"This is more than {LIST_MB} MB at once.", "Send fewer or smaller files.", code="body_too_large")
+    if not data:
+        raise Refused(422, "This file is empty.", code="file_empty")
+    return data
+
+
+def _plan(c: psycopg.Connection, data: bytes) -> tuple[roster.Plan, str, str]:
+    kind = files.kind_of(data)
+    faults = files.Faults()
+    r = files.read_oneroster(data, faults) if kind == "oneroster" else files.read_excel(data, faults, roster.current_year(c))
+    return roster.plan(c, r, kind, faults), kind, r.where
+
+
+@router.post("/lists/preview")
+@takes_files(megabytes=LIST_MB)
+async def preview(file: UploadFile = File(...), me: Person = need("school_admin")) -> dict:
+    """What the list would change, and every fault by file or sheet, row and column. Nothing is saved."""
+    data = await _read(file)
+    with db.school(me) as c:
+        p, kind, where = _plan(c, data)
+        return p.shown(kind, where)
+
+
+@router.post("/lists/import")
+@takes_files(megabytes=LIST_MB)
+async def bring_in(file: UploadFile = File(...), plan: str = Form(..., max_length=64), me: Person = need("school_admin")) -> dict:
+    """The same file once more, with the mark of its preview: all of it or nothing. If the school changed since the preview, nothing happens."""
+    data = await _read(file)
+    with db.school(me) as c:
+        p, kind, where = _plan(c, data)
+        if p.faults:
+            raise Refused(422, f"The list has {len(p.faults)} faults. Nothing was saved.", "Look at the preview, repair the file and send it again.", code="list_faults")
+        if p.mark != plan:
+            raise Refused(409, "Since the preview, something has changed. Nothing was saved.", "Look at the preview again.", code="list_changed")
+        return {"counts": roster.apply(c, me, p, kind), "kind": kind, "where": where}
+
+
+# ---- Google and Microsoft, prepared
+
+PROVIDERS = ("google", "microsoft")
+
+
+class Account(BaseModel):
+    provider: Literal["google", "microsoft"]
+    state: Literal["account_needed"]
+    domain: str
+    tenant: str
+    client_id: str
+    sign_in: bool
+    rosters: bool
+    classes: bool
+    saved_by_name: str
+    saved_at: datetime | None
+    redirect: str  # the address that the owner enters at Google or Microsoft; on a server always https
+
+
+class AccountSettings(BaseModel):
+    domain: str = Field(default="", max_length=253)
+    tenant: str = Field(default="", max_length=36)
+    client_id: str = Field(default="", max_length=200)
+    sign_in: bool = False
+    rosters: bool = False
+    classes: bool = False
+
+    @field_validator("domain", "tenant", "client_id")
+    @classmethod
+    def trimmed(cls, v: str) -> str:
+        v = v.strip()
+        if files.bad(v) or " " in v:
+            raise ValueError("no spaces or control signs")
+        return v
+
+
+DOMAIN = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+GOOGLE_CLIENT = re.compile(r"^[0-9]{6,30}-[0-9a-z]{10,64}\.apps\.googleusercontent\.com$")
+
+
+def _redirect(request: Request, provider: str) -> str:
+    """Where Google or Microsoft would send a person back after signing in. On a PC the own address; a server has only https."""
+    host = request.headers.get("host", f"127.0.0.1:{port()}")
+    return f"{'http' if practice() else 'https'}://{host}/links/accounts/{provider}/back"
+
+
+def _accounts(c: psycopg.Connection, request: Request) -> list[dict]:
+    rows = {r["provider"]: r for r in c.execute("select provider, state, domain, tenant, client_id, sign_in, rosters, classes, saved_by_name, saved_at from links.account").fetchall()}
+    empty = {"state": "account_needed", "domain": "", "tenant": "", "client_id": "", "sign_in": False, "rosters": False, "classes": False, "saved_by_name": "", "saved_at": None}
+    return [{"provider": p, **(rows.get(p) or empty), "redirect": _redirect(request, p)} for p in PROVIDERS]
+
+
+@router.get("/accounts")
+def accounts(request: Request, me: Person = need("school_admin")) -> list[Account]:
+    with db.school(me) as c:
+        return _accounts(c, request)
+
+
+@router.put("/accounts/{provider}")
+def save_account(provider: Literal["google", "microsoft"], settings: AccountSettings, request: Request, me: Person = need("school_admin")) -> Account:
+    """Only kept: nothing is sent to Google or Microsoft, and the state stays "account needed" until the owner has made the free developer entry."""
+    domain, tenant, client = settings.domain.lower(), settings.tenant.lower(), settings.client_id
+    if domain and not DOMAIN.match(domain):
+        raise Refused(422, "This is not a domain like school.example.org.", code="bad_domain", )
+    if tenant and (provider != "microsoft" or not GUID.match(tenant)):
+        raise Refused(422, "The tenant of Microsoft is a GUID like 00000000-0000-0000-0000-000000000000.", code="bad_tenant")
+    if client and not (GOOGLE_CLIENT.match(client) if provider == "google" else GUID.match(client.lower())):
+        raise Refused(422, "This is not a client ID of this provider.", code="bad_client")
+    with db.school(me) as c:
+        c.execute("""insert into links.account (school_id, provider, domain, tenant, client_id, sign_in, rosters, classes, saved_by_name, saved_at)
+                     values (%s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+                     on conflict (school_id, provider) do update set domain = excluded.domain, tenant = excluded.tenant, client_id = excluded.client_id,
+                       sign_in = excluded.sign_in, rosters = excluded.rosters, classes = excluded.classes, saved_by_name = excluded.saved_by_name, saved_at = now()""",
+                  (me.school_id, provider, domain, tenant, client if provider == "google" else client.lower(), settings.sign_in, settings.rosters, settings.classes, me.name))
+        events.audit(c, me, "account.saved", provider, domain=domain, tenant=tenant, client_id=bool(client), sign_in=settings.sign_in, rosters=settings.rosters, classes=settings.classes)
+        return next(a for a in _accounts(c, request) if a["provider"] == provider)
+
+
+# ---- the start page of this part
+
+class Overview(BaseModel):
+    keys_active: int
+    keys_all: int
+    students: int
+    classes: int
+    accounts_needed: int
+    example_class: str  # a class of this school for the examples of the description
+    address: str  # where another program sends its calls
+
+
+@router.get("/overview")
+def overview(request: Request, school: UUID | None = None, me: Person = need("school_admin", "platform_admin")) -> Overview:
+    with office(me, school) as (c, _):
+        row = c.execute("""select (select count(*) from links.key where revoked_at is null and expires_at > now()) as keys_active, (select count(*) from links.key) as keys_all,
+                                  (select count(*) from core.person where kind = 'student' and left_on is null) as students, (select count(*) from core.class) as classes,
+                                  (select count(*) from links.account where state = 'account_needed') as saved,
+                                  coalesce((select k.uid from core.class k join core.year y on y.id = k.year_id order by y.starts_on desc, k.grade, k.name limit 1), '') as example_class""").fetchone()
+    return {**row, "accounts_needed": len(PROVIDERS), "address": f"http://127.0.0.1:{port()}" if practice() else f"https://{request.headers.get('host', '')}"}
+
+
+__all__ = ["router", "SCOPES"]
