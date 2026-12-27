@@ -339,5 +339,7 @@
   "studio.ready.practice": "Trained in practice: the movements, the face and the voice are stand-ins.",
   "studio.real.needs": "A real training cannot start on this PC: it needs a rented GPU and UAvatar's yes.",
   "studio.real.now": "What you can do now: the practice training, here and free, and ask for a real training; UAvatar's answer then stands on this page.",
-  "studio.ready.now": "What you can do now: listen to it, look at its movements, and change its name, language and speed below."
+  "studio.ready.now": "What you can do now: listen to it, look at its movements, and change its name, language and speed below.",
+  "studio.state.ready_practice": "Ready (practice)",
+  "studio.example.none": "Its movements come with a later training."
 }

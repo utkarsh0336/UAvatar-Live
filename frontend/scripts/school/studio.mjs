@@ -164,6 +164,18 @@ try {
   await go(student, `/studio`);
   ok("a student has no studio", await student.getByText("You do not have the right for this page.").isVisible());
   await student.context().close();
+  const cedar = await open("teacher@cedar", "he");
+  await go(cedar, "/studio");
+  await cedar.waitForTimeout(800);
+  if (await cedar.locator(".sd-card:not(.sd-card--example)").count()) {
+    ok("the show: teacher@cedar finds one own avatar, finished in practice", (await cedar.locator(".sd-card:not(.sd-card--example)").count()) === 1 && await cedar.locator(".sd-card:not(.sd-card--example)").getByText("מוכן (תרגול)").isVisible());
+    ok("the show: the example of the app beside it, never 'failed'", await cedar.locator(".sd-card--example").isVisible() && !/failed|נכשל/i.test(await cedar.locator(".sd-card--example").innerText()));
+    await shot(cedar, "16-cedar-he");
+    await go(cedar, "/studio/example");
+    await cedar.waitForTimeout(800);
+    await shot(cedar, "17-example-he");
+  }
+  await cedar.context().close();
 
   for (const language of ["he", "ar"]) {
     for (const [screen, viewport] of [["computer", { width: 1366, height: 768 }], ["phone", { width: 390, height: 844 }]]) {
@@ -172,10 +184,10 @@ try {
       await there.waitForTimeout(1200);
       ok(`${language} ${screen}: from right to left, nothing wider than the screen`, await there.evaluate((w) => document.documentElement.dir === "rtl" && document.documentElement.scrollWidth <= w, viewport.width));
       await shot(there, `11-ready-${language}-${screen}`);
-      await go(there, "/studio");
-      await shot(there, `12-list-${language}-${screen}`);
       ok(`${language} ${screen}: the ready avatar can be played`, ((await there.evaluate(() => document.querySelector(".sd-hear .sd-play button")?.getBoundingClientRect().width)) ?? 0) >= 40);
       ok(`${language} ${screen}: the note that the voices speak English for now`, await there.locator(".sd-hear__note").isVisible());
+      await go(there, "/studio");
+      await shot(there, `12-list-${language}-${screen}`);
       await go(there, "/studio/new");
       await there.locator("input[name=person][value=real]").check();
       ok(`${language} ${screen}: the signed form with the kit's field and a form to print`, await there.locator(".sd-consent .ks-drop").isVisible() && await there.locator(".sd-consent a[href*='consent-form']").isVisible());

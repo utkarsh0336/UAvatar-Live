@@ -111,7 +111,7 @@ function AvatarCard({ a }: { a: Mine }) {
     <article className="sd-card">
       <div className="sd-card__top">
         <Face avatar={a.id} path={a.face} alt={t("studio.face_of", { name: a.name })} />
-        <span className="sd-card__state"><Pill kind={pillOf(a.state)}>{t(`studio.state.${a.state}`)}</Pill></span>
+        <span className="sd-card__state"><Pill kind={pillOf(a.state)}>{t(a.state === "ready" && a.practice ? "studio.state.ready_practice" : `studio.state.${a.state}`)}</Pill></span>
       </div>
       <div className="sd-card__body">
         <b dir="auto">{a.name}</b>
@@ -224,7 +224,7 @@ function Speed({ value, onChange, onDone }: { value: number; onChange: (n: numbe
 /* ---------- The example of the app ---------- */
 type Words = (key: string, values?: Record<string, string | number>) => string;
 /** Never "failed": how many movements passed, and that the others are being made again. */
-const moves = (t: Words, e: Example) => (e.again ? t("studio.example.moves_again", { passed: e.passed, made: e.made }) : t("studio.example.moves", { passed: e.passed, made: e.made }));
+const moves = (t: Words, e: Example) => (!e.made ? t("studio.example.none") : e.again ? t("studio.example.moves_again", { passed: e.passed, made: e.made }) : t("studio.example.moves", { passed: e.passed, made: e.made }));
 
 function ExamplePage() {
   const { t } = useTexts();
