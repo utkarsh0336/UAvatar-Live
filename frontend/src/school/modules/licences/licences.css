@@ -1,0 +1,42 @@
+/* Module 12: the page of UAvatar with all schools, and the licence of a school. Only values of theme.css; only inline-start and inline-end. */
+.lc-head { display: grid; gap: var(--uav-s-2); }
+.lc-muted { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.lc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--uav-s-3); }
+.lc-stat { display: grid; gap: var(--uav-s-1); align-content: start; padding: var(--uav-s-4) var(--uav-s-5); background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); box-shadow: var(--uav-shadow-card); }
+.lc-stat b { font-size: var(--uav-fs-2xl); line-height: 1.1; color: var(--uav-violet-700); font-variant-numeric: tabular-nums; }
+.lc-stat span { color: var(--uav-muted); font-size: var(--uav-fs-sm); }
+.lc-cell { display: grid; gap: 2px; justify-items: start; }
+.lc-cell a { color: var(--uav-violet-800); font-weight: var(--uav-fw-semibold); text-decoration: none; }
+.lc-cell a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lc-pills { display: flex; flex-wrap: wrap; gap: var(--uav-s-1); }
+.lc-actions { display: flex; flex-wrap: wrap; gap: var(--uav-s-2); }
+.lc-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--uav-s-5); align-items: start; }
+.lc-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--uav-s-2) var(--uav-s-5); margin: 0; }
+.lc-facts dt { color: var(--uav-muted); }
+.lc-facts dd { margin: 0; font-weight: var(--uav-fw-medium); }
+.lc-switches { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--uav-s-2); }
+.lc-switches li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-3) var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); background: var(--uav-bg); }
+.lc-switches li > div { display: grid; gap: 2px; min-inline-size: 0; flex: 1 1 220px; }
+.lc-switches b { font-weight: var(--uav-fw-semibold); }
+.lc-back { color: var(--uav-violet-800); font-weight: var(--uav-fw-medium); text-decoration: none; display: inline-flex; align-items: center; gap: var(--uav-s-1); min-block-size: 44px; }
+.lc-back:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lc-functions { border: 0; padding: 0; margin: 0; display: grid; gap: var(--uav-s-1); }
+.lc-functions legend { font-weight: var(--uav-fw-medium); margin-block-end: var(--uav-s-2); }
+.lc-invoice { gap: var(--uav-s-5); box-shadow: var(--uav-shadow-card); }
+.lc-invoice__top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--uav-s-4); }
+.lc-invoice__top h2 { font-size: var(--uav-fs-xl); }
+.lc-total { display: flex; justify-content: flex-end; gap: var(--uav-s-5); font-size: var(--uav-fs-lg); font-weight: var(--uav-fw-semibold); padding-block-start: var(--uav-s-3); border-block-start: 2px solid var(--uav-ink); }
+.lc-number { font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 820px) {
+  .lc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lc-stat { padding: var(--uav-s-3) var(--uav-s-4); }
+  .lc-facts { grid-template-columns: 1fr; gap: var(--uav-s-1); }
+  .lc-facts dd { margin-block-end: var(--uav-s-2); }
+}
+/* An invoice on paper: only the invoice, without menu and buttons. */
+@media print {
+  body:has(.lc-invoice) :is(.ks-header, .ks-menu, .ks-skip, .ks-messages, .lc-noprint) { display: none !important; }
+  body:has(.lc-invoice) .ks-app { display: block; }
+  body:has(.lc-invoice) .ks-main { padding: 0; max-width: none; }
+  .lc-invoice { border: 0; box-shadow: none; color: #000; }
+}
