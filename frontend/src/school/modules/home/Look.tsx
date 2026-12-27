@@ -48,7 +48,7 @@ export function LookPage(_: { me: Me }) {
               <p className="ho-eyebrow">{t("home.look.eyebrow")}</p>
               <h1>{t("home.look.title")}</h1>
             </div>
-            <p className="hl-lead">{t(data?.recording && data.clips.length ? "home.look.lead" : "home.look.lead.short")}</p>
+            <p className="hl-lead">{t(data?.film && data.recording && data.clips.length ? "home.look.lead" : "home.look.lead.short")}</p>
           </div>
           {waits ? <Busy /> : error ? <Wrong error={error} again={again} /> : data?.film ? <Film film={data.film} /> : <PracticeLesson />}
         </div>
@@ -63,7 +63,7 @@ export function LookPage(_: { me: Me }) {
 function Top({ look }: { look?: Look }) {
   const { t, language } = useTexts();
   const to = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: calm() ? "auto" : "smooth" });
-  const parts = [["hl-film", "home.look.film"], ...(look?.recording ? [["hl-talk", "home.look.talk"]] : []), ...(look?.clips.length ? [["hl-moves", "home.look.moves"]] : [])];
+  const parts = [["hl-film", look?.film ? "home.look.film" : "home.look.practice"], ...(look?.recording ? [["hl-talk", "home.look.talk"]] : []), ...(look?.clips.length ? [["hl-moves", "home.look.moves"]] : [])];
   return (
     <header className="hl-top">
       <a className="hl-top__logo" href={link("/")}><Brand tone="dark" /></a>
