@@ -59,6 +59,7 @@ The first four columns are fixed: build exactly this. The caller names the stand
 | `box.mode(c, session_id)` | M09, 9.3 | `online`, `weak` or `offline` | `"online"` |
 | `licences.allows(c, school_id, what)` | M12, 12.1 | True for `session`, `student`, `camera`, `assistant`, `api` | `True` in practice |
 | `machines.face(c, session_id)` | M15, 15.2 | `{"state": "starting", "ready", "waiting" or "none", "address": str, "wait": seconds}` | `{"state": "none", "address": "", "wait": 0}`: the practice teacher |
+| `machines.health(c, school_id)` | M15, 15.1 | `"good"`, `"warning"`, `"bad"` or `"unknown"`: the health of the services of this school, for the page of all schools (M12). `c` is a connection of `db.platform()` | `"unknown"` |
 | `safety.keep_days(kind)` | M14, 14.1 | days until deletion | `365` |
 | `languages.of(c, person_id)` | M07, 7.1 | `"en"`, `"he"` or `"ar"`: the language in which this person reads the pages and the avatar speaks with him (his choice on the page "Languages", else his own, else that of the school) | `"en"` |
 | `<module>.export_person(c, person_id)` | every module with data of a person | a dictionary with everything it holds about him | `{}` |
