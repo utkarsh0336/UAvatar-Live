@@ -32,10 +32,13 @@ export function useLesson(id: string, screen: "board" | "console" | "student", o
   const [said, setSaid] = useState<Lesson["said"]>(null);
   const [listening, setListening] = useState(false);
   const [turn, setTurn] = useState(0);
+  const told = useRef<Message | null>(null), ticked = useRef<Message | null>(null); // the last state and the last clock that the channel told
   const load = useCallback(() => {
+    const state = told.current, tick = ticked.current;
     call<Session>("GET", `/classroom/sessions/${id}`).then((s) => {
-      setSession(s);
-      setLive({ state: s.state, clock: s.clock, since: performance.now(), muted: s.muted });
+      const newer = told.current !== state ? told.current?.data : undefined; // the channel was quicker than this answer (a busy PC): the lesson has started or ended meanwhile
+      setSession(newer ? { ...s, state: newer.state as State, muted: !!newer.muted, approval: !!newer.approval } : s);
+      if (!newer) setLive((l) => ({ state: s.state, muted: s.muted, ...(ticked.current === tick ? { clock: s.clock, since: performance.now() } : { clock: l.clock, since: l.since }) }));
     }, setError);
   }, [id]);
   useEffect(load, [load, turn]);
@@ -45,11 +48,12 @@ export function useLesson(id: string, screen: "board" | "console" | "student", o
   const line = useChannel(id, screen, (m) => {
     const d = m.data;
     if (m.kind === "state") {
+      told.current = m;
       unhush(); // the service has answered: from now on the page follows the state it sent
       setLive((l) => ({ ...l, state: d.state as State, muted: !!d.muted, clock: d.clock as Clock, since: performance.now() }));
       if (d.state !== "running") setAnswer(null);
       setSession((s) => s && { ...s, state: d.state as State, muted: !!d.muted, approval: !!d.approval });
-    } else if (m.kind === "clock") setLive((l) => ({ ...l, clock: d as unknown as Clock, since: performance.now() }));
+    } else if (m.kind === "clock") (ticked.current = m), setLive((l) => ({ ...l, clock: d as unknown as Clock, since: performance.now() }));
     else if (m.kind === "muted") setLive((l) => ({ ...l, muted: !!d.on }));
     // An answer or a sentence that is over by now is not played again (a screen that comes back after a broken line).
     else if (m.kind === "answer" && (m.age ?? 0) < Number(d.seconds ?? 0)) setAnswer({ a: d as unknown as Answer, since: performance.now() - (m.age ?? 0) * 1000 });

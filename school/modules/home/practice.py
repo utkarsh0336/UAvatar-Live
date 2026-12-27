@@ -71,7 +71,11 @@ def build() -> dict | None:
         c.execute("select set_config('role', 'school_app', true), set_config('app.school', %s, true)", (school,))
         made = _school(c, school)
         c.execute("insert into home.practice (school_id, key, made) values (%s, %s, %s)", (school, KEY, Jsonb(made)))
-        return made
+    # The tables were empty a moment ago. Until the database has counted them again (it does so by itself about once a minute), the first report of the school
+    # could choose a way through 15,000 events that takes minutes: seen on a full laptop on 27 December 2026.
+    with db.pool().connection() as c:
+        c.execute("analyze")
+    return made
 
 
 def _school(c, school: str) -> dict:

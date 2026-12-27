@@ -1,0 +1,363 @@
+/**
+ * The line of this device, watched on every page (PDF A5), and the sending of what was kept (PDF A4). One for the whole tab; the sign in the header starts it.
+ *
+ *   const line = useLine();            line.mode: "online", "weak" or "offline"; line.waiting: what still waits on this device for this person
+ *   await keep(me, { to: "box", question: "box-1", answer: { choice: 2 }, session_id });   kept at once, sent when the line is there
+ *
+ * Every page that is open tells the service every few seconds that it is there and what still waits on its device (say). A page that goes silent has no line: the
+ * teacher then reads that it is away since when, not that everything is saved.
+ */
+import { useSyncExternalStore } from "react";
+import { call, Refused, standIn } from "../../kit/api";
+import { isLasting, kept } from "./kept";
+import { isDue, sendAll, uuid7, type Kept, type Outcome, type Round, type Taken } from "./outbox";
+import { add, Hold, judge, LIMITS, measure, Pause, practised, PRACTISED, type Mode, type Practice, type Probe } from "./watch";
+
+export interface Line {
+  mode: Mode;
+  /** when this mode began, Date.now() */
+  since: number;
+  /** something was lost just now, and the sign has not changed yet */
+  checking: boolean;
+  /** the middle there-and-back, in ms */
+  ms?: number;
+  /** share of the last probes lost, 0 to 1 */
+  loss: number;
+  kbps?: number;
+  /** pieces of the person signed in that still wait on this device */
+  waiting: number;
+  /** pieces the service refused: they stay, so that the person sees why */
+  refused: number;
+  /** pieces of other people who were signed in on this device: they wait until they sign in again */
+  others: number;
+  sending: boolean;
+  /** when a round last reached the service, Date.now() */
+  last?: number;
+  /** the service wants a new sign-in before it takes them */
+  signIn: boolean;
+  /** practice only: the pages of this person in this browser act as if the line were cut or slow. The line itself is there. */
+  practice: Practice;
+  /** when the practice ends by itself, Date.now() */
+  until: number;
+  /** false: this browser keeps nothing when the tab closes */
+  lasting: boolean;
+}
+
+let state: Line = { mode: "online", since: Date.now(), checking: false, loss: 0, waiting: 0, refused: 0, others: 0, sending: false, signIn: false, practice: "", until: 0, lasting: isLasting() };
+const listeners = new Set<() => void>();
+const set = (more: Partial<Line>) => {
+  if (Object.entries(more).every(([k, v]) => state[k as keyof Line] === v)) return;
+  state = { ...state, ...more };
+  listeners.forEach((l) => l());
+};
+export const useLine = () => useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => state);
+
+export interface Who {
+  uid: string;
+  roles: string[];
+}
+const BEAT = 7000; // a page speaks at least so often; the service waits 20 seconds before it calls a device away
+const PAGE = uuid7(), probes: Probe[] = [], pause = new Pause();
+const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("uav-school-box");
+let hold = new Hold("online"), who: Who | undefined, started = false, probing = false, settled = false, count = 0, probed = 0, spoke = 0, next = Infinity, shut = 0, bye = false; // next: when the first piece may be sent; bye: this person signs out
+const isStaff = () => !!who?.roles.some((r) => r === "teacher" || r === "school_admin");
+const speaks = () => !!who?.roles.some((r) => r !== "platform_admin");
+
+/** The browser's small memory for all pages; without it, this page's own. */
+const own = new Map<string, string>();
+const memory = {
+  get(key: string) {
+    try {
+      return localStorage.getItem(key) ?? own.get(key) ?? null;
+    } catch {
+      return own.get(key) ?? null;
+    }
+  },
+  set(key: string, value: string | null) {
+    if (value === null) own.delete(key);
+    else own.set(key, value);
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else (localStorage.setItem(key, value), own.delete(key));
+    } catch {
+      // then it holds for this page
+    }
+  },
+};
+const PRACTICE = (uid: string) => `uav-school-box-practice-${uid}`, SHOWN = (uid: string) => `uav-school-box-line-${uid}`;
+
+/** The name of this browser for the log of the rounds: made once, kept. */
+export function device(): string {
+  const KEY = "uav-school-device";
+  let name = memory.get(KEY);
+  if (!name) memory.set(KEY, (name = `d-${uuid7().slice(-12)}`));
+  return name;
+}
+
+/** One after the other, also between the pages of this browser. */
+const alone = (name: string, work: () => Promise<void>) => (navigator.locks ? navigator.locks.request(name, work) : work());
+
+/** Begins to watch the line, once for the tab. `me`: whose kept pieces are sent, and in whose name the page speaks; without it nobody's: after a sign-out nothing is sent. */
+export function start(me?: Who) {
+  if (me?.uid !== who?.uid) {
+    who = me;
+    bye = false;
+    settled = false;
+    spoke = 0;
+    pause.good();
+    set({ signIn: false, last: undefined });
+    follow();
+    void recount().then(() => flush());
+  }
+  if (started) return;
+  started = true;
+  window.addEventListener("online", () => void probe());
+  window.addEventListener("offline", () => void probe());
+  window.addEventListener("storage", (e) => who && e.key === PRACTICE(who.uid) && follow());
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && beat(true));
+  window.addEventListener("pagehide", goodbye);
+  window.addEventListener("pageshow", (e) => e.persisted && ((spoke = 0), beat(true)));
+  channel?.addEventListener("message", (e) => {
+    if (typeof e.data?.last === "number") set({ last: e.data.last });
+    void recount();
+  });
+  void recount();
+  // a browser lets the clock of a hidden page run once a minute, but not that of a worker: a teacher's second window must not look as if its line were cut
+  try {
+    const clock = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 1000)"], { type: "text/javascript" })));
+    clock.onmessage = () => beat();
+    clock.onerror = () => void setInterval(beat, 1000);
+  } catch {
+    setInterval(beat, 1000);
+  }
+  beat(true);
+  setTimeout(() => void keepPages(), 4000); // first what the person waits for
+}
+
+/** A reload without a line shows the page all the same: public/school-sw.js keeps the program of the pages (never what a call of the service said). */
+async function keepPages() {
+  const at = new URL("school.html", window.location.href).pathname;
+  if (!("serviceWorker" in navigator) || window.location.pathname !== at) return;
+  try {
+    await navigator.serviceWorker.register(new URL("school-sw.js", window.location.href), { scope: at });
+    const loaded = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+    const program = (r: PerformanceResourceTiming) => ["script", "link", "css", "other"].includes(r.initiatorType) && new URL(r.name).origin === window.location.origin && !/^\/(school-api|trainer|api)\//.test(new URL(r.name).pathname);
+    const keep = loaded.filter(program).map((r) => r.name);
+    (await navigator.serviceWorker.ready).active?.postMessage({ keep: [at, ...keep] });
+  } catch {
+    // a browser that does not allow it: the answers are safe, only a reload without a line shows the page of the browser
+  }
+}
+
+/** Once a second: what is due now? */
+function beat(now = false) {
+  const at = Date.now();
+  if (state.practice && state.until <= at) end();
+  if (state.practice === "cut") return; // as without line: nothing is asked and nothing is sent
+  if (now || at - probed >= (state.mode === "online" && !state.checking ? 2500 : 1000)) void probe();
+  if (at - spoke >= BEAT && state.mode !== "offline") void say();
+  if (at >= next && !state.checking && state.mode !== "offline") void flush();
+}
+
+async function probe() {
+  if (probing || state.practice === "cut") return;
+  probing = true;
+  const size = ++count % 4 === 1 ? 24_000 : 0, began = performance.now();
+  let ok = false;
+  try {
+    if (state.practice === "slow") await new Promise((later) => setTimeout(later, 900));
+    const answer = await fetch(`/school-api/box/ping?size=${size}`, { cache: "no-store", signal: AbortSignal.timeout(2500) });
+    ok = answer.ok && typeof (await answer.json()).at === "string"; // the body too: the speed counts it, and a proxy without our service has none
+  } catch {
+    ok = false;
+  }
+  probing = false;
+  probed = Date.now();
+  if ((state.practice as Practice) === "cut") return; // cut meanwhile
+  const ms = performance.now() - began;
+  add(probes, { ok, ms, kbps: ok && size ? Math.round((size * 8) / ms) : undefined }, hold.shown);
+  const was = hold.shown, raw = judge(probes, navigator.onLine);
+  const changed = hold.see(raw, probed, navigator.onLine ? LIMITS.hold : 0); // the browser itself says that there is no network: no need to wait
+  set({ ...measure(probes), checking: !ok || raw !== hold.shown, ...(changed && { mode: hold.shown, since: probed }) });
+  if (changed) {
+    settled = true;
+    if (hold.shown !== "offline") pause.good();
+    void note(was);
+  } else if (!settled && probes.length > 1 && raw === hold.shown) {
+    settled = true; // a page that opens after a cut: the last word of this person may still be "offline"
+    if (memory.get(SHOWN(who?.uid ?? "")) && memory.get(SHOWN(who?.uid ?? "")) !== hold.shown) void note(was);
+  }
+  if (ok && hold.shown === "offline") void flush({ now: true }); // the line is back, the sign follows in a moment
+}
+
+/** A change of the line, for the log of the school: once for one person, however many pages saw it. */
+async function note(was: Mode) {
+  const me = who, mode = hold.shown;
+  if (!me || !isStaff()) return;
+  const { ms, loss, kbps } = measure(probes);
+  await alone("uav-school-box-line", async () => {
+    const last = memory.get(SHOWN(me.uid));
+    if (last === mode) return;
+    memory.set(SHOWN(me.uid), mode);
+    await keep(me, { to: "line", answer: { was: (last as Mode | null) ?? was, mode, rtt_ms: ms ?? null, loss, kbps: kbps ?? null } });
+  }).catch(() => undefined);
+}
+
+const word = (open: boolean) => ({ device: device(), page: PAGE, mode: state.mode, practice: state.practice, waiting: state.waiting, refused: state.refused, open });
+
+/** "I am here, and so much still waits on this device." */
+async function say(open = true) {
+  if (!who || !speaks() || (bye && open)) return;
+  spoke = Date.now();
+  try {
+    await call("POST", "/box/here", word(open), { seconds: 5 });
+    if (state.signIn) set({ signIn: false });
+  } catch (e) {
+    if (e instanceof Refused && e.status === 401) set({ signIn: true });
+  }
+}
+/** The page is being closed. In a practised cut it says nothing, as without line. */
+function goodbye() {
+  if (!who || !speaks() || state.practice === "cut") return;
+  void fetch("/school-api/box/here", {
+    method: "POST",
+    keepalive: true,
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...(standIn.get() && { "X-Stand-In": standIn.get() }) },
+    body: JSON.stringify(word(false)),
+  }).catch(() => undefined);
+}
+/** Before a sign-out: what waits stays on this device, and the teacher hears so. Nothing is sent any more in this name, also when the sign-out ends a practised cut:
+ * the sign-in page says how many answers wait here, and that has to be true. Never longer than a moment. */
+export async function leaving() {
+  bye = true;
+  if (state.practice) end();
+  await Promise.race([say(false), new Promise((later) => setTimeout(later, 1500))]);
+}
+
+const post = (round: Round) => call<Taken>("POST", "/box/answers", round, { seconds: 10 });
+/** To the call of its own module (module 5: a quiz). A "no" of that module is shown to the person; no line, a sign-in that ran out or a mistake there is none. */
+async function toItsModule(piece: Kept): Promise<Outcome> {
+  try {
+    const said = await call<{ already?: boolean } | undefined>("POST", piece.call!, { ...piece.answer, id: piece.id }, { seconds: 20 });
+    return { state: said?.already ? "had" : "saved" };
+  } catch (e) {
+    if (!(e instanceof Refused) || e.status === 0 || e.status === 401 || e.status === 408 || e.status === 429 || e.status >= 500) throw e;
+    return { state: "refused", code: e.problem.code, say: e.problem.say };
+  }
+}
+
+/** Sends what waits, if the line lets it. `now`: without the pause after a sending that broke; `all`: also what the service could not take yet ("Send now").
+ * Two pages never send at the same time for long: a page that hangs holds the others up for half a minute at most, and the service keeps each piece once anyway. */
+export async function flush({ now = false, all = false }: { now?: boolean; all?: boolean } = {}): Promise<void> {
+  const me = who;
+  if (!me || bye || state.sending || state.practice === "cut" || (!now && !all && (state.mode === "offline" || Date.now() < pause.until))) return;
+  if (!(await kept.all()).some((k) => k.by === me.uid && (all ? !k.refused : isDue(k, Date.now())))) return;
+  if (state.sending) return;
+  const run = async () => {
+    set({ sending: true });
+    try {
+      const done = await sendAll(kept, post, me.uid, device(), state.mode, { bad: (e) => e instanceof Refused && e.status === 422, own: toItsModule, practice: state.practice, all, until: Date.now() + 20_000 });
+      if (done.failed) pause.failed(Date.now());
+      else pause.good();
+      const last = done.sent > 0 ? Date.now() : state.last;
+      set({ signIn: done.failed instanceof Refused && done.failed.status === 401, last });
+      if (done.sent > 0) channel?.postMessage({ last });
+    } finally {
+      set({ sending: false });
+      await recount();
+      channel?.postMessage({});
+      if (state.practice === "") void say(); // the teacher sees at once that nothing waits any more
+    }
+  };
+  if (!navigator.locks || (shut && Date.now() - shut > 30_000)) return ((shut = 0), run());
+  await navigator.locks.request(`uav-school-box-${me.uid}`, { ifAvailable: true }, async (lock) => {
+    if (!lock) return void (shut ||= Date.now()); // another page of this person sends
+    shut = 0;
+    await run();
+  });
+}
+
+const changes = new Set<() => void>();
+/** Calls `on` when something was kept, sent or refused on this device, also by another page. */
+export const onKept = (on: () => void) => (changes.add(on), () => void changes.delete(on));
+
+async function recount() {
+  const all = await kept.all(), mine = all.filter((k) => k.by === who?.uid);
+  next = Math.min(Infinity, ...mine.filter((k) => !k.refused).map((k) => k.later?.until ?? 0));
+  // a change of the line is a note of the page itself and no answer: it is sent too, but nobody is told that it waits
+  const count = (some: Kept[]) => some.filter((k) => k.to !== "line").length;
+  set({ waiting: count(mine.filter((k) => !k.refused)), refused: count(mine.filter((k) => k.refused)), others: count(all.filter((k) => k.by !== who?.uid && !k.refused)), lasting: isLasting() });
+  changes.forEach((on) => on());
+}
+
+export interface Piece {
+  to: string;
+  question?: string;
+  answer: Record<string, unknown>;
+  session_id?: string | null;
+  /** the call of the module itself that takes it, e.g. "/learning/quizzes/…/answers": `answer` is its body, `id` is added */
+  call?: string;
+}
+/** Keeps one piece at once on this device and sends it when the line lets it. For other modules through offers.tsx. */
+export async function keep(me: { uid: string }, piece: Piece): Promise<Kept> {
+  const made: Kept = {
+    id: uuid7(), to: piece.to, by: me.uid, session_id: piece.session_id ?? null, question: piece.question ?? "", answer: piece.answer, made_at: new Date().toISOString(),
+    waited: state.mode === "offline", ...(piece.call && { call: piece.call }),
+  };
+  await kept.put(made);
+  await recount();
+  channel?.postMessage({});
+  if (state.mode !== "offline") void flush({ now: true });
+  return made;
+}
+
+/** What this person kept on this device and is not yet in the school, or was refused. */
+export async function mine(uid: string, to = "box"): Promise<Kept[]> {
+  return (await kept.all()).filter((k) => k.by === uid && k.to === to);
+}
+/** What was refused, of every kind: the person sees why and lets it go. */
+export async function refusals(uid: string): Promise<Kept[]> {
+  return (await kept.all()).filter((k) => k.by === uid && !!k.refused);
+}
+
+/** The person lets a refused piece go. */
+export async function forget(id: string) {
+  await kept.drop([id]);
+  await recount();
+  channel?.postMessage({});
+}
+
+// ---- practice: as if the line were cut or slow
+
+/** Takes over what stands in the browser for this person: the button was pressed here, on another page, or before a reload. */
+function follow() {
+  const { what, until } = who ? practised(memory.get(PRACTICE(who.uid)), Date.now()) : { what: "" as Practice, until: 0 };
+  if (what === state.practice) return void set({ until });
+  probes.length = 0;
+  const mode: Mode = what === "cut" ? "offline" : what === "slow" ? "weak" : "online";
+  hold = new Hold(mode);
+  set({ practice: what, until, mode, since: Date.now(), checking: false, ms: undefined, kbps: undefined, loss: 0 });
+  if (what === "cut") return;
+  pause.good();
+  spoke = 0;
+  beat(true);
+  void flush({ now: true });
+}
+
+/** Practice only: this person's pages in this browser act as if the line were cut or slow; "" brings it back. It ends by itself after a quarter of an hour. */
+export function practise(what: Practice) {
+  if (!who || what === state.practice) return;
+  const me = who, was = state.mode;
+  memory.set(PRACTICE(me.uid), what ? JSON.stringify({ what, until: Date.now() + PRACTISED }) : null);
+  follow();
+  if (what === "cut") void say(); // the last word before the cut, so that the teacher reads "practice" and takes it for no outage
+  if (isStaff()) void keep(me, { to: "line", answer: { was, mode: state.mode, practice: true } });
+}
+/** The quarter of an hour is over, or the person signs out: the first page that sees it ends it for all. */
+function end() {
+  const there = who && memory.get(PRACTICE(who.uid)), me = who, was = state.mode;
+  if (who) memory.set(PRACTICE(who.uid), null);
+  follow();
+  if (there && me && isStaff()) void keep(me, { to: "line", answer: { was, mode: "online", practice: true } });
+}

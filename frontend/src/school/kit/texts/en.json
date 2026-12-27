@@ -6,6 +6,8 @@
   "kit.sign_in": "Sign in",
   "kit.visit": "Only looking? No sign-in needed:",
   "kit.sign_out": "Sign out",
+  "kit.signed_out": "You are signed out on this device.",
+  "kit.signed_out_waits": "There is no line now. As soon as it is back, this device tells the school first; then the next person can sign in here.",
   "kit.practice": "Practice mode: choose whom you stand for. All names are invented.",
   "kit.to_content": "Skip to the content",
   "kit.loading": "Loading…",
