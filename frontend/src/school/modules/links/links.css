@@ -37,7 +37,10 @@
 .lk-method { padding: 2px var(--uav-s-2); border-radius: var(--uav-r-sm); background: var(--uav-violet-700); color: #fff; font-size: var(--uav-fs-sm); font-weight: var(--uav-fw-bold); letter-spacing: 0.04em; }
 .lk-needs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2); color: var(--uav-ink-2); }
 .lk-needs code { font-family: var(--uav-mono); font-size: var(--uav-fs-sm); color: var(--uav-muted); }
-.lk-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--uav-s-4); }
+.lk-examples { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--uav-s-4); align-items: start; }
+.lk-example { display: grid; gap: var(--uav-s-2); justify-items: start; }
+.lk-example .lk-code { justify-self: stretch; margin-block-start: 0; white-space: pre-wrap; overflow-wrap: anywhere; } /* a long line breaks on the screen only: it is copied as one */
+.lk-code-name { font-family: var(--uav-mono); font-size: var(--uav-fs-sm); }
 .lk-examples > div { min-width: 0; }
 .lk-try { max-width: none; }
 .lk-answer { display: grid; gap: var(--uav-s-2); justify-items: start; }
@@ -53,6 +56,19 @@
 .lk-turn svg { transform: rotate(180deg); } /* the arrow of "upload", turned: the file comes down to this computer */
 .lk-counts { display: flex; flex-wrap: wrap; gap: var(--uav-s-2); }
 .lk-more summary { cursor: pointer; font-weight: var(--uav-fw-semibold); min-height: 44px; display: flex; align-items: center; }
+.lk-more .ks-pager { margin-block-start: var(--uav-s-3); }
+.lk-more > p { margin-block-end: var(--uav-s-2); }
+.lk-fields { display: grid; gap: var(--uav-s-2); }
+.lk-change { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--uav-s-1) var(--uav-s-2); overflow-wrap: anywhere; }
+.lk-change__was { color: var(--uav-muted); }
+[dir="rtl"] .lk-change__arrow { transform: scaleX(-1); }
+.lk-questions { display: grid; gap: var(--uav-s-4); }
+.lk-question { display: grid; gap: var(--uav-s-2); margin: 0; min-width: 0; padding: var(--uav-s-4) var(--uav-s-5); border: 1px solid var(--uav-violet-100); border-radius: var(--uav-r-lg); background: var(--uav-surface); }
+.lk-question legend { padding-inline: var(--uav-s-2); font-weight: var(--uav-fw-bold); }
+.lk-pick { padding: var(--uav-s-2) var(--uav-s-3); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); }
+.lk-pick:has(input:checked) { border-color: var(--uav-violet-700); background: var(--uav-violet-50); }
+.lk-pick input { flex: none; }
+.lk-about { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-1) var(--uav-s-3); color: var(--uav-ink-2); overflow-wrap: anywhere; }
 .lk-names { display: flex; flex-wrap: wrap; gap: var(--uav-s-2) var(--uav-s-4); margin: 0; padding-inline-start: var(--uav-s-5); }
 
 .lk-provider { display: grid; gap: var(--uav-s-3); }
@@ -61,6 +77,9 @@
 .lk-provider .ks-form { max-width: none; }
 .lk-redirect { display: grid; gap: var(--uav-s-1); padding: var(--uav-s-3) var(--uav-s-4); background: var(--uav-violet-50); border-radius: var(--uav-r-md); }
 
+@media (max-width: 900px) {
+  .lk-examples { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 560px) {
   .lk-nav { border-radius: var(--uav-r-lg); }
   .lk-sides { grid-template-columns: minmax(0, 1fr); }

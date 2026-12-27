@@ -1,36 +1,15 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { call, Refused, upload, useCall } from "../../kit/api";
+import { call, Refused, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
-import { link } from "../../kit/router";
+import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Check, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pager, pageCount, pageOf, Pill, Progress, Select, Table, TextInput, tell, Wrong } from "../../kit/ui";
-import { chosenSchool, download, MOST_BYTES, SCOPES, tryCall, type Account, type Fault, type Key, type Lists as ListFacts, type MadeKey, type Overview, type Preview, type School, type Scope } from "./parts";
+import { Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
+import { Lists } from "./lists";
+import { Nav, isAdmin, refused } from "./nav";
+import { CALLS, chosenSchool, example, NO_KEY, SCOPES, SHELLS, tryCall, type Account, type Interface, type Key, type MadeKey, type Overview, type School, type Scope, type Tried } from "./parts";
 import "./links.css";
 
 /** Module 11 (PDF section 14): keys for other programs with their description, student lists in and out (OneRoster 1.2 and Excel), Google and Microsoft prepared. */
-
-const isAdmin = (me: Me) => me.roles.includes("platform_admin") && !me.roles.includes("school_admin");
-const refused = (e: unknown) => (e instanceof Refused ? e : new Refused(0, { say: String(e), do: "", code: "mistake" }));
-
-/** The four parts of this module, as a row of links at the top of each page. */
-function Nav({ me, at }: { me: Me; at: string }) {
-  const { t } = useTexts();
-  const parts = [
-    { path: "/links", label: t("links.nav.start") },
-    { path: "/links/keys", label: t("links.nav.keys") },
-    { path: "/links/docs", label: t("links.nav.docs") },
-    ...(isAdmin(me) ? [] : [{ path: "/links/lists", label: t("links.nav.lists") }, { path: "/links/accounts", label: t("links.nav.accounts") }]),
-  ];
-  return (
-    <nav className="lk-nav" aria-label={t("links.title")}>
-      {parts.map((p) => (
-        <a key={p.path} href={link(p.path)} aria-current={p.path === at ? "page" : undefined}>
-          {p.label}
-        </a>
-      ))}
-    </nav>
-  );
-}
 
 /** UAvatar's admin chooses the school first; the office of a school always works for its own. */
 function useSchool(me: Me) {
@@ -53,40 +32,103 @@ function SchoolChoice({ s }: { s: ReturnType<typeof useSchool> }) {
   );
 }
 
+/** Why other programs cannot read this school, in plain words, and who can change it. Nothing while they can. */
+function NoInterface({ s, state }: { s: ReturnType<typeof useSchool>; state?: Interface }) {
+  const { t } = useTexts();
+  if (!state || state === "on") return null;
+  return (
+    <Notice kind="warning" title={t(`links.interface.${state}`)}>
+      <p>{t(s.admin ? "links.interface.admin_does" : "links.interface.office_does")}</p>
+      <a className="uav-btn uav-btn--secondary ks-btn--small" href={link(s.admin ? `/licences/school/${s.id}` : "/licences/mine")}>{t(s.admin ? "links.interface.open_licence" : "links.interface.open_mine")}</a>
+    </Notice>
+  );
+}
+
 // ---- the start page of this part
 
-function Start({ me }: { me: Me }) {
-  const { t } = useTexts();
-  const s = useSchool(me);
-  const { data, error, again } = useCall<Overview>(s.ready ? `/links/overview${s.query}` : "");
-  const tile = (path: string, icon: Parameters<typeof Icon>[0]["name"], title: string, text: string, state: ReactNode) => (
+function Tile({ path, icon, title, text, children }: { path: string; icon: Parameters<typeof Icon>[0]["name"]; title: string; text: string; children: ReactNode }) {
+  return (
     <a className="ks-card ks-card--link lk-tile" href={link(path)}>
       <span className="lk-tile__icon"><Icon name={icon} size={26} /></span>
       <b className="lk-tile__title">{title}</b>
       <span className="uav-muted">{text}</span>
-      <span className="lk-tile__state">{state}</span>
+      <span className="lk-tile__state">{children}</span>
     </a>
   );
+}
+
+function Start({ me }: { me: Me }) {
+  return isAdmin(me) ? <StartAdmin me={me} /> : <StartSchool me={me} />;
+}
+
+function StartSchool({ me }: { me: Me }) {
+  const { t } = useTexts();
+  const s = useSchool(me);
+  const { data, error, again } = useCall<Overview>("/links/overview");
   return (
     <>
       <Nav me={me} at="/links" />
       <PageHead title={t("links.title")} text={t("links.about")} />
-      <SchoolChoice s={s} />
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
       {data && (
-        <div className="lk-tiles">
-          {tile("/links/keys", "shield", t("links.keys.title"), t("links.start.keys"), <Pill kind={data.keys_active ? "good" : "info"}>{t("links.start.keys_active", { n: data.keys_active })}</Pill>)}
-          {tile("/links/docs", "code", t("links.docs.title"), t("links.start.docs"), <Pill>{t("links.start.docs_calls", { n: CALLS.length })}</Pill>)}
-          {!s.admin && tile("/links/lists", "upload", t("links.lists.title"), t("links.start.lists"), <Pill>{t("links.start.students", { n: data.students })}</Pill>)}
-          {!s.admin && tile("/links/accounts", "compass", t("links.accounts.title"), t("links.start.accounts"), <Pill kind="warning">{t("links.account_needed")}</Pill>)}
-        </div>
+        <>
+          <NoInterface s={s} state={data.interface} />
+          <div className="lk-tiles">
+            <Tile path="/links/keys" icon="shield" title={t("links.keys.title")} text={t("links.start.keys")}>
+              {data.interface === "on" ? <Pill kind={data.keys_active ? "good" : "info"}>{t("links.start.keys_active", { n: data.keys_active })}</Pill> : <Pill kind="warning">{t("links.interface.short_no")}</Pill>}
+            </Tile>
+            <Tile path="/links/docs" icon="code" title={t("links.docs.title")} text={t("links.start.docs")}><Pill>{t("links.start.docs_calls", { n: CALLS.length })}</Pill></Tile>
+            <Tile path="/links/lists" icon="upload" title={t("links.lists.title")} text={t("links.start.lists")}><Pill>{t("links.start.students", { n: data.students })}</Pill></Tile>
+            <Tile path="/links/accounts" icon="compass" title={t("links.accounts.title")} text={t("links.start.accounts")}><Pill kind="warning">{t("links.account_needed")}</Pill></Tile>
+          </div>
+        </>
       )}
       <Card title={t("links.start.next_title")}>
         <ul className="lk-later">
           <li>{t("links.start.next_sign_in")}</li>
           <li>{t("links.start.next_lti")}</li>
         </ul>
+      </Card>
+    </>
+  );
+}
+
+/** For UAvatar's admin, who has no school of his own: which schools other programs may read, and what is his to do. Numbers only. */
+function StartAdmin({ me }: { me: Me }) {
+  const { t, date, language } = useTexts();
+  const { data, error, again } = useCall<School[]>("/links/schools");
+  const keysOf = (s: School) => (chosenSchool.set(s.id), go("/links/keys"));
+  return (
+    <>
+      <Nav me={me} at="/links" />
+      <PageHead title={t("links.admin.title")} text={t("links.admin.about")} />
+      <Wrong error={error} again={again} />
+      {!data && !error && <Busy />}
+      {data && (
+        <Card title={t("links.admin.schools", { n: data.length })}>
+          <Table
+            title={t("links.admin.title")}
+            rows={data}
+            rowKey={(s) => s.id}
+            columns={[
+              { title: t("links.school"), cell: (s) => <b dir="auto">{s.name}</b> },
+              { title: t("links.admin.interface"), cell: (s) => <a href={link(`/licences/school/${s.id}`)}><Pill kind={s.interface === "on" ? "good" : "warning"}>{t(`links.interface.short_${s.interface}`)}</Pill></a> },
+              { title: t("links.admin.keys_active"), cell: (s) => new Intl.NumberFormat(language).format(s.keys_active), number: true },
+              { title: t("links.keys.last_use"), cell: (s) => (s.last_used_at ? date(s.last_used_at, { dateStyle: "medium", timeStyle: "short" }) : t("links.keys.never")) },
+              { title: t("links.admin.linked"), cell: (s) => t(s.linked ? "links.admin.yes" : "links.admin.no") },
+              { title: t("links.keys.do"), cell: (s) => <Button small kind="ghost" onClick={() => keysOf(s)} aria-label={t("links.admin.keys_of", { name: s.name })}>{t("links.nav.keys")}</Button> },
+            ]}
+          />
+          <p className="uav-muted uav-small">{t("links.admin.lists")}</p>
+        </Card>
+      )}
+      <div className="lk-tiles">
+        <Tile path="/links/docs" icon="code" title={t("links.docs.title")} text={t("links.start.docs")}><Pill>{t("links.start.docs_calls", { n: CALLS.length })}</Pill></Tile>
+      </div>
+      <Card title={t("links.accounts.owner_title")}>
+        <Notice kind="warning" title={t("links.account_needed")}><p>{t("links.admin.needed")}</p></Notice>
+        <OwnerSteps />
       </Card>
     </>
   );
@@ -99,9 +141,11 @@ function scopeName(t: (k: string) => string, scope: Scope) {
 }
 
 function Keys({ me }: { me: Me }) {
-  const { t, date } = useTexts();
+  const { t, date, language } = useTexts();
   const s = useSchool(me);
   const { data, error, again } = useCall<Key[]>(s.ready ? `/links/keys${s.query}` : "");
+  const overview = useCall<Overview>(s.ready ? `/links/overview${s.query}` : "").data;
+  const may = overview?.interface === "on"; // a key that would not work is not made: first the page says why
   const [making, setMaking] = useState(false);
   const [made, setMade] = useState<MadeKey>();
   const [ending, setEnding] = useState<Key>();
@@ -119,9 +163,10 @@ function Keys({ me }: { me: Me }) {
     <>
       <Nav me={me} at="/links/keys" />
       <PageHead title={t("links.keys.title")} text={t("links.keys.about")}>
-        <Button kind="primary" icon="plus" disabled={!s.ready} onClick={() => setMaking(true)}>{t("links.keys.new")}</Button>
+        <Button kind="primary" icon="plus" disabled={!may} onClick={() => setMaking(true)}>{t("links.keys.new")}</Button>
       </PageHead>
       <SchoolChoice s={s} />
+      <NoInterface s={s} state={overview?.interface} />
       <Notice title={t("links.keys.safe_title")}>
         <p>{t("links.keys.safe")}</p>
       </Notice>
@@ -140,7 +185,7 @@ function Keys({ me }: { me: Me }) {
                 { title: t("links.keys.made"), cell: (k) => (<span className="lk-two"><span dir="auto">{k.made_by_name}</span><span className="uav-muted uav-small">{date(k.made_at)}</span></span>) },
                 { title: t("links.keys.until"), cell: (k) => date(k.expires_at) },
                 { title: t("links.keys.last_use"), cell: (k) => when(k.last_used_at) },
-                { title: t("links.keys.uses"), cell: (k) => k.uses.toLocaleString(), number: true },
+                { title: t("links.keys.uses"), cell: (k) => new Intl.NumberFormat(language).format(k.uses), number: true },
                 { title: t("links.keys.limit"), cell: (k) => t("links.keys.per_minute", { n: k.per_minute }), number: true },
                 { title: t("links.keys.state"), cell: stateOf },
                 { title: t("links.keys.do"), cell: (k) => (k.state === "active" ? <Button small kind="ghost" onClick={() => setEnding(k)}>{t("links.keys.revoke")}</Button> : <span className="uav-muted uav-small">{k.revoked_by_name || "—"}</span>) },
@@ -148,7 +193,7 @@ function Keys({ me }: { me: Me }) {
             />
           ) : (
             <Empty title={t("links.keys.none")}>
-              <Button kind="primary" icon="plus" onClick={() => setMaking(true)}>{t("links.keys.new")}</Button>
+              {may && <Button kind="primary" icon="plus" onClick={() => setMaking(true)}>{t("links.keys.new")}</Button>}
             </Empty>
           )}
         </Card>
@@ -157,7 +202,7 @@ function Keys({ me }: { me: Me }) {
         {making && <NewKey query={s.query} done={(k) => (setMaking(false), setMade(k), again())} cancel={() => setMaking(false)} />}
       </Dialog>
       <Dialog open={!!made} title={t("links.keys.once_title")} onClose={() => setMade(undefined)}>
-        {made && <ShownOnce made={made} close={() => setMade(undefined)} />}
+        {made && <ShownOnce made={made} overview={overview} close={() => setMade(undefined)} />}
       </Dialog>
       <Dialog open={!!ending} title={t("links.keys.revoke_title")} onClose={() => setEnding(undefined)}>
         {ending && (
@@ -200,7 +245,7 @@ function NewKey({ query, done, cancel }: { query: string; done: (k: MadeKey) => 
         <Select label={t("links.keys.valid_for")} name="days" defaultValue="90" options={[30, 90, 180, 365].map((d) => ({ value: String(d), label: t("links.keys.days", { n: d }) }))} />
         <Select label={t("links.keys.limit")} name="per_minute" defaultValue="60" options={[10, 60, 120, 600].map((n) => ({ value: String(n), label: t("links.keys.per_minute", { n }) }))} />
       </div>
-      <Wrong error={wrong} />
+      <Wrong error={wrong} fields={{ name: t("links.keys.name") }} />
       <div className="ks-row">
         <Button kind="primary" type="submit" disabled={busy}>{t("links.keys.make")}</Button>
         <Button onClick={cancel}>{t("kit.cancel")}</Button>
@@ -209,50 +254,81 @@ function NewKey({ query, done, cancel }: { query: string; done: (k: MadeKey) => 
   );
 }
 
-/** The key, this one time: copy it, try it, then it is gone from every screen. */
-function ShownOnce({ made, close }: { made: MadeKey; close: () => void }) {
+/** The key, this one time: copy it, try it, take an example with it; then it is gone from every screen. */
+function ShownOnce({ made, overview, close }: { made: MadeKey; overview?: Overview; close: () => void }) {
   const { t } = useTexts();
-  const [copied, setCopied] = useState(false);
-  const [tried, setTried] = useState<{ status: number; body: string }>();
-  const copy = () => navigator.clipboard?.writeText(made.key).then(() => setCopied(true), () => setCopied(false));
-  const tryIt = () => tryCall(made.scopes.includes("classes.read") ? "/classes" : "/school", made.key).then(setTried);
-  const n = tried?.status === 200 ? (JSON.parse(tried.body) as unknown[]).length : 0;
+  const [tried, setTried] = useState<Tried>();
+  const first = CALLS.find((c) => c.id === "classes" && made.scopes.includes(c.scope)) ?? CALLS.find((c) => made.scopes.includes(c.scope))!;
+  const path = first.path.replace(":id", overview?.example_class || "C-XXXX-XXXX");
+  const n = tried?.status === 200 && first.id === "classes" ? (JSON.parse(tried.body) as unknown[]).length : 0;
   return (
     <div className="lk-step">
       <Notice kind="warning" title={t("links.keys.once")} />
       <code className="lk-secret" dir="ltr" aria-label={t("links.keys.the_key")}>{made.key}</code>
       <div className="ks-row">
-        <Button kind="primary" icon="check" onClick={copy}>{copied ? t("links.keys.copied") : t("links.keys.copy")}</Button>
-        {made.scopes.includes("classes.read") && <Button icon="play" onClick={tryIt}>{t("links.keys.try")}</Button>}
+        <Copy text={made.key} label={t("links.keys.copy")} primary />
+        <Button icon="play" onClick={() => tryCall(path, made.key).then(setTried)}>{t("links.keys.try")}</Button>
         <Button onClick={close}>{t("links.keys.done")}</Button>
       </div>
-      {tried && (tried.status === 200 ? <Notice kind="good" title={t("links.keys.works", { n })} /> : <Notice kind="bad" title={t("links.docs.status", { status: tried.status })} />)}
+      {tried && (tried.status === 200 ? <Notice kind="good" title={first.id === "classes" ? t("links.keys.works", { n }) : t("links.keys.works_plain")} /> : <SaidNo tried={tried} />)}
+      <div>
+        <b>{t("links.keys.examples")}</b>
+        <Examples address={`${overview?.address ?? ""}/links/v1${path}`} secret={made.key} zip={first.id === "oneroster"} />
+      </div>
       <p className="uav-muted uav-small">{t("links.keys.once_where")}</p>
     </div>
   );
 }
 
+function Copy({ text, label, primary }: { text: string; label?: string; primary?: boolean }) {
+  const { t } = useTexts();
+  const [copied, setCopied] = useState("");
+  const copy = () => navigator.clipboard?.writeText(text).then(() => setCopied(text), () => setCopied(""));
+  return <Button kind={primary ? "primary" : "secondary"} small={!primary} icon={copied === text ? "check" : undefined} onClick={copy}>{copied === text ? t("links.keys.copied") : label ?? t("links.docs.copy")}</Button>;
+}
+
+/** A call that was refused, in plain words; its status and its code stand behind, for the one who programs. */
+function SaidNo({ tried }: { tried: Tried }) {
+  const { t } = useTexts();
+  const own = `problem.${tried.code}`, said = t(own);
+  return (
+    <Notice kind="bad" title={said === own ? t("links.docs.status", { status: tried.status }) : said}>
+      {!!tried.status && <p dir="ltr" className="lk-code-name">{tried.status} · {tried.code}</p>}
+    </Notice>
+  );
+}
+
+/** The same call for four shells, each ready to be copied as it stands. */
+function Examples({ address, secret, zip }: { address: string; secret: string; zip: boolean }) {
+  const { t } = useTexts();
+  return (
+    <Tabs
+      label={t("links.docs.example")}
+      tabs={SHELLS.map(({ id, label }) => {
+        const text = example(id, address, secret, zip);
+        return {
+          id, label,
+          panel: (
+            <div className="lk-example" data-shell={id}>
+              <pre tabIndex={0} className="lk-code" dir="ltr">{text}</pre>
+              <Copy text={text} />
+            </div>
+          ),
+        };
+      })}
+    />
+  );
+}
+
 // ---- the description of the interface
 
-interface Described {
-  id: string;
-  path: string;
-  scope: Scope;
-  example: string;
-}
-const CALLS: Described[] = [
-  { id: "school", path: "/school", scope: "classes.read", example: '{\n  "id": "H-…",\n  "name": "Haifa Practice School",\n  "country": "IL",\n  "language": "he"\n}' },
-  { id: "classes", path: "/classes", scope: "classes.read", example: '[\n  { "id": "C-…", "name": "8A", "grade": 8, "year": "2026-2027", "students": 8 }\n]' },
-  { id: "class", path: "/classes/:id", scope: "classes.read", example: '{ "id": "C-…", "name": "8A", "grade": 8, "year": "2026-2027", "students": 8 }' },
-  { id: "students", path: "/classes/:id/students", scope: "students.read", example: '[\n  { "id": "S-…", "outside_id": "S-…", "given_name": "Noam", "family_name": "Peretz", "seat": "A1" }\n]' },
-  { id: "teachers", path: "/classes/:id/teachers", scope: "teachers.read", example: '[\n  { "id": "T-…", "name": "Dana Levi", "subject": "Mathematics" }\n]' },
-  { id: "oneroster", path: "/oneroster", scope: "oneroster.read", example: "manifest, academicSessions, orgs, courses, classes, users, roles, enrollments (CSV)" },
-];
 const ANSWERS = [
   { status: 400, code: "key_in_address" },
   { status: 401, code: "key_missing" },
   { status: 401, code: "key_wrong" },
   { status: 403, code: "key_scope" },
+  { status: 403, code: "no_interface" },
+  { status: 403, code: "school_closed" },
   { status: 404, code: "no_class" },
   { status: 429, code: "key_limit" },
 ];
@@ -262,12 +338,14 @@ function Docs({ me }: { me: Me }) {
   const s = useSchool(me);
   const { data } = useCall<Overview>(s.ready ? `/links/overview${s.query}` : "");
   const base = `${data?.address ?? "http://127.0.0.1:8911"}/links/v1`;
-  const example = data?.example_class || "C-XXXX-XXXX";
-  const curl = (c: Described) => `curl -H "Authorization: Bearer $UAVATAR_KEY" \\\n  ${base}${c.path.replace(":id", example)}${c.id === "oneroster" ? " -O -J" : ""}`;
+  const klass = data?.example_class || "C-XXXX-XXXX";
+  const [secret, setSecret] = useState(""); // only in this page, until it is left
   return (
     <>
       <Nav me={me} at="/links/docs" />
       <PageHead title={t("links.docs.title")} text={t("links.docs.about")} />
+      <SchoolChoice s={s} />
+      <NoInterface s={s} state={data?.interface} />
       <Card title={t("links.docs.how_title")}>
         <ol className="lk-how">
           <li>{t("links.docs.how_key")}</li>
@@ -283,6 +361,12 @@ function Docs({ me }: { me: Me }) {
           <li>{t("links.docs.how_limit")}</li>
         </ol>
       </Card>
+      <Card title={t("links.docs.your_key")}>
+        <p className="uav-muted">{t("links.docs.your_key_about", { place: NO_KEY })}</p>
+        <div className="lk-try">
+          <TextInput label={t("links.keys.the_key")} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" name="your-key" />
+        </div>
+      </Card>
       {CALLS.map((c) => (
         <Card key={c.id}>
           <div className="lk-call">
@@ -297,11 +381,11 @@ function Docs({ me }: { me: Me }) {
             <div className="lk-examples">
               <div>
                 <span className="uav-muted uav-small">{t("links.docs.example")}</span>
-                <pre tabIndex={0} className="lk-code" dir="ltr">{curl(c)}</pre>
+                <Examples address={`${base}${c.path.replace(":id", klass)}`} secret={secret} zip={c.id === "oneroster"} />
               </div>
               <div>
                 <span className="uav-muted uav-small">{t(c.id === "oneroster" ? "links.docs.files" : "links.docs.shape")}</span>
-                <pre tabIndex={0} className="lk-code" dir="ltr">{c.example}</pre>
+                <pre tabIndex={0} className="lk-code" dir="ltr">{c.shape}</pre>
               </div>
             </div>
           </div>
@@ -319,218 +403,40 @@ function Docs({ me }: { me: Me }) {
           ]}
         />
       </Card>
-      <TryIt example={example} />
+      <TryIt klass={klass} secret={secret} onSecret={setSecret} />
     </>
   );
 }
 
 /** Try a call here with a key, as another program would: the key goes only into this one call and is kept nowhere. */
-function TryIt({ example }: { example: string }) {
+function TryIt({ klass, secret, onSecret }: { klass: string; secret: string; onSecret: (key: string) => void }) {
   const { t } = useTexts();
-  const [key, setKey] = useState("");
   const [which, setWhich] = useState("classes");
-  const [answer, setAnswer] = useState<{ status: number; body: string }>();
+  const [answer, setAnswer] = useState<Tried>();
   const [busy, setBusy] = useState(false);
   const chosen = CALLS.find((c) => c.id === which)!;
   const send = (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    tryCall(chosen.path.replace(":id", example), key).then((a) => (setBusy(false), setAnswer(a)));
+    tryCall(chosen.path.replace(":id", klass), secret).then((a) => (setBusy(false), setAnswer(a)));
   };
   return (
     <Card title={t("links.docs.try_title")}>
       <p className="uav-muted">{t("links.docs.try_about")}</p>
       <form className="ks-form lk-try" onSubmit={send}>
-        <TextInput label={t("links.keys.the_key")} type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" />
-        <Select label={t("links.docs.try_call")} value={which} onChange={(e) => setWhich(e.target.value)} options={CALLS.map((c) => ({ value: c.id, label: `GET /links/v1${c.path.replace(":id", example)}` }))} />
+        <TextInput label={t("links.keys.the_key")} type="password" value={secret} onChange={(e) => onSecret(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" />
+        <Select label={t("links.docs.try_call")} value={which} onChange={(e) => setWhich(e.target.value)} options={CALLS.map((c) => ({ value: c.id, label: `GET /links/v1${c.path.replace(":id", klass)}` }))} />
         <div className="ks-row">
-          <Button kind="primary" type="submit" icon="play" disabled={busy || !key.trim()}>{t("links.docs.try_send")}</Button>
+          <Button kind="primary" type="submit" icon="play" disabled={busy || !secret.trim()}>{t("links.docs.try_send")}</Button>
         </div>
       </form>
       {answer && (
         <div className="lk-answer" aria-live="polite">
-          {answer.status === 0 ? <Notice kind="bad" title={t("problem.no_line")} /> : <Pill kind={answer.status < 300 ? "good" : "bad"}>{t("links.docs.status", { status: answer.status })}</Pill>}
+          {answer.code ? <SaidNo tried={answer} /> : <Pill kind="good">{t("links.docs.status", { status: answer.status })}</Pill>}
           {answer.body && <pre tabIndex={0} className="lk-code lk-code--answer" dir="ltr">{answer.body}</pre>}
         </div>
       )}
     </Card>
-  );
-}
-
-// ---- student lists in and out
-
-function Lists({ me }: { me: Me }) {
-  const { t, date, language } = useTexts();
-  const facts = useCall<ListFacts>("/links/lists");
-  const [wrong, setWrong] = useState<Refused>();
-  const [file, setFile] = useState<File>();
-  const [share, setShare] = useState<number>();
-  const [preview, setPreview] = useState<Preview>();
-  const [done, setDone] = useState<Preview["counts"]>();
-  const [page, setPage] = useState(1);
-  const busy = share !== undefined;
-  const check = (f: File) => {
-    setFile(f), setPreview(undefined), setDone(undefined), setWrong(undefined), setPage(1), setShare(0);
-    upload("/links/lists/preview", [f], { name: "file", progress: setShare }).then(
-      (p) => (setShare(undefined), setPreview(p as Preview)),
-      (e) => (setShare(undefined), setWrong(refused(e))),
-    );
-  };
-  const bring = () => {
-    if (!file || !preview) return;
-    setShare(0);
-    upload("/links/lists/import", [file], { name: "file", fields: { plan: preview.plan }, progress: setShare }).then(
-      (a) => (setShare(undefined), setDone((a as { counts: Preview["counts"] }).counts), setPreview(undefined), setFile(undefined), tell(t("kit.saved")), facts.again()),
-      (e) => (setShare(undefined), setWrong(refused(e))),
-    );
-  };
-  const out = (path: string, name: string) => download(path, name).catch((e) => setWrong(refused(e)));
-  const f = facts.data;
-
-  return (
-    <>
-      <Nav me={me} at="/links/lists" />
-      <PageHead title={t("links.lists.title")} text={t("links.lists.about")} />
-      <Wrong error={facts.error} again={facts.again} />
-      {!f && !facts.error && <Busy />}
-      {f && (
-        <div className="lk-facts">
-          <Fact label={t("links.lists.students")} value={f.students} />
-          <Fact label={t("links.lists.classes")} value={f.classes} />
-          <Fact label={t("links.lists.years")} value={f.years} note={f.current_year} />
-          <Fact label={t("links.lists.linked")} value={f.linked} note={t("links.lists.linked_note")} />
-          <Fact label={t("links.lists.last_import")} value={f.last_import ? date(f.last_import, { dateStyle: "medium", timeStyle: "short" }) : t("links.keys.never")} />
-        </div>
-      )}
-      <div className="lk-sides">
-        <Card title={t("links.lists.out_title")}>
-          <p className="uav-muted">{t("links.lists.out_about")}</p>
-          <div className="lk-out">
-            <div className="lk-out__one">
-              <b>{t("links.lists.oneroster")}</b>
-              <span className="uav-muted uav-small">{t("links.lists.oneroster_about")}</span>
-              <Button icon="upload" className="lk-turn" onClick={() => out("/links/lists/oneroster.zip", "oneroster.zip")}>{t("links.lists.oneroster_get")}</Button>
-            </div>
-            <div className="lk-out__one">
-              <b>{t("links.lists.excel")}</b>
-              <span className="uav-muted uav-small">{t("links.lists.excel_about")}</span>
-              <Button icon="upload" className="lk-turn" onClick={() => out(`/links/lists/students.xlsx?language=${language}`, "students.xlsx")}>{t("links.lists.excel_get")}</Button>
-            </div>
-          </div>
-        </Card>
-        <Card title={t("links.lists.in_title")}>
-          <p className="uav-muted">{t("links.lists.in_about")}</p>
-          <FileDrop label={t("links.lists.choose")} hint={t("links.lists.choose_hint")} accept={[".zip", ".xlsx"]} max={1} maxTotal={MOST_BYTES} disabled={busy} onFiles={(files) => files[0] && check(files[0])} />
-          {busy && <Progress label={preview ? t("links.lists.saving") : t("links.lists.checking")} value={share && share < 1 ? share : undefined} />}
-        </Card>
-      </div>
-      <Wrong error={wrong} />
-      {done && (
-        <Notice kind="good" title={t("links.lists.done")}>
-          <p>{t("links.lists.done_counts", { new: done.new, changed: done.changed, back: done.back, moved: done.moved })}</p>
-        </Notice>
-      )}
-      {preview && file && (
-        <Card title={t("links.lists.preview_title", { name: file.name })}>
-          <p className="uav-muted uav-small">
-            {t(preview.kind === "oneroster" ? "links.lists.read_oneroster" : "links.lists.read_excel", { where: preview.where })}
-            {preview.source && <> {t("links.lists.source", { name: preview.source })}</>}
-          </p>
-          {preview.faults.length ? (
-            <>
-              <Notice kind="bad" title={t("links.lists.faults", { n: preview.faults.length + preview.more_faults })}>
-                <p>{t("links.lists.faults_about")}</p>
-              </Notice>
-              <Table
-                title={t("links.lists.faults_title")}
-                rows={pageOf(preview.faults, page, 25)}
-                rowKey={(x) => `${x.where}-${x.row}-${x.column}-${x.code}-${x.value}`}
-                columns={[
-                  { title: t("links.lists.where"), cell: (x) => <span dir="auto">{x.where}</span> },
-                  { title: t("links.lists.row"), cell: (x) => (x.row ? x.row : "—"), number: true },
-                  { title: t("links.lists.column"), cell: (x) => <span dir="auto">{x.column || "—"}</span> },
-                  { title: t("links.lists.what"), cell: (x) => <FaultText fault={x} /> },
-                ]}
-              />
-              {preview.faults.length > 25 && <Pager page={page} pages={pageCount(preview.faults.length, 25)} onPage={setPage} />}
-              <div className="ks-row">
-                <Button onClick={() => (setPreview(undefined), setFile(undefined))}>{t("links.lists.another")}</Button>
-              </div>
-            </>
-          ) : (
-            <Plan preview={preview} busy={busy} bring={bring} again={() => (setPreview(undefined), setFile(undefined))} />
-          )}
-        </Card>
-      )}
-    </>
-  );
-}
-
-function Fact({ label, value, note }: { label: string; value: ReactNode; note?: string }) {
-  return (
-    <div className="lk-fact">
-      <span className="uav-muted uav-small">{label}</span>
-      <b>{value}</b>
-      {note && <span className="uav-muted uav-small" dir="auto">{note}</span>}
-    </div>
-  );
-}
-
-function FaultText({ fault }: { fault: Fault }) {
-  const { t } = useTexts();
-  const own = `links.fault.${fault.code}`, said = t(own, { value: fault.value, where: fault.where, column: fault.column, row: fault.row });
-  return <span dir="auto">{said === own ? fault.say : said}</span>;
-}
-
-function Plan({ preview, busy, bring, again }: { preview: Preview; busy: boolean; bring: () => void; again: () => void }) {
-  const { t } = useTexts();
-  const c = preview.counts;
-  const nothing = !c.new && !c.changed && !c.back && !c.moved && !c.classes && !c.years;
-  const named = (p: { given: string; family: string }) => <span dir="auto">{`${p.given} ${p.family}`.trim()}</span>;
-  return (
-    <div className="lk-step">
-      <div className="lk-counts">
-        <Pill kind={c.new ? "good" : "info"}>{t("links.lists.count_new", { n: c.new })}</Pill>
-        <Pill kind={c.changed ? "warning" : "info"}>{t("links.lists.count_changed", { n: c.changed })}</Pill>
-        <Pill kind={c.back ? "warning" : "info"}>{t("links.lists.count_back", { n: c.back })}</Pill>
-        <Pill kind={c.moved ? "warning" : "info"}>{t("links.lists.count_moved", { n: c.moved })}</Pill>
-        <Pill>{t("links.lists.count_same", { n: c.same })}</Pill>
-        {!!c.classes && <Pill kind="good">{t("links.lists.count_classes", { n: c.classes })}</Pill>}
-        {!!c.years && <Pill kind="good">{t("links.lists.count_years", { n: c.years })}</Pill>}
-      </div>
-      {!!c.not_in_file && <p className="uav-muted uav-small">{t("links.lists.not_in_file", { n: c.not_in_file })}</p>}
-      {!!c.others && <p className="uav-muted uav-small">{t("links.lists.others", { n: c.others })}</p>}
-      {!!preview.new.length && (
-        <details className="lk-more" open={preview.new.length <= 10}>
-          <summary>{t("links.lists.list_new", { n: c.new })}</summary>
-          <Table title={t("links.lists.list_new", { n: c.new })} rows={preview.new.slice(0, 100)} rowKey={(p) => `${p.sid}-${p.given}-${p.family}-${p.classes.join()}`}
-            columns={[{ title: t("links.lists.name"), cell: named }, { title: t("links.lists.class"), cell: (p) => <span dir="auto">{p.classes.join(", ") || "—"}</span> }]} />
-        </details>
-      )}
-      {!!preview.changed.length && (
-        <details className="lk-more" open={preview.changed.length <= 10}>
-          <summary>{t("links.lists.list_changed", { n: c.changed })}</summary>
-          <Table title={t("links.lists.list_changed", { n: c.changed })} rows={preview.changed.slice(0, 100)} rowKey={(p) => `${p.before.given}-${p.before.family}-${p.given}`}
-            columns={[{ title: t("links.lists.before"), cell: (p) => named(p.before) }, { title: t("links.lists.after"), cell: named }]} />
-        </details>
-      )}
-      {!!preview.back.length && (
-        <details className="lk-more" open>
-          <summary>{t("links.lists.list_back", { n: c.back })}</summary>
-          <ul className="lk-names">{preview.back.map((p, i) => <li key={i}>{named(p)}</li>)}</ul>
-        </details>
-      )}
-      {!!preview.classes.length && <p className="uav-small">{t("links.lists.new_classes", { names: preview.classes.map((k) => k.name).join(", ") })}</p>}
-      {nothing ? (
-        <Notice kind="good" title={t("links.lists.nothing")} />
-      ) : (
-        <Notice title={t("links.lists.all_or_nothing")} />
-      )}
-      <div className="ks-row">
-        {!nothing && <Button kind="primary" icon="check" disabled={busy} onClick={bring}>{t("links.lists.bring")}</Button>}
-        <Button onClick={again}>{t("links.lists.another")}</Button>
-      </div>
-    </div>
   );
 }
 
@@ -554,14 +460,21 @@ function Accounts({ me }: { me: Me }) {
         </div>
       )}
       <Card title={t("links.accounts.owner_title")}>
-        <ol className="lk-how">
-          <li>{t("links.accounts.owner_1")}</li>
-          <li>{t("links.accounts.owner_2")}</li>
-          <li>{t("links.accounts.owner_3")}</li>
-          <li>{t("links.accounts.owner_4")}</li>
-        </ol>
+        <OwnerSteps />
       </Card>
     </>
+  );
+}
+
+function OwnerSteps() {
+  const { t } = useTexts();
+  return (
+    <ol className="lk-how">
+      <li>{t("links.accounts.owner_1")}</li>
+      <li>{t("links.accounts.owner_2")}</li>
+      <li>{t("links.accounts.owner_3")}</li>
+      <li>{t("links.accounts.owner_4")}</li>
+    </ol>
   );
 }
 
