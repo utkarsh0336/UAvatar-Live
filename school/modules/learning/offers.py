@@ -23,3 +23,15 @@ def export_person(c: psycopg.Connection, person_id: str) -> dict:
                          where t.person_id = %s order by t.started_at""", (str(person_id),)).fetchall()
     return {"answers": [{k: (v if isinstance(v, (dict, list)) else str(v)) for k, v in r.items()} for r in answers],
             "quizzes": [{k: str(v) for k, v in r.items()} for r in turns]}
+
+
+def marks(c: psycopg.Connection, people: list[str]) -> list[dict]:
+    """The marks of quizzes that count for the reports of module 6: only of quizzes whose marks the teacher gave out (released), each answer with its
+    newest mark, so the teacher's word (a mark by hand, a correction, also after the release), never the machine's alone. An answer of a quiz whose
+    marks were not given out is missing here: it counts as answered and waiting. [{"person", "quiz", "question", "right"}]"""
+    if not people:
+        return []
+    return c.execute("""select distinct on (a.id) a.person_id::text as person, a.quiz_id::text as quiz, a.question_id::text as question,
+                               coalesce(m.correct, m.points >= m.out_of) as right
+                        from learning.answer a join learning.quiz z on z.id = a.quiz_id join learning.mark m on m.answer_id = a.id
+                        where z.released_at is not null and a.person_id = any(%s::uuid[]) order by a.id, m.at desc""", (people,)).fetchall()

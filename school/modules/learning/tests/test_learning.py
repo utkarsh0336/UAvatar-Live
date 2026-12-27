@@ -314,6 +314,64 @@ def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
             c.execute("update learning.mark set points = 0 where answer_id = %s", (suggestion["id"],))
 
 
+
+def test_the_reports_count_a_mark_only_when_the_teacher_gave_it_out(client, as_, made):
+    """Module 6: an answer of a quiz counts in every report as answered and waiting until the teacher gives the marks out; then by his word:
+    a calculated right answer he set to 0 points is wrong, a written answer he marked by hand is right. The trustee never sees a quiz at home."""
+    questions = client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json()
+    text, number = (next(q for q in questions if q["kind"] == kind) for kind in ("text", "number"))
+    quiz = made(question_ids=[text["id"], number["id"]])
+    me = client.get("/reports/mine", headers=as_(S)).json()["students"][0]["id"]
+    maths = next(s for s in client.get("/reports/mine", headers=as_("principal@haifa")).json()["subjects"] if s["name"] == "Mathematics")["id"]
+    views = {"student": (S, f"/reports/student/{me}"), "parent": ("parent@haifa", f"/reports/student/{me}"), "teacher": (T, f"/reports/student/{me}"),
+             "class": (T, f"/reports/class/{klass(client, as_, T, '8A')}"), "subject": ("principal@haifa", f"/reports/subject/{maths}"),
+             "school": ("principal@haifa", "/reports/school")}
+
+    def now() -> dict:
+        found = {name: client.get(path, headers=as_(who)).json()["totals"] for name, (who, path) in views.items()}
+        return {name: (t["answers"], t["right"], t["wrong"], t["waiting"], t["share"]) for name, t in found.items()} | {"trustee": client.get("/reports/trustee", headers=as_("trustee@haifa")).json()["totals"]}
+
+    before = now()
+    do(client, as_, quiz, "open")
+    client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
+    assert give(client, as_, quiz, number).status_code == 201 and give(client, as_, quiz, text, given={"text": "I subtract 5."}).status_code == 201
+    assert client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_(S)).json()["code"] == "not_released"
+    open_ = now()
+    for name, (answers, right, wrong, waiting, share) in ((k, v) for k, v in before.items() if k != "trustee"):
+        assert open_[name] == (answers + 2, right, wrong, waiting + 2, share), f"{name}: not given out, only answered and waiting"
+    assert open_["trustee"] == before["trustee"]
+    do(client, as_, quiz, "close")
+    answers = {a["question_id"]: a for a in client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()["answers"]}
+    assert answers[number["id"]]["mark"]["how"] == "sum" and answers[number["id"]]["mark"]["correct"] is True
+    assert client.post(f"/learning/answers/{answers[number['id']]['id']}/mark", headers=as_(T), json={"points": 0}).status_code == 200
+    assert client.post(f"/learning/answers/{answers[text['id']]['id']}/mark", headers=as_(T), json={"points": text["marks"]}).status_code == 200
+    assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T), json={"seen": []}).json()["released_at"]
+    given = now()
+    for name, (answers_, right, wrong, waiting, share) in ((k, v) for k, v in before.items() if k != "trustee"):
+        assert given[name][:4] == (answers_ + 2, right + 1, wrong + 1, waiting), f"{name}: the teacher's word, not the machine's"
+    assert given["trustee"] == before["trustee"]
+
+
+
+def test_with_quizzes_switched_off_nothing_new_begins(client, as_, made, monkeypatch):
+    """Module 12 switches "quizzes" off: no quiz is made, opened or begun by a student; a begun turn goes on, the teacher closes and marks, all is read."""
+    number = next(q for q in client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json() if q["kind"] == "number")
+    quiz, ready = made(question_ids=[number["id"]]), made(question_ids=[number["id"]])
+    do(client, as_, quiz, "open")
+    assert client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S)).status_code == 200
+    from school.modules.licences import offers as licences
+    allows = licences.allows
+    monkeypatch.setattr(licences, "allows", lambda c, school_id, what: what != "quizzes" and allows(c, school_id, what))
+    assert client.get("/learning/choices", headers=as_(T)).json()["on"] is False
+    new = client.post("/learning/quizzes", headers=as_(T), json={"class_id": klass(client, as_, T, "8A"), "title": "Off", "place": "home", "question_ids": [number["id"]]})
+    assert (new.status_code, new.json()["code"]) == (403, "quizzes_off")
+    assert do(client, as_, ready, "open").json()["code"] == "quizzes_off"
+    assert client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_("student2@haifa")).json()["code"] == "quizzes_off", "a new turn"
+    assert client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S)).status_code == 200, "a begun turn goes on"
+    assert give(client, as_, quiz, number).status_code == 201
+    assert do(client, as_, quiz, "close").json()["state"] == "closed"
+    assert client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).status_code == 200
+
 def test_more_time_of_module_8(client, as_, made, monkeypatch):
     monkeypatch.setattr(api, "ask", lambda what, *a, stand_in, **k: {"more_time": 1.5} if what == "access.settings" else stand_in)
     quiz = made(minutes=20)

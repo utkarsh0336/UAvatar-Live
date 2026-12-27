@@ -70,6 +70,19 @@ class Choices(BaseModel):
     subjects: list[Subject]
     topics: list[Topic]
     lessons: list[Lesson]
+    on: bool = True  # module 12: quizzes are switched on for this school
+
+
+def switched_on(c: psycopg.Connection, me: Person) -> bool:
+    return bool(ask("licences.allows", c, me.school_id, "quizzes", stand_in=True))
+
+
+def licensed(c: psycopg.Connection, me: Person) -> None:
+    """Module 12: quizzes are a switch of the school, asked when a quiz is made, opened and begun by a student. Off: what runs may be finished
+    (a begun turn, its answers, closing and marking), and everything may be read."""
+    if not switched_on(c, me):
+        raise Refused(403, "Quizzes are switched off for this school.", "A quiz that runs can be finished, and every mark can still be read. Ask the administrator of your school.",
+                      code="quizzes_off")
 
 
 class QuestionIn(BaseModel):
@@ -429,7 +442,7 @@ def choices(me: Person = need("teacher", "school_admin")) -> Choices:
         mine = list(rights.classes(c, me))
         return Choices(classes=c.execute("select id, name, grade from core.class where id = any(%s::uuid[]) order by name", (mine,)).fetchall(),
                        subjects=c.execute("select id, code, name from core.subject order by name").fetchall(),
-                       topics=c.execute(f"{TOPIC} order by t.grade, t.code").fetchall(), lessons=lessons(c, me))
+                       topics=c.execute(f"{TOPIC} order by t.grade, t.code").fetchall(), lessons=lessons(c, me), on=switched_on(c, me))
 
 
 # --- the question bank ----------------------------------------------------------------------------------------------------------------------------------------
@@ -514,6 +527,7 @@ def quizzes(me: Person = need("teacher", "school_admin", "student")) -> list[Qui
 def new_quiz(new: NewQuiz, me: Person = need("teacher")) -> QuizOut:
     with db.school(me) as c:
         rights.sees_class(c, me, new.class_id)
+        licensed(c, me)
         if new.question_ids:
             chosen = c.execute("""select q.id, t.subject_id from learning.question q join learning.topic t on t.id = q.topic_id
                                   where q.id = any(%s::uuid[]) and q.state = 'approved'""", ([str(q) for q in new.question_ids],)).fetchall()
@@ -567,6 +581,7 @@ def do(id: UUID, what: Do, me: Person = need("teacher")) -> QuizOut:
         if what.what == "open":
             if quiz["state"] != "ready":
                 raise Refused(409, "This quiz has been opened already.", code="quiz_state")
+            licensed(c, me)
             c.execute("update learning.quiz set state = 'open', opened_at = now(), shown = case when place = 'class' then 1 else 0 end where id = %s", (str(id),))
         elif what.what in ("show", "next"):
             if quiz["state"] != "open" or quiz["place"] != "class":
@@ -633,6 +648,8 @@ def start(id: UUID, me: Person = need("student")) -> Mine:
         quiz = a_quiz(c, me, id)
         if quiz["state"] != "open":
             raise Refused(409, "This quiz is not open.", code="quiz_closed")
+        if not c.execute("select 1 from learning.attempt where quiz_id = %s and person_id = %s", (str(id), me.id)).fetchone():
+            licensed(c, me)  # a turn begun before goes on
         until = datetime.now(UTC) + timedelta(minutes=quiz["minutes"] * more_time(c, me)) if quiz["minutes"] else None
         c.execute("insert into learning.attempt (school_id, quiz_id, person_id, until) values (%s, %s, %s, %s) on conflict (quiz_id, person_id) do nothing",
                   (me.school_id, str(id), me.id, until))

@@ -23,6 +23,7 @@ interface Choices {
   subjects: { id: string; code: string; name: string }[];
   topics: Topic[];
   lessons: { id: string; class_id: string; class_name: string; title: string; state: string }[];
+  on: boolean;
 }
 export interface QuizRow {
   id: string;
@@ -85,12 +86,15 @@ export function QuizState({ q }: { q: QuizRow }) {
 export function Quizzes({ me }: { me: Me }) {
   const { t, date } = useTexts();
   const { data, error, again } = useCall<QuizRow[]>("/learning/quizzes");
+  const { data: choices } = useCall<Choices>("/learning/choices");
+  const off = choices?.on === false;
   const [making, setMaking] = useState(false);
   return (
     <>
       <PageHead title={t("learning.title")} text={t("learning.about")}>
-        {teaches(me) && <Button kind="primary" icon="plus" onClick={() => setMaking(true)}>{t("learning.new_quiz")}</Button>}
+        {teaches(me) && !off && <Button kind="primary" icon="plus" onClick={() => setMaking(true)}>{t("learning.new_quiz")}</Button>}
       </PageHead>
+      {off && <Notice kind="warning" title={t("learning.off")} />}
       <Notice title={t("learning.practice")} />
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
@@ -228,7 +232,7 @@ export function Quiz({ params, me }: { params: Record<string, string>; me: Me })
       <Wrong error={wrong} />
       <Tabs label={t("learning.quiz.one")} tabs={tabs} at={tabs.some((x) => x.id === tab) ? tab : "questions"} onAt={setTab} />
       <Dialog open={releasing && teaches(me)} title={t("learning.release.title")} onClose={() => setReleasing(false)}>
-        {releasing && teaches(me) && <Release q={q} done={() => (setReleasing(false), again(), tell(t("learning.done.release")))} />}
+        {releasing && teaches(me) && <Release q={q} done={() => (setReleasing(false), again(), tell(t("learning.done.release")))} toMarks={() => (setReleasing(false), setTab("marks"))} />}
       </Dialog>
     </>
   );
@@ -387,7 +391,7 @@ function MachineSays({ m }: { m: Marked }) {
 
 /** "Give the marks": first every calculated mark with the answer as it was written, so that no mark goes out that no person looked at (PDF 8.3). */
 const RELEASE_PAGE = 8;
-function Release({ q, done }: { q: QuizOut; done: () => void }) {
+function Release({ q, done, toMarks }: { q: QuizOut; done: () => void; toMarks: () => void }) {
   const { t } = useTexts();
   const { data, error, again } = useCall<Marks>(`/learning/quizzes/${q.id}/marks`);
   const [wrong, setWrong] = useState<Refused>();
@@ -398,6 +402,7 @@ function Release({ q, done }: { q: QuizOut; done: () => void }) {
   const items = Object.fromEntries(data.items.map((i) => [i.id, i]));
   const calculated = data.answers.filter((a) => a.mark.how === "sum");
   const waiting = data.answers.filter((a) => !a.mark.final).length;
+  const written = data.answers.every((a) => a.mark.final || items[a.question_id]?.kind === "text");
   const pages = pageCount(calculated.length, RELEASE_PAGE);
   const open = (p: number) => (setPage(p), setLooked((l) => (l.includes(p) ? l : [...l, p])));
   // the yes counts only for what was shown: the marks of the pages looked at go out, and the button opens once every page was on the screen
@@ -406,7 +411,11 @@ function Release({ q, done }: { q: QuizOut; done: () => void }) {
   const give = () => call("POST", `/learning/quizzes/${q.id}/release`, { seen: shown.map((a) => a.id) }).then(done, setWrong);
   return (
     <div className="ks-form">
-      {waiting > 0 && <Notice kind="warning" title={t("learning.marks.waiting_n", { n: waiting })} />}
+      {waiting > 0 && (
+        <Notice kind="warning" title={t(written ? "learning.release.wait_written" : "learning.release.wait", { n: waiting })}>
+          <Button onClick={toMarks}>{t("learning.release.to_marks")}</Button>
+        </Notice>
+      )}
       <p>{calculated.length ? t("learning.release.look", { n: calculated.length }) : t("learning.release.none")}</p>
       {calculated.length > 0 && (
         <>

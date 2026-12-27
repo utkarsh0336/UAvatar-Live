@@ -4,7 +4,7 @@ import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { text as say, type Language, type Values } from "../../kit/texts-core";
 import { Busy, Button, keepMath, PageHead, Wrong } from "../../kit/ui";
-import { Listed, number, Picture, RightAnswer, Said, subjectName, type Item } from "./parts";
+import { letter, Listed, number, Picture, RightAnswer, Said, subjectName, type Item } from "./parts";
 import type { PaperRow } from "./teacher";
 
 /**
@@ -20,12 +20,13 @@ const OWN = Object.fromEntries(Object.entries(import.meta.glob<Record<string, st
 const DIR = { en: "ltr", he: "rtl", ar: "rtl" } as const;
 
 export function PaperPage({ params }: { params: Record<string, string> }) {
-  const { t } = useTexts();
+  const { t, language } = useTexts();
   const { data: p, error, again } = useCall<PaperOut>(`/learning/papers/${params.id}`);
   const [version, setVersion] = useState<"A" | "B">("A");
   const [answers, setAnswers] = useState(false);
   if (!p) return error ? <main className="ks-main"><PageHead title={t("learning.paper.title")} /><Wrong error={error} again={again} /></main> : <main className="ks-main"><Busy /></main>;
   const lang = p.language as Language;
+  const named = (v: "A" | "B", l: string) => (l === "en" ? v : letter(v === "A" ? 0 : 1, l)); // version A and B in the letters of the language: א/ב, أ/ب
   const s = (key: string, values?: Values) => say(OWN, lang, key, values);
   const byN = Object.fromEntries(p.items.map((i) => [i.n, i]));
   const order = p.versions[version].map((n) => byN[n]);
@@ -35,18 +36,18 @@ export function PaperPage({ params }: { params: Record<string, string> }) {
         <h1>{t("learning.paper.title")}</h1>
         <a className="uav-btn uav-btn--secondary" href={link("/learning/papers")}>{t("learning.paper.back")}</a>
         <div className="ln-seg" role="group" aria-label={t("learning.paper.version")}>
-          {(["A", "B"] as const).map((v) => <Button key={v} small kind={version === v && !answers ? "primary" : "ghost"} aria-pressed={version === v && !answers} onClick={() => (setVersion(v), setAnswers(false))}>{t("learning.paper.version_n", { v })}</Button>)}
-          <Button small kind={answers ? "primary" : "ghost"} aria-pressed={answers} onClick={() => setAnswers(true)}>{t("learning.paper.answers", { v: version })}</Button>
+          {(["A", "B"] as const).map((v) => <Button key={v} small kind={version === v && !answers ? "primary" : "ghost"} aria-pressed={version === v && !answers} onClick={() => (setVersion(v), setAnswers(false))}>{t("learning.paper.version_n", { v: named(v, language) })}</Button>)}
+          <Button small kind={answers ? "primary" : "ghost"} aria-pressed={answers} onClick={() => setAnswers(true)}>{t("learning.paper.answers", { v: named(version, language) })}</Button>
         </div>
         <Button kind="primary" icon="layout" onClick={() => window.print()}>{t("learning.paper.print")}</Button>
         <p className="ln-muted">{t("learning.paper.print_hint")}</p>
       </div>
-      <article className="ln-sheet" lang={lang} dir={DIR[lang]} aria-label={answers ? s("learning.sheet.answers", { v: version }) : s("learning.sheet.version", { v: version })}>
+      <article className="ln-sheet" lang={lang} dir={DIR[lang]} aria-label={answers ? s("learning.sheet.answers", { v: named(version, lang) }) : s("learning.sheet.version", { v: named(version, lang) })}>
         <header className="ln-sheet__head">
           <div>
             <p className="ln-sheet__school">{p.school}</p>
             <h2>{keepMath(p.title)}</h2>
-            <p>{subjectName(s, p.subject)} · {answers ? s("learning.sheet.answers", { v: version }) : s("learning.sheet.version", { v: version })} · {s("learning.sheet.total", { n: p.marks })}</p>
+            <p>{subjectName(s, p.subject)} · {answers ? s("learning.sheet.answers", { v: named(version, lang) }) : s("learning.sheet.version", { v: named(version, lang) })} · {s("learning.sheet.total", { n: p.marks })}</p>
           </div>
           {!answers && (
             <dl className="ln-sheet__who">
