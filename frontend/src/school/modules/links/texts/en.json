@@ -261,6 +261,7 @@
 
   "links.note.unread": "Columns that are not read: {n}",
   "links.note.first_grade": "Classes with several grades in the list; the first one is taken: {n}",
+  "links.note.no_family": "New students without a family name: {n}",
   "links.note.ended": "Places in a class that have already ended, not taken over: {n}",
   "links.note.later": "Places in a class that begin later, not taken over yet: {n}",
   "links.note.off": "Switched off in the other program, but here they stay in the school. A list never makes a student leave: {n}",

@@ -181,7 +181,7 @@ def test_who_comes_back_does_not_take_the_email_of_somebody_else():
     assert (q["why"], q["holder"], [x["aside"] for x in q["choices"]]) == ("id_email", "Bea Two", [[], ["email"]]), "the e-mail is Bea's now: who is meant?"
     assert [f.code for f in look(office, data, {q["key"]: ada}).faults] == ["email_taken"]
     p = look(office, data, {q["key"]: f"{ada}|email"})
-    assert p.ready and p.counts() == NOTHING | {"same": 1}, "without it nothing changes for her"
+    assert p.ready and p.counts() == NOTHING | {"same": 1, "not_in_file": 1}, "without it nothing changes for her"
 
 
 def test_two_years_or_two_classes_with_one_title_are_faults():

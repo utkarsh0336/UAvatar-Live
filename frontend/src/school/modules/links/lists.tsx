@@ -241,10 +241,11 @@ function Pick({ q, id, now, set, children }: { q: Question; id: string; now: Ans
   );
 }
 
+const OURS = /^[A-Z]-[0-9A-Z]{4}-[0-9A-Z]{4}$/; // an ID of U Avatar, not one of the other program
 /** What is known of a row or of a student of the school, in one line. */
 function About({ x, named }: { x: Partial<Choice>; named?: boolean }) {
   const { t } = useTexts();
-  const parts = [named && nameOf(x), x.classes?.length && x.classes.join(", "), x.email, x.uid, x.sid && x.sid !== x.uid && t("links.ask.outside_id", { id: x.sid })].filter(Boolean) as string[];
+  const parts = [named && nameOf(x), x.classes?.length && x.classes.join(", "), x.email, x.uid, x.sid && x.sid !== x.uid && (OURS.test(x.sid) ? x.sid : t("links.ask.outside_id", { id: x.sid }))].filter(Boolean) as string[];
   if (!parts.length) return null;
   return (
     <span className="lk-about uav-small">

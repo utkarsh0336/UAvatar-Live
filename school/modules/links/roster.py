@@ -580,6 +580,8 @@ class _Compare:
             refs = [self.class_ref[k] for k in w.classes if self.class_ref.get(k) not in (None, "", "?")]
             if not w.pid:
                 ref = f"new:{w.key}"
+                if not family:  # some have only one name; more often the cell was forgotten
+                    self.r.note("no_family", given)
                 p.add(op="student", ref=ref, given=given, family=family, email=email, sid=sid, classes=[p.classes[x] for x in refs])
                 for cid in refs:
                     p.add(op="join", person=ref, **{"class": cid})

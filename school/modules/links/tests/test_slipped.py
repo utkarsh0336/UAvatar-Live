@@ -263,3 +263,17 @@ def test_a_fault_names_the_column_in_the_language_of_the_sheet(head, grade, year
     assert [(f.column, f.code) for f in p.faults] == [(grade, "bad_grade")], "one fault for one cell"
     p = look(office, sheet(["Ada", "One", "9A", "8", "2031"], head=[*head, grade, year]))
     assert [(f.column, f.code) for f in p.faults] == [(year, "unknown_year")]
+
+
+def test_a_new_student_without_a_family_name_is_said():
+    _, office = school("One Name Only", 0, ("8A",))
+    p = look(office, sheet(["", "Ada", "", "8A", 8, ""], ["", "Bea", "Two", "8A", 8, ""]))
+    assert p.ready and p.shown("excel", "")["notes"] == [{"code": "no_family", "n": 1, "values": ["Ada"]}]
+
+
+def test_faults_stand_in_the_order_of_the_rows():
+    _, office = school("In Order", 0, ("8A",))
+    p = look(office, sheet(["", "Ada", "One", "9Z", "", ""], ["", "Bea", "Two", "8A", 8, "no address"], ["", "Cem", "Three", "9Y", "", ""], ["", "Dov", "Four", "8A", 8, "nor this"]))
+    rows = [f["row"] for f in p.shown("excel", "")["faults"]]
+    assert rows == sorted(rows) and len(rows) == 4
+

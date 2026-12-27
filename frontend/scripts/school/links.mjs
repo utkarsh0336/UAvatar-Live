@@ -80,6 +80,7 @@ function zipOf(files) {
   return Buffer.concat([...parts, list, Buffer.from("PK\x05\x06"), end]);
 }
 
+let elsewhere; // the ID of a student of Haifa: in a list of Cedar Hill it is refused
 let known; // the first student of Cedar Hill, as a program reads him: 1b finds him, 2 brings in another one with his name
 try {
   // 1. The office makes a key, sees it once, tries it; another program reads the class list; the key is revoked.
@@ -108,12 +109,13 @@ try {
     const read = await page.evaluate(async (key) => {
       const classes = await (await fetch("/school-api/links/v1/classes", { credentials: "omit", headers: { Authorization: `Bearer ${key}` } })).json();
       const list = await (await fetch(`/school-api/links/v1/classes/${classes[0].id}/students`, { credentials: "omit", headers: { Authorization: `Bearer ${key}` } })).json();
-      return { name: classes[0].name, n: list.length };
+      return { name: classes[0].name, n: list.length, id: list[0]?.id };
     }, secret);
+    elsewhere = read.id;
     check(read.n > 0, `another program reads the class list of ${read.name}: ${read.n} students`);
     await page.getByRole("button", { name: "I have copied it" }).click();
     check(!(await page.content()).includes(secret), "after the dialog the key is nowhere on the page");
-    const row = page.getByRole("row", { name: /Library program \(flow test\)/ });
+    const row = page.getByRole("row").filter({ hasText: secret.slice(0, 10) }); // by the key itself: a walk before this one has left keys with the same name
     await row.getByRole("button", { name: "Revoke" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
     await page.locator(".ks-message").waitFor();
@@ -290,7 +292,7 @@ try {
       return file;
     };
     const ids = five.map((x) => x.id), slipped = zip("slipped.zip", `${known.school},Cedar Hill`, [ids.at(-1), ...ids.slice(0, -1)]);
-    const theirs = zip("theirs.zip", "org-77,Another School", ids), foreign = zip("foreign.zip", `${known.school},Cedar Hill`, ["S-2222-2222", ...ids.slice(1)]);
+    const theirs = zip("theirs.zip", "org-77,Another School", ids), foreign = zip("foreign.zip", `${known.school},Cedar Hill`, [elsewhere, ...ids.slice(1)]);
     for (const [language, viewport, screen] of [["en", LAPTOP, "laptop"], ["he", LAPTOP, "laptop"], ["ar", PHONE, "phone"]]) {
       const { page, context } = await open("admin@cedar", language, "/links/lists", viewport);
       const fits = async (what) => check(!(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth > 1)), `${language}, ${screen}: ${what} is not wider than the screen`);

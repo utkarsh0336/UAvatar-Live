@@ -50,3 +50,7 @@ test("times are those of the school, not of the computer that looks at them", ()
 test("no example shows an address that may be wrong", () => {
   assert.doesNotMatch(source("./pages.tsx"), /127\.0\.0\.1|localhost/);
 });
+
+test("in Hebrew and Arabic the dot of .xlsx stands before it, not behind it", () => {
+  for (const l of ["he", "ar"] as const) for (const [k, v] of Object.entries(own[l])) assert.doesNotMatch(v, /(?<![\u200e\w])\.(?:xlsx|xls|zip|csv)\b/, `${l}: ${k}`);
+});
