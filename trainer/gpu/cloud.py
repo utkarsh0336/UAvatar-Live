@@ -45,7 +45,7 @@ STORED = {  # GiB on the Volumes, and when each part is deleted at the latest: W
 A_MONTH_DAYS = 28  # a month of storage counted as 28 days: never less than Modal's own counting
 LIVE_MINUTES = 20  # "Talk with Eitan" ends by itself after so many minutes
 D_ROUNDS = 2
-ESTIMATE = {"a": 760, "b": 4000, "c": 1450, "d": 1800, "e": 1440, "f": 900}  # seconds on the card of each step (the plan); not money
+ESTIMATE = {"a": 760, "b": 4000, "c": 1450, "d": 2400, "e": 1440, "f": 900}  # seconds on the card of each step (the plan); not money
 LONGEST = 2  # a step's function ends by itself after twice its estimate, long before a wall that is much larger than its job (f: what is left of the month)
 
 

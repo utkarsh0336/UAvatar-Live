@@ -1,5 +1,4 @@
 -- The tables that more than one module needs. A module adds its own in school/modules/<name>/migrations, in a schema of its own.
-create extension if not exists vector;
 create schema core;
 
 do $$ begin
