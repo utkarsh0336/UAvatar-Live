@@ -50,7 +50,7 @@ def test_the_key_is_shown_once_and_kept_only_as_a_hash(client, as_, key):
 def test_scopes_limit_what_a_key_reads(client, key):
     k = client.get("/links/v1/classes", headers=bearer(key["key"])).json()[0]["id"]
     assert client.get(f"/links/v1/classes/{k}/teachers", headers=bearer(key["key"])).json()["code"] == "key_scope"
-    assert client.get("/links/v1/oneroster.zip", headers=bearer(key["key"])).status_code == 403
+    assert client.get("/links/v1/oneroster", headers=bearer(key["key"])).status_code == 403
 
 
 def test_a_key_opens_nothing_but_its_own_calls(client, key):

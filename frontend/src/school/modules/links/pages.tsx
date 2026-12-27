@@ -243,10 +243,10 @@ interface Described {
 const CALLS: Described[] = [
   { id: "school", path: "/school", scope: "classes.read", example: '{\n  "id": "H-…",\n  "name": "Haifa Practice School",\n  "country": "IL",\n  "language": "he"\n}' },
   { id: "classes", path: "/classes", scope: "classes.read", example: '[\n  { "id": "C-…", "name": "8A", "grade": 8, "year": "2026-2027", "students": 8 }\n]' },
-  { id: "class", path: "/classes/{id}", scope: "classes.read", example: '{ "id": "C-…", "name": "8A", "grade": 8, "year": "2026-2027", "students": 8 }' },
-  { id: "students", path: "/classes/{id}/students", scope: "students.read", example: '[\n  { "id": "S-…", "outside_id": "S-…", "given_name": "Noam", "family_name": "Peretz", "seat": "A1" }\n]' },
-  { id: "teachers", path: "/classes/{id}/teachers", scope: "teachers.read", example: '[\n  { "id": "T-…", "name": "Dana Levi", "subject": "Mathematics" }\n]' },
-  { id: "oneroster", path: "/oneroster.zip", scope: "oneroster.read", example: "manifest.csv, academicSessions.csv, orgs.csv, courses.csv, classes.csv, users.csv, roles.csv, enrollments.csv" },
+  { id: "class", path: "/classes/:id", scope: "classes.read", example: '{ "id": "C-…", "name": "8A", "grade": 8, "year": "2026-2027", "students": 8 }' },
+  { id: "students", path: "/classes/:id/students", scope: "students.read", example: '[\n  { "id": "S-…", "outside_id": "S-…", "given_name": "Noam", "family_name": "Peretz", "seat": "A1" }\n]' },
+  { id: "teachers", path: "/classes/:id/teachers", scope: "teachers.read", example: '[\n  { "id": "T-…", "name": "Dana Levi", "subject": "Mathematics" }\n]' },
+  { id: "oneroster", path: "/oneroster", scope: "oneroster.read", example: "manifest, academicSessions, orgs, courses, classes, users, roles, enrollments (CSV)" },
 ];
 const ANSWERS = [
   { status: 400, code: "key_in_address" },
@@ -263,7 +263,7 @@ function Docs({ me }: { me: Me }) {
   const { data } = useCall<Overview>(s.ready ? `/links/overview${s.query}` : "");
   const base = `${data?.address ?? "http://127.0.0.1:8911"}/links/v1`;
   const example = data?.example_class || "C-XXXX-XXXX";
-  const curl = (c: Described) => `curl -H "Authorization: Bearer $UAVATAR_KEY" \\\n  ${base}${c.path.replace("{id}", example)}${c.id === "oneroster" ? " -o oneroster.zip" : ""}`;
+  const curl = (c: Described) => `curl -H "Authorization: Bearer $UAVATAR_KEY" \\\n  ${base}${c.path.replace(":id", example)}${c.id === "oneroster" ? " -O -J" : ""}`;
   return (
     <>
       <Nav me={me} at="/links/docs" />
@@ -273,11 +273,11 @@ function Docs({ me }: { me: Me }) {
           <li>{t("links.docs.how_key")}</li>
           <li>
             {t("links.docs.how_header")}
-            <pre className="lk-code" dir="ltr">{"Authorization: Bearer uak_…"}</pre>
+            <pre tabIndex={0} className="lk-code" dir="ltr">{"Authorization: Bearer uak_…"}</pre>
           </li>
           <li>
             {t("links.docs.how_base")}
-            <pre className="lk-code" dir="ltr">{base}</pre>
+            <pre tabIndex={0} className="lk-code" dir="ltr">{base}</pre>
           </li>
           <li>{t("links.docs.how_never")}</li>
           <li>{t("links.docs.how_limit")}</li>
@@ -292,16 +292,16 @@ function Docs({ me }: { me: Me }) {
             </h2>
             <p>{t(`links.docs.call_${c.id}`)}</p>
             <p className="lk-needs">
-              {t("links.docs.needs")} <span className="lk-scope">{scopeName(t, c.scope)}</span> <code dir="ltr">{c.scope}</code>
+              {t("links.docs.needs")} <span className="lk-scope">{scopeName(t, c.scope)}</span>
             </p>
             <div className="lk-examples">
               <div>
                 <span className="uav-muted uav-small">{t("links.docs.example")}</span>
-                <pre className="lk-code" dir="ltr">{curl(c)}</pre>
+                <pre tabIndex={0} className="lk-code" dir="ltr">{curl(c)}</pre>
               </div>
               <div>
                 <span className="uav-muted uav-small">{t(c.id === "oneroster" ? "links.docs.files" : "links.docs.shape")}</span>
-                <pre className="lk-code" dir="ltr">{c.example}</pre>
+                <pre tabIndex={0} className="lk-code" dir="ltr">{c.example}</pre>
               </div>
             </div>
           </div>
@@ -335,14 +335,14 @@ function TryIt({ example }: { example: string }) {
   const send = (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    tryCall(chosen.path.replace("{id}", example), key).then((a) => (setBusy(false), setAnswer(a)));
+    tryCall(chosen.path.replace(":id", example), key).then((a) => (setBusy(false), setAnswer(a)));
   };
   return (
     <Card title={t("links.docs.try_title")}>
       <p className="uav-muted">{t("links.docs.try_about")}</p>
       <form className="ks-form lk-try" onSubmit={send}>
         <TextInput label={t("links.keys.the_key")} type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" />
-        <Select label={t("links.docs.try_call")} value={which} onChange={(e) => setWhich(e.target.value)} options={CALLS.map((c) => ({ value: c.id, label: `GET /links/v1${c.path.replace("{id}", example)}` }))} />
+        <Select label={t("links.docs.try_call")} value={which} onChange={(e) => setWhich(e.target.value)} options={CALLS.map((c) => ({ value: c.id, label: `GET /links/v1${c.path.replace(":id", example)}` }))} />
         <div className="ks-row">
           <Button kind="primary" type="submit" icon="play" disabled={busy || !key.trim()}>{t("links.docs.try_send")}</Button>
         </div>
@@ -350,7 +350,7 @@ function TryIt({ example }: { example: string }) {
       {answer && (
         <div className="lk-answer" aria-live="polite">
           {answer.status === 0 ? <Notice kind="bad" title={t("problem.no_line")} /> : <Pill kind={answer.status < 300 ? "good" : "bad"}>{t("links.docs.status", { status: answer.status })}</Pill>}
-          {answer.body && <pre className="lk-code lk-code--answer" dir="ltr">{answer.body}</pre>}
+          {answer.body && <pre tabIndex={0} className="lk-code lk-code--answer" dir="ltr">{answer.body}</pre>}
         </div>
       )}
     </Card>

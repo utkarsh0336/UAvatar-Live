@@ -243,7 +243,7 @@ def _file(data: bytes, name: str, media: str) -> Response:
 ZIP, XLSX = "application/zip", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-@router.get("/v1/oneroster.zip", response_class=Response, responses={200: {"content": {ZIP: {}}}})
+@router.get("/v1/oneroster", response_class=Response, responses={200: {"content": {ZIP: {}}}})
 def v1_oneroster(me: Person = Depends(program("oneroster.read"))) -> Response:
     with db.school(me) as c:
         data = files.write_oneroster(roster.read_school(c))

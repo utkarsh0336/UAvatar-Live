@@ -48,7 +48,7 @@ try {
   {
     const { page, context } = await open("admin@haifa", "en", "/links/keys");
     await page.getByRole("button", { name: "New key" }).first().click();
-    await page.getByLabel("Name").fill("Library program (flow test)");
+    await page.locator("input[name=name]").fill("Library program (flow test)");
     await page.getByRole("checkbox", { name: /Teachers/ }).check();
     await picture(page, "1-new-key-en");
     await page.getByRole("button", { name: "Make the key" }).click();
