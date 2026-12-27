@@ -55,7 +55,7 @@ class TheCodeHasItsNets(unittest.TestCase):
                     self.assertIn(None, words, f"{name}: **LIMITS")  # max_containers=1, scaledown_window=2, retries=0
                     self.assertFalse(words & {"min_containers", "buffer_containers", "region", "keep_warm"}, name)
                     made += 1
-        self.assertEqual(made, 5)  # fill, jobs, measure, idle, Live
+        self.assertEqual(made, 6)  # fill, jobs, speaking, measure, idle, Live
 
     def test_every_processor_has_a_limit(self) -> None:
         """A plain number is a request only: Modal then allows 16 cores more and bills what is used (modal/_resources.py)."""

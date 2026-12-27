@@ -11,16 +11,18 @@
     plan                 seconds and dollars of every step, from today's prices; writes <private>/rented/modal/plan.md
     spent                the ledger of this month beside the bill of Modal, and the Volumes
     fill [ids]           the models into the Volume, without a GPU
-    practise [parts]     the way of every step without a GPU, with the stand-ins: clips, measure, live
+    practise [parts]     the way of every step without a GPU, with the stand-ins: clips, measure, live; or speaking (the way of his speaking films)
     step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall; only when nothing runs at Modal; the same step again while it still runs follows it.
                          a [--compiled | --clip-only]: each kind once, very short (--clip-only: its clip again with the rest of its wall, before b); d: --pictures talk_open,ask_1,listen_3 (pictures of the middle, its own wall), --clips wait_1,ask_1 [--changes file.json], then d --clips film: the film again
+    step speaking --try  his speaking films (trainer/gpu/speaking.py), booked in d with a wall of its own: the first look, ten pieces. First: fill speaking
     again reasons.json   every clip in it gets "again" with its reason (the judges'), through the trainer's own word: no longer shown, made again in d
     choose clip=run|old,...  after b (or d) is fetched and judged: the new try of that run goes into the avatar as its next try and is used (the old ones stay)
     judge c good|bad     what the judges said: e begins only after "c good"
     talk [port] [--practice]  the page "Talk with Eitan" for our admin on http://127.0.0.1:8797: price, what is left, one button (step e);
                          --practice: the same way without a card, with the stand-ins
     fetch <run>          everything of a run onto this PC, with a check that every file opens
-    clean practice|wan|all  deletes what the stand-ins made (after the practice), the whole Wan model (after step d), or both Volumes (at the end)
+    clean practice|wan|speaking|all  deletes what the stand-ins made (after the practice), the whole Wan model (after step d), the model of the speaking films (after
+                         they are fetched), or both Volumes (at the end)
     setup                makes envs/modal
 """
 from __future__ import annotations
@@ -30,7 +32,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import cloud, keys, prompt14
+from . import cloud, keys, prompt14, speaking
 
 
 def _say(said) -> None:
@@ -172,6 +174,10 @@ def main(words: list[str]) -> int:
                   "practice": [{k: p.get(k) for k in ("what", "dollars", "seconds", "nothing_runs", "open")} for p in book["practice"]]})
         elif word == "fill":
             _say(prompt14.fill(rest or None))
+        elif word == "practise" and rest == ["speaking"]:
+            _say(speaking.practise())
+        elif word == "step" and rest[:1] == ["speaking"]:
+            _say(speaking.step(first_look="--try" in rest))
         elif word == "practise":
             _say(prompt14.practise(parts=tuple(rest) or ("clips", "measure", "live")))
         elif word == "step" and rest:
@@ -230,12 +236,13 @@ def _listing(path: str) -> list[dict]:
 
 def clean(what: str) -> dict:
     """Stored gigabytes cost every day: the Wan model after step d, everything at the end of December."""
-    if what == "wan":
+    if what in ("wan", "speaking"):
         from ..store import MODELS
 
-        cloud.cli("volume", "rm", "-r", "uavatar-models", f"/{MODELS['clips-full'].folder}", seconds=600)
-        _deleted("wan")
-        return {"deleted": f"uavatar-models/{MODELS['clips-full'].folder}"}
+        model = MODELS["clips-full" if what == "wan" else "speaking"].folder
+        cloud.cli("volume", "rm", "-r", "uavatar-models", f"/{model}", seconds=600)
+        _deleted(what)
+        return {"deleted": f"uavatar-models/{model}"}
     if what == "practice":  # what the stand-ins made is never a clip: it goes when the check is done, here and on Modal
         import shutil
 
@@ -253,12 +260,12 @@ def clean(what: str) -> dict:
     if what == "all":
         for name in ("uavatar-models", "uavatar-work"):
             cloud.cli("volume", "delete", name, "--yes", seconds=600)
-        _deleted("wan", "rest", "work")
+        _deleted("wan", "rest", "work", "speaking")
         tokens = cloud.run_app("proxy-delete", {}, 120, lambda _: None)
         for name in ("modal-proxy-key", "modal-proxy-secret"):
             keys.forget(name)
         return {"deleted": ["uavatar-models", "uavatar-work"], "proxy_tokens": tokens}
-    raise cloud.Refused("clean practice | clean wan | clean all")
+    raise cloud.Refused("clean practice | clean wan | clean speaking | clean all")
 
 
 if __name__ == "__main__":
