@@ -94,6 +94,8 @@ frontend/verify-out/
 
 # Sofia, the avatar of the home page: public, licensed web files (see licences/ in that folder), needed by the build
 !frontend/public/assets/sofia/**
+# The practice pictures of the classroom camera: drawn by a computer (frontend/scripts/school/camera/room.py), nobody in them is real
+!frontend/src/school/modules/camera/practice/*.webp
 
 # --- The worktrees of the sessions that work side by side (docs/school/START.md) ---
 .claude/worktrees/

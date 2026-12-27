@@ -1,0 +1,33 @@
+/* The classroom camera (module 10). The sign is large, has a word, and stays as long as the camera counts. */
+.cam-sign { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-4); padding: var(--uav-s-4) var(--uav-s-5); border: 2px solid var(--uav-danger); border-radius: var(--uav-r-lg); background: var(--uav-danger-bg); color: var(--uav-danger-ink); }
+.cam-sign > div { flex: 1 1 16rem; min-width: 0; }
+.cam-sign b { font-size: var(--uav-fs-lg); }
+.cam-dot { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--uav-danger); animation: cam-dot 1.6s ease-in-out infinite; }
+@keyframes cam-dot { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .cam-dot { animation: none; } }
+.cam-numbers { display: flex; flex-wrap: wrap; gap: var(--uav-s-4); }
+.cam-numbers > span { flex: 1 1 11rem; display: flex; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-4) var(--uav-s-5); border-radius: var(--uav-r-md); background: var(--uav-violet-50); color: var(--uav-violet-900); font-size: var(--uav-fs-xl); font-weight: var(--uav-fw-medium); }
+.cam-numbers svg { flex: none; }
+.cam-small { color: var(--uav-muted); }
+.cam-picture { display: block; width: 100%; max-width: 820px; height: auto; border-radius: var(--uav-r-md); background: var(--uav-stage); }
+.cam-picture[hidden] { display: none; }
+.cam-result { display: grid; gap: var(--uav-s-3); }
+.cam-models { padding-inline-start: 1.2em; display: grid; gap: var(--uav-s-2); }
+.cam-questions { display: grid; gap: var(--uav-s-4); margin: 0; }
+.cam-questions > div { display: grid; gap: var(--uav-s-1); padding-block-end: var(--uav-s-4); border-block-end: 1px solid var(--uav-border); }
+.cam-questions > div:last-child { border-block-end: 0; padding-block-end: 0; }
+.cam-questions dt { font-weight: var(--uav-fw-medium); }
+.cam-questions dd { margin: 0; color: var(--uav-ink-2); }
+.cam-why { overflow-wrap: anywhere; }
+
+/* The sign on the screens of a lesson, and the hands in the console. */
+.cam-here { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); width: fit-content; padding: var(--uav-s-2) var(--uav-s-4); border-radius: var(--uav-r-pill); border: 1px solid var(--uav-danger); background: var(--uav-danger-bg); color: var(--uav-danger-ink); font-size: var(--uav-fs-sm); }
+.cam-here a { color: inherit; }
+.cam-console { display: grid; gap: var(--uav-s-2); padding: var(--uav-s-3) var(--uav-s-4); border-radius: var(--uav-r-md); background: var(--uav-warning-bg); color: var(--uav-warning-ink); }
+.cam-console p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-3); }
+.cam-console small { font-size: var(--uav-fs-sm); }
+
+/* The sheet on paper: only the sheet. */
+@media print {
+  body:has(.cam-questions) :is(.ks-header, .ks-menu, .ks-head__do, .ks-skip) { display: none; }
+}
