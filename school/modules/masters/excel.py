@@ -24,7 +24,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.datavalidation import DataValidation
 from pydantic import ValidationError
 
-from school import db, events, ids
+from school import events, ids
 from school.limits import takes_files
 from school.people import Person, need
 from school.problems import Refused
@@ -450,7 +450,7 @@ async def _bytes(file: UploadFile) -> bytes:
 async def check(file: UploadFile = File(...), me: Person = need("school_admin")) -> dict:
     """The preview: nothing is saved."""
     data = await _bytes(file)
-    with db.school(me) as c:
+    with s.school(me) as c:
         return run(c, me, data, save=False)
 
 
@@ -459,7 +459,7 @@ async def check(file: UploadFile = File(...), me: Person = need("school_admin"))
 async def save(file: UploadFile = File(...), me: Person = need("school_admin")) -> dict:
     """Everything or nothing. With a fault nothing is saved, and the answer names it."""
     data = await _bytes(file)
-    with db.school(me) as c:
+    with s.school(me) as c:
         result = run(c, me, data, save=True)
     if not result["saved"]:
         raise Refused(422, f"Nothing was saved: {len(result['faults'])} rows have a fault.", "Look at the preview, mend the file and try again.", code="excel_faults")
@@ -566,7 +566,7 @@ def template(language: str = "en", me: Person = need("school_admin")) -> Respons
 @router.get("/excel/export")
 def export(language: str = "en", me: Person = need("school_admin")) -> Response:
     """Everything of the school, with the U Avatar IDs: it holds data of people, so it goes into the audit log."""
-    with db.school(me) as c:
+    with s.school(me) as c:
         rows = everything(c)
         events.audit(c, me, "masters.exported", "excel", students=len(rows["students"]), staff=len(rows["staff"]), parents=len(rows["parents"]))
     return _file(write(rows, language), f"umaster-{date.today().isoformat()}.xlsx")

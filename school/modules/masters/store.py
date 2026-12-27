@@ -15,7 +15,7 @@ from uuid import UUID
 import psycopg
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
-from school import events, ids
+from school import db, events, ids
 from school.people import Person
 from school.problems import Refused
 
@@ -31,6 +31,17 @@ POSITIONS = ("", "class_in_charge", "principal", "office")
 
 
 # ---------------------------------------------------------------- what comes in
+
+
+@contextmanager
+def school(me: Person) -> Iterator[psycopg.Connection]:
+    """db.school() with its transaction begun at once. Since core sets the role outside the transaction, the connection comes idle;
+    a first c.transaction() would then be a transaction of its own and commit at its end. Begun here, every c.transaction() is a
+    savepoint, and a refusal later in the call undoes everything (the preview of Excel, everything or nothing)."""
+    with db.school(me) as c:
+        c.execute("select 1")
+        yield c
+
 
 
 class SchoolIn(BaseModel):

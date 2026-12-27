@@ -7,7 +7,7 @@ import pytest
 from openpyxl import Workbook, load_workbook
 
 from school import db
-from school.modules.masters import excel, practice
+from school.modules.masters import excel, practice, store
 from school.people import by_email
 
 OFFICE = {"X-Stand-In": "admin@haifa"}
@@ -39,7 +39,7 @@ def test_a_whole_school_with_20_classes_comes_in_one_go():
     """The invented school of practice.py, through the very same work as the call /masters/excel/save, in a transaction that is thrown away afterwards."""
     data = excel.write(practice.school(), "he")
     office = by_email("admin@haifa.example")
-    with pytest.raises(ZeroDivisionError), db.school(office) as c:
+    with pytest.raises(ZeroDivisionError), store.school(office) as c:
         result = excel.run(c, office, data, save=True)
         assert result["faults"] == [] and result["warnings"] == [], result["faults"][:3] + result["warnings"][:3]
         assert result["saved"]

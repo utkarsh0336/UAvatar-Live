@@ -128,7 +128,7 @@ def test_staff_rights_and_who_has_left_cannot_sign_in(ask, undo):
 def test_the_last_administrator_stays():
     """A safety net under the rule that nobody takes his own rights: the school never stands without an administrator."""
     office, teacher = by_email("admin@haifa.example"), by_email("teacher@haifa.example")
-    with pytest.raises(Refused) as no, db.school(office) as c:
+    with pytest.raises(Refused) as no, store.school(office) as c:
         for who in ("admin", "principal"):
             store.leave(c, teacher, by_email(f"{who}@haifa.example").id, date(2026, 12, 20))
     assert no.value.problem.code == "last_admin"
@@ -179,6 +179,6 @@ def test_the_school_and_its_curriculum(ask, undo):
         assert ask("POST", "/topics", subject_id=maths["id"], grade=8, code=code, name=code, place=place).status_code == 201
     assert [t["code"] for t in ask("GET", f"/topics?subject_id={maths['id']}").json()] == ["equations.balance", "equations.one_step"]
     from school.offers import ask as offer
-    with db.school(by_email("teacher@haifa.example")) as c:
+    with store.school(by_email("teacher@haifa.example")) as c:
         assert [t["code"] for t in offer("masters.curriculum", c, maths["id"], 8, stand_in=[])] == ["equations.balance", "equations.one_step"]
     assert ask("POST", "/topics", subject_id=maths["id"], grade=14, code="x", name="x").json()["code"] == "wrong_input"
