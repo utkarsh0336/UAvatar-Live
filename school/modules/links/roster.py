@@ -8,7 +8,7 @@ Who is who:
 - An ID decides first: the one of the other program (links.outside) or the U Avatar ID. Classes and school years too are known by their ID; only one without an ID
   of the other program is found by its title, and never if another row of the same list has it by its ID.
 - Then the e-mail together with the name.
-- Without both (Excel): a row that says just what the school has, one student of this name in this class, is this student. Nothing changes for him.
+- Then the name together with the class, if exactly one student of the school and exactly one row of the list have them and their e-mails do not differ.
 - Everything else that has the name of a student of the school, or of another row, is a question to the office: the same student, or another one with the same name?
   It is never decided silently, and nothing is saved while a question is open. The answers are kept nowhere: they come with the list.
 """
@@ -370,12 +370,13 @@ class _Compare:
             return back[0]  # he had left, with the same name and e-mail
         active = [pid for pid in namesakes if not own[pid]["left_on"] and not foreign(pid) and pid != mail]
         rows = [t for t in self.rows[name] if t is not s]
-        if not s.sid and not s.email and here:
-            # a row that says just what the school has: as many students of this name in this class as rows that say so, so nothing changes for anybody
+        if here:  # the name and the class, if exactly one student of the school and exactly one row have them and nothing speaks against it
             there = sorted(pid for pid in active if pid not in self.by_id and self.member.get(pid, set()) & here)
-            alike = [t for t in self.rows[name] if not t.sid and self._refs(t) & here]
-            if there and len(there) == len(alike) and not any(t.email for t in alike):
-                return there[alike.index(s)]
+            alike = [t for t in self.rows[name] if not (t.key in self.who and self.who[t.key].pid in self.by_id) and not t.off and self._refs(t) & here]
+            if len(there) == len(alike) == 1 and not (s.email and own[there[0]]["email"]):
+                return there[0]
+            if there and len(there) == len(alike) and not any(t.email or t.sid for t in alike):
+                return there[alike.index(s)]  # as many students of this name in this class as rows that say no more than that: nothing changes for anybody
         left = [pid for pid in namesakes if own[pid]["left_on"] and not foreign(pid)]
         earlier = [t for t in rows if not self._different(s, t) and (t.row < s.row or t.sid) and not t.off and not (t.key in self.who and self.who[t.key].pid)]
         if not (active or left or earlier):
