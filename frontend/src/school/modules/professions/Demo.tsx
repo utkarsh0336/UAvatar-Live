@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { call, type Refused, useCall } from "../../kit/api";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Formula, keepMath, Notice, Progress, TextInput, Wrong } from "../../kit/ui";
-import { picture, type Lesson, type Step } from "./Visit";
+import { named, picture, type Lesson, type Step } from "./Visit";
 
 /**
  * The demo class (task 13.6): module 1's sample lesson, played by the clock or with its sounds in the practice voice, on a board that grows stroke by stroke.
@@ -80,7 +80,7 @@ export function Demo() {
       <header className="pr-demo__head">
         <p className="pr-eyebrow">{t("professions.demo.eyebrow")}</p>
         <h1 className="pr-h1" lang={lesson.language}>{lesson.title}</h1>
-        <p className="pr-lead">{t("professions.demo.lead", { name: lesson.teacher })}</p>
+        <p className="pr-lead">{t("professions.demo.lead", { name: named(lesson.teacher, t) })}</p>
         {language !== lesson.language && <p className="pr-quiet">{t("professions.demo.english")}</p>}
       </header>
       <Class lesson={lesson} />
@@ -219,13 +219,13 @@ function Class({ lesson }: { lesson: Lesson }) {
       <section className="pr-stage" aria-label={t("professions.demo.title")}>
         <figure className="pr-teacher">
           {lesson.pictures.length ? (
-            lesson.pictures.map((p) => <img key={p} src={picture(p)} alt={p === shown ? t("professions.demo.teacher", { name: lesson.teacher }) : ""} className={p === shown ? "pr-teacher__now" : ""} />)
+            lesson.pictures.map((p) => <img key={p} src={picture(p)} alt={p === shown ? t("professions.demo.teacher", { name: named(lesson.teacher, t) }) : ""} className={p === shown ? "pr-teacher__now" : ""} />)
           ) : (
             <p className="pr-teacher__away">{t("professions.portrait.none")}</p>
           )}
           <span className="pr-chip"><span className={`pr-dot pr-dot--${state}`} aria-hidden="true" />{t("professions.portrait.chip")}</span>
           <figcaption className="pr-teacher__name">
-            <b>{lesson.teacher}</b>
+            <b>{named(lesson.teacher, t)}</b>
             <span role="status">{t(`professions.demo.state.${state}`)}</span>
           </figcaption>
         </figure>
@@ -282,7 +282,7 @@ function Class({ lesson }: { lesson: Lesson }) {
           <ol aria-live="polite" ref={talk} tabIndex={said.length ? 0 : undefined} aria-labelledby="pr-talk">
             {said.map((s, i) => (
               <li key={i} className={`pr-said pr-said--${s.who}`}>
-                <b>{s.who === "you" ? t("professions.demo.you") : t("professions.demo.teacher", { name: lesson.teacher })}</b>
+                <b>{s.who === "you" ? t("professions.demo.you") : t("professions.demo.teacher", { name: named(lesson.teacher, t) })}</b>
                 <span lang={s.language} dir="auto">{keepMath(s.text)}</span>
               </li>
             ))}

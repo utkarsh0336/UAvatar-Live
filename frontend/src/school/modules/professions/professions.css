@@ -8,7 +8,7 @@
 .pr-eyebrow--muted { margin-block-end: var(--uav-s-3); color: var(--uav-muted); }
 [dir="rtl"] .pr-eyebrow { letter-spacing: 0; }
 .pr-display { font-size: clamp(2.5rem, 1.6rem + 3.2vw, 3.75rem); font-weight: var(--uav-fw-bold); line-height: 1; letter-spacing: -0.01em; text-wrap: balance; }
-.pr-display em { color: var(--uav-violet-600); font-style: normal; }
+.pr-display em { display: block; color: var(--uav-violet-600); font-style: normal; }
 .pr-h1 { font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem); font-weight: var(--uav-fw-bold); line-height: 1.1; letter-spacing: -0.01em; }
 .pr-h2 { font-size: clamp(2rem, 1.4rem + 1.9vw, 2.75rem); font-weight: var(--uav-fw-bold); line-height: 1.05; letter-spacing: -0.01em; text-wrap: balance; }
 .pr-h3 { font-size: var(--uav-fs-lg); }
@@ -26,6 +26,9 @@
 .pr-hero__lines { position: absolute; inset: 0; background-image: linear-gradient(to right, var(--uav-border) 1px, transparent 1px), linear-gradient(to bottom, var(--uav-border) 1px, transparent 1px);
   background-size: 56px 56px; mask-image: radial-gradient(80% 70% at 50% 0%, #000, transparent); opacity: 0.7; pointer-events: none; }
 .pr-hero__glow { position: absolute; inset-block-start: -12rem; inset-inline-end: -10%; inline-size: min(760px, 160vw); block-size: 560px; border-radius: 50%; background: rgba(124, 58, 237, 0.17); filter: blur(64px); pointer-events: none; }
+.pr-hero--plain .pr-hero__glow { block-size: 420px; }
+.pr-hero .uav-btn--secondary { background: var(--uav-surface); border-color: var(--uav-border); color: var(--uav-ink); }
+.pr-hero .uav-btn--secondary:hover { border-color: var(--uav-violet-400); }
 .pr-hero__text { position: relative; display: grid; gap: var(--uav-s-5); justify-items: start; }
 .pr-hero__side { position: relative; min-inline-size: 0; }
 .pr-hero__do { display: flex; flex-wrap: wrap; gap: var(--uav-s-3); margin-block-start: var(--uav-s-2); }
@@ -149,7 +152,7 @@
   .pr-hero, .pr-dark { grid-template-columns: minmax(0, 1fr); padding: var(--uav-s-8) var(--uav-s-6); }
   .pr-feature, .pr-feature:nth-child(n), .pr-features:has(> :nth-child(4):last-child) > .pr-feature { grid-column: span 3; }
   .pr-feature:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .pr-hero__side { max-inline-size: 280px; }
+  .pr-hero__side { inline-size: 100%; max-inline-size: 280px; justify-self: center; }
   .pr-stage, .pr-demo__grid { grid-template-columns: minmax(0, 1fr); }
   .pr-teacher { min-block-size: 0; aspect-ratio: 4 / 3; max-block-size: 320px; }
 }

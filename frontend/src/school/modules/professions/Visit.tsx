@@ -41,6 +41,8 @@ export interface Step {
   wait: number;
 }
 
+/** Eitan's name in the letters of the page, as he writes it himself; the name of any other teacher as the lesson gives it. */
+export const named = (teacher: string, t: (key: string) => string) => (teacher === "Eitan" ? t("professions.how.name") : teacher);
 export const picture = (name: string) => `/school-api/professions/demo/picture/${encodeURIComponent(name)}`;
 type Name = "education" | "sales" | "professional";
 const AREAS: { name: Name; icon: IconName; features: IconName[] }[] = [
@@ -78,7 +80,7 @@ export function Portrait({ lesson }: { lesson?: Lesson }) {
       <img src={picture(lesson.pictures[0])} alt="" />
       <span className="pr-chip"><span className="pr-dot" aria-hidden="true" />{t("professions.portrait.chip")}</span>
       <span className="pr-portrait__text">
-        <b>{lesson.teacher}</b>
+        <b>{named(lesson.teacher, t)}</b>
         <span>{t("professions.portrait.lesson", { title: lesson.title })}</span>
         <span className="pr-portrait__go"><Icon name="play" size={16} />{t("professions.try")}</span>
       </span>
@@ -162,9 +164,9 @@ function How() {
         {["1", "2"].map((n) => (
           <div key={n}>
             <dt className="pr-script__you">{t("professions.demo.you")}</dt>
-            <dd dir="auto">{keepMath(t(`professions.how.q${n}`))}</dd>
+            <dd><bdi>{keepMath(t(`professions.how.q${n}`))}</bdi></dd>
             <dt>{t("professions.demo.teacher", { name: t("professions.how.name") })}</dt>
-            <dd dir="auto">{keepMath(t(`professions.how.a${n}`))}</dd>
+            <dd><bdi>{keepMath(t(`professions.how.a${n}`))}</bdi></dd>
           </div>
         ))}
       </dl>

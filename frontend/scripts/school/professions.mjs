@@ -5,7 +5,7 @@
  * He never confirms a wrong answer, says that he is an AI, and "Start again" is a new demo class. No page uses a microphone.
  * A signed-in teacher finds the pages in the menu, and the sign-in page leads a visitor to them.
  *
- *   node scripts/school/professions.mjs [folder for pictures]
+ *   node scripts/school/professions.mjs [folder for pictures]      (21 demo classes; one address may begin 40 in an hour: restart the app before a third run)
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -116,6 +116,36 @@ for (const [screen, viewport] of Object.entries(SCREENS))
     check(!errors.length, `no error in the console (${what})${errors.length ? ": " + errors.join(" | ") : ""}`);
     await context.close();
   }
+
+// What a visitor reads at the limits. The service's own answers are tried in school/modules/professions/tests; here they are given to the page, so that this run uses up nothing.
+for (const [language, wait, last] of [["en", "Try again in 25 minutes.", "Start a new demo class"], ["he", "נסו שוב בעוד 25 דקות.", "התחלת שיעור הדגמה חדש"], ["ar", "حاول مرة أخرى بعد 25 دقيقة.", "بدء درس تجريبي جديد"]]) {
+  const context = await browser.newContext({ viewport: SCREENS.computer });
+  const page = await context.newPage();
+  const refuse = (glob, code, more = {}) => page.route(glob, (r) => r.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ code, detail: "", ...more }) }));
+  await page.goto(BASE);
+  await page.evaluate((l) => localStorage.setItem("uav-school-language", l), language);
+  await page.goto(`${BASE}#/professions/demo`);
+  await page.reload();
+  await page.waitForSelector(".pr-board__start button");
+  await refuse("**/professions/demo/visits", "too_many_from_you", { wait: 1451 });
+  await page.click(".pr-board__start button");
+  await page.waitForSelector(".pr-demo .ks-notice[role=alert], .pr-demo [role=alert]");
+  const text = await page.locator(".pr-demo").textContent();
+  check(text.replace(/[\u2066-\u2069]/g, "").includes(wait), `too many demo classes: "${wait}" (${language})`);
+  if (OUT) await page.screenshot({ path: join(OUT, `visitor_limit-hour_${language}_computer.png`), fullPage: true });
+  await page.unroute("**/professions/demo/visits");
+  await refuse("**/professions/demo/visits/*/ask", "too_many_questions");
+  await page.fill(".pr-ask__form input", "3x = 9");
+  await page.click(".pr-ask__form button[type=submit]");
+  await page.getByRole("button", { name: last }).waitFor();
+  check((await page.inputValue(".pr-ask__form input")) === "3x = 9", `after the last question: the question is still there, and "${last}" (${language})`);
+  if (OUT) await page.screenshot({ path: join(OUT, `visitor_limit-questions_${language}_computer.png`), fullPage: true });
+  await page.unroute("**/professions/demo/visits/*/ask");
+  await page.getByRole("button", { name: last }).click();
+  await page.waitForSelector(".pr-dot--playing", { timeout: 15000 });
+  check(true, `the new demo class begins (${language})`);
+  await context.close();
+}
 
 // A signed-in teacher finds them in the menu.
 const context = await browser.newContext({ viewport: SCREENS.computer });
