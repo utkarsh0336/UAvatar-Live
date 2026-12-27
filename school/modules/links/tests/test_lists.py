@@ -5,6 +5,7 @@ import csv
 import io
 import uuid
 import zipfile
+from dataclasses import replace
 
 import pytest
 from openpyxl import Workbook, load_workbook
@@ -18,12 +19,17 @@ GIVEN = ["נועה", "איתי", "מאיה", "יונתן", "תמר", "ليان",
 FAMILY = ["כהן", "לוי", "מזרחי", "حداد", "خوري", "نصار", "Berg", "Dahl", "שפירא", "منصور"]
 
 
-def school(name: str, students: int = 0, classes: tuple[str, ...] = (), year: bool = True) -> tuple[str, Person]:
-    """A school of its own for one test, with an office. students: so many, spread over the classes, the first with an e-mail and a formula-like name."""
+def school(name: str, students: int = 0, classes: tuple[str, ...] = (), year: bool = True, office: str = "") -> tuple[str, Person]:
+    """A school of its own for one test, so that the practice schools stay as they are. students: so many, spread over the classes, the first with an
+    e-mail and a formula-like name. office: the e-mail of a school_admin for the calls through the pages (as_("office@...") without .example)."""
     with db.platform() as c:
         sid = str(c.execute("insert into core.school (name, country, language) values (%s, 'IL', 'he') returning id", (name,)).fetchone()["id"])
     me = Person(str(uuid.uuid4()), "", "Test office", frozenset({"school_admin"}), sid)
     with db.school_by_id(sid) as c:
+        if office:
+            me = replace(me, id=str(c.execute("insert into core.person (school_id, kind, given_name, shown_name, email) values (%s, 'staff', 'Office', 'Office', %s) returning id",
+                                               (sid, f"{office}.example")).fetchone()["id"]))
+            c.execute("insert into core.role (person_id, school_id, role, position) values (%s, %s, 'school_admin', 'office')", (me.id, sid))
         y = c.execute("insert into core.year (school_id, name, starts_on, ends_on) values (%s, '2026-2027', '2026-09-01', '2027-06-30') returning id", (sid,)).fetchone()["id"] if year else None
         made = [c.execute("insert into core.class (school_id, year_id, grade, name) values (%s, %s, %s, %s) returning id", (sid, y, int(k[0]), k)).fetchone()["id"] for k in classes]
         for i in range(students):
@@ -136,10 +142,12 @@ def test_a_list_comes_in_once_also_people_who_left(client, as_):
 
 
 def test_import_through_the_page_with_preview_and_plan(client, as_):
-    me = as_("admin@bergen")
+    school("Page Test School", 12, ("8A", "8B"), office="office@pagetest")
+    me = as_("office@pagetest")
     data = client.get("/links/lists/students.xlsx?language=he", headers=me).content
     book = load_workbook(io.BytesIO(data))
     sheet = book.active
+    assert sheet.title == "תלמידים" and sheet["B1"].value == "שם פרטי"
     sheet.append(["", "רוני", "חדד", "8B", 8, "", ""])  # a new student, without an ID
     changed = io.BytesIO()
     book.save(changed)
