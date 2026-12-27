@@ -193,6 +193,8 @@ class Service:
         name = Path(file.filename or "").name
         if file.size > self.limits.photo_mb * 1_000_000:
             return Upload(file=name, problem=f"Too large: {file.size / 1_000_000:.0f} MB. A photo may have {self.limits.photo_mb:g} MB.")
+        if big := look_at.too_many_pixels(file.file):
+            return Upload(file=name, problem=f"Too many pixels: {big}. A photo may have {look_at.MOST_PIXELS / 1_000_000:,.0f} million (for example 10,000 × 10,000).")
         picture = look_at.open_photo(file.file)
         if not picture:
             return Upload(file=name, problem="This is not a picture that can be read. Use JPEG, PNG, WebP or HEIC.")

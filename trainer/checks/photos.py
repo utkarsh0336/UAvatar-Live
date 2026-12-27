@@ -5,6 +5,7 @@ the sides of the picture: "head_45_left" looks to the left edge.
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -19,7 +20,7 @@ from ..names import MAYBE_NO_FACE
 from . import limit, result, seeing
 
 pi_heif.register_heif_opener()  # the photos of an iPhone. pi-heif only reads, and brings no GPL part
-Image.MAX_IMAGE_PIXELS = 100_000_000
+MOST_PIXELS = Image.MAX_IMAGE_PIXELS = 100_000_000  # width × height of one photo; the school's studio refuses the same (school/modules/studio/files.py)
 KINDS = ("JPEG", "MPO", "PNG", "WEBP", "HEIF")  # MPO: a JPEG of many phones, with a second picture behind the first
 FACES = seeing.FACES
 SRGB = ImageCms.createProfile("sRGB")
@@ -42,11 +43,28 @@ VIEWS: dict[str, set[str]] = {
 }
 
 
+def too_many_pixels(file: Path | BinaryIO) -> str | None:
+    """From the header alone, before a single pixel is decoded: the size of a picture that has more pixels than MOST_PIXELS, else None."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)  # between once and twice the limit Pillow only warns: refused here all the same
+            with Image.open(file) as picture:
+                w, h = picture.size
+        return f"{w:,} × {h:,}" if w * h > MOST_PIXELS else None
+    except Image.DecompressionBombError:  # more than twice the limit: Pillow refuses at once
+        return f"more than {2 * MOST_PIXELS / 1_000_000:,.0f} million pixels"
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, EOFError):
+        return None
+    finally:
+        if hasattr(file, "seek"):
+            file.seek(0)
+
+
 def open_photo(file: Path | BinaryIO) -> Image.Image | None:
     """The upright picture in sRGB, in its full size, without the notes that a phone writes into its files (place, time, device). None: it is no picture."""
     try:
         picture = Image.open(file)
-        if picture.format not in KINDS:
+        if picture.format not in KINDS or picture.width * picture.height > MOST_PIXELS:  # from the header: never decoded
             return None
         profile = picture.info.get("icc_profile")
         picture = ImageOps.exif_transpose(picture)

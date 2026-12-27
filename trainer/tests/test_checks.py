@@ -71,6 +71,19 @@ def seen(degrees: float | None, sure=1.0, frame="head", faces=1) -> photos.Seen:
 
 
 class Photos(unittest.TestCase):
+    def test_a_picture_bomb_is_never_decoded(self):
+        import struct
+        import zlib
+        from io import BytesIO
+        def chunk(kind: bytes, data: bytes) -> bytes:
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        for side, said in ((12000, "12,000 × 12,000"), (20000, "more than 200 million pixels")):  # once and twice the limit: Pillow would only warn at 12,000
+            ihdr = struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)
+            bomb = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(b"\0" * 64)) + chunk(b"IEND", b"")
+            self.assertEqual(photos.too_many_pixels(BytesIO(bomb)), said)
+            self.assertIsNone(photos.open_photo(BytesIO(bomb)))
+        self.assertIsNone(photos.too_many_pixels(BytesIO(b"no picture")))
+
     def test_size_and_light(self):
         self.assertEqual(say(grey(1024, 700, 128)), "")
         self.assertEqual(say(grey(1023, 1000, 128)), "Too small: 1,023 pixels")
