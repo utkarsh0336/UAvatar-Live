@@ -51,8 +51,10 @@
 .ks-busy { color: var(--uav-muted); }
 /* A visitor sees the page as on the website: in the middle, 72rem wide, the header in line with it. */
 .ks-app--visitor { overflow-x: clip; }
-.ks-app--visitor .ks-main { max-width: calc(72rem + 2 * var(--uav-s-6)); margin-inline: auto; padding-inline: var(--uav-s-6); }
-.ks-app--visitor .ks-header { padding-inline: max(var(--uav-s-6), calc((100% - 72rem) / 2)); }
+.ks-app--visitor .ks-main { max-width: 72rem; margin-inline: auto; padding-inline: var(--uav-s-6); }
+.ks-app--visitor .ks-header { padding-inline: max(var(--uav-s-6), calc((100% - 72rem) / 2 + var(--uav-s-6))); background: color-mix(in srgb, var(--uav-bg) 88%, transparent); backdrop-filter: blur(12px); }
+.ks-app--visitor .ks-logo { display: flex; }
+.ks-app--visitor .uav-brand__name { font-size: var(--uav-fs-md); }
 .ks-visitor-nav { display: flex; gap: var(--uav-s-1); margin-inline: auto var(--uav-s-2); }
 .ks-visitor-nav a { padding: var(--uav-s-2) var(--uav-s-3); border-radius: var(--uav-r-sm); color: var(--uav-muted); font-size: var(--uav-fs-sm); text-decoration: none; white-space: nowrap; }
 .ks-visitor-nav a:is(:hover, [aria-current]) { color: var(--uav-ink); }
