@@ -85,6 +85,22 @@ try {
   await page.getByRole("button", { name: "This is the voice" }).click();
   await page.getByRole("button", { name: "Start the practice training" }).waitFor({ timeout: 20000 });
   await shot(page, "5-training-choice-en");
+  await page.getByRole("button", { name: "Ask for a real training" }).click();
+  await page.getByText("Waiting for UAvatar's yes").first().waitFor({ timeout: 15000 });
+  const owner = await open("platform@uavatar");
+  await go(owner, "/studio/queue");
+  const asked = owner.locator(".ks-card, section", { hasText: NAME }).first();
+  await owner.waitForFunction(() => [...document.querySelectorAll(".sd-gallery img")].length >= 8, null, { timeout: 30000 }).catch(() => undefined);
+  ok("UAvatar's admin sees every picture of the request", (await asked.locator(".sd-gallery img").count()) === 8);
+  const yes = asked.getByRole("button", { name: "Yes", exact: true });
+  ok("no yes before the admin looked", await yes.isDisabled());
+  await shot(owner, "5a-queue-en");
+  await asked.getByText("I looked at every picture.").click();
+  await yes.click();
+  await owner.waitForFunction((n) => !document.body.innerText.includes(n) || document.querySelectorAll(".sd-gallery").length === 0, NAME, { timeout: 15000 }).catch(() => undefined);
+  await owner.context().close();
+  await page.reload();
+  await page.getByText("UAvatar said yes after looking at the pictures.").waitFor({ timeout: 15000 }).then(() => ok("the maker reads what the yes really means", true), () => ok("the maker reads what the yes really means", false));
   await page.getByRole("button", { name: "Start the practice training" }).click();
   await page.getByText("The avatar is being trained").waitFor({ timeout: 20000 });
   await shot(page, "6-training-en");
@@ -152,6 +168,12 @@ try {
   if (process.env.TRAINER_URL) {
     const left = (await (await fetch(`${process.env.TRAINER_URL}/avatars`)).json()).filter((a) => a.name === NAME);
     ok("deleted: module 1 has nothing of it any more", left.length === 0);
+  }
+  if (process.env.TRAINER_DATA) { // every file of module 1, also its index, while the service still runs
+    const { readdirSync, statSync } = await import("node:fs");
+    const files = (readdirSync(process.env.TRAINER_DATA, { recursive: true }) ?? []).map((f) => join(process.env.TRAINER_DATA, String(f))).filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile());
+    const found = files.filter((f) => readFileSync(f).toString("latin1").toLowerCase().includes(NAME.toLowerCase()));
+    ok(`deleted: the name is in no file of module 1 (${files.length} files)`, !found.length || console.log(found));
   }
   ok("en: no mistake in the console", !page.errors.length || console.log(page.errors));
 } catch (e) {

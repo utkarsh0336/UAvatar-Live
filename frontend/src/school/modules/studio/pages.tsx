@@ -672,15 +672,13 @@ function Asked({ q, again }: { q: Queued; again: () => void }) {
         <Button kind="danger" onClick={() => setNo(true)}>{t("studio.queue.no")}</Button>
         <Button kind="primary" disabled={!checked} onClick={() => answer(true)}>{t("studio.queue.yes")}</Button>
       </div>
-      {(
-        <Dialog open={no} title={t("studio.queue.no.title", { name: q.avatar })} onClose={() => setNo(false)}>
-          <p>{t("studio.queue.no.text")}</p>
-          <div className="sd-foot">
-            <Button onClick={() => setNo(false)}>{t("kit.cancel")}</Button>
-            <Button kind="danger" onClick={() => (setNo(false), answer(false))}>{t("studio.queue.no.yes")}</Button>
-          </div>
-        </Dialog>
-      )}
+      <Dialog open={no} title={t("studio.queue.no.title", { name: q.avatar })} onClose={() => setNo(false)}>
+        <p>{t("studio.queue.no.text")}</p>
+        <div className="sd-foot">
+          <Button onClick={() => setNo(false)}>{t("kit.cancel")}</Button>
+          <Button kind="danger" onClick={() => (setNo(false), answer(false))}>{t("studio.queue.no.yes")}</Button>
+        </div>
+      </Dialog>
     </Card>
   );
 }
@@ -694,19 +692,17 @@ function EraseOne({ a, done }: { a: Everyone; done: () => void }) {
   const erase = () => call("DELETE", `/studio/everyone/${a.id}`, { name, why: "consent_withdrawn", say }).then(() => (setOpen(false), done()), setWrong);
   return (
     <>
-      <Button small kind="danger" onClick={() => setOpen(true)} aria-label={t("studio.everyone.erase", { name: a.avatar })}>{t("studio.delete")}</Button>
-      {(
-        <Dialog open={open} title={t("studio.everyone.erase", { name: a.avatar })} onClose={() => setOpen(false)}>
-          <p>{t("studio.everyone.erase.text", { name: a.avatar, maker: a.maker })}</p>
-          <TextInput label={t("studio.delete.type", { name: a.avatar })} value={name} onChange={(e) => setName(e.currentTarget.value)} />
-          <TextInput label={t("studio.queue.say")} value={say} onChange={(e) => setSay(e.currentTarget.value)} maxLength={300} optional />
-          <Wrong error={wrong} />
-          <div className="sd-foot">
-            <Button onClick={() => setOpen(false)}>{t("kit.cancel")}</Button>
-            <Button kind="danger" disabled={name.trim() !== a.avatar} onClick={erase}>{t("studio.delete.yes")}</Button>
-          </div>
-        </Dialog>
-      )}
+      <Button small kind="danger" onClick={() => setOpen(true)}>{t("studio.everyone.erase", { name: a.avatar })}</Button>
+      <Dialog open={open} title={t("studio.everyone.erase", { name: a.avatar })} onClose={() => setOpen(false)}>
+        <p>{t("studio.everyone.erase.text", { name: a.avatar, maker: a.maker })}</p>
+        <TextInput label={t("studio.delete.type", { name: a.avatar })} value={name} onChange={(e) => setName(e.currentTarget.value)} />
+        <TextInput label={t("studio.queue.say")} value={say} onChange={(e) => setSay(e.currentTarget.value)} maxLength={300} optional />
+        <Wrong error={wrong} />
+        <div className="sd-foot">
+          <Button onClick={() => setOpen(false)}>{t("kit.cancel")}</Button>
+          <Button kind="danger" disabled={name.trim() !== a.avatar} onClick={erase}>{t("studio.delete.yes")}</Button>
+        </div>
+      </Dialog>
     </>
   );
 }
