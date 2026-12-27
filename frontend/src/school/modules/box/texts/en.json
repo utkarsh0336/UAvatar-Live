@@ -54,6 +54,8 @@
   "box.practice.teacher.slow": "The line counts as slow now; the rest of the app goes on.",
   "box.sync.title": "What has arrived",
   "box.sync.all": "All saved: nothing waits on the devices of your students that were open since {time}.",
+  "box.sync.reached.one": "All answers that reached the school are saved. {n} device closed the page at {time}.",
+  "box.sync.reached.other": "All answers that reached the school are saved. {n} devices closed the page, the last at {time}.",
   "box.sync.closed.one": "{n} device was closed.",
   "box.sync.closed.other": "{n} devices were closed.",
   "box.sync.waiting.one": "{n} answer still waits on a device.",

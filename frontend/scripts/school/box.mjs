@@ -236,6 +236,8 @@ await part("5", async () => {
   check(next.next === "done", `a student signs in with a card and a password of his own (${next.next ?? next.code})`);
   await page.goto(`${BASE}#/box/answers`);
   await page.reload();
+  const once = page.getByRole("button", { name: "Answer the questions again" }); // the same student was here in an earlier walk
+  if (await once.waitFor({ timeout: 6000 }).then(() => true, () => false)) await once.click();
   const second = await open(made, "/");
   check(await seen(question(page, 0)) && await signBack(second), "two tabs of the student are open");
   await pagesKept(page);

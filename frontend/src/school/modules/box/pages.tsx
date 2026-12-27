@@ -207,7 +207,7 @@ function Arrived({ data, old, offline }: { data: Overview; old: boolean; offline
     <>
       <p className={`box-big ${!data.known ? "box-big--unknown" : data.last && !data.waiting ? "box-big--good" : ""}`} role="status">
         {data.known && data.last && !data.waiting && <Icon name="check" size={22} />}
-        {!data.known ? t("box.sync.unknown", { n: data.away }) : data.waiting ? t("box.sync.waiting", { n: data.waiting }) : data.closed_at ? t("box.sync.closed", { n: data.closed, time: time(data.closed_at) }) : t(data.last ? "box.sync.all" : "box.sync.never", { time: time(data.since) })}
+        {!data.known ? t("box.sync.unknown", { n: data.away }) : data.waiting ? t("box.sync.waiting", { n: data.waiting }) : data.closed_at ? t("box.sync.reached", { n: data.closed, time: time(data.closed_at) }) : t(data.last ? "box.sync.all" : "box.sync.never", { time: time(data.since) })}
       </p>
       {data.devices.length > 0 && (
         <>
@@ -220,7 +220,7 @@ function Arrived({ data, old, offline }: { data: Overview; old: boolean; offline
       {data.last && (
         <p className="box-muted">
           {data.here > 0 && `${t("box.sync.here", { n: data.here })} `}
-          {data.closed > 0 && `${t("box.sync.closed", { n: data.closed })} `}
+          {data.closed > 0 && (!data.known || data.waiting > 0) && `${t("box.sync.closed", { n: data.closed })} `}
           {t("box.sync.last", { time: time(data.last, true) })}
         </p>
       )}

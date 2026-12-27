@@ -40,6 +40,7 @@ a.box-sign:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 .box-two--even { align-items: stretch; } /* the line and the practice side by side, so that the questions stand on the first screen */
 .box-two--even .box-now { align-content: start; padding-block: var(--uav-s-4); }
 .box-held { display: grid; gap: var(--uav-s-3); }
+.box-held__now { scroll-margin-block: 90px; } /* not under the header */
 .box-held__now:focus { outline: none; } /* only a place to stand for a keyboard when the button that was pressed is gone */
 .box-held__now:focus-visible { box-shadow: var(--uav-focus-ring); border-radius: var(--uav-r-md); }
 .box-earlier summary { color: var(--uav-muted); font-size: var(--uav-fs-sm); cursor: pointer; min-height: 24px; }
