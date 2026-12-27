@@ -453,8 +453,8 @@ class PhotosAndFiles(WithService):
         self.assertEqual(got["stage"]["size"], [1536, 864])
         self.assertFalse((folder / "timeline.json").exists())  # worked out, never stored
         self.assertNotIn("films", got)
-        (folder / "speaking.json").write_text('[{"id": "s17"}]', "utf-8")  # his speaking films come with it, always as they are now
-        self.assertEqual(self.ask("file", id, "lesson/try-01/timeline.json")["films"], [{"id": "s17"}])
+        (folder / "speaking.json").write_text('{"cameras": 2, "films": [{"id": "s17-close"}]}', "utf-8")  # his speaking films come with it, always as they are now
+        self.assertEqual(self.ask("file", id, "lesson/try-01/timeline.json")["films"], {"cameras": 2, "films": [{"id": "s17-close"}]})
         with self.refused(404, "There is no such file."):
             self.ask("file", id, "timeline.json")  # without a lesson beside it
 

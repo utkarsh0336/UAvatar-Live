@@ -9,10 +9,11 @@ Two cameras, as in a lesson that was really filmed, and between them only cuts, 
     board   he stands in his pose beside the board: the rule
     close   head and chest: the greeting, the goodbye, the most important sentence, praise. About a third of his sentences, and never when the class has to read the board
 
-One entry of speaking.json: {"id": "s01", "what": "speak" | "wait" | "listen", "sentences": [{"id": "s01", "at": 0.8, "seconds": 1.68, "text": "Hello, class."}, ...],
+speaking.json: {"cameras": 2, "films": [...]}. With "cameras": 1 the player leaves camera 2 out, and the films for it are there too (python -m trainer gpu films --cameras 1).
+One film: {"id": "s01-close", "cameras": [2], "what": "speak" | "wait" | "listen", "sentences": [{"id": "s01", "at": 0.8, "seconds": 1.68, "text": "Hello, class."}, ...],
 "file": "speaking/...", "seconds": 12.4, "seed": 11, "practice": false, "word": "", "place": [left, top, width, height], "camera": [left, top, width], "near": true}. All places are pixels of
 the stage. `place`: where the film lies. `camera`: the part of the stage that the near camera shows. `near`: he ends above the lower edge of the stage, so only that camera can
-show it. A film with the word "again" is not played. The sentences of an answer come to the player without a name: it knows them by their text."""
+show it. `cameras`: with how many cameras the lesson plays this film. A film with the word "again" is not played. The sentences of an answer come to the player without a name: it knows them by their text."""
 from __future__ import annotations
 
 import json
@@ -223,30 +224,33 @@ def start(view: str, pose: Path) -> tuple[Image.Image, dict, dict]:
 
 # --- the pieces for the card ---
 def pieces(root: Path, lesson: Lesson, folder: Path, pose: Path, seeds: Iterable[int]) -> list[dict]:
-    """Every film of the lesson, first each once, then what he says again with the next seed. What the lesson needs most comes first, in case the wall comes before the end:
-    its own sentences, how he listens and waits, what he always says, the ready answers, and then the second film of listening and of waiting."""
+    """Every film of the lesson. What it needs most comes first, in case the wall comes before the end, and each film comes once before any comes with the next seed.
+
+    First seed: his own sentences as the two cameras see them; then what makes the lesson whole with camera 1 alone (`cameras`: [1]); how he listens and waits; what he always
+    says; the ready answers; the second film of listening and of waiting. Next seed: camera 1's own sentences, those of camera 2, the answers, and last what he always says."""
     work = speaking.Pieces(root)
     begins, where = {}, {}
     for view in ("board", "close"):
         picture, more, where[view] = start(view, pose)
         begins[view] = work.picture(f"start-{view}", picture) | more
-    close, all_ = close_ones(lesson), blocks(lesson, folder)
-    steps, answers = {s.id for s in lesson.steps}, {q.id for q in lesson.questions}
-    films, loud = [], ""
-    for n, block in enumerate(all_):
-        own = block.sentences[0][0] in steps
-        for shot in shots(block, close, seed=n, last=own and block.sentences[-1][0] == lesson.steps[-1].id):
-            sound = work.sound(shot.id, shot.sound)
+    close, steps, answers = close_ones(lesson), {s.id for s in lesson.steps}, {q.id for q in lesson.questions}
+    films, loud = [], ""  # (its turn with the first seed, its turn with the next one, ...)
+    for n, block in enumerate(blocks(lesson, folder)):
+        own, last = block.sentences[0][0] in steps, block.sentences[-1][0] == lesson.steps[-1].id
+        cut, whole = shots(block, close, n, last), shots(block, set(), n, last)
+        both = len(cut) == 1 and cut[0].view == "board"
+        for shot, cameras in [(s, [1, 2] if both else [2]) for s in cut] + [(s, [1]) for s in whole if not both]:
+            sound = work.sound(f"{shot.id}-{shot.view}", shot.sound)
             loud = loud or sound["sound"]
-            films.append((0 if own else 3 if block.id in answers else 2, shot.id, shot.view, sound, speaking.SPEAKS, {"what": "speak", "sentences": shot.sentences}))
+            first, again = ((1 if cameras == [1] else 0), (1 if shot.view == "close" else 0)) if own else (4, 2) if block.id in answers else (3, 3)
+            films.append((first, again, shot.id, shot.view, sound, speaking.SPEAKS, {"what": "speak", "cameras": cameras, "sentences": shot.sentences}))
     for n, (id, what, sentence) in enumerate(QUIET_FILMS):
         quiet = work.sound(id, speaking.room(round(SILENT * speaking.VOICE), speaking.VOICE, seed=50 + n))
-        films.append((1 if id.endswith("1") else 4, id, "board", quiet | {"level": loud}, sentence, {"what": what, "sentences": []}))
-    films.sort(key=lambda f: f[0])  # the order inside each kind stays
+        films.append((2 if id.endswith("1") else 5, None, id, "board", quiet | {"level": loud}, sentence, {"what": what, "cameras": [1, 2], "sentences": []}))
     for turn, seed in enumerate(seeds):
-        for _, id, view, sound, sentence, said in films:
-            if said["what"] == "speak" or not turn:
-                work.add(f"{id}-{view}-{seed}", begins[view], sound, sentence, seed, film=id, view=view, **said, **where[view])
+        some = [f for f in films if not turn or f[1] is not None]  # there are two silent ones of each kind already
+        for _, _, id, view, sound, sentence, said in sorted(some, key=lambda f: f[min(turn, 1)]):  # the order inside each kind stays
+            work.add(f"{id}-{view}-{seed}", begins[view], sound, sentence, seed, film=f"{id}-{view}", view=view, **said, **where[view])
     return work.write()
 
 
@@ -356,6 +360,7 @@ def _by(pictures: Iterable[np.ndarray], many: int) -> Iterator[list[np.ndarray]]
 EYES = ((159, 145, 33, 133), (386, 374, 362, 263))  # points of the face mesh: the upper and the lower lid, the two corners
 SHUT = 0.5  # of how far his eyes are usually open
 LOOK = 2  # every second picture is enough for the eyes
+OFTEN = 0.8  # blinks a second. More than that looks nervous: people blink once in two to four seconds while they speak
 LONG = 0.4  # seconds. A blink lasts 0.1 to 0.4 s; eyes that stay closed longer look asleep
 
 
@@ -447,13 +452,14 @@ def entry(piece: dict, result: dict, file: str, about: dict, before: dict | None
     """One line of speaking.json. The word that somebody gave to this very film stays."""
     return {"id": piece["film"], "what": piece["what"], "sentences": piece["sentences"], "file": file, "seconds": round(result["pictures"] / RATE, 2), "seed": piece["seed"],
             "practice": bool(result.get("practice")), "word": before.get("word", "") if before and before.get("file") == file else "",
-            "blinks": about.get("blinks"), **{k: piece[k] for k in ("place", "camera", "near")}}
+            "blinks": about.get("blinks"), **{k: piece[k] for k in ("cameras", "place", "camera", "near")}}
 
 
-def take_in(lesson: Path, jobs: Path, done: Path, chosen: dict[str, int], words: dict[str, str], shown: Callable[[str], None] = print) -> list[dict]:
+def take_in(lesson: Path, jobs: Path, done: Path, chosen: dict[str, int], words: dict[str, str], shown: Callable[[str], None] = print, cameras: int | None = None) -> dict:
     """Every film that has come goes into the lesson: the chosen seed, else the first one that was filmed to its end and in which he blinks as people do. What the container cut
-    out is taken; the rest is cut out here. `words`: "good" or "again" for a film. Nothing of the lesson itself changes."""
-    kept = {e["id"]: e for e in (json.loads((lesson / SPEAKING).read_text("utf-8")) if (lesson / SPEAKING).is_file() else [])}
+    out is taken; the rest is cut out here. `words`: "good" or "again" for a film. `cameras`: 1 or 2, else it stays as it is. Nothing of the lesson itself changes."""
+    before = _read(lesson / SPEAKING)
+    kept = {e["id"]: e for e in before.get("films", [])}
     all_, out = json.loads((jobs / "pieces.json").read_text("utf-8")), []
     for id in dict.fromkeys(p["film"] for p in all_):
         tries = {p["seed"]: p for p in all_ if p["film"] == id}
@@ -485,10 +491,11 @@ def take_in(lesson: Path, jobs: Path, done: Path, chosen: dict[str, int], words:
         if id not in known:
             raise ValueError(f"There is no film {id}: {', '.join(known)}")
         known[id]["word"] = word
+    made = {"cameras": cameras or before.get("cameras", 2), "films": out}
     part = lesson / (SPEAKING + ".part")
-    part.write_text(json.dumps(out, indent=1, ensure_ascii=False), "utf-8")
+    part.write_text(json.dumps(made, indent=1, ensure_ascii=False), "utf-8")
     part.replace(lesson / SPEAKING)
-    return out
+    return made
 
 
 def _read(file: Path) -> dict:
@@ -499,7 +506,10 @@ def _seed(kept: dict | None, came: dict[int, dict]) -> int | None:
     """Without a choice: the one that is used already, else the best one: filmed to its end, and his eyes never stay closed too long. Of two that are alike the first."""
     if kept and kept.get("seed") in came:
         return kept["seed"]
-    return min(came, key=lambda s: (came[s]["pictures"] < came[s].get("of", 0), ((came[s].get("blinks") or {}).get("longest") or 0) > LONG), default=None)
+    def odd(r: dict) -> tuple[bool, bool, bool]:
+        eyes = r.get("blinks") or {"many": 0, "longest": 0}
+        return r["pictures"] < r.get("of", 0), eyes["longest"] > LONG, eyes["many"] * RATE > OFTEN * r["pictures"]
+    return min(came, key=lambda s: odd(came[s]), default=None)
 
 
 if __name__ == "__main__":  # in the container, beside the filming: python -m trainer.steps.speaking_lesson <run>. The end of its input says that no film comes any more

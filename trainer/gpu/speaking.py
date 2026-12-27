@@ -7,7 +7,8 @@
     python -m trainer gpu step speaking [--seeds 11,12] [--cost]     every film of the lesson, from two cameras (steps/speaking_lesson.py): first each once, then what he says
                                                      with the second seed, as far as the wall allows. --cost says only what it is likely to cost
     python -m trainer gpu fetch speaking-lesson-01   all of it onto this PC (the number is that of the lesson)
-    python -m trainer gpu films [s05-s07=12] [s17=again]             into the lesson, speaking.json beside it; another seed, or a word, for a film
+    python -m trainer gpu films [s05-s07-board=12] [s17-close=again] [--cameras 1|2]     into the lesson, speaking.json beside it; another seed, or a word, for a film.
+                                                     --cameras 1: the lesson stays on camera 1, whole; the films for that are among them
 
 It is booked in step d with two words of its own, each with its wall in the private walls file (steps.d_speaking_try, steps.d_speaking), as d's pictures are. It is not one of
 d's two rounds of new clips. One at a time as everything: it runs before, between or after them.
@@ -176,7 +177,8 @@ def _runs(word: str) -> bool:
 
 
 def films(words: list[str], shown: Callable[[str], None] = print) -> dict:
-    """After the fetch: the films go into the lesson of the avatar. What was not cut out in the container is cut out on this PC. `words`: <film>=<seed>, <film>=good or <film>=again."""
+    """After the fetch: the films go into the lesson of the avatar. What was not cut out in the container is cut out on this PC. `words`: <film>=<seed>, <film>=good or
+    <film>=again, and --cameras 1 or 2."""
     from ..steps import speaking_lesson
     from . import prompt14
 
@@ -184,7 +186,13 @@ def films(words: list[str], shown: Callable[[str], None] = print) -> dict:
     run = cloud.folder() / "runs" / lesson_run(folder)
     if not (run / "jobs/pieces.json").is_file():
         raise cloud.Refused("The films of the lesson have not been made yet: python -m trainer gpu step speaking")
-    chosen, said = {}, {}
+    chosen, said, cameras, words = {}, {}, None, list(words)
+    if "--cameras" in words:
+        at = words.index("--cameras")
+        if words[at + 1:at + 2] not in (["1"], ["2"]):
+            raise cloud.Refused("--cameras 1 or --cameras 2")
+        cameras = int(words[at + 1])
+        del words[at:at + 2]
     for word in words:
         film, _, what = word.partition("=")
         if what.isdigit():
@@ -192,13 +200,13 @@ def films(words: list[str], shown: Callable[[str], None] = print) -> dict:
         elif what in ("good", "again"):
             said[film] = what
         else:
-            raise cloud.Refused(f"“{word}” is not understood: s17=12 takes another seed, s17=again leaves the film out, s17=good takes it back.")
+            raise cloud.Refused(f"“{word}” is not understood: s17-close=12 takes another seed, s17-close=again leaves the film out, s17-close=good takes it back.")
     at = newest_lesson(folder)
     try:
-        made = speaking_lesson.take_in(at, run / "jobs", run / "came/done", chosen, said, shown)
+        made = speaking_lesson.take_in(at, run / "jobs", run / "came/done", chosen, said, shown, cameras)
     except ValueError as e:
         raise cloud.Refused(str(e)) from None
-    return {"lesson": at.name, "films": {e["id"]: {k: e[k] for k in ("seed", "seconds", "word", "practice", "blinks")} for e in made}}
+    return {"lesson": at.name, "cameras": made["cameras"], "films": {e["id"]: {k: e[k] for k in ("cameras", "seed", "seconds", "word", "practice", "blinks")} for e in made["films"]}}
 
 
 def practise(shown: Callable[[str], None] = print) -> dict:

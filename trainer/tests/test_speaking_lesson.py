@@ -127,9 +127,18 @@ class ThePieces(InAFolder):
 
     def test_what_the_lesson_needs_most_comes_first_and_every_film_once_before_the_second_seed(self) -> None:
         made = self.make()
+        both, one = ["s05-s07-board", "s12-s13-board"], ["s01-s03-board", "s17-board", "s20-s23-board"]  # `one`: only for a lesson that stays on camera 1
         own = ["s01-close", "s02-s03-board", "s05-s07-board", "s12-s13-board", "s17-close", "s20-board", "s21-close", "s22-board", "s23-close"]
         rest = ["not-sure-board", "always-board", "q1-board", "q2-board", "q3-board"]
-        self.assertEqual([p["id"] for p in made], [f"{f}-11" for f in (*own, "listens-1-board", "waits-1-board", *rest, "listens-2-board", "waits-2-board")] + [f"{f}-12" for f in (*own, *rest)])
+        board, close = ([f for f in own if f.endswith(v)] for v in ("board", "close"))
+        self.assertEqual([p["film"] for p in made if p["seed"] == 11], [*own, *one, "listens-1-board", "waits-1-board", *rest, "listens-2-board", "waits-2-board"])
+        again = [p["film"] for p in made if p["seed"] == 12]
+        self.assertEqual((set(again[:8]), again[8:]), ({*board, *one}, [*close, "q1-board", "q2-board", "q3-board", "not-sure-board", "always-board"]))
+        self.assertEqual([p["id"] for p in made], [f"{p['film']}-{p['seed']}" for p in made])
+        self.assertEqual({p["film"]: p["cameras"] for p in made if p["film"][0] == "s"}, dict.fromkeys(own, [2]) | dict.fromkeys(both, [1, 2]) | dict.fromkeys(one, [1]))
+        for cameras in (1, 2):  # with one camera and with two every sentence is there once
+            said = [s["id"] for p in made if p["seed"] == 11 and cameras in p["cameras"] and p["film"][0] == "s" for s in p["sentences"]]
+            self.assertEqual(sorted(said), [s.id for s in self.lesson.steps if films.to_the_class(s)])
         self.assertEqual(json.loads((self.folder / "jobs/pieces.json").read_text("utf-8")), made)
         for p in made:
             sound = program.read(self.folder / "jobs" / p["sound"])
@@ -206,7 +215,7 @@ class IntoTheLesson(InAFolder):
             wall.alpha_composite(p.convert("RGBA"))
             wall.convert("RGB").save(self.jobs / "begin.png")
         where = {"view": "close", "place": [0, 0, 160, 160], "camera": [0, 0, 990], "near": True}
-        (self.jobs / "pieces.json").write_text(json.dumps([{"id": f"{f}-close-{s}", "film": f, "seed": s, "size": [160, 160], "picture": "begin.png", "what": "speak",
+        (self.jobs / "pieces.json").write_text(json.dumps([{"id": f"{f}-close-{s}", "film": f"{f}-close", "cameras": [2], "seed": s, "size": [160, 160], "picture": "begin.png", "what": "speak",
                                                             "sentences": [{"id": f, "at": 0.8, "seconds": 0.2, "text": "A."}], **where} for s in (11, 12) for f in ("s17", "q1")]), "utf-8")
         self.come("s17-close-11"), self.come("s17-close-12"), self.come("q1-close-11", pictures=4)
         self.come("q1-close-12", problem="It broke")
@@ -220,14 +229,15 @@ class IntoTheLesson(InAFolder):
             (to / "raw.mkv").unlink()
         (to / "result.json").write_text(json.dumps({"id": id, "pictures": pictures, "of": 10} | more), "utf-8")
 
-    def take(self, chosen=None, words=None) -> dict[str, dict]:
+    def take(self, chosen=None, words=None, cameras=None) -> dict[str, dict]:
         self.said: list[str] = []
-        films.take_in(self.at, self.jobs, self.done, chosen or {}, words or {}, self.said.append)
-        return {e["id"]: e for e in json.loads((self.at / "speaking.json").read_text("utf-8"))}
+        films.take_in(self.at, self.jobs, self.done, chosen or {}, words or {}, self.said.append, cameras)
+        self.made = json.loads((self.at / "speaking.json").read_text("utf-8"))
+        return {e["id"].removesuffix("-close"): e for e in self.made["films"]}
 
     def test_the_lesson_gets_the_films_as_every_clip_is(self) -> None:
         got = self.take()
-        self.assertEqual(got["s17"], {"id": "s17", "what": "speak", "sentences": [{"id": "s17", "at": 0.8, "seconds": 0.2, "text": "A."}], "file": "speaking/s17-close-11/clip.mp4", "seconds": 0.4,
+        self.assertEqual(got["s17"], {"id": "s17-close", "cameras": [2], "what": "speak", "sentences": [{"id": "s17", "at": 0.8, "seconds": 0.2, "text": "A."}], "file": "speaking/s17-close-11/clip.mp4", "seconds": 0.4,
                                       "seed": 11, "practice": False, "word": "", "blinks": None, "place": [0, 0, 160, 160], "camera": [0, 0, 990], "near": True})
         pictures = list(read_clip(self.at / got["s17"]["file"]))
         self.assertEqual((len(pictures), pictures[0].shape), (10, (320, 160, 3)))  # colour above, mask below
@@ -237,14 +247,20 @@ class IntoTheLesson(InAFolder):
 
     def test_another_seed_and_a_word_stay_until_they_are_changed_and_nothing_is_cut_out_twice(self) -> None:
         self.take()
-        self.assertEqual(self.take(words={"s17": "again"})["s17"]["word"], "again")
+        self.assertEqual(self.take(words={"s17-close": "again"})["s17"]["word"], "again")
         self.assertEqual(self.take()["s17"]["word"], "again")
         self.assertEqual(self.said, [])
-        other = self.take(chosen={"s17": 12})["s17"]
+        other = self.take(chosen={"s17-close": 12})["s17"]
         self.assertEqual((other["seed"], other["word"]), (12, ""))  # another film: the word was not about this one
         self.assertEqual(self.take()["s17"]["seed"], 12)
-        self.assertRaisesRegex(ValueError, "q1 has not come with the seed 12", self.take, {"q1": 12})
+        self.assertRaisesRegex(ValueError, "q1-close has not come with the seed 12", self.take, {"q1-close": 12})
         self.assertRaisesRegex(ValueError, "There is no film s99", self.take, None, {"s99": "again"})
+
+    def test_the_number_of_cameras_stands_in_the_data_and_stays(self) -> None:
+        self.take()
+        self.assertEqual(self.made["cameras"], 2)
+        self.take(cameras=1), self.take()
+        self.assertEqual(self.made["cameras"], 1)
 
     def test_what_the_container_cut_out_is_taken_and_the_seed_with_natural_blinks_wins(self) -> None:
         said: list[str] = []
@@ -286,11 +302,11 @@ class TheStep(InAFolder):
         said: list[str] = []
         run.step(said.append)
         self.assertEqual((self.card.call_args.args[:3], self.card.call_args.kwargs), (("d", "speaking", {"run": "speaking-lesson-01"}), {"dollars": 3.0}))
-        self.assertEqual(json.loads(said[0])["expected"]["pieces"], 6)  # s17 twice, and four silent ones
+        self.assertEqual(json.loads(said[0])["expected"]["pieces"], 8)  # s17 from each camera with two seeds, and four silent ones
         self.assertGreater(json.loads(said[0])["expected"]["dollars"], 0.1)
 
     def test_only_the_cost_starts_and_changes_nothing(self) -> None:
-        self.assertEqual(run.step(print, seeds=[11], only_cost=True)[0]["pieces"], 5)
+        self.assertEqual(run.step(print, seeds=[11], only_cost=True)[0]["pieces"], 6)
         self.card.assert_not_called()
         self.sent.assert_not_called()
         self.assertFalse((self.folder / "modal").exists())
@@ -302,15 +318,15 @@ class TheStep(InAFolder):
         (came / "result.json").write_text(json.dumps({"id": "s17-close-11", "pictures": 10, "of": 10}), "utf-8")
         said: list[str] = []
         run.step(said.append, seeds=[11])
-        self.assertEqual(json.loads(said[0])["expected"]["pieces"], 4)
+        self.assertEqual(json.loads(said[0])["expected"]["pieces"], 5)
         run.step(said.append, seeds=[12])
         kept = [p["id"] for p in json.loads((self.folder / "modal/runs/speaking-lesson-01/jobs/pieces.json").read_text("utf-8"))]
-        self.assertEqual((len(kept), kept[0], kept[-1]), (6, "s17-close-12", "s17-close-11"))
+        self.assertEqual((len(kept), kept[0], kept[-1]), (7, "s17-close-12", "s17-close-11"))
 
     def test_the_practice_takes_the_shortest_film_of_each_camera(self) -> None:
         with mock.patch.object(films, "blocks", return_value=[*self.blocks[:1], *self.blocks[3:4]]), mock.patch.object(cloud, "cpu_step", return_value={}) as step:
             run.practise(lambda _: None)
-        self.assertEqual([p["id"] for p in json.loads((self.folder / "modal/runs/practice-speaking/jobs/pieces.json").read_text("utf-8"))], ["s02-s03-board-11", "s01-close-11"])
+        self.assertEqual([p["id"] for p in json.loads((self.folder / "modal/runs/practice-speaking/jobs/pieces.json").read_text("utf-8"))], ["s17-board-11", "s01-close-11"])
         self.assertEqual(step.call_args.args[1:3], ("speaking_try", {"run": "practice-speaking", "deadline": 480}))
         self.card.assert_not_called()
 
@@ -318,9 +334,10 @@ class TheStep(InAFolder):
         self.assertRaisesRegex(cloud.Refused, "have not been made yet", run.films, [])
         run.step(lambda _: None)
         self.assertRaisesRegex(cloud.Refused, "is not understood", run.films, ["s17=nice"])
-        with mock.patch.object(films, "take_in", return_value=[]) as take:
-            self.assertEqual(run.films(["s02-s03=12", "s17=again"]), {"lesson": "try-01", "films": {}})
-        self.assertEqual(take.call_args.args[3:5], ({"s02-s03": 12}, {"s17": "again"}))
+        self.assertRaisesRegex(cloud.Refused, "--cameras 1 or", run.films, ["--cameras", "3"])
+        with mock.patch.object(films, "take_in", return_value={"cameras": 1, "films": []}) as take:
+            self.assertEqual(run.films(["s02-s03-board=12", "--cameras", "1", "s17-close=again"]), {"lesson": "try-01", "cameras": 1, "films": {}})
+        self.assertEqual((take.call_args.args[3:5], take.call_args.args[6]), (({"s02-s03-board": 12}, {"s17-close": "again"}), 1))
 
 
 if __name__ == "__main__":

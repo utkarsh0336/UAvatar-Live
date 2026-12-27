@@ -16,7 +16,7 @@
                          a [--compiled | --clip-only]: each kind once, very short (--clip-only: its clip again with the rest of its wall, before b); d: --pictures talk_open,ask_1,listen_3 (pictures of the middle, its own wall), --clips wait_1,ask_1 [--changes file.json], then d --clips film: the film again
     step speaking --try  his speaking films (trainer/gpu/speaking.py), booked in d with a wall of its own: the first look, ten pieces. First: fill speaking
     step speaking [--seeds 11,12] [--cost]    every film of the lesson from two cameras, cut out beside the filming; --cost: only what it is likely to cost
-    films [film=seed|good|again ...]  after fetch speaking-lesson-01: the films go into the lesson
+    films [film=seed|good|again ...] [--cameras 1|2]  after fetch speaking-lesson-01: the films go into the lesson; --cameras 1: it stays on camera 1
     again reasons.json   every clip in it gets "again" with its reason (the judges'), through the trainer's own word: no longer shown, made again in d
     choose clip=run|old,...  after b (or d) is fetched and judged: the new try of that run goes into the avatar as its next try and is used (the old ones stay)
     judge c good|bad     what the judges said: e begins only after "c good"
