@@ -348,3 +348,16 @@ def test_a_lesson_carries_the_licence_of_its_book(client, as_):
         with db.school_by_id(by_email("teacher@haifa.example").school_id) as c:
             c.execute("delete from core.lesson where id in (select lesson_id from lessons.made where book_id = %s)", (given["book_id"],))
         _take_away(given)
+
+
+def test_a_short_chapter_of_a_teacher_comes_onto_the_board():
+    """A teacher's own page with "Example: ..." and "Exercise: ...": he writes the example line by line, gives the exercise to the class, and never asks the same thing twice."""
+    from school.modules.lessons.maker import Outline
+
+    text = ("An equation with two operations is solved in two steps. First we undo the addition or subtraction, then we undo the multiplication or division.\n"
+            "Example: 2x + 3 = 11. We subtract 3 from both sides and get 2x = 8. We divide both sides by 2 and get x = 4.\n"
+            "Exercise: 5x - 2 = 18. We add 2 to both sides and get 5x = 20. We divide both sides by 5 and get x = 4.\n")
+    steps = Outline().plan([{"text": text, "book": "b", "page": 1, "paragraph": 1}], "Two-step equations", "en", "short")["steps"]
+    assert [s[1][0][1] for s in steps if s[0] == "write"] == ["2x + 3 = 11", "2x = 8", "x = 4"]
+    asked = [s[1] for s in steps if s[0] == "ask"]
+    assert "Try this in your notebook: 5x − 2 = 18." in asked and len(set(asked)) == len(asked)

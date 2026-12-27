@@ -197,7 +197,7 @@ def test_steps_lead_to_real_pages_or_say_which_module_brings_them(client, as_):
     office = {s["key"]: s for s in start(client, as_, "admin@haifa")["steps"]}
     assert office["people"]["path"] == "/people/accounts", "the sign-in of the people of the school, not my own"
     parent = {s["key"]: s for s in start(client, as_, "parent@haifa")["steps"]}
-    assert parent["agree"]["path"] == "/people/agreements" and parent["agree"]["module"] == 3, "no page yet: the start page says it comes with module 3"
+    assert "agree" not in parent and parent["child_reports"]["path"] == "/reports", "a parent is only sent to pages that are there"
 
 
 def test_the_status_words():

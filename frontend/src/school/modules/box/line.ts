@@ -63,6 +63,7 @@ const BEAT = 7000; // a page speaks at least so often; the service waits 20 seco
 const probes: Probe[] = [], pause = new Pause();
 const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("uav-school-box");
 let hold = new Hold("online"), who: Who | undefined, started = false, probing = false, settled = false, count = 0, probed = 0, spoke = 0, next = Infinity, shut = 0, bye = false; // next: when the first piece may be sent; bye: this person signs out
+let standsFor = ""; // the practice stand-in that had this page open (only on a PC)
 const isStaff = () => !!who?.roles.some((r) => r === "teacher" || r === "school_admin");
 const speaks = () => !!who?.roles.some((r) => r !== "platform_admin");
 
@@ -122,6 +123,7 @@ const alone = (name: string, work: () => Promise<void>) => (navigator.locks ? na
 export function start(me?: Who) {
   if (me?.uid !== who?.uid) {
     who = me;
+    standsFor = standIn.get();
     bye = false;
     settled = false;
     spoke = 0;
@@ -267,7 +269,7 @@ function goodbye() {
     method: "POST",
     keepalive: true,
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(standIn.get() && { "X-Stand-In": standIn.get() }) },
+    headers: { "Content-Type": "application/json", ...(standsFor && { "X-Stand-In": standsFor }) }, // the one who had this page open, also when the next one has been chosen already
     body: JSON.stringify(word(false)),
   }).catch(() => undefined);
 }

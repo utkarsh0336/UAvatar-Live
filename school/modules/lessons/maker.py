@@ -146,8 +146,10 @@ class Maker(Protocol):
 
 
 SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
-DEFINES = re.compile(r"\b(is called|are called|is a|is the|means|compares|we call|states that)\b", re.I)
+DEFINES = re.compile(r"\b(is called|are called|is a|is the|means|compares|we call|states that|is solved|are solved|first we)\b", re.I)
 SOLVE = re.compile(r"\bSolve:?\s+([0-9a-z+\-−×·÷=(). ]{5,40}?)\.?\s*(?:\n|$)", re.M)
+EXAMPLE = re.compile(r"\bExamples?(?: \d+)?\s*:\s+([0-9a-z+\-−×·÷=(). ]{5,40}?)\s*(?:\.|\n|$)", re.M)  # a teacher's own short chapter: "Example: 2x + 3 = 11. We subtract ..."
+EXERCISE = re.compile(r"\bExercises?(?: \d+)?\s*:\s+([0-9a-z+\-−×·÷=(). ]{5,40}?)\s*(?:\.|\n|$)", re.M)
 TRY = re.compile(r"TRY IT\s*:\s*:\s*[\d.]+\s+([^\n]{8,90})")
 NOT_A_GOAL = re.compile(r"^(If you missed|Be Prepared|BE PREPARED|EXAMPLE|TRY IT)", re.I)
 
@@ -225,14 +227,16 @@ class Outline:
         sentences = [(p.get("pdf_page", p["page"]), _clean(s)) for p in passages for s in SENTENCE.split(" ".join(p["text"].split()))]
         explains = [(page, s) for page, s in sentences if DEFINES.search(s) and 6 <= words(s) <= 24 and s.endswith(".") and not NOT_A_GOAL.match(s)
                     and not re.search(r"\d|=|^(Solution|This|That|Since|It|So)\b", s) and len(re.findall(r"\s[A-Z][a-z]", s)) <= 2]
-        examples = [lines for e in SOLVE.findall(raw) if (lines := solved(e))]
+        examples = [lines for e in [*SOLVE.findall(raw), *EXAMPLE.findall(raw)] if (lines := solved(e))]
         tasks = [_clean(t).rstrip(".") for t in TRY.findall(raw) if re.search(r"\d", t) and not t.rstrip().endswith(":")]
+        tasks += [lines[0] for e in EXERCISE.findall(raw) if (lines := solved(e))]
+        turns = ["Say it in your own words to your neighbour.", "Who can say it in one sentence?", "Write down the word that is new for you."]  # never the same one twice in a lesson
         facts: list[list] = []
         steps: list[list] = [["start", f"Hello, class. I'm {teacher}, your AI teacher."]]
         if title and title in plain:
             steps.append(["say", f"Today we learn: {title.rstrip('.')}."])
         used: set[str] = set()
-        for goal in (goals or [None] * min(3, len(explains))):
+        for goal in (goals or [None] * min(3, max(len(explains), len(examples)))):
             keys = {w.lower() for w in re.findall(r"[A-Za-z]{5,}", goal or "")} - {"simplify", "expressions", "using", "with", "their", "solve", "equations"}
             found = next(((page, x) for page, x in explains if x not in used and (not keys or keys & {w.lower() for w in re.findall(r"[A-Za-z]{5,}", x)})), None)
             found = found or next(((page, x) for page, x in explains if x not in used), None)
@@ -253,8 +257,8 @@ class Outline:
             if task:
                 used.add(task)
                 steps.append(["ask", f"Try this in your notebook: {task}" + ("" if task.endswith("?") else "."), {"wait": 6}])
-            else:
-                steps.append(["ask", "Say it in your own words to your neighbour.", {"wait": 5}])
+            elif turns:
+                steps.append(["ask", turns.pop(0), {"wait": 5}])
         if not facts and not any(s[0] == "write" for s in steps):
             raise ValueError("These pages have no sentence that explains something and no example that the practice maker can work out.")
         steps += [["ask", "Do you have a question?"], ["end", "Well done today. See you in the next lesson."]]

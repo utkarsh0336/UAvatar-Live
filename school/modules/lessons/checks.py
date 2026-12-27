@@ -30,7 +30,7 @@ MOST_WORDS = 24  # a sentence of the teacher, as for an answer in trainer/live/k
 NAMES = ("form", "rules", "timeline", "movements", "board", "sums", "check after each step", "short sentences", "facts", "words")
 # The program's own sentences without mathematics, and the beginnings of its sentences whose rest is the book's own text.
 OWN = re.compile(r"^(Hello, class\. I'm [A-Z][\w' -]{0,30}, your AI teacher\.|Do you have a question\?|Well done today\. See you in the next lesson\.|"
-                 r"Say it in your own words to your neighbour\.|Check it: put the value back into the equation\.|Look at the board\.)$")
+                 r"Say it in your own words to your neighbour\.|Who can say it in one sentence\?|Write down the word that is new for you\.|Check it: put the value back into the equation\.|Look at the board\.)$")
 FROM_BOOK = ("Today we learn: ", "Goal: ", "Try this in your notebook: ", "From the book: ")
 
 
