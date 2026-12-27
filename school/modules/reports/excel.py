@@ -127,7 +127,7 @@ def sheets(kind: str, report: dict, language: str, who: str = "") -> tuple[str, 
     elif report["level"] == "trustee":  # the day, totals only
         out.append((w["summary"], [[w["what"], w["lessons"], *_guarded_head(w)], [_day(report["day"]), t["lessons"], *_guarded(w, t)]]))
         out.append((w["classes"], [[w["class_"], w["lessons"], *_guarded_head(w)], *[[x["name"], x["lessons"], *_guarded(w, x)] for x in report["classes"]]]))
-        name = who
+        name = report["school"]
     else:  # the day
         out.append((w["summary"], [[w["what"], w["value"]], [w["date"], _day(report["day"])], [w["lessons"], t["lessons"]],
                                    *[[w[k], t[k]] for k in ("enrolled", "present", "answers", "right", "wrong")], [w["share"], _pct(t["share"])]]))
@@ -140,7 +140,7 @@ def sheets(kind: str, report: dict, language: str, who: str = "") -> tuple[str, 
                                        *[[x["class"], x["subject"], x["lesson"], x["teacher"], x["starts"], x["minutes"], x["enrolled"], x["present"], x["answers"], x["right"], x["wrong"],
                                           x["hands"], x["questions"], ", ".join(named(e) for e in x["explain_again"]), *([", ".join(x["missing"])] if "missing" in x else [])]
                                          for x in report["lessons"]]]))
-        name = who if report["level"] in ("teacher", "class") else report.get("school", who)
+        name = who if report["level"] in ("teacher", "class") else report["school"]
     if kind != "day" and report.get("weeks"):
         out.append((w["weeks"], [[w["week"], w["answers"], w["right"], w["wrong"], w["share"]],
                                  *[[_day(x["week"]), x["answers"], x["right"], x["wrong"], _pct(x["share"])] for x in report["weeks"]]]))

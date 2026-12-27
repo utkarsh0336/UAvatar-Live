@@ -487,6 +487,8 @@ def test_the_files_say_what_they_cover_in_the_language_of_the_page(client, as_, 
     for x in ElementTree.fromstring(zipfile.ZipFile(io.BytesIO(file.content)).read("xl/worksheets/sheet4.xml")).iter():
         assert x.tag != "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}c" or x.get("t") != "inlineStr" or "-12-" not in (x.findtext(".//{*}t") or ""), "a date is a date"
     days = sorted({x["day"] for x in client.get(f"/reports/class/{group}", headers=as_("teacher@haifa")).json()["lessons"]})
+    top = client.get(f"/reports/excel/day?level=trustee&on={days[0]}&language=en", headers=as_("principal@haifa")).headers["content-disposition"]
+    assert "Haifa" in top and "Trustee" in top and days[0] in top, "the trustee's day is named after the school, its level and its day"
     for d in days:
         report = client.get(f"/reports/day?level=class&on={d}", headers=as_("teacher@haifa")).json()
         if any(x["explain_again"] for x in report["lessons"]):

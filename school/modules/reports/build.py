@@ -334,7 +334,8 @@ def day(c: psycopg.Connection, me: Person, on: date | None, level: str) -> dict:
     found = count.held(c, classes, on, on)
     if level == "teacher":
         found = [s for s in found if s["teacher"] == me.id]
-    head = {"practice": practice(), "rules": RULES, "period": stamp(c, on, on), "day": on.isoformat(), "latest": latest(c, level).isoformat(), "level": level,
+    head = {"practice": practice(), "rules": RULES, "period": stamp(c, on, on), "school": c.execute("select name from core.school where id = core.this_school()").fetchone()["name"],
+            "day": on.isoformat(), "latest": latest(c, level).isoformat(), "level": level,
             "levels": [x for x in LEVELS if _allowed(c, me, x)]}
     names = {k["id"]: k["name"] for k in c.execute("select id::text as id, name from core.class where id = any(%s::uuid[])", (classes,)).fetchall()}
     if level == "trustee":
