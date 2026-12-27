@@ -78,3 +78,12 @@ def test_only_the_files_of_the_lesson_go_out(client, monkeypatch, tmp_path):
 def test_what_the_ai_teacher_answers(asked, kind, note):
     said = demo.answer(asked)
     assert said["kind"] == kind and said["side_note"] == note and said["sentences"]
+
+
+def test_many_visits_are_stopped_for_the_whole_app(client, monkeypatch):
+    with db.platform() as c:
+        this_hour = c.execute("select count(*) as n from professions.visit where started_at > now() - interval '1 hour'").fetchone()["n"]
+    monkeypatch.setattr(api, "MOST_VISITS_AN_HOUR", this_hour + 1)
+    assert client.post("/professions/demo/visits", json={}).status_code == 201
+    stopped = client.post("/professions/demo/visits", json={})
+    assert stopped.status_code == 429 and stopped.json()["code"] == "too_many_visits"
