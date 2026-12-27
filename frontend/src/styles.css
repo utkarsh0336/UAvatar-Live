@@ -48,6 +48,13 @@ select {
 .uav-call :focus-visible {
   box-shadow: var(--uav-focus-ring-on-dark);
 }
+/* Windows high contrast draws no shadows, so the ring above is not there: a real line then, also where a style of its own says "outline: none". */
+@media (forced-colors: active) {
+  :focus-visible:not([tabindex="-1"]) {
+    outline: 3px solid Highlight !important;
+    outline-offset: 2px;
+  }
+}
 
 /* ---------- Brand ---------- */
 .uav-brand {

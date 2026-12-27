@@ -47,7 +47,7 @@
   .ac-option input:checked:focus-visible + span { outline-color: CanvasText; }
 }
 .ac-size { line-height: 1; }
-.ac-swatch { display: inline-grid; place-items: center; min-width: 2.2em; padding: 2px 6px; border-radius: var(--uav-r-sm); font-style: normal; font-weight: var(--uav-fw-bold); }
+.ac-swatch { forced-color-adjust: none; display: inline-grid; place-items: center; min-width: 2.2em; padding: 2px 6px; border-radius: var(--uav-r-sm); font-style: normal; font-weight: var(--uav-fw-bold); }
 .ac-kept { flex: 1 1 9rem; display: flex; align-items: center; gap: var(--uav-s-2); min-width: 0; color: var(--uav-muted); font-size: var(--uav-fs-sm); }
 .ac-kept svg { flex: none; }
 /* not kept yet: said in words, with a sign and a colour of its own */

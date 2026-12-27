@@ -23,7 +23,7 @@
 .ks-extra > summary::-webkit-details-marker { display: none; }
 .ks-extra__in { display: grid; gap: var(--uav-s-4); padding: var(--uav-s-2) var(--uav-s-5) var(--uav-s-5); }
 .ks-menu a[aria-current] { background: var(--uav-violet-100); color: var(--uav-violet-900); }
-.ks-main { grid-area: main; min-width: 0; width: 100%; max-width: 1180px; padding: var(--uav-s-8) var(--uav-s-8) var(--uav-s-16); outline: none; display: grid; gap: var(--uav-s-5); align-content: start; }
+.ks-main { grid-area: main; min-width: 0; width: 100%; max-width: 1180px; padding: var(--uav-s-8) var(--uav-s-8) var(--uav-s-16); outline: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--uav-s-5); align-content: start; }
 .ks-main--narrow { max-width: 720px; margin-inline: auto; }
 .ks-skip { position: absolute; inset-inline-start: var(--uav-s-4); top: -60px; z-index: 9; padding: var(--uav-s-3) var(--uav-s-4); background: var(--uav-surface); border-radius: var(--uav-r-md); }
 .ks-skip:focus { top: var(--uav-s-2); }
@@ -99,6 +99,13 @@
 .ks-formula { font-variant-numeric: tabular-nums; white-space: nowrap; } /* a formula never stands on two lines */
 /* every kind of button shows the keyboard focus: the shadow of the main button must not hide it */
 .uav-btn:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
+
+/* the content gets the focus when a page opens, so that a screen reader begins there: nothing to operate, so no ring around the page */
+.ks-main:focus-visible, main[tabindex="-1"]:focus-visible { outline: none; box-shadow: none; }
+/* Windows high contrast takes the colours away: what is chosen keeps a filled field */
+@media (forced-colors: active) {
+  :is(.ks-tab[aria-selected="true"], .ks-pager button[aria-current], .ks-menu a[aria-current]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
 
 /* Tabs, as the pills of the website: white with a line, the chosen one dark. They wrap, so nothing is hidden on a phone. */
 .ks-tabs { display: grid; gap: var(--uav-s-5); min-width: 0; }
