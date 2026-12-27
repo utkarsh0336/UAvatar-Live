@@ -198,3 +198,13 @@ test("the letters for Hebrew and Arabic are in the project, with their licence",
   assert.doesNotMatch(css, /https?:\/\//, "nothing from the internet: the show runs offline");
   assert.match(css, /--uav-font: "Cal Sans UI", "UAV Hebrew", "UAV Arabic"/);
 });
+
+import { allowed } from "./parts.ts";
+test("open pages: a visitor who is not signed in sees only them, a signed-in person sees them and his own", () => {
+  const closed = { roles: ["teacher"] }, open = { roles: ["teacher"], open: true };
+  assert.equal(allowed(closed), false);
+  assert.equal(allowed(open), true);
+  assert.equal(allowed(closed, { roles: ["student"] }), false);
+  assert.equal(allowed(closed, { roles: ["teacher"] }), true);
+  assert.equal(allowed(open, { roles: ["guardian"] }), true);
+});

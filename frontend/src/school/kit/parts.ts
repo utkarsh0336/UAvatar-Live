@@ -137,3 +137,6 @@ export function messages(stay = 5000) {
     listen: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
   };
 }
+
+/** Whether a person may see a page (kit/App.tsx). `me` undefined: a visitor who is not signed in, who sees only open pages. */
+export const allowed = (page: { roles: readonly string[]; open?: boolean }, me?: { roles: readonly string[] }) => !!page.open || (!!me && page.roles.some((r) => me.roles.includes(r)));

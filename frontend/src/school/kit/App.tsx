@@ -3,7 +3,7 @@ import { Brand } from "../../components/Brand";
 import { Icon } from "../../components/Icon";
 import { call, standIn, useCall } from "./api";
 import { Offered } from "./offers";
-import { PAGES, type Me } from "./pages";
+import { allowed, PAGES, VISITOR, type Me } from "./pages";
 import { go, link, match, useAddress } from "./router";
 import { setLanguage, useTexts } from "./texts";
 import { LANGUAGES, type Language } from "./texts-core";
@@ -17,7 +17,7 @@ export function SchoolApp() {
   const { data: me, error } = useCall<Me>(`/me?${turn}`);
   const main = useRef<HTMLElement>(null);
   const found = PAGES.map((page) => ({ page, params: match(page.path, address) })).find((f) => f.params);
-  const own = me ? PAGES.filter((p) => p.roles.some((r) => me.roles.includes(r))) : [];
+  const own = me ? PAGES.filter((p) => allowed(p, me)) : [];
   const title = found ? t(found.page.title) : t("kit.title");
 
   useEffect(() => {
@@ -26,6 +26,7 @@ export function SchoolApp() {
     window.scrollTo(0, 0);
   }, [address, title]);
 
+  if (error?.status === 401 && found?.page.open) return <Visitor page={found.page} params={found.params!} />;
   if (error?.status === 401) return <SignIn done={() => setTurn((n) => n + 1)} />;
   if (error) return <main className="ks-main"><Wrong error={error} again={() => setTurn((n) => n + 1)} /></main>;
   if (!me) return <main className="ks-main"><Busy /></main>;
@@ -51,7 +52,19 @@ export function SchoolApp() {
   );
 }
 
-function Head({ me }: { me?: Me }) {
+/** An open page for a visitor who is not signed in: the header of the plain pages, a way to sign in, and the page. */
+function Visitor({ page, params }: { page: (typeof PAGES)[number]; params: Record<string, string> }) {
+  const { language } = useTexts();
+  return (
+    <div className="ks-app ks-app--plain">
+      <Head visitor />
+      <main id="content" className="ks-main" tabIndex={-1}><page.view params={params} me={{ ...VISITOR, language }} /></main>
+      <Messages />
+    </div>
+  );
+}
+
+function Head({ me, visitor }: { me?: Me; visitor?: boolean }) {
   const { t, language } = useTexts();
   return (
     <header className="ks-header">
@@ -60,6 +73,7 @@ function Head({ me }: { me?: Me }) {
         <select className="ks-language" aria-label={t("kit.language")} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
           {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
         </select>
+        {visitor && <a className="uav-btn uav-btn--secondary ks-btn--small" href={link("/")}>{t("kit.sign_in")}</a>}
         {me && <span className="ks-me">{me.name}</span>}
         {me && <Button kind="ghost" small onClick={() => { standIn.set(""); call("POST", "/people/sign-out").catch(() => undefined).finally(() => (window.location.href = "school.html")); }}>{t("kit.sign_out")}</Button>}
       </div>
@@ -108,6 +122,7 @@ const PRACTICE = ["admin", "principal", "teacher", "teacher2", "student1", "stud
 function SignIn({ done }: { done: () => void }) {
   const { t } = useTexts();
   const as = (name: string) => (standIn.set(name), go("/"), done());
+  const visit = PAGES.find((p) => p.open && p.menu);
   const practice = (
     <>
       {["haifa", "bergen"].map((school) => (
@@ -123,6 +138,7 @@ function SignIn({ done }: { done: () => void }) {
       <Head />
       <main id="content" className="ks-main ks-main--narrow">
         <Offered name="people.SignIn" done={done} practice={practice} otherwise={<><div className="ks-head"><h1>{t("kit.sign_in")}</h1></div><Notice kind="warning" title={t("kit.practice")} />{practice}</>} />
+        {visit && <p className="ks-visit">{t("kit.visit")} <a href={link(visit.path)}>{t(visit.title)}</a></p>}
       </main>
     </div>
   );

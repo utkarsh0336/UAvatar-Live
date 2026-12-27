@@ -45,6 +45,8 @@
 .ks-notice--warning { background: var(--uav-warning-bg); color: var(--uav-warning-ink); }
 .ks-notice--bad { background: var(--uav-danger-bg); color: var(--uav-danger-ink); }
 .ks-busy { color: var(--uav-muted); }
+.ks-visit { margin-block-start: var(--uav-s-6); color: var(--uav-muted); text-align: center; }
+.ks-visit a { color: var(--uav-violet-700); font-weight: var(--uav-fw-semibold); }
 .ks-empty { display: grid; justify-items: center; gap: var(--uav-s-3); padding: var(--uav-s-12) var(--uav-s-4); border: 1px dashed var(--uav-border-strong); border-radius: var(--uav-r-lg); color: var(--uav-muted); text-align: center; }
 .ks-table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); overflow: hidden; }
 .ks-table th { padding: var(--uav-s-3) var(--uav-s-4); background: var(--uav-violet-50); color: var(--uav-violet-900); font-size: var(--uav-fs-sm); text-align: start; }

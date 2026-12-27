@@ -20,8 +20,14 @@ export interface Page {
   menu?: { order: number; icon: IconName };
   /** true: the whole screen without header and menu, for the big screen of a class. */
   bare?: boolean;
+  /** true: also for visitors who are not signed in, and for every signed-in person. Such a page shows no school data, and its calls are open ones. */
+  open?: boolean;
   view: ComponentType<{ params: Record<string, string>; me: Me }>;
 }
+
+export { allowed } from "./parts";
+/** The person on an open page when nobody is signed in. */
+export const VISITOR: Me = { uid: "", name: "", roles: [], positions: [], language: "" };
 
 /** Every module brings its own pages: modules/<name>/pages.tsx exports `pages`. Nobody has to change a list for a new one. */
 const files = import.meta.glob<{ pages: Page[] }>("../modules/*/pages.tsx", { eager: true });
