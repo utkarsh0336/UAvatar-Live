@@ -1,0 +1,148 @@
+"""Module 6, reports and progress (tasks 6.1, 6.2 and the report of the day of 6.4).
+
+Every number is counted from core.event when it is asked for (count.py), so that counting again from zero always gives the same numbers.
+Who sees what comes from `rights`: a student himself, a parent his own child, a teacher his classes, the office and the principal the whole school,
+the trustee totals only (build.py). Reading a student's or a class's report or a report of the day, and every file for Excel go into the audit log.
+"""
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal
+from urllib.parse import quote
+from uuid import UUID
+
+from fastapi import APIRouter, Query, Response
+from pydantic import BaseModel, Field
+
+from school import db, events
+from school.people import Person, need
+from school.problems import Refused
+
+from . import build, excel
+
+router = APIRouter()
+READERS = ("student", "guardian", "teacher", "school_admin")
+Kind = Literal["student", "class", "subject", "school", "trustee", "day"]
+Level = Literal["teacher", "class", "school", "trustee"]
+
+
+def _period(since: date | None, until: date | None) -> None:
+    if since and until and until < since:
+        raise Refused(422, "The end of the time comes before its beginning.", code="wrong_period")
+
+
+@router.get("/mine")
+def mine(me: Person = need(*READERS)) -> dict:
+    """What this person may open: the start of the page "Reports"."""
+    with db.school(me) as c:
+        return build.mine(c, me)
+
+
+@router.get("/student/{id}")
+def student(id: UUID, since: date | None = None, until: date | None = None, me: Person = need("student", "guardian", "teacher", "school_admin")) -> dict:
+    _period(since, until)
+    with db.school(me) as c:
+        report = build.student(c, me, str(id), since, until)
+        if str(id) != me.id:
+            events.audit(c, me, "report.read", report["student"]["uid"], kind="student")
+        return report
+
+
+@router.get("/class/{id}")
+def klass(id: UUID, since: date | None = None, until: date | None = None, me: Person = need("teacher", "school_admin")) -> dict:
+    _period(since, until)
+    with db.school(me) as c:
+        report = build.klass(c, me, str(id), since, until)
+        events.audit(c, me, "report.read", str(id), kind="class")
+        return report
+
+
+@router.get("/subject/{id}")
+def subject(id: UUID, since: date | None = None, until: date | None = None, me: Person = need("teacher", "school_admin")) -> dict:
+    _period(since, until)
+    with db.school(me) as c:
+        return build.subject(c, me, str(id), since, until)
+
+
+@router.get("/school")
+def school(since: date | None = None, until: date | None = None, me: Person = need("school_admin")) -> dict:
+    _period(since, until)
+    with db.school(me) as c:
+        return build.school(c, me, since, until)
+
+
+@router.get("/trustee")
+def trustee(since: date | None = None, until: date | None = None, me: Person = need("guardian", "school_admin")) -> dict:
+    """Only days that are over count; a later `until` means yesterday. Any period is safe: every number is a sum of blocks of ten students or more."""
+    _period(since, until)
+    with db.school(me) as c:
+        return build.trustee(c, me, since, until)
+
+
+@router.get("/day")
+def day(on: date | None = None, level: Level = "teacher", me: Person = need("teacher", "school_admin", "guardian")) -> dict:
+    """The teacher's and the class teacher's levels name who was not there: each reading goes into the audit log."""
+    with db.school(me) as c:
+        report = build.day(c, me, on, level)
+        events.audit(c, me, "report.read", f"day {level} {report['day']}", kind="day")
+        return report
+
+
+class Sent(BaseModel):
+    on: date
+    level: Literal["teacher", "class", "school"]
+    note: str = Field("", max_length=1000)
+
+
+@router.post("/day/send")
+def send(sent: Sent, me: Person = need("teacher", "school_admin")) -> dict:
+    """The report of this day goes one level up. Sent again: the new note replaces the old one. A day that has not come yet, or a day without
+    a lesson on this level, cannot be sent."""
+    with db.school(me) as c:
+        build.may_see_day(c, me, sent.level)
+        if sent.on > build.today(c):
+            raise Refused(422, "This day has not come yet.", code="future_day")
+        if not build.day(c, me, sent.on, sent.level)["totals"]["lessons"]:
+            raise Refused(422, "There was no lesson on this day.", "Choose a day with lessons.", code="no_lessons")
+        c.execute("""insert into reports.sent (school_id, day, level, person_id, note) values (%s, %s, %s, %s, %s)
+                     on conflict (school_id, day, level, person_id) do update set note = excluded.note, at = now()""",
+                  (me.school_id, sent.on, sent.level, me.id, sent.note.strip() if sent.level != "school" else ""))
+        events.audit(c, me, "report.sent", f"{sent.level} {sent.on.isoformat()}")
+        return build.day(c, me, sent.on, sent.level)
+
+
+@router.get("/excel/{kind}")
+def to_excel(kind: Kind, id: UUID | None = None, on: date | None = None, level: Level = "teacher", since: date | None = None, until: date | None = None,
+             language: Literal["en", "he", "ar"] = "en", me: Person = need(*READERS)) -> Response:
+    """The same report as on the page, as a file for Excel in the language of the page. Each file goes into the audit log."""
+    _period(since, until)
+    if kind in ("student", "class", "subject") and id is None:
+        raise Refused(422, "Which one? The id is missing.", code="wrong_input")
+    with db.school(me) as c:
+        if kind == "student":
+            report = build.student(c, me, str(id), since, until)
+            target = report["student"]["uid"]
+        elif kind == "class":
+            if not me.is_a("teacher", "school_admin"):
+                raise Refused(403, "You do not have the right for this.", code="no_right")
+            report, target = build.klass(c, me, str(id), since, until), str(id)
+        elif kind == "subject":
+            if not me.is_a("teacher", "school_admin"):
+                raise Refused(403, "You do not have the right for this.", code="no_right")
+            report, target = build.subject(c, me, str(id), since, until), str(id)
+        elif kind == "school":
+            if not me.is_a("school_admin"):
+                raise Refused(403, "You do not have the right for this.", code="no_right")
+            report, target = build.school(c, me, since, until), "school"
+        elif kind == "trustee":
+            report, target = build.trustee(c, me, since, until), "trustee"
+        else:
+            if not me.is_a("teacher", "school_admin", "guardian"):
+                raise Refused(403, "You do not have the right for this.", code="no_right")
+            report = build.day(c, me, on, level)
+            target = f"day {level} {report['day']}"
+        name, content = excel.sheets(kind, report, language, who=me.name)
+        events.audit(c, me, "report.exported", target, kind=kind)
+    plain = "".join(ch if ch.isascii() and (ch.isalnum() or ch in " -._") else "_" for ch in name)
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name)}"})
