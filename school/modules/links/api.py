@@ -27,7 +27,7 @@ from school.problems import Refused
 from school.settings import port, practice
 
 from . import files, roster
-from .keys import SCOPES, make, program, state
+from .keys import SCOPES, interface, make, program, revoke_seen, state, written
 
 router = APIRouter()
 LIST_MB = 5  # a list of students: 5 MB as a file are tens of thousands of rows
@@ -64,16 +64,31 @@ def _platform_note(me: Person, what: str, target: str, **detail) -> None:
             events.audit(c, me, what, target, **detail)
 
 
+Interface = Literal["on", "ended", "plan", "off"]  # may other programs read this school, or why not: keys.interface()
+
+
 class School(BaseModel):
     id: UUID
     name: str
+    interface: Interface
+    keys_active: int
+    last_used_at: datetime | None  # when a program last read this school
+    linked: bool  # another program gives it its student list (OneRoster)
 
 
 @router.get("/schools")
 def schools(me: Person = need("platform_admin")) -> list[School]:
+    """All schools for UAvatar's admin: which of them other programs may read, and with how many keys. Numbers only, no name of a person."""
     _admin_ok(me)
     with db.platform() as c:
-        return c.execute("select id, name from core.school where state = 'active' order by name").fetchall()
+        rows = c.execute("select id, name from core.school where state = 'active' order by name").fetchall()
+    out = []
+    for r in rows:
+        with db.school_by_id(str(r["id"])) as c:
+            seen = c.execute("""select count(*) filter (where revoked_at is null and expires_at > now()) as keys_active, max(last_used_at) as last_used_at,
+                                       exists (select from links.outside) as linked from links.key""").fetchone()
+            out.append(School(**r, **seen, interface=interface(c, str(r["id"]))))
+    return out
 
 
 # ---- keys
@@ -131,8 +146,13 @@ def all_keys(school: UUID | None = None, me: Person = need("school_admin", "plat
 
 @router.post("/keys", status_code=201)
 def new_key(new: NewKey, school: UUID | None = None, me: Person = need("school_admin", "platform_admin")) -> MadeKey:
+    if seen := written(new.name):  # somebody pasted a key where its name belongs: it would stand in lists and in the log
+        revoke_seen(seen)
+        raise Refused(422, "A key never goes into a name. If it was a real key, it has just been revoked.", code="key_in_name", field="name")
     key, prefix, hashed = make()
     with office(me, school) as (c, who):
+        if interface(c, who.school_id) != "on":
+            raise Refused(403, "The licence of this school does not have the interface for other programs.", "The school office asks UAvatar for it.", code="no_interface")
         row = c.execute("""insert into links.key (school_id, name, prefix, hash, scopes, per_minute, expires_at, made_by, made_by_name)
                            values (%s, %s, %s, %s, %s, %s, now() + %s, %s, %s) returning id""",
                         (who.school_id, new.name, prefix, hashed, sorted(set(new.scopes)), new.per_minute, timedelta(days=new.days), me.id, me.name)).fetchone()
@@ -409,6 +429,7 @@ def save_account(provider: Literal["google", "microsoft"], settings: AccountSett
 # ---- the start page of this part
 
 class Overview(BaseModel):
+    interface: Interface
     keys_active: int
     keys_all: int
     students: int
@@ -420,10 +441,11 @@ class Overview(BaseModel):
 
 @router.get("/overview")
 def overview(request: Request, school: UUID | None = None, me: Person = need("school_admin", "platform_admin")) -> Overview:
-    with office(me, school) as (c, _):
+    with office(me, school) as (c, who):
         row = c.execute("""select (select count(*) from links.key where revoked_at is null and expires_at > now()) as keys_active, (select count(*) from links.key) as keys_all,
                                   (select count(*) from core.person where kind = 'student' and left_on is null) as students, (select count(*) from core.class) as classes,
                                   coalesce((select k.uid from core.class k join core.year y on y.id = k.year_id order by y.starts_on desc, k.grade, k.name limit 1), '') as example_class""").fetchone()
+        row["interface"] = interface(c, str(who.school_id))
     return {**row, "accounts_needed": len(PROVIDERS), "address": f"http://127.0.0.1:{port()}" if practice() else f"https://{request.headers.get('host', '')}"}
 
 

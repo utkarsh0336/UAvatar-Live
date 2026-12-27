@@ -15,10 +15,11 @@ from school.settings import practice
 
 from . import api
 
-PLANS = [("A", "Plan A", ["quizzes", "reports"], 40), ("B", "Plan B", ["quizzes", "reports", "offline", "assistant", "camera"], 120),
+PLANS = [("A", "Plan A", ["quizzes", "reports"], 40), ("B", "Plan B", ["quizzes", "reports", "offline", "assistant", "camera", "api"], 120),
          ("C", "Plan C", ["quizzes", "reports", "offline", "assistant", "camera", "api"], None)]
-# per practice school: plan, seats, what is switched on. A school that is not here gets plan C.
-SCHOOLS = {"Haifa Practice School": ("B", 30, ["quizzes", "reports", "offline", "assistant", "camera"]), "Bergen Practice School": ("A", 15, ["quizzes", "reports"])}
+# per practice school: plan, seats, what is switched on. A school that is not here (Cedar Hill, the school of the show) gets plan C with everything.
+# Haifa and Cedar Hill have `api`, so that module 11 can be shown; Bergen has not, so that its pages show what a school without it reads.
+SCHOOLS = {"Haifa Practice School": ("B", 30, ["quizzes", "reports", "offline", "assistant", "camera", "api"]), "Bergen Practice School": ("A", 15, ["quizzes", "reports"])}
 PRACTICE_LINE = "Practice amount, not a price"
 
 

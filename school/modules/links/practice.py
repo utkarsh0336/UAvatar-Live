@@ -1,6 +1,6 @@
 """Practice data of module 11: once in a new practice database, never on a server.
 
-Each practice school gets two keys that are marked as practice: one that works (for an invented timetable program) and one that was revoked.
+Each practice school whose licence has the interface gets two keys that are marked as practice: one that works (for an invented timetable program) and one that was revoked.
 Their secrets are random and shown to nobody: to try the interface, the office makes a key of its own on the page, which shows it once.
 The settings for Google and Microsoft stay empty: the page shows them as "account needed", which is the truth.
 """
@@ -19,7 +19,7 @@ def build() -> bool:
     if not practice():
         return False
     done = False
-    for key in ("haifa", "bergen"):
+    for key in ("haifa", "cedar"):  # Bergen has no interface in its licence (module 12), so it has no key
         office = by_email(f"admin@{key}.example")
         if office is None:
             continue
