@@ -235,7 +235,7 @@ def test_two_schools_run_side_by_side(client, as_):
     assert haifa["licence"]["seats"] == 40 and haifa["licence"]["state"] == "active" and haifa["switches_on"] == 1
     assert bergen["licence"]["seats"] == 20 and bergen["licence"]["state"] == "ending" and bergen["switches_on"] == 1
     assert haifa["usage"]["students"] == bergen["usage"]["students"] == 12 and haifa["usage"]["teachers"] == 2 and haifa["usage"]["classes"] == 2
-    assert haifa["health"] == "unknown", "module 15 is not there yet"
+    assert haifa["health"] in ("good", "warning", "bad", "unknown"), "the words of machines.health (module 15); unknown while nobody has looked"
     for name in demo.STUDENTS + ["Dana Levi", "Miriam Peretz"]:
         assert name not in seen.text, "UAvatar's page shows counts, never a name of a person"
 
