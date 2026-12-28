@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 from . import prepare
-from .settings import REPO, data, name, page, port
+from .settings import REPO, data, name, page, port, postgres
 
 UTF8 = {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
 
@@ -37,8 +37,7 @@ subprocess.run([sys.argv[1], "-D", sys.argv[2], "-m", "fast", "stop"], stdin=sub
 
 
 def pg_ctl() -> str:
-    import pixeltable_pgserver
-    return str(Path(pixeltable_pgserver.__file__).parent / "pginstall/bin" / ("pg_ctl.exe" if os.name == "nt" else "pg_ctl"))
+    return str(postgres() / ("pg_ctl.exe" if os.name == "nt" else "pg_ctl"))
 
 
 def database_ends_with_me() -> subprocess.Popen | None:

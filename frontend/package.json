@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "show": "node scripts/show.mjs",
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc --noEmit -p . && vite build",
     "build:school": "tsc --noEmit -p . && vite build --mode school",

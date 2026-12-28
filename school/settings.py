@@ -61,6 +61,16 @@ def data() -> Path:
     return Path(os.environ.get("UAVATAR_SCHOOL_DATA") or home() / name())
 
 
+def postgres() -> Path:
+    """The folder with the programs of PostgreSQL 16: the official ones in home()/postgres/bin (or SCHOOL_POSTGRES) if they are there, else those of the package.
+    Nobody has signed the programs of the package, and Smart App Control of Windows may refuse them from one day to the next (WinError 4551, 28 December 2026)."""
+    own = Path(os.environ.get("SCHOOL_POSTGRES") or home() / "postgres/bin")
+    if (own / ("postgres.exe" if os.name == "nt" else "postgres")).is_file():
+        return own
+    import pixeltable_pgserver
+    return Path(pixeltable_pgserver.__file__).parent / "pginstall/bin"
+
+
 def practice() -> bool:
     """On a PC the stand-ins are on. A server sets SCHOOL_LIVE=1: then nobody gets in without signing in."""
     return os.environ.get("SCHOOL_LIVE") != "1"

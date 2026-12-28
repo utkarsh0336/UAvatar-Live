@@ -20,7 +20,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from .settings import MODULES, REPO, data
+from .settings import MODULES, REPO, data, postgres
 
 if TYPE_CHECKING:
     from .people import Person
@@ -38,7 +38,8 @@ def address() -> str:
         return there
     with _lock:
         if _engine is None:
-            import pixeltable_pgserver
+            import pixeltable_pgserver.utils
+            pixeltable_pgserver.utils.POSTGRES_VERSIONS[16] = postgres()
             folder = data() / "database"
             folder.mkdir(parents=True, exist_ok=True)
             _engine = pixeltable_pgserver.get_server(folder, cleanup_mode="stop")

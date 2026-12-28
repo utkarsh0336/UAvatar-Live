@@ -168,6 +168,12 @@ def start(fresh: bool) -> int:
     from .__main__ import run
     try:
         return run()
+    except OSError as e:
+        if getattr(e, "winerror", None) != 4551:
+            raise
+        print("\nWindows (Smart App Control) refuses a program of the show, most likely its database. Nothing is broken and nothing is lost.\nWhat helps stands in school/README.md, \"Windows refuses a program\".\n"
+              "\nWindows (Smart App Control) ne show ka ek program roka hai, shayad database. Kuch kharab nahi hua, data surakshit hai.\n", flush=True)
+        return 1
     finally:
         if teacher:
             teacher.stdin.close()
