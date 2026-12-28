@@ -52,7 +52,7 @@ await page.locator(".sofia-slot .sofia canvas").waitFor();
 const drawn = await page.waitForFunction(() => document.querySelector('.sofia__still[data-shown="false"]'), null, { timeout: 60000 }).then(() => true, () => false);
 await page.getByRole("button", { name: "Talk to Sofia live" }).first().click();
 await page.waitForFunction(() => window.sofia?.state === "listening", null, { timeout: 30000 });
-await page.getByRole("button", { name: "Make the talk small" }).click();
+await page.locator('.sofia[data-place="corner"]').waitFor();
 const answers = [], stops = [], fps = [];
 for (const q of QUESTIONS) {
   await page.waitForTimeout(500);

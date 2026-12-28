@@ -1,5 +1,31 @@
 # Sofia
 
+## 28 December 2026 - Hissa 2, naye sawaal
+
+[Chalaane ka tareeka](../frontend/scripts/sofia/README.md). Nayi Windows copy mein Python 3.12, Node.js, npm aur FFmpeg chahiye. Project ki jad mein pehli baar `py -3.12 frontend/scripts/sofia/local.py --setup` chalayein. Baad mein `--setup` hata dein. [Sofia](http://127.0.0.1:5290/?session=preview) par Talk to Sofia live dabayein. English mein sawaal likh ya bol sakte hain. Is alag preview mein Nancy ka server nahi chalta. Trainer ke liye rakhi local tasveeron ke pate par 404 aata hai. Asli website par kuch nahi badla.
+
+### Kya chalta hai
+
+- Pehle panne par taiyar jawab. Phir milte arth ke liye all-minilm:22m aur naye jawab ke liye qwen3.5:2b. Dono apne Ollama mein 11634 par, do CPU thread aur bina GPU ke. Awaaz B, honth, harkat aur shabd ek saath. Live jawab ki seema 45 shabd hai. Pehla vaakya chhota rakhne ki koshish hoti hai.
+- Naye sawaal ka raasta `POST /api/sofia/ask`. Aam server par `SOFIA_LIVE=0` hai. Preview mein hi khulta hai. Ek baar mein ek naya jawab, aath second tak intezar, ek pate se chhe naye sawaal prati minute, har sawaal 300 akshar tak. Nancy ki call pehle. Taiyar jawabon ki koi ginti nahi hai.
+- Tab mein aakhri aath sawaal aur jawab. Agle naye sawaal ke saath ye server ko milte hain. Talk band karne par yaad saaf hoti hai. App sawaal file ya log mein nahi likhta. Mic ki awaaz likhne ke liye browser ki seva online ho sakti hai. Bina uske likh kar baat karein.
+- Baat chhoti khidki mein shuru hoti hai. Bolte waqt hi aakaar badal sakte hain. 1272 x 588 par badi tasveer ki unchai 588 pixel. Panna khulne par phir chhoti. Beech mein bolna, rukna, wahin se chalna, sawaal likhna, mic aur CC ke button hain.
+
+### Jaanch aur seema
+
+- Website ka build bana. 166/166 test aur alag se 11/11 Sofia server test paas hue. Inmein adhoore tukdon mein aaye dashamlav ko ek hi sankhya padhna bhi shaamil hai. Saat Sofia scripts paas hui. Panne par 57/57, taiyar baaton ki pehchaan 406/406 aur awaaz ki 235 jodiyaan jaanchi. Banaye hue nateejon se nayi awaaz ka chalna, beech mein rukna aur purana jawab hatna jaancha.
+- Baarah taiyar sawaalon mein jawab 1.078 se 1.596 second mein shuru hua. Beech mein rukne mein 379 se 393 ms lage. Chhoti tasveer ki gati 59.7 se 60.6 prati second thi. Ye maap kandhon ke aakhri badlav ke baad ke hain.
+- Aakhri harkat ki recording par MediaPipe se ek minute bolna aur ek minute sunna maapa. Bolte waqt naak ke upar 3.31% aade aur 2.19% seedhe. Kandhon ki aadi harkat 2.92% aur 2.26%. Sunte waqt sir 1.59% aur 1.29%. Dono minute mein 14 baar palkein jhapki. Sunte waqt honth ka sanket shoonya tha.
+- Windows par nayi copy ke liye launcher ka madad panna aur port pehle se chalne ki jaanch ki. Isi computer par sabhi hisse alag se laga kar chalaaye. Khali copy mein poora download dobara nahi kiya.
+
+- Pehle daur mein 300 alag likhe sawaal. UAvatar ke 100, aam 100 aur 20 mushkil sawaalon ke paanch roop. 126 mein server ka jawab chuna, baaki browser mein. Yeh shabdon ki jaanch thi. Har sawaal ki awaaz ka test nahi tha. Sahi jawab dene ka pratishat nahi nikala. Niyam aur model galti kar sakte hain. Panne ke daave, galat nirdesh aur bachchon ki suraksha ke liye likhe niyam poori guarantee nahi dete.
+- Usi computer par `review/part2.html` mein sabse kamzor das jawab aur dono recording hain. Galat button, mic band hone ka samay, speech, refund, jagah, spelling aur kuch vigyaan ke sawaalon par sudhaar kiye. Poore 300 sudhaar ke baad phir nahi chalaaye.
+- Awaaz B ke saath asli model par das naye sawaal. Pehle chaar second mein 2/10. Chhoti pankti aur awaaz ke teen daur ke saath unhi sawaalon mein 6/10, 2.26 se 5.07 second. Lakshya 9/10 hai. Yeh chalu model se pehle poore vaakya ki awaaz aur harkat taiyar hone tak ka samay hai. Browser aur mic ki der aur pichhli baatein isme nahi hain. Pichhli baatein lambi hon to der badhti hai. Model ko likhne aur awaaz banane mein samay lagta hai.
+- Chhoti aur badi baat mein nakli mic, asli browser, naya jawab, do baar beech mein rokna, khaansi jaisa chhota shor, wait, go on, panna aur alvida. Asli mic aur Bluetooth baaki hain. Saamanya gati par chhoti mein 5407 mein se koi tasveer nahi chhooti. Badi mein 5291 mein se 3 chhooti. Shuru aur ant par 881 aur 839 tasveerein alag dekhin. Dono filmein aakhri raftaar aur harkat ke badlav se pehle ki hain. Badi mein rainbow ka jawab nahi bana. Sudhaar ke baad usi sawaal ki awaaz 1.71 second mein taiyar hui.
+- Honth ki alag jaanch mein 100 naye vaakya, 10 shuruaat aur 10 ant ke mel. 1774 dhwaniyon mein 85 yaani 4.79% ka samay 80 ms se zyada alag ya nahi mila. P B M mein 358/360 band. 20 ke chitra dekhe. Samay ki sahi tulna ke liye kit wala Kokoro tha. Isse Supertonic ke har shabd ka samay saabit nahi hota.
+- Film ka abhyas asli recording ke pehle 120 second, 3000 tasveer aur MediaPipe ke binduon se hua. CPU par chhota network dhwani ke hisaab se honth ki 64 x 32 tasveer banata hai. Yeh abhyas ka apna tareeka hai. FeatherTalk ka poora model nahi chalaaya. [Abhyas dekhein](http://127.0.0.1:5290/?session=preview&sofiaFilm=rehearsal). Badi tasveer mein honth dhundhle hain. Saadharan panne par 3D Sofia hai. Filmein, awaaz ke model aur abhyas ka network Git mein nahi hain.
+- Kit ka speedtest Chrome mein CPU par. 144 par beech ka samay 116.6 ms, 90% tak 122.0 ms. 256 par 341.2 aur 361.7 ms. Lakshya 40 ms. WebGPU nahi chalaaya. Laptop ki report aur GPU ki ijazat baaki hain.
+
 ## 28 December 2026 - Hissa 2.1, chuni hui awaaz ke saath jaanch
 
 Is copy mein main ke a92334b tak ke badlav hain. Website ka build bana. 156/156 test aur Sofia ki chhe jaanch scripts paas hui. Nateeje isi computer par ../cache/verify-sofia*-28.log mein hain.

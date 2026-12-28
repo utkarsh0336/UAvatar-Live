@@ -86,6 +86,10 @@ class Settings:
     sales_router: bool = True            # groq-sales-local: model labels the turn, cards speak (rollback: SALES_ROUTER=0)
     sales_nancy: bool = False           # SALES_NANCY=1: Sales Nancy instructions + meeting state (rollback: 0)
 
+    sofia_live: bool = False
+    sofia_voice_dir: str = ""
+    sofia_ollama: str = "http://127.0.0.1:11634"
+
     @property
     def hosted(self) -> bool:
         return self.deploy_mode == "hosted"
@@ -125,6 +129,9 @@ def load_settings(env_path: Path | None = None) -> Settings:
         return val if val != "" else default
 
     return Settings(
+        sofia_live=get("SOFIA_LIVE", "0") == "1",
+        sofia_voice_dir=get("SOFIA_VOICE_DIR", ""),
+        sofia_ollama=get("SOFIA_OLLAMA", "http://127.0.0.1:11634"),
         llm_provider=get("LLM_PROVIDER", "groq").lower(),
         groq_api_key=v.get("GROQ_API_KEY", ""),
         groq_free_plan_confirmed=v.get("GROQ_FREE_PLAN_CONFIRMED", "") == "1",

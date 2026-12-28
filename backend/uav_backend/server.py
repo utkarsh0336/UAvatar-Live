@@ -211,6 +211,10 @@ def make_handler(app: App, extra_origins: set[str]):
 
         def do_POST(self):
             path = self.path.split("?", 1)[0]
+            if path == "/api/sofia/ask":
+                from .sofia_live import handle
+                preview = {"http://127.0.0.1:5290", "http://localhost:5290"}
+                return handle(self, app, origins if settings.hosted else origins | preview)
             if path != "/api/access":
                 return self._json(404, {"error": "not found"})
             origin = self.headers.get("Origin", "")

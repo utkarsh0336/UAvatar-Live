@@ -1,5 +1,33 @@
 # Tools for Sofia
 
+## Local live answers on Windows
+
+Use a separate checkout of the `sofia` branch. Install Python 3.12, Node.js with npm and FFmpeg on your own computer if needed. First review the [voice terms](../../public/assets/sofia/v1/licences/supertonic.txt) and [credits](../../public/assets/sofia/v1/credits.html). From the root of this checkout run the following command.
+
+```powershell
+py -3.12 frontend/scripts/sofia/local.py --setup
+```
+
+The first run needs internet for packages and models. Allow roughly 5 GB of downloads plus space for extracted files. The launcher reserves at least 100 GB for the trainer. It uses the standalone Windows x64 Ollama zip, a private virtual environment, CPU inference and a sibling folder named `sofia-local`. It does not replace any installed Ollama service. No login or API key is needed.
+
+Open [the home page](http://127.0.0.1:5290/?session=preview), press **Talk to Sofia live** and speak or type in English. Try “What causes the tides?” and “Can you give me an example?” Stop the launcher with Ctrl+C. Next time use the same command without `--setup`. On a machine already running this preview, use the link directly. The isolated preview starts Sofia only. Nancy and trainer-only images require the full application.
+
+- The usual application defaults to `SOFIA_LIVE=0`. With `SOFIA_LIVE=1`, point `SOFIA_VOICE_DIR` to the extracted Supertonic 3 int8 folder. The service needs the same checkout's CMU dictionary, FFmpeg and the Python dependencies. The Ollama endpoint defaults to `http://127.0.0.1:11634`. Both `qwen3.5:2b` and `all-minilm:22m` must already be present. Model processing stays local.
+- The browser probes the switch without submitting any question. When enabled, an unmatched question and up to eight recent exchanges go to the local service. The app keeps them in memory during the talk and does not write them to a log. The browser's own speech recognition may use an external provider. Use typing to avoid speech recognition.
+- The input and output filters are conservative rules. AI answers can be wrong. The recorded guide is available even if the live service is disabled. The optional stream uses one JSON object per line, with either a reviewed clip id or text, base64 WAV, a phone track and motion. New questions stop the previous request.
+
+## Rehearsal film
+
+This is a stand-in made from the drawn avatar. The normal page uses the 3D face. Use a local Python environment with OpenCV, NumPy and MediaPipe Tasks, a licensed MediaPipe face landmarker and FFmpeg. From the project root run
+
+```sh
+python frontend/scripts/sofia/film.py path/to/recording.webm path/to/timing.json path/to/face.task
+```
+
+The recording must be a continuous view of the stage with one visible face. The timing file gives a pixel rectangle `box` with x, y, width and height. Include `said` entries with a prepared line id in `line`, start time `t` in milliseconds and optional seek offset `from` in seconds. Alternatively supply `phones` with `phone`, `start` and `end` in seconds from the start of the video. The tool extracts two minutes of 25 fps frames and facial landmarks, then trains a small phone-to-texture model on the CPU. The output including all model files stays in the ignored `frontend/public/local-media/sofia` folder. Open [the labelled rehearsal](http://127.0.0.1:5290/?session=preview&sofiaFilm=rehearsal). The mouth can look blurry, and the background clip repeats. Only use the rehearsal locally.
+
+## Prepared playback only
+
 Open [preview.html](preview.html) directly from a checkout to hear the selected voice and see the still portrait. The website plays the bundled MP3s and JSON tracks without a synthesis server. For the moving face, run the following in `frontend` with Node installed.
 
 ```sh
@@ -13,7 +41,7 @@ Run the remaining commands in `frontend` only to change the prepared voice libra
 
 ## Her lines
 
-- `lines.json`: everything she can say. `[smile]`, `[warm]`, `[nod]`, `[brow]` and the other words in brackets set her look at that place; they are not spoken.
+- `lines.json`: the prepared voice library. `[smile]`, `[warm]`, `[nod]`, `[brow]` and the other words in brackets set her look at that place; they are not spoken.
 - `record.py`: speaks a line with Supertonic 3 (speaker 2, speed 0.93, pitch-preserving tempo adjusted from 0.9294 to keep longer lines near 170–181 words a minute) and writes the MP3 for the website, and a WAV into `wav/` (git-ignored).
 - `lips.mjs`: measures in the WAV when each letter is spoken and writes `lines.js` and `lips.js`.
 

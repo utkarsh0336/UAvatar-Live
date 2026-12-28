@@ -166,6 +166,7 @@ export const sense = (text) => { const r = think(text); return [r.say, r.open, r
 // ordinary answers while the guide is using only the prepared library.
 export const LIVE_CUES = Object.freeze({
   explanation: 'made_1',
+  fallback: Object.freeze(['busy_live', 'crisis_live', 'safe_live', 'advice_live', 'unsure_live']),
   thinking: Object.freeze(['think_1', 'think_2', 'think_3', 'think_4', 'think_5', 'think_6']),
 });
 
@@ -266,7 +267,7 @@ export function createMind({ random = Math.random, hour = () => new Date().getHo
     if (['down', 'up', 'next'].includes(r.say)) return { ...plan(...(r.say === 'down' ? [pick('down')] : [])), move: r.say };
     if (r.say === 'fine' && /\bi am (\w+ )?(good|fine|great|well|okay|ok)\b|^ (good|fine|great|very well)\b/.test(s)) return plan('fine_4');
     if (r.say === 'unknown' && s.trim().split(' ').length < 3 && S.lost < 2) r = { ...r, say: 'again' };                  // one or two words that make no sense: probably not heard well
-    if (r.say === 'unknown' || r.say === 'again') { if (r.say === 'again' && ++S.lost % 3 === 0) return plan('again_4', ...ask('okay')); const id = pick(r.say); S.main = [id]; return plan(id, ...(r.say === 'again' ? [] : ask('unknown'))); }
+    if (r.say === 'unknown' || r.say === 'again') { if (r.say === 'again' && ++S.lost % 3 === 0) return { ...plan('again_4', ...ask('okay')), openQuestion: true }; const id = pick(r.say); S.main = [id]; return { ...plan(id, ...(r.say === 'again' ? [] : ask('unknown'))), openQuestion: true }; }
     S.lost = 0; if (r.more && MORE[r.say] && S.told.includes(r.say)) return deeper(r.say);
     if (r.say === 'thanks') { S.main = [pick('thanks')]; return plan(...S.main, ...(was('any_1') || was('any_2') ? [] : [mark(pick('any'))])); }
     return tell(r.say);
@@ -274,6 +275,8 @@ export function createMind({ random = Math.random, hour = () => new Date().getHo
   return {
     // The first words of a talk.
     greet() { const id = pick(S.talks++ ? 'back' : 'hi'); S.main = [id]; return plan(id); },
+    reset() { S.main = []; S.cut = null; S.last = ''; S.offer = S.implied = null; S.expect = ''; S.topic = ''; before = null; },
+    remembered(ids) { S.main = [...ids]; S.offer = S.implied = null; S.expect = ''; S.lost = 0; },
     interrupted(at) { S.cut = at; },                   // where she was when the visitor spoke
     begins(id) { S.last = id; mark(id); S.offer = ASKS[id] || null; S.implied = IMPLIED[id] || null; S.expect = EXPECT[id] || ''; },   // she starts to say this line
     asks: (id) => !!ASKS[id],                          // is this line one of her own questions?

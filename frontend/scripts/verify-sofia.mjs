@@ -48,6 +48,8 @@ async function visitor(name, { face = true, locked = false, ...options }, run) {
   // The unrelated local pilot runs only in the trainer. Supply an image in the isolated preview.
   if (new URL(BASE).port === "5290") await page.route("**/api/local-pilot/portrait.png*", r =>
     r.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") }));
+  // Exercise the default, built-in replies independently of any running local model.
+  await page.route("**/api/sofia/ask", r => r.fulfill({ json: { live: false } }));
   await page.route("**/api/access", (r) => {
     if (r.request().method() === "POST") {
       open = r.request().postDataJSON().code === "right-code";
@@ -140,6 +142,8 @@ const talk = () =>
     await page.getByRole("button", { name: "Talk to Sofia live" }).first().click();
     check("she greets the visitor", await says(/^hi_/, 60000));
     check("the microphone is open during the talk", (await microphones()) === 1);
+    check("starts in the corner", await page.locator('.sofia[data-place="corner"]').isVisible() && !await page.locator('.sofia-window[open]').count());
+    await page.getByRole("button", { name: "Make the talk large" }).click();
     await type("What is UAvatar?");
     check("a typed question interrupts her and is answered", await says(/^what_/));
     await page.waitForTimeout(700);
@@ -171,6 +175,8 @@ const typed = () =>
     await page.getByRole("button", { name: /What can you do/ }).first().click();
     check("a question on a button is answered", await says(/^help_/, 40000));
     check("and the microphone stays closed", (await microphones()) === 0);
+    check("starts in the corner", await page.locator('.sofia[data-place="corner"]').isVisible() && !await page.locator('.sofia-window[open]').count());
+    await page.getByRole("button", { name: "Make the talk large" }).click();
     check("the still picture stands in when the face cannot be loaded", await page.locator('.sofia__still[data-shown="true"]').isVisible());
     await page.waitForTimeout(300);
     await shot("window");
@@ -179,6 +185,8 @@ const typed = () =>
     await page.getByRole("button", { name: "Talk to Sofia live" }).first().click();
     await says(/^(hi|back)_/, 40000);
     const open = await microphones();
+    check("starts in the corner", await page.locator('.sofia[data-place="corner"]').isVisible() && !await page.locator('.sofia-window[open]').count());
+    await page.getByRole("button", { name: "Make the talk large" }).click();
     await page.getByRole("button", { name: "End call" }).click();
     await page.waitForTimeout(400);
     check("End call closes the microphone", open === 1 && (await microphones()) === 0, `${open} before, ${await microphones()} after`);
@@ -276,6 +284,8 @@ const phone = () =>
     check("a swipe moves the cards", next.name === "Nancy" && next.straight && back.name === "Sofia", `${next.name}, ${back.name}`);
     await button.tap();
     check("a tap opens the talk, and she greets the visitor", await says(/^hi_/, 60000));
+    check("starts in the corner", await page.locator('.sofia[data-place="corner"]').isVisible() && !await page.locator('.sofia-window[open]').count());
+    await page.getByRole("button", { name: "Make the talk large" }).click();
     await page.waitForTimeout(500);
     await shot("talk");
     check("the talk fits on the screen", await page.evaluate(() => [...document.querySelectorAll(".sofia-window button")].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && r.height >= 40; })));

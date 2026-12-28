@@ -53,6 +53,11 @@ async function unpack(url, progress) {                 // the model files are st
 
 // What is really said in a recorded line, letter by letter: the text, its looks ([smile] ...) and the times in seconds.
 const read = {};
+export function register(key, item) {
+  const { text, track, motion } = item;
+  read[key] = { text, times: letters(text, track.words), track, motion, tags: [] };
+}
+export function forget(key) { delete read[key]; }
 export const spoken = (key) => (read[key] ||= (() => { const [tagged, from, to] = LIPS[key]; return { ...parseTags(tagged), times: from.map((t, i) => [t / 100, to[i] / 100]) }; })());
 
 // Drawn with twice the pixels of the screen, for calm hair and clear eyes. What a slow device gives up, the least visible first: a new depth order in every
@@ -86,6 +91,13 @@ export async function createFace(canvas, o) {
   // The first three frames can take a while on a busy device. The poster
   // is still opaque during this time, so the entrance starts at reveal.
   body.entered = Infinity;
+  let rehearsal = null, disposed = false;
+  if (new URLSearchParams(location.search).get('sofiaFilm') === 'rehearsal') {
+    import('./film.js').then(m => m.rehearse(canvas)).then(player => {
+      if (disposed) player.destroy();
+      else rehearsal = player;
+    }).catch(() => console.warn('Rehearsal unavailable, using the drawn avatar.'));
+  }
   let src = null, gain = null, cues = [], clock = () => 0, lastNod = -Infinity;
   // Only the small, authored looks go on top of the learned performance.
   v.addLayer(() => {
@@ -102,7 +114,7 @@ export async function createFace(canvas, o) {
     return { controls: { smile, browUp, xEyeSmile: smile * .55 }, pitchDeg, rollDeg };
   });
   const end = () => {
-    src = null; cues = []; v.detachAudio(); body.rest();
+    rehearsal?.quiet(); src = null; cues = []; v.detachAudio(); body.rest();
   };
   const api = {
     v,
@@ -122,6 +134,7 @@ export async function createFace(canvas, o) {
       v.setDriver('timed', track);
       v.setTrack(track);
       clock = () => Math.max(at, ctx.currentTime - t0 + at - v.audioLatency);
+      rehearsal?.speak(line, clock);
       if (line.motion) body.play(line.motion, clock);
       me.onended = () => {
         if (me === src) setTimeout(() => { if (me === src) end(); }, v.audioLatency * 1000);
@@ -144,7 +157,7 @@ export async function createFace(canvas, o) {
       if (now - lastNod > 2600) { lastNod = now; v.nod({ deg: 1.4 }); }
     },
     show(on) { shown = on; on ? v.resume() : v.pause(); },
-    destroy() { api.quiet(); clearInterval(watch); sized.disconnect(); document.removeEventListener('visibilitychange', seen); body.stop(); v.destroy(); },
+    destroy() { disposed = true; rehearsal?.destroy(); api.quiet(); clearInterval(watch); sized.disconnect(); document.removeEventListener('visibilitychange', seen); body.stop(); v.destroy(); },
   };
   let shown = true; const seen = () => { if (document.hidden) v.pause(); else if (shown) { v.resume(); } };
   document.addEventListener('visibilitychange', seen);

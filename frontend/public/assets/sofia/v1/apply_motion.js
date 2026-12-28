@@ -38,9 +38,9 @@ export class MotionPlayer {
     // reinforce one another. Limit their combined excursion at the extremes.
     const idle = m === this.idle;
     const reach = idle ? 2 : 5;
-    o.yaw = reach * Math.tanh(o.yaw * (idle ? .55 : .65) / reach);
+    o.yaw = reach * Math.tanh(o.yaw * (idle ? .55 : .70) / reach);
     o.pitch *= idle ? .65 : .58;
-    o.x *= idle ? .86 : .78;
+    o.x *= idle ? .86 : 1.04;
     o.tilt *= idle ? .78 : .34;
     if (idle) o.y *= 1.19;
     o.z *= idle ? .80 : .11;
@@ -64,7 +64,9 @@ export class MotionPlayer {
     this.v.setFigure(f); if (!this.img) return;
     const h = this.img.parentElement.clientHeight, st = this.img.style, px = (a) => `${(a * h).toFixed(2)}px`;
     st.transformOrigin = `50% ${px(this.v.figureY)}`;                                                                             // her chest turns too: one shoulder comes nearer, and the front moves a little to that side
-    st.transform = `translate(${px(f.x + Math.sin(turn) * 26 * MM)},${px(f.y - breath * (1 - BREATH.head))}) rotate(${r.toFixed(5)}rad) scale(${f.s.toFixed(5)}) perspective(${px(2.6)}) rotateY(${m.turn.toFixed(3)}deg)`;
+    // Slight foreshortening balances the shoulders as the torso moves sideways.
+    const width = 1 - clamp(.45 * f.x, -.012, .012);
+    st.transform = `translate(${px(f.x + Math.sin(turn) * 26 * MM)},${px(f.y - breath * (1 - BREATH.head))}) rotate(${r.toFixed(5)}rad) scale(${f.s.toFixed(5)}) scaleX(${width.toFixed(5)}) perspective(${px(2.6)}) rotateY(${m.turn.toFixed(3)}deg)`;
   }
   // The model can leave long stretches without a blink. Keep one clock across
   // pauses and cuts. A learned blink near the next one can start it sooner.
