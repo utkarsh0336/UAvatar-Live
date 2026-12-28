@@ -13,16 +13,18 @@ export interface Arm {
 const HAND: Point = [45, 45];
 /** Up to so far from there everything moves as one piece: hand, stylus and wrist. From so far on nothing moves; in between the arm gives way softly. */
 const FIRM = 120, STILL = 340;
+/** A hand that goes to the right leaves the frame of its picture: there the sheet is wider by so much, so that nothing of it is cut off. */
+const MORE = 200;
 
 const VERTEX = `#version 300 es
 in vec2 corner; out vec2 at;
 void main() { at = corner; gl_Position = vec4(corner.x * 2. - 1., 1. - corner.y * 2., 0., 1.); }`;
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform sampler2D film; uniform bool halves; uniform vec2 size, hand, by; uniform vec2 reach; uniform float edge;
+uniform sampler2D film; uniform bool halves; uniform vec2 size, sheet, hand, by; uniform vec2 reach; uniform float edge;
 in vec2 at; out vec4 colour;
 void main() {
-  vec2 p = at * size;
+  vec2 p = at * sheet;
   vec2 from = (p - by * (1. - smoothstep(reach.x, reach.y, distance(p, hand + by)))) / size;
   if (from.x < 0. || from.y < 0. || from.x > 1. || from.y > 1.) { colour = vec4(0.); return; }
   if (!halves) { colour = texture(film, from); return; }
@@ -52,7 +54,7 @@ class Card {
       return;
     }
     gl.useProgram(program);
-    for (const name of ["halves", "size", "hand", "by", "reach", "edge"]) this.places[name] = gl.getUniformLocation(program, name);
+    for (const name of ["halves", "size", "sheet", "hand", "by", "reach", "edge"]) this.places[name] = gl.getUniformLocation(program, name);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     const corner = gl.getAttribLocation(program, "corner");
@@ -60,13 +62,14 @@ class Card {
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
   }
   draw(ctx: CanvasRenderingContext2D, halves: boolean, high: number, x: number, y: number, w: number, h: number, arm?: Arm) {
-    const gl = this.gl!, c = this.canvas, [wide, tall] = [Math.ceil(w), Math.ceil(h)], u = this.places;
+    const gl = this.gl!, c = this.canvas, more = arm && arm.by[0] > 0 ? MORE : 0, [wide, tall] = [Math.ceil(w + more), Math.ceil(h)], u = this.places;
     if (c.width < wide || c.height < tall) Object.assign(c, { width: Math.max(c.width, wide), height: Math.max(c.height, tall) });
     gl.viewport(0, c.height - tall, wide, tall);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform1i(u.halves, halves ? 1 : 0);
     gl.uniform1f(u.edge, 0.5 / high);
     gl.uniform2f(u.size, w, h);
+    gl.uniform2f(u.sheet, w + more, h);
     gl.uniform2f(u.reach, FIRM, STILL);
     gl.uniform2f(u.hand, arm ? arm.at[0] - x + HAND[0] : 0, arm ? arm.at[1] - y + HAND[1] : 0);
     gl.uniform2f(u.by, arm?.by[0] ?? 0, arm?.by[1] ?? 0);

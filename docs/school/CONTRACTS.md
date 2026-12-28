@@ -107,10 +107,11 @@ Module 5 keeps with each answer `made_after` (seconds since the start that the s
 
 ## 3. The avatar
 
-Module 1 lives in `trainer/` with rules, calls and a service of its own (port 8788, `trainer/contract/openapi.json`, `docs/avatar-trainer`). Two doors join it to the school:
+Module 1 lives in `trainer/` with rules, calls and a service of its own (port 8788, `trainer/contract/openapi.json`, `docs/avatar-trainer`). Three doors join it to the school:
 
 - **Out of the school, into the teacher:** `POST /knowledge/teacher/lesson` and `/knowledge/teacher/ask`, in the form of `docs/avatar-trainer/KNOWLEDGE.md`. Module 4 builds them.
 - **Out of the class, to the teacher:** start, pause, go on, stop, mute, say, one step back, ask. Module 2 has the interface with two versions: a stand-in, and the service of module 1.
+- **Into the pages of the class:** `frontend/src/teacher/offers.ts`: the strokes of the pen on the smart board and his moving hand, the same as in module 1's own player. A page of the school takes nothing else from that folder.
 
 `core.avatar.trainer_id` is the name of the avatar there. Nobody except module 1 changes `trainer/` or `frontend/src/teacher`. A wish goes under "Ready for other modules" and "Waits for" of your status file and, in one line, to the owner.
 

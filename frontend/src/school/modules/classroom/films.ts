@@ -1,5 +1,6 @@
 /** Which film of him, and which camera, belongs to a second of the lesson. Worked out from the lesson alone, without a browser (films.test.ts). */
 import type { Filmed, Script, Step } from "./live";
+import { WRITING } from "./writing.ts";
 
 /** What the camera shows. board: he beside the board. near: head and chest. alone: the board a little closer, because he says something here that nobody filmed. */
 export interface Seen {
@@ -7,7 +8,6 @@ export interface Seen {
   film: Filmed | null;
   second: number;
 }
-const WRITES_NOW = ["board.write", "board.underline"];
 /** The camera changes in the middle of the pause before a sentence, but at most so long before it. */
 const EARLY = 0.25;
 /** So long the last picture of a film may stay. */
@@ -22,7 +22,7 @@ export function seenAt(script: Script, t: number): Seen | null {
   if (!films.length || !step) return null;
   const of = (s: Step, second: number): Seen | null => {
     const film = films.find((f) => f.id === s.film);
-    if (!film) return s.say && !WRITES_NOW.includes(s.event) ? { camera: "alone", film: null, second: 0 } : null;
+    if (!film) return s.say && !WRITING.includes(s.event) ? { camera: "alone", film: null, second: 0 } : null;
     return second <= film.seconds + STAYS ? { camera: film.near ? "near" : "board", film, second: Math.min(second, film.seconds) } : null;
   };
   if (next?.say && next.film !== step.film && next.start - t <= Math.min(EARLY, (next.start - step.start - step.seconds) / 2)) return of(next, (next.film_at ?? 0) + t - next.start);
