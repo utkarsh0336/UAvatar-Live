@@ -2,14 +2,16 @@
  * The picture of the big screen: the smart board, what he has written on it, and Eitan himself, cut out of the clips and pictures of module 1.
  * The frame is that of module 1 (trainer/data/poses.json): a stage of 1536 x 864, he stands at the left, the board hangs at the right.
  */
+import { drawGlow, drawStroke, Moving, Print, type Arm, type Stroke } from "../../../teacher/offers.ts";
 import type { Filmed, Script, Step } from "./live";
+import { FONT, type Shown } from "./writing.ts";
 
 export const STAGE = { width: 1536, height: 864 };
 const BOARD = { left: 451, top: 69, right: 1501, bottom: 646 };
-const TEXT = { left: 680, right: 1460, lines: [170, 272, 374, 476, 578], letter: 60 };
 /** Where a clip or a pose lies on the stage: a square of 960, 40 above the top. */
 const FRAME = { x: 0, y: -40, side: 960 };
 const INK: Record<string, string> = { white: "#f4f4f0", yellow: "#ffd447", blue: "#8ec5ff" };
+const WRITING = '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
 /** The side of a cut-out picture: a little smaller than the clip, so a laptop draws it 25 times a second. */
 const CUT = 720;
 
@@ -19,8 +21,10 @@ const HOME: Place = [0, 0];
 /** One picture of him with a transparent background: a still pose, or a clip with its mask below the colour. */
 export interface Figure {
   ready(): boolean;
-  /** `at`: how far he is moved from his own place, in pixels of the stage. */
-  draw(ctx: CanvasRenderingContext2D, alpha: number, at?: Place): void;
+  /** `at`: how far he is moved from his own place, in pixels of the stage. `arm`: how far only his writing hand is moved in addition. */
+  draw(ctx: CanvasRenderingContext2D, alpha: number, at?: Place, arm?: Place): void;
+  /** A picture in which he writes: where the point of his pen is in it now, on the stage. */
+  tip?(): Place;
   play(): void;
   pause(): void;
   reset(): void;
@@ -28,33 +32,81 @@ export interface Figure {
 }
 
 /** One picture of him changes into the next. Both are added up on a sheet of their own: where he stands in both he stays solid, and the room never shows through him. */
-export function change(sheet: CanvasRenderingContext2D, from: Figure, to: Figure, k: number, left: Place, place: Place): HTMLCanvasElement {
+export function change(sheet: CanvasRenderingContext2D, k: number, from: { who: Figure; at: Place; arm?: Place }, to: { who: Figure; at: Place; arm?: Place }): HTMLCanvasElement {
   sheet.clearRect(0, 0, sheet.canvas.width, sheet.canvas.height);
   sheet.globalCompositeOperation = "source-over";
-  from.draw(sheet, 1 - k, left);
+  from.who.draw(sheet, 1 - k, from.at, from.arm);
   sheet.globalCompositeOperation = "lighter";
-  to.draw(sheet, k, place);
+  to.who.draw(sheet, k, to.at, to.arm);
   return sheet.canvas;
 }
+/** What module 1 needs to move only his hand: where its pen is on the stage, and how far it goes. */
+const armOf = (tip: Place | undefined, at: Place, by: Place | undefined): Arm | undefined => (tip && by ? { at: [tip[0] + at[0], tip[1] + at[1]], by: [by[0], by[1]] } : undefined);
 
 export class Still implements Figure {
   private picture = new Image();
-  constructor(src: Promise<string>) {
+  private print: Print | null = null;
+  tip?: () => Place;
+  constructor(src: Promise<string>, tip?: Place) {
+    if (tip) this.tip = () => tip;
     void src.then((url) => url && (this.picture.src = url));
   }
   ready() {
     return this.picture.complete && this.picture.naturalWidth > 0;
   }
-  draw(ctx: CanvasRenderingContext2D, alpha: number, at: Place = HOME) {
+  draw(ctx: CanvasRenderingContext2D, alpha: number, at: Place = HOME, by?: Place) {
     if (!this.ready()) return;
+    const arm = armOf(this.tip?.(), at, by), frame = [FRAME.x + at[0], FRAME.y + at[1], FRAME.side, FRAME.side] as const;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(this.picture, FRAME.x + at[0], FRAME.y + at[1], FRAME.side, FRAME.side);
+    if (arm && !this.print) (this.print = new Print(false)).take(this.picture, this.picture.naturalHeight);
+    if (!arm || !this.print!.draw(ctx, ...frame, arm)) ctx.drawImage(this.picture, ...frame);
     ctx.globalAlpha = 1;
   }
   play() {}
   pause() {}
   reset() {}
-  dispose() {}
+  dispose() {
+    this.print?.dispose();
+  }
+}
+
+/** He writes in a film of module 1: his fingers move as they did there, and the hand as a whole goes with his pen. The film begins and ends in the same picture, so it goes round. */
+export class Writer implements Figure {
+  private film: Moving | null = null;
+  private since = 0;
+  private second = 0;
+  constructor(film: Promise<string>, track: Promise<string>) {
+    void Promise.all([film, track]).then(([f, t]) => f && t && (this.film = new Moving(f, t)));
+  }
+  ready() {
+    return !!this.film?.track && this.film.showing();
+  }
+  tip(): Place {
+    const p = this.film?.tipAt(this.second) ?? [0, 0];
+    return [FRAME.x + p[0] * FRAME.side, FRAME.y + p[1] * FRAME.side];
+  }
+  draw(ctx: CanvasRenderingContext2D, alpha: number, at: Place = HOME, by?: Place) {
+    ctx.globalAlpha = alpha;
+    this.film?.draw(ctx, this.second, FRAME.x + at[0], FRAME.y + at[1], FRAME.side, FRAME.side, armOf(this.tip(), at, by));
+    ctx.globalAlpha = 1;
+  }
+  play() {
+    if (!this.ready()) return;
+    const { tip, rate } = this.film!.track!;
+    this.second = ((performance.now() - this.since) / 1000) % (tip.length / rate);
+    this.film!.play(this.second, 1);
+  }
+  pause() {
+    this.film?.pause();
+  }
+  reset() {
+    this.since = performance.now();
+    this.second = 0;
+    this.film?.rest();
+  }
+  dispose() {
+    this.film?.dispose();
+  }
 }
 
 /** A clip as module 1 makes it: colour above, its mask below (white is the teacher). Each new picture of the video is cut out once. */
@@ -114,8 +166,8 @@ export class Clip implements Figure {
 }
 
 type Camera = readonly [left: number, top: number, width: number];
-/** The board without him, a little closer. */
-const BOARD_ALONE: Camera = [410, 40, 1116];
+/** The board without him, a little closer: the whole of it, with its last line above the subtitles also when they take two lines. */
+export const BOARD_ALONE: Camera = [333, 45, 1286];
 
 /** A film in which he speaks. It follows the sound of his voice, so his lips fit the words. */
 export class Film extends Clip {
@@ -145,34 +197,91 @@ export class Film extends Clip {
     v.playbackRate = 1 + (late < 0 ? Math.max(-0.9, 12 * late) : Math.min(0.4, 6 * late)); // the sound begins a moment late: he almost holds still until it is there
     if (v.paused && !v.ended) void v.play().catch(() => undefined);
   }
-  draw(ctx: CanvasRenderingContext2D, alpha: number) {
+  draw(ctx: CanvasRenderingContext2D, alpha: number, at: Place = HOME) {
     this.take();
     if (this.shown < 0) return;
+    const [x, y, w, h] = this.at, by = this.film.near ? HOME : at;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(this.cut, ...this.at);
+    ctx.drawImage(this.cut, x + by[0], y + by[1], w, h);
     ctx.globalAlpha = 1;
   }
   reset() {}
 }
 
-/** The room and the board as a camera sees them, drawn once for each state of the board. Near him they lie a little out of focus, as behind a person who is filmed. */
+const WHOLE: Camera = [0, 0, STAGE.width];
+const sheet = () => Object.assign(document.createElement("canvas"), STAGE);
+/** From now on everything is drawn as this camera sees it. */
+const look = (ctx: CanvasRenderingContext2D, [left, top, wide]: Camera) => { const k = STAGE.width / wide; ctx.setTransform(k, 0, 0, k, -left * k, -top * k); };
+
+/** The ink on the board as one camera sees it. A finished stroke shines, and that is much work for the graphics card: so each is drawn once, on a sheet of its own. */
+export class Inked {
+  private paper = sheet();
+  private has: Stroke[] = [];
+  constructor(private camera: Camera = WHOLE) {}
+  /** Finished strokes go on the paper, also when this camera is not on. */
+  keep({ done }: Shown) {
+    const p = this.paper.getContext("2d")!;
+    if (!this.has.every((s, i) => s === done[i])) { // another page, or a step back
+      p.resetTransform();
+      p.clearRect(0, 0, STAGE.width, STAGE.height);
+      this.has = [];
+    }
+    look(p, this.camera);
+    for (const s of done.slice(this.has.length)) drawStroke(p, s);
+    this.has = done;
+  }
+  draw(ctx: CanvasRenderingContext2D, on: Shown, t: number) {
+    this.keep(on);
+    ctx.save();
+    look(ctx, this.camera);
+    for (const g of on.glows) drawGlow(ctx, g, t);
+    ctx.textBaseline = "alphabetic";
+    for (const w of on.words) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(w.from, w.y - 70, w.to - w.from, 140);
+      ctx.clip();
+      ctx.font = `500 ${w.size}px ${WRITING}`;
+      ctx.direction = w.rtl ? "rtl" : "ltr";
+      ctx.textAlign = w.rtl ? "right" : "left";
+      ctx.fillStyle = INK[w.color];
+      ctx.shadowColor = "rgba(255,255,255,0.25)";
+      ctx.shadowBlur = 6;
+      ctx.fillText(w.text, w.edge, w.y + FONT.below);
+      ctx.restore();
+    }
+    ctx.resetTransform();
+    if (on.done.length) ctx.drawImage(this.paper, 0, 0);
+    look(ctx, this.camera);
+    for (const { stroke, part } of on.now) drawStroke(ctx, stroke, part);
+    ctx.restore();
+  }
+}
+
+/** The room and the board behind him as the near camera sees them, a little out of focus, as behind a person who is filmed. Drawn once for each state of the board. */
 export class Behind {
   private made = "";
-  private sheet = Object.assign(document.createElement("canvas"), STAGE);
-  draw(ctx: CanvasRenderingContext2D, back: HTMLCanvasElement, written: Written[], rtl: boolean, film: Filmed | null) {
-    const [left, top, wide] = film?.camera ?? BOARD_ALONE, soft = film ? 3 : 0, over = soft * 3, k = STAGE.width / wide, name = JSON.stringify([left, top, wide, soft, rtl, written]);
+  private paper = sheet();
+  draw(ctx: CanvasRenderingContext2D, back: HTMLCanvasElement, ink: Inked, on: Shown, t: number, film: Filmed) {
+    const [left, top, wide] = film.camera, soft = 3, over = soft * 3, k = STAGE.width / wide, name = [film.camera, on.done.length, on.now.length, on.words.map((w) => w.text), on.glows.length].join();
     if (name !== this.made) {
-      const whole = Object.assign(document.createElement("canvas"), { width: Math.round(STAGE.width * k), height: Math.round(STAGE.height * k) }), w = whole.getContext("2d")!;
-      w.scale(k, k);
+      const whole = sheet(), w = whole.getContext("2d")!, o = this.paper.getContext("2d")!;
       w.drawImage(back, 0, 0);
-      drawBoard(w, written, rtl);
-      const o = this.sheet.getContext("2d")!;
-      o.filter = soft ? `blur(${soft}px)` : "none";
-      o.drawImage(whole, -left * k - over, -top * k - over, whole.width + 2 * over, whole.height + 2 * over); // beyond the edges, else they would be darker
+      ink.draw(w, on, t);
+      o.filter = `blur(${soft}px)`;
+      o.drawImage(whole, -left * k - over, -top * k - over, STAGE.width * k + 2 * over, STAGE.height * k + 2 * over); // beyond the edges, else they would be darker
       this.made = name;
     }
-    ctx.drawImage(this.sheet, 0, 0);
+    ctx.drawImage(this.paper, 0, 0);
   }
+}
+/** The board without him, a little closer. */
+export function alone(ctx: CanvasRenderingContext2D, back: HTMLCanvasElement) {
+  ctx.save();
+  look(ctx, BOARD_ALONE);
+  ctx.drawImage(back, STAGE.width - 2, 0, 2, STAGE.height, STAGE.width - 1, 0, STAGE.width, STAGE.height); // the wall goes on beside the picture
+  ctx.drawImage(back, 0, 0);
+  ctx.restore();
 }
 
 /** The classroom behind him and the black smart board, drawn once. */
@@ -204,138 +313,24 @@ export function room(): HTMLCanvasElement {
   return c;
 }
 
-interface Written {
-  line: number;
-  text: string;
-  color: string;
-  underline: number;
-  glow: string;
-}
-
-const WRITING = `500 ${TEXT.letter}px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive`;
-
-/** How much of a piece of writing is there after so many seconds: 0 to 1. */
-const shareOf = (p: Step["parts"][0], inside: number) => Math.max(0, Math.min(1, (inside - p.at) / Math.max(0.2, p.seconds || p.write.length * 0.45)));
-
-/**
- * Where the point of his pen has to be now: at the end of what he has written so far, or on the line that he draws under it. null: he does not write.
- * It comes to the line half a second before the first letter and rests there until the step is over.
- */
-export function penAt(ctx: CanvasRenderingContext2D, script: Script, step: Step | null, t: number): { x: number; y: number; line: number } | null {
-  if (!step?.line || (step.event !== "board.write" && step.event !== "board.underline")) return null;
-  const base = TEXT.lines[step.line - 1], rtl = script.direction === "rtl", inside = t - step.start;
-  if (base === undefined) return null;
-  ctx.save();
-  ctx.font = WRITING;
-  const wide = (text: string) => Math.min(ctx.measureText(text).width, TEXT.right - TEXT.left);
-  let width = 0, up = 0;
-  if (step.event === "board.write") {
-    let done = "";
-    for (const p of step.parts) {
-      const share = shareOf(p, inside), at = share * p.write.length, whole = Math.floor(at), next = p.write.slice(0, whole + 1), so = p.write.slice(0, whole);
-      width = wide((done + so).trimStart()) + (wide((done + next).trimStart()) - wide((done + so).trimStart())) * (at - whole);
-      if (share > 0 && share < 1) up = Math.abs(Math.sin(inside * 9)); // the hand goes up and down with the letters
-      if (share < 1) break;
-      done += p.write;
-    }
-  } else {
-    width = wide(boardAt(script, t).find((w) => w.line === step.line)?.text ?? "") * Math.min(1, inside / UNDERLINE);
-  }
-  ctx.restore();
-  return { x: rtl ? TEXT.right - width : TEXT.left + width, y: base - (step.event === "board.write" ? 2 + up * 26 : -18), line: step.line };
-}
-/** So many seconds he needs for the line under a result. */
-const UNDERLINE = 1.1;
-
-/** What stands on the board at this second: the lines since the last new page, each as far as his hand has come. */
-export function boardAt(script: Script, t: number): Written[] {
-  const lines = new Map<number, Written>();
-  for (const step of script.steps) {
-    if (step.start > t) break;
-    const inside = t - step.start;
-    if (step.event === "board.new_page") lines.clear();
-    if (step.event === "board.write" && step.line) {
-      let text = "";
-      for (const p of step.parts) {
-        if (p.at > inside) break;
-        text += p.write.slice(0, Math.ceil(p.write.length * shareOf(p, inside)));
-      }
-      lines.set(step.line, { line: step.line, text: text.trimStart(), color: step.color || "white", underline: 0, glow: "" });
-    }
-    const on = step.line ? lines.get(step.line) : undefined;
-    if (on && step.event === "board.underline") on.underline = Math.min(1, inside / UNDERLINE);
-    if (on && step.event === "board.point" && inside < step.seconds + 1.5) on.glow = step.target;
-  }
-  return [...lines.values()];
-}
-
-export function drawBoard(ctx: CanvasRenderingContext2D, written: Written[], rtl: boolean) {
-  ctx.save();
-  ctx.font = WRITING;
-  ctx.textBaseline = "alphabetic";
-  ctx.direction = rtl ? "rtl" : "ltr";
-  for (const w of written) {
-    const y = TEXT.lines[w.line - 1];
-    if (y === undefined) continue;
-    const x = rtl ? TEXT.right : TEXT.left;
-    ctx.textAlign = rtl ? "right" : "left";
-    ctx.fillStyle = INK[w.color] ?? INK.white;
-    ctx.shadowColor = "rgba(255,255,255,0.25)";
-    ctx.shadowBlur = 6;
-    ctx.fillText(w.text, x, y);
-    ctx.shadowBlur = 0;
-    const width = Math.min(ctx.measureText(w.text).width, TEXT.right - TEXT.left);
-    if (w.glow && w.text.includes(w.glow.trim())) {
-      const before = ctx.measureText(w.text.slice(0, w.text.indexOf(w.glow.trim()))).width, wide = ctx.measureText(w.glow.trim()).width;
-      ctx.fillStyle = "rgba(255, 212, 71, 0.22)";
-      ctx.beginPath();
-      ctx.roundRect(rtl ? x - before - wide - 10 : x + before - 10, y - TEXT.letter, wide + 20, TEXT.letter + 22, 14);
-      ctx.fill();
-    }
-    if (w.underline) {
-      ctx.strokeStyle = INK.yellow;
-      ctx.lineWidth = 6;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(rtl ? x : x - 6, y + 18);
-      ctx.lineTo(rtl ? x - (width + 6) * w.underline : x + (width + 6) * w.underline, y + 18);
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-}
-
-/** His writing poses and where the point of his pen is in each, on the stage (trainer/data/poses.json: tip_y; the side is measured by module 1 in each avatar's picture). */
-const WRITES: Record<string, Place> = { write1: [777, 169], write2: [777, 299], write3: [794, 428], write4: [739, 576] };
-const tipOf = (script: Script, pose: string): Place => script.teacher.tips?.[pose] ?? WRITES[pose];
-
-/** Which clip or pose shows him now, and where. While he writes it is the pose with the nearest height, moved so that his pen lies on the letters (the rule of poses.json). */
-export function lookFor(script: Script, step: Step | null, moment: "lesson" | "answer" | "listen" | "wait" | "aside", pen: { x: number; y: number } | null = null): { clip: string; pose: string; at?: Place } {
+/** Which clip or pose shows him now, when he does not write. */
+export function lookFor(script: Script, step: Step | null, moment: "lesson" | "answer" | "listen" | "wait" | "aside"): { clip: string; pose: string } {
   const clips = script.teacher.clips;
-  if (moment === "lesson" && step && pen) {
-    const line = TEXT.lines[(step.line ?? 1) - 1], poses = Object.keys(WRITES).filter((p) => script.teacher.poses[p]);
-    const pose = poses.sort((a, b) => Math.abs(tipOf(script, a)[1] - line) - Math.abs(tipOf(script, b)[1] - line))[0];
-    if (pose) {
-      const [x, y] = tipOf(script, pose);
-      return { clip: "", pose, at: [Math.max(-150, pen.x - x), Math.max(-56, pen.y - y)] }; // his picture reaches 56 pixels below the stage: higher he does not go
-    }
-  }
   if (moment === "lesson" && step) return { clip: step.clip, pose: step.pose };
   if (moment === "answer") return { clip: ["talk_open", "wait_1"].find((c) => clips[c]) ?? "", pose: "ready" };
   return (moment !== "lesson" && script.still[moment]) || { clip: "", pose: "ready" };
 }
 
-/** What he adds on the board while he answers ("3x = x + x + x"): in blue on the next free line, letter by letter, and gone with the answer. A long one does not fit. */
-export function noteAt(written: { line: number }[], note: string, seconds: number): Written | null {
-  const line = Math.max(0, ...written.map((w) => w.line)) + 1;
-  if (!note || note.length > 26 || line > TEXT.lines.length || seconds <= 0) return null;
-  return { line, text: note.slice(0, Math.ceil(seconds / 0.13)), color: "blue", underline: 0, glow: "" };
+/** How wide a text is in the font of the board. */
+export function widths(): (text: string) => number {
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  return (text) => ((ctx.font = `500 ${FONT.size}px ${WRITING}`), ctx.measureText(text).width);
 }
 
 /** Before the start: the title of the lesson on the empty board. */
 export function drawTitle(ctx: CanvasRenderingContext2D, title: string, rtl: boolean) {
   ctx.save();
-  ctx.font = `600 64px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive`;
+  ctx.font = `600 64px ${WRITING}`;
   ctx.direction = rtl ? "rtl" : "ltr";
   ctx.textAlign = "center";
   ctx.fillStyle = INK.white;
