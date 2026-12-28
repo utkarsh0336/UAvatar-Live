@@ -28,15 +28,27 @@ def to_16k(x: np.ndarray, rate: int) -> np.ndarray:
 
 class FaceMotion:
     def __init__(self, seed: int | None = None):
-        from callable_lipsync import Arkit, animate
-        self.animate, self.arkit, self.seed = animate, Arkit("tiny"), seed
+        from callable_lipsync import Arkit, LipSync
+        self.engine, self.arkit, self.seed = LipSync("tiny", threads=1), Arkit("tiny"), seed
         self.at = {n: i for i, n in enumerate(self.arkit.names)}
         self.before = np.zeros(32000, np.float32)                         # the last two seconds that were heard: the movement goes on from there
 
     def _frames(self, sound: np.ndarray) -> np.ndarray:
-        if self.seed is not None:
-            np.random.seed(self.seed)
-        return self.animate(sound, model="tiny")
+        # Reuse the loaded CPU network, but start each utterance with fresh state.
+        self.engine.reset(seed=self.seed)
+        return np.concatenate((self.engine(sound), self.engine.flush()))
+
+    def live_sentence(self, pcm: np.ndarray, rate: int) -> dict:
+        # A live request belongs to one visitor. Start from rest instead of
+        # replaying the previous clip. The browser blends from its current pose.
+        x = to_16k(np.asarray(pcm, np.float32), rate)
+        n = (len(x) + 639) // 640
+        lead = 6
+        audio = np.pad(x, (lead * 640, n * 640 - len(x)))
+        try:
+            return self._values(self._frames(audio)[lead:lead + n])
+        finally:
+            self.engine.reset()
 
     def sentence(self, pcm: np.ndarray, rate: int) -> dict:
         x = to_16k(np.asarray(pcm, np.float32), rate)

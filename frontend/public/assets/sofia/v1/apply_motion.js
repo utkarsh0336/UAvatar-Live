@@ -80,6 +80,9 @@ export class MotionPlayer {
     const shut = ease(t / .073) * (1 - ease((t - .19) / .13));
     return Math.max(shut, clamp((signal - .12) * .28, 0, .13));
   }
+  glance(side) {
+    this.look = { side, start: this.now() };
+  }
   frame() {
     if (this.quiet ? this.now() > this.until : this.clock() > this.motion.yaw.length / this.motion.fps + .1) this.rest();     // the end of a sentence or of the quiet minute
     const s = this.sample(this.motion, this.clock()), d = 1 - ease((this.now() - this.t0) / HAND_OVER);
@@ -89,10 +92,14 @@ export class MotionPlayer {
     for (const k of KEYS) this.last[k] = (s[k] + this.jump[k] * d) * entrance;
     const m = this.last;
     this.whole(m, entrance);
+    // A quick glance down and back, with the head following the eyes.
+    const t = this.look ? this.now() - this.look.start : Infinity;
+    const glance = t < .59 ? this.look.side * ease(t / .105) * (1 - ease((t - .34) / .25)) : 0;
+    const follow = t < .78 ? this.look.side * ease((t - .08) / .24) * (1 - ease((t - .37) / .41)) : 0;
     return {
-      yawDeg: m.yaw, pitchDeg: m.pitch, rollDeg: m.roll,
+      yawDeg: m.yaw + follow * .62, pitchDeg: m.pitch - Math.abs(follow) * .46, rollDeg: m.roll,
       controls: { browUp: m.brow * 1.5, blink: entrance * this.eyelids(s.blink), smile: .1 + m.smile * .6, xEyeSmile: .12 + m.squint * .5 },
-      gaze: { x: m.gx * .5, y: -m.gy * .4 },
+      gaze: { x: m.gx * .5 + glance * 2.4, y: -m.gy * .4 - Math.abs(glance) * 1.6 },
     };
   }
 }

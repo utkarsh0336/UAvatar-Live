@@ -99,9 +99,23 @@ export async function createFace(canvas, o) {
     }).catch(() => console.warn('Rehearsal unavailable, using the drawn avatar.'));
   }
   let src = null, gain = null, cues = [], clock = () => 0, lastNod = -Infinity;
-  // Only the small, authored looks go on top of the learned performance.
+  // These cues fade at both ends so interruptions never snap the eyes or head.
+  let listeningAt = -Infinity, thinkingAt = -Infinity, side = 1;
+  const pulse = (u) => u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u) ** 2;
+  // Let a vowel carry emphasis instead of nodding to a timer.
+  function emphasis(line) {
+    const phones = line.track?.phones ?? [];
+    const stress = phones.filter(p => /1$/.test(p.phone) && p.start > .12 && p.start < 1.6)
+      .sort((a, b) => (b.end - b.start) - (a.end - a.start))[0];
+    if (!stress) return [];
+    return [{ name: 'accent', t: stress.start - .2 }];
+  }
   v.addLayer(() => {
     let smile = 0, browUp = 0, pitchDeg = 0, rollDeg = 0;
+    const now = performance.now();
+    const listening = pulse((now - listeningAt) / 820);
+    browUp += listening * .105;
+    rollDeg += listening * .36 * side;
     for (const cue of cues) {
       const u = clock() - cue.t;
       if (u < 0 || u > 1.2) continue;
@@ -109,6 +123,11 @@ export async function createFace(canvas, o) {
       if (['smile', 'grin', 'warm', 'laugh'].includes(cue.name)) smile += w * (cue.name === 'warm' ? .12 : .22);
       if (['brow', 'curious', 'concern'].includes(cue.name)) browUp += w * .24;
       if (['hmm', 'thinks', 'sad', 'wink'].includes(cue.name)) rollDeg += w * .75;
+      if (cue.name === 'accent') {
+        const weight = pulse(u / .56) * Math.min(1, Math.max(0, (src.buffer.duration - clock()) / .18));
+        browUp += weight * .12;
+        pitchDeg -= weight * .65;
+      }
       if (cue.name === 'nod' && u < .55) pitchDeg -= Math.sin(Math.PI * u / .55) ** 2 * 1.3;
     }
     return { controls: { smile, browUp, xEyeSmile: smile * .55 }, pitchDeg, rollDeg };
@@ -123,13 +142,13 @@ export async function createFace(canvas, o) {
       api.listen();
       const line = spoken(key);
       const timings = line.times.map(([start, end], i) => ({ char: line.text[i], start, end }));
-      cues = anchorCues(line.tags, timings);
+      cues = key.startsWith('live_') ? emphasis(line) : anchorCues(line.tags, timings);
       const track = line.track || { timings };
       const me = src = ctx.createBufferSource();
       me.buffer = sound;
       gain = ctx.createGain();
       me.connect(gain).connect(ctx.destination);
-      const t0 = ctx.currentTime + .06;
+      const t0 = ctx.currentTime + (key.startsWith('live_') ? .03 : .06);
       v.attachAudio(me, { driver: 'timed', startTime: t0 - at });
       v.setDriver('timed', track);
       v.setTrack(track);
@@ -150,11 +169,19 @@ export async function createFace(canvas, o) {
       end();
     },
     listen() { v.setRender({ maxFps: 0 }); },
-    think() { api.listen(); },
+    think() {
+      api.listen();
+      const now = performance.now();
+      if (now - thinkingAt > 3500) {
+        thinkingAt = now;
+        side = Math.random() < .5 ? -1 : 1;
+        body.glance(side);
+      }
+    },
     rest() { v.setRender({ maxFps: CALM }); api.quiet(); },
     hears() {
       const now = performance.now();
-      if (now - lastNod > 2600) { lastNod = now; v.nod({ deg: 1.4 }); }
+      if (now - lastNod > 2600) { lastNod = listeningAt = now; v.nod({ deg: 1.05 + Math.random() * .45 }); }
     },
     show(on) { shown = on; on ? v.resume() : v.pause(); },
     destroy() { disposed = true; rehearsal?.destroy(); api.quiet(); clearInterval(watch); sized.disconnect(); document.removeEventListener('visibilitychange', seen); body.stop(); v.destroy(); },

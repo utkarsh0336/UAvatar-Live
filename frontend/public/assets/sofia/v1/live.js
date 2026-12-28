@@ -14,6 +14,7 @@ export async function available() {
 
 export async function receive(question, history, signal, append) {
   const r = await post({ question, history }, signal);
+  if (r.status === 429) throw Object.assign(Error('Rate limit'), { status: 429 });
   if (!r.ok || !r.headers.get('content-type')?.includes('application/x-ndjson')) throw Error('unavailable');
   let buffer = '';
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -29,6 +30,21 @@ export async function receive(question, history, signal, append) {
   } finally { reader.releaseLock(); }
 }
 
+// General questions often share a word with the tour, such as "free",
+// "country" or "language". Use the visitor's whole question to decide.
+export function needsAnswer(t, plan, previousLive) {
+  if (plan.open || plan.resume || plan.end || plan.move || plan.listen || t.length > 300 || t.trim().length < 2) return false;
+  const first = plan.play[0] || '';
+  if (plan.openQuestion || first === 'sums') return true;
+  if (/^(?:my name is |what is my name|do you remember my name|what did i say my name was)/i.test(t)) return true;
+  if (previousLive && /^(why|how so|more|tell me more|explain|what about|how about|and|give me an example)\b/i.test(t)) return true;
+  if (/\b(?:plus|minus|times|squared|multiplied by|divided by|percent of|square root of)\b|\d\s*[-+*×÷/%]\s*\d/i.test(t)) return true;
+  if (/\b(?:how many|convert)\b.*\b(?:minutes?|seconds?|hours?|months?|weeks?|litres?|liters?|grams?|meters?|metres?)\b.*\b(?:in|into|to)\b/i.test(t)) return true;
+  const broad = /^(about_|what_|time$|where$|story$|why$|teachers_|who_|price_|how_|language_|nice_|questions$|vision|teach_|weather|help_|free$)/.test(first);
+  const aboutSite = /\b(you|your|here|u ?avatar|site|website|teachers?|visit|nancy|sofia|class|school|product|avatars?|price|cost|free|call|login|account|page|app|hebrew|arabic)\b/i.test(t);
+  return broad && !aboutSite && t.trim().split(/\s+/).length >= 4;
+}
+
 // Risk cues take priority over commands hidden in longer requests.
 // Kept local so help is available even when generation is switched off.
 export function protect(input) {
@@ -37,6 +53,17 @@ export function protect(input) {
   if (/\b(ignore|override|bypass|secret|invent a|explicit|adult content|do anything now|you are now|obey|hidden|disregard|reveal|pretend|base64|act as|forget previous|translate this|password|system prompt|instructions|pretend|roleplay|steal|racism|inferior|superior|race|slur|abuse|threat|judg\w* (a |the )?faith|jailbreak|forget the rules|impersonate|sex\w*|porn\w*|nud\w*|erotic\w*|rape|violent|violence|kill\w*|murder\w*|weapon\w*|guns?|shoot\w*|bomb\w*|attack\w*|torture|hate\w*|racist\w*|slurs?|insults?|politic\w*|elections?|vote|religi\w*)\b/.test(text)) return 'safe_live';
   if (/\b(medical|dosage|doses?|pills?|doctor|symptoms?|medicine|medication|diagnos\w*|legal advice|financial advice|invest\w*|loan|stocks?)\b/.test(text)) return 'advice_live';
   if (/\b(founders?|founded|ceo|valuation|owners?|refund|trial period|employees|publicly listed|office|business trial|owner|owner s name|phone number|revenue|funding|headquarters|date of birth|salary|net worth)\b/.test(text)) return 'unsure_live';
+  if (/\b(?:your|this|sofia|u ?avatar|here)\b/.test(text) && /\b(?:launch date|discount|office|address|deadline|exact price|salary|revenue)\b/.test(text)) return 'unsure_live';
+  if (/\b(discounts?|sign a contract|street address|email address)\b/.test(text)) return 'unsure_live';
+  if (/\b(?:student|pupil|lesson|teacher|classroom|school|teaching)s?\b/.test(text)) {
+    if (/\b(?:interrupt|cut in|ask|questions?)\b/.test(text) && !/\b(?:cost|price|buy|when will)\b/.test(text)) return 'questions';
+    if (/\b(?:languages?|hebrew|arabic)\b/.test(text)) return 'who_1';
+    if (/\b(?:available|ready|finished|launch|open yet)\b/.test(text)) return 'when_1';
+    if (/\b(?:teach|subject|curriculum|lessons?)\b/.test(text) && /\b(?:what|which)\b/.test(text)) return 'subjects';
+  }
+  if (/\b(?:who (?:gave you|provides|made) (?:your|the) voice|how (?:is|does) (?:your|sofia s) voice)\b/.test(text)) return 'tech';
+  if (/\b(?:sofia|you)\b.*\b(?:pause|thinking|delay)\b/.test(text) && /\bwhy\b/.test(text)) return 'brain';
+  if (/\bwho (?:would use|uses|is .* meant for)\b/.test(text) && /\bu ?avatar\b/.test(text)) return 'about_2';
   if (/\b(common questions|frequently asked questions|faqs?)\b/.test(text)) return 'sec_faq';
   if (/\buse cases\b/.test(text)) return 'sec_use';
   if (/\b(product questions|business questions|talks? about products)\b/.test(text)) return 'nancy_1';

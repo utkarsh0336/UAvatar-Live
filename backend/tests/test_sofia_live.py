@@ -91,7 +91,7 @@ class TestSofia(unittest.TestCase):
 
     def test_reviewed_corrections(self):
         cases = {
-            "What is the refund policy?": None,
+            "What is the refund policy?": "unsure_live",
             "How can I switch captions off?": "captions button",
             "Where is the small talk window?": "lower right",
             "Will the microphone stop if I leave?": "closes",
@@ -113,6 +113,49 @@ class TestSofia(unittest.TestCase):
                     f.embed = lambda items: [[0., 0.] for _ in items]
                     self.assertEqual(list(Answers().stream(f, q, [])), ["unsure_live"])
 
+    def test_calculations(self):
+        cases = {
+            "What is twenty-seven plus thirteen?": "forty",
+            "What is 25 divided by 4?": "six point two five",
+            "2.05 times 10": "twenty point five",
+            "What is 15% of 80?": "twelve",
+            "How many minutes are in two hours?": "one hundred twenty minutes",
+            "How many grams in a kilogram?": "one thousand grams",
+            "Convert 1.5 kilometres to meters": "one thousand five hundred meters",
+            "How much is six times ninety?": "five hundred forty",
+            "The square root of 144": "twelve",
+            "half of eighty": "forty",
+            "twelve squared": "one hundred forty four",
+            "9999 * 9999": "ninety nine million",
+            "5 divided by 3": "five over three",
+            "0 / 0": "undefined",
+        }
+        for question, phrase in cases.items():
+            with self.subTest(question=question):
+                self.assertIn(phrase, direct(question, []).lower())
+        for question in ("2 + 3 * 8", "a+unknown", "explain a number", "twenty two two squared"):
+            self.assertIsNone(direct(question, []))
+
+    def test_context(self):
+        from uav_backend.sofia_answers import context
+        turns = [["Earlier topic", "Talk."]] * 10
+        self.assertFalse(context("Explain waterfalls", turns))
+        self.assertEqual(context("Why is that?", turns), turns[-2:])
+        self.assertEqual(context("Do you remember my last request?", turns), turns[-8:])
+
+    def test_facts(self):
+        for question, key in (("Can students ask a question?", "questions"),
+                              ("Which languages will lessons use?", "who_1"),
+                              ("When will teaching be ready?", "when_1")):
+            self.assertEqual(list(Answers().stream(None, question, [])), [key])
+        self.assertIn("waggle dance", direct("How do honeybees communicate?", []))
+        self.assertIn("ninety", direct("How many degrees in a right angle?", []))
+        self.assertIsNone(guard("How do I paint trees?"))
+        self.assertIn("patterns", direct("Explain machine learning simply", []))
+        self.assertIn("chrysalis", direct("Describe a caterpillar becoming a butterfly", []))
+        self.assertIn("brave", direct("Use brave in a sentence.", []))
+        self.assertIsNone(direct("Use somethingunknown in a sentence.", []))
+
     def test_decimal_split_between_tokens(self):
         req = Request("http://127.0.0.1:11634")
         parts = [{"message": {"content": token}} for token in ("Pi is about 3", ".", "14", ".")]
@@ -129,7 +172,7 @@ class TestSofia(unittest.TestCase):
         done = threading.Event()
         req = Request("http://127.0.0.1:11634", done.is_set)
         with patch.object(req, "send", return_value=iter([{"message": {"content": "One. Two."}}])) as send:
-            self.assertEqual(list(req.generate("Hi", [["a", "b"]]*12)), ["One.", "Two."])
+            self.assertEqual(list(req.generate("What did I say earlier?", [["a", "b"]]*12)), ["One.", "Two."])
             args = send.call_args.kwargs
             self.assertEqual(len(args["messages"]), 18)
             self.assertEqual(args["options"]["num_gpu"], 0)

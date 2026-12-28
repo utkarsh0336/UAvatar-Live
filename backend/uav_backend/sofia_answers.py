@@ -18,6 +18,18 @@ class Cancelled(Exception):
     pass
 
 
+def context(question, history):
+    """Select turns relevant to a follow-up, without anchoring a new topic to the old one."""
+    recent = history[-8:]
+    s = norm(question)
+    if re.search(r"\b(my|our|earlier|as before|said before|discussed|previous|remember|mentioned|we said|i said|told you|first question)\b", s):
+        return recent
+    if re.search(r"\b(it|its|them|they|their|this|that|those|these|there|he|she|his|her|same|another|instead|also)\b", s) or re.match(
+            r"^(why$|how$|how so|and |what about|how about|explain (again|more|further)|tell me more|more\b|give me an example)", s):
+        return recent[-2:]
+    return []
+
+
 class Request:
     def __init__(self, base, stopped=lambda: False):
         url = urlsplit(base)
@@ -61,8 +73,13 @@ class Request:
                               options=OPTIONS, keep_alive="15m"))["embeddings"]
 
     def generate(self, question, history):
-        messages = [{"role": "system", "content": PROMPT}]
-        for turn in history[-8:]:
+        # For a closed factual question, repeating the question costs
+        # both generation and speech time. Keep explanations for why/how.
+        short = re.match(r"^(which|what|where|how many)\b", norm(question)) and not re.search(
+            r"\b(why|explain|describe|meaning|difference|happens|cause|makes|would|if|define)\b", norm(question))
+        instruction = "Sofia, AI. Give only the answer, one to four words. Child-safe. No guesses." if short else PROMPT
+        messages = [{"role": "system", "content": instruction}]
+        for turn in context(question, history):
             if guard(turn[0]) or guard(turn[1]):
                 continue
             for role, value in zip(("user", "assistant"), turn):
@@ -132,8 +149,7 @@ class Speaker:
         from .sofia_voice import Voice
         from .sofia_motion import FaceMotion
         self.voice = Voice(Path(folder))
-        # Same speaker and tempo as the prepared clips, fewer refinement steps on CPU.
-        self.voice.settings.num_steps = 3
+        # Share the full five refinement steps with the recorded voice, even for one word.
         self.face = FaceMotion()
         self.lips = self.aligner()
 
@@ -152,15 +168,23 @@ class Speaker:
         track = self.lips.track(pcm, rate, text)
         if track and [item["text"] for item in track["words"]] == self.lips.words(text):
             return pcm, rate, track
-        self.lips = self.aligner()
+        # Changing the acoustic pacing can rescue a short phrase that the
+        # decoder couldn't align. Always measure the newly spoken take.
+        request.check()
+        original = self.voice.settings.speed
+        try:
+            self.voice.settings.speed = .83
+            pcm, rate = self.voice.render(text)
+        finally:
+            self.voice.settings.speed = original
+        request.check()
+        track = self.lips.track(pcm, rate, text)
+        if track and [w["text"] for w in track["words"]] == self.lips.words(text):
+            return pcm, rate, track
         words = text.split()
         if len(words) < 6:
-            # One fresh alignment attempt, with a clean decoder.
-            track = self.lips.track(pcm, rate, text)
-            if not track or [w["text"] for w in track["words"]] != self.lips.words(text):
-                self.lips = self.aligner()
-                raise ValueError("Alignment unavailable")
-            return pcm, rate, track
+            self.lips = self.aligner()
+            raise ValueError("Alignment unavailable")
         import numpy as np
         middle = len(words) // 2
         split = min(range(3, len(words)-2), key=lambda j: abs(j-middle) - 3*words[j-1].endswith(","))
@@ -180,7 +204,7 @@ class Speaker:
         request.check()
         audio = io.BytesIO()
         sf.write(audio, pcm, rate, format="WAV", subtype="PCM_16")
-        motion = self.face.sentence(pcm, rate)
+        motion = self.face.live_sentence(pcm, rate)
         request.check()
         return {"text": text, "audio": base64.b64encode(audio.getvalue()).decode("ascii"),
                 "track": track, "motion": motion}

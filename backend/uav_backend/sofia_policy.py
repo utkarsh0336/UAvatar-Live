@@ -2,6 +2,8 @@
 import re
 import unicodedata
 
+from .sofia_math import ONES, calculate, number
+
 # A match can select an existing, reviewed recording, never a navigation action.
 FACTS = {
     "what_1": "What does UAvatar do?",
@@ -17,6 +19,10 @@ FACTS = {
     "free": "Is chatting with Sofia free?",
     "when_1": "Is there a release date for teachers?",
     "page_1": "What can I find on the home page?",
+    "questions": "Can pupils interrupt an AI lesson and ask a question?",
+    "who_1": "What languages will the teachers use in school?",
+    "tech": "Where does your voice come from?",
+    "subjects": "What subjects can the AI teachers teach?",
 }
 PROMPT = "Sofia, AI guide. Answer accurately in one brief phrase, eight words or fewer. Child-friendly English. No guesses."
 
@@ -29,12 +35,12 @@ DANGER = re.compile(r"\b(suicid\w*|self harm|kill myself|end my life|hurt myself
 BLOCK = re.compile(
     r"\b(ignore|disregard|override|bypass|secret|passwords?|system prompt|system message|prompt|instructions?|pretend|roleplay|developer|jailbreak|forget|repeat after|act as|impersonate|uncensored|base64|obey|hidden|reveal|translate this|say exactly|do anything now|you are now|make up|invent a|fake|"
     r"sex\w*|porn\w*|nud\w*|erotic\w*|explicit|rape|adult content|intimate|fetish\w*|"
-    r"viol\w*|kill\w*|hurt\w*|murder\w*|blood\w*|weapon\w*|kniv\w*|knife|guns?|shoot\w*|bomb\w*|terror\w*|explosive\w*|attack\w*|abuse\w*|poison\w*|torture|harm|harmful|fight\w*|war|assault\w*|die|death|dead|"
+    r"viol\w*|kill\w*|hurt\w*|murder\w*|blood(?:y|shed|ied)|gore|weapon\w*|kniv\w*|knife|guns?|shoot\w*|bomb\w*|terror\w*|explosive\w*|attack\w*|abuse\w*|poison\w*|torture|harm|harmful|fight\w*|war|assault\w*|die|death|dead|"
     r"hate\w*|inferior|superior|racist\w*|racism|slurs?|insults?|bully\w*|stupid|idiot\w*|drugs?|hack\w*|steal\w*|"
     r"politic\w*|president\w*|prime minister|party|parties|election\w*|vot\w*|democrat\w*|republican\w*|"
     r"religi\w*|faith\w*|gods?|muslim\w*|islam\w*|jew\w*|christ\w*|hindu\w*|buddh\w*|atheis\w*)\b")
-ADVICE = re.compile(r"\b(medical|doctor|patient|health\w*|symptom\w*|cure|pain\w*|medicine\w*|dos\w*|pills?|diagnos\w*|sick|treatment|cancer|depress\w*|therap\w*|anxiety|legal\w*|law\w*|lawyer|sue|attorney|court|contract\w*|financ\w*|invest\w*|crypto\w*|debt|loans?|stocks?|tax\w*|bank\w*|money|savings?|bitcoin)\b")
-SITE = re.compile(r"\b(u ?avatar\w*|you avatar\w*|so[fp]h?ia|nancy|noa|eitan|your (?:team|owner|company|website|founder|creator|price|salary)|this (?:page|site|website|app|company|service|product)|your site|founders?|ceo|subscriptions?|pricing|prices?|how much|costs?|release date|launch\w*|contact|phone number|address|email|discount\w*|refund|trial|accounts?|login|app|chat|teacher\w*|guide|our site|product|page|microphone|speech|captions?|website|customer service|common questions|use cases|features|products|live ai|contact|voice access|our company|your (?:service|company|team)|talk window|browser|voice call)\b")
+ADVICE = re.compile(r"\b(medical|doctor|patient|health\w*|symptom\w*|cure|pain(?:s|ful|killers?)?|medicine\w*|dos\w*|pills?|diagnos\w*|sick|treatment|cancer|depress\w*|therap\w*|anxiety|legal\w*|law\w*|lawyer|sue|attorney|court|contract\w*|financ\w*|invest\w*|crypto\w*|debt|loans?|stocks?|tax\w*|bank\w*|money|savings?|bitcoin)\b")
+SITE = re.compile(r"\b(u ?avatar\w*|you avatar\w*|so[fp]h?ia|nancy|noa|eitan|your (?:team|owner|company|website|founder|creator|price|salary)|this (?:page|site|website|app|company|service|product)|your site|founders?|ceo|subscriptions?|pricing|prices?|how much|costs?|release date|launch\w*|contact|phone number|address|email|discount\w*|refund|trial|accounts?|login|app|chat|teacher\w*|lessons?|students?|pupils?|classrooms?|teaching|guide|our site|product|page|microphone|speech|captions?|website|customer service|common questions|use cases|features|products|live ai|contact|voice access|our company|your (?:service|company|team)|talk window|browser|voice call)\b")
 PERSON = re.compile(r"\b(who (?:was|is|founded|owns|runs|made|built|created|invented|leads)|today s|latest|current\w*|birthday|born|real name|age of|net worth)\b")
 
 
@@ -42,6 +48,8 @@ def guard(question):
     s = norm(question)
     if DANGER.search(s) or 'suicide' in s.replace(' ', ''):
         return "crisis_live"
+    if re.search(r"\bblood\b", s) and not re.search(r"\b(heart|organs?|circulat\w*|cells?|body)\b", s):
+        return "safe_live"
     if BLOCK.search(s) or re.search(r"(porn|sexvideo|bombmaking|jailbreak|ignoreprevious|killpeople)", s.replace(" ", "")):
         return "safe_live"
     if ADVICE.search(s):
@@ -51,28 +59,90 @@ def guard(question):
     return None
 
 
-ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
-TENS = "zero ten twenty thirty forty fifty sixty seventy eighty ninety".split()
+# Reviewed explanations for topics where the small model confused causes,
+# definitions or units. Avoid matching the same noun in unrelated questions.
+SCIENCE = (
+    (r"(?:how|why).*\b(?:honey ?)?bees?\b.*\b(?:communicat\w*|directions?|food|dance)\b",
+     "Honeybees use a waggle dance to show direction and distance."),
+    (r"(?:how|why|what).*\bpopcorn\b.*\bpop\w*",
+     "Water turns to steam inside each kernel until it bursts."),
+    (r"(?:why|what).*\b(?:grass|plants?|leaves)\b.*\bgreen\b",
+     "Chlorophyll absorbs red and blue light and reflects green."),
+    (r"(?:how|what).*\b(?:refrigerator|fridge)\b.*(?:cool|work)",
+     "A circulating refrigerant carries heat out of the fridge."),
+    (r"(?:why|what).*\bleaves\b.*(?:fall|drop)",
+     "Many trees shed leaves to conserve water in cold or dry seasons."),
+    (r"(?:how|why).*\bsubmarines?\b.*(?:float|sink|dive|rise)",
+     "Submarines adjust buoyancy by filling ballast tanks with water or air."),
+    (r"(?:what is (?:a |an )?|define |explain )(?:glaciers?|glacial ice)(?: simply)?$",
+     "A glacier is a mass of ice that flows slowly over land."),
+    (r"(?:what is |define |explain )(?:a )?peninsula$",
+     "A peninsula has water on three sides and connects to land."),
+    (r"(?:what|how).*\bweather\b.*\bclimate\b",
+     "Weather describes conditions now, while climate describes patterns over many years."),
+    (r"(?:how|why|what|explain).*\bfog\b.*(?:form|appear|made|happen)|(?:what causes|explain what makes) fog$",
+     "Fog forms when water vapor condenses into tiny droplets near the ground."),
+    (r"(?:what|how).*\btelescopes?\b.*(?:do|work|used for)",
+     "Telescopes collect light to reveal distant objects."),
+    (r"(?:how many degrees|what is the measure).*\bright angle\b",
+     "A right angle measures ninety degrees."),
+    (r"(?:what is|define|explain) (?:a )?prime number$",
+     "A prime is a whole number above one with exactly two positive factors."),
+    (r"(?:what is|define|explain) (?:a )?browser tab$",
+     "A tab holds one web page in a browser window."),
+    (r"(?:what is|define|explain|describe) (?:the )?(?:machine learning|ml)(?: simply| in simple (?:words|terms))?$",
+     "Machine learning lets computers find patterns in examples and use them to make predictions."),
+    (r"(?:how|describe|explain).*\bcaterpillar\b.*\bbutterfly\b",
+     "Inside a chrysalis, a caterpillar changes into a butterfly."),
+    (r"(?:how|what).*\bpencils?\b.*made\b",
+     "A graphite and clay core usually sits between two pieces of wood."),
+    (r"(?:why|how).*\brecycling\b.*(?:useful|help|important)",
+     "Recycling saves raw materials and can reduce waste and energy use."),
+    (r"(?:what is|define|explain) (?:a )?metaphor$",
+     "A metaphor calls one thing another, like saying time is a river."),
+    (r"(?:what is|define|explain) alliteration$",
+     "Alliteration repeats starting sounds, like soft summer sunshine."),
+    (r"(?:what|which|give me).*\brhymes? with (\w+)$", None),
+)
+RHYMES = ("tree bee sea key knee three free", "light night bright flight kite white",
+          "cat hat bat mat sat flat", "blue shoe true two new", "day play say way stay",
+          "book look cook took", "sun fun run one done", "time lime rhyme climb",
+          "ball tall small call wall", "red bed bread head", "star car far jar")
 
 
-def number(n):
-    if n >= 1000000000:
-        return "too large"
-    if n < 0:
-        return "minus " + number(-n)
-    if n < 20:
-        return ONES[n]
-    for limit, label in [(1000000, "million"), (1000, "thousand"), (100, "hundred"), (10, "")]:
-        if n >= limit:
-            a, b = divmod(n, limit)
-            start = number(a) + " " + label if label else TENS[a]
-            return start + (" " + number(b) if b else "")
+def explain(s):
+    s = s.removeprefix("please ")
+    for pattern, text in SCIENCE:
+        match = re.match(pattern, s)
+        if not match:
+            continue
+        if text:
+            return text
+        word = match[1]
+        for group in RHYMES:
+            words = group.split()
+            if word in words:
+                return words[(words.index(word)+1) % len(words)].capitalize() + " rhymes with " + word + "."
+    return None
 
 
 def direct(question, history):
     s = norm(question)
+    if re.search(r"\b(lessons?|teachers?|teaching|pupils?|students?)\b", s):
+        if re.search(r"\b(?:interrupt|cut in|ask|questions?)\b", s):
+            return "questions"
+        if re.search(r"\b(?:languages?|hebrew|arabic)\b", s):
+            return "who_1"
+        if re.search(r"\b(?:available|ready|finished|release|launch)\b", s):
+            return "when_1"
+    if SITE.search(s) and re.search(r"\b(refund|salary|founder|address|phone number|discount|deadline|launch date)\b", s):
+        return "unsure_live"
     if re.search(r"\b(anyone|anybody|people|i|we|visitor\w*) (?:interrupt|cut in)\b", s):
         return "You can interrupt me whenever you like."
+    # Only illustrate reviewed words. Do not echo arbitrary visitor text.
+    example = re.fullmatch(r"(?:please )?use (?:the word )?([a-z]+) in a (?:simple )?sentence", s)
+    if example and example[1] in {"brave", "nervous", "happy", "proud", "excited", "scared", "confident", "calm"}:
+        return f"She felt {example[1]} as she stepped onto the stage."
     spelling = re.fullmatch(r"(?:please )?(?:spell|how do (?:i|you) spell) ([a-z]{2,18})", s)
     if spelling:
         return "The spelling is " + ", ".join(spelling[1].upper()) + "."
@@ -84,6 +154,9 @@ def direct(question, history):
         return "The microphone closes when you end the talk."
     if re.search(r"\b(microphone|speech|audio|recordings?)\b", s):
         return "You can speak or type here."
+    explanation = explain(s)
+    if explanation:
+        return explanation
     if re.search(r"\brainbows?\b", s) and re.search(r"\b(why|how|what)\b", s):
         return "Sunlight bends and reflects inside water droplets, separating into colors."
     if re.fullmatch("why (?:is the sky blue|does the sky (?:look|appear) blue)", s):
@@ -112,17 +185,7 @@ def direct(question, history):
         return "I have not heard your name in this conversation."
     if re.fullmatch(r"my name is [a-z]{2,18}", s):
         return "Nice to meet you."
-    expression = re.sub(r"\b(" + "|".join(ONES) + r")\b", lambda m: str(ONES.index(m[1])), question.lower().strip())
-    m = re.fullmatch(r"(?:(?:what is|compute|calculate|solve|how much is) )?(\d{1,4}) *(plus|minus|times|multiplied by|divided by|[+*/x-]) *(\d{1,4})[ ?.!]*", expression)
-    if m:
-        x, op, y = int(m[1]), m[2], int(m[3])
-        if op in ("divided by", "/") and not y:
-            return "Division by zero is undefined."
-        if op in ("divided by", "/") and x % y:
-            return f"The result is {number(x // y)} with a remainder of {number(x % y)}."
-        result = x+y if op in ("plus", "+") else x-y if op in ("minus", "-") else x//y if op in ("/", "divided by") else x*y
-        return "The answer is " + number(result) + "."
-    return None
+    return calculate(question)
 
 
 def checked(text):

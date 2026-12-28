@@ -1,13 +1,22 @@
 // Sofia, the talking avatar of the UAvatar-Live home page.
 // Prepared replies work offline. Unmatched questions can use the optional local service. Face: face.js. Ears: ears.js. Brain: brain.js. Voice: recorded lines in v/.
 // The page loads this file with <script type="module" src=".../sofia.js"> and then uses window.SofiaAvatar.create({ ... }).
-import { available, receive, protect } from './live.js';
+import { available, receive, protect, needsAnswer } from './live.js';
 import { createFace, spoken, prepare, register, forget } from './face.js';
 import { createEars, withoutEcho, beyond, join } from './ears.js';
 import { createMind, LIVE_CUES, sense, NODS, PAGES, SECTIONS, clean } from './brain.js';
 import { LINES } from './lines.js';
 
 let nextSentence = 0;
+// Keep the complete thought after a pause. The synthesizer reads the
+// initial "Hm" as a separate word, and an AI cannot claim a question is new.
+const cueStart = { think_1: 'Good question. ', think_2: 'Hm, ', think_5: "I haven't been asked that before. " };
+const prefix = id => cueStart[id] && LINES[id]?.startsWith(cueStart[id]) ? cueStart[id].length : 0;
+function visibleLine(id, from) {
+  if (!from || !prefix(id)) return LINES[id];
+  const text = LINES[id].slice(prefix(id));
+  return text[0].toUpperCase() + text.slice(1);
+}
 const BASE = new URL('.', import.meta.url).href;
 const QUIET = 120, PAUSE = 60, SHY = 12;               // no time limit; after 120 s without a word she asks, 60 s later the microphone closes. A visitor who says nothing after the greeting gets one hint after 12 s
 const FACE = { model: BASE + 'faces/sofia.bin', size: 23.8, room: BASE + 'img/room.jpg', zoom: 1.45, seed: 3 };
@@ -69,13 +78,15 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     else { plain = ctx.createBufferSource(); plain.buffer = sound; plain.connect(ctx.destination); t0 = ctx.currentTime + .05; plain.start(t0, from); }
     playing = { id, from, t0, rest }; mind.begins(id); if (SECTIONS[id]) show(SECTIONS[id]); writeAlong(id);
     await sleep((sound.duration - from + (ctx.outputLatency || ctx.baseLatency || 0)) * 1000 + (stream ? 25 : 120)); if (mine !== turn) return false;
-    clearInterval(playing.caption); caption('Sofia', LINES[id]); justSaid = { text: spoken(id).text, until: performance.now() + 3500 }; playing = null; ears.speaking = false;
+    clearInterval(playing.caption); caption('Sofia', visibleLine(id, from)); justSaid = { text: spoken(id).text, until: performance.now() + 3500 }; playing = null; ears.speaking = false;
     return true;
   }
   // The caption grows with her voice, and stays where she was stopped.
   function writeAlong(id) {
-    const shown = LINES[id].split(' '), line = spoken(id), starts = []; let k = 0;
-    const words = [...line.text.matchAll(/\S+/g)].map((m) => line.times[m.index][0]);
+    const line = spoken(id), starts = []; let k = 0;
+    const skip = playing.from ? prefix(id) : 0;
+    const shown = visibleLine(id, playing.from).split(' ');
+    const words = [...line.text.matchAll(/\S+/g)].filter(m => m.index >= skip).map((m) => line.times[m.index][0]);
     for (const w of shown) { starts.push(words[Math.min(k, words.length - 1)]); k += /UAvatar/.test(w) ? 2 : 1; }
     let last = -1; const step = () => { const t = place(); let n = 0; while (n < starts.length && starts[n] <= t + .12) n++; if (n !== last) { last = n; caption('Sofia', shown.slice(0, Math.max(1, n)).join(' ')); } };
     playing.caption = setInterval(step, 70); step();
@@ -126,7 +137,7 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     // The visitor's turn is over after a short silence: sooner when the words are final, later when more may come.
     clearInterval(pause); const since = performance.now(); pause = setInterval(() => {
       const t = performance.now() - since, still = ears.cancelsEcho ? ears.silence() : 1e4;
-      if (b ? (ears.cancelsEcho && t > 600 && still > 650) || t > (ears.cancelsEcho ? 2400 : 1500) : (t > 300 && still > 380) || t > 1300) { clearInterval(pause); pause = 0; const finals = said; answer(all); asking = all; taken = b ? { text: b, said: finals, sure: '', all, at: performance.now() } : null; }
+      if (b ? (ears.cancelsEcho && t > 600 && still > 650) || t > (ears.cancelsEcho ? 2400 : 1500) : ((ears.cancelsEcho || t > 180) && still > 300) || t > 1300) { clearInterval(pause); pause = 0; const finals = said; answer(all); asking = all; taken = b ? { text: b, said: finals, sure: '', all, at: performance.now() } : null; }
     }, 60);
   }
 
@@ -141,7 +152,7 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     if (first) ears.mute(true); else { ears.mute(false); await ears.open(ctx); if (!call.on) return; ears.start(); }     // a typed question needs no microphone
     set(state); await Promise.race([load(), sleep(9000)]); if (!call.on) return;
     if (first) { await Promise.race([ready, sleep(800)]); if (call.on && cycle === session) answer(first); } else if (state === 'connecting' && !said) run(mind.greet());
-    for (const id of mind.likely()) clip(id).catch(() => {});
+    for (const id of [...mind.likely(), ...LIVE_CUES.thinking]) clip(id).catch(() => {});
   }
   function stop(message = 'The talk has ended. Press the button to start again.') {
     if (!call.on) return;
@@ -155,13 +166,7 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     const guard = protect(t);
     let plan = guard ? { play: [guard] } : mind.reply(t);
     activeQuestion = t;
-    const broadMatch = /^(what_|time$|where$|story$|why$|teachers_|who_|price_|how_|language_|nice_|questions$|vision|teach_)/.test(plan.play[0]);
-    const aboutSite = /\b(you|your|here|this|u ?avatar|site|website|teachers?|visit|nancy|sofia|class|school|product|avatars?|price|cost|free|call|login|account|page|app|hebrew|arabic)\b/i.test(t);
-    const followUp = generated.includes(mind.last) && /^(why|how so|more|tell me more|explain|what about)\b/i.test(t);
-    const useAI = plan.openQuestion || followUp || plan.play[0] === 'sums' ||
-      (!aboutSite && /^(weather|free|help_)/.test(plan.play[0]) && t.trim().split(/\s+/).length >= 5) || (broadMatch && !aboutSite && t.split(/\s+/).length >= 4)
-      || /^(?:my name is |what is my name|do you remember my name|what did i say my name was)/i.test(t);
-    if (enabled && !guard && !plan.open && useAI && t.length <= 300 && t.trim().length > 1) {
+    if (enabled && !guard && needsAnswer(t, plan, generated.includes(mind.last))) {
       return openAnswer(t);
     }
     for (const id of plan.play) clip(id).catch(() => {}); await sleep(220); if (mine !== turn) return;
@@ -176,7 +181,7 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     const job = pending = new AbortController();
     const alive = () => pending === job && call.on;
     const queue = [], ids = [];
-    let finished = false;
+    let finished = false, limited = false;
     const add = async (item) => {
       if (!alive()) return;
       let id = item.id;
@@ -198,19 +203,22 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     };
     const timer = setTimeout(() => { if (alive()) job.abort(); }, 48000);
     receive(question, recent, job.signal, add)
-      .catch(() => {})
+      .catch(error => { limited = error.status === 429; })
       .finally(() => { finished = true; clearTimeout(timer); });
     // Give an immediate semantic match a chance to arrive before the filler.
-    await sleep(230);
+    await sleep(185);
     if (!alive()) return;
     if (!queue.length && !finished) {
-      if (!await say(LIVE_CUES.thinking[cue++ % LIVE_CUES.thinking.length])) return;
+      const id = LIVE_CUES.thinking[cue++ % LIVE_CUES.thinking.length];
+      const start = prefix(id);
+      const offset = start ? Math.max(0, spoken(id).times[start][0] - (id === 'think_2' ? .01 : .04)) : 0;
+      if (!await say(id, offset, [], true)) return;
     }
     while (alive()) {
       if (!queue.length) {
         if (finished) break;
         set('thinking'); live?.think();
-        while (alive() && !finished && !queue.length) await sleep(35);
+        while (alive() && !finished && !queue.length) await sleep(16);
         continue;
       }
       const id = queue.shift();
@@ -220,7 +228,13 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     }
     if (!alive()) return;
     pending = null;
-    if (!ids.length) return run({ play: ['busy_live'] });
+    if (!ids.length) {
+      if (await say('busy_live')) {
+        waitForWords();
+        if (limited) caption('', 'Six new questions per minute. Try again shortly, or ask about this page.');
+      }
+      return;
+    }
     remember(question, ids.map(id => LINES[id]).join(' '));
     waitForWords();
   }

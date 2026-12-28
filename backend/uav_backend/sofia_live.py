@@ -39,6 +39,8 @@ class Service:
             request = Request(settings.sofia_ollama)
             self.answers.reference = request.embed(list(FACTS.values()))
             next(request.generate("Say hello.", []), None)
+            # Warm the voice without depending on a particular phonetic alignment.
+            self.speaker.voice.render("Hello, how can I help you?")
 
     def send(self, handler, app, question, history):
         done = threading.Event()
