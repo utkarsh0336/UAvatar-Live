@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5173/?session=preview";
+const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5290/?session=preview";
 const OUT = resolve(process.argv[2] ?? "verify-out");
 const ONLY = process.env.ONLY?.split(",");
 mkdirSync(OUT, { recursive: true });
@@ -45,6 +45,9 @@ async function visitor(name, { face = true, locked = false, ...options }, run) {
   page.on("response", (r) => r.status() >= 400 && !r.url().includes("/api/access") && errors.push(`${r.status()} ${r.url()}`));
   if (!face) await page.route("**/faces/*", (r) => r.abort());
   let open = !locked;
+  // The unrelated local pilot runs only in the trainer. Supply an image in the isolated preview.
+  if (new URL(BASE).port === "5290") await page.route("**/api/local-pilot/portrait.png*", r =>
+    r.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") }));
   await page.route("**/api/access", (r) => {
     if (r.request().method() === "POST") {
       open = r.request().postDataJSON().code === "right-code";
@@ -295,7 +298,9 @@ const phone = () =>
   });
 
 // Not all at once: three visitors draw her face, and the computer has one graphics chip.
-await Promise.all([face(), cards()]);
+// Keep card gestures in a separate browser run from the frame-by-frame capture.
+await face();
+await cards();
 await Promise.all([talk(), code()]);
 await Promise.all([phone(), typed()]);
 await browser.close();

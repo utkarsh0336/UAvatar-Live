@@ -735,7 +735,7 @@ const settlePulse = u => (u < 0 || u > 1.55 ? 0 : u < 0.35 ? ss(u / 0.35) : 1 - 
 // over SPEECH_RELEASE_S (head) / SPEECH_RELEASE_MOUTH_S (mouth), leaving with the speed they had (a cubic Hermite on the difference; its start speed is limited to [-3d, 2d] for a difference d (mouth [-3d, d/2]),
 // so it never crosses the target and overshoots by at most ~16 % of d (mouth ~2 %)). Until 2026-11-21 a running settle or nod dropped to 0 in one frame (up to 0.6 deg of head pitch).
 // A cut while nothing speech-driven is shown (from rest) changes nothing, so a clip's first sound is not delayed.
-const SPEECH_RELEASE_S = 0.25, SPEECH_RELEASE_MOUTH_S = 0.18;
+const SPEECH_RELEASE_S = 0.25, SPEECH_RELEASE_MOUTH_S = 0.09;
 // AUTO-BLINK (spikes/blink). makeBlinker(rand) -> { step(t, B, ctx) -> 0..1, busy() }. t = idle time (s), B = preset.idle.blink, ctx = { speaking, faster
 // (speech.blinkFaster), gazeEnd (time the current gaze jump ends, s), held (a page holds the control) }. A blink starts every B.intervalS (B.intervalSpeakingS while
 // speaking and faster), start to start, drawn uniformly; it closes over closeS (smoothstep), stays shut holdS, opens over openS (each drawn per blink). With chance
@@ -827,7 +827,7 @@ function makeRelease(n, eps, T = SPEECH_RELEASE_S, out = 2) {           // out: 
 // Articulation: the opening shapes are scaled by k; when that takes the five shapes above a sum of 1 (where the rig's shapes start to tear), the shapes other
 // than the jaw ("wide") give way first, so a bigger k means more jaw, never a broken mouth. k = 1 leaves the blend as it is. `press` is not touched.
 const OPEN_CTL = ["wide", "ah", "ee", "oo", "mid"];
-function articulationIndex(env) { return { wide: env.index("wide"), rest: OPEN_CTL.slice(1).map(n => env.index(n)).filter(i => i >= 0), restN: OPEN_CTL.slice(1).filter(n => env.index(n) >= 0) }; }
+function articulationIndex(env) { return { wide: env.index("wide"), oo: env.index("oo"), rest: OPEN_CTL.slice(1).map(n => env.index(n)).filter(i => i >= 0), restN: OPEN_CTL.slice(1).filter(n => env.index(n) >= 0) }; }
 // OPEN GAIN (spikes/mouthgain): driver.openGain multiplies the opening shapes further (per control when an object) and lifts the sum limit from 1 to
 // driver.openSum (0 = the largest gain): the trained opening shapes undershoot the stills (v20 at weight 1: ah 0.60, wide 0.72 of their chin drop), so a
 // little more than one whole shape in total still reads as a mouth. `ramp` (0..1) fades it in like articulation (loudness: real openings only; timed: 1 - shut).
@@ -843,7 +843,7 @@ function articulate(out, k, ix, floorWide = 0, og = null, ramp = 1) {
   if (og && ramp > 0) { const f = g => 1 + (g - 1) * ramp; if (w >= 0) { out[w] *= f(og.gw); floorWide *= f(og.gw); } ix.rest.forEach((i, j) => { out[i] = Math.min(out[i] * f(og.gr[j]), 1); }); cap = f(og.sum); }   // no single shape past its trained weight
   if (w >= 0 && floorWide > out[w]) out[w] = floorWide;              // a stressed open vowel: the jaw drops at least this far
   if (w >= 0) out[w] = Math.min(out[w], 1);
-  for (const i of ix.rest) sumO += out[i];
+  for (const i of ix.rest) sumO += i === ix.oo ? 0.45 * out[i] : out[i];   // rounding is no opening: it counts less
   const room = cap - (w >= 0 ? out[w] : 0);
   if (sumO > room && sumO > 0) { const f = Math.max(0, room) / sumO; for (const i of ix.rest) out[i] *= f; }
 }
@@ -1086,7 +1086,7 @@ function loudnessDriver(env) {
 const VISEME_WEIGHTS = {                                          // tuned on the front-only avatar's sweep (lip gap, width, pucker per control); each sums to <= 1
   sil: {},
   pbm: { press: 1.0 },                                            // p b m: lips shut
-  fv: { mid: 0.45, press: 0.3 },                                  // nearly shut (no lip-under-teeth shape in the rig)
+  fv: { press: 0.35, ee: 0.3, mid: 0.15 },                                  // nearly shut (no lip-under-teeth shape in the rig)
   th: { mid: 0.6, ah: 0.2 },
   td: { mid: 0.55, ee: 0.2 },
   kg: { mid: 0.5, ah: 0.25 },
@@ -1103,13 +1103,13 @@ const VISEME_WEIGHTS = {                                          // tuned on th
   schwa: { mid: 0.5, ah: 0.35 },
   ih: { ee: 0.65, mid: 0.2 },                                     // bit, y
   iy: { ee: 0.85 },                                               // beat
-  oh: { oo: 0.6, wide: 0.3, ah: 0.08 },                           // caught, the start of "go": rounded with the jaw down
-  uw: { oo: 0.95 }                                                // boot, w
+  oh: { oo: 0.95, wide: 0.34, ah: 0.1 },                           // caught, the start of "go": rounded with the jaw down
+  uw: { oo: 1 }                                                // boot, w
 };
 // per viseme: [dominance, attack s (ramp before the sound), release s (ramp after it)]
 const VISEME_DYN = {
-  pbm: [0, 0.045, 0.045], fv: [3, 0.06, 0.05], sz: [1.0, 0.05, 0.06], sh: [1.3, 0.09, 0.08], th: [0.5, 0.05, 0.06], td: [0.4, 0.04, 0.05], n: [0.4, 0.04, 0.05], l: [0.5, 0.05, 0.06], kg: [0.4, 0.04, 0.05], r: [0.9, 0.08, 0.08], er: [0.9, 0.08, 0.09],
-  aa: [1, 0.08, 0.1], ae: [1, 0.08, 0.1], ah: [1, 0.07, 0.1], eh: [1, 0.07, 0.1], schwa: [0.7, 0.06, 0.09], ih: [1, 0.07, 0.09], iy: [1.1, 0.08, 0.09], oh: [1.3, 0.1, 0.1], uw: [1.6, 0.11, 0.1]
+  pbm: [0, 0.042, 0.034], fv: [3, 0.06, 0.05], sz: [1.0, 0.05, 0.06], sh: [1.3, 0.09, 0.08], th: [0.5, 0.05, 0.06], td: [0.4, 0.04, 0.05], n: [0.4, 0.04, 0.05], l: [0.5, 0.05, 0.06], kg: [0.4, 0.04, 0.05], r: [0.9, 0.08, 0.08], er: [0.9, 0.08, 0.09],
+  aa: [1, 0.08, 0.1], ae: [1, 0.08, 0.1], ah: [1, 0.07, 0.1], eh: [1, 0.07, 0.1], schwa: [0.7, 0.06, 0.09], ih: [1, 0.07, 0.09], iy: [1.1, 0.08, 0.09], oh: [1.5, 0.1, 0.1], uw: [2.2, 0.11, 0.09]
 };
 const TONGUE = { th: 1, td: 1, n: 1, l: 1, kg: 1 };
 // jaw floor ("wide") of the open vowels while they sound, so that a vowel squeezed between consonants still opens; full for a long (stressed) vowel,
@@ -1280,10 +1280,11 @@ function timingsToPhones(timings) {
 function phonesToTrack(phones) {                                  // [{ phone, start, end, stress? }] -> viseme items (diphthongs split 60 / 40); p and b close BEFORE their burst
   const out = [];                                                 // a vowel's stress comes from `stress` or a digit on the phone ("AY1"); unstressed AH is the reduced vowel (schwa)
   for (const q of phones || []) {
+    if (q.weights) { out.push({ weights: q.weights, start: q.start, end: q.end }); continue; }   // UAvatar: a breath before a phrase
     const raw = String(q.phone || "").toUpperCase(), p = raw.replace(/[0-9]/g, ""); if (p === "SIL" || p === "HH") { out.push({ viseme: p === "SIL" ? "sil" : "hh", start: q.start, end: q.end }); continue; }   // hh: no shape of its own, but sound (not a pause)
     const dg = raw.match(/([0-2])$/), st = VOWEL_PHONE(p) ? (q.stress === 0 || q.stress === 1 || q.stress === 2 ? q.stress : dg ? +dg[1] : undefined) : undefined;
     const vs = p === "AH" && st === 0 ? ["schwa"] : PHONE_VISEMES[p]; if (!vs || !vs.length) continue;
-    const S = st === undefined ? {} : { stress: st };
+    const S = { ...(st === undefined ? {} : { stress: st }), ...(q.gain > 0 ? { gain: q.gain } : {}) };   // UAvatar: gain = how loud this vowel is
     if (vs.length === 1) out.push({ viseme: vs[0], start: q.start, end: q.end, stop: p === "P" || p === "B", ...S });
     else { const m = q.start + 0.6 * (q.end - q.start); out.push({ viseme: vs[0], start: q.start, end: m, ...S }, { viseme: vs[1], start: m, end: q.end, glide: true, ...S }); }
   }
@@ -1305,15 +1306,15 @@ function timedDriver(env) {
       if (!it.weights && it.viseme === "hh") { hh.push(it); continue; }
       if (!it.weights && (!it.viseme || !VISEME_WEIGHTS[it.viseme])) continue;
       const dyn = it.weights ? [1, 0.07, 0.1] : VISEME_DYN[it.viseme] || [1, 0.07, 0.1]; let s = it.start, e = it.end;
-      if (it.viseme === "pbm") { if (it.stop) { s = it.start - 0.05; e = it.start + 0.015; } else { s = it.start + 0.02; e = Math.max(s + 0.04, it.end - 0.01); } }   // p, b: shut during the silent closure before the letter's burst; m: for the hum (half-way shut already reads as shut, so the ramp ends 20 ms into it)
+      if (it.viseme === "pbm") { if (it.stop) { s = it.start - 0.062; e = it.start - 0.006; } else { s = it.start + 0.02; e = Math.max(s + 0.04, it.end - 0.01); } }   // p, b: shut during the silent closure before the letter's burst; m: for the hum (half-way shut already reads as shut, so the ramp ends 20 ms into it)
       else { if (!it.weights && TONGUE[it.viseme] && e - s < tongueMin) continue; if (e - s < minVis) e = s + minVis; }
       // stress: from the track (dictionary words, phones with digits) when known: primary opens more and gets a full jaw floor even when short, unstressed opens
       // less with half the floor; without it (letter rules) the longer vowel counts as the stressed one
       const ps = !it.weights && VOWEL_VIS[it.viseme] && (it.stress === 0 || it.stress === 1 || it.stress === 2) ? it.stress : undefined, long = it.end - it.start >= STRESS_S;
-      const stressed = ps === undefined ? long : ps === 1 || (ps === 2 && long), sg = ps === 1 ? T.stressOpen ?? 1.12 : ps === 0 && it.viseme !== "schwa" ? T.unstressedOpen ?? 0.75 : 1;   // schwa is already the reduced shape
-      const fl = !it.weights && VOWEL_FLOOR[it.viseme] ? VOWEL_FLOOR[it.viseme] * (stressed ? 1 : 0.5) * (ps === 1 ? sg : 1) : 0;
+      const stressed = ps === undefined ? long : ps === 1 || (ps === 2 && long), sg = ps === 1 ? T.stressOpen ?? 1.12 : ps === 0 && it.viseme !== "schwa" ? T.unstressedOpen ?? 0.75 : 1, lg = it.gain > 0 && VOWEL_VIS[it.viseme] ? it.gain : 1;   // schwa is already the reduced shape; lg: a loud vowel opens more, a soft one less
+      const fl = !it.weights && VOWEL_FLOOR[it.viseme] ? VOWEL_FLOOR[it.viseme] * (stressed ? 1 : 0.5) * (ps === 1 ? sg : 1) * lg : 0;
       const w0 = wOf(it.weights || VISEME_WEIGHTS[it.viseme]);
-      ev.push({ fl, st: stressed, ps, glide: !!it.glide, w: sg === 1 ? w0 : w0.map(([i, v]) => [i, v * sg]), d: dyn[0], atk: dyn[1], rel: dyn[2], s, s0: s, e, end0: e, vis: it.viseme, on: it.viseme === "pbm" ? 0 : Math.min(0.04, 0.4 * (e - s)), plosive: !it.weights && it.viseme === "pbm" });   // on: the shape is full a little after the sound starts (the sound's energy peaks later still)
+      ev.push({ fl, st: stressed, ps, glide: !!it.glide, w: sg * lg === 1 ? w0 : w0.map(([i, v]) => [i, v * sg * lg]), d: dyn[0], atk: dyn[1], rel: dyn[2], s, s0: s, e, end0: e, vis: it.viseme, on: it.viseme === "pbm" ? 0 : Math.min(0.04, 0.4 * (e - s)), plosive: !it.weights && it.viseme === "pbm" });   // on: the shape is full a little after the sound starts (the sound's energy peaks later still)
     }
     ev.sort((a, b) => a.s - b.s);
     for (let i = 0; i < ev.length; i++) {                         // gaps: short ones hold the shape, a pause relaxes slowly and the next sound opens early
@@ -1656,6 +1657,10 @@ async function create(canvas, options = {}) {
   try {
     const src = options.model instanceof ArrayBuffer ? new Uint8Array(options.model) : options.model instanceof Uint8Array ? options.model : await fetchModel(options.modelUrl, f => emit("progress", f));
     D = parseModel(src);
+    if (options.hideClothes) {                                      // UAvatar: her clothes are a picture above the face (sofia_body.png). The shoulders of the model's own blouse would show beside it when she moves.
+      const from = options.hideClothes.from ?? 0.0885, C = 0.28209479;   // her hair ends at 0.086 from the middle, the neckline is in between
+      for (let i = 0; i < D.n; i++) { const r = C * D.dc[i * 3] + 0.5; if (Math.abs(D.mean[i * 3]) > from && D.hw[i] < 0.3 && r < 0.32) D.op[i] = -30; }
+    }
   } catch (e) { throw failWith(e); }
   let DB = null;                                                  // (options.morphUrl / morphModel) the morph pair's B model
   if (options.morphUrl || options.morphModel) {
@@ -1865,6 +1870,7 @@ async function create(canvas, options = {}) {
     const R = orbitOn ? mul3(mul3(Qo, Q), Rc) : mul3(Q, Rc), e = [Pv[0] - tc[0], Pv[1] - tc[1], (orbitOn ? orb.axisZ : Pv[2]) - tc[2]], z = eff.zoom;
     const pc = [(Rc[0] * e[0] + Rc[3] * e[1] + Rc[6] * e[2]) * z, (Rc[1] * e[0] + Rc[4] * e[1] + Rc[7] * e[2]) * z, (Rc[2] * e[0] + Rc[5] * e[1] + Rc[8] * e[2]) * z * tele], d = mv3(R, pc), t = [Pv[0] - d[0], Pv[1] - d[1], (orbitOn ? orb.axisZ : Pv[2]) - d[2]];
     const V = new Float32Array(16); for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) V[j * 4 + i] = R[j * 3 + i]; V[12 + i] = -(R[i] * t[0] + R[3 + i] * t[1] + R[6 + i] * t[2]); } V[15] = 1;
+    if (fig.r) { const c = Math.cos(fig.r), q = Math.sin(fig.r); for (let j = 0; j < 16; j += 4) { const a = V[j], b = V[j + 1]; V[j] = c * a - q * b; V[j + 1] = q * a + c * b; } }
     return { V, pos: t };
   }
 
@@ -1964,9 +1970,16 @@ async function create(canvas, options = {}) {
     }
     return { w, h, fbo: XT.fbo };
   }
+  // UAvatar: the whole figure (head, hair, neck) may move in front of the room, together with the body picture above it. x and y in heights of the picture,
+  // s = size, r = tilt in radians (+ = clockwise), both about the middle of the picture at the height of her eyes, FIG_Y heights from the top.
+  const FIG_Y = 0.42, fig = { x: 0, y: 0, s: 1, r: 0 };
+  function figPP(T, sc) {
+    const X = (D.hdr.K[0][2] - D.hdr.img_w / 2) * sc, Y = D.hdr.K[1][2] * sc - FIG_Y * T.h, c = Math.cos(fig.r) * fig.s, q = Math.sin(fig.r) * fig.s;
+    return [T.w / 2 + c * X - q * Y + fig.x * T.h, FIG_Y * T.h + q * X + c * Y + fig.y * T.h];
+  }
   function project(T, V, p) {                                    // model point -> target pixels (x right, y down) and depth, as the splat shaders do
-    const sc = T.h / D.hdr.img_h, fl = D.hdr.K[1][1] * sc * tele, cx = V[0] * p[0] + V[4] * p[1] + V[8] * p[2] + V[12], cy = V[1] * p[0] + V[5] * p[1] + V[9] * p[2] + V[13], cz = V[2] * p[0] + V[6] * p[1] + V[10] * p[2] + V[14];
-    return [fl * cx / cz + T.w / 2 + (D.hdr.K[0][2] - D.hdr.img_w / 2) * sc, fl * cy / cz + D.hdr.K[1][2] * sc, cz, fl];
+    const sc = T.h / D.hdr.img_h, fl = D.hdr.K[1][1] * sc * tele * fig.s, pp = figPP(T, sc), cx = V[0] * p[0] + V[4] * p[1] + V[8] * p[2] + V[12], cy = V[1] * p[0] + V[5] * p[1] + V[9] * p[2] + V[13], cz = V[2] * p[0] + V[6] * p[1] + V[10] * p[2] + V[14];
+    return [fl * cx / cz + pp[0], fl * cy / cz + pp[1], cz, fl];
   }
   function bustInfo() {                                          // the torso's lower edge (for the contact shadow): opaque body Gaussians' 3rd percentile height, x extent
     if (XT.bust) return XT.bust; const m = D.mean, hw = head ? head.hw : null, ys = [], xs = [];
@@ -2071,10 +2084,10 @@ async function create(canvas, options = {}) {
   const sameSig = (a, b) => !!a && !!b && a.length === b.length && a.every((x, k) => x === b[k]);
   function gpuDraw(f, m) {                                       // f: { F, V, pos, bg, shc }; m: number of Gaussians in the order buffer
     const r = R, U = r.U, F = f.F, pre = r.pre, [pm, pc, po] = r.wpad, T = target();   // T: the canvas, or the smaller splat target (render.splatScale)
-    const sc = T.h / D.hdr.img_h, fl = D.hdr.K[1][1] * sc * tele;   // the training crop fills the canvas height
+    const sc = T.h / D.hdr.img_h, fl = D.hdr.K[1][1] * sc * tele * fig.s;   // the training crop fills the canvas height
     gl.useProgram(r.P);
     gl.uniformMatrix4fv(U.uView, false, f.V); gl.uniform2f(U.uFocal, fl, fl); gl.uniform2f(U.uViewport, T.w, T.h); gl.uniform2f(U.uVp, T.w, T.h);
-    gl.uniform2f(U.uPP, T.w / 2 + (D.hdr.K[0][2] - D.hdr.img_w / 2) * sc, D.hdr.K[1][2] * sc);   // principal point: row 640 of the ring frame, not the crop centre
+    gl.uniform2f(U.uPP, ...figPP(T, sc));   // principal point: row 640 of the ring frame, not the crop centre
     gl.uniform1i(U.uAA, aaOn() ? 1 : 0); gl.uniform1i(U.uShDeg, shDeg()); if (f.shc) gl.uniform4f(U.uShC, f.shc[0], f.shc[1], f.shc[2], 1); else gl.uniform4f(U.uShC, 0, 0, 0, 0);
     pm.fill(0); pm.set(F.wm); pc.fill(0); pc.set(F.wc); po.fill(0); po.set(F.wo);
     gl.uniform4fv(U.uWm, pm); gl.uniform4fv(U.uWc, pc); gl.uniform4fv(U.uWo, po); gl.uniform3f(U.uCam, f.pos[0], f.pos[1], f.pos[2]);
@@ -2466,7 +2479,7 @@ async function create(canvas, options = {}) {
     eff.exprGain = orbitOn ? 1 - ss((Math.abs(eff.face) - orb.fade[0]) / (orb.fade[1] - orb.fade[0])) : 1;
   }
   function frameSig(tau, V) {                                    // canvas size, clip time, view matrix, head turn, weights
-    const hq = head ? head.Q : null, nw = rigW ? rigW.length : 0, sig = new Float64Array(19 + (hq ? 9 : 0) + nw);
+    const hq = head ? head.Q : null, nw = rigW ? rigW.length : 0, sig = new Float64Array(22 + (hq ? 9 : 0) + nw), N0 = 19 + (hq ? 9 : 0) + nw; sig[N0] = fig.x; sig[N0 + 1] = fig.y; sig[N0 + 2] = fig.s;
     sig[0] = canvas.width; sig[1] = canvas.height; sig[2] = tau; sig.set(V, 3); if (hq) sig.set(hq, 19); if (nw) sig.set(rigW, 19 + (hq ? 9 : 0)); return sig;
   }
   function frameDone(now, info) {
@@ -2498,7 +2511,11 @@ async function create(canvas, options = {}) {
       if (exact) R.gen++;                                          // a frame drawn now outdates any loop frame still waiting for the worker
       f.gen = R.gen;
       const se = Math.max(1, Math.round(+RS.sortEvery || 1));       // render.sortEvery: draw now with the last order on the frames in between (no wait for the worker)
-      if (se > 1 && (!exact || RS.sortEveryExact) && R.order && R.skipN < se - 1 && !R.inflight && !R.queued) { R.skipN++; took(); gpuDraw(f, count); frameDone(now, info); return; }
+      // Never reuse the open eye's depth order for a closing lid, or vice versa.
+      const eyelid = named && rigW ? (rigW[ctlIndex("blink")] || 0) : 0;
+      const lidMoving = Math.abs(eyelid - (R.sortedLid || 0)) > .04;
+      if (!lidMoving && se > 1 && (!exact || RS.sortEveryExact) && R.order && R.skipN < se - 1 && !R.inflight && !R.queued) { R.skipN++; took(); gpuDraw(f, count); frameDone(now, info); return; }
+      R.sortedLid = eyelid;
       R.skipN = 0; R.order = true;
       if (!exact && R.wk) { if (R.inflight) R.queued = f; else gpuPost(f); took(); return; }   // drawn in workerDone
       const t0 = performance.now(); count = sortSplats(R.S, f.F, R.out); R.sortMs = performance.now() - t0; R.nMain++;
@@ -2509,9 +2526,9 @@ async function create(canvas, options = {}) {
       const x = xOn(), T = x ? target() : { w: canvas.width, h: canvas.height, fbo: null };
       if (!x) { const [r, g, b] = hexRgb(bg); gl.clearColor(r, g, b, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else beginFrame(T, bg, V);
       gl.useProgram(P); gl.uniform1i(uAAc, aaOn() ? 1 : 0);
-      const sc = T.h / D.hdr.img_h, f = D.hdr.K[1][1] * sc * tele;   // the training crop fills the canvas height
+      const sc = T.h / D.hdr.img_h, f = D.hdr.K[1][1] * sc * tele * fig.s;   // the training crop fills the canvas height
       gl.uniformMatrix4fv(uView, false, V); gl.uniform2f(uFocal, f, f); gl.uniform2f(uViewport, T.w, T.h);
-      gl.uniform2f(uPP, T.w / 2 + (D.hdr.K[0][2] - D.hdr.img_w / 2) * sc, D.hdr.K[1][2] * sc);   // principal point: row 640 of the ring frame, not the crop centre
+      gl.uniform2f(uPP, ...figPP(T, sc));   // principal point: row 640 of the ring frame, not the crop centre
       gl.bindVertexArray(vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
       if (x) endFrame(T, V, pos);
     }
@@ -2599,6 +2616,8 @@ async function create(canvas, options = {}) {
     get outputGain() { return source && source.outGain ? source.outGain.gain.value : null; },
     pauseAudio() { if (source && source.el) { source.el.pause(); return true; } return false; },   // (lf_duplex) pause the attached media element
     setBackground(c) { bg = c; dirty = true; },
+    setFigure(o) { for (const k of ["x", "y", "s", "r"]) if (Number.isFinite(o[k])) fig[k] = o[k]; },   // UAvatar
+    figureY: FIG_Y,
     setBackdrop(img) { backdrop = img || null; if (backdropTex) { gl.deleteTexture(backdropTex); backdropTex = null; } dirty = true; },   // UAvatar
     // ---- lifelike (spikes/lf_core/API.md). Layers: fn(ctx) each frame -> { yaw, pitch, roll (radians; or yawDeg / pitchDeg / rollDeg), zoom, controls: {name: delta},
     // gaze: {x, y} degrees | "camera" | null, blinkNow: true | "half" | "long" | {kind, ...} } (all optional, additive; the last layer's gaze wins). ctx = { t, dt, speaking,

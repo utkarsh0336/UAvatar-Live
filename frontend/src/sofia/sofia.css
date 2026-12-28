@@ -30,8 +30,21 @@
   height: calc(100% + var(--up) + var(--down));
   object-fit: cover;
 }
+.sofia__body {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.sofia__body img {
+  height: 106.6667%;
+  width: auto;
+  max-width: none;
+  flex: none;
+}
 /* The still picture stays in front until the live face is drawn, then it melts into it. */
 .sofia__still {
+  will-change: opacity;
   pointer-events: none;
 }
 .sofia__still[data-shown="false"] {

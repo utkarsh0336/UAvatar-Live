@@ -1,4 +1,4 @@
-// What Sofia can say. Made by scripts/sofia/lips.mjs from scripts/sofia/lines.json; each line is recorded once in v/ (free voice: Kokoro, af_heart).
+// What Sofia can say. Made by scripts/sofia/lips.mjs from scripts/sofia/lines.json; each line is recorded once in v/ (Supertonic 3, speaker 2).
 export const LINES = {
  "hi_1": "Hi, I'm Sofia! Nice of you to stop by. What would you like to know?",
  "hi_morning": "Good morning! I'm Sofia. What can I do for you?",
@@ -66,7 +66,7 @@ export const LINES = {
  "name_2": "What a nice name. Good to meet you.",
  "me_1": "I'm Sofia, an AI avatar. I show people around here, and answer questions about UAvatar.",
  "me_2": "Sofia. I'm the avatar of this page. You can ask me things, or send me to another page.",
- "real_1": "No, I'm not a real person. I'm an AI avatar. Your browser draws my face, and a computer made my voice.",
+ "real_1": "No, I'm not a real person. I'm an AI avatar. My face, my movements and my voice all come from a computer.",
  "real_2": "I'm software with a face. I try to be good company, but I'm not human.",
  "real_3": "Still an avatar, I promise.",
  "brain": "I'm simpler than you may think. My answers are written and recorded in advance, and I pick the one that fits.",
@@ -80,7 +80,7 @@ export const LINES = {
  "sums": "I'd rather leave the sums to our AI teacher.",
  "bored": "Then let's change that.",
  "look": "Of course, have a look around.",
- "what_1": "UAvatar lets you talk live with AI avatars. You speak, they answer, and you can cut in whenever you like.",
+ "what_1": "UAvatar lets you talk to AI avatars in real time. You speak, they answer, and you can cut in whenever you like.",
  "what_2": "Think of a phone call, but with an avatar on the other end. One of them talks you through products, and we're working on one that teaches.",
  "what_3": "In one sentence? It's a website where the pictures talk back.",
  "how_1": "It's easy. You choose an avatar, test your microphone, and start talking. Just like a phone call.",
@@ -110,7 +110,7 @@ export const LINES = {
  "language_2": "Sorry, just English. But take it slowly, I don't mind.",
  "interrupt": "Yes, any time. Just start talking, and I'll stop. Go on, try it.",
  "vision": "We want talking to a computer to feel like talking to a person. And we want every student to have a teacher with endless patience.",
- "tech": "My face is drawn live in your browser, and my voice was made with a free voice model called Kokoro.",
+ "tech": "Your browser draws my face as we talk. My voice was made with an AI voice model called Supertonic.",
  "help_1": "You can ask what UAvatar is, how it works, or who Nancy is. I can also show you around, or open another page.",
  "help_2": "Just say, show me around, or, start a call with Nancy. Or ask me for a joke.",
  "select_1": "Here you choose who to talk to. Press Start a call when you're ready.",
@@ -214,5 +214,20 @@ export const LINES = {
  "create_2": "Here's the page for your own avatar. Press New avatar, and try the steps.",
  "q_create": "Shall I open the page for it?",
  "planned_1": "That's one of the avatars we're planning. The picture is there, but the voice and the answers still have to be made. Today you can talk to Nancy, and to me.",
- "planned_2": "Also planned, and not ready to talk yet. For now, it's Nancy and me."
+ "planned_2": "Also planned, and not ready to talk yet. For now, it's Nancy and me.",
+ "about_1": "UAvatar is a website where you talk with AI avatars, the way you'd talk with a person on a call. You ask in your own words, the avatar answers aloud, and you can cut in whenever you like.",
+ "about_2": "We build it for two groups. Companies get an avatar who talks visitors through their products. And schools get a teacher at a smart board, who never runs out of patience. That second part is still in the making.",
+ "isnt_1": "Good that you ask. I'm not a real person, and nobody is sitting behind my picture. I'm a small AI. I don't know everything, and now and then I get something wrong.",
+ "isnt_2": "It isn't an app, and you don't need an account. And it isn't finished yet. The AI teachers and your own avatar are still being built, and there's no price list so far.",
+ "today_1": "Two things work today. You can talk to me, for free, as long as you like. And you can call Nancy. She presents products in a live voice call and answers your questions.",
+ "page_1": "On this page you can meet the avatars, see how a talk works, and read what they're good for. Further down you'll find answers to common questions. Shall I show you around?",
+ "nancy_me": "I'm the guide here. Ask me about this page, or about anything else that's on your mind. Nancy is the one for products. She keeps to product facts that were checked before.",
+ "teachers_3": "Picture a lesson. The teacher writes on a black smart board and explains every step. A student asks something, the teacher stops, answers, and goes on from the same line. That's what we're building.",
+ "made_1": "One AI finds my words, and another one gives me my voice. My face is drawn on your own device while I speak. That's why I can say things I've never said before.",
+ "think_1": "Good question. Let me think for a second.",
+ "think_2": "Hm, give me a moment.",
+ "think_3": "Let me see how I can put this.",
+ "think_4": "Oh, that's a nice one. One second.",
+ "think_5": "I haven't been asked that before. Let me think.",
+ "think_6": "Right, let me think about that."
 };

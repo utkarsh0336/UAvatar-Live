@@ -1,42 +1,91 @@
-"""Records Sofia's lines with the free voice model Kokoro (voice af_heart), on the CPU, offline.
-
-    python scripts/sofia/record.py hi what        (from the frontend folder: records only these lines)
-    python scripts/sofia/record.py --new          (every line that has no recording yet)
-
-Needs: pip install "kokoro-onnx" "soundfile>=0.12" numpy, and the two model files that the backend already uses
-(KOKORO_MODEL and KOKORO_VOICES, see backend/.env.example), or pass --model and --voices.
-Writes the MP3 for the website and a WAV beside this file, from which lips.mjs measures the lips.
-"""
-import argparse, json, os, re
+"""Build the browser's prepared clips with Sofia's selected Supertonic 3 voice (B)."""
+import argparse
+import json
+import os
 from pathlib import Path
+import re
+import subprocess
 
 import numpy as np
+import sherpa_onnx as so
 import soundfile as sf
-from kokoro_onnx import Kokoro
 
 HERE = Path(__file__).resolve().parent
 SITE = HERE.parents[1] / "public/assets/sofia/v1"
-MODELS = Path.home() / ".cache/uavatar-live/models/kokoro"  # where backend/start-nancy-sales.ps1 expects them
-ap = argparse.ArgumentParser()
-ap.add_argument("ids", nargs="*")
-ap.add_argument("--new", action="store_true")
-ap.add_argument("--model", default=os.environ.get("KOKORO_MODEL") or str(MODELS / "kokoro-v1.0.onnx"))
-ap.add_argument("--voices", default=os.environ.get("KOKORO_VOICES") or str(MODELS / "voices-v1.0.bin"))
-a = ap.parse_args()
-lines = json.loads((HERE / "lines.json").read_text(encoding="utf-8"))
-ids = a.ids or [i for i in lines if a.new and not (SITE / f"v/{i}.mp3").exists()]
-unknown = [i for i in ids if i not in lines]
-if unknown or not ids or not Path(a.model).is_file() or not Path(a.voices).is_file():
-    raise SystemExit(f"Nothing recorded. Unknown lines: {unknown}. Lines to record: {ids}. Model files: {a.model}, {a.voices}")
-voice = Kokoro(a.model, a.voices)
-(HERE / "wav").mkdir(exist_ok=True)
-for i in ids:
-    text = re.sub(r"\s+", " ", re.sub(r"\[\w+\] ?", "", lines[i])).strip().replace("UAvatar", "You Avatar").replace("Eitan", "Aitahn").replace("AI ", "A.I. ")  # lips.mjs reads the line in the same way
-    x, rate = voice.create(text, voice="af_heart", speed=1.03, lang="en-us")
-    x = np.asarray(x, np.float32)
-    loud = np.sqrt(np.mean(x[np.abs(x) > 0.02] ** 2) + 1e-9)
-    x = np.clip(x * min(0.187 / loud, 0.84 / (np.abs(x).max() + 1e-9)), -0.9, 0.9)  # as loud as the other lines
-    sf.write(HERE / f"wav/{i}.wav", x, rate, subtype="PCM_16")
-    sf.write(SITE / f"v/{i}.mp3", x, rate, format="MP3")
-    print(f"{i}: {len(x) / rate:.1f} s")
-print("Now run: node scripts/sofia/lips.mjs")
+
+
+def spoken(text):
+    text = re.sub(r"\s+", " ", re.sub(r"\[\w+\] ?", "", text)).strip()
+    return text.replace("UAvatar", "You Avatar").replace("Eitan", "Aitahn")
+
+
+class Voice:
+    def __init__(self, folder):
+        files = ["duration_predictor.int8.onnx", "text_encoder.int8.onnx",
+                 "vector_estimator.int8.onnx", "vocoder.int8.onnx",
+                 "tts.json", "unicode_indexer.bin", "voice.bin"]
+        model = so.OfflineTtsSupertonicModelConfig(*(str(folder / n) for n in files))
+        self.engine = so.OfflineTts(so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(
+            supertonic=model, num_threads=2, provider="cpu")))
+        self.settings = so.GenerationConfig()
+        self.settings.sid = 2
+        self.settings.speed = .93
+        self.settings.extra = {"lang": "en"}
+
+    def render(self, text):
+        # Leave AI intact. With dots this speaker pronounces the second
+        # letter like a Y. Keep quiet fricatives before and after vowels.
+        audio = self.engine.generate(text, self.settings)
+        x, rate = np.asarray(audio.samples, dtype=np.float32), audio.sample_rate
+        active = np.flatnonzero(abs(x) > .003)
+        if not active.size:
+            raise ValueError(f"Silent voice for {text}")
+        start = max(active[0] - round(.075 * rate), 0)
+        end = active[-1] + round(.19 * rate)
+        pieces = []
+        for i in np.flatnonzero(np.diff(active) > .68 * rate):
+            pieces.append(x[start:active[i] + round(.29 * rate)])
+            start = active[i + 1] - round(.21 * rate)
+        pieces.append(x[start:end])
+        samples = np.concatenate(pieces)
+        # Keep the speaker's pitch while matching the selected listening sample.
+        count = len(text.replace("You Avatar", "UAvatar").split())
+        tempo = .9294
+        if count >= 5:
+            wpm = 60 * count * rate / len(samples)
+            tempo = float(np.clip(np.clip(tempo, 170 / wpm, 181 / wpm), .84, 1.18))
+        raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
+                              "-filter_threads", "1", "-f", "f32le", "-ar", str(rate),
+                              "-ac", "1", "-i", "-", "-af", f"atempo={tempo:.4f}", "-ar", "24000",
+                              "-f", "f32le", "-"], input=samples.astype("<f4").tobytes(),
+                             stdout=subprocess.PIPE, check=True).stdout
+        x = np.frombuffer(raw, dtype="<f4")
+        if not len(x) or not np.isfinite(x).all() or np.max(abs(x)) < .02:
+            raise ValueError(f"Bad voice for {text}")
+        rms = np.sqrt(np.mean(x[abs(x) > .02] ** 2))
+        return x * min(.91 / np.max(abs(x)), .15 / rms), 24000
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("ids", nargs="*")
+    parser.add_argument("--new", action="store_true")
+    parser.add_argument("--all", action="store_true")
+    parser.add_argument("--model", default=os.getenv("SOFIA_VOICE_DIR"))
+    args = parser.parse_args()
+    lines = json.loads((HERE / "lines.json").read_text(encoding="utf-8"))
+    ids = args.ids or [k for k in lines if args.all or (args.new and not (SITE / f"v/{k}.mp3").exists())]
+    if not ids or not args.model or not set(ids).issubset(lines):
+        parser.error("Provide valid line ids, --new or --all, and --model DIRECTORY")
+    voice = Voice(Path(args.model))
+    (HERE / "wav").mkdir(exist_ok=True)
+    for key in ids:
+        text = spoken(lines[key])
+        x, rate = voice.render(text)
+        sf.write(HERE / f"wav/{key}.wav", x, rate, subtype="PCM_16")
+        sf.write(SITE / f"v/{key}.mp3", x, rate, format="MP3")
+        print(key, round(len(x) / rate, 3), len(text.replace("You Avatar", "UAvatar").split()), flush=True)
+
+
+if __name__ == "__main__":
+    main()

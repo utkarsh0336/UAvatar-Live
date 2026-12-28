@@ -8,3 +8,9 @@
 - The word sounds in `lips.js` come from the CMU Pronouncing Dictionary (`cmudict.txt`).
 
 The character is fictional. She must not be shown as a real person.
+
+## 26 December 2026
+
+The viewer hides the old shirt, applies a shared transform to the head and upper body, and uses timed phonemes with burst and vowel energy adjustments. The navy top comes from the project's synthetic Noa image. The room and poster have been replaced. OpenIris attribution and licensing remain in force. The timing and movement data use PocketSphinx (see pocketsphinx.txt) and callable-lipsync 0.5.0 (Apache 2.0).
+
+The profile image in `img/portrait.png` is an AI-generated still of the fictional character. The live character retains the OpenIris base. The renderer refreshes depth ordering as the eyelids close and reopen. The prepared speech library uses Supertonic 3, speaker 2, rendered with sherpa-onnx and adjusted for pauses, pace, and level. The synthetic clips are website assets. No model weights or visitor speech are part of this voice library.

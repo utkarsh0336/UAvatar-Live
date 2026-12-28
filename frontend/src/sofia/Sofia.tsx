@@ -9,6 +9,9 @@ import "./sofia.css";
  * her card on the home page, the large talk window, and the corner while she shows the visitor a page.
  * Moving the stage keeps her canvas, her voice and the talk alive.
  */
+// The selected AI portrait is for profile images. The live canvas starts
+// from its own resting frame so the face never changes during a call.
+const PORTRAIT = `${SOFIA_BASE}img/portrait.png`;
 const POSTER = `${SOFIA_BASE}img/poster.jpg`;
 /** Names the authors of her face and voice. Her licence (CC BY 4.0) asks for it: keep a link to this page on every screen she stands on. */
 export const SOFIA_CREDITS = `${SOFIA_BASE}credits.html`;
@@ -40,7 +43,7 @@ export function SofiaSlot() {
 export function SofiaPicture({ round = false, alt = "" }: { round?: boolean; alt?: string }) {
   return (
     <span className={round ? "sofia-round" : "sofia-wide"}>
-      <img src={POSTER} alt={alt} width={1600} height={900} loading="lazy" decoding="async" />
+      <img src={PORTRAIT} alt={alt} width={1672} height={941} loading="lazy" decoding="async" />
     </span>
   );
 }
@@ -98,8 +101,9 @@ export function Sofia({ page, can, go, show, children }: Props) {
     if (box && place === "window" && !box.open) box.showModal();
     if (box && place !== "window" && box.open) box.close();
     const home = place === "window" ? frame.current : place === "corner" ? corner.current : slot;
-    if (home) home.append(stage);
-    else stage.remove();
+    // Re-inserting the same node cancels the poster's opacity transition.
+    if (!home) stage.remove();
+    else if (stage.parentElement !== home) home.append(stage);
     live.current?.show(!!home && (talking || cardSeen));
   }, [stage, slot, place, talking, cardSeen, face]);
 
@@ -345,6 +349,9 @@ export function Sofia({ page, can, go, show, children }: Props) {
       {createPortal(
         <section className="sofia" data-state={state} data-place={place} aria-label={place === "card" ? undefined : "Sofia, an AI avatar you are talking to"} aria-hidden={place === "card" ? true : undefined}>
           <canvas key={sheet} ref={canvas} className="sofia__face" width={480} height={360} onClick={() => live.current?.interrupt()} />
+          <div className="sofia__face sofia__body" aria-hidden="true">
+            <img src={SOFIA_BASE + "img/sofia_body.png"} alt="" width={1600} height={960} />
+          </div>
           <img className="sofia__face sofia__still" data-shown={face !== "ready"} src={POSTER} alt="" width={1600} height={900} decoding="sync" />
           {place === "corner" && (
             <>

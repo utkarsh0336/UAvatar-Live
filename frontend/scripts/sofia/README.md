@@ -1,18 +1,27 @@
 # Tools for Sofia
 
-Everything here runs on your own computer and is free. The website does not need these files. Run the commands in the folder `frontend`.
+Open [preview.html](preview.html) directly from a checkout to hear the selected voice and see the still portrait. The website plays the bundled MP3s and JSON tracks without a synthesis server. For the moving face, run the following in `frontend` with Node installed.
+
+```sh
+npm ci
+npx vite --config vite.sofia.config.ts --host 127.0.0.1
+```
+
+Visit http://127.0.0.1:5290/?session=preview and choose **Talk to Sofia live**. Typing works without microphone access. Browser speech recognition can send speech to the browser provider. No model weights are needed for playback.
+
+Run the remaining commands in `frontend` only to change the prepared voice library.
 
 ## Her lines
 
 - `lines.json`: everything she can say. `[smile]`, `[warm]`, `[nod]`, `[brow]` and the other words in brackets set her look at that place; they are not spoken.
-- `record.py`: speaks a line with the free voice Kokoro (`af_heart`) and writes the MP3 for the website, and a WAV into `wav/` (git-ignored).
+- `record.py`: speaks a line with Supertonic 3 (speaker 2, speed 0.93, pitch-preserving tempo adjusted from 0.9294 to keep longer lines near 170–181 words a minute) and writes the MP3 for the website, and a WAV into `wav/` (git-ignored).
 - `lips.mjs`: measures in the WAV when each letter is spoken and writes `lines.js` and `lips.js`.
 
 Change or add a line:
 
 1. Edit `scripts/sofia/lines.json`.
-2. `python scripts/sofia/record.py <id>`, or `--new` for every line without a recording
-3. `node scripts/sofia/lips.mjs`
+2. For authoring only, use Python with the backend requirements, `sherpa-onnx==2.0.4`, numpy, soundfile and FFmpeg. Read the [Open RAIL-M terms](../../public/assets/sofia/v1/licences/supertonic.txt) before using the [int8 Supertonic 3 model](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2). Extract the model outside the repository. Run `python scripts/sofia/record.py --model /path/to/extracted-model hi_1` or use `--new` or `--all` instead of the id. Keep the weights and intermediate WAV files out of Git.
+3. `node scripts/sofia/lips.mjs` updates the text and fallback letter times. Then run `python scripts/sofia/tracks.py` with the backend dependencies to regenerate all phoneme, expression and body tracks, or append the changed ids. Run `node scripts/verify-sofia-tracks.mjs`.
 4. For a new meaning, add in `public/assets/sofia/v1/brain.js` a row to `ANSWERS`, and to `SETS` if there are several lines for it. If it is a fact about UAvatar, add it to `FACTS` too, and to `MORE` and `NEXT` for the talk that follows. Then add a few sentences to `SAID` in `scripts/verify-sofia-brain.mjs`.
 5. The home page shows the number of lines (`LINES`) and example talks (`TALKS`), both in `src/screens/Home.tsx`. The examples are her real lines.
 6. `node scripts/verify-sofia-brain.mjs` checks all of this in about a second.
@@ -22,7 +31,7 @@ Change or add a line:
 - `hair.mjs`: makes `faces/sofia.bin` from the face as it was before: hair beside the neck, parting, edge of the jaw, calmer skin.
   `git show 446315a:frontend/public/assets/sofia/v1/faces/sofia.bin > before.bin`, then `node scripts/sofia/hair.mjs before.bin`
 - `room.py`: models and renders the room behind her with Blender: `blender --background --factory-startup --python scripts/sofia/room.py -- room.png`
-- `room.mjs`: writes `img/room.jpg` from that picture and takes the still picture `img/poster.jpg`, with `npm run dev` running: `node scripts/sofia/room.mjs room.png`. Without a picture it only takes a new still picture. Do this after every change of her face or of the room: the page shows the still picture first, and nobody should see it change to the live face.
+- `room.mjs`: takes the still picture from the live face, room and navy top. Start `npx vite --config vite.sofia.config.ts`, then run `node scripts/sofia/room.mjs`. Do this after every change of her face or of the room: the page shows the still picture first, and nobody should see it change to the live face.
 
 ## After a release
 

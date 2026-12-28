@@ -12,12 +12,12 @@ import "../home/home.css";
 const NANCY = AVATARS[0];
 const [NOA, EITAN] = TEACHERS, [RIYA, DANIEL, MEERA, KABIR] = PLANNED;
 
-/** Measured with scripts/verify-sofia-speed.mjs, see docs/STATUS.md. Measure again before changing a number. */
+/** Measured with scripts/verify-sofia-speed.mjs, see docs/SOFIA.md. Measure again before changing a number. */
 const ANSWER_SECONDS = "0.7";
-const LINES = 215; // in scripts/sofia/lines.json
+const LINES = 230; // in scripts/sofia/lines.json
 
 const TOOLS: [IconName, string][] = [
-  ["voice", "Kokoro"],
+  ["voice", "Supertonic 3"],
   ["browser", "WebGL"],
   ["mic", "Web Speech API"],
   ["captions", "Whisper"],
@@ -41,7 +41,7 @@ const TALKS: { id: "hello" | "cut" | "pages"; label: string; lines: [who: "Sofia
     lines: [
       ["Sofia", "Hi, I'm Sofia! Nice of you to stop by. What would you like to know?"],
       ["You", "What is UAvatar?"],
-      ["Sofia", "UAvatar lets you talk live with AI avatars. You speak, they answer, and you can cut in whenever you like."],
+      ["Sofia", "UAvatar lets you talk to AI avatars in real time. You speak, they answer, and you can cut in whenever you like."],
       ["You", "And what does it cost?"],
       ["Sofia", "Talking to me is free. The prices for everything else aren't set yet."],
     ],
@@ -71,7 +71,7 @@ const TALKS: { id: "hello" | "cut" | "pages"; label: string; lines: [who: "Sofia
 ];
 
 const FAQ: { id?: string; q: string; a: string; create?: boolean }[] = [
-  { q: "What is UAvatar?", a: "UAvatar lets you talk live with AI avatars. You speak, the avatar answers aloud, and you can cut in whenever you like." },
+  { q: "What is UAvatar?", a: "UAvatar lets you talk to AI avatars in real time. You speak, the avatar answers aloud, and you can cut in whenever you like." },
   { q: "Who can I talk to today?", a: "Two avatars. Sofia is the guide on this page. Nancy is a product and sales presenter, and you reach her with a live voice call." },
   { q: "Is Sofia a real person?", a: "No. Sofia is an AI-made character, and she is not made after a real person. Your browser draws her face, and a computer made her voice." },
   { q: "What can Sofia answer?", a: "Short questions about UAvatar, Nancy, the AI teachers, prices and privacy, and a little small talk. Her answers are written and recorded in advance, and she picks the one that fits. When she doesn't know something, she says so." },
@@ -338,7 +338,7 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
               <p className="hm-tiny hm-tiny--left">Middle value of 12 answers in our own test in December 2026: Chrome on one Windows computer that also held the files, and a simulated visitor. The time your browser needs to understand your words comes on top.</p>
             </div>
             <dl>
-              <Fact big={String(LINES)} small="recorded lines she can choose from" />
+              <Fact big={String(LINES)} small="recorded voice lines" />
               <Fact big="24 MB" small="for her face, loaded once and then kept by your browser" />
             </dl>
           </div>

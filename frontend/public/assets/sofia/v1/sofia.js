@@ -1,7 +1,7 @@
 // Sofia, the talking avatar of the UAvatar-Live home page.
 // Everything runs in the visitor's browser: no server, no key, no cost. Face: face.js. Ears: ears.js. Brain: brain.js. Voice: recorded lines in v/.
 // The page loads this file with <script type="module" src=".../sofia.js"> and then uses window.SofiaAvatar.create({ ... }).
-import { createFace, spoken } from './face.js';
+import { createFace, spoken, prepare } from './face.js';
 import { createEars, withoutEcho, beyond, join } from './ears.js';
 import { createMind, sense, NODS, PAGES, SECTIONS, clean } from './brain.js';
 import { LINES } from './lines.js';
@@ -23,8 +23,8 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
   let ctx = null, live = null, loading = null, state = 'off', turn = 0, playing = null, justSaid = { text: '', until: 0 }, plain = null, softer = false, typed = false, said = '', pause = 0, blind = 0, gone = false;
   let taken = null, asking = '', trusting = true, hinted = false;   // taken: a guess of the speech recognition that she has already answered; trusting: a voice without words stops her
   const clips = {}, mind = createMind(), call = { on: false, begin: 0, heard: 0, asked: false, words: false, open: 0 };
-  const clip = (id) => (clips[id] ||= fetch(`${BASE}v/${id}.mp3`).then((r) => { if (!r.ok) throw new Error('voice ' + id); return r.arrayBuffer(); }).then((b) => ctx.decodeAudioData(b)));
-  const place = () => (playing ? Math.max(0, playing.from + ctx.currentTime - playing.t0) : 0);         // where she is in the line, in seconds
+  const clip = (id) => (clips[id] ||= Promise.all([prepare(id), fetch(`${BASE}v/${id}.mp3`).then((r) => { if (!r.ok) throw new Error('voice ' + id); return r.arrayBuffer(); }).then((b) => ctx.decodeAudioData(b))]).then(([, sound]) => sound));
+  const place = () => (playing ? Math.max(0, playing.from + ctx.currentTime - playing.t0 - (ctx.outputLatency || ctx.baseLatency || 0)) : 0);         // where she is in the line, in seconds
   const upTo = (id, t) => { const s = spoken(id), i = s.times.findIndex(([a]) => a > t); return i < 0 ? s.text : s.text.slice(0, i); };   // her words up to the time t
   const set = (s) => { state = s; on.state?.(s); }, caption = (who, t) => on.caption?.(who, t), heard = () => { call.heard = performance.now(); call.asked = false; };
 
@@ -53,7 +53,7 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     if (live) t0 = live.speak(id, sound, ctx, from);
     else { plain = ctx.createBufferSource(); plain.buffer = sound; plain.connect(ctx.destination); t0 = ctx.currentTime + .05; plain.start(t0, from); }
     playing = { id, from, t0, rest }; mind.begins(id); if (SECTIONS[id]) show(SECTIONS[id]); writeAlong(id);
-    await sleep((sound.duration - from) * 1000 + 120); if (mine !== turn) return false;
+    await sleep((sound.duration - from + (ctx.outputLatency || ctx.baseLatency || 0)) * 1000 + 120); if (mine !== turn) return false;
     clearInterval(playing.caption); caption('Sofia', LINES[id]); justSaid = { text: spoken(id).text, until: performance.now() + 3500 }; playing = null; ears.speaking = false;
     return true;
   }
@@ -152,6 +152,12 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
   async function resume(cut, exact = false) {
     const s = spoken(cut.id), end = s.times.at(-1)[1]; let from = 0; mind.interrupted(null);
     for (const m of s.text.matchAll(exact ? / +/g : /(?<!\bA\.I)[.?!:] +/g)) { const start = s.times[m.index + m[0].length][0]; if (start <= cut.at) from = start - .04; }
+    // A false interruption often lands in a gap. Resume in that gap
+    // instead of repeating the entire word that was just heard.
+    if (exact) {
+      const word = s.track?.words.find(w => w.start <= cut.at && cut.at < w.end);
+      from = word ? Math.max(0, word.start - .015) : cut.at;
+    }
     const list = [...(cut.rest || [])];
     if (end - cut.at > .5) { if (!(await say(cut.id, Math.max(0, from), list))) return; } else if (!list.length) return waitForWords();
     run({ play: list, open: cut.id === 'call' ? 'call' : null });
