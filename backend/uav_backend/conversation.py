@@ -212,6 +212,7 @@ class Conversation:
         self.samples_in = 0
         self.utter_start_sample: int | None = None
         self.barge_onset_t: float | None = None
+        self.ear_hints = ""  # the products of the cards, for the ear of this server
         self.barge_hold = None  # (turn, onset sample): caller sound while Nancy talks, not yet a confirmed barge-in
         self.interrupted: dict[int, Turn] = {}
         # Caller audio of a turn cancelled before Nancy said anything (the caller kept talking after a
@@ -519,6 +520,8 @@ class Conversation:
         finally:
             self.closed = True
             self.cancel_turn(notify=False)
+            if self.brain and hasattr(self.local_tts, "release"):
+                self.local_tts.release(self)
             self.live_cancel.set()
             self._video_ends()
             if self.live_avatar:
@@ -608,9 +611,13 @@ class Conversation:
         if found is None:
             return
         self.brain, voice = found
+        if getattr(self.local_stt, "takes_hints", False):
+            from .remote_speech import hint_line, pack_names
+            self.ear_hints = hint_line(pack_names(self.brain.packs), 160)
         if self.tts is self.local_tts:  # a voice on the GPU keeps its own way (remote_speech.py)
             self.tts = voice
         self.local_tts = voice
+        self.voice_idle(0)
 
     def brain_turn(self, turn: Turn, text: str) -> None:
         """One turn by the core: a card, a fixed sentence, or at most two guarded sentences of the language model."""
@@ -868,7 +875,13 @@ class Conversation:
             elif ev.kind == "speech_resume":
                 self.drop_speculative()
 
+    def voice_idle(self, seconds: float) -> None:
+        """Sentences are laid ready beside the call (voices.py) only while the avatar speaks, so that they never slow down an answer."""
+        if self.brain and hasattr(self.local_tts, "release"):
+            self.local_tts.release(self, seconds) if seconds and not self.closed else self.local_tts.hold(self)
+
     def on_speech_start(self, sample: int) -> None:
+        self.voice_idle(0)
         self.utter_start_sample = max(self.audio_start_sample, sample - int(PRE_ROLL_S * 16000))
         self.onset_near_nancy = self.state == "speaking" or now() - self.spoke_until < ECHO_WINDOW_S
         with self.lock:
@@ -1005,6 +1018,7 @@ class Conversation:
             turn.committed.set()
 
     def on_speech_end(self, sample: int, voiced_ms: int = 0, level_db: float | None = None) -> None:
+        self.voice_idle(0)
         start = self.utter_start_sample
         self.utter_start_sample = None
         if start is None:
@@ -1125,6 +1139,8 @@ class Conversation:
             abortable_stt = getattr(self.stt, "transcribe_cancelable", None)
             if len(utter) <= 1600:
                 tr = Transcript("")
+            elif self.ear_hints and self.stt is self.local_stt:
+                tr = self.stt.transcribe(pcm16, 16000, cancel=turn.cancel, hints=self.ear_hints)
             elif self.pipeline and abortable_stt is not None:
                 tr = abortable_stt(pcm16, 16000, turn.cancel)
             else:
@@ -1387,7 +1403,11 @@ class Conversation:
                         turn.m.setdefault("first_text", now())
                         reply.append(line if not reply else " " + line)
                         self.turn_send(turn, {"type": "caption", "speaker": "avatar", "text": "".join(reply), "final": False, "turn_id": turn.turn_id})
-                        texts.put(clean_for_speech(spoken(line) if spoken else line))
+                        said = clean_for_speech(spoken(line) if spoken else line)
+                        if len(reply) == 1 and "; " in said and said not in getattr(self.tts, "cards", ()):
+                            head, said = said.split("; ", 1)  # a list of codes: its first piece sounds while the others are made
+                            texts.put(head + ";")
+                        texts.put(said)
                 elif messages is None:
                     local_line = fixed_reply or FALLBACK_REPLY
                     reply.append(local_line)
@@ -1548,6 +1568,7 @@ class Conversation:
             seq += 1
         if self.pipeline and turn.cancel.is_set():
             return
+        self.voice_idle(pts)
         producer.join(timeout=0 if turn.wrap.is_set() else 5)
         if not self.await_commit(turn):
             return

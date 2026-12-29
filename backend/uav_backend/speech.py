@@ -131,6 +131,7 @@ def cpu_slot(lock, cancel: threading.Event | None = None):
 
 class WhisperSTT:
     """English-only: base.en with language="en", task="transcribe" (no translation)."""
+    takes_hints = True
 
     def __init__(self, model_dir: str, device: str = "cpu", compute_type: str = "int8",
                  escalate_dir: str | None = None):
