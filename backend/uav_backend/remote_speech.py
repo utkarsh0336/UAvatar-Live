@@ -1,5 +1,5 @@
-"""Speech on the live GPU pod (benchmark/musetalk/pod/speech_worker.py): the same Whisper base.en and Kokoro models
-the backend runs on CPU, reached through the SSH tunnel. Same STT/TTS interfaces as uav_backend.speech, so the
+"""Speech on the live GPU pod (benchmark/musetalk/pod/speech_worker.py): the Whisper and Kokoro models
+the backend runs on CPU (or a larger Whisper), reached through the SSH tunnel. Same STT/TTS interfaces as uav_backend.speech, so the
 conversation code does not change.
 
 Failure recovery: any error or timeout on the pod falls back to the local CPU model for that request, and after
@@ -18,8 +18,25 @@ import numpy as np
 from .speech import Transcript
 
 
+def hint_line(names, most: int = 400) -> str:
+    """Names that may be said in the call, for the ear: each once, as many as fit, never cut in the middle."""
+    line = ""
+    for name in dict.fromkeys(n.strip() for n in names if n and n.strip()):
+        longer = f"{line}, {name}" if line else name
+        if len(longer) < most:
+            line = longer
+    return line + "." if line else ""
+
+
+def pack_names(packs) -> list[str]:
+    """The companies and the products of the cards (knowledge.py). With several packs each gets its turn, so none is left out of a short line."""
+    rows = [[p.company_title(), *(p.title(c) for c in p.by if c != "company")] for p in packs]
+    return [row[i] for i in range(max(map(len, rows), default=0)) for row in rows if i < len(row)]
+
+
 class _Conn:
-    def __init__(self, port: int, host: str = "127.0.0.1", timeout: float = 8.0):
+    def __init__(self, port: int, host: str = "127.0.0.1", timeout: float = 8.0, first: dict | None = None):
+        self.first, self.first_said = first, None  # said at the start of every connection; the worker's answer (None: it does not know it)
         self.addr, self.timeout = (host, port), timeout
         self.sock: socket.socket | None = None
         self.lock = threading.Lock()
@@ -42,24 +59,38 @@ class _Conn:
 
     def call(self, typ: bytes, payload: bytes) -> tuple[bytes, bytes]:
         with self.lock:
-            if self.sock is None:
-                self.sock = self._open()
-            self.rid += 1
-            rid = self.rid
-            try:
-                body = struct.pack("<I", rid) + payload
-                self.sock.sendall(struct.pack("<I", len(body) + 1) + typ + body)
-                while True:
-                    n = struct.unpack("<I", self._rx(4))[0]
-                    msg = self._rx(n)
-                    rtyp, p = msg[:1], msg[1:]
-                    if rtyp == b"P":
-                        continue
-                    if struct.unpack("<I", p[:4])[0] == rid:
-                        return rtyp, p[4:]
-            except (OSError, ConnectionError, struct.error):
-                self.close_locked()
-                raise
+            self._begin()
+            return self._ask(typ, payload)
+
+    def begin(self) -> dict | None:
+        with self.lock:
+            self._begin()
+            return self.first_said
+
+    def _begin(self) -> None:
+        if self.sock is None:
+            self.sock = self._open()
+            if self.first:
+                said, p = self._ask(b"H", json.dumps(self.first).encode())
+                self.first_said = json.loads(p) if said == b"H" else None
+
+    def _ask(self, typ: bytes, payload: bytes) -> tuple[bytes, bytes]:
+        self.rid += 1
+        rid = self.rid
+        try:
+            body = struct.pack("<I", rid) + payload
+            self.sock.sendall(struct.pack("<I", len(body) + 1) + typ + body)
+            while True:
+                n = struct.unpack("<I", self._rx(4))[0]
+                msg = self._rx(n)
+                rtyp, p = msg[:1], msg[1:]
+                if rtyp == b"P":
+                    continue
+                if struct.unpack("<I", p[:4])[0] == rid:
+                    return rtyp, p[4:]
+        except (OSError, ConnectionError, struct.error):
+            self.close_locked()
+            raise
 
     def close_locked(self) -> None:
         if self.sock is not None:
@@ -75,8 +106,8 @@ class _Conn:
 
 
 class _Remote:
-    def __init__(self, port: int, fallback, log, max_failures: int, timeout: float):
-        self.conn = _Conn(port, timeout=timeout)
+    def __init__(self, port: int, fallback, log, max_failures: int, timeout: float, first: dict | None = None):
+        self.conn = _Conn(port, timeout=timeout, first=first)
         self.fallback, self.log, self.max_failures = fallback, log, max_failures
         self.failures = 0
         self.last_ms: float | None = None  # pod-side compute time of the last request (metrics)
@@ -96,8 +127,8 @@ class _Remote:
 
 
 class RemoteSTT(_Remote):
-    def __init__(self, port: int, fallback, log=print, max_failures: int = 2, timeout: float = 6.0):
-        super().__init__(port, fallback, log, max_failures, timeout)
+    def __init__(self, port: int, fallback, log=print, max_failures: int = 2, timeout: float = 6.0, hints: str = ""):
+        super().__init__(port, fallback, log, max_failures, timeout, {"hints": hints} if hints else None)
 
     def transcribe(self, pcm16: bytes, sample_rate: int) -> Transcript:
         if self.enabled and sample_rate == 16000:
@@ -117,12 +148,16 @@ class RemoteSTT(_Remote):
 class RemoteTTS(_Remote):
     sample_rate = 24000
 
-    def __init__(self, port: int, fallback, log=print, max_failures: int = 2, timeout: float = 6.0):
-        super().__init__(port, fallback, log, max_failures, timeout)
+    def __init__(self, port: int, fallback, log=print, max_failures: int = 2, timeout: float = 6.0, voice: str = ""):
+        super().__init__(port, fallback, log, max_failures, timeout, {"voice": voice} if voice else None)
+        self.voice = voice
 
     def synthesize(self, text: str) -> np.ndarray:
         if self.enabled:
             try:
+                if self.voice and (self.conn.begin() or {"voice": "af_heart"}).get("voice") != self.voice:  # an older worker has that one only
+                    self.failures = self.max_failures  # it would speak with the voice of another avatar
+                    raise RuntimeError("the worker does not have this voice")
                 typ, p = self.conn.call(b"K", json.dumps({"text": text}).encode())
                 if typ == b"W":
                     sr, ms = struct.unpack("<If", p[:8])

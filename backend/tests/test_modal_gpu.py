@@ -465,6 +465,17 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         state.problem = "face ended"
         self.assertIn('"failed"', (await self.talk("/tcp/hold", [], {}, state))[1]["text"])
 
+    def test_the_programs_of_the_container(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(self.app, "BIG", Path(d)):
+            (Path(d) / "portraits/nancy").mkdir(parents=True)
+            (Path(d) / "portraits/nancy/portrait.png").write_bytes(b"x")
+            with patch.dict(os.environ, {"UAV_LIVE_PORTRAIT": "nancy", "UAV_LIVE_EAR": "large-v3-turbo"}):
+                said = self.app.programs()
+        face, speech = said["face"][0], said["speech"][0]
+        self.assertEqual(face[face.index("--avatars") + 1], str(Path(d) / "portraits"))
+        self.assertEqual(speech[speech.index("--ear") + 1], "large-v3-turbo")
+        self.assertEqual({Path(n).name for n in self.app.SPEECH if "turbo" in n}, {"config.json", "model.bin", "preprocessor_config.json", "tokenizer.json", "vocabulary.json"})
+
     def test_the_watch_in_the_container(self):
         clock, ended = Clock(), []
         self.app.watch(clock() + 60, lambda: ended.append(clock()), clock, clock.sleep)

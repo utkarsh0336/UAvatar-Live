@@ -10,6 +10,11 @@ frontend/public/local-media
 frontend/verify-out
 frontend/test-results
 benchmark
+# the files that the container at Modal is made of (LIVE_GPU=modal)
+!benchmark/flashhead/pod/fh_stream_server.py
+!benchmark/flashhead/pod/detail_hd.py
+!benchmark/musetalk/pod/speech_worker.py
+!benchmark/musetalk/pod/requirements-speech.txt
 docs
 **/*.log
 **/*.mp4

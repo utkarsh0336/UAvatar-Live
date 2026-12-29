@@ -34,7 +34,9 @@ class StreamingAvatarClient:
     live = True
 
     def __init__(self, port: int, send_bytes: Callable[[bytes], None], on_event: Callable[[dict], None],
-                 log=print, name: str = "MuseTalk 1.5", host: str = "127.0.0.1"):
+                 log=print, name: str = "MuseTalk 1.5", host: str = "127.0.0.1", avatar: str | None = None):
+        """`avatar`: whose face (the id of the profile; "" = the server's own first one). A server that can change gets it before anything of this
+        call is shown; one that cannot shows the one picture it has, as before."""
         self.name = name
         self.send_bytes, self.on_event, self.log = send_bytes, on_event, log
         try:
@@ -48,15 +50,39 @@ class StreamingAvatarClient:
         self.rtts: list[float] = []
         self.frames_relayed = 0
         self.hello: dict | None = None
+        self.shown: dict | None = None        # the server's answer to the chosen avatar
+        self.held = avatar is not None        # no frame goes to the browser until it is known whose face it is
         threading.Thread(target=self._reader, daemon=True).start()
         threading.Thread(target=self._pinger, daemon=True).start()
-        t_end = time.time() + 3
+        t_end = time.time() + (3 if avatar is None else 15)  # over a tunnel the first answer may take a while
         while self.hello is None and time.time() < t_end and not self.closed:
             time.sleep(0.02)
         if self.hello and self.hello.get("renderer") and not self.hello.get("fake"):
             self.name = str(self.hello["renderer"])[:60]  # the pod says which renderer it runs (e.g. FlashHead Lite)
+        if avatar is not None:
+            self._choose(avatar)
         if self.hello and self.hello.get("fake"):
             self.name = "FAKE renderer (rehearsal, not MuseTalk)"
+
+    CHANGE_TIMEOUT_S = 60.0  # another picture and its clips; the seconds on a real card are not measured
+
+    def _choose(self, avatar: str) -> None:
+        if self.hello is None:
+            self.close()
+            raise LiveAvatarError("the face server did not say hello")
+        if not (self.hello or {}).get("can_change"):
+            if avatar not in ("", "nancy") and not (self.hello or {}).get("fake"):
+                self.log("live avatar: this face server has one picture only and cannot change it")
+            self.held = False
+            return
+        self._send(b"V", json.dumps({"avatar": avatar}).encode())
+        t_end = time.time() + self.CHANGE_TIMEOUT_S
+        while self.shown is None and time.time() < t_end and not self.closed:
+            time.sleep(0.02)
+        if not (self.shown or {}).get("ok"):
+            why = (self.shown or {}).get("problem") or "no answer"
+            self.close()
+            raise LiveAvatarError(f"the face server does not show this avatar: {why}")
 
     # ---- AvatarRenderer ----
     def begin_turn(self, turn_id: int, emotion: str) -> None:
@@ -122,6 +148,8 @@ class StreamingAvatarClient:
                 body = self._rx(n)
                 typ, p = body[:1], body[1:]
                 if typ == b"F":
+                    if self.held:
+                        continue
                     kind, turn, k, base, _t = struct.unpack("<BIIId", p[:21])
                     try:
                         self.send_bytes(struct.pack("<IBIII", FRAME_MAGIC, kind, turn, k, base) + p[21:])
@@ -132,6 +160,9 @@ class StreamingAvatarClient:
                     ev = json.loads(p)
                     if ev.get("type") == "hello":
                         self.hello = ev
+                    elif ev.get("type") == "avatar":
+                        self.held, self.shown = not ev.get("ok"), ev
+                        continue
                     self.on_event(ev)
                 elif typ == b"P":
                     self.rtts.append((time.perf_counter() - json.loads(p)["t"]) * 1000)
