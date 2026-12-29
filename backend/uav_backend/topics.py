@@ -15,7 +15,7 @@ from .knowledge import _FILL, _STOP, FIELDS, GENERIC, Card, Pack, alike, plain
 
 REFUSE = ("price", "stock", "delivery", "approval", "comparison", "patient")
 UNKNOWN = "unknown-company-question"
-_LINE = re.compile(r"TOPIC (?:(?P<unknown>unknown-company-question)|refuse (?P<refuse>[a-z]+)|(?P<product>[a-z0-9][a-z0-9-]*) (?P<field>[a-z_]+)(?P<words>(?:,? [\w'-]+){0,4}))\.?")
+_LINE = re.compile(r"TOPIC (?:(?P<unknown>unknown-company-question)(?:\W.*)?|refuse (?P<refuse>[a-z]+)(?:\W.*)?|(?P<product>[a-z0-9][a-z0-9-]*) (?P<field>[a-z_]+)(?P<words>(?:,? [\w'-]+){0,4}))\.?")  # words after a refusal or "unknown" change nothing: a fixed sentence speaks
 
 
 @dataclass(frozen=True)

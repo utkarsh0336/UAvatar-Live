@@ -170,6 +170,7 @@ Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Productio
 
 - `KNOWLEDGE=spm` and `KNOWLEDGE_DIR=/data/knowledge` in the private env file; mount the private folder read only, with `spm/cards.json` in it. The cards are never in the image or in git.
 - The server does not start when the pack is missing. Only cards with the status "approved" are loaded; its log says how many.
+- `BRAIN_TOPICS=0` switches off that the language model names the topic of an open question (on by default with `KNOWLEDGE`).
 - Before the build: `node scripts/sofia/iris.mjs` in `frontend`, else Sofia shows a still picture.
 
 ## The 2-minute call for every visitor (`PUBLIC_CALLS`, off by default)
