@@ -625,6 +625,13 @@ class Conversation:
         if said.table:
             self.turn_send(turn, {"type": "table", **said.table, "turn_id": turn.turn_id})
 
+        lane = ["brain-free"]
+
+        def label(named) -> None:  # the language model named a topic (BRAIN_TOPICS): a card or a fixed answer speaks
+            lane[0] = f"brain-topic-{named.lane}" + (f"-{named.why}" if named.why else "")
+            if named.table:
+                self.turn_send(turn, {"type": "table", **named.table, "turn_id": turn.turn_id})
+
         def sentences():
             if said.sentences:
                 yield from said.sentences
@@ -634,13 +641,13 @@ class Conversation:
                 yield lead
             turn.m["llm_request"] = now()
             try:
-                yield from self.brain.free(text, self.llm.stream(self.brain.messages(text), turn.cancel, turn.llm))
+                yield from self.brain.free(text, self.llm.stream(self.brain.messages(text), turn.cancel, turn.llm), label)
             except LLMError as e:
                 self.log(f"brain: the language model did not answer ({str(e)[:80]})")
                 turn.m["llm_failed"] = True
-                yield self.brain.without_model()
+                yield self.brain.failed()
             finally:
-                turn.llm.model = "brain-free"
+                turn.llm.model = lane[0]
         self.speak_stream(turn, None, sentences=sentences(), spoken=spoken)
 
     def on_hello_sales(self, msg: dict) -> None:

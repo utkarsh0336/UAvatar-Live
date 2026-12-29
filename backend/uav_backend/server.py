@@ -126,7 +126,7 @@ class App:
         from .speech import clean_for_speech
         from .voices import Voiced
         profile = self.profiles.get(avatar if isinstance(avatar, str) else "") or self.profiles.get("nancy") or next(iter(self.profiles.values()))
-        brain = Brain(profile, [self.packs[n] for n in profile.knowledge if n in self.packs])
+        brain = Brain(profile, [self.packs[n] for n in profile.knowledge if n in self.packs], topics=self.settings.brain_topics)
         with self.lock:
             voice = self.voices.get(profile.voice)
             if voice is None:
