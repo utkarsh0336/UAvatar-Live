@@ -1,12 +1,14 @@
 import json
 import unittest
+from unittest.mock import patch
+
 import numpy as np
 
 from tests.sales_eval import CaptureLLM, make_conv, say
 from uav_backend.config import Settings
 from uav_backend.llm import FixtureLLM
 from uav_backend.live_avatar import StreamingAvatarClient
-from uav_backend.sales_motion import CHANNELS, FACE_PROFILE, PROFILE, MotionGate, choose_cue
+from uav_backend.sales_motion import CHANNELS, FACE_PROFILE, PROFILE, VOICE_RATE, MotionGate, choose_cue
 
 
 class RecordingRigClient(StreamingAvatarClient):
@@ -69,10 +71,14 @@ class SalesMotionTests(unittest.TestCase):
         conv.tts.synthesize_styled = timed
         conv.tts.synthesize_cancelable = lambda text, cancel=None: timed(text, cancel, rate_scale=1.0)
         say(conv, stt, "Could you confirm the UCXO price today?")
-        self.assertEqual(seen, [0.96])
-        client.hello["fake"] = True
-        say(conv, stt, "Could you confirm the UCXO price today?")
-        self.assertEqual(seen[-1], 1.0)
+        self.assertEqual(seen, [VOICE_RATE["price_objection"]])
+        self.assertEqual(seen, [1.0])  # an objection is not answered in a slower voice (docs/NANCY_SALES_DELIVERY_STYLE.md)
+        with patch.dict(VOICE_RATE, price_objection=0.96):  # a rate that is set still reaches the voice, with a real face only
+            say(conv, stt, "Could you confirm the UCXO price today?")
+            self.assertEqual(seen[-1], 0.96)
+            client.hello["fake"] = True
+            say(conv, stt, "Could you confirm the UCXO price today?")
+            self.assertEqual(seen[-1], 1.0)
 
     def test_cancel_before_or_after_begin_does_not_revive_old_turn(self):
         gate=MotionGate()

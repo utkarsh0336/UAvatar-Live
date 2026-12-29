@@ -4,8 +4,10 @@ from unittest.mock import patch
 from tests.sales_eval import CaptureLLM, make_conv, say
 from uav_backend.config import Settings
 from uav_backend.llm import FixtureLLM
-from uav_backend.sales_grounded import answer
+from uav_backend.sales_flow import AGAINS, BRIDGES, OFFERS_DEEPER, SUFFIXES, speech_parts
+from uav_backend.sales_grounded import OVERVIEW, UNKNOWN, answer
 from uav_backend.sales_kb import _SALES_METHODS
+from uav_backend.sales_router import _PROMPT, CARDS
 
 
 class Phase2GroundedTests(unittest.TestCase):
@@ -13,17 +15,26 @@ class Phase2GroundedTests(unittest.TestCase):
         self.llm = CaptureLLM(FixtureLLM())
         self.conv, self.stt = make_conv(self.llm, settings=Settings(llm_provider="groq-sales-local", sales_nancy=True))
 
-    def check_turn(self, question, phrase, card=None):
+    def check_turn(self, question, phrase, card=None, model="local-sales-grounded", asked=0):
+        """`asked`: requests to the provider. Never for an answer; one where the router may put a label on the line."""
+        self.llm.calls.clear()
         t = say(self.conv, self.stt, question)
-        self.assertEqual(t.llm.model, "local-sales-grounded")
-        self.assertEqual(t.chunks_sent, 1)
+        self.assertEqual(t.llm.model, model)
+        self.assertEqual(t.chunks_sent, len(speech_parts(t.reply_full)))
         self.assertIn(phrase, t.reply_full)
         self.assertEqual((t.llm.reply_source or {}).get("id"), card)
-        self.assertFalse(self.llm.calls)
+        self.assertEqual(len(self.llm.calls), asked)
         return t.reply_full
 
+    def check_overview(self, question, model="local-sales-grounded"):
+        """The reviewed sentence, whole and unchanged. Around it only a fixed opening and a fixed question (the natural talk of 23 December)."""
+        reply = self.check_turn(question, OVERVIEW.text, "UCXO-OVERVIEW-01", model)
+        before, after = (x.strip() for x in reply.split(OVERVIEW.text))
+        self.assertIn(before, ("", *BRIDGES, *AGAINS))
+        self.assertIn(after, ("", *SUFFIXES[OVERVIEW.text], *OFFERS_DEEPER))
+
     def test_unseen_question_flow_with_refusal(self):
-        self.check_turn("Describe UCXO.", "business workflows", "UCXO-OVERVIEW-01")
+        self.check_overview("Describe UCXO.", "local-about")
         docs = self.check_turn("Could I ask something first? Explain how UCXO handles document control.",
                                "document control", "UCXO-RECORDS-01")
         for word in ("upload", "permissions", "version", "automatically"):
@@ -31,14 +42,23 @@ class Phase2GroundedTests(unittest.TestCase):
         self.check_turn("Can it connect to SAP, and what does UCXO cost?", "can't confirm pricing or a live integration")
         self.check_turn("We already use another platform.", "workflow you still want to improve")
         self.check_turn("I want a sales meeting.", "can't book")
-        self.check_turn("No meeting, thanks.", "No meeting")
+        self.check_turn("No meeting, thanks.", "skip the meeting")
         self.assertEqual(self.conv.meeting.stage, "declined")
 
     def test_specific_unknowns_do_not_turn_into_approved_facts(self):
         for q in ("Does UCXO automatically send reminders?", "Can UCXO handle electronic signatures?",
                   "What version history does UCXO record?", "Can I use UAvatar AI for 100 concurrent calls?",
                   "What permissions does UCXO enforce?"):
-            self.check_turn(q, "don't have a verified answer")
+            for label in ('{"route":"general"}', '{"route":"card","card":"%s"}' % next(iter(CARDS)), "no label"):
+                with self.subTest(q=q, label=label):  # whatever the label of the router says, the fixed line is spoken
+                    self.setUp()
+                    self.llm.inner = FixtureLLM(0, 0, label)
+                    self.check_turn(q, UNKNOWN.text, model="local-sales-routed", asked=1)
+                    self.assertEqual(self.llm.calls[0][0]["content"], _PROMPT)  # a label is asked for, not an answer
+            with self.subTest(q=q, router="off"):
+                self.setUp()
+                self.conv.settings.sales_router = False
+                self.check_turn(q, UNKNOWN.text)
         self.assertIsNone(answer("Explain why teams need to set priorities."))
         self.assertIsNone(answer("What does pricing mean?"))
         self.assertEqual(len({row[0] for row in _SALES_METHODS}), 8)
@@ -142,10 +162,10 @@ class Phase2GroundedTests(unittest.TestCase):
                         "can't book or send")
 
     def test_company_product_and_module_answers_in_one_call(self):
-        self.check_turn("Describe UCXO.", "business workflows", "UCXO-OVERVIEW-01")
+        self.check_overview("Describe UCXO.", "local-about")
         self.check_turn("What is UBoss?", "Universal Business Operating Software System", "UBOSS-OVERVIEW-01")
         for phrase in ("What is UCXO?", "What is you see ex oh?", "What is U. C. X. O.?", "What's UCXO.ai?"):
-            self.check_turn(phrase, "business workflows", "UCXO-OVERVIEW-01")
+            self.check_overview(phrase)
         self.check_turn("What is you avatar live?", "digital avatar", "UAVATAR-OVERVIEW-01")
         self.check_turn("What are the eight modules of UCXO?", "eight modules", "UCXO-MODULES-01")
         self.check_turn("What is U Records?", "business records", "UCXO-URECORDS-01")

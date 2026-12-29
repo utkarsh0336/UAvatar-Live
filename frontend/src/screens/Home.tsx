@@ -628,6 +628,11 @@ function Footer({ onStart, onCall, onCreate, onTalk }: { onStart: () => void; on
                 Credits and licences
               </a>
             </li>
+            <li>
+              <a href="/credits.html" target="_blank" rel="noopener">
+                Models and programs
+              </a>
+            </li>
           </ul>
         </nav>
       </div>

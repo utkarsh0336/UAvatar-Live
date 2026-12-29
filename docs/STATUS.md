@@ -4,6 +4,14 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
+## 2026-12-29 — Credits of the calls, misuse tests, four old tests (desktop; nothing deployed, no paid service)
+
+- **Page:** `frontend/public/credits.html`, "Models and programs" in the footer beside Sofia's credits. Only what files of this repository prove. Not on the page, because no file here states them: the licences of Silero VAD and of gpt-oss-20b. FlashHead Pro is named with its open point, commercial use is not cleared.
+- **Misuse:** `python -m tests.test_misuse`, 31 checks, 53 s on Windows and 52 s on Linux (WSL), with stand-ins for ear, voice, language model, face and RunPod. After each case: 0 calls, 0 places, 0 leases, no thread left, the server answers.
+- **Repaired in `ws.py`, each shown by a test first:** a message in many small pieces had no limit of size (now 8 MB for the whole message); a page that took nothing any more, or did not answer the close, kept its place and the GPU (now the line is cut after 10 s and 3 s). On Windows a waiting read does not end from the own side, so there the test lets the page go away itself.
+- **Open in `server.py`, not repaired:** a connection that sends no whole request holds a thread until it goes away (no time limit for the head); after a broken message the timer of `MAX_CALL_S` runs on until its end.
+- **Four old tests repaired, no code changed.** `test_phase2_grounded` (3): the natural talk of 23 December, a fixed opening and a fixed question around the unchanged reviewed sentence; the router (before 23 December) puts a label on an unknown question. So the words of such a question do go to the provider, for the label only; the answer is the fixed line whatever the label says, and with `SALES_ROUTER=0` nothing goes out. `test_sales_motion` (1): the rate at an objection is 1.0 on purpose since `bec5674`, not a fault.
+
 ## 2026-12-29 — The website can ask Modal for its GPU: code only, nothing ran at Modal (desktop; off by default)
 
 - **Switch:** `LIVE_GPU=modal`. Without it nothing changes; `LIVE_GPU=runpod` works as before (`gpu_manager.py` is unchanged). The settings by name: [DEPLOY.md](../deploy/hostinger/DEPLOY.md).
