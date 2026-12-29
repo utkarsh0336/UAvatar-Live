@@ -196,6 +196,10 @@ class WithService(Folder):
         return {f.relative_to(folder).as_posix(): f.read_bytes() for f in folder.rglob("*") if f.is_file()}
 
     def log(self) -> list[str]:
+        """The lines of the log. The service writes a line a moment after its answer: so first everything that runs in it ends."""
+        end = time.monotonic() + 10
+        while self.ask.running.server.server_state.tasks and time.monotonic() < end:
+            time.sleep(0.01)
         return (self.data / "logs/service.log").read_text("utf-8").splitlines()
 
     @contextmanager
