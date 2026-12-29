@@ -116,7 +116,7 @@ The folder is the truth, SQLite only a fast index that can be built again. Only 
 ## 8. From two pictures to a finished clip
 
 1. Eight fixed poses. All in the same frame: same size and place of the head, same line of the hips, same light. Without this every join jumps.
-2. Wan2.2 I2V A14B fills the seconds between first and last picture, in four steps. Square: 640 x 640 for drafts, 960 x 960 for the final clip.
+2. Wan2.2 I2V A14B fills the seconds between first and last picture: the whole model, 20 steps with guidance (until 27 December 2026: four steps). Large movements are to be led by the video of a real adult ([MODELS.md](MODELS.md)). Square: 640 x 640 for drafts, 960 x 960 for the final clip.
 3. Checks: face, hands, first and last picture, jump, background, frame.
 4. Colour: the video model shifts light and colour. It is corrected so that both ends equal the pose pictures.
 5. Cut-out from the green wall, no green rim, calm edges.
@@ -131,6 +131,7 @@ Programs cannot see an extra finger: I look at all 96 clips once.
 - Four voices from descriptions; I choose one; it reads 10 minutes of text; an add-on is trained.
 - The voice model sometimes leaves out words. Every sentence is compared with its text before it is played.
 - All sentences of a lesson are made and checked before the lesson starts. Only answers are made live.
+- The known sentences become films before the class, face, hands and upper body from one model ([MODELS.md](MODELS.md)). Only answers need the live face.
 - The live face (SoulX-FlashHead Pro) makes lips, eyes and small head movements from the sound. It fills one RTX 5090; voice and answers run on a second, small GPU or on the desktop. It is written for NVIDIA cards.
 - Close-up: the live face is the picture. Board view: it is placed on the moving body with the track of the head. If the seam is visible, the avatar speaks in the close-up and uses the board view to write and point.
 
@@ -142,7 +143,7 @@ Programs cannot see an extra finger: I look at all 96 clips once.
 - "Stop" happens in the browser at once, within 0.25 seconds, and is told to the server after that. So a slow line does not matter.
 - Messages from the browser: hello, ready, stroke, question (sound or text), clear or not clear, pause, go on, one step back, bye. From the server: plan, line, sound, caption, face picture, view, answer, side note, status, problem.
 - Pictures of the live face come only if the browser asks for them in its hello: each with its sentence, its second in it, the mood and the place of the head. The sound leads, a late one is dropped, and after a second without one the calm clip takes over.
-- Everything with a meaning is a fixed rule (`choice_rules.json`). A small model chooses only among neutral movements. The lesson also works without it.
+- Everything with a meaning is a fixed rule (`choice_rules.json`). Among neutral movements chance chooses: a small model was not better (26 December 2026).
 - After a lost connection the lesson goes on within 30 seconds at the same stroke.
 
 ## 11. Questions and the door for contents
