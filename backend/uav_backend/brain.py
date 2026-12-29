@@ -70,7 +70,7 @@ _CLAIM = re.compile(r"\b(?:pric(?:e|es|ed|ing)|costs?|discounts?|in stock|delive
                     r"\b(?:shelf life|steril\w+|latex|saline|infusions?|inject\w*|needles?|gloves?|patients?|tablets?|doses?|dosage|certified|certificate|fda|iso)\b|\bapproved (?:by|for|in)\b|"
                     r"\b(?:medical|their|these|those) products?\b|\bin \w+ sizes\b|\bon offer\b|\border (?:it|them|online)\b|\bwithin \w+ (?:days|weeks)\b|\b(?:lasts?|keeps?) (?:for )?\w+ (?:years|months)\b|"
                     r"\b(?:hospitals?|nurses?|silicone|reus(?:e|ed|able))\b|\b(?:completely|absolutely|perfectly) safe\b|"
-                    r"\bcode (?:is|for|of)\b|\bunder (?:the )?(?:code|number)\b|\bcall (?:you|them) (?:back|at|on)\b|\breach (?:them|the team) (?:at|on|by)\b", re.I)
+                    r"\bdeliverables?\b|\byou (?:\w+ )?(?:keep|own|receive|get) (?:the|all|any|your) (?:\w+ )?(?:documents?|documentation|files?|data|results?|rights)\b|\bcode (?:is|for|of)\b|\bunder (?:the )?(?:code|number)\b|\bcall (?:you|them) (?:back|at|on)\b|\breach (?:them|the team) (?:at|on|by)\b", re.I)
 # A sentence of open talk needs a subject of its own. What is said of an unnamed somebody or something ("they", "it", "the owner", "yes, there are")
 # may be heard as a fact about the company, whatever it says, so it passes only when it is clear that something else is meant.
 _OPENING = re.compile(r"^(?:(?:yes|yeah|no|sure|well|oh|so|and|but|also|actually|of course|absolutely|certainly|i (?:think|believe|guess|heard)(?: that)?|as far as i know)\b[, ]*)+", re.I)

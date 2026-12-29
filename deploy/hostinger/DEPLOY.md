@@ -172,6 +172,8 @@ Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Productio
 - The server does not start when the pack is missing. Only cards with the status "approved" are loaded; its log says how many.
 - Sofia's face: the Dockerfile downloads it by itself (48 MB, checksum-pinned) and the build stops with a clear sentence when that fails. A build without Docker: `node scripts/sofia/iris.mjs` in `frontend` first.
 - Leave `SOFIA_LIVE` off: her live voice is not in the image yet (`docs/SOFIA.md`). When a file in `frontend/public/assets/sofia/v2` changes after a release, rename the folder.
+- `BRAIN_TOPICS=0` switches off that the language model names the topic of an open question (on by default with `KNOWLEDGE`).
+- Before the build: `node scripts/sofia/iris.mjs` in `frontend`, else Sofia shows a still picture.
 
 ## The 2-minute call for every visitor (`PUBLIC_CALLS`, off by default)
 
