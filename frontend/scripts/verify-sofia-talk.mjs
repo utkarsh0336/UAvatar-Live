@@ -17,7 +17,7 @@ async function talk(name, run) {
   await ctx.addInitScript(visitor);
   const page = await ctx.newPage(), errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.route("**/faces/*", (r) => r.abort());
+  await page.route(/\/faces\/|\/local-media\/sofia\/.*\.bin/, (r) => r.abort());
   // This suite tests the default, offline guide. verify-sofia-live exercises the optional stream.
   await page.route("**/api/sofia/ask", (r) => r.fulfill({ json: { live: false } }));
   await page.route("**/api/access", (r) => r.fulfill({ json: { required: false, ok: true, video_replies: false } }));
