@@ -14,24 +14,34 @@ from pathlib import Path
 
 FIELDS = ("company", "contact", "certificate", "shelf_life", "storage", "sterile", "packing", "codes", "sizes", "intended_use", "feature")
 _ASKS = [(f, re.compile(p)) for f, p in (
-    ("shelf_life", r"\bshelf ?life\b|\bexpir\w*|\bbest before\b|\bhow long\b.*\b(?:keep|last|lasts|good|usable|shelf)\b|\bhow old\b.*\bget\b"),
+    ("shelf_life", r"\bshelf ?life\b|\bhow long (?:it|they|this|that) (?:will |can )?(?:remain|stay|last|be good)|\bexpir\w*|\bbest before\b|\bhow long\b.*\b(?:keep|last|lasts|good|usable|shelf)\b|\bhow old\b.*\bget\b"),
     ("storage", r"\bstor(?:e|ed|age|ing)\b|\btemperature\b|\bhumidity\b|\bfridge\b|\brefrigerat\w*|\bfreez\w*|\bfrozen\b"),
     ("sterile", r"\bsteril\w*|\bgamma\b|\bethylene\b|\beto\b"),
     ("certificate", r"\bcertif\w*|\bapprov\w*|\bregistered\b|\bfda\b|\bce\b|\biso\b|\btga\b|\bmdr\b|\bclearance\b|\blicen[cs]ed\b"),
-    ("contact", r"\b(?:phone|telephone|toll free|customer care|e ?mail|mail address|website|web ?site|web page|whatsapp)\b|\b(?:reach|contact|call) (?:you|spm|the (?:company|team))\b"),
-    ("codes", r"\bcodes?\b|\b(?:reference|article|item|catalogue|catalog|order|ref) (?:number|no)\b|\bgtin\b"),
+    ("contact", r"\b(?:phone|telephone|toll free|customer care|e ?mail|mail address)\b|\b(?:web ?site|web page|whatsapp)\b|\b(?:reach|contact|call) (?:you|spm|the (?:company|team))\b|\bwhom? (?:should|do|can|must|to) (?:(?:i|we) )?(?:contact|call|ask|talk|speak|write)\b"),
+    ("codes", r"(?<!source )\bcodes?\b|\b(?:reference|article|item|catalogue|catalog|order|ref) (?:number|no)\b|\bgtin\b"),
     ("packing", r"\bpack\w*|\b(?:per|a|one|each|in the|in a) (?:box|carton|case)\b|\bhow many (?:pieces|pcs|units)\b|\bcartons?\b|\bpouch\w*|\bblister\w*"),
-    ("sizes", r"\bsizes?\b|\bvolumes?\b|\bgauges?\b|\bstrengths?\b|\blengths?\b|\bhow (?:big|large|long is|thick)\b|\bmodels?\b|\b(?:xs|xl|xxl|small|medium)\b"),
+    ("sizes", r"\bsizes?\b|\bvolumes?\b|\bgauges?\b|\bstrengths?\b|\blengths?\b|\bhow (?:big|large|long is|thick)\b|\bmodels?\b|\bwhich (?:french|needles?|ml)\b|\bhow long (?:is|are) (?:it|that|this|the)\b(?!.*\b(?:good|valid|usable)\b)|\b(?:xs|xl|xxl|small|medium)\b"),
     ("feature", r"\bmaterials?\b|\blatex\b|\bmade (?:of|from)\b|\bfeatures?\b|\bcolou?rs?\b|\bspecial\b|\badvantages?\b|\bbenefits?\b"),
     ("intended_use", r"\b(?:used?|good|meant|intended|need(?:ed)?|do you use \w+|is it|are they) for\b|\bwhat for\b|\bpurpose\b|\bindicat\w*|\bintended\b"),
 )]
 _COMPANY = re.compile(r"\bwho are you as\b|\bwhat (?:kind of |sort of )?(?:products?|things) (?:do|does)\b|\bwhat (?:do|does) (?:you|your company|the company|\w+ \w+|\w+) (?:make|do|produce|sell|manufacture|offer)\b|\bmanufactur\w*|\bfound(?:ed|er)\b|"
-                      r"\bfactory\b|\bplants?\b|\bheadquarters?\b|\boffices?\b|\blocated\b|\baddress\b|\bdirector\b|\bcountries\b|\bexport\w*|\bclean ?rooms?\b|\babout (?:your|the) company\b|\bproduct range\b|\bwhich products\b")
-_WHAT = re.compile(r"\bwhat(?: is| are|s)\b|\btell me (?:more )?about\b|\bexplain\b|\bdescribe\b|\bdo you (?:have|make|sell|offer)\b|\binformation (?:on|about)\b|\b(?:looking for|interested in|i need|we need)\b")
+                      r"\bfactory\b|\bmade in\b|\bowners?\b|\bceo\b|\bmd\b|\bsituated\b|\bplants?\b|\bheadquarters?\b|\boffices?\b|\blocated\b|\baddress\b|\bdirector\b|\bcountries\b|\bexport\w*|\bclean ?rooms?\b|\babout (?:your|the) company\b|\bproduct range\b|\bwhich products\b")
+_WHAT = re.compile(r"\bwhat(?: is| are|s)\b|\btell me (?:\w+ ){0,2}about\b|\bwhat$|\bexplain\b|\bdescribe\b|\b(?:do )?you (?:people )?(?:have|make|sell|offer|keep|are having|are making)\b|\bis there\b|\bthere (?:is|are|also)\b|\binformation (?:on|about)\b|\b(?:looking for|interested in|i need|we need)\b")
 _MARKS = {"fda": "fda", "usa": "fda", "america": "fda", "us": "fda", "ce": "ce", "europe": "ce", "eu": "ce", "mdr": "mdr", "iso": "iso", "13485": "iso", "tga": "tga", "australia": "tga", "sedex": "sedex", "gmp": "gmp"}
 _LANDS = set("japan china brazil canada mexico korea russia uk britain germany france israel dubai uae saudi arabia egypt nigeria kenya africa turkey vietnam indonesia thailand anvisa pmda health".split())
 _STOP = set("""the a an of for to in on at is are was were be do does did can could would will i you your me my we us our it its this that these those what which how who when where why and or
  please tell about have has with from there any some know like need want give say so um uh as by one ones many much come comes made make get used use good shelf life store stored storage temperature sterile sterilized sterilised size sizes code codes packed intended purpose""".split())
+# Words that carry a spoken question and say nothing about its subject.
+_FILL = set("""not no na yes yaar mam madam sir ji just only really actually please okay kindly year years month months day days long time times thing things people kept keep be been being
+ got getting having gives give giving come coming available also too both all right left large big whether until till anyway fine now then them they their his her again same other else more ok well leave after before
+ something anything somebody make making product products put inside every sort kind types type yours mine""".split())
+# How visitors say what the cards say in another word. Used to find a card, never to say something.
+_SAME = {w: to for to, said in {"director": "owner owners boss md ceo", "located": "situated", "stick": "prick pricks", "diaper": "diper", "diapers": "dipers", "infant": "baby babies newborn", "task": "tasks", "form": "forms"}.items() for w in said.split()}
+_COUNT = re.compile(r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|hundred|single|both)\b", re.I)
+_ANY = re.compile(r"\b(?:like|one|new|best|good|nice|cheap|my|our|shopping) (?:\w+ )?(?:phone|web ?site|web page|whatsapp)\b(?! number)")  # "the best phone to buy", "one shopping website": not how to reach us
+_WEEK = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\bweek\w*\b|\b(?:opening|office|working) (?:hours?|times?)\b|\b24\b")
+_DATE = re.compile(r"\b(?:which|what) (?:date|day|month|year)\b|^(?:and |so |but )?when (?:is|was|were|did|does|will)\b|\bsince (?:when|how)\b")
 _NUMBERS = {w: str(n) for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split())}
 _TENS = {w: n for n, w in zip(range(20, 100, 10), "twenty thirty forty fifty sixty seventy eighty ninety".split())}
 _UNITS = [(r"(?:ml|mls|mil|mils|milli ?lit(?:re|er)s?|cc)", "ml"), (r"(?:mm|milli ?met(?:re|er)s?)", "mm"), (r"(?:cm|centi ?met(?:re|er)s?)", "cm"), (r"(?:g|gauge)", "g"), (r"(?:fg|fr|french)", "fg")]
@@ -45,6 +55,7 @@ def plain(text: str) -> str:
     t = re.sub(r"[^a-z0-9.+%]+", " ", t)
     t = re.sub(r"(?<!\d)\.|\.(?!\d)", " ", t)
     t = re.sub(r"\bi v\b", "iv", re.sub(r"\ba b g\b", "abg", re.sub(r"\bs p m\b", "spm", " ".join(t.split()))))
+    t = re.sub(r"\b(?:[b-hj-z] )(?:[a-z] )*[a-z]\b|\bi (?:[b-hj-z] )+[b-hj-z]\b", lambda m: m.group().replace(" ", ""), t)  # letters said one by one: "c e", "k p i"
     words = []
     for w in t.split():
         if w in _TENS:
@@ -56,13 +67,22 @@ def plain(text: str) -> str:
                 words.append(_NUMBERS[w])
         elif w == "hundred" and words and words[-1].isdigit():
             words[-1] += "00"
+        elif w == "hundred":
+            words.append("100")
         else:
             words.append(w)
     t = " ".join(words)
     for unit, short in _UNITS:
         t = re.sub(rf"\b(\d+(?:\.\d+)?) ?{unit}\b", rf"\1{short}", t)
     t = re.sub(r"\b(?:fg|fr|french) ?(\d+)\b", r"\1fg", re.sub(r"\bgauge (\d+)\b", r"\1g", t))  # "FG 14" and "14 french" are one size
-    return re.sub(r"\bu (\d+)\b", r"u\1", t)
+    return re.sub(r"\bu (\d+)\b|\byou (40|100)\b", lambda m: "u" + (m.group(1) or m.group(2)), t)
+
+
+def alike(words) -> set[str]:
+    """The words, each also as the cards say it and without its ending: "owner" -> "director", "websites" -> "website"."""
+    out = {_SAME.get(w, w) for w in words}
+    out = {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in out}
+    return {w if re.search(r"\d", w) else w[:5] for w in out}
 
 
 def _key(code: str) -> str:
@@ -122,6 +142,13 @@ class Pack:
             if len(w) > 3 and w not in self.phrases and w not in _ORDINARY:
                 self.phrases[w] = {p for p in on if len(p.split("-")) == short}
         self.joined = {p.replace(" ", ""): p for p in self.phrases if " " in p}
+        self.stems = {i: alike(w) for i, w in self.text.items()}
+        self.told = Counter(c.product for c in self.cards if c.field in ("intended_use", "feature"))
+        self.on_products: dict[str, Counter] = defaultdict(Counter)  # word of the cards that tell what a product is or does -> products
+        for c in self.cards:
+            if c.product != "company" and c.field in ("intended_use", "feature"):
+                for w in self.stems[c.id]:
+                    self.on_products[w][c.product] += 1
         self.words = {p: {w for w in p.split() if w not in GENERIC and w not in _STOP} for p in self.phrases}
         self.company = {p for c in self.by["company"].get("company", []) + self.by["company"].get("contact", []) for n in c.names if len(p := plain(n)) > 2}
 
@@ -147,7 +174,7 @@ class Pack:
     # ---- what is asked
     def products(self, text: str, sure: bool = False) -> list[str]:
         """The product that the words name. Several when a name belongs to several. The longest name wins; close spellings count a little less, and not when it has to be `sure`."""
-        words, best = plain(text).split(), defaultdict(float)
+        words, best = [w if w not in _SAME or w in self.phrases else _SAME[w] for w in plain(text).split()], defaultdict(float)
         for n in range(min(8, len(words)), 0, -1):
             for i in range(len(words) - n + 1):
                 gram = " ".join(words[i:i + n])
@@ -189,7 +216,7 @@ class Pack:
 
     @staticmethod
     def field(text: str) -> str:
-        t = plain(text)
+        t = _ANY.sub(" ", plain(text))
         return next((f for f, p in _ASKS if p.search(t)), "")
 
     @staticmethod
@@ -215,7 +242,7 @@ class Pack:
         # A number inside a product's own name ("u100") still chooses the card.
         rest = [w for w in asked if w not in own or re.search(r"\d", w)]
         if numbers:
-            cards = [c for c in cards if all(self.on(c, n) for n in numbers)]
+            cards = [c for c in cards if (any if " or " in text else all)(self.on(c, n) for n in numbers)]
         fits = lambda c: sum(1 for w in rest if self.on(c, w) or w.removesuffix("s") in self.text[c.id])  # noqa: E731
         if field == "feature":  # nothing near the question is said instead of an answer
             cards = [c for c in cards if fits(c)]
@@ -244,7 +271,46 @@ class Pack:
         t = plain(text)
         for _, p in _ASKS:
             t = p.sub(" ", t)
-        return {w for w in t.split() if w not in _STOP and w not in GENERIC and w not in known and not re.search(r"\d", w) and w not in ("then", "also", "them", "they", "their", "his", "her", "again", "now", "same", "other", "else", "more", "ok", "okay", "yes", "well")}
+        return {w for w in t.split() if w not in _STOP and w not in GENERIC and w not in known and not re.search(r"\d", w) and w not in _FILL}
+
+    def subject(self, text: str, product: str = "") -> set[str]:
+        """The words of a question that say what it is about, as the cards write them; without the names of the product."""
+        t = plain(text)
+        for _, p in _ASKS:
+            t = p.sub(" ", t)
+        own = {w for c in next(iter(self.by[product].values()), []) for n in c.names for w in plain(n).split()} if product else set()
+        return alike(w for w in t.split() if len(w) > 2 and w not in _STOP and w not in _FILL and w not in GENERIC and w not in own and not w[0].isdigit())
+
+    def by_use(self, text: str, all_words: bool = False) -> str:
+        """The product that is asked for by what it does ("something for the bed"). A word counts the more, the fewer products have it and the more of their cards speak of it.
+        At least half of the words must be its own, or `all_words` of them."""
+        score, held, asked = Counter(), Counter(), self.subject(text)
+        for w in asked:
+            on = self.on_products.get(w, {})
+            held.update(on.keys())
+            if len(on) <= 3:
+                for p, n in on.items():
+                    score[p] += (0.2 + n / self.told[p]) / len(on)
+        top = score.most_common(2)
+        clear = top and (len(top) == 1 or top[0][1] >= 1.5 * top[1][1]) and held[top[0][0]] * (1 if all_words else 2) >= len(asked)
+        return top[0][0] if clear else ""
+
+    def telling(self, product: str, text: str) -> list[Card]:
+        """The cards of a product that hold most of the words that say something: only these answer a question without a known field."""
+        asked = self.subject(text, product)
+        fit = lambda c: len(asked & self.stems[c.id])  # noqa: E731
+        cards = [c for f in ("feature", "intended_use") for c in self.by.get(product, {}).get(f, []) if 2 * fit(c) > len(asked)]
+        return sorted(cards, key=lambda c: (-fit(c), len(c.say)))
+
+    @staticmethod
+    def answers(text: str, card: Card) -> bool:
+        """Is it the kind of answer that was asked for? A date, a number or a day of the week must stand on the card."""
+        t = plain(text)
+        if _WEEK.search(t) and not _WEEK.search(plain(card.say)):
+            return False
+        if _DATE.search(t) and not re.search(r"\b(?:19|20)\d\d\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b", card.say, re.I):
+            return False
+        return not re.search(r"\bhow many\b", t) or bool(_COUNT.search(card.say))
 
     def company_title(self) -> str:
         """How the company is called on its own cards: the longest name that at least half of the cards with a name use."""

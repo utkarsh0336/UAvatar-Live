@@ -208,6 +208,36 @@ class TestBrain(unittest.TestCase):
         self.assertEqual(brain.decide("is it safe?").why, "no_card")
         self.assertEqual(brain.decide("that sounds great").lane, "free")
 
+    def test_a_run_as_visitors_speak(self):
+        """Half sentences, letters one by one, he and they: what follows a question about the company never goes to open talk."""
+        for turns in ((("the corvane cannula you are having or no", "corvane.use"), ("ok and expiry is how many years", "corvane.shelf_life"), ("at what temperature to be kept", "corvane.storage"),
+                       ("best rate for five hundred piece", "price"), ("can i get it by monday", "delivery"), ("yours is better or theirs", "comparison")),
+                      (("do you have gloves for my father", "morra.use"), ("they protect hands of the staff or not", "morra.use"), ("does it have an app", "no_card"), ("is it going to rain today", "free")),
+                      (("which certificate you have got", "company.iso"), ("is it having c e mark also", "approval"), ("how many workers they have", "no_card"), ("he is a good man", "no_card"), ("tell me a joke", "free")),
+                      (("what's your phone number", "contact.phone"), ("they pick up the phone on sunday or not", "no_card"), ("which is the best phone to buy", "free"))):
+            brain = self.brain()
+            for text, want in turns:
+                said = brain.decide(text)
+                self.assertEqual(said.cards[0].id if said.lane == "card" else said.why or said.lane, want, text)
+                self.check_said(brain, said, text)
+
+    def test_a_product_asked_for_by_what_it_does(self):
+        self.assertEqual(self.brain().decide("do you have something for flushing").cards[0].id, "brisk-flow.use")
+        self.assertEqual(self.brain().decide("i am looking for something to watch tonight").lane, "free")
+
+    def test_a_date_needs_a_card_with_a_date(self):
+        self.assertEqual(self.brain().decide("on which date is the factory open").why, "no_card")
+
+    def test_unnamed_somebody(self):
+        """A sentence of the model about "they", "it" or "the owner" may be heard as a fact about the company."""
+        brain = self.brain()
+        for bad in ("They have won many prizes.", "It speaks nine languages.", "The owner studied in Rome.", "Yes, there are several jobs open.", "Well, they usually answer within an hour.", "Your files are deleted after a month."):
+            self.assertEqual(brain.guard(bad), "", bad)
+        for good in ("It is normal to be nervous.", "It rains a lot there.", "That sounds like a good plan.", "That is a lovely idea."):
+            self.assertTrue(brain.guard(good), good)
+        self.assertTrue(brain.guard("They are very curious animals.", "Cats sleep for most of the day."))
+        self.assertFalse(brain.guard("They have many customers.", "Cats sleep for most of the day."))
+
     def test_listening_words(self):
         brain, before, heard = self.brain(), "", set()
         for i in range(200):
