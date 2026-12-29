@@ -1,8 +1,9 @@
 """One voice for each avatar on the one Kokoro of the server. Sentences that every call needs are laid ready; the sentence of a card
-is kept after it was said once (`cards`). Nothing that a caller said or that was made for one caller is kept."""
+is kept after it was said once (`cards`), and in idle time the sentences of the cards are laid ready too. Nothing that a caller said or that was made for one caller is kept."""
 from __future__ import annotations
 
 import threading
+import time
 from collections import OrderedDict
 
 import numpy as np
@@ -10,6 +11,14 @@ import numpy as np
 from .speech import clean_for_speech
 
 KEPT = 300  # sentences of cards, about a quarter of a megabyte each
+LAID = 120  # so many of them are laid ready in idle time
+LONGEST_S = 2.5  # about the time to make one sentence on the processor
+_HOLDS: dict[int, float] = {}  # call: from when on its caller may speak. All voices share one processor, so one call stops it for all
+
+
+def _wait_until_idle() -> None:
+    while any(t <= time.monotonic() for t in list(_HOLDS.values())):
+        time.sleep(0.05)
 
 
 class Voiced:
@@ -18,6 +27,17 @@ class Voiced:
         self.tts, self.voice, self.sample_rate = tts, voice, tts.sample_rate
         self.ready: dict = {}
         self._begun = False
+
+    def hold(self, call) -> None:
+        """This caller may speak, or waits for an answer: ear and voice need the processor."""
+        _HOLDS[id(call)] = 0.0
+
+    def release(self, call, seconds: float | None = None) -> None:
+        """The avatar speaks for so many seconds and nothing else is to be done. None: the call is over."""
+        if seconds is None:
+            _HOLDS.pop(id(call), None)
+        else:
+            _HOLDS[id(call)] = time.monotonic() + max(0.0, seconds - LONGEST_S)
 
     def lay_ready(self, lines) -> None:
         """Beside the call, once: until a sentence is ready it is made when it is needed."""
@@ -30,12 +50,22 @@ class Voiced:
             for line in lines:
                 key = clean_for_speech(spoken(line))
                 if key not in self.ready:
+                    _wait_until_idle()
                     try:
                         pcm = self._say(key)[0].copy()
                     except Exception:  # noqa: BLE001 - only a head start
                         return
                     pcm.setflags(write=False)
                     self.ready[key] = pcm
+            for key in sorted(self.cards, key=lambda t: (t.startswith("The code of"), len(t)))[:LAID]:  # single codes are asked for least
+                _wait_until_idle()
+                with self.lock:
+                    if key in self.kept:
+                        continue
+                try:
+                    self.synthesize_styled(key)
+                except Exception:  # noqa: BLE001 - only a head start
+                    return
         threading.Thread(target=make, daemon=True, name=f"voice-{self.voice}").start()
 
     def _say(self, text: str, cancel=None, rate_scale: float = 1.0):
