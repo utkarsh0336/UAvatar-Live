@@ -356,8 +356,8 @@ html:has(.sofia-window[open]) {
   content: "";
   position: absolute;
   inset: auto 0 0;
-  height: 56%;
-  background: linear-gradient(rgba(26, 11, 61, 0), rgba(26, 11, 61, 0.55) 50%, rgba(26, 11, 61, 0.92));
+  height: 37%;
+  background: linear-gradient(transparent, rgba(26, 11, 61, 0.12) 34%, rgba(26, 11, 61, 0.88));
   pointer-events: none;
 }
 .sofia__chip {
@@ -522,6 +522,9 @@ html:has(.sofia-window[open]) {
 
 /* The same canvas and audio graph stay mounted throughout the call. */
 .sofia[data-place="corner"] .sofia__caption {
+  background: rgba(18, 10, 38, 0.78);
+  border-radius: 6px;
+  padding: 0 5px;
   max-height: 2.8em;
   overflow: hidden;
 }

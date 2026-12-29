@@ -1,5 +1,13 @@
 # Sofia
 
+## 29 December 2026 - Iris ka chehra, naam Sofia
+
+- Aapke kehne par home page, profile, khulne ki tasveer aur dono baatcheet ki khidkiyon mein OpenIris ka saamne wala Iris v26 chehra lagaya. Awaaz B, naam Sofia aur jawab ka raasta wahi hai. Iris ki apni poshaak hai. Mike Blakemore, OpenIris aur CC BY 4.0 ka zikr credits mein hai.
+- `frontend/vite.sofia.config.ts` pehli baar `frontend/scripts/sofia/iris.mjs` se 47,654,334 byte ki asli file leta hai aur OpenIris ki soochi ke SHA-256 se milaata hai. Agli baar file sahi mile to internet nahi chahiye. Visitor ko 19,681,221 byte ki dabi hui file apne hi pate se milti hai. Git mein model nahi hai. Saadhaaran build se pehle frontend mein `node scripts/sofia/iris.mjs` chalaayein. [Sthaniya tareeka](../frontend/scripts/sofia/README.md).
+- Chhoti khidki mein shuru ka supersample 1.1 se 2 kiya. Dheeme yantra par dheere-dheere ghatega. Dono aakaar mein aankh aur honth ki rekha tez ki, daane kam kiye aur chhoti khidki mein gahra rang honthon se hataaya.
+- Naya sthaniya demo `../review/Sofia-Iris-Demo.mp4` chhoti aur badi khidki ki do recording se bana hai. Sawaal nakli mic se aaye. Upar likhe sawaal baad mein jode. Aakhri badi recording mein dil waale sawaal par sochne ki pankti 749 ms mein aur sahi jawab 2437 ms mein shuru hua. Isse pehle teen sawaalon ke ek daur mein 7.319, 6.042 aur 6.604 second lage the. Yeh har sawaal ke liye chaar second ki pushti nahi hai. Build, 166 test aur verify-sofia-live pass hue.
+- Purani chuni hui tasveer ki das second waali LongCat jaanch ko chehra badalne ke baad pehle tukde ke chhathe kadam par roka. Us film ke das second poore nahi bane. Neeche ki filmein pehle chehre ki hain. Unhe Iris ke nateeje na samjhein.
+
 ## 29 December 2026 - Hissa 3, film ki tulna
 
 - Downloads mein `sofia_film` se shuru hone wali film nahi mili. Aapki chuni hui doosri tasveer aur awaaz B se das second banaye. FlashHead Pro ki har film 512 × 512 ke 250 frame ki hai. Ye taiyar namune hain. Home page par pehle wali live Sofia hi hai.

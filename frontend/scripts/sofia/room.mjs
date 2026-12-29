@@ -13,9 +13,9 @@ const save = (name, url) => writeFileSync(new URL(`img/${name}`, folder), Buffer
 
 // Her still picture is the first moment of the live face, so nothing jumps when the face takes over.
 await page.evaluate(async (zoom) => {
-  document.body.innerHTML = '<canvas style="position:fixed;inset:0;width:1600px;height:900px"></canvas><div class="sofia__body" style="position:absolute;inset:0;display:flex;justify-content:center;align-items:flex-start;overflow:hidden"><img style="height:106.6667%;width:auto;max-width:none;flex:none" src="/assets/sofia/v1/img/sofia_body.png"></div>'; document.body.style.cssText = "margin:0;max-width:none;padding:0";
+  document.body.innerHTML = '<canvas style="position:fixed;inset:0;width:1600px;height:900px"></canvas>'; document.body.style.cssText = "margin:0;max-width:none;padding:0";
   const { createFace } = await import("/assets/sofia/v1/face.js"), base = "/assets/sofia/v1/";
-  const face = (window.face = await createFace(document.querySelector("canvas"), { model: `${base}faces/sofia.bin`, room: `${base}img/room.jpg?${Date.now()}`, zoom, seed: 3 }));
+  const face = (window.face = await createFace(document.querySelector("canvas"), { model: `/local-media/sofia/iris-26.bin`, room: `${base}img/room.jpg?${Date.now()}`, zoom, seed: 3 }));
   face.show(false);
 }, zoom);
 const shot = await page.screenshot({ type: "png" });

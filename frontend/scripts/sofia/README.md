@@ -1,5 +1,13 @@
 # Tools for Sofia
 
+The live character uses the front-facing OpenIris Iris v26 avatar under the name Sofia.
+The Sofia Vite configuration prepares the verified file in ignored local media on first launch.
+This takes one 47.7 MB download. The browser loads it from the same site.
+For an ordinary Vite build run `node scripts/sofia/iris.mjs` from frontend before building.
+For offline setup pass the path of an already downloaded Iris v26 full.bin to that script.
+Keep the local-media/sofia/iris-26.bin file with the built site. See [credits](../../public/assets/sofia/v1/credits.html).
+The old hair and shirt tools below apply only to the earlier character.
+
 ## Local live answers on Windows
 
 Use a separate checkout of the `sofia` branch. Install Python 3.12, Node.js with npm and FFmpeg on your own computer if needed. First review the [voice terms](../../public/assets/sofia/v1/licences/supertonic.txt) and [credits](../../public/assets/sofia/v1/credits.html). From the root of this checkout run the following command.

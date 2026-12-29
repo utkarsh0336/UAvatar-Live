@@ -60,7 +60,7 @@ export class MotionPlayer {
   // The whole figure sways, leans and breathes: the face in its canvas and the picture of her body move together, so that the neck stays in the collar.
   whole(m, entrance) {
     const w = this.now() / BREATH.every * 2 * Math.PI, breath = entrance * Math.sin(w + .35 * Math.sin(w * .23)) * BREATH.up * MM, r = m.tilt * Math.PI / 180, turn = m.turn * Math.PI / 180;
-    const f = this.figure = { x: m.x * MM + CHEST * Math.sin(r), y: m.y * MM - breath * BREATH.head, s: 1 + m.z / NEAR, r };       // the size changes about her eyes, the tilt about her chest
+    const f = this.figure = { x: m.x * MM + CHEST * Math.sin(r), y: .135 + m.y * MM - breath * BREATH.head, s: 1 + m.z / NEAR, r };       // the size changes about her eyes, the tilt about her chest
     this.v.setFigure(f); if (!this.img) return;
     const h = this.img.parentElement.clientHeight, st = this.img.style, px = (a) => `${(a * h).toFixed(2)}px`;
     st.transformOrigin = `50% ${px(this.v.figureY)}`;                                                                             // her chest turns too: one shoulder comes nearer, and the front moves a little to that side

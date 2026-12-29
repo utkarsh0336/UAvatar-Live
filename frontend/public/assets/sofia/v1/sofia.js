@@ -19,7 +19,7 @@ function visibleLine(id, from) {
 }
 const BASE = new URL('.', import.meta.url).href;
 const QUIET = 120, PAUSE = 60, SHY = 12;               // no time limit; after 120 s without a word she asks, 60 s later the microphone closes. A visitor who says nothing after the greeting gets one hint after 12 s
-const FACE = { model: BASE + 'faces/sofia.bin', size: 23.8, room: BASE + 'img/room.jpg', zoom: 1.45, seed: 3 };
+const FACE = { model: '/local-media/sofia/iris-26.bin', size: 19.69, room: BASE + 'img/room.jpg', zoom: 0.945, seed: 3 };
 const SURE = /^(stop|wait|hold|hang|hi|hey|hello|no|sorry|excuse|sofia|sophia|open|show|go|take|what|how|why|when|who|where|which|can|could|do|does|is|are|will|tell|explain|but|actually|listen|please|let|i)$/;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

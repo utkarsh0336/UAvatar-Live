@@ -69,21 +69,22 @@ export async function createFace(canvas, o) {
   const img = canvas.parentElement.querySelector('.sofia__body img');
   const [model, backdrop, idle] = await Promise.all([unpack(o.model, o.progress), picture(o.room), json('idle.json'), img?.decode()]);
   // In a small picture hair and lashes are fine lines already: sharpened, they would look drawn.
-  const detail = () => ({ sharpen: canvas.clientHeight * devicePixelRatio > 640 ? .4 : .12, grain: .01 });
-  const v = await V.create(canvas, { model, backdrop, hideClothes: {}, limits: { pitchDownDeg: 5, pitchUpDeg: 4, rollDeg: [-3, 4] }, background: '#20242a', render: { ...LEVELS[0], detail: detail(), maxFps: CALM } });
-  // The small portrait does not need a full depth sort and two samples
-  // per axis on every frame. Reserve that work for a large picture.
-  const small = { supersample: 1.1, sortEvery: 4 };
-  const quality = () => canvas.clientWidth <= 440
-    ? (level === LEVELS.length - 1 ? { supersample: 1, sortEvery: 5 } : small)
-    : LEVELS[level];
+  const detail = () => ({ sharpen: canvas.clientHeight * devicePixelRatio > 640 ? .63 : .48, grain: .004 });
+  const v = await V.create(canvas, { model, backdrop, limits: { pitchDownDeg: 5, pitchUpDeg: 4, rollDeg: [-3, 4] }, background: '#20242a', render: { ...LEVELS[0], detail: detail(), maxFps: CALM } });
+  // Resolve the compact portrait at twice its size too. Reduce work gradually on slower devices.
+  const compact = [
+    { supersample: 2, sortEvery: 2 }, { supersample: 2, sortEvery: 3 },
+    { supersample: 1.6, sortEvery: 3 }, { supersample: 1.3, sortEvery: 4 },
+    { supersample: 1, sortEvery: 5 },
+  ];
+  const quality = () => (canvas.clientWidth <= 440 ? compact : LEVELS)[level];
   const sized = new ResizeObserver(() => v.setRender({ ...quality(), detail: detail() }));
   sized.observe(canvas);
   let level = 0, slow = 0, quick = 0, tries = 2, since = performance.now(); const to = (n) => { level = n; slow = quick = 0; since = performance.now(); v.setRender(quality()); };
   const watch = setInterval(() => {
     if (document.hidden || !shown || performance.now() - since < 4000) return; const { fps } = v.stats;
     slow = fps < (canvas.clientWidth <= 440 ? 38 : 29) ? slow + 1 : 0; quick = fps > 50 ? quick + 1 : 0;
-    if (slow && level < LEVELS.length - 1) to(canvas.clientWidth <= 440 ? LEVELS.length - 1 : level + 1); else if (quick > 9 && level && tries-- > 0) to(level - 1);
+    if (slow && level < LEVELS.length - 1) to(level + 1); else if (quick > 9 && level && tries-- > 0) to(level - 1);
   }, 1000);
   const home = { yaw: 0, pitch: 0, zoom: o.zoom }; v.setPose(home);
   quietViewer(v);
