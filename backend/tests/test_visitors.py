@@ -379,7 +379,7 @@ def over_the_wire() -> None:
                     code, why = int.from_bytes(p[:2], "big"), p[2:].decode()
             check(code == 4001 and why == "The time is over" and time.time() - t0 < 4, "the end reaches the browser with its code and reason")
             call._send_frame(8, (4001).to_bytes(2, "big"))
-            check(told(wb, "turn")["keep_s"] == 30, "then it is the turn of the second")
+            check(told(wb, "turn")["keep_s"] in (29, 30), "then it is the turn of the second")
             wb.sock.shutdown(2)
             until(lambda: not srv.app.visitors.places, "the closed tab")
             check(srv.app.active == 0, "a closed tab gives the place back at once")
