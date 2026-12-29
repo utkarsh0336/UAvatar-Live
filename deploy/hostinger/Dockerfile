@@ -52,6 +52,14 @@ COPY backend/tests ./tests
 COPY frontend/src/profiles /app/profiles
 COPY --from=web /src/frontend/dist /app/static
 COPY --from=models /models /models
+# For LIVE_GPU=modal only; nothing here runs without that setting. The client of Modal (Apache 2.0, pinned) has a Python of its own, because its
+# packages differ from those of the server; /opt/live holds the files that the container at Modal is made of, laid out as in the repository.
+COPY trainer/requirements-modal.txt /tmp/requirements-modal.txt
+RUN python -m venv /opt/modal && /opt/modal/bin/pip install --no-cache-dir --disable-pip-version-check -r /tmp/requirements-modal.txt
+COPY backend/modal_live/live_app.py /opt/live/backend/modal_live/
+COPY backend/uav_backend/__init__.py backend/uav_backend/speech.py /opt/live/backend/uav_backend/
+COPY benchmark/flashhead/pod/fh_stream_server.py benchmark/flashhead/pod/detail_hd.py /opt/live/benchmark/flashhead/pod/
+COPY benchmark/musetalk/pod/speech_worker.py benchmark/musetalk/pod/requirements-speech.txt /opt/live/benchmark/musetalk/pod/
 RUN useradd --uid 10001 --create-home uav && mkdir -p /data/video-replies && chown -R uav /data
 USER uav
 ENV PYTHONUNBUFFERED=1 \
@@ -69,6 +77,8 @@ ENV PYTHONUNBUFFERED=1 \
     SALES_VARIATION=1 \
     KOKORO_MODEL=/models/kokoro/kokoro-v1.0.onnx \
     KOKORO_VOICES=/models/kokoro/voices-v1.0.bin \
+    LIVE_GPU_MODAL_PYTHON=/opt/modal/bin/python \
+    LIVE_GPU_APP_FILE=/opt/live/backend/modal_live/live_app.py \
     UAV_ENV_FILE=/nonexistent
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \

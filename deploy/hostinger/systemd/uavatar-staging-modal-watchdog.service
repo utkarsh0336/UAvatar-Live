@@ -1,0 +1,8 @@
+[Unit]
+Description=UAvatar-Live staging: independent cleanup check for the live-video container at Modal
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=LIVE_GPU_MODAL_PYTHON=/srv/uavatar-live-staging/modal-env/bin/python
+ExecStart=/usr/bin/python3 /srv/uavatar-live-staging/app/deploy/hostinger/live_modal_watchdog.py /srv/uavatar-live-staging/private/staging.env /srv/uavatar-live-staging/private/live-gpu

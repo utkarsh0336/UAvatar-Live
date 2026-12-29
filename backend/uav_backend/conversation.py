@@ -269,16 +269,19 @@ class Conversation:
             if self.closed or cancel.is_set():
                 return
             status("connecting", "Connecting Nancy's video.")
-            client = StreamingAvatarClient(ep.stream_port, self.ws.send_bytes, self.on_avatar_event, log=self.log)
+            client = StreamingAvatarClient(ep.stream_port, self.ws.send_bytes, self.on_avatar_event, log=self.log,
+                                           avatar=self.brain.profile.id if self.brain else "")
             stt, tts = self.local_stt, self.local_tts
-            if ep.speech_port:
-                from .remote_speech import RemoteSTT, RemoteTTS, worker_device
+            if ep.speech_port and (ep.ear or ep.voice):
+                from .remote_speech import RemoteSTT, RemoteTTS, hint_line, pack_names, worker_device
                 self.speech_worker_device = worker_device(ep.speech_port) or "unreachable"
                 if self.speech_worker_device == "unreachable":
                     client.close()
                     raise GpuError("speech worker unreachable", "boot")
-                stt = RemoteSTT(ep.speech_port, self.local_stt, log=self.log)
-                tts = RemoteTTS(ep.speech_port, self.local_tts, log=self.log)
+                if ep.ear:
+                    stt = RemoteSTT(ep.speech_port, self.local_stt, log=self.log, hints=hint_line(pack_names(self.brain.packs)) if self.brain else "")
+                if ep.voice:
+                    tts = RemoteTTS(ep.speech_port, self.local_tts, log=self.log, voice=self.brain.profile.voice if self.brain else "")
             label = "rehearsal" if (client.hello or {}).get("fake") else ep.label
         except (GpuError, LiveAvatarError) as e:
             if rid == self.live_request_id and not self.closed and not cancel.is_set():
@@ -380,7 +383,8 @@ class Conversation:
         self._live_status("connecting", "Connecting Nancy's video.")
         self.avatar_presence(presence)
         self.log(f"live video on: {client.name} ({label or 'production'}); "
-                 f"speech={('worker:' + self.speech_worker_device) if stt is not self.local_stt else 'local cpu'}")
+                 f"ear={('worker:' + self.speech_worker_device) if stt is not self.local_stt else 'local cpu'}, "
+                 f"voice={('worker:' + self.speech_worker_device) if tts is not self.local_tts else 'local cpu'}")
 
     def _drop_live(self, why: str, notify: bool = True) -> None:
         with self.lock:

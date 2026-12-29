@@ -3,13 +3,17 @@ backend uses, run on the GPU, served on 127.0.0.1:<port> (reached only through t
 
 It reuses uav_backend.speech (WhisperSTT, KokoroTTS, STT prompt, term fixes) so transcripts and voice match the CPU
 path exactly; only the device changes (CUDA float16 for Whisper, CUDAExecutionProvider for Kokoro).
+--ear large-v3-turbo takes the larger Whisper instead (MIT); if it is missing or does not start on the card, base.en is used.
 
 Framing (both directions): <u32 len><u8 type> payload
   client -> worker   S <u32 id> PCM16 LE mono 16 kHz          transcribe
                      K <u32 id> JSON {"text": ...}              synthesize
-                     P <json>                                   ping (echoed, plus "device": cuda|cpu)
+                     H <u32 id> JSON {"hints","voice"}          optional, first on a connection: names that may be said, and the
+                                                                voice, for every later request on it. Never logged
+                     P <json>                                   ping (echoed, plus "device": cuda|cpu and "ear")
   worker -> client   T <u32 id> JSON {"text","avg_logprob","compression_ratio","no_speech_prob","ms"}
                      W <u32 id> <u32 sample_rate> <f32 ms> PCM16 LE mono
+                     H <u32 id> JSON {"voice"}                  the voice that is used now
                      X <u32 id> JSON {"error": ...}
 One connection per use (the backend opens one for STT and one for TTS); requests on a connection are served in order.
 
@@ -31,6 +35,8 @@ import numpy as np
 
 
 DEVICE = "unknown"  # set in main(); reported in ping replies
+EAR = "base.en"
+MOST_HINTS = 400  # characters
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
@@ -53,6 +59,7 @@ def tx(c: socket.socket, lock: threading.Lock, typ: bytes, payload: bytes) -> No
 
 def serve(c: socket.socket, stt, tts) -> None:
     lock = threading.Lock()
+    hints, voice = "", ""  # of this connection
     try:
         while True:
             n = struct.unpack("<I", rx(c, 4))[0]
@@ -63,23 +70,30 @@ def serve(c: socket.socket, stt, tts) -> None:
                     body = json.loads(p or b"{}")
                 except ValueError:
                     body = {}
-                body["device"] = DEVICE
+                body["device"], body["ear"] = DEVICE, EAR
                 tx(c, lock, b"P", json.dumps(body).encode())
                 continue
             rid = struct.unpack("<I", p[:4])[0]
             try:
                 t0 = time.perf_counter()
                 if typ == b"S":
-                    tr = stt.transcribe(p[4:], 16000)
+                    tr = stt.transcribe(p[4:], 16000, **({"hints": hints} if hints else {}))
                     out = {"text": tr.text, "avg_logprob": tr.avg_logprob, "compression_ratio": tr.compression_ratio,
                            "no_speech_prob": tr.no_speech_prob, "ms": round((time.perf_counter() - t0) * 1000, 1)}
                     tx(c, lock, b"T", struct.pack("<I", rid) + json.dumps(out).encode())
                 elif typ == b"K":
                     text = json.loads(p[4:])["text"]
-                    audio = tts.synthesize(text)
+                    audio = tts.synthesize_styled(text, voice=voice)[0] if voice else tts.synthesize(text)
                     ms = (time.perf_counter() - t0) * 1000
                     pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
                     tx(c, lock, b"W", struct.pack("<IIf", rid, int(tts.sample_rate), ms) + pcm)
+                elif typ == b"H":
+                    said = json.loads(p[4:])
+                    want = str(said.get("voice") or "")
+                    if want and want not in tts.k.get_voices():
+                        raise ValueError("no such voice")
+                    hints, voice = str(said.get("hints") or "")[:MOST_HINTS], want
+                    tx(c, lock, b"H", struct.pack("<I", rid) + json.dumps({"voice": voice or tts.voice}).encode())
                 else:
                     raise ValueError(f"unknown request type {typ!r}")
             except Exception as e:  # noqa: BLE001  report, keep serving
@@ -90,17 +104,33 @@ def serve(c: socket.socket, stt, tts) -> None:
         c.close()
 
 
+def gpu_ear(make, whisper: Path, ear: str):
+    """The chosen Whisper on the card, else base.en. -> (stt, its name)"""
+    if ear != "base.en":
+        try:
+            stt = make(str(whisper / ear), "cuda", "float16")
+            if stt.device == "cuda":  # WhisperSTT falls to the processor by itself: too slow there for the large one
+                return stt, ear
+            why = "it did not start on the card"
+        except Exception as e:  # noqa: BLE001  a missing or broken model
+            why = type(e).__name__
+        log(f"ear {ear} not used ({why}); base.en instead")
+    return make(str(whisper / "base.en"), "cuda", "float16"), "base.en"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend-src", required=True, type=Path, help="dir containing the uav_backend package")
     ap.add_argument("--models", required=True, type=Path, help="dir with whisper/base.en and kokoro/{onnx,voices}")
     ap.add_argument("--port", type=int, default=8792)
     ap.add_argument("--voice", default="af_heart")
+    ap.add_argument("--ear", choices=("base.en", "large-v3-turbo"), default="base.en", help="folder in whisper/; on the card only")
     ap.add_argument("--cpu", action="store_true", help="rehearsal on CPU (no GPU)")
     args = ap.parse_args()
     sys.path.insert(0, str(args.backend_src.resolve()))
     from uav_backend.speech import KokoroTTS, WhisperSTT  # same classes as the backend
 
+    global DEVICE, EAR
     t0 = time.time()
     m = args.models.resolve()
     if args.cpu:
@@ -113,7 +143,7 @@ def main() -> int:
         if hasattr(ort, "preload_dlls"):  # use the CUDA/cuDNN libraries shipped with the image's torch wheels
             ort.preload_dlls()
 
-        stt = WhisperSTT(str(m / "whisper" / "base.en"), "cuda", "float16")
+        stt, EAR = gpu_ear(WhisperSTT, m / "whisper", args.ear)
         tts = KokoroTTS.__new__(KokoroTTS)  # same class, GPU session
         sess = ort.InferenceSession(str(m / "kokoro" / "kokoro-v1.0.onnx"),
                                     providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
@@ -128,9 +158,8 @@ def main() -> int:
     tts.warm()
     for s in ("Hi there, I'm Nancy.", "Sure, I can help with that."):  # settle kernels for short first chunks
         tts.synthesize(s)
-    global DEVICE
     DEVICE = "cpu" if args.cpu else "cuda"
-    log(f"speech models loaded {t1 - t0:.1f}s, warm {time.time() - t1:.1f}s, device={'cpu' if args.cpu else 'cuda'}")
+    log(f"speech models loaded {t1 - t0:.1f}s, warm {time.time() - t1:.1f}s, ear={EAR}, device={'cpu' if args.cpu else 'cuda'}")
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", args.port))

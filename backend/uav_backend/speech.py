@@ -161,7 +161,8 @@ class WhisperSTT:
         return self.transcribe(pcm16, sample_rate, cancel=cancel)
 
     def transcribe(self, pcm16: bytes, sample_rate: int, *,
-                   cancel: threading.Event | None = None) -> Transcript:
+                   cancel: threading.Event | None = None, hints: str = "") -> Transcript:
+        """`hints`: names that may come up in this call (products), before the fixed terms of the prompt."""
         audio = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
         if sample_rate != 16000:
             n = int(len(audio) * 16000 / sample_rate)
@@ -170,7 +171,7 @@ class WhisperSTT:
             if not ready:
                 return Transcript("")
             # With a second model, no temperature fallback: it cost seconds and rarely rescued a line.
-            first = self._decode(self.model, audio, STT_PROMPT, greedy=self.escalate is not None)
+            first = self._decode(self.model, audio, f"{hints} {STT_PROMPT}".strip(), greedy=self.escalate is not None)
             if (self.escalate is None or not first.text or not first.unsure()
                     or (cancel is not None and cancel.is_set())):
                 return first

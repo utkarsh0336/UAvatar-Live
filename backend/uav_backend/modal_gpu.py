@@ -30,8 +30,9 @@ from typing import Callable
 from .gpu_manager import IST, GpuConfig, GpuError, LivePodManager, PodState, SpendLedger
 
 SECRETS = ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "UAV_MODAL_PROXY_KEY", "UAV_MODAL_PROXY_SECRET")
-APP_FILE = Path(__file__).resolve().parents[1] / "modal_live" / "live_app.py"
+APP_FILE = Path(os.environ.get("LIVE_GPU_APP_FILE") or Path(__file__).resolve().parents[1] / "modal_live" / "live_app.py")  # the Docker image sets its own place
 FACES = ("flashhead-pro",)  # the faces that live_app.py can run
+EARS = ("large-v3-turbo", "base.en", "cpu")  # the Whisper on the card; "cpu": the ear of the server's processor (live_provider.py)
 START = "uav-live-modal-"
 
 
@@ -57,16 +58,20 @@ class ModalConfig(GpuConfig):
     modal_app: str = "uavatar-live-gpu"   # one name for each server: whatever has this name belongs to this server
     face: str = "flashhead-pro"
     portrait: str = ""               # the folder of the starting picture in the Volume
+    ear: str = "large-v3-turbo"
     warm_hours: str = ""             # "10:00-12:30,15:00-16:00" (IST): in them an idle container stays until the end of the window
 
     @staticmethod
     def from_env(get: Callable[[str, str], str]) -> "ModalConfig":
         c = ModalConfig(**vars(GpuConfig.from_env(get)))
         for f, typ in (("card_per_s", float), ("cpu_core_per_s", float), ("memory_gib_per_s", float), ("cpu_cores", float), ("memory_gib", float),
-                       ("max_calls_per_day", int), ("modal_gpu", str), ("modal_app", str), ("face", str), ("portrait", str), ("warm_hours", str)):
+                       ("max_calls_per_day", int), ("modal_gpu", str), ("modal_app", str), ("face", str), ("portrait", str), ("ear", str), ("warm_hours", str)):
             v = get("LIVE_GPU_" + f.upper(), "")
             if v != "":
                 setattr(c, f, typ(v))
+        c.ear = c.ear.strip().lower()
+        if c.ear not in EARS:
+            raise ValueError(f"LIVE_GPU_EAR is not one of: {', '.join(EARS)}")
         if get("LIVE_GPU_MAX_POD_MINUTES", "") == "":
             c.max_pod_minutes = 0  # the longest life is a limit too: without it nothing starts
         return c.priced()
@@ -217,7 +222,8 @@ class ModalCloud:
         c = self.cfg
         order = {"start": name, "end_at": end_at, "ports": {"face": c.local_port, "speech": c.local_speech_port}}
         env = self._env(UAV_LIVE_APP=c.modal_app, UAV_LIVE_CARD=c.modal_gpu, UAV_LIVE_CPU=str(c.cpu_cores), UAV_LIVE_MEMORY_GIB=str(c.memory_gib),
-                        UAV_LIVE_SECONDS=str(int(c.max_pod_minutes * 60)), UAV_LIVE_END_AT=str(end_at), UAV_LIVE_FACE=c.face, UAV_LIVE_PORTRAIT=c.portrait)
+                        UAV_LIVE_SECONDS=str(int(c.max_pod_minutes * 60)), UAV_LIVE_END_AT=str(end_at), UAV_LIVE_FACE=c.face, UAV_LIVE_PORTRAIT=c.portrait,
+                        UAV_LIVE_EAR="base.en" if c.ear == "cpu" else c.ear)
         try:
             program = self.popen([self.python, str(APP_FILE), "live", json.dumps(order)], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")

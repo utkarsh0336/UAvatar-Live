@@ -21,6 +21,15 @@ class LiveEndpoints:
     stream_port: int
     speech_port: int | None      # None: keep the backend's own CPU Whisper/Kokoro
     label: str                   # shown next to "AI-generated"; "" in production, e.g. "benchmark" otherwise
+    ear: bool = True             # with a speech_port: False keeps this one on the backend's processor (LIVE_GPU_EAR=cpu, LIVE_GPU_VOICE=cpu)
+    voice: bool = True
+
+
+def on_the_card(get=None) -> dict[str, bool]:
+    """LIVE_GPU_EAR and LIVE_GPU_VOICE: "cpu" keeps the processor version, everything else is the worker on the GPU."""
+    import os
+    get = get or os.environ.get
+    return {part: (get(f"LIVE_GPU_{part.upper()}") or "").strip().lower() != "cpu" for part in ("ear", "voice")}
 
 
 class LiveProvider(Protocol):
@@ -36,7 +45,7 @@ class StaticLiveProvider:
     name = "static"
 
     def __init__(self, stream_port: int, speech_port: int | None = None, label: str = "benchmark"):
-        self.ep = LiveEndpoints(stream_port, speech_port, label)
+        self.ep = LiveEndpoints(stream_port, speech_port, label, **on_the_card())
 
     def open(self, call_id: str, on_status: StatusFn, cancel=None) -> LiveEndpoints:
         import os
@@ -69,7 +78,7 @@ class RunPodLiveProvider:
 
     def open(self, call_id: str, on_status: StatusFn, cancel=None) -> LiveEndpoints:
         port = self.m.acquire(call_id, on_status, cancel)
-        return LiveEndpoints(port, self.m.cfg.local_speech_port, self.label)
+        return LiveEndpoints(port, self.m.cfg.local_speech_port, self.label, **on_the_card())
 
     def heartbeat(self, call_id: str) -> None:
         self.m.heartbeat(call_id)

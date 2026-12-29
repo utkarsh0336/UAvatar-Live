@@ -7,6 +7,9 @@ generator: silence while idle (a living listener), the turn's TTS audio while Na
 one unbroken motion stream.
 
   backend -> server: B {"turn"} | A <u32 turn><u32 seq> PCM16 16 kHz | E {"turn"} | C {"turn"} | P {...} | S {...}
+                     V {"avatar": id}  optional, before the first turn: the picture and listening clips of this avatar ("" = the
+                     one the server started with). Only when hello says "can_change". Answer: M {"type":"avatar","avatar","ok"};
+                     from V until then no frame is sent, and after "ok" every frame shows that avatar
   server -> backend: F <u8 kind><u32 turn><u32 k><u32 base><f64 t> JPEG (kind 0 idle, 1 turn frame k) | M event | P
 
 Turn frame k shows the mouth for audio frame k - av_shift (av_shift > 0 delays the mouth, in frames).
@@ -19,6 +22,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import socket
 import struct
 import sys
@@ -56,7 +60,8 @@ class FlashHead:
             flash_head_pipeline.COMPILE_VAE = False
         self.torch, self._emb, self._run = torch, get_audio_embedding, run_pipeline
         self.pipe = get_pipeline(world_size=1, ckpt_dir=str(ckpt), model_type=model_type, wav2vec_dir=str(wav2vec))
-        get_base_data(self.pipe, cond_image_path_or_dir=str(image), base_seed=seed, use_face_crop=False)
+        self._base = lambda img: get_base_data(self.pipe, cond_image_path_or_dir=str(img), base_seed=seed, use_face_crop=False)
+        self._base(image)
         p = get_infer_params()
         assert p["sample_rate"] == SR and p["tgt_fps"] == FPS, p
         self.motion = p["motion_frames_num"]
@@ -74,6 +79,13 @@ class FlashHead:
         self.step_s = round(time.time() - t2, 3)
         log(f"FlashHead {model_type}: load {self.load_s}s, warm-up {self.warm_s}s, step {self.step_s}s "
             f"for {self.slice} frames ({self.slice / max(self.step_s, 1e-6):.0f} fps)")
+
+    def set_image(self, image: Path) -> None:
+        """Another person on the loaded (and compiled) model: upstream's get_base_data sets the picture, the seed and the first motion anew; the voice
+        heard before goes too, so nothing of the last person is left."""
+        self._base(image)
+        self.dq.extend([0.0] * self.dq.maxlen)
+        self.sample = self.step(np.zeros(self.slice * SPF, np.float32))[-1]
 
     def step(self, audio: np.ndarray) -> np.ndarray:
         """audio: float32, slice*SPF samples -> uint8 BGR frames (slice, H, W, 3) for exactly that audio."""
@@ -221,6 +233,42 @@ class CachedSilentMotion:
         return self.frames[k], self.encoded[k]
 
 
+class Avatars:
+    """Every folder with a portrait.png is an avatar (portrait_hd.png and idle-lib/ if they are there). The start one is what the command line names."""
+
+    KEEP = 2  # decoded clips are large: only the last two avatars stay in memory
+
+    def __init__(self, fh, folder: Path | None, first: tuple, dress):
+        self.fh, self.folder, self.first, self.dress = fh, folder, first, dress  # first: (image, hd_ref, idle_lib) of the start one
+        self.looks: dict[str, tuple] = {}
+        self.home = first[0].parent.name if folder and first[0].parent.parent == folder else ""  # the start one's own name: calling it changes nothing
+        self.now: str | None = self.home  # None = nobody: the last change broke in the middle
+
+    def wear(self, who: str) -> None:
+        """Picture on the model, then its own fine texture, HD and clips. ValueError: no such avatar, and nothing was changed."""
+        who = who or self.home
+        if who == self.now:
+            return
+        parts = self.first
+        if who != self.home:
+            home = self.folder / who if self.folder and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", who) else None
+            if home is None or not (home / "portrait.png").is_file():
+                raise ValueError("no picture of this avatar on the face server")
+            parts = home / "portrait.png", home / "portrait_hd.png", home / "idle-lib"
+        t0, self.now = time.time(), None
+        self.fh.set_image(parts[0])
+        self.put_on(who, self.looks.pop(who) if who in self.looks else self.dress(*parts))
+        log(f"avatar changed in {time.time() - t0:.1f}s")
+
+    def put_on(self, who: str, look: tuple) -> None:
+        self.fh.detail, self.fh.hd, self.fh.lib, self.fh.idle_source = look
+        self.looks[who], self.now = look, who
+        while len(self.looks) > self.KEEP:
+            for part in self.looks.pop(next(iter(self.looks)))[:2]:
+                if part is not None:
+                    part.pool.shutdown(wait=False)
+
+
 def _read_hd(p: Path) -> list:
     b, out, o = p.read_bytes(), [], 0
     while o + 4 <= len(b):
@@ -247,6 +295,9 @@ class Session:
         self.lib = fh.lib
         self.idle_source = getattr(fh, "idle_source", "FlashHead silence")
         self.xfading = False
+        self.avatars = getattr(fh, "avatars", None)
+        self.want: str | None = None       # the avatar that V asked for, until the generator has it
+        self.pace_lock = threading.Lock()  # held while an idle frame is chosen and sent: none of the old face is under way
 
     # ---- io ----
     def send(self, typ: bytes, payload: bytes):
@@ -327,6 +378,17 @@ class Session:
                 elif typ == b"S" and isinstance(self.lib, IdleLib):
                     with self.lock:
                         self.lib.set_presence(json.loads(p).get("state"))
+                elif typ == b"V" and self.avatars is not None:
+                    who = str(json.loads(p).get("avatar") or "")
+                    with self.pace_lock, self.lock:
+                        free = self.turn is None and self.pending is None and self.want is None
+                        if free:
+                            self.want = who
+                            self.idle_q.clear()
+                            self.last_idle = self.last_jpeg = None
+                            self.lock.notify_all()
+                    if not free:
+                        self.event(type="avatar", avatar=who, ok=False, problem="only before the first turn")
         except (ConnectionError, OSError):
             pass
         self.alive = False
@@ -338,24 +400,25 @@ class Session:
         t_next = time.perf_counter()
         while self.alive:
             t_next += 1 / FPS
-            with self.lock:
-                speaking = self.turn is not None
-                if self.lib is not None and not speaking and not self.idle_q and not self.xfading:
-                    f, hdb = self.lib.next()
-                    self.last_idle = f
-                    self.idle_q.append(hdb if hdb is not None else self.enc(f))
-                jpeg = self.idle_q.popleft() if (self.idle_q and not speaking) else None
+            with self.pace_lock:
+                with self.lock:
+                    speaking = self.turn is not None or self.want is not None
+                    if self.lib is not None and not speaking and not self.idle_q and not self.xfading:
+                        f, hdb = self.lib.next()
+                        self.last_idle = f
+                        self.idle_q.append(hdb if hdb is not None else self.enc(f))
+                    jpeg = self.idle_q.popleft() if (self.idle_q and not speaking) else None
+                    if jpeg is not None:
+                        self.last_jpeg = jpeg
+                        self.lock.notify_all()
+                    jpeg = jpeg or (None if speaking else self.last_jpeg)
                 if jpeg is not None:
-                    self.last_jpeg = jpeg
-                    self.lock.notify_all()
-                jpeg = jpeg or (None if speaking else self.last_jpeg)
-            if jpeg is not None:
-                try:
-                    self.frame(0, 0, 0, jpeg)
-                    self.n_idle_sent += 1
-                except OSError:
-                    self.alive = False
-                    return
+                    try:
+                        self.frame(0, 0, 0, jpeg)
+                        self.n_idle_sent += 1
+                    except OSError:
+                        self.alive = False
+                        return
             d = t_next - time.perf_counter()
             if d > 0:
                 time.sleep(d)
@@ -380,6 +443,9 @@ class Session:
         fh = self.fh
         need = fh.slice * SPF
         while self.alive:
+            if self.want is not None:
+                self._change()
+                continue
             with self.lock:
                 if self.turn is None and self.pending is not None:  # a turn starts at a chunk boundary
                     self.turn, self.pending = self.pending, None
@@ -407,8 +473,9 @@ class Session:
             if st is None:
                 jp = list(self.enc_many(frames))
                 with self.lock:
-                    self.idle_q.extend(jp)
-                    self.last_idle = frames[-1]
+                    if self.want is None:  # else these are pictures of the avatar before
+                        self.idle_q.extend(jp)
+                        self.last_idle = frames[-1]
                 continue
             # speech: frames up to the end of the turn's (shifted) audio are turn frames; the rest continue as idle
             total = -(-(len(st["audio"]) + self.args.av_shift * SPF) // SPF) if st["end"] else None
@@ -459,6 +526,25 @@ class Session:
                 if total is not None and st["k"] >= total:
                     self._finish(st, False)
 
+    def _change(self) -> None:
+        """In the generator's thread, so nothing else uses the model."""
+        who, problem = self.want, ""
+        try:
+            self.avatars.wear(who)
+        except Exception as e:  # noqa: BLE001  the call gets no video rather than the face of somebody else
+            problem = str(e)[:200] or type(e).__name__
+            log(f"avatar not changed: {problem}")
+        with self.lock:
+            self.lib, self.idle_source = self.fh.lib, self.fh.idle_source
+        try:
+            self.event(type="avatar", avatar=who, ok=not problem, **({"problem": problem} if problem else {"idle": self.idle_source}))
+        except OSError:
+            self.alive = False
+        if problem:
+            self.alive = False  # `want` stays: no picture goes out any more on this connection; the backend closes it
+        else:
+            self.want = None
+
     def _finish(self, st, cancelled):
         """Caller holds self.lock."""
         self.turn = None
@@ -485,7 +571,8 @@ class Session:
                        renderer=getattr(self.fh, "display_name", f"SoulX-FlashHead {self.fh.model_type.capitalize()}")
                        + (" HD" if self.fh.hd is not None else ""),
                        idle=self.idle_source, load_s=self.fh.load_s,
-                       first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s, **capability)
+                       first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
+                       **({"can_change": True} if self.avatars is not None else {}), **capability)
         except OSError:
             return
         ths = [threading.Thread(target=f, daemon=True) for f in (self.pacer, self.reader, self.generator)]
@@ -493,6 +580,7 @@ class Session:
             t.start()
         ths[1].join()
         self.alive = False
+        ths[2].join()  # the generator lets go of the model before the next call takes it
 
 
 def main():
@@ -517,6 +605,8 @@ def main():
     ap.add_argument("--webp-q", type=int, default=80)
     ap.add_argument("--port", type=int, default=8790)
     ap.add_argument("--idle-lib", type=Path, default=None, help="LivePortrait idle clips (index.json) for listening")
+    ap.add_argument("--avatars", type=Path, default=None,
+                    help="folder with one folder for each avatar (portrait.png, portrait_hd.png, idle-lib/): a call may choose one")
     ap.add_argument("--cache-idle-chunks", type=int, choices=range(0, 13), default=0,
                     help="opt-in: pre-render silent motion before serving, without extra work during calls")
     args = ap.parse_args()
@@ -533,26 +623,35 @@ def main():
             return
     else:
         fh = FlashHead(args.code.resolve(), args.ckpt, args.wav2vec, args.image, args.model_type, args.seed)
-    fh.detail = None if args.no_detail else Detail(cv2.imread(str(args.image)))
-    fh.hd = None
-    if args.hd_ref and args.hd_ref.exists():
-        from detail_hd import DetailHD
-        fh.hd = DetailHD(cv2.imread(str(args.hd_ref)), args.hd_size, threads=max(4, (os.cpu_count() or 8) - 4))
-        log(f"HD output {args.hd_size}px WebP q{args.webp_q}, {fh.hd.pool._max_workers} threads")
-    fh.lib = (IdleLib(args.idle_lib.resolve(), 512, fh.detail(fh.sample[None])[0] if fh.detail else fh.sample,
-                      hd_on=fh.hd is not None, anchor=args.image)
-              if args.idle_lib and (args.idle_lib / "index.json").exists() else None)
-    fh.idle_source = "LivePortrait idle library" if fh.lib else f"{getattr(fh, 'display_name', 'FlashHead').split()[0]} silence"
-    if fh.lib is None and args.cache_idle_chunks:
-        enc = Session(None, fh, args).enc  # encoder only; no socket operations
-        frames = []
-        for _ in range(args.cache_idle_chunks):
-            batch = fh.step(np.zeros(fh.slice * SPF, np.float32))
-            if fh.detail is not None and fh.hd is None:
-                batch = fh.detail(batch)
-            frames.extend(batch)
-        fh.lib = CachedSilentMotion(frames, enc)
-        fh.idle_source = "FlashHead cached silent motion"
+
+    def dress(image: Path, hd_ref: Path | None, clips: Path | None) -> tuple:
+        """Everything of one person beside the model: (detail, hd, lib, idle_source). The model already shows `image`."""
+        detail, hd = None if args.no_detail else Detail(cv2.imread(str(image))), None
+        if hd_ref and hd_ref.exists():
+            from detail_hd import DetailHD
+            hd = DetailHD(cv2.imread(str(hd_ref)), args.hd_size, threads=max(4, (os.cpu_count() or 8) - 4))
+            log(f"HD output {args.hd_size}px WebP q{args.webp_q}, {hd.pool._max_workers} threads")
+        lib = (IdleLib(clips.resolve(), 512, detail(fh.sample[None])[0] if detail else fh.sample, hd_on=hd is not None, anchor=image)
+               if clips and (clips / "index.json").exists() else None)
+        source = "LivePortrait idle library" if lib else f"{getattr(fh, 'display_name', 'FlashHead').split()[0]} silence"
+        if lib is None and args.cache_idle_chunks:
+            fh.lib, fh.hd = None, hd
+            enc = Session(None, fh, args).enc  # encoder only; no socket operations
+            frames = []
+            for _ in range(args.cache_idle_chunks):
+                batch = fh.step(np.zeros(fh.slice * SPF, np.float32))
+                if detail is not None and hd is None:
+                    batch = detail(batch)
+                frames.extend(batch)
+            lib, source = CachedSilentMotion(frames, enc), "FlashHead cached silent motion"
+        return detail, hd, lib, source
+
+    first = (args.image, args.hd_ref, args.idle_lib)
+    fh.avatars = None
+    avatars = Avatars(fh, args.avatars and args.avatars.resolve(), first, dress)
+    avatars.put_on(avatars.home, dress(*first))
+    if args.avatars and args.engine == "flashhead":  # FlashTalk's other ranks would have to change too: not built
+        fh.avatars = avatars
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", args.port))
@@ -564,6 +663,8 @@ def main():
         c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         n += 1
         log(f"session {n} connected")
+        if avatars.now is None:  # a change broke in the middle: back to the start picture. If that fails too, the server ends and says so
+            avatars.wear("")
         try:
             Session(c, fh, args).run()
         except Exception as e:  # noqa: BLE001  one broken session never stops the server
