@@ -4,6 +4,16 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
+## 2026-12-29 — The 2-minute call for every visitor (desktop; off by default, nothing deployed, no real call made)
+
+- **Switch:** `PUBLIC_CALLS=1`. It needs `KNOWLEDGE` (else the server does not start) and no access code (`ACCESS_OPEN=1`); on a server behind the edge proxy also `TRUST_PROXY=1`, else all visitors count as one address. `PUBLIC_CALL_S` (120), `VISITORS_FILE` (private file for the counts; empty: in memory, lost at a restart), `MAX_CALLS` (the places). Without `PUBLIC_CALLS` the page and the server are as before.
+- **Server** (`backend/uav_backend/visitors.py`): the clock starts with the first picture or the welcome; at 1:40 the sentence that sounds is finished, those after it are left out, then the goodbye of the profile; at 2:00 the server closes with code 4001 and its reason. 3 calls a day (UTC) for one browser and one address, 60 s between two calls, 5 waiting, a place is kept 30 s. The queue has a line of its own, `/ws/wait`.
+- **Kept:** counts, times and keyed hashes of addresses (salt new each day), nothing else.
+- **Page** (`frontend/src/visit/`): cards for Jarvis and Nancy, sheet, microphone check, queue, call page, page after the call and at a limit. The card says "Live voice call" when the server has no live video.
+- **Tests:** `tests.test_visitors` 69 checks with a clock of its own; `scripts/verify-visitors.mjs` 22 checks in Chrome against the real server (`tests/visitors_server.py`), calls shortened to 30 s, stand-ins for ear, voice, language model and face, five addresses through a small proxy; 174 website tests. Of the other backend modules `test_phase2_grounded` (3), `test_sales_coaching` (8) and `test_sales_motion` (1) fail with unittest in a fresh worktree; the same tests fail at `bde7019`.
+- **Weak:** people behind one address (an office, a mobile network) share the 3 calls and the minute. After the goodbye he is silent until 2:00 and hears nothing. A sentence longer than 20 s takes the place of the goodbye. Nancy's goodbye has three short sentences, not one. A visitor's start of a call counts, also when the video then fails. Other texts of the first page (Sofia, questions and answers) still speak of a voice call with Nancy only.
+- **Not tried:** a real call, a real GPU, microphone, phone, Safari or Firefox; the real pictures on the new pages; the edge proxy of the server; a call of the full 2 minutes in a browser (only with the test's clock).
+
 ## 2026-12-29 — One core for what an avatar says: cards, fixed answers, open talk (desktop; off by default, nothing deployed)
 
 - **Switch:** `KNOWLEDGE=spm` and `KNOWLEDGE_DIR=<private folder>` (it holds `spm/cards.json`, only approved cards are loaded). Without them everything is as before.

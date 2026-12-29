@@ -358,7 +358,7 @@ export function PreCall({ avatar, onBack, onJoin, videoRepliesAvailable = true, 
   );
 }
 
-function ProblemAlert({ problem, compact = false }: { problem: MediaProblem; compact?: boolean }) {
+export function ProblemAlert({ problem, compact = false }: { problem: MediaProblem; compact?: boolean }) {
   return (
     <div className={`uav-alert uav-alert--danger ${compact ? "uav-alert--compact" : ""}`} role="alert">
       <Icon name="alert" />

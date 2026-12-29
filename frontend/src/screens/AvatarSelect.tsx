@@ -7,6 +7,8 @@ import { SOFIA_CREDITS, SofiaPicture, useSofia } from "../sofia/Sofia";
 import "../home/home.css";
 
 interface Props {
+  /** The avatars of the public calls, when they are switched on. */
+  avatars?: AvatarProfile[];
   onStart: (avatar: AvatarProfile) => void;
   onHome: () => void;
   /** Opens the home page at one of its parts. */
@@ -15,7 +17,7 @@ interface Props {
   onCreate: () => void;
 }
 
-export function AvatarSelect({ onStart, onHome, onPart, onCreate }: Props) {
+export function AvatarSelect({ avatars = AVATARS, onStart, onHome, onPart, onCreate }: Props) {
   const { talk, talking, end } = useSofia();
   return (
     <div className="hm hm-choose">
@@ -25,16 +27,16 @@ export function AvatarSelect({ onStart, onHome, onPart, onCreate }: Props) {
       <main className="hm-wrap hm-choose__in" aria-labelledby="select-title">
         <p className="hm-eyebrow">Avatars</p>
         <h1 id="select-title">Who would you like to talk to?</h1>
-        <p className="hm-lead">Choose an avatar to start a live voice call. You'll check your microphone first.</p>
+        <p className="hm-lead">{avatars === AVATARS ? "Choose an avatar to start a live voice call." : "Choose an avatar to start a live call."} You'll check your microphone first.</p>
 
         <ul className="hm-people" aria-label="Available avatars">
-          {AVATARS.map((a) => (
+          {avatars.map((a) => (
             <li key={a.id} className="hm-person uav-avatar-card">
               <div className="hm-person__picture">
                 <Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar`} eager />
                 <span className="hm-chip">
                   <span className="hm-red" aria-hidden="true" />
-                  AI avatar · Voice call
+                  {avatars === AVATARS ? "AI avatar · Voice call" : "AI avatar"}
                 </span>
               </div>
               <div className="hm-person__text">
@@ -83,7 +85,7 @@ export function AvatarSelect({ onStart, onHome, onPart, onCreate }: Props) {
           </button>
         </section>
         <p className="hm-choose__foot">
-          {AVATARS.map((a) => a.name).join(", ")} and Sofia are AI avatars.{" "}
+          {avatars.map((a) => a.name).join(", ")} and Sofia are AI avatars.{" "}
           <a href={SOFIA_CREDITS} target="_blank" rel="noopener">
             Credits and licences
           </a>

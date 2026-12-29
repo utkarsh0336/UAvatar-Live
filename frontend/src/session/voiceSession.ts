@@ -92,6 +92,8 @@ export class VoiceSession implements AvatarSession {
   private gapMaxMs = 0;
   private cutTurns = new Set<number>();
   private audioDoneTurns = new Set<number>();
+  /** Public calls: of these turns only the sentence that is being said is played to its end. */
+  private lastSentence = new Set<number>();
   private lastMetrics: TurnMetrics | null = null;
   // live avatar (benchmark; active only when the backend announces it)
   readonly live: LiveAvatarPlayer | null = null;
@@ -197,6 +199,7 @@ export class VoiceSession implements AvatarSession {
     };
     ws.onclose = (ev) => {
       if (this.ended) return;
+      if (ev.code === 4001) return this.end(ev.reason || "The time is over"); // a public call ends by itself
       if (opened) {
         this.fail(ev.code === 1008 ? "The call reached its time limit. You can start a new one." : `The connection to ${this.avatarName} was lost.`);
         return;
@@ -266,6 +269,15 @@ export class VoiceSession implements AvatarSession {
           this.set("listening");
         } else this.stopTurn(Number(msg.turn_id));
         break;
+      case "clock":
+        this.emit({ type: "clock", leftS: Number(msg.left_s) || 0 });
+        break;
+      case "goodbye":
+        this.emit({ type: "goodbye" });
+        break;
+      case "finish":
+        this.finishSentence(Number(msg.turn_id));
+        break;
       case "turn_audio_done": {
         const turn = Number(msg.turn_id);
         if (this.cutTurns.has(turn)) break;
@@ -314,6 +326,7 @@ export class VoiceSession implements AvatarSession {
           state: String(msg.state) as LiveState,
           message: String(msg.message ?? ""),
           etaS: typeof msg.eta_s === "number" ? msg.eta_s : undefined,
+          aboutS: typeof msg.about_s === "number" ? msg.about_s : undefined,
           code: msg.code ? String(msg.code) : undefined,
           requestId: msg.request_id ? String(msg.request_id) : undefined,
         });
@@ -332,6 +345,7 @@ export class VoiceSession implements AvatarSession {
     if (!this.ctx || this.ended) return;
     const turn = new DataView(buf).getUint32(0, true);
     if (this.cutTurns.has(turn)) return; // queued audio from an interrupted turn is discarded
+    if (this.lastSentence.has(turn) && (this.playTurn === turn || this.held.has(turn))) return; // its last sentence is here already
     const live = this.live;
     if (live?.enabled) {
       live.noteAudioArrival(turn, (buf.byteLength - 8) / 2 / 24000);
@@ -414,6 +428,21 @@ export class VoiceSession implements AvatarSession {
         output_latency_ms: ((ctx.baseLatency || 0) + ((ctx as AudioContext & { outputLatency?: number }).outputLatency || 0)) * 1000,
       });
     }
+  }
+
+  /** The time is nearly over: the sentence that sounds now is said to its end, those after it are left out. */
+  private finishSentence(turn: number): void {
+    this.lastSentence.add(turn);
+    this.held.get(turn)?.splice(1);
+    const now = this.ctx?.currentTime ?? 0;
+    const later = this.sources.filter((s) => s.turn === turn).slice(1).filter((s) => s.startAt > now);
+    for (const s of later) {
+      s.node.onended = null;
+      s.node.stop();
+      s.node.disconnect();
+    }
+    this.sources = this.sources.filter((s) => !later.includes(s));
+    this.maybeEnded();
   }
 
   private maybeEnded(): void {

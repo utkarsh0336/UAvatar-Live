@@ -228,7 +228,7 @@ def make_handler(app: App, extra_origins: set[str]):
                 return self._body(body)
             if path == "/api/access":
                 public, cookie = {}, None
-                if v := app.visitors:
+                if v := getattr(app, "visitors", None):
                     from .visitors import contact_lines
                     browser = v.browser(self.headers.get("Cookie"))
                     cookie = v.cookie(browser)
@@ -241,7 +241,7 @@ def make_handler(app: App, extra_origins: set[str]):
                                         **({"local_video_rehearsal": True}
                                            if getattr(app.live_provider, "name", "") == "local-fixture" else {}),
                                         "calls_available": app.active < settings.max_calls, **public}, cookie=cookie)
-            if path == "/ws" or (path == "/ws/wait" and app.visitors):
+            if path == "/ws" or (path == "/ws/wait" and getattr(app, "visitors", None)):
                 if not self._allowed():
                     return self._json(401, {"error": "access code required"})
                 return self._websocket()
@@ -386,7 +386,7 @@ def make_handler(app: App, extra_origins: set[str]):
             if self.headers.get("Upgrade", "").lower() != "websocket" or not key:
                 return self._json(400, {"error": "expected websocket upgrade"})
             visit = None
-            if v := app.visitors:
+            if v := getattr(app, "visitors", None):
                 from .visitors import Refusal, Visit, wait_in_queue
                 browser, address = v.browser(self.headers.get("Cookie")), v.address(self._client())
                 if self.path.split("?", 1)[0] == "/ws/wait":

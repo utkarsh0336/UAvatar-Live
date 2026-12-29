@@ -7,6 +7,7 @@ import { Carousel, type CarouselCard } from "../home/Carousel";
 import { SiteHeader } from "../home/SiteHeader";
 import { Tabs } from "../home/Tabs";
 import { SOFIA_CREDITS, SofiaPicture, SofiaSlot, useSofia } from "../sofia/Sofia";
+import { VisitCards } from "../visit/VisitParts";
 import "../home/home.css";
 
 const NANCY = AVATARS[0];
@@ -90,6 +91,8 @@ const FAQ: { id?: string; q: string; a: string; create?: boolean }[] = [
 ];
 
 interface Props {
+  /** Calls for every visitor are switched on. */
+  visit?: { avatars: AvatarProfile[]; video: boolean; callS: number; onCall: (id: string) => void };
   onHome: () => void;
   onPart: (part: string) => void;
   /** Opens the page with all avatars. */
@@ -102,7 +105,7 @@ interface Props {
 
 type UseCase = "sales" | "teaching" | "guide";
 
-export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
+export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props) {
   const { talk, talking, end } = useSofia();
   const [use, setUse] = useState<UseCase>("sales");
   const [example, setExample] = useState<(typeof TALKS)[number]["id"]>("hello");
@@ -120,6 +123,8 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
     actionLabel: `Ask Sofia about ${a.name}`,
     onAction: () => talk(`Who is ${a.name}?`),
   });
+  // Who can be called now is not "in the making" any more.
+  const callable = new Set(visit?.avatars.map((a) => a.id));
   const cards: CarouselCard[] = [
     { id: "sofia", name: "Sofia", about: "AI avatar, live right here", chip: "Live", live: true, picture: <SofiaSlot />, icon: "mic", action: talkLabel, onAction: talking ? end : () => talk() },
     { id: "nancy", name: "Nancy", about: "AI avatar, talks about products", chip: "Voice call", live: true, picture: <Portrait avatar={NANCY} className="hm-photo" alt="Nancy, an AI avatar" />, icon: "phone", action: "Call Nancy", onAction: onCall },
@@ -129,8 +134,12 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
     { id: "own", name: "You", about: "Your own avatar, from photos", chip: "Preview", picture: <OwnArt />, icon: "plus", action: "Create yours", actionLabel: "Create your own avatar", onAction: onCreate },
     laterCard(MEERA),
     laterCard(KABIR),
-    laterCard(EITAN),
+    ...(callable.has(EITAN.id) ? [] : [laterCard(EITAN)]),
   ];
+  if (visit) {
+    const calls = visit.avatars.map((a): CarouselCard => ({ id: a.id, name: a.name, about: a.role, chip: "Live call", live: true, picture: <Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar`} />, icon: "phone", action: `Talk to ${a.name}`, onAction: () => visit.onCall(a.id) }));
+    cards.splice(1, 1, ...calls);
+  }
 
   return (
     <div className="hm" id="top">
@@ -179,6 +188,12 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
             </div>
           </div>
         </section>
+
+        {visit && (
+          <section className="hm-wrap" id="live-calls" aria-label="Live calls">
+            <VisitCards avatars={visit.avatars} video={visit.video} callS={visit.callS} onCall={visit.onCall} />
+          </section>
+        )}
 
         <section className="hm-wrap" aria-labelledby="tools-title">
           <div className="hm-ruled">
@@ -238,7 +253,7 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
           <ul className="hm-people">
             <Person name="Sofia" about="Guide on this page" chip="Live" picture={<SofiaPicture alt="Sofia, an AI avatar" />} pill="Say hello" onPill={() => talk("Hello!")} action={talkLabel} live onAction={talking ? end : () => talk()} />
             <Person name="Nancy" about="Product and sales presenter" chip="Voice call" picture={<Portrait avatar={NANCY} className="hm-photo" alt="Nancy, an AI avatar" />} pill="Who is she?" onPill={() => talk("Who is Nancy?")} action="Start a call" actionLabel="Start a call with Nancy" live onAction={onCall} />
-            {TEACHERS.map((a) => (
+            {TEACHERS.filter((a) => !callable.has(a.id)).map((a) => (
               <Person key={a.id} board name={a.name} about={a.role} chip="In the making" picture={<Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar, at a smart board`} />} pill={`Who is ${a.name}?`} onPill={() => talk(`Who is ${a.name}?`)} action="About the AI teachers" onAction={() => talk("Tell me about the AI teachers")} />
             ))}
             {PLANNED.map((a) => (
