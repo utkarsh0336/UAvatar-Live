@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Models and programs · UAvatar-Live</title>
+<style>@font-face{font-family:"Cal Sans UI";src:url("/assets/fonts/cal-sans-ui-v1.woff2") format("woff2");font-weight:400 700;font-display:swap}body{margin:0 auto;padding:40px 24px;max-width:680px;font:17px/1.6 "Cal Sans UI","Segoe UI",system-ui,sans-serif;color:#111827;background:#f8fafc}h1{font-size:32px;line-height:1.15}h2{font-size:19px;margin-top:32px}a{color:#6d28d9}li{margin-bottom:8px}</style>
+</head>
+<body>
+<p><a href="/">Back to UAvatar-Live</a></p>
+<h1>Models and programs of the calls</h1>
+<p>Everybody you can meet on this site is an AI avatar. This page names what the calls are made with. Sofia's face, voice and movement have <a href="/assets/sofia/v1/credits.html">a page of their own</a>.</p>
+<h2>Hearing you</h2>
+<ul>
+<li>faster-whisper (MIT) runs Whisper, a speech recognition model by OpenAI, in its English sizes base.en and small.en. Both converted models are under MIT; the page of the original base.en says Apache License 2.0.</li>
+<li>Silero VAD, version 6, notices when somebody speaks. It comes inside the faster-whisper package.</li>
+</ul>
+<h2>The voice</h2>
+<ul>
+<li>Kokoro-82M, version 1.0 (Apache License 2.0), run by kokoro-onnx (MIT). The voices are synthetic. The makers trained the model partly on synthetic speech of other providers, and on recordings that ask to be named: Koniwa (CC BY 3.0) and SIWIS (CC BY 4.0).</li>
+</ul>
+<h2>The answers</h2>
+<ul>
+<li>Many answers are fixed, checked sentences. For the others the server asks the language model gpt-oss-20b by OpenAI. It runs at Groq, a service outside this site, which gets the words of the conversation as text, never the sound.</li>
+</ul>
+<h2>The live picture</h2>
+<p>These programs are for video calls. A voice call does not use them.</p>
+<ul>
+<li><a href="https://github.com/Soul-AILab/SoulX-FlashHead">SoulX-FlashHead</a> by Soul AI Lab, the variant Pro, moves face and lips. The code is under the Apache License 2.0. The <a href="https://huggingface.co/Soul-AILab/SoulX-FlashHead-1_3B">page of the model</a> names the Apache License 2.0 for every part of Pro, while its licence field says “other”.</li>
+<li>With it work the Wan 2.1 VAE and <a href="https://huggingface.co/facebook/wav2vec2-base-960h">wav2vec 2.0</a> by Meta (both Apache License 2.0).</li>
+<li><a href="https://github.com/KlingAIResearch/LivePortrait">LivePortrait</a> by KwaiVGI (MIT) makes the small movements of the avatar while it is silent. They are made before the call. Its usual face finder, InsightFace, is for non-commercial research only. We did not use it.</li>
+</ul>
+<h2>Licence texts</h2>
+<ul>
+<li><a href="/assets/sofia/v1/licences/viewer-apache-2.0.txt">Apache License 2.0</a></li>
+<li><a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> and <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></li>
+</ul>
+</body>
+</html>
