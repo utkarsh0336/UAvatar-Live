@@ -87,6 +87,19 @@ class App:
             from .profiles import load
             self.profiles, self.packs = load(), {p.name: p for p in packs_from(settings)}
             log("knowledge: " + ", ".join(f"{n} with {len(p.cards)} approved cards" for n, p in self.packs.items()) + f"; avatars: {', '.join(self.profiles)}")
+        self.visitors = None
+        if settings.public_calls:
+            if not self.packs:
+                raise ValueError("PUBLIC_CALLS=1 needs KNOWLEDGE: a visitor hears approved cards only")
+            if self.gate.required:
+                log("public calls: OFF, because an access code is required (ACCESS_OPEN=1 opens the calls)")
+            else:
+                from .visitors import Visitors
+                self.visitors = Visitors(self.gate.key, settings.max_calls, settings.public_call_s, settings.visitors_file, settings.hosted, log=log)
+                log(f"public calls: ON, {settings.public_call_s} s each")
+                threading.Thread(target=self._sweep_visitors, daemon=True, name="visitors-day").start()
+                if settings.hosted and not settings.trust_proxy:
+                    log("public calls: TRUST_PROXY is off, so all visitors count as one address")
         if settings.sales_nancy:
             log("sales: Sales Nancy instructions ON (SALES_NANCY=1)")
 
@@ -105,6 +118,12 @@ class App:
                 voice = self.voices[profile.voice] = Voiced(getattr(self.tts, "tts", self.tts), profile.voice, frozenset(clean_for_speech(spoken(c.say)) for p in self.packs.values() for c in p.cards))
         voice.lay_ready(brain.fixed_lines())
         return brain, voice
+
+    def _sweep_visitors(self) -> None:
+        """At midnight the hashes of the day go, also when nobody visits."""
+        while True:
+            time.sleep(60)
+            self.visitors.tick()
 
     def _keep_warm(self, every: float) -> None:
         """After hours idle the first reply took 10 s (STT 1.8 s, TTS 6.6 s on the VPS, 2026-12-23).
@@ -208,13 +227,21 @@ def make_handler(app: App, extra_origins: set[str]):
                 self.end_headers()
                 return self._body(body)
             if path == "/api/access":
+                public, cookie = {}, None
+                if v := app.visitors:
+                    from .visitors import contact_lines
+                    browser = v.browser(self.headers.get("Cookie"))
+                    cookie = v.cookie(browser)
+                    no = v.refusal(browser, v.address(self._client())) if browser else None
+                    public = {"public_calls": {"avatars": list(app.profiles), "call_s": v.call_s, "contact": contact_lines(app.packs.values()),
+                                               "refused": no.told() if no else None}}
                 return self._json(200, {"required": app.gate.required, "ok": self._allowed(),
                                         "video_replies": app.video_renderer is not None,
                                         "live_video": app.live_provider is not None,
                                         **({"local_video_rehearsal": True}
                                            if getattr(app.live_provider, "name", "") == "local-fixture" else {}),
-                                        "calls_available": app.active < settings.max_calls})
-            if path == "/ws":
+                                        "calls_available": app.active < settings.max_calls, **public}, cookie=cookie)
+            if path == "/ws" or (path == "/ws/wait" and app.visitors):
                 if not self._allowed():
                     return self._json(401, {"error": "access code required"})
                 return self._websocket()
@@ -342,6 +369,15 @@ def make_handler(app: App, extra_origins: set[str]):
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
 
+        def _upgrade(self, key: str) -> None:
+            self.send_response(101, "Switching Protocols")
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", accept_key(key))
+            self.end_headers()
+            self.wfile.flush()
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
         def _websocket(self):
             origin = self.headers.get("Origin", "")
             if origin and origin not in origins:
@@ -349,18 +385,24 @@ def make_handler(app: App, extra_origins: set[str]):
             key = self.headers.get("Sec-WebSocket-Key")
             if self.headers.get("Upgrade", "").lower() != "websocket" or not key:
                 return self._json(400, {"error": "expected websocket upgrade"})
+            visit = None
+            if v := app.visitors:
+                from .visitors import Refusal, Visit, wait_in_queue
+                browser, address = v.browser(self.headers.get("Cookie")), v.address(self._client())
+                if self.path.split("?", 1)[0] == "/ws/wait":
+                    self._upgrade(key)
+                    self.close_connection = True
+                    return wait_in_queue(v, WebSocket(self.connection, self.rfile), self.connection, browser, address)
+                place = v.claim(browser, address)
+                if isinstance(place, Refusal):
+                    return self._json(409, {"error": "this call cannot start now", **place.told()})
+                visit = Visit(v, place)
             with app.lock:
-                if app.active >= settings.max_calls:
+                if visit is None and app.active >= settings.max_calls:
                     return self._json(409, {"error": "a call is already active"})
                 app.active += 1
             try:
-                self.send_response(101, "Switching Protocols")
-                self.send_header("Upgrade", "websocket")
-                self.send_header("Connection", "Upgrade")
-                self.send_header("Sec-WebSocket-Accept", accept_key(key))
-                self.end_headers()
-                self.wfile.flush()
-                self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                self._upgrade(key)
                 ws = WebSocket(self.connection, self.rfile)
                 log("call started")
                 conn = self.connection
@@ -381,11 +423,15 @@ def make_handler(app: App, extra_origins: set[str]):
                                     presenter=Path(app.settings.presenter_image),
                                     video_dir=Path(app.settings.video_out_dir),
                                     owner=app.gate.session_id(self.headers.get("Cookie")),
-                                    live_provider=app.live_provider, sales_store=app.sales_store, brain_for=app.brain_for)
+                                    live_provider=app.live_provider, sales_store=app.sales_store, brain_for=app.brain_for, visit=visit)
+                if visit:
+                    visit.run(conv, conn)
                 conv.run()
                 timer.cancel()
                 log("call ended")
             finally:
+                if visit:
+                    app.visitors.done(visit.place)
                 with app.lock:
                     app.active -= 1
                 self.close_connection = True

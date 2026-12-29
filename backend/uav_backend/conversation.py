@@ -137,6 +137,7 @@ class Turn:
     committed: threading.Event = field(default_factory=_set_event)
     spec_sample: int | None = None
     carry: object = None  # carried audio this turn consumed (restored if a speculative turn is dropped)
+    wrap: threading.Event = field(default_factory=threading.Event)  # end after the sentence that is being said (public calls)
     held: list = field(default_factory=list)  # messages for the caller held until commit
     reply_full: str = ""  # the complete reply text once all of it was sent (Sales Nancy: heard at playback end)
     said_core: str = ""  # Sales: the reviewed line this reply speaks (counted as heard once playback starts)
@@ -148,8 +149,9 @@ class Conversation:
     def __init__(self, ws: WebSocket, stt, tts, llm, settings, log=print, barge_in_min_ms: int = 200,
                  endpoint_silence_ms: int = 600, avatar: AvatarRenderer | None = None,
                  video_renderer=None, clips: ClipStore | None = None, presenter=None, video_dir=None,
-                 owner: str | None = None, live_provider=None, sales_store=None, brain_for=None):
+                 owner: str | None = None, live_provider=None, sales_store=None, brain_for=None, visit=None):
         self.ws = ws
+        self.visit, self.leaving = visit, False  # a public call with its clock (visitors.py); leaving: he says or has said goodbye
         self.brain_before = None  # (turn, what the core knew before it): a turn that nobody heard did not happen
         self.brain_for, self.brain = brain_for, None  # KNOWLEDGE=...: the avatar of the hello, with its cards and its voice (brain.py)
         # Sales Nancy (SALES_NANCY=1, default off): per-call meeting state; see sales.py
@@ -246,6 +248,8 @@ class Conversation:
 
     def _live_status(self, state: str, message: str, eta_s: float | None = None, **extra) -> None:
         if not self.closed:
+            if self.visit and (about := self.visit.about_s()):
+                extra["about_s"] = about  # measured in the calls before
             self.send({"type": "live_status", "state": state, "message": message, "request_id": self.live_request_id,
                        **({"eta_s": round(eta_s, 1)} if eta_s is not None else {}), **extra})
 
@@ -305,6 +309,8 @@ class Conversation:
         self.live_media_deadline = None
         self._reset_capture()
         self.awaiting_live = False
+        if self.visit:
+            self.visit.begin(self, now() - self.live_started_at)
         fixture = bool((self.live_avatar.hello or {}).get("fake"))
         self._live_status("ready", "Local video rehearsal is ready." if fixture else "Nancy's video is live.")
         self.local_voice_greeting()
@@ -524,7 +530,7 @@ class Conversation:
             self.on_hello_sales(msg)
             if self.local_name_enabled or self.brain:
                 self.caller_name = display_name(msg.get("display_name"))
-            if msg.get("mode") == "video":
+            if msg.get("mode") == "video" and not self.visit:
                 self.enable_video_mode()
             elif msg.get("mode") == "live":
                 self.enable_live_mode()
@@ -652,6 +658,8 @@ class Conversation:
                 if self.caller_name else self.flow.pick(OPENINGS))
         with self.lock:
             if self.closed or self.turn is not None:
+                if self.visit:
+                    self.visit.begin(self)  # the visitor spoke first
                 return
             self.turn_seq += 1
             turn = Turn(self.turn_seq, fallback="local_greeting")
@@ -663,11 +671,50 @@ class Conversation:
                 self.speak_stream(turn, None, fixed_reply=line)
             except Exception as exc:
                 self.log(f"local greeting unavailable: {type(exc).__name__}")
+                if self.visit:
+                    self.visit.begin(self)
                 with self.lock:
                     if self.turn is turn:
                         self.turn = None
                         self.set_state("listening")
         threading.Thread(target=greet, daemon=True).start()
+
+    # ---------- the end of a public call (visitors.py) ----------
+    def say_goodbye(self, hurry: bool) -> bool:
+        """Once, near the end. The sentence that is being said is finished first, and a visitor who speaks may finish too, unless there is no
+        more time (`hurry`). False: not yet, ask again. From the goodbye on nobody is listened to any more."""
+        with self.lock:
+            turn = self.turn
+            if turn is not None and turn.committed.is_set() and not turn.cancel.is_set():
+                if not turn.wrap.is_set():
+                    turn.wrap.set()
+                    self.send({"type": "finish", "turn_id": turn.turn_id})
+                if turn.chunks_sent or not hurry:
+                    return False
+            if turn is None and self.utter_start_sample is not None and not hurry:
+                return False
+            self.leaving = True
+            self.drop_speculative()
+            self.cancel_turn(notify=True, reason="goodbye")  # only an answer of which nothing was heard yet
+            self._reset_capture()
+            self.turn_seq += 1
+            turn = self.turn = Turn(self.turn_seq, fallback="local_goodbye")
+        self.send({"type": "goodbye"})
+        line = self.brain.profile.goodbye if self.brain else "Thank you for calling. Goodbye."
+
+        def speak() -> None:
+            try:
+                self.speak_stream(turn, None, fixed_reply=line)
+            except Exception as exc:  # noqa: BLE001 - the call ends by its clock anyway
+                self.log(f"goodbye unavailable: {type(exc).__name__}")
+        threading.Thread(target=speak, daemon=True).start()
+        return True
+
+    def finish_call(self, code: int, reason: str) -> None:
+        """The call ends by itself. The line is read on until the browser has answered, so that the reason reaches it."""
+        self.leaving = True
+        self.log(f"call finished: {reason}")
+        self.ws.close(code, reason)
 
     def _local_router(self):
         if getattr(self, "_router_llm", None) is None:
@@ -746,6 +793,8 @@ class Conversation:
                 if turn.said_text:
                     self.flow.last = turn.said_text
             elif ev == "ended" and turn.audio_done:
+                if turn.wrap.is_set():
+                    self.avatar.cancel(turn.turn_id)  # no pictures of sentences that were left out
                 turn.m["playback_ended"] = now()
                 if turn.reply_full and not turn.said_text:
                     self.flow.last = turn.reply_full  # a generated reply, for "can you repeat that?"
@@ -761,7 +810,7 @@ class Conversation:
                 self.set_state("listening")
 
     def on_audio(self, payload: bytes) -> None:
-        if not self.mic_enabled or self.awaiting_live:
+        if not self.mic_enabled or self.awaiting_live or self.leaving:
             return
         t_recv = now()
         pcm = np.frombuffer(payload, dtype="<i2").astype(np.float32) / 32768.0
@@ -954,6 +1003,8 @@ class Conversation:
     def start_turn(self, utter: np.ndarray, t_speech_end: float, voiced_ms: int = 0,
                    spec_sample: int | None = None, level_db: float | None = None) -> None:
         with self.lock:
+            if self.leaving:
+                return
             self.turn_seq += 1
             turn = Turn(self.turn_seq)
             turn.spec_sample = spec_sample
@@ -1296,7 +1347,7 @@ class Conversation:
                 if sentences is not None:
                     from .speech import clean_for_speech
                     for line in sentences:
-                        if turn.cancel.is_set():
+                        if turn.cancel.is_set() or (turn.wrap.is_set() and turn.chunks_sent):
                             break
                         turn.m.setdefault("first_text", now())
                         reply.append(line if not reply else " " + line)
@@ -1388,6 +1439,8 @@ class Conversation:
         seq = 0
         pts = 0.0  # seconds of this turn's audio already sent
         while True:
+            if turn.wrap.is_set() and turn.chunks_sent:
+                break
             local_cpu_path = self.pipeline
             try:
                 chunk = texts.get(timeout=0.05) if local_cpu_path else texts.get()
@@ -1420,7 +1473,7 @@ class Conversation:
                 turn.m["first_tts_requested"] = t0
                 turn.m["first_tts_ms"] = (now() - t0) * 1000
                 turn.m["first_tts_chars"] = len(chunk)
-            if turn.cancel.is_set():
+            if turn.cancel.is_set() or (turn.wrap.is_set() and turn.chunks_sent):
                 break
             if self.video_mode and not turn.fallback:
                 turn.video = True  # held back for the render; never played as separate audio
@@ -1445,6 +1498,8 @@ class Conversation:
                     self.avatar.begin_turn(turn.turn_id, turn.emotion)
                 self.set_state("speaking")
                 turn.m["first_audio_sent"] = now()
+                if self.visit:
+                    self.visit.begin(self)
             try:
                 self.ws.send_bytes(struct.pack("<II", turn.turn_id, seq) + pcm)
             except (OSError, ConnectionClosed):
@@ -1458,7 +1513,7 @@ class Conversation:
             seq += 1
         if self.pipeline and turn.cancel.is_set():
             return
-        producer.join(timeout=5)
+        producer.join(timeout=0 if turn.wrap.is_set() else 5)
         if not self.await_commit(turn):
             return
         if "llm_error" in turn.m and turn.chunks_sent == 0 and not turn.render_audio:
@@ -1648,7 +1703,7 @@ class Conversation:
         out["session"] = self.session_tag
         out["outcome"] = m.get("outcome") or (
             "interrupted" if m.get("interrupted") else
-            turn.fallback if turn.fallback in ("local_greeting", "local_name_reply", "local_reference_lookup") else
+            turn.fallback if turn.fallback in ("local_greeting", "local_goodbye", "local_name_reply", "local_reference_lookup") else
             f"asked_repeat:{turn.fallback}" if turn.fallback else
             "answered" if turn.chunks_sent or turn.delivered else "no_reply")
         wd = "worker:" + getattr(self, "speech_worker_device", "remote")

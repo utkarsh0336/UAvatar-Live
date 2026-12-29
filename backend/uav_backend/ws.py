@@ -104,12 +104,12 @@ class WebSocket:
         if not self.closed:
             self._send_frame(OP_BIN, data)
 
-    def close(self, code: int = 1000) -> None:
+    def close(self, code: int = 1000, reason: str = "") -> None:
         if self.closed:
             return
         self.closed = True
         try:
-            self._send_frame(OP_CLOSE, struct.pack(">H", code))
+            self._send_frame(OP_CLOSE, struct.pack(">H", code) + reason.encode("utf-8")[:120])
         except OSError:
             pass
 
