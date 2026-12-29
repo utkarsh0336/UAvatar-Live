@@ -12,30 +12,36 @@ The owner's plan for the work of now is the PDF [Avatar_Trainer_backend_prompts_
 3. Device badalna ho to likho: **device change**. Claude test karega, aaj ki file likhega, push karega aur batayega ki koi file haath se copy karni hai ya nahi.
 4. Ek time par sirf ek device. "device change" ka jawab aane ke baad hi doosra device chalao.
 
-**Laptop par yeh message Claude ko do** (sirf ek baar, 26 December 2026 ke handoff ke liye; uske baad **start** kaafi hai). Pehle `eitan-laptop.zip` laptop ke Downloads mein rakho:
+**Laptop par yeh message Claude ko do** (sirf ek baar, 29 December 2026 ke handoff ke liye; uske baad **start** kaafi hai). Pehle `live-avatars-laptop.zip` laptop ke Downloads mein rakho:
 
 ```text
-Is repo (UAvatar-Live) par aage ka kaam karo. Desktop ne 26 December 2026 ko sab kuch GitHub par daal diya hai. Ab kaam sirf is laptop par chalega.
+Is repo (UAvatar-Live) par aage ka kaam karo. Desktop ne 29 December 2026 ki shaam ko apna kaam GitHub par daal diya hai. Ab kaam sirf is laptop par chalega.
 
-1. Pehle "git status", phir "git pull --rebase origin main". Koi aisa change mile jo kisi log mein nahi likha hai, to usse chhedne se pehle mujhse poochho.
-2. worklog/START-HERE.md padho aur uska "Start" karo. Phir worklog/2026-12-26.md (aakhri hissa "Hand-over"), aur docs/avatar-trainer mein RULES.md, STATUS.md aur PLAN.md.
-3. Eitan ki private zip (eitan-laptop.zip) Downloads mein hai. Uska README.txt padho aur waise hi rakho. Purana "avatars\eitan" folder delete mat karo, alag rakh do. Zip na mile to mujhe batao aur bina uske aage badho.
-4. Saare tests chalao: python -m trainer test. Sab pass hone chahiye, tabhi aage badho.
-5. Zip ka demo\index.html kholo aur mujhe yeh paanch clips dikhao: board ki taraf mudna, class ki taraf mudna, side hatna, point karna, sawaal poochhna. Main har ek ke liye "final" ya "final nahi" bolunga. Jawab STATUS.md mein prompt 10 ki table mein likho. Jo saat clips final hain, unhe dobara kabhi mat banao. Jo final nahi hai, woh baad mein free cloud GPU par banegi. Is laptop par koi clip mat banao.
-6. Phir docs/avatar-trainer/prompts/13.md poora karo (AMD, Modal aur RunPod: ready, par use nahi). Koi machine kiraye par mat lo, koi account ya key mat banao, kharcha 0 rupaye. "Done when" ki har line sach mein try karo. Saath mein yeh bhi: haath se banayi hui machine wali jagah (amd) NVIDIA card ke saath bhi chale, taaki baad mein koi bhi free cloud GPU (jaise AceCloud) lag sake.
-7. Prompt 13 ke baad ruk jao. Estimate ki table dikhao (har jagah kitne ghante, kitne rupaye) aur batao kaunsi jagah lena chahiye. Prompt 14 se 17 meri haan, jagah aur rupaye ki limit ke bina kabhi shuru mat karo.
-8. Har poore step ke baad: tests, commit, git pull --rebase, main par push, GitHub ke checks green, phir STATUS.md aur worklog update.
-9. Repo public hai: photo, awaaz, clip, key ya private file git mein kabhi nahi. Live website ko mat chhedo.
-10. Mujhe chhote, simple Hinglish mein jawab do, time IST mein. Prompt ke baad batao: kya bana, main kaise dekhu, kya test hua, kya nahi hua.
+1. Pehle "git status". Is laptop par do adhoori local branches aur private files hain: unhe mat chhedo. Phir "git pull --rebase origin main". Koi change mile jo kisi log mein nahi likha hai, to pehle mujhse poochho.
+2. worklog/START-HERE.md padho aur "Start" karo. Phir worklog/2026-12-29.md ka aakhri hissa "Hand-over", aur docs/STATUS.md ke sabse upar wale hisse.
+3. Private zip "live-avatars-laptop.zip" Downloads mein hai. Uska README.txt padho aur waise hi rakho. Zip na mile to mujhe batao.
+4. Tests chalao: backend ke "python -m tests.<naam>", frontend mein "npm install" aur "npm test", aur "python -m trainer test".
+5. Mujhse yeh sawaal ek-ek karke poochho, main jawab dunga, khud se kuch assume mat karna:
+   a) Jarvis ki awaaz: 1, 2 ya 3 (zip mein voices\index.html)
+   b) SPM mein cards kaun approve karega
+   c) catalogue Rev04 sahi hai ya website wala Rev05
+   d) UBOSS ke cards theek hain ya nahi: naam aur phone number bol sakte hain? partner commission bol sakte hain? 30 din ka pilot kis product ke liye hai?
+   e) public call ke page ke texts theek hain ya nahi
+   f) kaam local branch par ho aur poora hone par main mein jaye: theek hai?
+6. Phir PDF (zip ke folder "papers" mein) ka Prompt 0 ka bacha hissa: Modal par kya chal raha hai, kya rakha hai, storage ka roz ka kharcha, bacha credit. Sirf dekhna. Modal par rakhe models 31 December ko delete hone ka plan hai: kuch delete hone se pehle mujhse poochho.
+7. Uske baad PDF ka Prompt 2 (chehre ki speed). Pehle cost batao aur meri haan ka intezaar karo. GPU ka ek second bhi meri haan, jagah aur limit ke bina nahi.
+8. Ek prompt poora hone par ruko aur report do. Main "next" likhunga.
+9. Repo public hai: SPM ya UBOSS ke cards, photo, awaaz, key ya limit git mein kabhi nahi. work\trial ke cards approved nahi hain, server par kabhi nahi. Live website ko mat chhedo.
+10. Mujhe chhote, simple Hinglish mein jawab do, time IST mein.
 ```
 
 ## Now
 
 | | |
 |---|---|
-| **Turn** | the laptop, since the evening of 26 December 2026; last session 29 December 2026, 08:45 to 15:16 IST |
-| **Handed over** | no: the laptop goes on. Everything that is finished is on GitHub. Before the desktop takes over, the owner writes “device change”: two unfinished pieces and private files are only on the laptop, see “Only on one device” |
-| **Next step** | On the laptop. **1. The new UI** is a design in the owner's own Claude account and changes nothing here until the owner says that it is final. All its pages are simple since 29 December 2026 and wait for the owner's word: changes, or “final”. After “final” they are built into the project. **2. Avatar Trainer, [prompt 14](../docs/avatar-trainer/STATUS.md):** all models are decided since 29 December 2026: [MODELS.md](../docs/avatar-trainer/MODELS.md). The code for its first two proofs (the faster live face, his films with AptAvatar) is written since 29 December 2026 and has not run: each run needs the owner's yes and a limit, and AptAvatar first the licence of its weights. A lesson has one fixed camera now, and only his hand writes. The turns to the board and back are the weakest movement: they need the GPU, best with the video of a real adult. Of the yes of 27 December one more round of clips and one recording of his talk are left. Only the lead session starts them, never two at once. **3. School platform:** the open tasks of the [plan](../docs/school/PLAN.md). Prompts 15 to 17 only with a new yes of the owner, a place and a limit in rupees |
+| **Turn** | the laptop, since 29 December 2026, 18:00 IST. The desktop worked from 16:30 to 18:00 beside it, on other files |
+| **Handed over** | yes, by the desktop: everything finished is on GitHub. What is only on the laptop stays there, see “Only on one device” |
+| **Next step** | On the laptop. **0. First, on the owner's word of 29 December, the live call with Jarvis and Nancy:** the private paper with the prompts 0 to 10, state in [2026-12-29.md](2026-12-29.md), “Hand-over from the desktop”. The owner starts it with the message above: first the questions, then the rest of prompt 0, then prompt 2 with a yes and a limit. **1. The new UI** is a design in the owner's own Claude account and changes nothing here until the owner says that it is final. All its pages are simple since 29 December 2026 and wait for the owner's word: changes, or “final”. After “final” they are built into the project. **2. Avatar Trainer, [prompt 14](../docs/avatar-trainer/STATUS.md):** all models are decided since 29 December 2026: [MODELS.md](../docs/avatar-trainer/MODELS.md). The code for its first two proofs (the faster live face, his films with AptAvatar) is written since 29 December 2026 and has not run: each run needs the owner's yes and a limit, and AptAvatar first the licence of its weights. A lesson has one fixed camera now, and only his hand writes. The turns to the board and back are the weakest movement: they need the GPU, best with the video of a real adult. Of the yes of 27 December one more round of clips and one recording of his talk are left. Only the lead session starts them, never two at once. **3. School platform:** the open tasks of the [plan](../docs/school/PLAN.md). Prompts 15 to 17 only with a new yes of the owner, a place and a limit in rupees |
 | **Waits for the owner** | The word about the new demo with the fixed camera. A yes with a limit for the first proof (the faster live face). Whether the makers of AptAvatar may be asked about the licence of their weights, and what to do about Vidu S3. The word about the simple pages of the design: what to change, or “final”. One question for the design that the owner answers later: does a training start at once, or only after the yes of the platform's owner? Later the choice between the old and the new try of each of the twelve clips. The six pictures of the cards, see “Only on one device” |
 
 ## Routine
@@ -103,6 +109,7 @@ Only one device works at a time. Never both. (Several sessions on that one devic
 | Laptop | key and script for the deploy of the website | a new deploy |
 | Laptop | the private folders of the trainer and of the school: Eitan's new clips, films and voice, the practice school, the signed PostgreSQL, the tools and a copy of the new design | the same state on the desktop. The code and its tests work without them |
 | Laptop | two unfinished pieces in local branches: the fifth round of his live talk (`d609663`, no reviewer has looked at it) and a nearer camera for his films (`812a33a`, no judge has looked at it) | only this work; `main` is complete without them |
+| Desktop | `live-avatars-laptop.zip` in the private folder: fact cards of SPM and UBOSS (not approved), 60 answers, voices of Jarvis, the paper | the live call with Jarvis and Nancy; the owner carries it over by hand, never through git |
 | Desktop | RTX 3050: prompts 8 to 12 and 18 of the Avatar Trainer | real work on a GPU |
 | Desktop | the avatar Eitan (pictures, poses, twelve clips, voice, the lesson) and the page to look at the clips, all in one file: `eitan-laptop.zip` (83 MB), in the private folder of the module | carried over by hand on 27 December 2026, never through git; since then the laptop has the newer state. A README in it says where it goes: `eitan` into `avatars` of the private folder of the module, after the old `eitan` there has been put aside; `demo/index.html` opens in any browser. Everything else (code, tests, prompt 13) works without it |
 | Desktop | sales library, router model and GPU speech of Nancy, outside the repository | Nancy at full speed on this PC; the live site does not need them |
