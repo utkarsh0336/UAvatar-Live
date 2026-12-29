@@ -1,5 +1,34 @@
 # Sofia
 
+## 29 December 2026 - Hissa 3, film ki tulna
+
+- Downloads mein `sofia_film` se shuru hone wali film nahi mili. Aapki chuni hui doosri tasveer aur awaaz B se das second banaye. FlashHead Pro ki har film 512 × 512 ke 250 frame ki hai. Ye taiyar namune hain. Home page par pehle wali live Sofia hi hai.
+- Is computer par `../review/part3.html` mein dono taraf film chun sakte hain. Chalao, roko, ek frame aage ya peechhe aur aadhi raftaar ki jaanch ki. FlashHead Pro ki dono filmon mein honthon ke paas neele rang ki chamak halki ki. Dono ki aakhri MP4 ki awaaz ek jaisi hai. Badi aur chhoti khidki ki recording `../review/compare1180.webm` aur `../review/compare390.webm` mein hai. Pehli baar seedhi file ke saath awaaz khaali thi. Browser mein sirf isi computer ki file se panne ko dobara khola aur dono recording awaaz ke saath phir banayi. Dono suni, poori raftaar par chalaayi aur shuru aur ant ke frame dekhe.
+- RTX 3050, 8 GB. Neeche film banane ka samay hai. Ismein shuru ki taiyari aur MP4 mein badalna nahi gina. Saadhe paanch minute ka samay sirf andaaza hai.
+
+| Namuna | Taiyari | 10 s ki film | Har 1 s ke liye | 330 s ka andaaza |
+| --- | ---: | ---: | ---: | ---: |
+| FlashHead Pro, saamne | 17.31 s | 206.69 s | 20.67 s | 1.89 ghante |
+| FlashHead Pro, paas se | 16.91 s | 204.29 s | 20.43 s | 1.87 ghante |
+
+- LongCat 1.6 ke chhote W4A8 roop ka pehla namuna 384 × 384 par 75 frame ka bana. Teen second ke liye 504.83 s lage. Is raftaar par 168.28 s prati second aur 330 s ka andaaza 15.43 ghante hai. Badi film ka samay abhi nahi maapa. Haathon aur kandhon ki harkat dikhi. Chehra thoda badalta hai.
+- Pro mein ek hi chehra, baal, kamra aur gardan bane rahe. Kuch jagah daant ek safed patti jaise dikhe. Chhote baal hilne par dhundhle hue. Aankhein aur kandhe poori tarah asli nahi lage. Paas wale mein twacha aur aankh zyada saaf hain. Dono mein rang ka bada badlaav nahi dikha. Asli insaan ki film ka lakshya abhi saabit nahi hua.
+- Rang sudhaarne se pehle dono ke har frame par MediaPipe se maap. Saamne wale mein naak ka phailaav 2.42% daayein-baayein aur 3.25% upar-neeche tha. Kandhon ka daayein-baayein 2.69% aur 1.73%. Paas wale mein naak 3.18% aur 2.94%, kandhe 3.45% aur 2.12%. Aankh ka khula hissa beech ke maap ke aadhe se kam hua to palak gini. Das second mein chaar aur chhe baar. In chhote namuno se poore 60 second, 100 P/B/M awaazon ya das anjaan logon ki jaanch poori nahi hoti.
+- 48 GB ke liye `frontend/scripts/sofia/flashtalk_48.py` taiyar hai. Alag se ijazat ke bina nahi chalegi. Ek hi card aur pehle se rakhe SoulX-FlashTalk-14B, uska code, chinese-wav2vec2-base, tasveer aur 16 kHz mono PCM16 WAV chahiye. Yeh machine nahi leti aur file nahi bhejti. Ise chalaya nahi.
+
+### Apne computer par
+
+- GitHub se sofia branch lene ke baad Windows par clone ki jad mein `py -3.12 frontend/scripts/sofia/local.py --setup` chalaayein. Agli baar --setup hata dein. Pehli baar zaroori muft files aati hain. Sthaniya panna http://127.0.0.1:5290/?session=preview par hai. Backend 8890 aur alag CPU Ollama 11634 par chalte hain. Film, awaaz ki recording aur bade model repository mein nahi hain. Live panna in filmon par nirbhar nahi hai.
+- Film ki script frontend/scripts/sofia mein hai. portrait_film.py ke liye SoulX-FlashHead ka folder, tasveer, 16 kHz mono PCM16 WAV aur clone ke baahar naya folder dein. Ijazat ke baad hi --approved. Saamne ke liye --seed 42, paas ke liye --close --seed 73. Dono ke liye --grade aur --original ke saath asli WAV di. compare_films.py se apni MP4 aur timing.json ki tulna kar sakte hain.
+- longcat_film.py ke liye ComfyUI 0.44.0 aur PedroMarinhoDev/ComfyUI-LongCat-Avatar ka 31fbd22 istemaal hua. ComfyUI aur node folder ke parent ko Python ke import raaste mein sirf isi process ke liye rakhein. Node folder ka naam --pack se dein. Model ki chhe safetensors file ek folder mein hon. Ek hi private output folder aur milte hue --seconds ke saath --stage voice, prompt aur film alag-alag chalaayein. Koi server nahi khulta.
+
+### Panne ki dobara jaanch
+
+- Taiyar jawab, nakli mic, 12 baar. Awaaz ka beech ka samay 1213 ms, seema 1070 se 1370 ms. Rukne ka beech ka samay 383 ms, seema 379 se 400 ms. Chhoti khidki mein 59.9 se 60.5 frame prati second. Awaaz se shabd pehchaanne ka samay ismein nahi hai. Naye sawaal ki alag jaanch neeche hissa 2 mein hai.
+- Awaaz ka raasta badalne par honth aur sunne ki haalat ab us waqt ki deri ka hisaab rakhti hain. Nakli deri 15 se 240 ms aur vaapas badli. Pehle sunne ki haalat 207 ms jaldi aur 240 ms der se aayi thi. Aakhri daur mein 33 aur 26 ms baad aayi. Ek hi raasta rakhne par 29 aur 33 ms baad. Asli mic aur Bluetooth ki jaanch baaki hai.
+- `../review/Sofia-Laptop.html` ko internet se alag rakh kar Chrome mein Start aur save ki jaanch ki. Desktop par RTX 3050 ki 100 tasveeron mein 90% ke liye 144 par 13.7 ms aur 256 par 17.1 ms. Usi daur mein processor par 98.6 aur 289.3 ms. Ye kit ka bina sikhaya namuna hai. Intel Iris Xe laptop ko alag maapna hai.
+- Frontend build, 166 test, `verify-sofia-speed.mjs`, `verify-sofia-live.mjs` aur `verify-sofia-latency.mjs` pass hue.
+
 ## 28 December 2026 - Hissa 2, raftaar aur sahi jawab
 
 - Panne par bolne ka ant jaldi pehchaana. Awaaz B ko taiyar panktiyon jaise hi paanch daur diye. Teen daur mein chhote shabd daba jaate the. Honth ka samay na mile to alag raftaar mein phir se bolkar usi awaaz ko maapte hain. Saari baat mein chehre ki harkat ka model ek hi baar khulta hai. Har naye jawab se pehle uski haalat saaf hoti hai. Sawaal sunte waqt pal bhar nazar neeche jaati hai. Kuch shabdon par bhaunh aur sir ka halka zor hai.
