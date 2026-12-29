@@ -309,7 +309,7 @@ export function PreCall({ avatar, onBack, onJoin, videoRepliesAvailable = true, 
                 <b>{localVideoRehearsal ? "Local video rehearsal" : "Live video call"}</b>{" "}
                 <span className="uav-muted uav-small">
                   {localVideoRehearsal
-                    ? "Test the camera, captions and interruption with real voice and a test graphic. No rendered Nancy or GPU."
+                    ? `Test the camera, captions and interruption with real voice and a test graphic. No rendered ${avatar.name} or GPU.`
                     : liveVideoAvailable
                     ? `· talk face to face; ${avatar.name} listens and answers on camera in real time. The video may need a short moment to start.`
                     : "· unavailable on this server. Voice calls use a still portrait, not animated video."}

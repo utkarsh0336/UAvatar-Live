@@ -48,6 +48,8 @@ COPY deploy/hostinger/requirements.lock /tmp/requirements.lock
 RUN pip install --no-cache-dir -r /tmp/requirements.lock
 COPY backend/uav_backend ./uav_backend
 COPY backend/tests ./tests
+# The avatars: the same files that the website is built from.
+COPY frontend/src/profiles /app/profiles
 COPY --from=web /src/frontend/dist /app/static
 COPY --from=models /models /models
 RUN useradd --uid 10001 --create-home uav && mkdir -p /data/video-replies && chown -R uav /data
@@ -57,6 +59,7 @@ ENV PYTHONUNBUFFERED=1 \
     BACKEND_HOST=0.0.0.0 \
     BACKEND_PORT=8787 \
     STATIC_DIR=/app/static \
+    AVATAR_PROFILES=/app/profiles \
     MEDIA_DIR=/data/media \
     PRESENTER_IMAGE=/data/media/nancy-portrait.png \
     VIDEO_OUT_DIR=/data/video-replies \

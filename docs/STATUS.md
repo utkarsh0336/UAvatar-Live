@@ -4,6 +4,18 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
+## 2026-12-29 — One core for what an avatar says: cards, fixed answers, open talk (desktop; off by default, nothing deployed)
+
+- **Switch:** `KNOWLEDGE=spm` and `KNOWLEDGE_DIR=<private folder>` (it holds `spm/cards.json`, only approved cards are loaded). Without them everything is as before.
+- **Profiles:** `frontend/src/profiles/<id>.json`, read by the website and the server. Nancy and Jarvis (id `eitan`, `listed: false`: not on the website yet). A copied file is a new avatar, tried with a dummy on both sides.
+- **Three lanes** (`backend/uav_backend/brain.py`, `knowledge.py`): an approved card, word for word; a fixed sentence for price, stock, delivery, other makers, use on a patient, an approval on no card, "are you a person", and a fact without a card; everything else at most two sentences of the language model, each through a guard. No card, and not the caller's name, goes to the language model. The lane is found by fixed rules, 1 ms on average.
+- **In the call:** own voice for each avatar (`voices.py`), codes and telephone numbers spoken letter by letter, long lists offered and shown as a table on the call page, a short word before an open answer, never the same twice in a row.
+- **Tests, no network:** `tests.test_brain` (made-up company, 60 questions: 56 right at first, 60 after repairs, so it is no independent check any more), `tests.test_brain_call` (20), all other backend test modules, 172 website tests.
+- **Measured** with `tests.brain_call`, one spoken call of 8 questions, processor only, free Groq model: all 8 answers right; first sound after the caller's last word 0.6 to 0.7 s for fixed answers laid ready, 2.0 to 2.4 s for cards that are said the first time. A card is kept after that.
+- **Requests to the language model:** only the open questions, one each. 1 in the call above.
+- **Weak:** the guard is a list of words. A false sentence about the company that says only "they" or "it" can pass when the question was open talk. It also drops harmless sentences about hospitals or costs.
+- **Not tried:** the real page with the real server together, a Docker build, the GPU voice (`remote_speech.py`), approved cards (none is approved yet), a person who judges the answers.
+
 ## 2026-12-25 — New first page, Sofia's new picture and answers, preview of the custom module (on `main`, joined with the two newer commits `bec5674` and `dc079cb`)
 - **What the owner asked for:** no page for a name and a code; a first page built like talking-avatar.dev in our own colours; Sofia talks more naturally, does not repeat herself and looks more real; more avatars in the cards, and the cards can be scrolled; "Create your own avatar" as a complete UI; Nancy described as what she is, a live **voice** call; a test of the whole website.
 - **First page** (`src/screens/Home.tsx`, `src/home/`): replaces `SignIn.tsx`. Its order, shapes and spacing follow the reference; texts, pictures, icons and code are our own. The reference shows customer logos, numbers and reviews; we have none, so these places show the tools we use, true facts about the site and our own measurement. The access code is asked for in a small window, and only where the server requires one and a call is started. The server itself still checks the code; the backend was not changed.

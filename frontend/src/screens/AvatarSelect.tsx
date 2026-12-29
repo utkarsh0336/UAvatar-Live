@@ -83,7 +83,7 @@ export function AvatarSelect({ onStart, onHome, onPart, onCreate }: Props) {
           </button>
         </section>
         <p className="hm-choose__foot">
-          Nancy and Sofia are AI avatars.{" "}
+          {AVATARS.map((a) => a.name).join(", ")} and Sofia are AI avatars.{" "}
           <a href={SOFIA_CREDITS} target="_blank" rel="noopener">
             Credits and licences
           </a>

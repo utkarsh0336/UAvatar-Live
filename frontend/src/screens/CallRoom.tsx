@@ -7,6 +7,7 @@ import { audioConstraints, describeMediaError, stopStream, videoConstraints, typ
 import { PreviewSession } from "../session/previewSession";
 import { liveMediaLabel } from "../session/callMediaLabel";
 import { localQaEnabled, QA_MAX_TURNS, qaReport, qaSample, type QASample } from "../session/qaMetrics";
+import type { AnswerTable } from "../session/answerTable";
 import type { AvatarSession, CallState, ReplyState, ReplyStatus, SalesSource, TurnMetrics } from "../session/types";
 import type { CallPrefs } from "./PreCall";
 
@@ -80,6 +81,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
   const [userLine, setUserLine] = useState("");
   const [avatarLine, setAvatarLine] = useState("");
   const [salesSource, setSalesSource] = useState<SalesSource>();
+  const [table, setTable] = useState<AnswerTable | null>(null);
   const [topics, setTopics] = useState<SalesSource[]>([]); // Sales topics covered, for the end-of-call summary
   const [metrics, setMetrics] = useState<TurnMetrics | null>(null);
   const [qaEnabled] = useState(() => typeof location !== "undefined" && localQaEnabled(location.href));
@@ -136,6 +138,8 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
           const topic = e.salesSource;
           if (topic) setTopics((t) => (t.includes(topic) ? t : [...t, topic]));
         }
+      } else if (e.type === "table") {
+        setTable(e);
       } else if (e.type === "metrics") {
         setMetrics(e.metrics);
         if (qaEnabled && session.capabilities.label === "Live video call" && !session.capabilities.simulated) {
@@ -187,7 +191,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
       }
       micRef.current = mic;
       setMicStream(mic);
-      session.connect({ avatarId: avatar.id, displayName, microphone: mic?.getAudioTracks()[0] ?? null });
+      session.connect({ avatarId: avatar.id, avatarName: avatar.name, displayName, microphone: mic?.getAudioTracks()[0] ?? null });
       if (prefs.cameraOn) void startCamera(prefs.cameraDeviceId ?? undefined);
     })();
     return () => {
@@ -327,7 +331,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
   // Until the session exists, assume simulated so the Preview label never flickers off.
   const simulated = session?.capabilities.simulated ?? true;
   const requestedLive = session?.capabilities.label === "Live video call";
-  const actualLiveMedia = requestedLive ? liveMediaLabel(livePainted, mediaStatus) : null;
+  const actualLiveMedia = requestedLive ? liveMediaLabel(avatar.name, livePainted, mediaStatus) : null;
   const modeLabel = session && prefs.localVideoRehearsal
     ? "Local video rehearsal"
     : actualLiveMedia?.title ?? (session ? session.capabilities.label : "Preview");
@@ -400,7 +404,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
               Back to avatars
             </button>
             {qaEnabled && qaTurns.length > 0 && (
-              <button type="button" className="uav-btn uav-btn--on-dark uav-btn--lg" onClick={() => saveTimings(qaTurns)}>
+              <button type="button" className="uav-btn uav-btn--on-dark uav-btn--lg" onClick={() => saveTimings(qaTurns, avatar.id)}>
                 Download test timings ({qaTurns.length})
               </button>
             )}
@@ -412,7 +416,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
 
   return (
     <main className={`uav-call uav-room ${stateClass}`} aria-label={`Call with ${avatar.name}`} data-state={state}>
-      <div className="uav-call__stage" ref={stageRef}>
+      <div className="uav-call__stage" ref={stageRef} tabIndex={-1}>
         <div className="uav-room__backdrop" aria-hidden="true">
           <Portrait avatar={avatar} className="uav-room__backdrop-img" alt="" />
         </div>
@@ -458,7 +462,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
             <Icon name="sparkle" size={16} />
             <span>
               {prefs.localVideoRehearsal
-                ? "Rehearsal: Nancy still photo. Inset tests streaming. "
+                ? `Rehearsal: ${avatar.name} still photo. Inset tests streaming. `
                 : actualLiveMedia
                 ? `${actualLiveMedia.detail} `
                 : `${modeLabel}: ${avatar.name} is a still portrait. `}
@@ -628,6 +632,16 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
               <span>{hasCam ? "Self-view hidden" : "Camera off"}</span>
             </div>
           )}
+          {table && (
+            <TablePanel
+              key={table.turnId}
+              table={table}
+              onClose={() => {
+                setTable(null);
+                stageRef.current?.focus({ preventScroll: true }); // the button is gone: the keyboard stays in the room
+              }}
+            />
+          )}
         </section>
 
         {liveCaptions && captionsOn && (userLine || avatarLine) && state !== "connecting" && (
@@ -674,7 +688,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
         )}
 
         <div className="uav-room__dock">
-          <div className="uav-room__dock-info">{mm}:{ss}<span aria-hidden="true">|</span>Nancy Sales</div>
+          <div className="uav-room__dock-info">{mm}:{ss}<span aria-hidden="true">|</span>{avatar.name}</div>
           <nav className="uav-controls" aria-label="Call controls">
             <div className="uav-room__main-controls">
             <ControlButton
@@ -803,15 +817,45 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
   );
 }
 
-function saveTimings(samples: QASample[]) {
+function saveTimings(samples: QASample[], avatarId: string) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(qaReport(samples), null, 2)], { type: "application/json" }));
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = "nancy-call-timings.json";
+  anchor.download = `${avatarId}-call-timings.json`;
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** The table beside a spoken answer. It lies over the picture only: captions and controls stay free. */
+function TablePanel({ table, onClose }: { table: AnswerTable; onClose: () => void }) {
+  return (
+    <div className="uav-room__table" data-testid="answer-table">
+      <button type="button" className="uav-room__table-close" onClick={onClose} aria-label="Close the table">
+        Close
+      </button>
+      <div className="uav-room__table-scroll" role="region" aria-labelledby="answer-table-title" tabIndex={0}>
+        <table>
+          <caption id="answer-table-title">{table.title}</caption>
+          <thead>
+            <tr>
+              {table.head.map((h, i) => (
+                <th key={i} scope="col">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row, i) => (
+              <tr key={i}>
+                {row.map((cell, j) => (j === 0 ? <th key={j} scope="row">{cell}</th> : <td key={j}>{cell}</td>))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }
 
 /** Captions show the latest words only, cut at a word boundary. */

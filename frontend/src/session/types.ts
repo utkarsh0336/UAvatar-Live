@@ -1,3 +1,5 @@
+import type { AnswerTable } from "./answerTable";
+
 /**
  * Avatar call session interface. The UI talks only to this interface, so the
  * preview implementation can later be swapped for the self-hosted WebRTC session
@@ -76,6 +78,8 @@ export type SalesSource = "UCXO" | "UCXO modules" | "UAvatar AI" | "UBOSS AI" | 
 export type SessionEvent =
   | { type: "state"; state: CallState; reason?: string }
   | { type: "caption"; speaker: "avatar" | "user"; text: string; final: boolean; salesSource?: SalesSource }
+  /** Shown beside the spoken answer until the next table or until the caller closes it. */
+  | ({ type: "table" } & AnswerTable)
   | { type: "remote-media"; stream: MediaStream | null }
   | { type: "metrics"; metrics: TurnMetrics }
   | { type: "notice"; text: string }
@@ -89,6 +93,8 @@ export type LiveState = "allocating" | "loading" | "connecting" | "ready" | "fai
 
 export interface ConnectOptions {
   avatarId: string;
+  /** The name for the messages of the session to the caller. */
+  avatarName: string;
   /** Local greeting name; do not put it in model prompts. */
   displayName?: string;
   /** Local microphone track to send. Null joins listen-only. */

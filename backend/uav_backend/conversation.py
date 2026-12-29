@@ -35,7 +35,7 @@ import shutil
 import struct
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -148,8 +148,10 @@ class Conversation:
     def __init__(self, ws: WebSocket, stt, tts, llm, settings, log=print, barge_in_min_ms: int = 200,
                  endpoint_silence_ms: int = 600, avatar: AvatarRenderer | None = None,
                  video_renderer=None, clips: ClipStore | None = None, presenter=None, video_dir=None,
-                 owner: str | None = None, live_provider=None, sales_store=None):
+                 owner: str | None = None, live_provider=None, sales_store=None, brain_for=None):
         self.ws = ws
+        self.brain_before = None  # (turn, what the core knew before it): a turn that nobody heard did not happen
+        self.brain_for, self.brain = brain_for, None  # KNOWLEDGE=...: the avatar of the hello, with its cards and its voice (brain.py)
         # Sales Nancy (SALES_NANCY=1, default off): per-call meeting state; see sales.py
         self.sales_enabled = bool(getattr(settings, "sales_nancy", False))
         self.caller_name = ""
@@ -518,8 +520,9 @@ class Conversation:
             if getattr(self, "hello_seen", False):
                 return
             self.hello_seen = True
+            self.meet_brain(msg.get("avatar"))
             self.on_hello_sales(msg)
-            if self.local_name_enabled:
+            if self.local_name_enabled or self.brain:
                 self.caller_name = display_name(msg.get("display_name"))
             if msg.get("mode") == "video":
                 self.enable_video_mode()
@@ -556,7 +559,53 @@ class Conversation:
     # ---------- Sales Nancy (flag SALES_NANCY) ----------
     @property
     def sales_active(self) -> bool:
-        return self.sales_enabled and self.persona == "sales"
+        return self.sales_enabled and self.persona == "sales" and self.brain is None
+
+    @property
+    def pipeline(self) -> bool:
+        """The calm way of taking turns and speaking whole sentences: the sales calls, and every avatar with a brain."""
+        return self.settings.sales_pipeline or self.brain is not None
+
+    def meet_brain(self, avatar) -> None:
+        """The page said which avatar is called: its profile, its cards and its voice are used from now on."""
+        found = self.brain_for(avatar) if self.brain_for else None
+        if found is None:
+            return
+        self.brain, voice = found
+        if self.tts is self.local_tts:  # a voice on the GPU keeps its own way (remote_speech.py)
+            self.tts = voice
+        self.local_tts = voice
+
+    def brain_turn(self, turn: Turn, text: str) -> None:
+        """One turn by the core: a card, a fixed sentence, or at most two guarded sentences of the language model."""
+        from .brain import spoken
+        if self.brain_before and self.brain_before[0].chunks_sent == 0:
+            self.brain.memory = self.brain_before[1]  # he went on speaking: that answer was never heard
+        self.brain_before = (turn, self.brain.memory)
+        self.brain.memory = replace(self.brain.memory, free=list(self.brain.memory.free))
+        said = self.brain.decide(text)
+        turn.llm.model = f"brain-{said.lane}" + (f"-{said.why}" if said.why else "")
+        self.turn_send(turn, {"type": "caption", "speaker": "user", "text": text, "final": True, "turn_id": turn.turn_id})
+        if said.table:
+            self.turn_send(turn, {"type": "table", **said.table, "turn_id": turn.turn_id})
+
+        def sentences():
+            if said.sentences:
+                yield from said.sentences
+                return
+            lead = self.brain.lead(text)
+            if lead:
+                yield lead
+            turn.m["llm_request"] = now()
+            try:
+                yield from self.brain.free(text, self.llm.stream(self.brain.messages(text), turn.cancel, turn.llm))
+            except LLMError as e:
+                self.log(f"brain: the language model did not answer ({str(e)[:80]})")
+                turn.m["llm_failed"] = True
+                yield self.brain.without_model()
+            finally:
+                turn.llm.model = "brain-free"
+        self.speak_stream(turn, None, sentences=sentences(), spoken=spoken)
 
     def on_hello_sales(self, msg: dict) -> None:
         p = msg.get("persona")
@@ -593,13 +642,13 @@ class Conversation:
                 or bool((self.live_avatar.hello or {}).get("fake")))
 
     def local_voice_greeting(self) -> None:
-        if not self.local_name_enabled or self.greeting_started:
+        if not (self.local_name_enabled or self.brain) or self.greeting_started:
             return
         self.greeting_started = True
         if self.meeting.resumed:
             return  # a reconnected call continues; no second welcome
         from .sales_flow import OPENINGS
-        line = (f"Hi {self.caller_name}, and welcome! I'm Nancy, UBOSS's AI sales avatar. How can I help you today?"
+        line = self.brain.profile.welcome(self.caller_name) if self.brain else (f"Hi {self.caller_name}, and welcome! I'm Nancy, UBOSS's AI sales avatar. How can I help you today?"
                 if self.caller_name else self.flow.pick(OPENINGS))
         with self.lock:
             if self.closed or self.turn is not None:
@@ -635,7 +684,7 @@ class Conversation:
         stage = m.preview(user_text)
         pacing = ""
         facts = None
-        if (self.settings.sales_pipeline and self.local_voice_knowledge):
+        if (self.pipeline and self.local_voice_knowledge):
             pacing = (
                 " Answer the latest question first in a short, complete sentence, about five to eight words."
                 " Make this a useful, direct answer, not a filler or a fragment. Add at most one brief"
@@ -742,7 +791,7 @@ class Conversation:
             turn = self.turn
             # The welcome counts from its first moment: at call start the caller's "hello", a noise or an
             # echo canceller that has not settled yet used to cut it off before a word was heard.
-            audible = (turn is not None and self.settings.sales_pipeline and not self.video_mode
+            audible = (turn is not None and self.pipeline and not self.video_mode
                        and (self.state == "speaking" or turn.fallback == "local_greeting"))
             if audible:
                 self.barge_hold = (turn, sample)
@@ -944,7 +993,7 @@ class Conversation:
                 pass  # the reply was complete: neither carried into the next turn nor remembered (never seen)
             elif (reason == "barge_in" and turn.utter is not None
                   and (turn.chunks_sent == 0 or "playback_started" not in turn.m
-                       or (not self.settings.sales_pipeline
+                       or (not self.pipeline
                            and now() - turn.m["playback_started"] < MERGE_WITHIN_S))):
                 # Before audible playback, preserve a thought split by an early endpoint.
                 # Once local Nancy is audible, the next utterance is a fresh interruption.
@@ -990,7 +1039,7 @@ class Conversation:
             abortable_stt = getattr(self.stt, "transcribe_cancelable", None)
             if len(utter) <= 1600:
                 tr = Transcript("")
-            elif self.settings.sales_pipeline and abortable_stt is not None:
+            elif self.pipeline and abortable_stt is not None:
                 tr = abortable_stt(pcm16, 16000, turn.cancel)
             else:
                 tr = self.stt.transcribe(pcm16, 16000)
@@ -1022,15 +1071,15 @@ class Conversation:
                 self.finish_metrics(turn)
                 return
             turn.user_text = tr.text
-            if reason is None and self.settings.sales_pipeline and _UNFINISHED.search(tr.text.strip()):
+            if reason is None and self.pipeline and _UNFINISHED.search(tr.text.strip()):
                 # "I want to know about..." : they are probably still thinking, so give them a moment first.
                 if not self.await_commit(turn):
                     return
                 turn.m["unfinished_hold_s"] = UNFINISHED_HOLD_S
                 if turn.cancel.wait(UNFINISHED_HOLD_S):
                     return  # they went on talking: this audio is carried into their next line
-            if (self.local_name_enabled and self.local_voice_knowledge
-                    and self.settings.sales_pipeline):
+            if self.brain or (self.local_name_enabled and self.local_voice_knowledge
+                              and self.pipeline):
                 from .sales_grounded import listening_cue
                 cue = listening_cue(tr.text, turn.m.get("utter_s", 0) + turn.m.get("merged_s", 0))
                 if cue:
@@ -1051,6 +1100,9 @@ class Conversation:
                 return
             if self.video_mode:
                 self.reply_state(turn, "preparing")
+            if self.brain:
+                self.brain_turn(turn, tr.text)
+                return
             if self.local_name_enabled and asks_name(tr.text):
                 turn.fallback = "local_name_reply"
                 self.turn_send(turn, {"type": "caption", "speaker": "user", "text": tr.text, "final": True,
@@ -1058,7 +1110,7 @@ class Conversation:
                 reply = f"You entered {self.caller_name}." if self.caller_name else "I don't have a name for you in this call."
                 self.speak_stream(turn, None, fixed_reply=reply)
                 return
-            if self.local_name_enabled and self.settings.sales_pipeline and self.meeting.stage != "closed":
+            if self.local_name_enabled and self.pipeline and self.meeting.stage != "closed":
                 from .sales_flow import citation, local_turn
                 hit = local_turn(tr.text, self.flow, introduced=self.introduced or self.meeting.resumed,
                                  stage=self.meeting.stage)
@@ -1074,7 +1126,7 @@ class Conversation:
                     self.speak_stream(turn, None, fixed_reply=reply)
                     return
             if (self.local_name_enabled and self.local_voice_knowledge
-                    and self.settings.sales_pipeline):
+                    and self.pipeline):
                 import os
                 from .local_sales_refs import locate, practice_topic, requested_topic
                 topic, practice = requested_topic(tr.text), practice_topic(tr.text)
@@ -1104,7 +1156,7 @@ class Conversation:
                         self.speak_stream(turn, None, fixed_reply=self._say_fresh(turn, definition))
                         return
             if (self.local_name_enabled and self.local_voice_knowledge
-                    and self.settings.sales_pipeline
+                    and self.pipeline
                     and self.settings.sales_pilot_prewarm and not self.history
                     and self.meeting.stage == "open" and not self.meeting.resumed
                     and not self.meeting.offer_cut):
@@ -1119,7 +1171,7 @@ class Conversation:
                     self.speak_stream(turn, None, fixed_reply=self._say_fresh(turn, quick))
                     return
             if (self.local_name_enabled and self.local_voice_knowledge
-                    and self.settings.sales_pipeline):
+                    and self.pipeline):
                 from .sales_coach_model import INTENT_PREFIX, RISK, coaching_intent, live_model
                 if (self.meeting.stage != "closed" and INTENT_PREFIX.match(tr.text.strip())
                         and not RISK.search(tr.text) and live_model() is not None):
@@ -1226,8 +1278,9 @@ class Conversation:
             self.set_state("listening")
 
     def speak_stream(self, turn: Turn, messages: list[dict] | None, *, fixed_reply: str | None = None,
-                     split_sentences: bool = False) -> None:
-        """Speak a streamed model reply or a local prompt/identity response."""
+                     split_sentences: bool = False, sentences=None, spoken=None) -> None:
+        """Speak a streamed model reply or a local prompt/identity response. `sentences`: whole sentences, each spoken as soon as it is there.
+        `spoken`: how a sentence is said (codes letter by letter); the caption keeps it as written."""
         texts: queue.Queue[str | None] = queue.Queue()
         reply: list[str] = []
 
@@ -1236,20 +1289,29 @@ class Conversation:
                                   "turn_id": turn.turn_id})
 
         def produce() -> None:
-            chunker = SentenceChunker(sentence_first=self.settings.sales_pipeline)
+            chunker = SentenceChunker(sentence_first=self.pipeline)
             emo = EmotionTagParser()
             decided = messages is None
             try:
-                if messages is None:
+                if sentences is not None:
+                    from .speech import clean_for_speech
+                    for line in sentences:
+                        if turn.cancel.is_set():
+                            break
+                        turn.m.setdefault("first_text", now())
+                        reply.append(line if not reply else " " + line)
+                        self.turn_send(turn, {"type": "caption", "speaker": "avatar", "text": "".join(reply), "final": False, "turn_id": turn.turn_id})
+                        texts.put(clean_for_speech(spoken(line) if spoken else line))
+                elif messages is None:
                     local_line = fixed_reply or FALLBACK_REPLY
                     reply.append(local_line)
-                    if self.settings.sales_pipeline and split_sentences:
+                    if self.pipeline and split_sentences:
                         # A generated reply is not in the speech cache: the first sentence is synthesized
                         # first, so the caller hears it while the rest is still being made.
                         from .speech import clean_for_speech
                         for c in chunker.feed(clean_for_speech(local_line)):
                             texts.put(c)
-                    elif self.settings.sales_pipeline:
+                    elif self.pipeline:
                         # These bounded local replies are known in full: synthesize once, with natural prosody.
                         from .speech import clean_for_speech
                         from .sales_flow import speech_parts
@@ -1326,7 +1388,7 @@ class Conversation:
         seq = 0
         pts = 0.0  # seconds of this turn's audio already sent
         while True:
-            local_cpu_path = self.settings.sales_pipeline
+            local_cpu_path = self.pipeline
             try:
                 chunk = texts.get(timeout=0.05) if local_cpu_path else texts.get()
             except queue.Empty:
@@ -1394,7 +1456,7 @@ class Conversation:
             self.nancy_text = " ".join(turn.spoken_text)
             turn.chunks_sent += 1
             seq += 1
-        if self.settings.sales_pipeline and turn.cancel.is_set():
+        if self.pipeline and turn.cancel.is_set():
             return
         producer.join(timeout=5)
         if not self.await_commit(turn):
@@ -1524,7 +1586,7 @@ class Conversation:
         out["llm_first_text_ms"] = ms("llm_request", "first_text")
         out["first_tts_ms"] = round(m["first_tts_ms"], 1) if "first_tts_ms" in m else None
         out["first_tts_chars"] = m.get("first_tts_chars")
-        if self.settings.sales_pipeline:
+        if self.pipeline:
             out["first_text_to_tts_ms"] = ms("first_text", "first_tts_requested")
             out["first_tts_lock_wait_ms"] = round(m["first_tts_lock_wait_ms"], 1) if "first_tts_lock_wait_ms" in m else None
             out["audio_sent_to_playout_ack_ms"] = ms("first_audio_sent", "playback_started")

@@ -1,3 +1,4 @@
+import { readTable } from "./answerTable";
 import { FRAME_MAGIC, LiveAvatarPlayer } from "./liveAvatar";
 import type { AvatarSession, CallState, ConnectOptions, LiveState, ReplyState, ReplyStatus, SessionEvent, TurnMetrics } from "./types";
 
@@ -68,6 +69,8 @@ export class VoiceSession implements AvatarSession {
   private videoPlaying = false;
   private videoInfo = { fixture: false, renderer: "" };
   private state: CallState = "idle";
+  private avatarId = "";
+  private avatarName = "the avatar";
   private listeners = new Set<(e: SessionEvent) => void>();
   private ws: WebSocket | null = null;
   private liveRequestId = "";
@@ -116,7 +119,7 @@ export class VoiceSession implements AvatarSession {
       v.playsInline = true;
       v.preload = "auto";
       v.className = "uav-room__reply-video";
-      v.setAttribute("aria-label", "Nancy's video reply");
+      v.setAttribute("aria-label", "Video reply");
       v.onplaying = () => this.onVideoPlaying();
       v.onended = () => this.onVideoEnded();
       v.onerror = () => this.onVideoError();
@@ -136,6 +139,10 @@ export class VoiceSession implements AvatarSession {
     if (this.state !== "idle") return;
     this.micEnabled = options.microphone?.enabled ?? false;
     this.hasMic = !!options.microphone && options.microphone.readyState === "live";
+    this.avatarId = options.avatarId;
+    this.avatarName = options.avatarName;
+    this.live?.canvas.setAttribute("aria-label", `${this.avatarName}, live avatar`);
+    this.videoElement?.setAttribute("aria-label", `${this.avatarName}'s video reply`);
     this.set("connecting");
     void this.start(options.microphone, options.displayName);
   }
@@ -172,9 +179,9 @@ export class VoiceSession implements AvatarSession {
       opened = true;
       // A live video call allocates a GPU: only with a usable microphone. Without one the call is voice (listen-only).
       const mode = this.mode === "live" && !this.hasMic ? "voice" : this.mode;
-      // The name the caller typed at sign-in, so Nancy can greet them by it (owner, 2026-12-23). Our server uses it
+      // The name the caller typed at sign-in, so the avatar can greet them by it (owner, 2026-12-23). Our server uses it
       // only for the welcome and "what's my name?"; it is never put in a model prompt, logged or saved.
-      ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode, display_name: displayName || undefined }));
+      ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode, avatar: this.avatarId, display_name: displayName || undefined }));
       if (mode !== this.mode) this.emit({ type: "notice", text: "No usable microphone, so video was not started." });
       if (!this.micEnabled) ws.send(JSON.stringify({ type: "mic", enabled: false }));
       // heartbeat: the server treats 30 s without any message as a lost connection (silence and mute still ping)
@@ -191,7 +198,7 @@ export class VoiceSession implements AvatarSession {
     ws.onclose = (ev) => {
       if (this.ended) return;
       if (opened) {
-        this.fail(ev.code === 1008 ? "The call reached its time limit. You can start a new one." : "The connection to Nancy was lost.");
+        this.fail(ev.code === 1008 ? "The call reached its time limit. You can start a new one." : `The connection to ${this.avatarName} was lost.`);
         return;
       }
       void this.explainRefusal().then((why) => this.fail(why));
@@ -205,11 +212,11 @@ export class VoiceSession implements AvatarSession {
       const r = await fetch("/api/access", { credentials: "same-origin" });
       const a = (await r.json()) as { required?: boolean; ok?: boolean; calls_available?: boolean };
       if (a.required && !a.ok) return "Your access has expired. Reload the page and enter the access code again.";
-      if (a.calls_available === false) return "Nancy is in another call right now. Please try again in a few minutes.";
+      if (a.calls_available === false) return `${this.avatarName} is in another call right now. Please try again in a few minutes.`;
     } catch {
       if (local) return "The voice backend isn't running. Start it with: python -m uav_backend.server (in backend/)";
     }
-    return "Couldn't connect to Nancy. Check your connection and try again.";
+    return `Couldn't connect to ${this.avatarName}. Check your connection and try again.`;
   }
 
   private onMessage(msg: Record<string, unknown>): void {
@@ -244,6 +251,11 @@ export class VoiceSession implements AvatarSession {
           final: Boolean(msg.final),
           salesSource,
         });
+        break;
+      }
+      case "table": {
+        const table = readTable(msg);
+        if (table) this.emit({ type: "table", ...table });
         break;
       }
       case "interrupt":
@@ -351,7 +363,7 @@ export class VoiceSession implements AvatarSession {
     const q = this.held.get(turn) ?? [];
     this.held.delete(turn);
     if (warn && by === "timeout" && q.length) {
-      this.emit({ type: "notice", text: "Video was delayed for this reply, so Nancy’s audio started first." });
+      this.emit({ type: "notice", text: `Video was delayed for this reply, so ${this.avatarName}’s audio started first.` });
     }
     for (const b of q) this.playAudio(b);
   }
@@ -431,7 +443,7 @@ export class VoiceSession implements AvatarSession {
     this.cutTurns.add(turn);
     const now = this.ctx?.currentTime ?? 0;
     const wasPlaying = this.playTurn === turn;
-    // A line cut off before it was really heard must not stay on screen as if Nancy had said it.
+    // A line cut off before it was really heard must not stay on screen as if the avatar had said it.
     if (!wasPlaying || now - this.playStartAt < 0.4) {
       this.emit({ type: "caption", speaker: "avatar", text: "", final: true });
     }

@@ -164,3 +164,9 @@ Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Productio
   shows "switched off"; voice keeps working).
 - Watchdog timer: `systemctl status uavatar-staging-gpu-watchdog.timer`; log `private/live-gpu/watchdog.log`.
 - Rollback: restore `backup-20261214-030811/` (compose + env) and rebuild from the previous source; the route is unchanged.
+
+## Approved cards (`KNOWLEDGE`, off by default)
+
+- `KNOWLEDGE=spm` and `KNOWLEDGE_DIR=/data/knowledge` in the private env file; mount the private folder read only, with `spm/cards.json` in it. The cards are never in the image or in git.
+- The server does not start when the pack is missing. Only cards with the status "approved" are loaded; its log says how many.
+- Before the build: `node scripts/sofia/iris.mjs` in `frontend`, else Sofia shows a still picture.

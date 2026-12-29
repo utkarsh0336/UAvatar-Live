@@ -64,7 +64,7 @@ export class LiveAvatarPlayer {
     this.canvas.width = 896;
     this.canvas.height = 448;
     this.canvas.className = "uav-room__live-canvas";
-    this.canvas.setAttribute("aria-label", "Nancy, live avatar");
+    this.canvas.setAttribute("aria-label", "Live avatar");
     this.canvas.dataset.testid = "live-avatar-canvas";
     this.g = this.canvas.getContext("2d");
   }

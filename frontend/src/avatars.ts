@@ -1,6 +1,6 @@
 /**
- * Avatar registry. Only avatars that actually exist are listed; add a profile here
- * (with its own consented portrait) to make it appear in the selection grid.
+ * Avatar registry. The avatars that can be called come from the profiles in ./profiles, the same files that the server
+ * reads. A new file there with "listed": true (and its own consented portrait) appears in the selection grid by itself.
  *
  * Portraits are private media: they are linked into public/local-media/ by
  * `npm run link-media` and are git-ignored. They are never committed.
@@ -19,19 +19,33 @@ export interface AvatarProfile {
   face: { x: number; y: number; zoom: number };
 }
 
-export const AVATARS: AvatarProfile[] = [
-  {
-    id: "nancy",
-    name: "Nancy",
-    role: "Product and sales presenter",
-    description:
-      "Nancy talks you through products and answers your questions in a natural, live voice call. You can interrupt her at any time.",
-    languages: ["English"],
-    portraitUrl: "/local-media/nancy-portrait.png",
-    portraitPosition: "50% 26%",
-    face: { x: 0.5, y: 0.27, zoom: 2.6 },
-  },
-];
+/** The part of a profile file that the website shows. The rest is for the server. */
+interface ProfileFile {
+  id: string;
+  name: string;
+  listed: boolean;
+  role: string;
+  description: string;
+  languages: string[];
+  portrait: { url: string; position: string; face: AvatarProfile["face"] };
+}
+
+const FILES = import.meta.glob<ProfileFile>("./profiles/*.json", { eager: true, import: "default" });
+
+/** Nancy comes first: she is the one whom "Start a call" on the home page calls. The others follow in the order of their file names. */
+export const AVATARS: AvatarProfile[] = Object.values(FILES)
+  .filter((p) => p.listed === true)
+  .map(({ id, name, role, description, languages, portrait }) => ({
+    id,
+    name,
+    role,
+    description,
+    languages,
+    portraitUrl: portrait.url,
+    portraitPosition: portrait.position,
+    face: portrait.face,
+  }))
+  .sort((a, b) => Number(b.id === "nancy") - Number(a.id === "nancy"));
 
 /**
  * The first AI teachers. They are still being built: the home page shows them, but nobody can call them yet.

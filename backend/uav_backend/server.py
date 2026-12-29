@@ -81,8 +81,30 @@ class App:
         self.live_provider = make_live_provider(settings, log=log)
         from .sales import SalesSessionStore
         self.sales_store = SalesSessionStore()  # in memory only: reconnect of the same call (SALES_NANCY=1)
+        self.profiles, self.packs, self.voices = {}, {}, {}
+        if settings.knowledge:
+            from .brain import packs_from
+            from .profiles import load
+            self.profiles, self.packs = load(), {p.name: p for p in packs_from(settings)}
+            log("knowledge: " + ", ".join(f"{n} with {len(p.cards)} approved cards" for n, p in self.packs.items()) + f"; avatars: {', '.join(self.profiles)}")
         if settings.sales_nancy:
             log("sales: Sales Nancy instructions ON (SALES_NANCY=1)")
+
+    def brain_for(self, avatar):
+        """The core and the voice of the avatar that the page named; None while KNOWLEDGE is off. An unknown name gets the first avatar of the page, Nancy."""
+        if not self.packs:
+            return None
+        from .brain import Brain, spoken
+        from .speech import clean_for_speech
+        from .voices import Voiced
+        profile = self.profiles.get(avatar if isinstance(avatar, str) else "") or self.profiles.get("nancy") or next(iter(self.profiles.values()))
+        brain = Brain(profile, [self.packs[n] for n in profile.knowledge if n in self.packs])
+        with self.lock:
+            voice = self.voices.get(profile.voice)
+            if voice is None:
+                voice = self.voices[profile.voice] = Voiced(getattr(self.tts, "tts", self.tts), profile.voice, frozenset(clean_for_speech(spoken(c.say)) for p in self.packs.values() for c in p.cards))
+        voice.lay_ready(brain.fixed_lines())
+        return brain, voice
 
     def _keep_warm(self, every: float) -> None:
         """After hours idle the first reply took 10 s (STT 1.8 s, TTS 6.6 s on the VPS, 2026-12-23).
@@ -359,7 +381,7 @@ def make_handler(app: App, extra_origins: set[str]):
                                     presenter=Path(app.settings.presenter_image),
                                     video_dir=Path(app.settings.video_out_dir),
                                     owner=app.gate.session_id(self.headers.get("Cookie")),
-                                    live_provider=app.live_provider, sales_store=app.sales_store)
+                                    live_provider=app.live_provider, sales_store=app.sales_store, brain_for=app.brain_for)
                 conv.run()
                 timer.cancel()
                 log("call ended")

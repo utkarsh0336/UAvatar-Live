@@ -2144,3 +2144,102 @@ select {
   .uav-room__media[data-layout="spotlight"][data-camera="off"] .uav-room__self { right: 79px; }
   .uav-room__rehearsal-tile { width: 70px; }
 }
+
+/* The table beside a spoken answer: over the picture, never over the captions or the controls. It scrolls inside itself. */
+.uav-room__table {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  right: 7px;
+  width: min(44%, 420px);
+  max-height: max(calc(100% - 100px), 110px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #45474c;
+  border-radius: 10px;
+  background: #1a1b1d;
+  color: #f5f5f6;
+  font-size: 14px;
+}
+/* The own camera picture and its button stay free too. */
+.uav-room__media[data-camera="on"] .uav-room__table {
+  max-height: max(calc(100% - 222px), 110px);
+}
+.uav-room__media[data-layout="side-by-side"] .uav-room__table {
+  right: calc(max(170px, 23%) + 17px);
+  max-height: max(calc(100% - 100px), 110px);
+}
+.uav-room__table-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.uav-room__table-scroll:focus-visible {
+  outline-offset: -3px;
+}
+.uav-room__table table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.uav-room__table caption {
+  padding: 12px 92px 10px 12px; /* the Close button lies on the right */
+  text-align: left;
+  font-weight: var(--uav-fw-bold);
+  overflow-wrap: anywhere;
+}
+.uav-room__table th,
+.uav-room__table td {
+  padding: 7px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid #393a3d;
+  overflow-wrap: anywhere;
+}
+.uav-room__table thead th {
+  position: sticky;
+  top: 0;
+  background: #2c2d30;
+  color: #d5d8de;
+  font-size: 12px;
+}
+.uav-room__table tbody th {
+  font-weight: inherit;
+}
+.uav-room__table-close {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  right: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #6b6d73;
+  border-radius: 999px;
+  background: #2c2d30;
+  color: #f5f5f6;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.uav-room__table-close:hover {
+  background: #45474c;
+}
+@media (max-width: 720px) {
+  .uav-room__table {
+    top: 44px;
+    left: 7px;
+    width: auto;
+    max-height: max(calc(100% - 130px), 110px);
+  }
+  .uav-room__media[data-camera="on"] .uav-room__table {
+    max-height: max(calc(100% - 180px), 110px);
+  }
+  .uav-room__media[data-layout="side-by-side"] .uav-room__table {
+    right: 7px;
+    max-height: max(calc(100% - max(92px, 22%) - 130px), 110px);
+  }
+  .uav-room__table-close {
+    min-height: 36px;
+  }
+}

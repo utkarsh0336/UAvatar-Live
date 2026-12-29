@@ -251,7 +251,7 @@ class KokoroTTS:
                               cancel: threading.Event | None = None) -> tuple[np.ndarray, float]:
         return self.synthesize_styled(text, cancel, rate_scale=1.0)
 
-    def synthesize_styled(self, text: str, cancel=None, *, rate_scale: float = 1.0) -> tuple[np.ndarray, float]:
+    def synthesize_styled(self, text: str, cancel=None, *, rate_scale: float = 1.0, voice: str = "") -> tuple[np.ndarray, float]:
         if rate_scale not in (1.0, 0.96, 0.97):
             raise ValueError("Unsupported speaking-rate preset")
         requested = time.perf_counter()
@@ -259,7 +259,7 @@ class KokoroTTS:
             wait_ms = (time.perf_counter() - requested) * 1000
             if not ready:
                 return np.empty(0, dtype=np.float32), wait_ms
-            audio, sr = self.k.create(speech_pronunciation(text), voice=self.voice, speed=self.speed * rate_scale, lang="en-us")
+            audio, sr = self.k.create(speech_pronunciation(text), voice=voice or self.voice, speed=self.speed * rate_scale, lang="en-us")
         self.sample_rate = sr
         return np.asarray(audio, dtype=np.float32), wait_ms
 
