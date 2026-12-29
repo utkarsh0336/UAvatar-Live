@@ -56,7 +56,7 @@ class Settings:
     live_avatar_port: int = 8790
     live_speech_port: int = 0           # GPU speech worker port (0 = keep CPU Whisper/Kokoro) for LIVE_AVATAR=musetalk
     live_label: str = "benchmark"       # label next to "AI-generated" for a static (tunnel/fake) live renderer
-    live_gpu: str = "none"              # none | runpod (on-demand pod with spending caps; needs RUNPOD_API_KEY)
+    live_gpu: str = "none"              # none | runpod | modal (a GPU on demand with spending caps; needs RUNPOD_API_KEY, or the Modal token)
     presenter_image: str = ""
     video_out_dir: str = ""
     fixture_render_delay_s: float = 3.0

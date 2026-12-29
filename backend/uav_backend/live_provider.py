@@ -4,6 +4,7 @@
                        SSH tunnel the operator opened (LIVE_AVATAR=musetalk). Never starts anything.
   RunPodLiveProvider   on-demand pod through LivePodManager (LIVE_GPU=runpod): spending caps, idle termination,
                        failure recovery. OFF unless explicitly configured.
+  ModalLiveProvider    the same with a container at Modal through ModalManager (LIVE_GPU=modal).
 """
 from __future__ import annotations
 
@@ -80,6 +81,11 @@ class RunPodLiveProvider:
         self.m.report_lost(call_id)
 
 
+class ModalLiveProvider(RunPodLiveProvider):
+    """The same four calls; the manager behind them is ModalManager."""
+    name = "modal"
+
+
 class DisabledLiveProvider:
     """Live video offered in the UI but refused with a specific reason (no key, kill switch): never allocates."""
     name = "disabled"
@@ -132,11 +138,26 @@ def make_live_provider(settings, log=print) -> LiveProvider | None:
         if cfg.limits_missing():
             log(f"live gpu: spending limits missing ({', '.join(cfg.limits_missing())}); every start is refused")
         return RunPodLiveProvider(mgr)
+    if settings.live_gpu == "modal":
+        import os
+        from pathlib import Path
+
+        from .modal_gpu import ModalCloud, ModalConfig, ModalLedger, ModalManager, hide
+        try:
+            modal_cfg = ModalConfig.from_env(lambda k, d: os.environ.get(k, d))
+            cloud = ModalCloud(modal_cfg, log=log)
+        except (GpuError, ValueError) as e:  # ValueError: a setting that is not a number
+            log(f"live gpu: disabled ({hide(str(e))})")
+            return DisabledLiveProvider("disabled")
+        if modal_cfg.limits_missing():
+            log(f"live gpu: limits missing ({', '.join(modal_cfg.limits_missing())}); every start is refused")
+        return ModalLiveProvider(ModalManager(modal_cfg, cloud, ModalLedger(Path(modal_cfg.key_dir) / "ledger.json"), log=log))
     if settings.live_avatar == "musetalk":
         return StaticLiveProvider(settings.live_avatar_port, settings.live_speech_port or None,
                                   label=settings.live_label)
     return None
 
 
-__all__ = ["GpuError", "LiveEndpoints", "LiveProvider", "StaticLiveProvider", "RunPodLiveProvider", "DisabledLiveProvider",
+__all__ = ["GpuError", "LiveEndpoints", "LiveProvider", "StaticLiveProvider", "RunPodLiveProvider", "ModalLiveProvider",
+           "DisabledLiveProvider",
            "make_live_provider"]
