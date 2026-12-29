@@ -75,6 +75,17 @@ const left = async (page) => {
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 let srv, video;
+const leases = async () => {
+  const said = new Promise((r) => video.stdout.on("data", function on(d) {
+    const m = /leases (\d+)/.exec(String(d));
+    if (m) {
+      video.stdout.off("data", on);
+      r(Number(m[1]));
+    }
+  }));
+  video.stdin.write("!leases\n");
+  return said;
+};
 try {
   srv = await server(PORT, "voice", 3);
   const a = await visitor(PORT, 1);
@@ -112,7 +123,14 @@ try {
   const at = await left(a);
   check("the goodbye comes before the end", at > 0 && at <= 20, `${at} s left`);
   check("he says the goodbye of his profile", await until(async () => (await a.locator(".vs-call__words").innerText()).includes("Thank you for calling. Goodbye."), "the goodbye", 5000));
-  await a.getByRole("heading", { name: "Thank you for the call" }).waitFor({ timeout: 25000 });
+  const saidAt = Date.now();
+  let last = at;
+  while (!(await a.getByRole("heading", { name: "Thank you for the call" }).isVisible())) {
+    if (Date.now() - saidAt > 25000) throw new Error("the call did not end");
+    last = await left(a).catch(() => last);
+    await sleep(100);
+  }
+  check("a second after his goodbye the call ends, long before the clock", last >= 8 && Date.now() - saidAt < 8000, `${last} s were left`);
   check("the call ends by itself and says why", await a.getByText("The time is over.").isVisible());
   check("the contact from the card is there, as a link", (await a.locator(".vs-contact a").first().getAttribute("href"))?.startsWith("tel:"));
   check("the other avatar is offered", (await button(a, "Talk to Nancy").count()) === 1);
@@ -175,6 +193,47 @@ try {
   await button(w, "Talk by voice now").click();
   await until(async () => (await w.locator(".vs-call").innerText()).includes("I'm Nancy"), "Nancy by voice");
   check("Talk by voice now: the call goes on by voice", (await w.locator(".vs-call").getAttribute("data-picture")) === "still");
+  await button(w, "End").click();
+
+  // The face dies in the middle of a call.
+  const x = await visitor(PORT + 10, 3);
+  await card(x, "Nancy").click();
+  await join(x);
+  await x.locator('.vs-call[data-picture="live"]').waitFor({ timeout: 20000 });
+  await until(async () => (await x.locator(".vs-call").innerText()).includes("I'm Nancy"), "Nancy's welcome with the face");
+  check("while the face is there, one GPU lease", (await leases()) === 1);
+  const before = await left(x);
+  video.stdin.write("!die\n");
+  await x.getByText("The video stopped. We go on by voice.").waitFor({ timeout: 4000 });
+  check("the face dies in the call: the page says so and shows the still picture", (await x.locator(".vs-call").getAttribute("data-picture")) === "still" && (await button(x, "Talk by voice now").count()) === 0);
+  await x.screenshot({ path: `${OUT}/12-video-stopped.png` });
+  check("the lease is given back", (await leases()) === 0);
+  await x.locator('.vs-call[data-state="listening"]').waitFor({ timeout: 9000 });
+  video.stdin.write("What sizes does the Brisk Flow come in?\n");
+  await x.evaluate((u) => window.__speak(u), `/assets/sofia/v1/${voiceFile}`);
+  check("he answers the next question by voice", await until(async () => (await x.locator(".vs-call__words").innerText()).includes("3 ml, 5 ml"), "the answer by voice", 9000));
+  check("the clock went on", (await left(x)) < before, `${before} s, then ${await left(x)} s`);
+  await button(x, "End").click();
+
+  // A cap is reached: one page still shows the card with video, the others are told.
+  const y = await visitor(PORT + 10, 4);
+  await card(y, "Nancy").click();
+  await y.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).waitFor();
+  video.stdin.write("!full\n");
+  await sleep(300);
+  await join(y);
+  await y.getByText("Video calls are full for today", { exact: true }).waitFor({ timeout: 9000 });
+  check("a cap refuses the video: the visitor reads it and gets the voice", await button(y, "Talk by voice now").isVisible());
+  await y.screenshot({ path: `${OUT}/13-full.png` });
+  await button(y, "Talk by voice now").click();
+  await until(async () => (await y.locator(".vs-call").innerText()).includes("I'm Nancy"), "Nancy by voice after the cap");
+  check("and the call begins by voice", true);
+  await button(y, "End").click();
+  await button(y, "Back to the first page").click();
+  await until(async () => (await y.locator(".vs-card").first().innerText()).includes("Live voice call with an AI avatar"), "the card with the voice call");
+  check("then the card offers the voice call", true);
+  await card(y, "Nancy").scrollIntoViewIfNeeded();
+  await y.screenshot({ path: `${OUT}/14-card-voice.png` });
   check("no error on any page", errors.length === 0, errors.join(" | "));
 } catch (e) {
   failures.push(String(e));

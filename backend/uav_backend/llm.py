@@ -13,6 +13,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Iterator, Protocol
 
+requests_sent = 0  # to Groq, since the start of the server (costs.py)
+
 Message = dict  # {"role": "system"|"user"|"assistant", "content": str}
 
 
@@ -106,6 +108,8 @@ class GroqLLM:
         )
         stats.model = self.model
         stats.request_sent_at = time.perf_counter()
+        global requests_sent
+        requests_sent += 1
         try:
             resp = urllib.request.urlopen(req, timeout=self.timeout_s)
         except urllib.error.HTTPError as e:

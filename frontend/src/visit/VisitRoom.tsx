@@ -9,7 +9,7 @@ import { ProblemAlert } from "../screens/PreCall";
 import type { AnswerTable } from "../session/answerTable";
 import { createSession } from "../session/createSession";
 import type { AvatarSession, CallState } from "../session/types";
-import { askAccess, clock, queueLine, readyLine, refusedText, waitForPlace, type PublicCalls, type Refused } from "./visit";
+import { askAccess, clock, noVideoLine, queueLine, readyLine, refusedText, VOICE_NOW, waitForPlace, type PublicCalls, type Refused } from "./visit";
 import { Contact } from "./VisitParts";
 import "./visit.css";
 
@@ -157,7 +157,7 @@ function Call({ avatar, video, stream, callS, onConnected, onOver }: { avatar: A
   const [bye, setBye] = useState(false);
   const [picture, setPicture] = useState(false);
   const [preparing, setPreparing] = useState<{ until: number | null } | null>(video ? { until: null } : null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<{ code?: string } | null>(null);
   const [lines, setLines] = useState({ you: "", avatar: "" });
   const [captions, setCaptions] = useState(true);
   const [micOn, setMicOn] = useState(true);
@@ -184,7 +184,8 @@ function Call({ avatar, video, stream, callS, onConnected, onOver }: { avatar: A
       else if (e.type === "caption") setLines((l) => (e.speaker === "user" ? { you: e.text, avatar: "" } : { ...l, avatar: e.text }));
       else if (e.type === "live-avatar" && !e.on) setPicture(false);
       else if (e.type === "live-status") {
-        setFailed(e.state === "failed");
+        setFailed(e.state === "failed" ? { code: e.code } : null);
+        if (e.state === "voice" && e.code === "lost") setNotice(VOICE_NOW);
         setPicture(e.state === "ready");
         if (e.state === "ready" || e.state === "voice" || e.state === "failed") setPreparing(null);
         else setPreparing((p) => ({ until: p?.until ?? (e.aboutS ?? e.etaS ? Date.now() + (e.aboutS ?? e.etaS ?? 0) * 1000 : null) }));
@@ -200,6 +201,12 @@ function Call({ avatar, video, stream, callS, onConnected, onOver }: { avatar: A
     // One session for one call.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(""), 8000);
+    return () => clearTimeout(id);
+  }, [notice]);
 
   const mute = () => {
     const track = stream.getAudioTracks()[0];
@@ -220,7 +227,7 @@ function Call({ avatar, video, stream, callS, onConnected, onOver }: { avatar: A
         </div>
         {waiting ? (
           <div className="vs-call__wait" role="status">
-            <p>{failed ? `${avatar.name}'s video can't start right now` : readyLine(avatar.name, ready ?? undefined)}</p>
+            <p>{failed ? noVideoLine(avatar.name, failed.code) : readyLine(avatar.name, ready ?? undefined)}</p>
             <button type="button" className="vs-btn vs-btn--main" onClick={() => session.current?.voiceOnly?.()}>Talk by voice now</button>
           </div>
         ) : (

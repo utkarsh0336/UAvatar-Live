@@ -55,6 +55,9 @@ REASONS = {
 }
 
 
+FULL = ("budget", "limits", "disabled")  # a cap or the kill switch, not a fault
+
+
 class GpuError(RuntimeError):
     """The live GPU cannot be provided right now. `code` selects the safe reason shown to the visitor."""
 
@@ -379,6 +382,19 @@ class LivePodManager:
             self.release(call_id)  # an abandoned or failed start falls under the normal 60 s idle rule
             raise
         return self.cfg.local_port
+
+    def refused_now(self) -> str:
+        """Why a cap or the kill switch would refuse a video call now (the code of the reason), else "". It changes nothing."""
+        if self._disabled():
+            return "disabled"
+        try:
+            if self.pod is None:
+                self._check_caps()
+        except GpuError as e:
+            if e.code in FULL:
+                return e.code
+        calls_today = getattr(self, "_calls_today", None)  # only Modal counts the calls of a day
+        return "budget" if calls_today and len(calls_today()) >= self.cfg.max_calls_per_day else ""
 
     def heartbeat(self, call_id: str) -> None:
         with self.lock:

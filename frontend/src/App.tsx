@@ -137,6 +137,11 @@ export function App() {
     if (now?.public_calls?.refused) open({ screen: "visit", avatarId, key: Date.now() }, route.screen === "visit");
     else setSheet(avatarId);
   };
+  /** Back to the cards. The server is asked again: meanwhile the video calls of the day may be used up. */
+  const leaveVisit = () => {
+    void askAccess<AccessInfo>().then((a) => a && setAccess(a));
+    open({ screen: "home" }, true);
+  };
   const openCall = (avatarId: string) => (calls ? void openVisit(avatarId) : locked ? setAsked(avatarId) : open({ screen: "precall", avatarId }));
 
   const avatar: AvatarProfile | undefined =
@@ -145,7 +150,7 @@ export function App() {
   let content: React.ReactNode;
   const visited = route.screen === "visit" ? visitors.find((a) => a.id === route.avatarId) : undefined;
   if (route.screen === "visit" && visited && calls) {
-    content = <VisitRoom key={route.key} avatar={visited} others={visitors.filter((a) => a !== visited)} calls={calls} video={!!access.live_video} onCall={openCall} onLeave={() => open({ screen: "home" }, true)} />;
+    content = <VisitRoom key={route.key} avatar={visited} others={visitors.filter((a) => a !== visited)} calls={calls} video={!!access.live_video} onCall={openCall} onLeave={leaveVisit} />;
   } else if (route.screen === "home" || route.screen === "visit") {
     content = <Home visit={calls && { avatars: visitors, video: !!access.live_video, callS: calls.call_s, onCall: openCall }} onHome={openHome} onPart={openHome} onStart={openAvatars} onCall={() => openCall(AVATARS[0].id)} onCreate={openCreate} />;
   } else if (route.screen === "create") {

@@ -23,6 +23,10 @@ export const queueLine = (number: number, s: number) => `You are number ${number
 /** Without a measured time, or when it has passed, no number is named. */
 export const readyLine = (name: string, s?: number) => (s && s > 0 ? `${name} is getting ready, about ${some(s, "second")}` : `${name} is getting ready`);
 
+/** Why the picture does not come. "full": a cap of the server or its switch. */
+export const noVideoLine = (name: string, code?: string) => (code === "full" ? "Video calls are full for today" : `${name}'s video can't start right now`);
+export const VOICE_NOW = "The video stopped. We go on by voice.";
+
 export function refusedText(r: Refused, name: string): { title: string; text: string } {
   switch (r.code) {
     case "day":

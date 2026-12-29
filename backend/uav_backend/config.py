@@ -88,6 +88,7 @@ class Settings:
     knowledge_dir: str = field(default="", repr=False)  # private folder, one folder for each pack with its cards.json
     public_calls: bool = False           # PUBLIC_CALLS=1: 2-minute calls for visitors without an account (visitors.py); needs KNOWLEDGE
     public_call_s: int = 120
+    costs_file: str = ""                 # private cost log, one line a day (costs.py); "": beside VISITORS_FILE or in LIVE_GPU_KEY_DIR
     visitors_file: str = ""              # counts of today (hashes, no address), private; "": in memory only
     sales_nancy: bool = False           # SALES_NANCY=1: Sales Nancy instructions + meeting state (rollback: 0)
 
@@ -192,5 +193,6 @@ def load_settings(env_path: Path | None = None) -> Settings:
         public_calls=get("PUBLIC_CALLS", "0").strip().lower() in ("1", "true", "yes", "on"),
         public_call_s=max(30, int(get("PUBLIC_CALL_S", "120"))),
         visitors_file=get("VISITORS_FILE", ""),
+        costs_file=get("COSTS_FILE", ""),
         sales_nancy=get("SALES_NANCY", "0").strip().lower() in ("1", "true", "yes", "on"),
     )
