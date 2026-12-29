@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from uav_backend.config import Settings
+from uav_backend.gpu_manager import GpuError
 from uav_backend.live_provider import StaticLiveProvider
 from uav_backend.llm import FixtureLLM
 from uav_backend.local_video_fixture import JPEG_NAMES, start_fixture
@@ -46,6 +47,47 @@ class Voice:
     def synthesize(self, text):
         n = int(24000 * min(4.0, 0.05 * len(text)))
         return (0.05 * np.sin(np.arange(n) * 2 * np.pi * 180 / 24000)).astype("float32")
+
+
+class Face(StaticLiveProvider):
+    """The test picture, with a lease, a cap ("!full") and an end in the middle of a call ("!die")."""
+
+    def __init__(self, server):
+        super().__init__(server.server_address[1], None, label="rehearsal")
+        self.m, self.full, self.leases, self.lines = self, "", set(), []
+        take = server.process_request
+
+        def process_request(line, address):
+            self.lines.append(line)
+            take(line, address)
+        server.process_request = process_request
+
+    def refused_now(self):
+        return self.full
+
+    def open(self, call_id, on_status, cancel=None):
+        if self.full:
+            raise GpuError("daily cap (test)", self.full)
+        ep = super().open(call_id, on_status, cancel)
+        self.leases.add(call_id)
+        return ep
+
+    def close(self, call_id):
+        self.leases.discard(call_id)
+
+    lost = close
+
+    def order(self, word):
+        if word == "!full":
+            self.full = "budget"
+        elif word == "!die":
+            for line in self.lines:
+                try:
+                    line.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+        elif word == "!leases":
+            print(f"leases {len(self.leases)}", flush=True)
 
 
 def pictures(folder: Path) -> None:
@@ -108,14 +150,17 @@ def main() -> None:
         if kind == "video":
             pictures(Path(d))
             os.environ["LIVE_FAKE_START_S"] = os.environ.get("LIVE_FAKE_START_S", "3")
-            app.live_provider = StaticLiveProvider(start_fixture(Path(d)).server_address[1], None, label="rehearsal")
+            app.live_provider = Face(start_fixture(Path(d)))
         srv = serve(app.settings, app, {f"http://127.0.0.1:{port + n}" for n in range(6)})
         for n in range(1, 6):
             visitor(port + n, port, f"203.0.113.{n}")
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         print("ready", flush=True)
         for line in io.TextIOWrapper(sys.stdin.buffer, "utf-8"):
-            HEARD.append(line.strip())
+            if line.startswith("!"):
+                app.live_provider.order(line.strip())
+            else:
+                HEARD.append(line.strip())
         srv.shutdown()
 
 

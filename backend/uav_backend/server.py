@@ -100,6 +100,13 @@ class App:
                 threading.Thread(target=self._sweep_visitors, daemon=True, name="visitors-day").start()
                 if settings.hosted and not settings.trust_proxy:
                     log("public calls: TRUST_PROXY is off, so all visitors count as one address")
+        from .costs import Costs, where
+        self.costs = None
+        if file := where(settings):
+            self.costs = Costs(file, getattr(getattr(self.live_provider, "m", None), "ledger", None), log=log)
+            self.costs.run()
+        elif settings.public_calls or settings.live_gpu in ("runpod", "modal"):
+            log("costs: no log is kept (COSTS_FILE)")
         if settings.sales_nancy:
             log("sales: Sales Nancy instructions ON (SALES_NANCY=1)")
 
@@ -227,9 +234,10 @@ def make_handler(app: App, extra_origins: set[str]):
                 self.end_headers()
                 return self._body(body)
             if path == "/api/access":
-                public, cookie = {}, None
+                public, cookie, video = {}, None, app.live_provider is not None
                 if v := getattr(app, "visitors", None):
-                    from .visitors import contact_lines
+                    from .visitors import contact_lines, video_full
+                    video = video and not video_full(app.live_provider)
                     browser = v.browser(self.headers.get("Cookie"))
                     cookie = v.cookie(browser)
                     no = v.refusal(browser, v.address(self._client())) if browser else None
@@ -237,7 +245,7 @@ def make_handler(app: App, extra_origins: set[str]):
                                                "refused": no.told() if no else None}}
                 return self._json(200, {"required": app.gate.required, "ok": self._allowed(),
                                         "video_replies": app.video_renderer is not None,
-                                        "live_video": app.live_provider is not None,
+                                        "live_video": video,
                                         **({"local_video_rehearsal": True}
                                            if getattr(app.live_provider, "name", "") == "local-fixture" else {}),
                                         "calls_available": app.active < settings.max_calls, **public}, cookie=cookie)
@@ -385,7 +393,7 @@ def make_handler(app: App, extra_origins: set[str]):
             key = self.headers.get("Sec-WebSocket-Key")
             if self.headers.get("Upgrade", "").lower() != "websocket" or not key:
                 return self._json(400, {"error": "expected websocket upgrade"})
-            visit = None
+            visit = conv = None
             if v := getattr(app, "visitors", None):
                 from .visitors import Refusal, Visit, wait_in_queue
                 browser, address = v.browser(self.headers.get("Cookie")), v.address(self._client())
@@ -432,6 +440,8 @@ def make_handler(app: App, extra_origins: set[str]):
             finally:
                 if visit:
                     app.visitors.done(visit.place)
+                if conv and getattr(app, "costs", None) and (visit is None or visit.place.began is not None):
+                    app.costs.call(conv.video_s)
                 with app.lock:
                     app.active -= 1
                 self.close_connection = True

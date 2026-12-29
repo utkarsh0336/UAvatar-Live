@@ -171,6 +171,12 @@ Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Productio
 - The server does not start when the pack is missing. Only cards with the status "approved" are loaded; its log says how many.
 - Before the build: `node scripts/sofia/iris.mjs` in `frontend`, else Sofia shows a still picture.
 
+## The 2-minute call for every visitor (`PUBLIC_CALLS`, off by default)
+
+- Private env file: `PUBLIC_CALLS=1`, `ACCESS_OPEN=1`, `KNOWLEDGE`, `KNOWLEDGE_DIR`, `TRUST_PROXY=1` (behind the edge proxy), `PUBLIC_CALL_S`, `MAX_CALLS`, `VISITORS_FILE` (private, in a mounted folder).
+- **`COSTS_FILE`:** the private cost log, one line a day. Without it: `costs.jsonl` beside `VISITORS_FILE`, or in `LIVE_GPU_KEY_DIR`. Keep it in a mounted folder that is not served.
+- Read it: `python -m uav_backend.costs` in the container, with the same settings. Fill in Modal's bill: `python -m uav_backend.costs bill YYYY-MM-DD DOLLARS`.
+
 ## Live video with a GPU at Modal (`LIVE_GPU=modal`): code only, never run at Modal, not deployed
 
 It works only from a checkout of the repository today: the Docker image does not hold what it needs (see `docs/STATUS.md`).

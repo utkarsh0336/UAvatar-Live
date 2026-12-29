@@ -151,6 +151,9 @@ class Conversation:
                  video_renderer=None, clips: ClipStore | None = None, presenter=None, video_dir=None,
                  owner: str | None = None, live_provider=None, sales_store=None, brain_for=None, visit=None):
         self.ws = ws
+        self.goodbye_done = False  # the goodbye of a public call was heard to its end, or could not be said
+        self.video_since: float | None = None  # since when the caller sees the live picture
+        self.video_s = 0.0  # seconds of live picture in this call (costs.py)
         self.visit, self.leaving = visit, False  # a public call with its clock (visitors.py); leaving: he says or has said goodbye
         self.brain_before = None  # (turn, what the core knew before it): a turn that nobody heard did not happen
         self.brain_for, self.brain = brain_for, None  # KNOWLEDGE=...: the avatar of the hello, with its cards and its voice (brain.py)
@@ -254,8 +257,13 @@ class Conversation:
                        **({"eta_s": round(eta_s, 1)} if eta_s is not None else {}), **extra})
 
     def _live_fail(self, code: str, detail: str) -> None:
-        from .gpu_manager import REASONS
+        from .gpu_manager import FULL, REASONS
         self.log(f"live video failed [{self.live_request_id}] {code}: {detail}")
+        if self.visit and self.live_provider and code != "lost":  # `lost` gives it back itself
+            self.live_provider.close(self.session_tag)  # a visitor cannot try again in this call: no GPU waits for him
+        if self.visit and code in FULL:
+            self._live_status("failed", "Video calls are full for today", code="full")
+            return
         self._live_status("failed", REASONS.get(code, REASONS["provider"]), code=code)
 
     def _live_worker(self, rid: str, cancel: threading.Event) -> None:
@@ -309,6 +317,7 @@ class Conversation:
         self.live_media_deadline = None
         self._reset_capture()
         self.awaiting_live = False
+        self.video_since = now()
         if self.visit:
             self.visit.begin(self, now() - self.live_started_at)
         fixture = bool((self.live_avatar.hello or {}).get("fake"))
@@ -382,6 +391,12 @@ class Conversation:
         self.log(f"live video on: {client.name} ({label or 'production'}); "
                  f"speech={('worker:' + self.speech_worker_device) if stt is not self.local_stt else 'local cpu'}")
 
+    def _video_ends(self) -> None:
+        with self.lock:
+            if self.video_since is not None:
+                self.video_s += now() - self.video_since
+                self.video_since = None
+
     def _drop_live(self, why: str, notify: bool = True) -> None:
         with self.lock:
             client, self.live_avatar = self.live_avatar, None
@@ -393,10 +408,20 @@ class Conversation:
             self.stt, self.tts = self.local_stt, self.local_tts
         if client is None:
             return
+        self._video_ends()
         client.close()
         self.send({"type": "avatar", "live": False})
         self.log(f"live video off [{self.live_request_id}]: {why}")
         if not notify:
+            return
+        if self.visit and not self.awaiting_live:
+            # A public call goes on by voice at once: what he is saying is said to its end, and the clock goes on.
+            self.live_requested = False
+            self.live_cancel.set()
+            self._live_status("voice", "The video stopped. We go on by voice.", code="lost")
+            if self.live_provider:
+                self.live_provider.lost(self.session_tag)
+                self.live_provider.close(self.session_tag)
             return
         # Lost during the call: Nancy pauses (no silent switch to voice) and the caller chooses what to do.
         self.cancel_turn(notify=True)
@@ -491,6 +516,7 @@ class Conversation:
             self.closed = True
             self.cancel_turn(notify=False)
             self.live_cancel.set()
+            self._video_ends()
             if self.live_avatar:
                 self.log("live avatar: relayed %d frames, rtt %s" % (self.live_avatar.frames_relayed,
                                                                      self.live_avatar.rtt_summary()))
@@ -705,8 +731,11 @@ class Conversation:
         def speak() -> None:
             try:
                 self.speak_stream(turn, None, fixed_reply=line)
+                if not turn.chunks_sent:
+                    self.goodbye_done = True
             except Exception as exc:  # noqa: BLE001 - the call ends by its clock anyway
                 self.log(f"goodbye unavailable: {type(exc).__name__}")
+                self.goodbye_done = True
         threading.Thread(target=speak, daemon=True).start()
         return True
 
@@ -808,6 +837,8 @@ class Conversation:
                 self.finish_metrics(turn)
                 self.turn = None
                 self.set_state("listening")
+                if turn.fallback == "local_goodbye":
+                    self.goodbye_done = True
 
     def on_audio(self, payload: bytes) -> None:
         if not self.mic_enabled or self.awaiting_live or self.leaving:

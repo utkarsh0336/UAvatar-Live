@@ -230,13 +230,28 @@ def the_clock() -> None:
     conv.start_turn(np.zeros(16000, "float32"), time.perf_counter())
     visit.step(conv)
     check(len(spoke(conv)) == say_n and conv.turn.fallback == "local_goodbye", "after it nothing is heard or said any more, and it is said once")
-    heard(conv, conv.turn)
     c.t += 19.9
     visit.step(conv)
-    check(conv.ws.closed is None, "1:59.9: the call is still there")
+    check(conv.ws.closed is None, "1:59.9, and the page did not say that the goodbye was heard: the call is still there")
     c.t += 0.1
     visit.step(conv)
     check(conv.ws.closed == (4001, "The time is over"), "2:00: the call ends by itself, with its reason")
+    c, v, visit, conv, stt = talk()
+    welcome(conv)
+    c.t += 100
+    visit.step(conv)
+    until(lambda: conv.turn and conv.turn.audio_done, "the second goodbye")
+    c.t += 2
+    visit.step(conv)
+    check(conv.ws.closed is None, "while the goodbye sounds the call stays")
+    heard(conv, conv.turn)
+    visit.step(conv)
+    c.t += 0.9
+    visit.step(conv)
+    check(conv.ws.closed is None, "0.9 s after it: not yet")
+    c.t += 0.1
+    visit.step(conv)
+    check(conv.ws.closed == (4001, "The time is over"), "one second after his goodbye the call ends, with the same reason as at 2:00")
     for name in ("live",):
         c, v, visit, conv, stt = talk()
         conv.live_started_at = time.perf_counter() - 12
@@ -385,6 +400,8 @@ def over_the_wire() -> None:
             check(srv.app.active == 0, "a closed tab gives the place back at once")
             check(ask("203.0.113.50", ca)[0]["public_calls"]["refused"]["code"] == "gap", "the first has to wait a minute")
             check("203.0.113" not in "\n".join(log) + (Path(d) / "v.json").read_text("utf-8"), "no address in the log, none on the disk")
+            cost = [json.loads(x) for x in (Path(d) / "costs.jsonl").read_text("utf-8").splitlines()]
+            check([x["calls"] for x in cost] == [1] and "203.0.113" not in str(cost), "the cost log has the call of the day, and no address")
             srv.shutdown()
             off = Settings(port=0, knowledge="spm", knowledge_dir=d)
             check(App(off, FakeSTT(), Mouth(), FixtureLLM()).visitors is None, "without PUBLIC_CALLS nothing of this is there")

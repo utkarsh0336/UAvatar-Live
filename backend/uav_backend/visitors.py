@@ -22,6 +22,7 @@ COOKIE = "uav_visitor"
 COOKIE_S = 2 * 86400
 PER_DAY, GAP_S, WAITING, KEEP_S = 3, 60, 5, 30
 GOODBYE_BEFORE_END_S = 20   # 1:40 of 2:00
+AFTER_GOODBYE_S = 1         # from the end of his goodbye to the end of the call
 LAST_CHANCE_S = 8           # so long before the end he says goodbye, even if the visitor is still speaking
 NO_START_S = 600            # a place without a first picture or a welcome is given back after this
 BETWEEN_S = 10              # from one call to the next, for the time that the queue is told
@@ -242,6 +243,7 @@ class Visit:
         self.v, self.place = visitors, place
         self.call_s, self.goodbye_at = visitors.call_s, max(1.0, visitors.call_s - GOODBYE_BEFORE_END_S)
         self.said = self.over = False
+        self.bye_ended: float | None = None
 
     def begin(self, conv, video_after_s: float | None = None) -> None:
         with self.v.lock:
@@ -265,7 +267,9 @@ class Visit:
                 conv.finish_call(OVER, "The call did not start")
             return
         gone = now - self.place.began
-        if gone >= self.call_s:
+        if self.said and self.bye_ended is None and conv.goodbye_done:
+            self.bye_ended = now
+        if gone >= self.call_s or (self.bye_ended is not None and now - self.bye_ended >= AFTER_GOODBYE_S):
             self.over = True
             conv.finish_call(OVER, "The time is over")
         elif gone >= self.goodbye_at and not self.said:
@@ -321,6 +325,12 @@ def wait_in_queue(visitors: Visitors, ws, conn, browser: str | None, address: st
     finally:
         stop.set()
         visitors.leave(browser)
+
+
+def video_full(provider) -> bool:
+    """A cap or the kill switch refuses video now: the page offers the voice call."""
+    ask = getattr(getattr(provider, "m", None), "refused_now", None)
+    return getattr(provider, "name", "") == "disabled" or bool(ask and ask())
 
 
 def contact_lines(packs, limit: int = 4) -> list[str]:
