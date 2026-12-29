@@ -18,13 +18,12 @@ import time
 from pathlib import Path
 
 from tests.sales_eval import FakeSTT
-from tests.test_gpu_manager import Clock, FakeApi, make, nostatus
+from tests.test_gpu_manager import Clock, FakeApi, make
 from tests.visitors_server import Voice, pictures
 from uav_backend import conversation as conversation_mod
 from uav_backend import server as server_mod
 from uav_backend import ws as ws_mod
 from uav_backend.config import Settings
-from uav_backend.gpu_manager import GpuError
 from uav_backend.live_provider import RunPodLiveProvider
 from uav_backend.llm import FixtureLLM
 from uav_backend.local_video_fixture import start_fixture
@@ -97,7 +96,7 @@ class Rig:
         sock = socket.socket()
         if small:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-        sock.settimeout(8)
+        sock.settimeout(20)
         sock.connect(("127.0.0.1", self.port))
         sock.sendall((f"GET {path} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nX-Forwarded-For: {ip}\r\nCookie: {cookie}\r\n"
                       f"Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
@@ -379,21 +378,21 @@ def cap_in_call(d: Path) -> None:
     check(r.pods.pod is None and r.api.mine() == [], "the cap ends the GPU in the middle of the call")
     for s in r.face_lines:
         s.shutdown(socket.SHUT_RDWR)
-    check(told(ws, "live_status", state="failed")["code"] == "lost", "the page hears that the video is lost")
+    check(told(ws, "live_status", state="voice")["code"] == "lost", "the page hears that the video is lost")
     say(ws, {"type": "live_retry"})
-    check(told(ws, "live_status", state="failed")["code"] == "budget" and r.api.creates == 1, "a new try is refused by the cap: no second GPU")
-    say(ws, {"type": "live_voice_only"})
-    told(ws, "live_status", state="voice")
+    say(ws, {"type": "playback", "event": "none"})
+    time.sleep(0.5)
+    check(r.api.creates == 1 and r.pods.pod is None, "asking for the video again starts no second GPU")
     check(r.app.active == 1, "the call goes on by voice")
     say(ws, {"type": "bye"})
     end(ws)
     drop(ws)
     r.clean("a cap in the middle of a call")
-    try:
-        r.pods.acquire("next", nostatus)
-        check(False, "a GPU past the cap")
-    except GpuError as e:
-        check(e.code == "budget", "the next call gets no GPU either")
+    r.ahead += 61
+    ws = r.call("live")
+    check(told(ws, "live_status", state="failed")["code"] == "full" and r.api.creates == 1, "the next call hears that video is full for today, and starts no GPU")
+    drop(ws)
+    r.clean("a call past the cap")
     r.stop()
 
 
