@@ -1,8 +1,9 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { use as given, useState, type CSSProperties, type ReactNode } from "react";
 import { AVATARS, PLANNED, TEACHERS, type AvatarProfile } from "../avatars";
 import { Brand, Portrait } from "../components/Brand";
 import { Icon, type IconName } from "../components/Icon";
 import { OwnArt, WaveArt } from "../home/art";
+import { Calls, type CallTexts } from "../home/calls";
 import { Carousel, type CarouselCard } from "../home/Carousel";
 import { SiteHeader } from "../home/SiteHeader";
 import { Tabs } from "../home/Tabs";
@@ -71,22 +72,22 @@ const TALKS: { id: "hello" | "cut" | "pages"; label: string; lines: [who: "Sofia
   },
 ];
 
-const FAQ: { id?: string; q: string; a: string; create?: boolean }[] = [
+const faq = (t: CallTexts): { id?: string; q: string; a: string; create?: boolean }[] => [
   { q: "What is UAvatar?", a: "UAvatar lets you talk to AI avatars in real time. You speak, the avatar answers aloud, and you can cut in whenever you like." },
-  { q: "Who can I talk to today?", a: "Two avatars. Sofia is the guide on this page. Nancy is a product and sales presenter, and you reach her with a live voice call." },
+  { q: "Who can I talk to today?", a: t.faqWho },
   { q: "Is Sofia a real person?", a: "No. Sofia is an AI-made character, and she is not made after a real person. Your browser draws her face, and a computer made her voice." },
   { q: "What can Sofia answer?", a: "Sofia has prepared answers about this site. With live answers on, she can also answer other questions in English. A small AI on our server helps her and can make mistakes." },
-  { q: "How do I call Nancy?", a: "Press “Start a call”, choose Nancy and test your microphone. Then join. It is a live voice call: you see her picture, and she listens and answers aloud. A camera is optional and only shows you yourself. On a private copy of this site, the call also asks for an access code." },
-  { q: "What does it cost?", a: "Talking to Sofia is free, without an account and without a time limit. The prices for everything else are not set yet." },
-  { q: "Can I interrupt the avatars?", a: "Yes, at any time. Just start to speak: she stops, listens and answers. With Sofia you can also say “go on”, and she continues where she was." },
+  { q: t.faqHowTitle, a: t.faqHow },
+  { q: "What does it cost?", a: t.faqCost },
+  { q: "Can I interrupt the avatars?", a: t.faqInterrupt },
   { q: "Which languages do they speak?", a: "English for now. Hebrew and Arabic are planned for the AI teachers." },
   { q: "Which browsers work?", a: "Speaking to Sofia works in Chrome, Edge and Safari. In other browsers you type your question, and she still answers aloud." },
   {
     id: "faq-privacy",
     q: "What happens to my voice?",
-    a: "With live answers on, our server receives new questions and up to eight recent exchanges. We do not save your talk with Sofia. Your browser turns your voice into text, and some browsers, Chrome for example, use an online service of their maker for that. The microphone is open only during a talk. In a call with Nancy, your voice goes to the UAvatar server, because it has to understand you to answer.",
+    a: `With live answers on, our server receives new questions and up to eight recent exchanges. We do not save your talk with Sofia. Your browser turns your voice into text, and some browsers, Chrome for example, use an online service of their maker for that. The microphone is open only during a talk. ${t.faqVoice}`,
   },
-  { q: "When do the AI teachers come?", a: "There is no date yet. The first two, Noa and Eitan, are still being built. They start with schools in Israel, first in English, then in Hebrew and Arabic." },
+  { q: "When do the AI teachers come?", a: t.faqTeachers },
   { q: "Can I get an avatar of my own?", a: "That is planned: you give us photos, and they become an avatar that can teach. The training isn't open yet and has no price, but you can already try every step as a preview.", create: true },
 ];
 
@@ -107,6 +108,7 @@ type UseCase = "sales" | "teaching" | "guide";
 
 export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props) {
   const { talk, talking, end } = useSofia();
+  const t = given(Calls);
   const [use, setUse] = useState<UseCase>("sales");
   const [example, setExample] = useState<(typeof TALKS)[number]["id"]>("hello");
   const talkLabel = talking ? "End the talk" : "Talk to Sofia";
@@ -124,18 +126,19 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
     onAction: () => talk(`Who is ${a.name}?`),
   });
   // Who can be called now is not "in the making" any more.
-  const callable = new Set(visit?.avatars.map((a) => a.id));
+  const taken = new Set(visit?.avatars.map((a) => a.id));
   const cards: CarouselCard[] = [
     { id: "sofia", name: "Sofia", about: "AI avatar, live right here", chip: "Live", live: true, picture: <SofiaSlot />, icon: "mic", action: talkLabel, onAction: talking ? end : () => talk() },
-    { id: "nancy", name: "Nancy", about: "AI avatar, talks about products", chip: "Voice call", live: true, picture: <Portrait avatar={NANCY} className="hm-photo" alt="Nancy, an AI avatar" />, icon: "phone", action: "Call Nancy", onAction: onCall },
+    { id: "nancy", name: "Nancy", about: "AI avatar, talks about products", chip: t.kind, live: true, picture: <Portrait avatar={NANCY} className="hm-photo" alt="Nancy, an AI avatar" />, icon: "phone", action: "Call Nancy", onAction: onCall },
     laterCard(NOA),
     laterCard(RIYA),
     laterCard(DANIEL),
     { id: "own", name: "You", about: "Your own avatar, from photos", chip: "Preview", picture: <OwnArt />, icon: "plus", action: "Create yours", actionLabel: "Create your own avatar", onAction: onCreate },
     laterCard(MEERA),
     laterCard(KABIR),
-    ...(callable.has(EITAN.id) ? [] : [laterCard(EITAN)]),
+    ...(taken.has(EITAN.id) ? [] : [laterCard(EITAN)]),
   ];
+  const callable = visit?.avatars.length ? visit.avatars.map((a) => ({ name: a.name, call: () => visit.onCall(a.id) })) : [{ name: "Nancy", call: onCall }];
   if (visit) {
     const calls = visit.avatars.map((a): CarouselCard => ({ id: a.id, name: a.name, about: a.role, chip: "Live call", live: true, picture: <Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar`} />, icon: "phone", action: `Talk to ${a.name}`, onAction: () => visit.onCall(a.id) }));
     cards.splice(1, 1, ...calls);
@@ -219,7 +222,7 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
         </section>
 
         <section className="hm-wrap hm-section" aria-labelledby="ways-title">
-          <Head center id="ways-title" eyebrow="Get started" title="Three ways to meet an avatar" text="Talk to Sofia on this page, call Nancy by voice, or ask about the teachers we are building." />
+          <Head center id="ways-title" eyebrow="Get started" title="Three ways to meet an avatar" text={t.waysText} />
           <ul className="hm-ways">
             <Way first eyebrow="On this page" name="Sofia" price="Free" priceText="without a time limit" text="Ask her what UAvatar is, how a call works or who Nancy is. She answers aloud and can open the pages for you.">
               <button type="button" className="hm-btn hm-btn--main" onClick={talking ? end : () => talk()}>
@@ -229,15 +232,17 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
                 See example talks <Icon name="arrowRight" size={14} />
               </a>
             </Way>
-            <Way eyebrow="In a call" name="Nancy" price="Live voice call" priceText="with your microphone" text="Nancy presents products and answers your questions. You test your microphone first, and then she is on the line.">
-              <button type="button" className="hm-btn hm-btn--main" onClick={onCall}>
-                Call Nancy
-              </button>
+            <Way eyebrow="In a call" name={t.wayName} price={t.wayPrice} priceText={t.wayPriceText} text={t.wayText}>
+              {callable.map((c) => (
+                <button key={c.name} type="button" className="hm-btn hm-btn--main" onClick={c.call}>
+                  Call {c.name}
+                </button>
+              ))}
               <a className="hm-more" href="#calls">
                 How a call works <Icon name="arrowRight" size={14} />
               </a>
             </Way>
-            <Way eyebrow="In the making" name="AI teachers" price="Planned" priceText="for schools, in Israel first" text="Noa and Eitan will join a live video call, explain on a smart board and take questions from the class.">
+            <Way eyebrow="In the making" name="AI teachers" price="Planned" priceText="for schools, in Israel first" text={t.teachersText}>
               <button type="button" className="hm-btn hm-btn--line" onClick={() => talk("Tell me about the AI teachers")}>
                 Ask Sofia about them
               </button>
@@ -249,11 +254,14 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
         </section>
 
         <section className="hm-wrap hm-section" id="avatars" aria-labelledby="avatars-title">
-          <Head id="avatars-title" eyebrow="Avatars" title="Meet the avatars" text="Two of them can talk to you today, and more are on the way. Each one tells you openly that it is an AI." />
+          <Head id="avatars-title" eyebrow="Avatars" title="Meet the avatars" text={t.avatarsText} />
           <ul className="hm-people">
             <Person name="Sofia" about="Guide on this page" chip="Live" picture={<SofiaPicture alt="Sofia, an AI avatar" />} pill="Say hello" onPill={() => talk("Hello!")} action={talkLabel} live onAction={talking ? end : () => talk()} />
-            <Person name="Nancy" about="Product and sales presenter" chip="Voice call" picture={<Portrait avatar={NANCY} className="hm-photo" alt="Nancy, an AI avatar" />} pill="Who is she?" onPill={() => talk("Who is Nancy?")} action="Start a call" actionLabel="Start a call with Nancy" live onAction={onCall} />
-            {TEACHERS.filter((a) => !callable.has(a.id)).map((a) => (
+            {visit?.avatars.filter((a) => a.id !== NANCY.id).map((a) => (
+              <Person key={a.id} name={a.name} about={a.role} chip={t.kind} picture={<Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar`} />} action="Start a call" actionLabel={`Start a call with ${a.name}`} live onAction={() => visit.onCall(a.id)} />
+            ))}
+            <Person name="Nancy" about="Product and sales presenter" chip={t.kind} picture={<Portrait avatar={NANCY} className="hm-photo" alt="Nancy, an AI avatar" />} pill="Who is she?" onPill={() => talk("Who is Nancy?")} action="Start a call" actionLabel="Start a call with Nancy" live onAction={onCall} />
+            {TEACHERS.filter((a) => !taken.has(a.id)).map((a) => (
               <Person key={a.id} board name={a.name} about={a.role} chip="In the making" picture={<Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar, at a smart board`} />} pill={`Who is ${a.name}?`} onPill={() => talk(`Who is ${a.name}?`)} action="About the AI teachers" onAction={() => talk("Tell me about the AI teachers")} />
             ))}
             {PLANNED.map((a) => (
@@ -264,7 +272,7 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
             <Faces />
             <div className="hm-panel__text">
               <h3>All avatars in one place</h3>
-              <p>On the avatar page you choose who to talk to. Before every call you test your microphone, so nothing goes wrong once she is on the line.</p>
+              <p>{t.panelText}</p>
             </div>
             <button type="button" className="hm-btn hm-btn--line" onClick={onStart}>
               Open the avatar page
@@ -274,12 +282,14 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
 
         <section className="hm-wrap hm-section hm-two" id="calls" aria-labelledby="calls-title">
           <div>
-            <Head id="calls-title" eyebrow="Live voice calls" title="A call where you can cut in" text="Choose Nancy, check your microphone and talk as you would on the phone. You see her picture, and she listens, answers aloud and stops when you start to speak." />
-            <Ticks two items={["Microphone check first", "Interrupt her whenever you like", "Captions you can switch off", "Camera optional, only for you", "Mute with one click", "End the call at any moment"]} />
+            <Head id="calls-title" eyebrow={t.callsEyebrow} title="A call where you can cut in" text={t.callsText} />
+            <Ticks two items={t.callsTicks} />
             <div className="hm-actions hm-actions--row">
-              <button type="button" className="hm-btn hm-btn--main" onClick={onCall}>
-                Call Nancy <Icon name="arrowRight" size={15} />
-              </button>
+              {callable.map((c) => (
+                <button key={c.name} type="button" className="hm-btn hm-btn--main" onClick={c.call}>
+                  Call {c.name} <Icon name="arrowRight" size={15} />
+                </button>
+              ))}
               <a className="hm-btn hm-btn--line" href="#how">
                 How a talk works
               </a>
@@ -423,7 +433,7 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
                   id: "sales",
                   label: "Sales",
                   panel: (
-                    <Use word="Sales" picture={<Portrait avatar={NANCY} className="hm-photo" alt="" />} title="A presenter with time for every question" text="Nancy talks visitors through products and answers what they ask, in the order they ask it." items={["Available today, in a live voice call", "Can be interrupted at any time", "Says openly that she is an AI"]}>
+                    <Use word="Sales" picture={<Portrait avatar={NANCY} className="hm-photo" alt="" />} title="A presenter with time for every question" text={t.salesText} items={[t.salesTick, "Can be interrupted at any time", "Says openly that she is an AI"]}>
                       <button type="button" className="hm-textlink" onClick={onCall}>
                         Call Nancy <Icon name="arrowRight" size={14} />
                       </button>
@@ -499,7 +509,7 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
             </div>
           </div>
           <div className="hm-faq__list">
-            {FAQ.map((f) => (
+            {faq(t).map((f) => (
               <details key={f.q} id={f.id}>
                 <summary>
                   {f.q}
@@ -522,7 +532,7 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
           <div className="hm-last__in">
             <Faces />
             <h2 id="last-title">Say hello to an AI avatar</h2>
-            <p>Sofia answers right here, for free. And Nancy is only a microphone check away.</p>
+            <p>{t.lastText}</p>
             <div className="hm-actions">
               <button type="button" className="hm-btn hm-btn--main hm-btn--large" onClick={onStart}>
                 Start a call <Icon name="arrowRight" size={16} />
@@ -538,7 +548,7 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
           </div>
         </section>
       </main>
-      <Footer onStart={onStart} onCall={onCall} onCreate={onCreate} onTalk={() => talk()} />
+      <Footer text={t.footText} callable={callable} onStart={onStart} onCreate={onCreate} onTalk={() => talk()} />
     </div>
   );
 }
@@ -553,13 +563,13 @@ function PrivacyLink() {
   );
 }
 
-function Footer({ onStart, onCall, onCreate, onTalk }: { onStart: () => void; onCall: () => void; onCreate: () => void; onTalk: () => void }) {
+function Footer({ text, callable, onStart, onCreate, onTalk }: { text: string; callable: { name: string; call: () => void }[]; onStart: () => void; onCreate: () => void; onTalk: () => void }) {
   return (
     <footer className="hm-foot">
       <div className="hm-wrap hm-foot__in">
         <div>
           <Brand tone="dark" />
-          <p>Talk live with AI avatars: Sofia right on this page, and Nancy in a voice call.</p>
+          <p>{text}</p>
         </div>
         <nav aria-label="Avatars">
           <h2>Avatars</h2>
@@ -569,11 +579,13 @@ function Footer({ onStart, onCall, onCreate, onTalk }: { onStart: () => void; on
                 Talk to Sofia
               </button>
             </li>
-            <li>
-              <button type="button" onClick={onCall}>
-                Call Nancy
-              </button>
-            </li>
+            {callable.map((c) => (
+              <li key={c.name}>
+                <button type="button" onClick={c.call}>
+                  Call {c.name}
+                </button>
+              </li>
+            ))}
             <li>
               <button type="button" onClick={onStart}>
                 Avatar page

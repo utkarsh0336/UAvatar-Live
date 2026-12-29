@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { use, useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
+import { Calls, type CallTexts } from "./calls";
 
 /** The parts of the home page (their ids), and "create", the custom module. Sofia scrolls to some of them: see SECTIONS in public/assets/sofia/v1/brain.js. */
 interface Item {
@@ -8,13 +9,13 @@ interface Item {
   text: string;
   part: string;
 }
-const MENUS: { label: string; items: Item[] }[] = [
+const menus = (t: CallTexts): { label: string; items: Item[] }[] => [
   {
     label: "Avatars",
     items: [
       { title: "Sofia", text: "The guide on this page, live and free", part: "avatars" },
-      { title: "Nancy", text: "Live voice calls about products", part: "calls" },
-      { title: "Noa and Eitan", text: "AI teachers, in the making", part: "avatars" },
+      { title: t.menuName, text: t.menuText, part: "calls" },
+      { title: t.menuTeachers, text: t.menuTeachersText, part: "avatars" },
       { title: "Create your own avatar", text: "From photos to a teacher, as a preview", part: "create" },
     ],
   },
@@ -44,6 +45,7 @@ interface Props {
 }
 
 export function SiteHeader({ home, onHome, onPart, onStart, onTalk }: Props) {
+  const MENUS = menus(use(Calls));
   const [open, setOpen] = useState(false);
   const panel = useId();
   const burger = useRef<HTMLButtonElement>(null);

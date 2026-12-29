@@ -6,6 +6,7 @@ import { CallRoom } from "./screens/CallRoom";
 import { Home } from "./screens/Home";
 import { PreCall, type CallPrefs } from "./screens/PreCall";
 import { createSession } from "./session/createSession";
+import { Calls, callTexts } from "./home/calls";
 import type { SofiaPage } from "./sofia/engine";
 import { Sofia } from "./sofia/Sofia";
 import type { StudioPage } from "./studio/ui";
@@ -82,6 +83,8 @@ export function App() {
   const [sheet, setSheet] = useState<string | null>(null);
   const calls = access.public_calls;
   const visitors = calls ? visitAvatars(calls.avatars) : [];
+  /** The sentences about calls, for every page: they follow what the server says. */
+  const texts = callTexts(calls && { avatars: visitors, video: !!access.live_video, callS: calls.call_s });
   const mainFocus = useRef<HTMLDivElement>(null);
   const part = useRef(window.location.hash.slice(1));
   const top = useRef(0);
@@ -195,7 +198,7 @@ export function App() {
   return (
     <Sofia page={sofiaPage} can={(page) => page !== "call" || !locked} go={sofiaGoes} show={sofiaShows}>
       <div ref={mainFocus} tabIndex={-1} className="uav-root" data-screen={route.screen}>
-        {content}
+        <Calls value={texts}>{content}</Calls>
       </div>
       <VisitSheet
         avatar={visitors.find((a) => a.id === sheet)}

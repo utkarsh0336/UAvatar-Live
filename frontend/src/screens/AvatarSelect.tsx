@@ -1,7 +1,9 @@
+import { use } from "react";
 import { AVATARS, type AvatarProfile } from "../avatars";
 import { Portrait } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { OwnArt } from "../home/art";
+import { Calls } from "../home/calls";
 import { SiteHeader } from "../home/SiteHeader";
 import { SOFIA_CREDITS, SofiaPicture, useSofia } from "../sofia/Sofia";
 import "../home/home.css";
@@ -19,6 +21,7 @@ interface Props {
 
 export function AvatarSelect({ avatars = AVATARS, onStart, onHome, onPart, onCreate }: Props) {
   const { talk, talking, end } = useSofia();
+  const t = use(Calls);
   return (
     <div className="hm hm-choose">
       <div className="hm-hero__lines" aria-hidden="true" />
@@ -42,7 +45,7 @@ export function AvatarSelect({ avatars = AVATARS, onStart, onHome, onPart, onCre
               <div className="hm-person__text">
                 <h2>{a.name}</h2>
                 <p className="hm-person__role">{a.role}</p>
-                <p>{a.description}</p>
+                <p>{t.about(a.description)}</p>
                 <ul className="hm-person__tags" aria-label="Languages">
                   {a.languages.map((l) => (
                     <li key={l}>{l}</li>

@@ -91,6 +91,8 @@ try {
   const a = await visitor(PORT, 1);
   await card(a, "Jarvis").waitFor();
   check("cards for Jarvis and Nancy", (await card(a, "Nancy").count()) === 1);
+  const says = await a.evaluate(() => [...document.querySelectorAll("#calls, .hm-ways, #faq, .hm-foot, .hm-last, #avatars")].map((e) => e.textContent).join(" "));
+  check("the first page names both, the kind and the length of the call, and no code", /Choose Jarvis or Nancy/.test(says) && says.includes("live voice call of 30 seconds") && !/access code|Eitan/.test(says));
   await a.locator("#live-calls").scrollIntoViewIfNeeded();
   await sleep(500);
   await a.screenshot({ path: `${OUT}/1-cards.png` });
