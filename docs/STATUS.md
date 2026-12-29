@@ -4,6 +4,17 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
+## 2026-12-29 — The website can ask Modal for its GPU: code only, nothing ran at Modal (desktop; off by default)
+
+- **Switch:** `LIVE_GPU=modal`. Without it nothing changes; `LIVE_GPU=runpod` works as before (`gpu_manager.py` is unchanged). The settings by name: [DEPLOY.md](../deploy/hostinger/DEPLOY.md).
+- **Files:** `backend/uav_backend/modal_gpu.py` (caps, ledger, one container, stop, proof), `backend/modal_live/live_app.py` (what runs at Modal, and the tunnel), `deploy/hostinger/live_modal_watchdog.py`, `backend/tests/test_modal_gpu.py`.
+- **A call:** caps and Modal's own list are checked, the whole possible cost is written into the ledger, one program starts the container and opens two local ports to it (WebSockets with a proxy token). The container ends after the idle time, at its longest life, at once when the video breaks, and with the server. A line of the ledger is settled only when Modal's list shows nothing of this server.
+- **After a restart of the server** the container is not taken over: it is stopped and settled, and the next call starts anew.
+- **Tested, no network:** `tests.test_modal_gpu` (31, a fake Modal and a fake clock); all other backend test modules. By hand on this PC: the file for Modal is accepted by the real package `modal` 1.7.1 without a token, and the real tunnel carried 300 kB down and 100 kB up and back through the real bridge on loopback.
+- **Only read, never tried:** everything at Modal: the build of the image, the fill, the start, the proxy token, the time limits, the end of the container when the program ends, and the answers of Modal's lists for this app. The bridge follows the trainer's, which ran there.
+- **A known risk:** the trainer measured FlashHead Pro on this card with about 21 pictures a second when compiled, and 25 are needed; compiling took 478 s in that run ([avatar-trainer/STATUS.md](avatar-trainer/STATUS.md), step c). With the default `LIVE_GPU_BOOT_TIMEOUT_S` (600) such a start may end before it is ready.
+- **Open:** the Docker image of the website does not hold the package `modal`, `backend/modal_live` or the files of `benchmark/` that the container needs, so `modal` works only from a checkout; the timer of the new watchdog; one portrait for each server, so not yet Nancy and Jarvis side by side; `sales_pilot.py` allows only `runpod` in local Sales mode, so the test call on this PC is refused until `modal` is allowed there too; a compiled model kept in the Volume; the daily cost line.
+
 ## 2026-12-29 — One core for what an avatar says: cards, fixed answers, open talk (desktop; off by default, nothing deployed)
 
 - **Switch:** `KNOWLEDGE=spm` and `KNOWLEDGE_DIR=<private folder>` (it holds `spm/cards.json`, only approved cards are loaded). Without them everything is as before.

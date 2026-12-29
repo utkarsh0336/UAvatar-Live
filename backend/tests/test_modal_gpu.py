@@ -1,7 +1,9 @@
 """ModalManager against a fake Modal and a clock that the test moves: no network, no package `modal`, no spend. Run: python -m tests.test_modal_gpu"""
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -13,7 +15,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from tests.test_gpu_manager import Clock
 from uav_backend import modal_gpu
@@ -376,6 +378,99 @@ class Provider(Case):
             p.m.reaper.join(5)
         self.assertNotIn("modal", sys.modules)
         self.assertFalse([x for x in self.logs if "madeup" in x])
+
+
+class Watchdog(Case):
+    @classmethod
+    def setUpClass(cls):
+        file = Path(__file__).resolve().parents[2] / "deploy/hostinger/live_modal_watchdog.py"
+        if not file.is_file():
+            raise unittest.SkipTest("the image of the website does not hold the watchdog")
+        spec = importlib.util.spec_from_file_location("live_modal_watchdog", file)
+        cls.dog = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.dog)
+
+    def look(self, *flags):
+        (self.dir / "env").write_text("LIVE_GPU_MAX_POD_MINUTES=30\n" + "".join(f"{k}={v}\n" for k, v in KEYS.items()))
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self.dog.main([str(self.dir / "env"), str(self.dir), *flags], make=lambda cfg, env: self.modal, clock=self.clock, sleep=self.clock.sleep)
+
+    def test_it_leaves_a_call_alone_and_ends_what_a_dead_server_left(self):
+        m = self.make()
+        self.call(m)
+        self.until(m, 300, "c1")
+        self.assertEqual((self.look("--all-idle"), len(self.modal.up)), (0, 1))
+        self.clock.sleep(150)  # docker compose down: nobody says "alive" any more
+        self.assertEqual((self.look("--dry-run"), len(self.modal.up)), (0, 1))
+        self.assertEqual((self.look(), self.modal.up), (0, []))
+
+    def test_unknown_idle_and_a_stop_that_fails(self):
+        self.modal.up = ["ap-lost"]
+        self.assertEqual((self.look(), self.modal.up), (0, []))
+        m = self.make()
+        self.call(m)
+        m.release("c1")
+        self.assertEqual((self.look(), len(self.modal.up)), (0, 1))
+        self.assertEqual((self.look("--all-idle"), self.modal.up), (0, []))
+        self.modal.up, self.modal.stop_fails = ["ap-9"], 99
+        self.clock.sleep(4000)
+        self.assertEqual(self.look(), 1)
+        self.assertIn("NOT PROVEN", (self.dir / "alerts.log").read_text())
+        self.assertNotIn("madeup", (self.dir / "watchdog.log").read_text())
+
+
+class Bridge(unittest.IsolatedAsyncioTestCase):
+    """The part that runs at Modal, with an empty stand-in for the package `modal`."""
+
+    @classmethod
+    def setUpClass(cls):
+        file = Path(__file__).resolve().parents[1] / "modal_live/live_app.py"
+        if not file.is_file():
+            raise unittest.SkipTest("the image of the website does not hold the app for Modal")
+        same = lambda *a, **k: lambda x: x  # noqa: E731
+        stub = MagicMock()
+        stub.App.return_value.cls = stub.App.return_value.function = stub.concurrent = stub.enter = stub.exit = stub.asgi_app = same
+        spec = importlib.util.spec_from_file_location("live_app", file)
+        cls.app = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"modal": stub}):
+            spec.loader.exec_module(cls.app)
+
+    async def talk(self, path, came, ports, state=None):
+        said, box = [], asyncio.Queue()
+        for m in ({"type": "websocket.connect"}, *came):
+            box.put_nowait(m)
+
+        async def send(m):
+            said.append(m)
+            if m.get("bytes") or m.get("text"):
+                box.put_nowait({"type": "websocket.disconnect"})
+        await asyncio.wait_for(self.app.bridge({"type": "websocket", "path": path}, box.get, send, ports, state or self.app.State()), 5)
+        return said
+
+    async def test_bytes_state_and_closed_doors(self):
+        async def echo(r, w):
+            w.write(b"back " + await r.read(100))
+            await w.drain()
+        server = await asyncio.start_server(echo, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        said = await self.talk("/tcp/face", [{"type": "websocket.receive", "bytes": b"hello"}], {"face": port})
+        self.assertEqual([m.get("bytes") for m in said if m["type"] == "websocket.send"], [b"back hello"])
+        server.close()
+        for path in ("/tcp/unknown", "/", "/tcp/face"):
+            self.assertEqual([m["type"] for m in await self.talk(path, [], {"face": 1})], ["websocket.close"])
+        state = self.app.State()
+        self.assertIn('"loading"', (await self.talk("/tcp/hold", [], {}, state))[1]["text"])
+        state.ready = {"face", "speech"}
+        self.assertIn('"ready"', (await self.talk("/tcp/hold", [], {}, state))[1]["text"])
+        state.problem = "face ended"
+        self.assertIn('"failed"', (await self.talk("/tcp/hold", [], {}, state))[1]["text"])
+
+    def test_the_watch_in_the_container(self):
+        clock, ended = Clock(), []
+        self.app.watch(clock() + 60, lambda: ended.append(clock()), clock, clock.sleep)
+        self.assertEqual(len(ended), 1)
+        self.app.watch(0, lambda: ended.append(0), clock, clock.sleep)
+        self.assertEqual(ended[1:], [0])
 
 
 if __name__ == "__main__":
