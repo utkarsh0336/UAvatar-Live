@@ -77,7 +77,15 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     if (live) t0 = live.speak(id, sound, ctx, from);
     else { plain = ctx.createBufferSource(); plain.buffer = sound; plain.connect(ctx.destination); t0 = ctx.currentTime + .05; plain.start(t0, from); }
     playing = { id, from, t0, rest }; mind.begins(id); if (SECTIONS[id]) show(SECTIONS[id]); writeAlong(id);
-    await sleep((sound.duration - from + (ctx.outputLatency || ctx.baseLatency || 0)) * 1000 + (stream ? 25 : 120)); if (mine !== turn) return false;
+    // The output device can change while a sentence is playing. Use the
+    // same audible clock as the lips and captions, including the scheduled start.
+    const audibleEnd = t0 + sound.duration - from + (stream ? .015 : .06);
+    while (mine === turn) {
+      const left = audibleEnd + (ctx.outputLatency || ctx.baseLatency || 0) - ctx.currentTime;
+      if (left <= 0 || ctx.state === 'closed') break;
+      await sleep(Math.min(60, Math.max(8, left * 1000)));
+    }
+    if (mine !== turn) return false;
     clearInterval(playing.caption); caption('Sofia', visibleLine(id, from)); justSaid = { text: spoken(id).text, until: performance.now() + 3500 }; playing = null; ears.speaking = false;
     return true;
   }

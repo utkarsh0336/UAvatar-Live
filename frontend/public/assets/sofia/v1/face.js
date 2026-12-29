@@ -155,8 +155,14 @@ export async function createFace(canvas, o) {
       clock = () => Math.max(at, ctx.currentTime - t0 + at - v.audioLatency);
       rehearsal?.speak(line, clock);
       if (line.motion) body.play(line.motion, clock);
-      me.onended = () => {
-        if (me === src) setTimeout(() => { if (me === src) end(); }, v.audioLatency * 1000);
+      // Source completion precedes the last audible sample on wireless outputs.
+      // Keep the timed lip driver attached until that sample reaches the ear.
+      me.onended = function finish() {
+        if (me !== src) return;
+        const remaining = t0 + sound.duration - at + v.audioLatency - ctx.currentTime;
+        if (remaining > 0 && ctx.state !== 'closed') {
+          setTimeout(finish, Math.min(40, Math.max(6, remaining * 1000)));
+        } else end();
       };
       me.start(t0, at);
       return t0;
