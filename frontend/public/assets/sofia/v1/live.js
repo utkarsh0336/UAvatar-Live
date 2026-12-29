@@ -8,8 +8,9 @@ const post = (data, signal) => fetch(path, {
 export async function available() {
   try {
     const response = await post({ probe: true }, AbortSignal.timeout(2500));
-    return response.ok && (await response.json()).live === true;
-  } catch { return false; }
+    const says = response.ok && await response.json();
+    return { live: says?.live === true, cards: says?.live === true && says.cards === true };
+  } catch { return { live: false, cards: false }; }
 }
 
 export async function receive(question, history, signal, append) {
@@ -43,6 +44,20 @@ export function needsAnswer(t, plan, previousLive) {
   const broad = /^(about_|what_|time$|where$|story$|why$|teachers_|who_|price_|how_|language_|nice_|questions$|vision|teach_|weather|help_|free$)/.test(first);
   const aboutSite = /\b(you|your|here|u ?avatar|site|website|teachers?|visit|nancy|sofia|class|school|product|avatars?|price|cost|free|call|login|account|page|app|hebrew|arabic)\b/i.test(t);
   return broad && !aboutSite && t.trim().split(/\s+/).length >= 4;
+}
+
+// Only while the server has fact cards of companies: which questions go there although this page has a line of its own.
+// The server sends the name of a prepared line back when the question was about this website after all.
+export function asksCompany(t, guard, plan, previousLive) {
+  if (guard === 'crisis_live' || guard === 'safe_live' || plan.open || plan.resume || plan.end || plan.move || plan.listen || t.length > 300) return false;
+  if (guard === 'unsure_live' || guard === 'advice_live') return true;
+  const s = t.toLowerCase();
+  if (/\b(u ?avatar\w*|you avatar\w*|so[fp]h?ia|nancy|noa|eitan|jarvis|teachers?|this (page|site|website|app)|(talk|talking|chat|chatting) (to|with) you)\b/.test(s)) return false;
+  if (plan.openQuestion) return true;
+  if (previousLive && (/^(yes|yeah|sure|please|ok(ay)?|and|what about|how about)\b/.test(s) || /\b(it|its|they|them|their|these|those)\b/.test(s))) return true;
+  if (/\b(company|products?|phone|e ?mail|address|contact|sell|manufactur\w*|certif\w*)\b/.test(s)) return true;
+  // "How much does X cost?": the page thinks of itself, but X is not this page.
+  return /^(what_|price_|how_|about_|where$|who_|help_|free$|when_)/.test(plan.play[0] || '') && s.trim().split(/\s+/).length >= 3 && !/\b(you|your|here|me|site|website|call|talk|account|login|microphone)\b/.test(s);
 }
 
 // Risk cues take priority over commands hidden in longer requests.

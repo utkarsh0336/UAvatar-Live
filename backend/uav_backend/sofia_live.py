@@ -12,8 +12,8 @@ _ready = threading.Lock()
 
 
 class Service:
-    def __init__(self):
-        self.answers = Answers()
+    def __init__(self, settings=None):
+        self.answers = Answers.of(settings) if settings else Answers()
         self.speaker = None
         self.worker = threading.Lock()
         self.lock = threading.Lock()
@@ -90,7 +90,7 @@ class Service:
                 else:
                     if not self.speaker:
                         self.speaker = Speaker(app.settings.sofia_voice_dir)
-                    write(self.speaker.render(req, sentence))
+                    write(self.speaker.render(req, sentence, company=bool(self.answers.packs)))
         except (Cancelled, ConnectionError):
             pass
         except Exception:
@@ -140,13 +140,13 @@ def handle(handler, app, origins):
             return reject(413)
         body = json.loads(handler.rfile.read(length))
         if body == {"probe": True}:
-            return handler._json(200, {"live": True})
+            return handler._json(200, {"live": True, **({"cards": True} if app.settings.knowledge else {})})
         question, history = validate(body)
     except (ValueError, RecursionError):
         return reject(400)
     with _ready:
         if not hasattr(app, "sofia_service"):
-            app.sofia_service = Service()
+            app.sofia_service = Service(app.settings)
     service = app.sofia_service
     if app.active:
         return reject(503)
@@ -164,7 +164,7 @@ def main():
     settings = load_settings(Path(__file__).with_suffix(".local.env"))
     if not settings.sofia_live:
         raise SystemExit("Set SOFIA_LIVE=1 to enable local answers.")
-    app = SimpleNamespace(settings=settings, active=0, sofia_service=Service())
+    app = SimpleNamespace(settings=settings, active=0, sofia_service=Service(settings))
     origins = {"http://127.0.0.1:5290", "http://localhost:5290"}
 
     class Preview(BaseHTTPRequestHandler):

@@ -14,6 +14,7 @@ The module Avatar Trainer (photos in, a teacher at a smart board out) has its ow
 - **Measured** with `tests.brain_call`, one spoken call of 8 questions, processor only, free Groq model: all 8 answers right; first sound after the caller's last word 0.6 to 0.7 s for fixed answers laid ready, 2.0 to 2.4 s for cards that are said the first time. A card is kept after that.
 - **Requests to the language model:** only the open questions, one each. 1 in the call above.
 - **Weak:** the guard is a list of words. A false sentence about the company that says only "they" or "it" can pass when the question was open talk. It also drops harmless sentences about hospitals or costs.
+- **More than one company, and Sofia** (later the same day): with `KNOWLEDGE=a,b` the team and the contact are those of the company that was asked about, tested with two made-up companies. Sofia asks the same core, from her own profile (`"kind": "guide"`, never in the call list); see [SOFIA.md](SOFIA.md). Weak: a company is recognised by its names and products only; a question that names neither goes to the company that was spoken about last, or to the first one of the profile.
 - **Not tried:** the real page with the real server together, a Docker build, the GPU voice (`remote_speech.py`), approved cards (none is approved yet), a person who judges the answers.
 
 ## 2026-12-25 — New first page, Sofia's new picture and answers, preview of the custom module (on `main`, joined with the two newer commits `bec5674` and `dc079cb`)

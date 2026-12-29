@@ -246,6 +246,13 @@ class Pack:
             t = p.sub(" ", t)
         return {w for w in t.split() if w not in _STOP and w not in GENERIC and w not in known and not re.search(r"\d", w) and w not in ("then", "also", "them", "they", "their", "his", "her", "again", "now", "same", "other", "else", "more", "ok", "okay", "yes", "well")}
 
+    def company_title(self) -> str:
+        """How the company is called on its own cards: the longest name that at least half of the cards with a name use."""
+        cards = [c for f in ("company", "contact") for c in self.by["company"][f]] if "company" in self.by else []
+        names = {n for c in cards for n in c.names}
+        having = [c.say for c in cards if any(n in c.say for n in names)]
+        return max((n for n in names if having and 2 * sum(n in s for s in having) >= len(having)), key=len, default="")
+
     def names_company(self, text: str) -> bool:
         t = f" {plain(text)} "
         joined = t.replace(" ", "")  # speech recognition cuts a strange name into pieces

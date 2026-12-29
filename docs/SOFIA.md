@@ -1,5 +1,15 @@
 # Sofia
 
+## 29 December 2026 - Company ke sawaal, wahi dimaag
+
+- `KNOWLEDGE` set ho to Sofia bhi manzoor kiye card se company ke sawaal ka jawab deti hai: `backend/uav_backend/sofia_company.py`, dimaag Nancy aur Jarvis wala `brain.py`. Kram: khatra aur mana kiye sawaal, phir saaf company ka sawaal, phir is website ke taiyar jawab, phir card ya tay jawab, ant mein uska chhota model. Model ko card nahi milta, uska har vaakya `Brain.guard` se bhi guzarta hai. `KNOWLEDGE` ke bina pehle jaisa.
+- Pichhle product ka pata panne ki bheji history se har baar phir nikalta hai. Server par visitor ka kuch nahi rakha jaata.
+- Profile `frontend/src/profiles/sofia.json` mein `"kind": "guide"` hai: call ki soochi mein nahi aati. Uske packs ka kram bhi wahin hai.
+- Code aur phone number awaaz mein ek-ek akshar, caption jaisa likha hai. Honth bole gaye shabdon se chalte hain. Asli awaaz B aur honth ke samay ke saath do jawab banaye: 2.2 aur 1.5 second, sirf processor.
+- Jaanch: `python -m unittest tests.test_sofia_company` (do banawati company), `frontend/src/sofia/company.test.ts`.
+- Chrome mein banawati card ka asli awaaz wala jawab chalaya: code caption mein jaisa likha hai, aur agla sawaal history ke saath gaya. Server ka jawab wahan nakli tha, aur 3D chehre ke bina.
+- Baaki: panna, asli server aur asli chhota model ek saath nahi chalaye, honth aankh se nahi dekhe, koi card abhi manzoor nahi. `assets/sofia/v1` ki files badli hain: agli release se pehle folder ka naam badalna hoga, warna purani copy browser mein reh sakti hai.
+
 ## 29 December 2026 - Iris ka chehra, naam Sofia
 
 - Aapke kehne par home page, profile, khulne ki tasveer aur dono baatcheet ki khidkiyon mein OpenIris ka saamne wala Iris v26 chehra lagaya. Awaaz B, naam Sofia aur jawab ka raasta wahi hai. Iris ki apni poshaak hai. Mike Blakemore, OpenIris aur CC BY 4.0 ka zikr credits mein hai.

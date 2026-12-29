@@ -106,16 +106,35 @@ class Request:
 
 class Answers:
     """Only the reference questions, never visitor queries, are cached."""
-    def __init__(self):
+    def __init__(self, profile=None, packs=()):
         self.reference = None
+        self.profile, self.packs = profile, list(packs)
+
+    @classmethod
+    def of(cls, settings):
+        """With the approved cards of KNOWLEDGE, or as before without it."""
+        if not settings.knowledge:
+            return cls()
+        from .brain import packs_from
+        from .profiles import load
+        profile, packs = load(kind="guide")["sofia"], {p.name: p for p in packs_from(settings)}
+        return cls(profile, [packs[n] for n in profile.knowledge if n in packs])
 
     def stream(self, request, question, history):
+        company = None
+        if self.packs:
+            from .sofia_company import UNSURE, Company
+            if not Company.final(question):
+                company = Company(self.profile, self.packs, history)
         block = guard(question)
+        if company and company.asked(question) and (said := company.answer(question)):
+            yield from said.sentences
+            return
         if block:
             yield block
             return
         exact = direct(question, history)
-        if exact:
+        if exact and not (company and exact == "unsure_live"):
             yield exact  # Authored facts and checked arithmetic, never generated prose.
             return
         if self.reference is None:
@@ -127,12 +146,17 @@ class Answers:
         if score >= .82 and score - ranked[-2][0] > .045:
             yield key
             return
-        if SITE.search(norm(question)):
+        if company and (said := company.answer(question)):
+            yield from said.sentences
+            return
+        if SITE.search(norm(question)) or (company and (exact or UNSURE.search(norm(question)))):
             yield "unsure_live"
             return
         remaining, count = 45, 0
         for sentence in request.generate(question, history):
             line = checked(sentence)
+            if line and company:
+                line = company.brain.guard(line)
             if not line or len(line.split()) > remaining:
                 break
             yield line
@@ -197,10 +221,16 @@ class Speaker:
             track[k].extend(tail[k])
         return np.concatenate([left, right]), rate, track
 
-    def render(self, request, text):
+    def render(self, request, text, company=False):
         import soundfile as sf
         request.check()
-        pcm, rate, track = self.segment(request, text)
+        if company:  # the caption stays as written, the voice reads codes and numbers out
+            from .sofia_company import captioned, parts
+            pieces = parts(text)
+            pcm, rate, track = self.segment(request, " ".join(say for _, say in pieces))
+            track = captioned(track, pieces, self.lips.words)
+        else:
+            pcm, rate, track = self.segment(request, text)
         request.check()
         audio = io.BytesIO()
         sf.write(audio, pcm, rate, format="WAV", subtype="PCM_16")
