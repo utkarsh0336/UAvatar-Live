@@ -100,6 +100,9 @@ SPEC_PAUSE_MS = 300  # silence after which the reply is prepared speculatively (
 # real speech; short or barely voiced fragments (a cough, "uh", noise) are ignored silently.
 UNCLEAR_MIN_UTTER_S = 1.0
 UNCLEAR_MIN_VOICED_MS = 500
+# The numbers of the page about one turn of live video (frontend/src/session/liveAvatar.ts, stats).
+AVATAR_STATS = ("hold_ms", "frames_received", "frames_drawn", "expected_frames", "late_draws", "fps_delivered", "offset_ms_mean_abs", "offset_ms_p95_abs",
+                "first_frame_after_audio_ms", "interrupted", "video_stop_ms")
 
 
 def now() -> float:
@@ -330,7 +333,7 @@ class Conversation:
                  f"{now() - self.live_started_at:.1f}s after start")
 
     def on_live_retry(self) -> None:
-        if not self.live_requested or not self.awaiting_live:
+        if self.visit or not self.live_requested or not self.awaiting_live:  # a public call has one try: the GPU is for the next visitor
             return
         self.live_cancel.set()
         self._drop_live("retry requested", notify=False)
@@ -552,6 +555,8 @@ class Conversation:
 
     def on_message(self, msg: dict) -> None:
         t = msg.get("type")
+        if self.nobody_yet and t not in ("hello", "ping", "bye"):
+            return
         if t == "hello":
             if getattr(self, "hello_seen", False):
                 return
@@ -579,7 +584,7 @@ class Conversation:
         elif t == "playback":
             self.on_playback(msg)
         elif t == "avatar_stats":
-            self.avatar_client_stats[int(msg.get("turn_id", 0))] = {k: v for k, v in msg.items() if k != "type"}
+            self.on_avatar_stats(msg)
         elif t == "live_media":
             self.on_live_media(msg)
         elif t == "live_retry":
@@ -591,6 +596,20 @@ class Conversation:
         elif t == "bye":
             self.closed = True
             self.ws.close()
+
+    @property
+    def nobody_yet(self) -> bool:
+        """With KNOWLEDGE on only an avatar with cards and guard speaks: before the page has named one, nothing is heard and nothing is answered."""
+        return self.brain_for is not None and self.brain is None
+
+    def on_avatar_stats(self, msg: dict) -> None:
+        """What the page measured of a turn: only the numbers we know, only of a turn that runs or was just interrupted, and only the last few turns."""
+        n, turn = int(msg.get("turn_id", 0)), self.turn
+        if not (turn and n == turn.turn_id) and n not in self.interrupted:
+            return
+        self.avatar_client_stats[n] = {k: msg[k] for k in AVATAR_STATS if isinstance(msg.get(k), (int, float)) and abs(msg[k]) < 1e9}
+        while len(self.avatar_client_stats) > 8:
+            self.avatar_client_stats.pop(next(iter(self.avatar_client_stats)))
 
     # ---------- Sales Nancy (flag SALES_NANCY) ----------
     @property
@@ -845,7 +864,7 @@ class Conversation:
                     self.goodbye_done = True
 
     def on_audio(self, payload: bytes) -> None:
-        if not self.mic_enabled or self.awaiting_live or self.leaving:
+        if not self.mic_enabled or self.awaiting_live or self.leaving or self.nobody_yet:
             return
         t_recv = now()
         pcm = np.frombuffer(payload, dtype="<i2").astype(np.float32) / 32768.0

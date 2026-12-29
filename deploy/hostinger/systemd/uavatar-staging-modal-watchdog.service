@@ -4,5 +4,18 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# Not root: the user of the app in the container (uid 10001, Dockerfile). It sees the folder of the ledger read-only, and its log lies outside of it:
+# /var/log/uavatar-staging-modal-watchdog. systemd itself reads the env file and hands it over. Needs systemd 247 or newer.
+User=10001
+Group=10001
+LoadCredential=env:/srv/uavatar-live-staging/private/staging.env
+BindReadOnlyPaths=/srv/uavatar-live-staging/private/live-gpu:/run/uavatar-live-gpu
+LogsDirectory=uavatar-staging-modal-watchdog
+LogsDirectoryMode=0750
+Environment=HOME=/tmp PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
 Environment=LIVE_GPU_MODAL_PYTHON=/srv/uavatar-live-staging/modal-env/bin/python
-ExecStart=/usr/bin/python3 /srv/uavatar-live-staging/app/deploy/hostinger/live_modal_watchdog.py /srv/uavatar-live-staging/private/staging.env /srv/uavatar-live-staging/private/live-gpu
+ExecStart=/usr/bin/python3 /srv/uavatar-live-staging/app/deploy/hostinger/live_modal_watchdog.py ${CREDENTIALS_DIRECTORY}/env /run/uavatar-live-gpu

@@ -10,7 +10,6 @@ import hashlib
 import hmac
 import ipaddress
 import json
-import os
 import secrets
 import socket
 import threading
@@ -18,9 +17,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .private_file import write_private
+
 COOKIE = "uav_visitor"
 COOKIE_S = 2 * 86400
 PER_DAY, GAP_S, WAITING, KEEP_S = 3, 60, 5, 30
+PAUSE_S = 180                # after a place that was kept and not used
 GOODBYE_BEFORE_END_S = 20   # 1:40 of 2:00
 AFTER_GOODBYE_S = 1         # from the end of his goodbye to the end of the call
 LAST_CHANCE_S = 8           # so long before the end he says goodbye, even if the visitor is still speaking
@@ -31,7 +33,7 @@ OVER, REFUSED = 4001, 4003  # close codes that the page knows
 
 @dataclass(frozen=True)
 class Refusal:
-    code: str        # cookie | day | gap | busy | full | taken
+    code: str        # cookie | day | gap | busy | full | taken | near | unused
     wait_s: int = 0
 
     def told(self) -> dict:
@@ -60,6 +62,7 @@ class Visitors:
         self.browsers: dict[str, int] = {}       # calls of today
         self.addresses: dict[str, int] = {}
         self.ended: dict[str, float] = {}        # when the last call of a browser or an address ended
+        self.unused: dict[str, float] = {}       # until when a browser or an address pauses that did not use its place; not on the disk
         self.starts: list[float] = []            # measured seconds from the wish for video to the first picture
         self._load()
 
@@ -117,13 +120,8 @@ class Visitors:
         if not self.file:
             return
         try:
-            path = Path(self.file)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            new = path.with_suffix(".new")
-            new.write_text(json.dumps({"day": self.day, "salt": self.salt, "browsers": self.browsers, "addresses": self.addresses,
-                                       "ended": self.ended, "starts": self.starts}), "utf-8")
-            os.chmod(new, 0o600)
-            os.replace(new, path)
+            write_private(self.file, json.dumps({"day": self.day, "salt": self.salt, "browsers": self.browsers, "addresses": self.addresses,
+                                                 "ended": self.ended, "starts": self.starts}))
         except OSError as e:
             self.log(f"visitors: the counts could not be written ({type(e).__name__})")
 
@@ -140,7 +138,18 @@ class Visitors:
             if max(self.browsers.get(browser, 0), self.addresses.get(address, 0)) >= self.per_day:
                 return Refusal("day", int(86400 - now % 86400) + 1)
             left = self.gap_s - (now - max(self.ended.get(f"b:{browser}", 0), self.ended.get(f"a:{address}", 0)))
-            return Refusal("gap", int(left) + 1) if left > 0 else None
+            if left > 0:
+                return Refusal("gap", int(left) + 1)
+            pause = max(self.unused.get(f"b:{browser}", 0), self.unused.get(f"a:{address}", 0)) - now
+            return Refusal("unused", int(pause) + 1) if pause > 0 else None
+
+    def _resting(self, browser: str, address: str) -> bool:
+        """Is it still the minute after a call from here? Then a place would be kept for nobody."""
+        return self.clock() - max(self.ended.get(f"b:{browser}", 0), self.ended.get(f"a:{address}", 0)) < self.gap_s
+
+    def _not_used(self, place: Place) -> None:
+        self.places.remove(place)
+        self.unused[f"b:{place.browser}"] = self.unused[f"a:{place.address}"] = self.clock() + PAUSE_S
 
     # ---- places and queue
     def tick(self) -> None:
@@ -149,10 +158,11 @@ class Visitors:
             self._today()
             now = self.clock()
             for p in [p for p in self.places if not p.claimed and now - p.since >= KEEP_S]:
-                self.places.remove(p)
-            while self.queue and len(self.places) < self.places_n:
-                browser, address = self.queue.pop(0)
-                self.places.append(Place(browser, address, False, now))
+                self._not_used(p)
+            self.unused = {k: t for k, t in self.unused.items() if t > now}
+            while len(self.places) < self.places_n and (first := next((q for q in self.queue if not self._resting(*q)), None)):
+                self.queue.remove(first)
+                self.places.append(Place(*first, False, now))
 
     def join(self, browser: str | None, address: str) -> Refusal | None:
         """Takes a place, or the end of the queue: `status` says which."""
@@ -161,9 +171,8 @@ class Visitors:
                 return refused
             if self.status(browser)["type"] != "lost":
                 return Refusal("busy")  # another tab of this browser waits already
-            waiting = sum(a == address for _, a in self.queue) + sum(p.address == address and not p.claimed for p in self.places)
-            if self.addresses.get(address, 0) + waiting >= self.per_day:
-                return Refusal("day", int(86400 - self.clock() % 86400) + 1)
+            if any(a == address for _, a in self.queue) or any(p.address == address and not p.claimed for p in self.places):
+                return Refusal("near", self._waits()[-1])  # one for each address, else one person could take all places
             if len(self.queue) >= WAITING:
                 return Refusal("full", self._waits()[-1])
             self.queue.append((browser, address))
@@ -197,7 +206,8 @@ class Visitors:
         """The tab was closed: out of the queue, and a place that was kept for it is free. A call that runs is not touched."""
         with self.lock:
             self.queue = [q for q in self.queue if q[0] != browser]
-            self.places = [p for p in self.places if p.claimed or p.browser != browser]
+            for p in [p for p in self.places if not p.claimed and p.browser == browser]:
+                self._not_used(p)
             self.tick()
 
     def claim(self, browser: str | None, address: str) -> Place | Refusal:

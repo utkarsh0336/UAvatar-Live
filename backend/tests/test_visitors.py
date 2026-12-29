@@ -148,8 +148,65 @@ def queue() -> None:
     check(not isinstance(v.claim("b4", A[4]), Refusal), "and he gets his call")
     v2 = visitors(c, places=2)
     v2.claim("x", A[0]), v2.claim("y", A[1])
-    v2.join("z1", A[2]), v2.join("z2", A[2]), v2.join("z3", A[2])
-    check(v2.join("z4", A[2]).code == "day", "one address cannot fill the queue")
+    v2.join("z1", A[2])
+    check(v2.join("z2", A[2]).code == "near" and v2.join("z3", A[3]) is None, "one address has one waiting place, others may wait beside it")
+
+
+def one_address() -> None:
+    c = Clock()
+    v = visitors(c)
+    a, other = v.address("203.0.113.7"), v.address("203.0.113.8")
+    p = v.claim("anna", a)
+    p.began = c.t
+    check(v.join("ben", a) is None, "somebody calls, and one more behind the same address may wait")
+    c.t += 120
+    v.done(p)
+    check(v.status("ben")["type"] == "queue", "in the minute after the call no place is kept for him, he could not use it")
+    check(v.join("cleo", other) is None and v.status("cleo")["type"] == "turn", "somebody from another address goes first")
+    v.done(v.claim("cleo", other))
+    c.t += 61
+    check(v.status("ben")["type"] == "turn" and not isinstance(v.claim("ben", a), Refusal), "then he has his turn, and his call")
+
+
+def unused_places() -> None:
+    c = Clock()
+    v = visitors(c)
+    a = v.address("203.0.113.7")
+    v.join("b1", a)
+    c.t += 30
+    check(v.status("b1")["type"] == "lost" and v.join("b1", a).code == "unused", "a place that was not used: he has to pause")
+    check(v.join("new", a).code == "unused" and v.join("b1", v.address("203.0.113.9")).code == "unused", "a new cookie or a new address alone does not help")
+    check(v.claim("new", a).code == "unused" and 170 <= v.refusal("new", a).wait_s <= 181, "also not for a call; he hears how long")
+    c.t += 181
+    check(v.join("b1", a) is None, "after three minutes he may wait again")
+    v.leave("b1")
+    check(v.join("b1", a).code == "unused", "leaving in his turn is the same")
+    c, tries, got = Clock(), 0, 0
+    v = visitors(c)
+    two = [v.address("203.0.113.7"), v.address("203.0.113.8")]
+    for s in range(1200):  # two addresses with new cookies take every place that they can get
+        for i, x in enumerate(two):
+            v.join(f"x{s}-{i}", x)
+        c.t += 1
+        tries += 1
+        got += v.join("honest", v.address("198.51.100.4")) is None or v.status("honest")["type"] != "lost"
+        v.queue = [q for q in v.queue if q[0] != "honest"]
+        v.places = [p for p in v.places if p.browser != "honest"]
+    check(got > 0.9 * tries, f"two addresses that never call do not keep others out ({got} of {tries} seconds he finds a place or the queue)")
+
+
+def private_files() -> None:
+    from uav_backend import costs, private_file
+    made, real = [], private_file.os.open
+    private_file.os.open = lambda p, flags, mode=0o777: made.append((Path(p).name, mode, bool(flags & private_file.os.O_EXCL))) or real(p, flags, mode)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "visitors.new").write_text("left over", "utf-8")
+            Visitors("s" * 40, file=str(Path(d) / "visitors.json"))
+            costs.write(Path(d) / "costs.jsonl", {"2026-12-29": dict(costs.EMPTY)})
+            check([x for x in made if x[0].endswith(".new")] == [("visitors.new", 0o600, True), ("costs.new", 0o600, True)] and len(costs.read(Path(d) / "costs.jsonl")) == 1, "the counts and the costs are private files from their first moment")
+    finally:
+        private_file.os.open = real
 
 
 def kept() -> None:
@@ -272,6 +329,18 @@ def the_clock() -> None:
     check(not conv.video_mode, "a visitor cannot order rendered videos")
 
 
+def page_numbers() -> None:
+    c, v, visit, conv, stt = talk()
+    conv.on_message({"type": "hello", "avatar": "eitan"})
+    until(lambda: conv.turn is not None and conv.turn.audio_done, "the welcome")
+    n = conv.turn.turn_id
+    conv.on_message({"type": "avatar_stats", "turn_id": n, "hold_ms": 12.5, "interrupted": False, "late_draws": "x" * 999, "frames_drawn": float("inf"), "words": "x" * 999})
+    check(conv.avatar_client_stats == {n: {"hold_ms": 12.5, "interrupted": False}}, "of the page's numbers only the known ones are kept, and only numbers")
+    for k in range(500):
+        conv.on_message({"type": "avatar_stats", "turn_id": 1000 + k, "hold_ms": 1})
+    check(list(conv.avatar_client_stats) == [n], "and none for a turn that does not exist")
+
+
 class SlowTTS(FakeTTS):
     """The second sentence waits until the test lets it go."""
     def __init__(self):
@@ -370,6 +439,10 @@ def over_the_wire() -> None:
             a, ca = ask("203.0.113.50")
             pub = a["public_calls"]
             check(set(pub["avatars"]) == {"eitan", "nancy"} and pub["refused"] is None and "info@norvelo.example" in " ".join(pub["contact"]), "the page hears that public calls are on, and the contact from the approved cards")
+            check(pub["rented_gpu"] is False, "without live video no word of a rented computer")
+            s.live_gpu, srv.app.live_provider = "modal", type("P", (), {"name": "modal"})()
+            check(ask("203.0.113.50")[0]["public_calls"]["rented_gpu"] is True, "with live video on a rented GPU the sheet says so")
+            s.live_gpu, srv.app.live_provider = "none", None
             _, cb = ask("203.0.113.51")
             wa = line("/ws/wait", "203.0.113.50", ca)
             check(told(wa, "turn")["keep_s"] == 30, "over the wire: a free place at once")
@@ -416,7 +489,7 @@ def over_the_wire() -> None:
 
 
 def main() -> int:
-    for part in (limits, midnight, cookies, queue, kept, the_clock, not_cut, over_the_wire):
+    for part in (limits, midnight, cookies, queue, one_address, unused_places, private_files, kept, the_clock, page_numbers, not_cut, over_the_wire):
         part()
     print(f"\n{PASSED} checks passed")
     return 0

@@ -200,7 +200,7 @@ def many_starts(d: Path) -> None:
     r.ahead += 61
     pages = [r.line("/ws/wait", r.ask()[1]) for _ in range(30)]
     got = [json.loads(ws.recv()[1])["type"] for ws in pages]
-    check(got == ["turn", "queue"] + ["refused"] * 28, "30 waiting pages of one address: two wait (3 calls a day, 1 used), 28 refused")
+    check(got == ["turn"] + ["refused"] * 29, "30 waiting pages of one address: one has its place, 29 refused")
     for ws in pages:
         drop(ws)
     r.clean("30 waiting pages")
@@ -240,7 +240,7 @@ def broken_messages(d: Path) -> None:
     }
     for path in ("/ws", "/ws/wait"):
         for name, send in bad.items():
-            r.app.visitors.browsers.clear(), r.app.visitors.addresses.clear(), r.app.visitors.ended.clear()
+            r.app.visitors.browsers.clear(), r.app.visitors.addresses.clear(), r.app.visitors.ended.clear(), r.app.visitors.unused.clear()
             ws = r.line(path, r.ask()[1])
             told(ws, "ready" if path == "/ws" else "turn")
             send(ws)
@@ -256,7 +256,7 @@ def broken_messages(d: Path) -> None:
 def oversized(d: Path) -> None:
     r = Rig(d)
     for path in ("/ws", "/ws/wait"):
-        r.app.visitors.browsers.clear(), r.app.visitors.addresses.clear(), r.app.visitors.ended.clear()
+        r.app.visitors.browsers.clear(), r.app.visitors.addresses.clear(), r.app.visitors.ended.clear(), r.app.visitors.unused.clear()
         ws = r.line(path, r.ask()[1])
         code: list = []
         t = threading.Thread(target=lambda: code.append(end(ws)), daemon=True)
@@ -273,6 +273,16 @@ def oversized(d: Path) -> None:
         drop(ws)
         until(lambda: r.app.active == 0 and not r.app.visitors.places, "the line is gone")
     r.clean("oversized messages")
+    r.app.visitors.browsers.clear(), r.app.visitors.addresses.clear(), r.app.visitors.ended.clear(), r.app.visitors.unused.clear()
+    ws = r.call()
+    say(ws, {"type": "ping", "x": "y" * 60_000})
+    ws.send_bytes(b"\0" * 200_000)
+    told(ws, "clock")
+    check(r.app.active == 1, "a text of 60 kB and sound of 200 kB are taken")
+    say(ws, {"type": "avatar_stats", "turn_id": 1, "x": "y" * 70_000})
+    check(end(ws) == 1009, "a text message of more than 64 kB ends the call")
+    drop(ws)
+    r.clean("a long text message")
     r.stop()
 
 
@@ -396,7 +406,50 @@ def cap_in_call(d: Path) -> None:
     r.stop()
 
 
-CASES = (many_starts, half_open, broken_messages, oversized, forged, silent_and_refused, closed_tabs, cap_in_call, silent_video, deaf)
+def no_hello(d: Path) -> None:
+    r = Rig(d)
+    ws = r.line("/ws", r.ask()[1])
+    told(ws, "ready")
+    heard = []
+    r.app.stt.transcribe = lambda *a: heard.append(1)
+    for m in ({"type": "live_voice_only"}, {"type": "mic", "enabled": True}, {"type": "live_retry"}):
+        say(ws, m)
+    loud = (b"\x00\x40" * 8 + b"\x00\xc0" * 8) * 100
+    for _ in range(20):
+        ws.send_bytes(loud)
+    ws.send_bytes(b"\0" * 32_000)
+    time.sleep(1.5)
+    ws.sock.settimeout(1)
+    seen = []
+    try:
+        while True:
+            op, p = ws.recv()
+            seen.append(json.loads(p)["type"] if op == 1 else "sound")
+    except OSError:
+        pass
+    check(not heard and set(seen) <= {"state"}, "without a hello nobody listens and nobody answers")
+    drop(ws)
+    r.clean("a call without a hello")
+    r.stop()
+
+
+def one_try(d: Path) -> None:
+    r = Rig(d, video=True)
+    ws = r.call("live")
+    told(ws, "avatar", live=True)  # the page never says that it shows the picture
+    opened, real = [], r.app.live_provider.open
+    r.app.live_provider.open = lambda *a: opened.append(1) or real(*a)
+    for _ in range(3):
+        say(ws, {"type": "live_retry"})
+    say(ws, {"type": "ping"})
+    time.sleep(1)
+    check(not opened, "a visitor cannot ask for the GPU again in the same call")
+    drop(ws)
+    r.clean("a call that asks for the video again")
+    r.stop()
+
+
+CASES = (no_hello, one_try, many_starts, half_open, broken_messages, oversized, forged, silent_and_refused, closed_tabs, cap_in_call, silent_video, deaf)
 
 
 def main() -> int:

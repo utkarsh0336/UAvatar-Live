@@ -4,6 +4,10 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
+## 2026-12-29 — Repairs after a review of the public calls (desktop; nothing deployed, no paid service)
+
+- Limits, waiting line, privacy sheet, word guard, private files and the watchdog service for Modal were tightened, each with a test. Not tried: the service on Linux (systemd), and what a real language model says under the new guard. Two new sentences on the sheet (`frontend/src/visit/visit.ts`) wait for the owner's word.
+
 ## 2026-12-29 — Credits of the calls, misuse tests, four old tests (desktop; nothing deployed, no paid service)
 
 - **Page:** `frontend/public/credits.html`, "Models and programs" in the footer beside Sofia's credits. Only what files of this repository prove. Not on the page, because no file here states them: the licences of Silero VAD and of gpt-oss-20b. FlashHead Pro is named with its open point (its licence field says "other"); on commercial use `MODEL_SCREENING.md` (not cleared) and `LIVE_CALL_NOTES.md` (may) differ, so the page says nothing about it.

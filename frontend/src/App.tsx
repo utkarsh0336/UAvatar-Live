@@ -199,6 +199,7 @@ export function App() {
       </div>
       <VisitSheet
         avatar={visitors.find((a) => a.id === sheet)}
+        rented={calls?.rented_gpu}
         onClose={() => setSheet(null)}
         onStart={() => {
           const avatarId = sheet;

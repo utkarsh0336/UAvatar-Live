@@ -95,8 +95,9 @@ try {
   await sleep(500);
   await a.screenshot({ path: `${OUT}/1-cards.png` });
   await card(a, "Jarvis").click();
-  const sheet = (await a.locator(".uav-dialog p").innerText()).trim();
-  check("the sheet has exactly its text", sheet === "This is an AI avatar. Your voice is used to answer you and is not kept. Your words are sent as text to a language service.");
+  await a.locator(".uav-dialog p").first().waitFor();
+  const sheet = (await a.locator(".uav-dialog p").allInnerTexts()).join(" ").trim();
+  check("the sheet has exactly its text", sheet === "This is an AI avatar. Your voice is used to answer you and is not kept. Your words are sent as text to a language service. A cookie and a scrambled form of your address count your calls for one day.");
   await a.screenshot({ path: `${OUT}/2-sheet.png` });
   await join(a);
   await until(async () => (await a.locator(".vs-call").innerText()).includes("I am Jarvis"), "the welcome");

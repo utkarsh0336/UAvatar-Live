@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from .knowledge import _NUMBERS, _SAME, _TENS, GENERIC, Card, Pack, plain
 from .profiles import Profile
+from .safety import answer as safe_answer, unsafe
 from .sales import is_identity_question
 from .sales_router import _OFFER, _PRODUCT_TERMS
 
@@ -136,6 +137,8 @@ class Brain:
     def decide(self, text: str) -> Said:
         m = self.memory
         said = self._decide(text)
+        if safe := safe_answer(text, said.lane == "free"):
+            said = Said("talk", (safe[1],), why=safe[0])
         if said.why not in ("again", "stop", "identity"):
             m.ours = said.lane in ("card", "fixed")
         if said.why != "again" and said.sentences:
@@ -435,7 +438,7 @@ class Brain:
         s = re.sub(r"\[\[[^\]]*\]\]|[*_`#>|~]", "", re.sub(r"\s+", " ", sentence))
         s = " ".join(re.sub(r"[^\x20-\x7e’‘“”–—…éèàüöäñç°€£₹]", "", s).split())
         t = plain(s)
-        if not s or _PRODUCT_TERMS.search(s) or _OFFER.search(s) or _HUMAN.search(s) or _WE.search(s) or _MONEY.search(s) or _MED.search(s) or _CLAIM.search(s) or _CODE.search(s) or self.about_us(t):
+        if not s or unsafe(s) or _PRODUCT_TERMS.search(s) or _OFFER.search(s) or _HUMAN.search(s) or _WE.search(s) or _MONEY.search(s) or _MED.search(s) or _CLAIM.search(s) or _CODE.search(s) or self.about_us(t):
             return ""
         if any(len(n.split()) == 1 and n in t.split() for p in self.packs for n in p.company):
             return ""

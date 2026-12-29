@@ -135,7 +135,7 @@ class AccessGate:
                 continue
             payload, _, sig = value.rpartition(".")
             exp = payload.split(".", 1)[0]
-            if sig and hmac.compare_digest(sig, self._sign(payload)) and exp.isdigit() and int(exp) > time.time():
+            if sig and sig.isascii() and hmac.compare_digest(sig, self._sign(payload)) and exp.isdigit() and int(exp) > time.time():
                 nonce = payload.split(".", 1)[1] if "." in payload else ""
                 inv = nonce.split("-", 1)[1] if "-" in nonce else ""
                 if inv and not self._invite_ok(inv):

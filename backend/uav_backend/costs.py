@@ -19,6 +19,7 @@ from pathlib import Path
 
 from . import llm
 from .gpu_manager import IST, GpuConfig
+from .private_file import write_private
 
 EMPTY = {"calls": 0, "video_min": 0.0, "gpu_min": 0.0, "ledger_usd": 0.0, "usd_per_call": None, "llm_requests": 0, "modal_bill_usd": None}
 DAYS = 30
@@ -45,12 +46,7 @@ def read(file) -> dict[str, dict]:
 
 
 def write(file, days: dict[str, dict]) -> None:
-    path = Path(file)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_suffix(".new")
-    new.write_text("".join(json.dumps({"day": day, **{k: days[day][k] for k in EMPTY}}) + "\n" for day in sorted(days)), "utf-8")
-    os.chmod(new, 0o600)
-    os.replace(new, path)
+    write_private(file, "".join(json.dumps({"day": day, **{k: days[day][k] for k in EMPTY}}) + "\n" for day in sorted(days)))
 
 
 class Costs:
