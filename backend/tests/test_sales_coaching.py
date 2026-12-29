@@ -42,6 +42,8 @@ class CoachingTests(unittest.TestCase):
         conv, stt = make_conv(llm, settings=Settings(llm_provider="groq-sales-local",sales_nancy=True))
         for expected, utterance in HOLD:
             with self.subTest(utterance=utterance):
+                # a call of its own: a line that was heard before begins with "As I mentioned," (sales_flow.py)
+                conv, stt = make_conv(llm, settings=Settings(llm_provider="groq-sales-local",sales_nancy=True))
                 turn = say(conv,stt,utterance)
                 self.assertEqual(turn.llm.model,"local-trained-sales-coach")
                 self.assertEqual(turn.reply_full,PRACTICE_REPLIES[expected])
