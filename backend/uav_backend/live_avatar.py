@@ -27,7 +27,7 @@ FRAME_MAGIC = 0xAF00AF00
 
 
 class LiveAvatarError(RuntimeError):
-    pass
+    code = "lost"   # "face": this server cannot show the avatar that was called
 
 
 class StreamingAvatarClient:
@@ -36,7 +36,7 @@ class StreamingAvatarClient:
     def __init__(self, port: int, send_bytes: Callable[[bytes], None], on_event: Callable[[dict], None],
                  log=print, name: str = "MuseTalk 1.5", host: str = "127.0.0.1", avatar: str | None = None):
         """`avatar`: whose face (the id of the profile; "" = the server's own first one). A server that can change gets it before anything of this
-        call is shown; one that cannot shows the one picture it has, as before."""
+        call is shown; one that cannot has the picture of Nancy only, so for another avatar it is refused."""
         self.name = name
         self.send_bytes, self.on_event, self.log = send_bytes, on_event, log
         try:
@@ -72,7 +72,7 @@ class StreamingAvatarClient:
             raise LiveAvatarError("the face server did not say hello")
         if not (self.hello or {}).get("can_change"):
             if avatar not in ("", "nancy") and not (self.hello or {}).get("fake"):
-                self.log("live avatar: this face server has one picture only and cannot change it")
+                self._refuse("this face server has one picture only and cannot change it")
             self.held = False
             return
         self._send(b"V", json.dumps({"avatar": avatar}).encode())
@@ -80,9 +80,13 @@ class StreamingAvatarClient:
         while self.shown is None and time.time() < t_end and not self.closed:
             time.sleep(0.02)
         if not (self.shown or {}).get("ok"):
-            why = (self.shown or {}).get("problem") or "no answer"
-            self.close()
-            raise LiveAvatarError(f"the face server does not show this avatar: {why}")
+            self._refuse("the face server does not show this avatar: " + str((self.shown or {}).get("problem") or "no answer"))
+
+    def _refuse(self, why: str) -> None:
+        self.close()
+        error = LiveAvatarError(why)
+        error.code = "face"
+        raise error
 
     # ---- AvatarRenderer ----
     def begin_turn(self, turn_id: int, emotion: str) -> None:

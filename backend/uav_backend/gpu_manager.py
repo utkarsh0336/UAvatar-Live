@@ -51,6 +51,7 @@ REASONS = {
     "provider": "The GPU provider did not respond correctly.",
     "cancelled": "Video start was cancelled.",
     "lost": "Nancy's video connection was lost.",
+    "face": "This avatar has no video on this server right now.",
     "media": "Video frames did not reach your browser.",
 }
 

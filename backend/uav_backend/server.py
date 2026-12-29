@@ -5,6 +5,8 @@ Serves GET /api/health and the WebSocket /ws on 127.0.0.1 only. Models load once
 from __future__ import annotations
 
 import argparse
+import http.client
+import io
 import json
 import mimetypes
 import socket
@@ -23,6 +25,12 @@ from .speech import KokoroTTS, WhisperSTT
 from .video_replies import BoundedRenderer, ClipStore, FixtureClipRenderer
 from .ws import WebSocket, accept_key
 
+HEAD_S = 15         # so long the head of a request may take from its first byte, and a new line until that byte
+BODY_S = 15         # and its body after it (an access code, a question to Sofia)
+IDLE_S = 150        # a line that waits for its next request; longer than the 2 minutes of Caddy, so that the proxy lets go first
+MAX_HEAD = 32768    # bytes
+PER_ADDRESS = 64    # lines at the same time from one address: a page loads many files at once, and an office shares one address
+LINES = 160         # in all; each one is a thread, and the container may have 256 of them (pids_limit in compose.yml)
 ALLOWED_ORIGINS = {"http://127.0.0.1:5173", "http://localhost:5173"}
 
 
@@ -170,6 +178,105 @@ SECURITY_HEADERS = {
 }
 
 
+class HeadTooBig(http.client.HTTPException):  # http.server answers this kind with 431 while it reads the headers
+    pass
+
+
+class Line(io.RawIOBase):
+    """What comes in on one connection. While `until` is set, a read waits no longer than that; `room` is what the head may still bring.
+    A call and the queue read without both."""
+
+    def __init__(self, sock: socket.socket):
+        self.sock, self.until, self.room = sock, None, None
+
+    def readable(self) -> bool:
+        return True
+
+    def within(self, seconds: float | None, room: int | None = None) -> None:
+        self.until, self.room = None if seconds is None else time.monotonic() + seconds, room
+
+    def readinto(self, b) -> int:
+        if self.room is not None and self.room <= 0:
+            raise HeadTooBig("head")
+        if self.until is None:
+            n = self.sock.recv_into(b)
+        else:
+            left = self.until - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("the request takes too long")
+            self.sock.settimeout(left)
+            try:
+                n = self.sock.recv_into(b)
+            finally:
+                self.sock.settimeout(None)  # an answer that is taken slowly is no fault
+        if self.room is not None:
+            self.room -= n
+        return n
+
+
+class Door:
+    """How many lines are open, in all and for each address."""
+
+    def __init__(self):
+        self.lock, self.lines, self.by = threading.Lock(), 0, {}
+
+    def line(self) -> bool:
+        with self.lock:
+            if self.lines >= LINES:
+                return False
+            self.lines += 1
+            return True
+
+    def line_gone(self) -> None:
+        with self.lock:
+            self.lines -= 1
+
+    def enter(self, address: str) -> bool:
+        with self.lock:
+            if self.by.get(address, 0) >= PER_ADDRESS:
+                return False
+            self.by[address] = self.by.get(address, 0) + 1
+            return True
+
+    def leave(self, address: str) -> None:
+        with self.lock:
+            self.by[address] -= 1
+            if not self.by[address]:
+                del self.by[address]
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128  # the 5 of socketserver turned visitors away when some 60 came in the same moment (Windows: refused, or 2 s late)
+
+    def __init__(self, *a, by_line: bool = True):
+        self.door, self.by_line = Door(), by_line  # by_line: the address of the line counts; behind the proxy each request names its own
+        super().__init__(*a)
+
+    def process_request(self, request, client_address):
+        if not self.door.line():
+            return self.shutdown_request(request)
+        if self.by_line and not self.door.enter(client_address[0]):
+            self.door.line_gone()
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:  # no thread could start
+            self._gone(client_address)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._gone(client_address)
+
+    def _gone(self, client_address) -> None:
+        self.door.line_gone()
+        if self.by_line:
+            self.door.leave(client_address[0])
+
+
 def make_handler(app: App, extra_origins: set[str]):
     settings = app.settings
     public = {o.strip().rstrip("/") for o in settings.public_origins.split(",") if o.strip()}
@@ -179,6 +286,46 @@ def make_handler(app: App, extra_origins: set[str]):
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+
+        def setup(self):
+            super().setup()
+            self.rfile.close()
+            self.line, self.fresh = Line(self.connection), True
+            self.rfile = io.BufferedReader(self.line)
+
+        def handle_one_request(self):
+            self.entered = None
+            self.requestline = self.request_version = self.command = ""
+            try:
+                self.line.within(HEAD_S if self.fresh else IDLE_S)
+                self.fresh = False
+                if not self.rfile.peek(1):
+                    self.close_connection = True
+                    return
+                self.line.within(HEAD_S, MAX_HEAD)
+                super().handle_one_request()
+            except HeadTooBig:  # already in its first line
+                self.close_connection = True
+                self.send_error(431)
+            except (TimeoutError, ConnectionError):
+                self.close_connection = True
+            finally:
+                if self.entered is not None:
+                    self.server.door.leave(self.entered)
+
+        def parse_request(self) -> bool:
+            """The head is here: from now on the body has its time, and behind the proxy the visitor is known."""
+            if not super().parse_request():
+                return False
+            self.line.within(BODY_S)
+            if settings.trust_proxy:
+                address = self._client()
+                if not self.server.door.enter(address):
+                    self.close_connection = True
+                    self._json(503, {"error": "too many connections"})
+                    return False
+                self.entered = address
+            return True
 
         def log_message(self, fmt, *args):  # quiet default access log (no query strings or headers)
             pass
@@ -384,6 +531,7 @@ def make_handler(app: App, extra_origins: set[str]):
             self.send_header("Sec-WebSocket-Accept", accept_key(key))
             self.end_headers()
             self.wfile.flush()
+            self.line.within(None)
             self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
         def _websocket(self):
@@ -393,7 +541,7 @@ def make_handler(app: App, extra_origins: set[str]):
             key = self.headers.get("Sec-WebSocket-Key")
             if self.headers.get("Upgrade", "").lower() != "websocket" or not key:
                 return self._json(400, {"error": "expected websocket upgrade"})
-            visit = conv = None
+            visit = conv = timer = None
             if v := getattr(app, "visitors", None):
                 from .visitors import Refusal, Visit, wait_in_queue
                 browser, address = v.browser(self.headers.get("Cookie")), v.address(self._client())
@@ -435,9 +583,10 @@ def make_handler(app: App, extra_origins: set[str]):
                 if visit:
                     visit.run(conv, conn)
                 conv.run()
-                timer.cancel()
                 log("call ended")
             finally:
+                if timer:
+                    timer.cancel()
                 if visit:
                     app.visitors.done(visit.place)
                 if conv and getattr(app, "costs", None) and (visit is None or visit.place.began is not None):
@@ -451,8 +600,7 @@ def make_handler(app: App, extra_origins: set[str]):
 
 def serve(settings, app: App | None = None, extra_origins: set[str] | None = None) -> ThreadingHTTPServer:
     app = app or App(settings)
-    srv = ThreadingHTTPServer((settings.host, settings.port), make_handler(app, extra_origins or set()))
-    srv.daemon_threads = True
+    srv = Server((settings.host, settings.port), make_handler(app, extra_origins or set()), by_line=not settings.trust_proxy)
     srv.app = app  # type: ignore[attr-defined]
     return srv
 

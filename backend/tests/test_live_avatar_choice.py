@@ -141,6 +141,9 @@ class Face(unittest.TestCase):
         self.assertEqual(self.call(None), {1})
         self.head.avatars = None  # a server with one picture: a newer backend sends it nothing new
         self.assertEqual(self.call("nancy"), {1})
+        with self.assertRaises(LiveAvatarError) as no:  # never the picture of Nancy for a caller of Jarvis
+            self.call("eitan")
+        self.assertEqual(no.exception.code, "face")
 
     def test_no_picture_no_other_face(self):
         for bad in ("nobody", "../nancy", "NANCY"):
