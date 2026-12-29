@@ -5,6 +5,8 @@ export interface OpenCalls {
   avatars: { id: string; name: string }[];
   video: boolean;
   callS: number;
+  /** With live video the voice is also processed on a rented computer (the server says so). */
+  rented?: boolean;
 }
 
 const list = (names: string[], word: string) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`);
@@ -79,7 +81,7 @@ export function callTexts(calls?: OpenCalls) {
     faqHow: `Press “Start a call”, choose ${or} and test your microphone. Then join. It is a live ${kind} of ${long}: you ${see} the avatar, who listens and answers aloud. You need no account and no code. You can make 3 calls a day. When every line is busy, you see your number in the queue.`,
     faqCost: `Talking to Sofia is free, without an account and without a time limit. A call with ${or} is free too: ${long}, up to 3 calls a day. The prices for everything else are not set yet.`,
     faqInterrupt: "Yes, at any time. Just start to speak: the avatar stops, listens and answers. With Sofia you can also say “go on”, and she continues where she was.",
-    faqVoice: `In a call with ${or}, your voice goes to our server, because it has to understand you to answer. It is not kept. Your words are sent as text to a language service. To count the calls of a day we use one cookie and a scrambled form of your network address.`,
+    faqVoice: `In a call with ${or}, your voice goes to our server${calls.rented ? ", and in a video call also to a computer that we rent," : ","} because it has to understand you to answer. It is not kept. Your words are sent as text to a language service. To count the calls of a day we use one cookie and a scrambled form of your network address.`,
     faqTeachers: `There is no date yet. ${noa ? "The first one, Noa, is still being built. She starts" : "The first two, Noa and Eitan, are still being built. They start"} with schools in Israel, first in English, then in Hebrew and Arabic.`,
     about: (description: string) => description.replace("voice call", kind),
   };

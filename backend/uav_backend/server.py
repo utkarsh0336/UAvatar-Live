@@ -117,6 +117,8 @@ class App:
             log("costs: no log is kept (COSTS_FILE)")
         if settings.sales_nancy:
             log("sales: Sales Nancy instructions ON (SALES_NANCY=1)")
+        for avatar in self.profiles if self.packs else ():  # their voices lay the first sentences ready before anybody calls
+            self.brain_for(avatar)
 
     def brain_for(self, avatar):
         """The core and the voice of the avatar that the page named; None while KNOWLEDGE is off. An unknown name gets the first avatar of the page, Nancy."""

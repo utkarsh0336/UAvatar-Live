@@ -84,7 +84,7 @@ export function App() {
   const calls = access.public_calls;
   const visitors = calls ? visitAvatars(calls.avatars) : [];
   /** The sentences about calls, for every page: they follow what the server says. */
-  const texts = callTexts(calls && { avatars: visitors, video: !!access.live_video, callS: calls.call_s });
+  const texts = callTexts(calls && { avatars: visitors, video: !!access.live_video, callS: calls.call_s, rented: !!calls.rented_gpu });
   const mainFocus = useRef<HTMLDivElement>(null);
   const part = useRef(window.location.hash.slice(1));
   const top = useRef(0);
