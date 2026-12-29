@@ -87,7 +87,10 @@ export type SessionEvent =
   | { type: "reply-video"; showing: boolean; turnId: number; fixture: boolean; renderer: string }
   | { type: "live-avatar"; on: boolean; renderer: string; label?: string }
   /** Live video call: the GPU renderer is being prepared, ready, or unavailable (the call continues as voice). */
-  | { type: "live-status"; state: LiveState; message: string; etaS?: number; code?: string; requestId?: string };
+  /** A public call: the seconds that are left from now on, and that the avatar says goodbye. */
+  | { type: "clock"; leftS: number }
+  | { type: "goodbye" }
+  | { type: "live-status"; state: LiveState; message: string; etaS?: number; aboutS?: number; code?: string; requestId?: string };
 
 export type LiveState = "allocating" | "loading" | "connecting" | "ready" | "failed" | "voice";
 

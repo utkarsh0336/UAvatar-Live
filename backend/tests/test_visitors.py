@@ -1,0 +1,409 @@
+"""The public 2-minute call: clock, goodbye, end, limits and queue, with a clock that the test sets: python -m tests.test_visitors
+
+No network but 127.0.0.1, no GPU, no models. The company of the cards is made up.
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+from tests.sales_eval import FakeSTT, FakeTTS, FakeWS, say
+from uav_backend import server as server_mod
+from uav_backend.brain import Brain
+from uav_backend.config import Settings, load_settings
+from uav_backend.conversation import Conversation, Turn
+from uav_backend.knowledge import Pack
+from uav_backend.llm import FixtureLLM
+from uav_backend.profiles import load
+from uav_backend.server import App, serve
+from uav_backend.visitors import Refusal, Visit, Visitors
+from uav_backend.voices import Voiced
+from uav_backend.ws import WebSocket, client_connect
+
+PASSED = 0
+NOON = 1_800_000_000 - 1_800_000_000 % 86400 + 43200
+FIX = Path(__file__).parent / "fixtures" / "brain_cards.json"
+
+
+def check(ok: bool, what: str) -> None:
+    global PASSED
+    if not ok:
+        raise AssertionError(what)
+    PASSED += 1
+    print("ok", what)
+
+
+def until(f, what: str, s: float = 5) -> None:
+    end = time.time() + s
+    while not f():
+        if time.time() > end:
+            raise AssertionError(f"waited in vain: {what}")
+        time.sleep(0.01)
+
+
+class Clock:
+    def __init__(self, t: float = NOON):
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def visitors(clock, **k) -> Visitors:
+    return Visitors("s" * 40, clock=clock, log=lambda *_: None, **k)
+
+
+def whole_call(v: Visitors, clock: Clock, b: str, a: str, s: float = 120):
+    p = v.claim(b, a)
+    if not isinstance(p, Refusal):
+        clock.t += s
+        v.done(p)
+    return p
+
+
+def limits() -> None:
+    c = Clock()
+    v = visitors(c)
+    a = v.address("203.0.113.7")
+    for n in range(3):
+        check(not isinstance(whole_call(v, c, "b1", a), Refusal), f"call {n + 1} of the day")
+        if n == 0:
+            c.t += 20
+            no = v.refusal("b1", a)
+            check(no.code == "gap" and no.wait_s in (40, 41), "20 s after a call: refused, about 40 s to wait")
+            check(v.refusal("b2", a).code == "gap" and v.refusal("b1", v.address("203.0.113.8")).code == "gap", "a new address or a new cookie alone does not help")
+        c.t += 61
+    check(v.claim("b1", a).code == "day", "the fourth call is refused")
+    check(v.claim("other", a).code == "day", "also with a new cookie from the same address")
+    check(v.claim("b1", v.address("198.51.100.9")).code == "day", "also with the same cookie from a new address")
+    check(v.refusal("x", v.address("198.51.100.9")) is None, "somebody else may call")
+    check(v.address("2001:db8:1:2::5") == v.address("2001:db8:1:2:9::1") != v.address("2001:db8:1:3::5"), "IPv6: one home is one address")
+    c.t += 86400
+    check(v.refusal("b1", v.address("203.0.113.7")) is None and v.address("203.0.113.7") != a, "after midnight the count is new, and so is the salt")
+
+
+def midnight() -> None:
+    c = Clock(NOON + 43200 - 30)
+    v = visitors(c)
+    p = v.claim("b", v.address("203.0.113.7"))
+    c.t += 60
+    v.done(p)
+    check(v.refusal("b", v.address("203.0.113.7")).code == "gap", "a call over midnight: the minute between two calls still counts")
+    c.t += 61
+    check(v.refusal("b", v.address("203.0.113.7")) is None and not v.addresses, "the hashes of the day before are gone")
+
+
+def cookies() -> None:
+    c = Clock()
+    v = visitors(c, secure=True)
+    whole = v.cookie()
+    check(all(x in whole for x in ("HttpOnly", "SameSite=Strict", "Secure")), "the cookie is HttpOnly, SameSite and Secure")
+    pair = whole.split(";")[0]
+    b = v.browser(f"x=1; {pair}")
+    check(bool(b) and v.browser(v.cookie(b).split(";")[0]) == b, "a browser keeps its number")
+    name, _, value = pair.partition("=")
+    until_, number, sig = value.split(".")
+    check(all(v.browser(x) is None for x in (f"{name}={until_}.{'0' * 24}.{sig}", f"{name}={value[:-1]}{'0' if value[-1] != '0' else '1'}", f"{name}=x", f"{name}=..é", "", None)), "forged cookies count as none")
+    check(Visitors("t" * 40, clock=c).browser(pair) is None, "so does a cookie of another server")
+    check(v.claim(None, v.address("1.2.3.4")).code == "cookie", "without a cookie there is no call")
+    c.t += 3 * 86400
+    check(v.browser(pair) is None, "an old cookie has ended")
+
+
+def queue() -> None:
+    c = Clock()
+    v = visitors(c)
+    A = [v.address(f"203.0.113.{n}") for n in range(12)]
+    check(v.join("b0", A[0]) is None and v.status("b0")["type"] == "turn", "a free place: at once")
+    p = v.claim("b0", A[0])
+    p.began = c.t
+    for n in (1, 2, 3):
+        check(v.join(f"b{n}", A[n]) is None, f"visitor {n} waits")
+    c.t += 60
+    s = [v.status(f"b{n}") for n in (1, 2, 3)]
+    check([x["number"] for x in s] == [1, 2, 3] and [x["wait_s"] for x in s] == [70, 200, 330], "three wait: their numbers, and about how long")
+    check(v.join("b1", A[1]).code == "busy", "a second tab of one browser does not wait twice")
+    check(v.claim("b9", A[9]).code == "taken", "nobody jumps the queue")
+    for n in (4, 5):
+        v.join(f"b{n}", A[n])
+    check(v.join("b6", A[6]).code == "full", "five wait, the sixth is refused")
+    v.leave("b2")
+    check(v.status("b3")["number"] == 2 and v.status("b2")["type"] == "lost", "a closed tab leaves the queue, the others move up")
+    c.t += 60
+    v.done(p)
+    check(v.status("b1") == {"type": "turn", "keep_s": 30} and v.status("b3")["number"] == 1, "the call ends: the first has 30 s")
+    check(v.claim("b3", A[3]).code == "taken", "the place is kept for the first")
+    c.t += 29
+    check(v.status("b1")["type"] == "turn", "after 29 s it is still kept")
+    c.t += 1
+    check(v.status("b1")["type"] == "lost" and v.status("b3")["type"] == "turn", "after 30 s it is lost and goes to the next")
+    v.leave("b3")
+    check(v.status("b4")["type"] == "turn", "a tab closed in its turn: the next at once")
+    check(not isinstance(v.claim("b4", A[4]), Refusal), "and he gets his call")
+    v2 = visitors(c, places=2)
+    v2.claim("x", A[0]), v2.claim("y", A[1])
+    v2.join("z1", A[2]), v2.join("z2", A[2]), v2.join("z3", A[2])
+    check(v2.join("z4", A[2]).code == "day", "one address cannot fill the queue")
+
+
+def kept() -> None:
+    c = Clock()
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "visitors.json"
+        v = visitors(c, file=str(f))
+        whole_call(v, c, "b", v.address("203.0.113.7"))
+        v.started(41.26)
+        text = f.read_text("utf-8")
+        check("203.0.113" not in text and set(json.loads(text)) == {"day", "salt", "browsers", "addresses", "ended", "starts"}, "on the disk: counts, times and hashes, no address")
+        again = visitors(c, file=str(f))
+        check(again.refusal("b", again.address("203.0.113.7")).code == "gap" and again.about_s() == 41, "after a restart the counts are still there")
+        other = Visitors("t" * 40, clock=c, file=str(f))
+        check(other.address("203.0.113.7") not in json.loads(text)["addresses"], "the file alone does not find an address: it takes the server's secret")
+        c.t += 86400
+        again.tick()
+        check(not json.loads(f.read_text("utf-8"))["addresses"], "the next day the hashes are gone from the disk too")
+
+
+class WS(FakeWS):
+    closed = None
+
+    def close(self, code=1000, reason=""):
+        self.closed = (code, reason)
+
+
+def talk(call_s=120, avatar="eitan"):
+    c = Clock()
+    v = visitors(c, call_s=call_s)
+    visit = Visit(v, v.claim("b", v.address("203.0.113.7")))
+    tts, profiles, pack = FakeTTS(), load(), Pack("made-up", json.loads(FIX.read_text("utf-8")))
+    stt = FakeSTT()
+    conv = Conversation(WS(), stt, tts, FixtureLLM(0, 0, "It is a nice day."), Settings(), log=lambda *_: None, visit=visit,
+                        brain_for=lambda a: (Brain(profiles[a], [pack]), Voiced(tts, profiles[a].voice)))
+    return c, v, visit, conv, stt
+
+
+def kinds(conv, k):
+    return [m for m in conv.ws.sent if m["type"] == k]
+
+
+def heard(conv, turn):
+    for ev in ("started", "ended"):
+        conv.on_playback({"type": "playback", "event": ev, "turn_id": turn.turn_id})
+
+
+def welcome(conv):
+    conv.on_message({"type": "hello", "avatar": conv_avatar(conv)})
+    until(lambda: conv.turn is not None and conv.turn.audio_done, "the welcome")
+    heard(conv, conv.turn)
+
+
+def conv_avatar(conv):
+    return "eitan"
+
+
+def spoke(conv):
+    return [m["text"] for m in kinds(conv, "caption") if m["speaker"] == "avatar" and m["final"]]
+
+
+def the_clock() -> None:
+    c, v, visit, conv, stt = talk()
+    c.t += 200
+    visit.step(conv)
+    check(visit.place.began is None and conv.ws.closed is None, "before the welcome the clock stands")
+    welcome(conv)
+    check(kinds(conv, "clock") == [{"type": "clock", "left_s": 120}], "with the welcome it starts at 120 s")
+    c.t += 99
+    visit.step(conv)
+    check(not kinds(conv, "goodbye"), "1:39: no goodbye yet")
+    c.t += 1
+    visit.step(conv)
+    until(lambda: conv.turn and conv.turn.audio_done, "the goodbye")
+    check(spoke(conv)[-1] == load()["eitan"].goodbye and len(kinds(conv, "goodbye")) == 1, "1:40: he says the goodbye of his profile")
+    say_n = len(spoke(conv))
+    conv.on_audio(np.full(3200, 9000, "<i2").tobytes())
+    conv.start_turn(np.zeros(16000, "float32"), time.perf_counter())
+    visit.step(conv)
+    check(len(spoke(conv)) == say_n and conv.turn.fallback == "local_goodbye", "after it nothing is heard or said any more, and it is said once")
+    heard(conv, conv.turn)
+    c.t += 19.9
+    visit.step(conv)
+    check(conv.ws.closed is None, "1:59.9: the call is still there")
+    c.t += 0.1
+    visit.step(conv)
+    check(conv.ws.closed == (4001, "The time is over"), "2:00: the call ends by itself, with its reason")
+    for name in ("live",):
+        c, v, visit, conv, stt = talk()
+        conv.live_started_at = time.perf_counter() - 12
+        conv.awaiting_live, conv.live_request_id = True, "r"
+        conv.live_avatar = type("A", (), {"hello": {"fake": True}})()
+        conv.meet_brain("eitan")
+        c.t += 50
+        visit.step(conv)
+        check(visit.place.began is None, "video: the clock stands while the picture is prepared")
+        conv.on_live_media({"request_id": "r"})
+        check(visit.place.began == c.t and v.about_s() == 12, "it starts with the first picture, and the time until then is measured")
+    c, v, visit, conv, stt = talk()
+    c.t += 601
+    visit.step(conv)
+    check(conv.ws.closed[0] == 4001, "a call that never starts gives its place back")
+    c, v, visit, conv, stt = talk()
+    conv.on_message({"type": "hello", "avatar": "eitan", "mode": "video"})
+    check(not conv.video_mode, "a visitor cannot order rendered videos")
+
+
+class SlowTTS(FakeTTS):
+    """The second sentence waits until the test lets it go."""
+    def __init__(self):
+        self.go, self.n = threading.Event(), 0
+
+    def synthesize(self, text):
+        self.n += 1
+        if self.n == 2:
+            self.go.wait(5)
+        return super().synthesize(text)
+
+
+def not_cut() -> None:
+    c, v, visit, conv, stt = talk()
+    welcome(conv)
+    slow = conv.tts = conv.local_tts = SlowTTS()
+    with conv.lock:
+        conv.turn_seq += 1
+        turn = conv.turn = Turn(conv.turn_seq)
+    line = threading.Thread(target=conv.speak_stream, args=(turn, None), kwargs={"sentences": iter(["First sentence.", "Second sentence.", "Third sentence."])})
+    line.start()
+    until(lambda: turn.chunks_sent == 1 and slow.n == 2, "the first sentence")
+    conv.on_playback({"type": "playback", "event": "started", "turn_id": turn.turn_id})
+    c.t += 100
+    visit.step(conv)
+    visit.step(conv)
+    check(kinds(conv, "finish") == [{"type": "finish", "turn_id": turn.turn_id}] and not kinds(conv, "interrupt") and not kinds(conv, "goodbye"), "1:40 in the middle of a sentence: it is not cut, the page hears that it is the last one")
+    slow.go.set()
+    line.join(5)
+    check(turn.chunks_sent == 1, "the sentences after it are left out")
+    conv.on_playback({"type": "playback", "event": "ended", "turn_id": turn.turn_id})
+    c.t += 3
+    visit.step(conv)
+    until(lambda: conv.turn and conv.turn.audio_done, "the goodbye after the sentence")
+    check(spoke(conv)[-1] == load()["eitan"].goodbye, "then he says goodbye")
+
+    c, v, visit, conv, stt = talk()
+    welcome(conv)
+    conv.utter_start_sample = 0
+    c.t += 101
+    visit.step(conv)
+    check(not kinds(conv, "goodbye"), "a visitor who is speaking may finish")
+    c.t += 11
+    visit.step(conv)
+    until(lambda: conv.turn and conv.turn.audio_done, "the goodbye without more time")
+    check(len(kinds(conv, "goodbye")) == 1, "8 s before the end he says goodbye all the same")
+    c, v, visit, conv, stt = talk()
+    welcome(conv)
+    say(conv, stt, "What sizes does the Brisk Flow come in?")
+    check("3 ml, 5 ml and 10 ml" in spoke(conv)[-1], "in between he answers from the cards")
+
+
+class Mouth(FakeTTS):
+    def warm(self):
+        pass
+
+
+def over_the_wire() -> None:
+    log: list[str] = []
+    server_mod.log, old = log.append, server_mod.log
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "spm").mkdir()
+            (Path(d) / "spm" / "cards.json").write_text(FIX.read_text("utf-8"), "utf-8")
+            s = Settings(port=0, knowledge="spm", knowledge_dir=d, public_calls=True, public_call_s=2, trust_proxy=True, visitors_file=str(Path(d) / "v.json"))
+            srv = serve(s, App(s, FakeSTT(), Mouth(), FixtureLLM(0, 0, "Yes.")))
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+            def ask(ip, cookie=""):
+                h = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                h.request("GET", "/api/access", headers={"X-Forwarded-For": ip, "Cookie": cookie})
+                r = h.getresponse()
+                return json.loads(r.read()), (r.getheader("Set-Cookie") or "").split(";")[0]
+
+            def line(path, ip, cookie) -> WebSocket:
+                import base64
+                import os
+                import socket
+                sock = socket.create_connection(("127.0.0.1", port), timeout=8)
+                sock.sendall((f"GET {path} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nX-Forwarded-For: {ip}\r\nCookie: {cookie}\r\n"
+                              f"Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+                f = sock.makefile("rb")
+                status = f.readline()
+                while f.readline() not in (b"\r\n", b""):
+                    pass
+                if b" 101 " not in status:
+                    raise ConnectionError(status.decode())
+                return WebSocket(sock, f, mask_outgoing=True)
+
+            def told(ws, kind):
+                while True:
+                    op, p = ws.recv()
+                    if op == 1 and (m := json.loads(p))["type"] == kind:
+                        return m
+            a, ca = ask("203.0.113.50")
+            pub = a["public_calls"]
+            check(set(pub["avatars"]) == {"eitan", "nancy"} and pub["refused"] is None and "info@norvelo.example" in " ".join(pub["contact"]), "the page hears that public calls are on, and the contact from the approved cards")
+            _, cb = ask("203.0.113.51")
+            wa = line("/ws/wait", "203.0.113.50", ca)
+            check(told(wa, "turn")["keep_s"] == 30, "over the wire: a free place at once")
+            call = line("/ws", "203.0.113.50", ca)
+            wa.close()
+            wb = line("/ws/wait", "203.0.113.51", cb)
+            check(told(wb, "queue")["number"] == 1, "the second waits")
+            try:
+                line("/ws", "203.0.113.51", cb)
+                check(False, "a call past the queue")
+            except ConnectionError as e:
+                check("409" in str(e), "a call past the queue is refused")
+            call.send_text(json.dumps({"type": "hello", "avatar": "eitan"}))
+            check(told(call, "clock")["left_s"] == 2, "the clock of the call")
+            t0, code = time.time(), None
+            while code is None:
+                b1, b2 = call._read_exact(2)
+                n = b2 & 127
+                n = int.from_bytes(call._read_exact(2 if n == 126 else 8), "big") if n > 125 else n
+                p = call._read_exact(n)
+                if b1 & 15 == 8:
+                    code, why = int.from_bytes(p[:2], "big"), p[2:].decode()
+            check(code == 4001 and why == "The time is over" and time.time() - t0 < 4, "the end reaches the browser with its code and reason")
+            call._send_frame(8, (4001).to_bytes(2, "big"))
+            check(told(wb, "turn")["keep_s"] == 30, "then it is the turn of the second")
+            wb.sock.shutdown(2)
+            until(lambda: not srv.app.visitors.places, "the closed tab")
+            check(srv.app.active == 0, "a closed tab gives the place back at once")
+            check(ask("203.0.113.50", ca)[0]["public_calls"]["refused"]["code"] == "gap", "the first has to wait a minute")
+            check("203.0.113" not in "\n".join(log) + (Path(d) / "v.json").read_text("utf-8"), "no address in the log, none on the disk")
+            srv.shutdown()
+            off = Settings(port=0, knowledge="spm", knowledge_dir=d)
+            check(App(off, FakeSTT(), Mouth(), FixtureLLM()).visitors is None, "without PUBLIC_CALLS nothing of this is there")
+            try:
+                App(Settings(public_calls=True), FakeSTT(), Mouth(), FixtureLLM())
+                check(False, "")
+            except ValueError as e:
+                check("KNOWLEDGE" in str(e), "public calls without approved cards: the server does not start")
+        check(not load_settings(Path("__none__")).public_calls, "PUBLIC_CALLS is off unless it is set")
+    finally:
+        server_mod.log = old
+
+
+def main() -> int:
+    for part in (limits, midnight, cookies, queue, kept, the_clock, not_cut, over_the_wire):
+        part()
+    print(f"\n{PASSED} checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -829,7 +829,7 @@ function saveTimings(samples: QASample[], avatarId: string) {
 }
 
 /** The table beside a spoken answer. It lies over the picture only: captions and controls stay free. */
-function TablePanel({ table, onClose }: { table: AnswerTable; onClose: () => void }) {
+export function TablePanel({ table, onClose }: { table: AnswerTable; onClose: () => void }) {
   return (
     <div className="uav-room__table" data-testid="answer-table">
       <button type="button" className="uav-room__table-close" onClick={onClose} aria-label="Close the table">
@@ -859,7 +859,7 @@ function TablePanel({ table, onClose }: { table: AnswerTable; onClose: () => voi
 }
 
 /** Captions show the latest words only, cut at a word boundary. */
-function captionTail(text: string, max = 150): string {
+export function captionTail(text: string, max = 150): string {
   if (text.length <= max) return text;
   const cut = text.slice(text.length - max);
   return "…" + cut.slice(cut.indexOf(" ") + 1);

@@ -33,8 +33,7 @@ interface ProfileFile {
 const FILES = import.meta.glob<ProfileFile>("./profiles/*.json", { eager: true, import: "default" });
 
 /** Nancy comes first: she is the one whom "Start a call" on the home page calls. The others follow in the order of their file names. */
-export const AVATARS: AvatarProfile[] = Object.values(FILES)
-  .filter((p) => p.listed === true)
+const show = (files: ProfileFile[]): AvatarProfile[] => files
   .map(({ id, name, role, description, languages, portrait }) => ({
     id,
     name,
@@ -46,6 +45,10 @@ export const AVATARS: AvatarProfile[] = Object.values(FILES)
     face: portrait.face,
   }))
   .sort((a, b) => Number(b.id === "nancy") - Number(a.id === "nancy"));
+export const AVATARS: AvatarProfile[] = show(Object.values(FILES).filter((p) => p.listed === true));
+
+/** The avatars of the public calls: those that the server names, also when they are not listed otherwise. Jarvis comes before Nancy. */
+export const visitAvatars = (ids: string[]): AvatarProfile[] => show(Object.values(FILES).filter((p) => ids.includes(p.id))).reverse();
 
 /**
  * The first AI teachers. They are still being built: the home page shows them, but nobody can call them yet.

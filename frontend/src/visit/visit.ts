@@ -1,0 +1,86 @@
+/** Public calls (the server says `public_calls` in /api/access): what the page knows, its texts, and the line of the queue. */
+
+export interface Refused {
+  code: "cookie" | "day" | "gap" | "busy" | "full" | "taken" | "offline";
+  wait_s: number;
+}
+export interface PublicCalls {
+  avatars: string[];
+  call_s: number;
+  /** Sentences from the approved contact cards of the server. */
+  contact: string[];
+  refused: Refused | null;
+}
+export type Waiting = { type: "turn"; keep_s: number } | { type: "queue"; number: number; wait_s: number } | { type: "lost" } | ({ type: "refused" } & Refused);
+
+export const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
+const some = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+export const minutes = (s: number) => some(Math.max(1, Math.round(s / 60)), "minute");
+
+export const SHEET = "This is an AI avatar. Your voice is used to answer you and is not kept. Your words are sent as text to a language service.";
+export const callLine = (video: boolean, s: number) => `Live ${video ? "video" : "voice"} call with an AI avatar, ${s < 60 ? some(s, "second") : minutes(s)}`;
+export const queueLine = (number: number, s: number) => `You are number ${number}, about ${minutes(s)}`;
+/** Without a measured time, or when it has passed, no number is named. */
+export const readyLine = (name: string, s?: number) => (s && s > 0 ? `${name} is getting ready, about ${some(s, "second")}` : `${name} is getting ready`);
+
+export function refusedText(r: Refused, name: string): { title: string; text: string } {
+  switch (r.code) {
+    case "day":
+      return { title: "That was all for today", text: "You can make 3 calls a day. Please come back tomorrow." };
+    case "gap":
+      return { title: "One moment, please", text: "Between two calls there is a minute for other visitors." };
+    case "busy":
+      return { title: "You are already in a call", text: "It is open in another tab of this browser. End it there first." };
+    case "full":
+      return { title: "Many visitors are waiting", text: `Please try again in about ${minutes(r.wait_s)}.` };
+    case "taken":
+      return { title: "Your place went to the next visitor", text: "Each place is kept for 30 seconds. You can wait again." };
+    case "cookie":
+      return { title: "Your browser did not send its cookie", text: "We need one cookie to count the calls of a day. Allow it for this site and try again." };
+    default:
+      return { title: `${name} can't be reached`, text: "Check your connection and try again." };
+  }
+}
+
+export async function askAccess<T extends { public_calls?: PublicCalls }>(): Promise<T | null> {
+  try {
+    const r = await fetch("/api/access", { credentials: "same-origin" });
+    return r.ok ? ((await r.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The sentence of a contact card in pieces: what can be called, written to or opened becomes a link. */
+export function contactParts(text: string): { text: string; href?: string }[] {
+  const found = /([\w.+-]+@[\w-]+(?:\.[\w-]+)+)|((?:https?:\/\/|www\.)[\w-]+(?:\.[\w-]+)+(?:\/[\w./-]*\w)?)|(\+?\d[\d -]{6,}\d)/g;
+  const parts: { text: string; href?: string }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(found)) {
+    if (m.index > at) parts.push({ text: text.slice(at, m.index) });
+    const [all, mail, web] = m;
+    parts.push({ text: all, href: mail ? `mailto:${mail}` : web ? (web.startsWith("http") ? web : `https://${web}`) : `tel:${all.replace(/[^\d+]/g, "")}` });
+    at = m.index + all.length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at) });
+  return parts;
+}
+
+/** Waits for a place. The line stays open until `leave`; when the tab closes, the server sees it and gives the place to the next. */
+export function waitForPlace(on: (w: Waiting) => void): () => void {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/wait`);
+  let told = false;
+  let left = false;
+  ws.onmessage = (e) => {
+    const w = JSON.parse(String(e.data)) as Waiting;
+    told = w.type === "lost" || w.type === "refused";
+    if (!left) on(w);
+  };
+  ws.onclose = () => {
+    if (!told && !left) on({ type: "refused", code: "offline", wait_s: 0 });
+  };
+  return () => {
+    left = true;
+    ws.close();
+  };
+}

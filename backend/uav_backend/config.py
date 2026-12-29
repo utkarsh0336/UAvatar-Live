@@ -86,6 +86,9 @@ class Settings:
     sales_router: bool = True            # groq-sales-local: model labels the turn, cards speak (rollback: SALES_ROUTER=0)
     knowledge: str = ""                  # KNOWLEDGE=spm: every avatar answers by profile and approved cards (brain.py); "": as before
     knowledge_dir: str = field(default="", repr=False)  # private folder, one folder for each pack with its cards.json
+    public_calls: bool = False           # PUBLIC_CALLS=1: 2-minute calls for visitors without an account (visitors.py); needs KNOWLEDGE
+    public_call_s: int = 120
+    visitors_file: str = ""              # counts of today (hashes, no address), private; "": in memory only
     sales_nancy: bool = False           # SALES_NANCY=1: Sales Nancy instructions + meeting state (rollback: 0)
 
     sofia_live: bool = False
@@ -186,5 +189,8 @@ def load_settings(env_path: Path | None = None) -> Settings:
         sales_router=get("SALES_ROUTER", "1").strip().lower() in ("1", "true", "yes", "on"),
         knowledge="" if get("KNOWLEDGE", "").strip().lower() in ("", "0", "off", "none") else get("KNOWLEDGE", "").strip().lower(),
         knowledge_dir=get("KNOWLEDGE_DIR", str(PRIVATE / "live-avatars")),
+        public_calls=get("PUBLIC_CALLS", "0").strip().lower() in ("1", "true", "yes", "on"),
+        public_call_s=max(30, int(get("PUBLIC_CALL_S", "120"))),
+        visitors_file=get("VISITORS_FILE", ""),
         sales_nancy=get("SALES_NANCY", "0").strip().lower() in ("1", "true", "yes", "on"),
     )
