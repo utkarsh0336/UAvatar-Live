@@ -6,8 +6,10 @@ LIVE_GPU_MODAL_PYTHON in its own environment, not in the env file of the contain
 What runs is ended when the ledger knows of no open container, the container is older than its longest life, its idle deadline passed more than 2 minutes ago, or the
 server was silent for more than 2 minutes (compose down, a crash). --all-idle: also when it only waits for the next caller.
 
+The log goes to the folder LOGS_DIRECTORY (the systemd service sets it), else only to the output: never into LIVE_GPU_DIR, which the container may write.
+
 usage: live_modal_watchdog.py ENV_FILE LIVE_GPU_DIR [--all-idle] [--dry-run]
-Exit 0 = nothing to do, or ended and proven by Modal's list; 1 = not proven (alert written); 2 = no token.
+Exit 0 = nothing to do, or ended and proven by Modal's list; 1 = not proven (alert); 2 = no token.
 """
 from __future__ import annotations
 
@@ -66,8 +68,9 @@ def main(argv: list[str], make=ModalCloud, clock=time.time, sleep=time.sleep) ->
     def note(text: str, alert: bool = False) -> None:
         text = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(clock()))} modal watchdog: {hide(text, settings)}"
         print(text)
-        for name in ["watchdog.log"] + ["alerts.log"] * alert:
-            with open(folder / name, "a") as f:
+        logs = os.environ.get("LOGS_DIRECTORY", "")
+        for name in (["watchdog.log"] + ["alerts.log"] * alert) if logs else []:
+            with open(Path(logs) / name, "a") as f:
                 f.write(text + "\n")
 
     try:

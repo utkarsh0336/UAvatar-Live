@@ -258,7 +258,9 @@ class ModalManager(LivePodManager):
         """For the watchdog: this server is there and looks after its container."""
         if self.clock() - self._alive >= 15:
             self._alive = self.clock()
-            (self.dir / "alive").write_text(str(self._alive))
+            new = self.dir / "alive.new"  # the watchdog must never read half a file
+            new.write_text(str(self._alive))
+            os.replace(new, self.dir / "alive")
 
     # ---- caps ----
     def _calls_today(self) -> list[str]:

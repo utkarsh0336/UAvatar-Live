@@ -1,7 +1,7 @@
 import type { AvatarProfile } from "../avatars";
 import { Portrait } from "../components/Brand";
 import { Dialog } from "../components/Dialog";
-import { callLine, contactParts, SHEET } from "./visit";
+import { callLine, contactParts, sheetLines } from "./visit";
 import "./visit.css";
 
 /** The avatars that any visitor may call. */
@@ -28,11 +28,11 @@ export function VisitCards({ avatars, video, callS, onCall }: { avatars: AvatarP
 }
 
 /** What a visitor has to know before the call. */
-export function VisitSheet({ avatar, onClose, onStart }: { avatar?: AvatarProfile; onClose: () => void; onStart: () => void }) {
+export function VisitSheet({ avatar, rented, onClose, onStart }: { avatar?: AvatarProfile; rented?: boolean; onClose: () => void; onStart: () => void }) {
   return (
     <Dialog open={!!avatar} title={`Talk to ${avatar?.name ?? ""}`} onClose={onClose}>
       <div className="uav-dialog__text">
-        <p>{SHEET}</p>
+        {sheetLines(rented).map((line) => <p key={line}>{line}</p>)}
         <button type="button" className="uav-btn uav-btn--primary uav-btn--block" onClick={onStart} data-first>
           Start the call
         </button>

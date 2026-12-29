@@ -12,6 +12,7 @@ import time
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 OP_CONT, OP_TEXT, OP_BIN, OP_CLOSE, OP_PING, OP_PONG = 0x0, 0x1, 0x2, 0x8, 0x9, 0xA
 MAX_MESSAGE = 8 * 1024 * 1024
+MAX_TEXT = 64 * 1024  # a text message from a browser; sound comes as binary frames
 SEND_S = 10         # the other side does not take one message in this time: the line is dead
 CLOSE_ANSWER_S = 3  # so long the other side may take to answer the close
 
@@ -65,7 +66,8 @@ class WebSocket:
                 length = struct.unpack(">H", self._read_exact(2))[0]
             elif length == 127:
                 length = struct.unpack(">Q", self._read_exact(8))[0]
-            if length + len(message) > MAX_MESSAGE:  # also a message in many small pieces
+            text = (message_op if op == OP_CONT else op) == OP_TEXT and not self.mask_outgoing
+            if length + len(message) > (MAX_TEXT if text else MAX_MESSAGE):  # also a message in many small pieces
                 self.close(1009)
                 raise ConnectionClosed()
             if op == OP_CONT and message_op is None:  # a piece of no message

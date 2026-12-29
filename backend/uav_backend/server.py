@@ -383,12 +383,14 @@ def make_handler(app: App, extra_origins: set[str]):
             if path == "/api/access":
                 public, cookie, video = {}, None, app.live_provider is not None
                 if v := getattr(app, "visitors", None):
+                    from .live_provider import on_the_card
                     from .visitors import contact_lines, video_full
                     video = video and not video_full(app.live_provider)
                     browser = v.browser(self.headers.get("Cookie"))
                     cookie = v.cookie(browser)
                     no = v.refusal(browser, v.address(self._client())) if browser else None
                     public = {"public_calls": {"avatars": list(app.profiles), "call_s": v.call_s, "contact": contact_lines(app.packs.values()),
+                                               "rented_gpu": video and settings.live_gpu in ("runpod", "modal") and on_the_card()["ear"],  # the sheet says where the voice goes
                                                "refused": no.told() if no else None}}
                 return self._json(200, {"required": app.gate.required, "ok": self._allowed(),
                                         "video_replies": app.video_renderer is not None,

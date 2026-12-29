@@ -22,13 +22,15 @@ def main() -> int:
     assert inv and g.admit("wrong-code-123", "c1") is None
     ck = g.issue(inv).split(";")[0]
     assert g.allowed(ck), "cookie of an active invitation works"
+    name, _, value = ck.partition("=")
+    assert not g.allowed(f"{name}={value.rpartition('.')[0]}.\xe9"), "a cookie with a letter outside ASCII is refused, not an error"
     time.sleep(1.1)
     assert g.admit(bob, "c2") is None, "expired invitation refused"
     with contextlib.redirect_stdout(io.StringIO()):
         A.invite_cli(f, ["revoke", "alice"])
     os.utime(f, (time.time() + 5, time.time() + 5))
     assert not g.allowed(ck) and g.admit(alice, "c1") is None, "revoke kills code and issued cookie"
-    print("5 invitation checks passed")
+    print("6 invitation checks passed")
     return 0
 
 

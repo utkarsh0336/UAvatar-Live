@@ -17,6 +17,7 @@ from itertools import chain
 from . import topics
 from .knowledge import _NUMBERS, _SAME, _TENS, GENERIC, Card, Pack, plain
 from .profiles import Profile
+from .safety import answer as safe_answer, unsafe
 from .sales import is_identity_question
 from .sales_router import _OFFER, _PRODUCT_TERMS
 
@@ -142,7 +143,9 @@ class Brain:
         m = self.memory
         told, self.near = m.contact_said, False
         said = self._decide(text)
-        if self.topics and said.why == "no_card" and not _TEAM.search(plain(self.meant(text))):
+        if safe := safe_answer(text, said.lane == "free"):
+            said = Said("talk", (safe[1],), why=safe[0])
+        elif self.topics and said.why == "no_card" and not _TEAM.search(plain(self.meant(text))):
             m.contact_said, self.near = told, True  # not said yet: first the language model may name the topic
             said = Said("free")
             m.ours = True
@@ -459,7 +462,7 @@ class Brain:
         t = plain(s)
         if re.search(r"\bTOPIC\b|\bTALK\b", s):
             return ""  # a label is never spoken
-        if not s or _PRODUCT_TERMS.search(s) or _OFFER.search(s) or _HUMAN.search(s) or _WE.search(s) or _MONEY.search(s) or _MED.search(s) or _CLAIM.search(s) or _CODE.search(s) or self.about_us(t):
+        if not s or unsafe(s) or _PRODUCT_TERMS.search(s) or _OFFER.search(s) or _HUMAN.search(s) or _WE.search(s) or _MONEY.search(s) or _MED.search(s) or _CLAIM.search(s) or _CODE.search(s) or self.about_us(t):
             return ""
         if any(len(n.split()) == 1 and n in t.split() for p in self.packs for n in p.company):
             return ""

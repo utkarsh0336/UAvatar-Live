@@ -12,6 +12,9 @@ The module Avatar Trainer (photos in, a teacher at a smart board out) has its ow
 - **Texts:** every sentence about calls stands in `frontend/src/home/calls.ts` and follows `/api/access`. With the switch off the first page and the avatar page have the same words as before (compared in the browser). The new sentences wait for the owner's yes.
 - **[GO_LIVE.md](GO_LIVE.md):** the check list for the owner. Each name of a setting was looked up in the code.
 - **Open:** a client that takes an ordinary answer or a clip very slowly still holds its thread (the number limits hold it down); the description in `index.html` names only Nancy's voice call; the limits were not tried behind the real proxy.
+## 2026-12-29 — Repairs after a review of the public calls (desktop; nothing deployed, no paid service)
+
+- Limits, waiting line, privacy sheet, word guard, private files and the watchdog service for Modal were tightened, each with a test. Not tried: the service on Linux (systemd), and what a real language model says under the new guard. Two new sentences on the sheet (`frontend/src/visit/visit.ts`) wait for the owner's word.
 
 ## 2026-12-29 — Credits of the calls, misuse tests, four old tests (desktop; nothing deployed, no paid service)
 

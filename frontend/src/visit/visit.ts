@@ -1,7 +1,7 @@
 /** Public calls (the server says `public_calls` in /api/access): what the page knows, its texts, and the line of the queue. */
 
 export interface Refused {
-  code: "cookie" | "day" | "gap" | "busy" | "full" | "taken" | "offline";
+  code: "cookie" | "day" | "gap" | "busy" | "full" | "taken" | "near" | "unused" | "offline";
   wait_s: number;
 }
 export interface PublicCalls {
@@ -9,6 +9,8 @@ export interface PublicCalls {
   call_s: number;
   /** Sentences from the approved contact cards of the server. */
   contact: string[];
+  /** The live video, and with it the caller's voice, is made on a rented computer. */
+  rented_gpu?: boolean;
   refused: Refused | null;
 }
 export type Waiting = { type: "turn"; keep_s: number } | { type: "queue"; number: number; wait_s: number } | { type: "lost" } | ({ type: "refused" } & Refused);
@@ -18,6 +20,10 @@ const some = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 export const minutes = (s: number) => some(Math.max(1, Math.round(s / 60)), "minute");
 
 export const SHEET = "This is an AI avatar. Your voice is used to answer you and is not kept. Your words are sent as text to a language service.";
+/** Below the three sentences of the owner. Their words wait for the owner's yes. */
+export const SHEET_RENTED = "In a video call your voice is also processed on a computer that we rent.";
+export const SHEET_COUNT = "A cookie and a scrambled form of your address count your calls for one day.";
+export const sheetLines = (rented?: boolean) => [SHEET, ...(rented ? [SHEET_RENTED] : []), SHEET_COUNT];
 export const callLine = (video: boolean, s: number) => `Live ${video ? "video" : "voice"} call with an AI avatar, ${s < 60 ? some(s, "second") : minutes(s)}`;
 export const queueLine = (number: number, s: number) => `You are number ${number}, about ${minutes(s)}`;
 /** Without a measured time, or when it has passed, no number is named. */
@@ -38,7 +44,11 @@ export function refusedText(r: Refused, name: string): { title: string; text: st
     case "full":
       return { title: "Many visitors are waiting", text: `Please try again in about ${minutes(r.wait_s)}.` };
     case "taken":
-      return { title: "Your place went to the next visitor", text: "Each place is kept for 30 seconds. You can wait again." };
+      return { title: "Your place went to the next visitor", text: "Each place is kept for 30 seconds. You can wait again in a few minutes." };
+    case "near":
+      return { title: "Somebody else is waiting already", text: `From one internet connection one visitor can wait at a time. Please try again in about ${minutes(r.wait_s)}.` };
+    case "unused":
+      return { title: "Your place was not used", text: `You can wait again in about ${minutes(r.wait_s)}.` };
     case "cookie":
       return { title: "Your browser did not send its cookie", text: "We need one cookie to count the calls of a day. Allow it for this site and try again." };
     default:

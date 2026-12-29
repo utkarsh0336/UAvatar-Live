@@ -1,7 +1,11 @@
 """Local, deterministic checks. No models, calls or microphone required."""
 import json
+import socket
+import subprocess
 import threading
+import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -53,6 +57,49 @@ class TestSofia(unittest.TestCase):
         self.assertFalse(s.admit("tab1", 59))
         self.assertTrue(s.admit("tab2", 59))
         self.assertTrue(s.admit("tab1", 60))
+        self.assertNotIn("tab", str(s.times))  # no address in clear
+        self.assertTrue(s.admit("tab3", 200))
+        self.assertEqual(len(s.times), 1)  # the old ones go after their minute
+
+    def test_a_reader_who_does_not_read(self):
+        """He keeps only his own line: the next visitor has his answer meanwhile, and after WRITE_S the line of the first ends."""
+        from uav_backend import sofia_live
+        app = SimpleNamespace(settings=Settings(sofia_live=True), active=0)
+        s = Service()
+        s.answers = SimpleNamespace(packs=[], stream=lambda req, q, h: iter(["One.", "Two."] if q == "big" else ["what_1"]))
+        s.speaker = SimpleNamespace(render=lambda *a, **k: {"sound": "x" * 6_000_000})
+
+        def ask(question):
+            ours, theirs = socket.socketpair()
+            quiet = lambda *a: None  # noqa: E731
+            h = SimpleNamespace(connection=ours, wfile=ours.makefile("wb", 0), send_response=quiet, send_header=quiet, end_headers=quiet)
+            class Out:
+                write, flush = staticmethod(ours.sendall), staticmethod(quiet)
+            h.wfile = Out
+            t = threading.Thread(target=s.send, args=(h, app, question, []), daemon=True)
+            t.start()
+            return t, ours, theirs
+        with patch.object(sofia_live, "WRITE_S", 3):
+            slow, *a = ask("big")
+            time.sleep(.3)
+            t0 = time.monotonic()
+            quick, *b = ask("small")
+            quick.join(2)
+            self.assertFalse(quick.is_alive())
+            self.assertIn(b"what_1", b[1].recv(1000))
+            self.assertLess(time.monotonic() - t0, 2)
+            slow.join(8)
+            self.assertFalse(slow.is_alive())
+        for x in (*a, *b):
+            x.close()
+
+    def test_local_settings_stay_here(self):
+        root = Path(__file__).resolve().parents[2]
+        if not (root / ".git").exists():
+            self.skipTest("no repository")
+        name = "backend/uav_backend/sofia_live.local.env"
+        self.assertEqual(subprocess.run(["git", "check-ignore", "-q", name], cwd=root).returncode, 0)
+        self.assertIn("**/*.local.env", (root / ".dockerignore").read_text("utf-8").split())
 
     def test_nancy_first(self):
         import io

@@ -415,8 +415,27 @@ class Watchdog(Case):
         self.modal.up, self.modal.stop_fails = ["ap-9"], 99
         self.clock.sleep(4000)
         self.assertEqual(self.look(), 1)
-        self.assertIn("NOT PROVEN", (self.dir / "alerts.log").read_text())
-        self.assertNotIn("madeup", (self.dir / "watchdog.log").read_text())
+        self.assertFalse(list(self.dir.glob("*.log")))  # never into the folder that the container may write
+        logs = self.dir / "logs"
+        logs.mkdir()
+        self.modal.stop_fails = 99
+        with unittest.mock.patch.dict(os.environ, LOGS_DIRECTORY=str(logs)):
+            self.assertEqual(self.look(), 1)
+        self.assertIn("NOT PROVEN", (logs / "alerts.log").read_text())
+        self.assertNotIn("madeup", (logs / "watchdog.log").read_text())
+
+    def test_the_service_is_not_root(self):
+        text = (Path(__file__).resolve().parents[2] / "deploy/hostinger/systemd/uavatar-staging-modal-watchdog.service").read_text("utf-8")
+        for line in ("User=10001", "NoNewPrivileges=yes", "LogsDirectory=", "BindReadOnlyPaths=/srv/uavatar-live-staging/private/live-gpu:"):
+            self.assertIn("\n" + line, text)
+
+    def test_alive_is_never_half_written(self):
+        m = self.make()
+        self.clock.sleep(20)
+        real, seen = os.replace, []
+        with unittest.mock.patch("os.replace", lambda a, b: (seen.append((Path(b).name, float(Path(a).read_text()), float(Path(b).read_text()))), real(a, b))):
+            m._say_alive()
+        self.assertEqual([(n, new > old) for n, new, old in seen], [("alive", True)])
 
 
 class Bridge(unittest.IsolatedAsyncioTestCase):

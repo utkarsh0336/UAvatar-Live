@@ -1,5 +1,9 @@
 """Optional POST /api/sofia/ask. No saved turns and no prompt logging."""
+import hashlib
+import hmac
 import json
+import queue
+import secrets
 import select
 import threading
 import time
@@ -9,6 +13,7 @@ from .sofia_answers import Answers, Cancelled, Request, Speaker
 from .sofia_policy import FACTS
 
 _ready = threading.Lock()
+WRITE_S = 10  # so long a visitor may take to read one sentence of the answer
 
 
 class Service:
@@ -17,11 +22,14 @@ class Service:
         self.speaker = None
         self.worker = threading.Lock()
         self.lock = threading.Lock()
-        self.times = {}
+        self.times = {}  # by a keyed hash: no address in clear
+        self.key, self.swept = secrets.token_bytes(32), 0.0
 
     def admit(self, client, now):
         with self.lock:
-            if len(self.times) >= 4096:
+            client = hmac.new(self.key, client.encode("utf-8", "replace"), hashlib.sha256).digest()
+            if now - self.swept >= 60 or len(self.times) >= 4096:
+                self.swept = now
                 self.times = {key: q for key, q in self.times.items() if q[-1] > now - 60}
                 if len(self.times) >= 4096 and client not in self.times:
                     return False
@@ -58,12 +66,23 @@ class Service:
                 req.cancel()
                 return
 
+        # The answer is written beside the work: whoever does not read it keeps only his own line waiting, never the worker.
+        lines = queue.SimpleQueue()
+
         def write(item):
             req.check()
-            handler.wfile.write((json.dumps(item, allow_nan=False, default=float,
-                                            separators=(",", ":")) + "\n").encode())
-            handler.wfile.flush()
+            lines.put((json.dumps(item, allow_nan=False, default=float, separators=(",", ":")) + "\n").encode())
 
+        def deliver():
+            try:
+                while (line := lines.get()) is not None:
+                    handler.wfile.write(line)
+                    handler.wfile.flush()
+            except (OSError, ValueError):  # gone, or takes nothing
+                cancelled.set()
+                req.cancel()
+
+        handler.connection.settimeout(WRITE_S)
         handler.send_response(200)
         handler.send_header("Content-Type", "application/x-ndjson")
         handler.send_header("X-Accel-Buffering", "no")
@@ -72,6 +91,8 @@ class Service:
         handler.end_headers()
         thread = threading.Thread(target=watch, daemon=True)
         thread.start()
+        writer = threading.Thread(target=deliver, daemon=True, name="sofia-answer")
+        writer.start()
         acquired = False
         try:
             until = time.monotonic() + 8
@@ -100,10 +121,12 @@ class Service:
             except (OSError, Cancelled):
                 pass
         finally:
-            done.set()
-            req.cancel()
             if acquired:
                 self.worker.release()
+            lines.put(None)
+            writer.join()
+            done.set()
+            req.cancel()
 
 
 def validate(body):
