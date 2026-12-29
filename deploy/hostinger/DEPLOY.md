@@ -170,3 +170,17 @@ Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Productio
 - `KNOWLEDGE=spm` and `KNOWLEDGE_DIR=/data/knowledge` in the private env file; mount the private folder read only, with `spm/cards.json` in it. The cards are never in the image or in git.
 - The server does not start when the pack is missing. Only cards with the status "approved" are loaded; its log says how many.
 - Before the build: `node scripts/sofia/iris.mjs` in `frontend`, else Sofia shows a still picture.
+
+## Live video with a GPU at Modal (`LIVE_GPU=modal`): code only, never run at Modal, not deployed
+
+It works only from a checkout of the repository today: the Docker image does not hold what it needs (see `docs/STATUS.md`).
+
+- **Python for Modal:** a separate environment with `trainer/requirements-modal.txt` (`modal` 1.7.1, Apache 2.0). `LIVE_GPU_MODAL_PYTHON` is the path to it. The server itself never loads the package.
+- **Keys, only in the private env file:** `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, and the proxy token of the tunnel `UAV_MODAL_PROXY_KEY`, `UAV_MODAL_PROXY_SECRET`. A file `.modal.toml` is not read.
+- **Limits, all needed, else every start is refused:** `LIVE_GPU_DAY_CAP_USD`, `LIVE_GPU_MONTH_CAP_USD`, `LIVE_GPU_MAX_STARTS_PER_DAY`, `LIVE_GPU_MAX_CALLS_PER_DAY`, `LIVE_GPU_MAX_POD_MINUTES`, `LIVE_GPU_APPROVED_UNTIL`; and the price in dollars a second: `LIVE_GPU_CARD_PER_S`, `LIVE_GPU_CPU_CORE_PER_S`, `LIVE_GPU_MEMORY_GIB_PER_S`.
+- **The container:** `LIVE_GPU_PORTRAIT` (needed: the name of the picture's folder in the Volume), `LIVE_GPU_FACE`, `LIVE_GPU_MODAL_GPU`, `LIVE_GPU_CPU_CORES`, `LIVE_GPU_MEMORY_GIB`, `LIVE_GPU_IDLE_SECONDS`, `LIVE_GPU_BOOT_TIMEOUT_S`, `LIVE_GPU_WARM_HOURS` (hours in IST in which an idle container stays), `LIVE_GPU_KEY_DIR` (ledger, state, kill switch).
+- **`LIVE_GPU_MODAL_APP`:** another name for each server. Whatever has this name at Modal belongs to this server and may be ended by it.
+- **Kill switch:** the file `disabled` in `LIVE_GPU_KEY_DIR`, as with RunPod. It stops new calls, not a call that runs.
+- **Proof from Modal's own lists:** `python -m uav_backend.modal_gpu proof`; end everything of this server: `python -m uav_backend.modal_gpu stop`.
+- **Watchdog**, from a timer on the host, also after `docker compose down`: `python3 deploy/hostinger/live_modal_watchdog.py ENV_FILE LIVE_GPU_DIR [--all-idle] [--dry-run]`.
+- **Models (costs money, only with the owner's yes):** `live_app.py fill --yes`, then `live_app.py portrait <folder> <name> --yes`, with the Python for Modal and the token in the environment.
