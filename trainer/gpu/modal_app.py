@@ -70,6 +70,8 @@ def _image(*pythons: str, ollama: bool = False) -> modal.Image:
 FILL = _image(ollama=True)
 CLIPS = _image("clips", "finish", "pictures")  # the turns and the looks back get a picture of their middle (steps/look_back.py)
 LIVE = _image("face", "voxcpm", "voice", ollama=True)
+# Only for the test of the faster live face (trainer/gpu/fast.py): vLLM makes it 11 GB larger, so no other step builds it
+FAST = _image("face", "face-fast", "voxcpm", "voice", ollama=True) if os.environ.get("UAVATAR_FAST") else LIVE
 VOLUMES = {"/big/models": models, "/work": work}
 LIMITS = dict(max_containers=1, scaledown_window=2, retries=0)
 _COMMITS = threading.Lock()
@@ -264,6 +266,16 @@ def late(run: str, deadline: float) -> dict:
 @app.function(image=LIVE, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
 def measure(run: str, deadline: float, minutes: float = 10.0) -> dict:
     """trainer/gpu/live_measure.py does the work; here only the watch and the Volume."""
+    return _measured("trainer.gpu.live_measure", run, deadline, minutes)
+
+
+@app.function(image=FAST, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
+def fast(run: str, deadline: float, minutes: float = 10.0) -> dict:
+    """The test of the faster live face: trainer/gpu/fast.py does the work."""
+    return _measured("trainer.gpu.fast", run, deadline, minutes)
+
+
+def _measured(module: str, run: str, deadline: float, minutes: float) -> dict:
     import subprocess
 
     root = Path("/work/runs") / run
@@ -271,7 +283,7 @@ def measure(run: str, deadline: float, minutes: float = 10.0) -> dict:
     watch = Watch(root, deadline, lambda: [p.kill() for p in program])
     _say(root, f"start {watch.starts}, {watch.before:.0f} s used before, wall {deadline:.0f} s")
     left = max(60.0, deadline - SAFE - watch.used())
-    program.append(subprocess.Popen([sys.executable, "-m", "trainer.gpu.live_measure", str(root), str(minutes), str(left)], cwd="/repo"))
+    program.append(subprocess.Popen([sys.executable, "-m", module, str(root), str(minutes), str(left)], cwd="/repo"))
     try:
         program[0].wait()
     finally:
@@ -453,8 +465,9 @@ def _call(word: str, order: dict):
     options = dict(timeout=int(deadline) + SAFE, env=env)
     if real:
         options |= dict(gpu=GPU, cpu=CPU, memory=MEMORY)
-    function = {"jobs": jobs, "measure": measure, "speaking": speaking, "speaking_try": speaking, "late": late, "late_try": late, "pictures": jobs, "talk": measure}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
-    return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word in ("measure", "talk") else []))
+    function = {"jobs": jobs, "measure": measure, "speaking": speaking, "speaking_try": speaking, "late": late, "late_try": late, "pictures": jobs, "talk": measure,
+                "apt_try": speaking, "fast": fast}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
+    return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word in ("measure", "talk", "fast") else []))
 
 
 def _order_file(order: dict) -> str:

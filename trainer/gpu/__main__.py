@@ -11,11 +11,14 @@
     plan                 seconds and dollars of every step, from today's prices; writes <private>/rented/modal/plan.md
     spent                the ledger of this month beside the bill of Modal, and the Volumes
     fill [ids]           the models into the Volume, without a GPU
-    practise [parts]     the way of every step without a GPU, with the stand-ins: clips, measure, live; or speaking (the way of his speaking films)
+    practise [parts]     the way of every step without a GPU, with the stand-ins: clips, measure, live; or speaking (the way of his speaking films), apt, fast (the ways of the two tests)
     step a|b|c|d|e|f     one step of prompt 14 on the card, in its wall; only when nothing runs at Modal; the same step again while it still runs follows it.
                          a [--compiled | --clip-only]: each kind once, very short (--clip-only: its clip again with the rest of its wall, before b); d: --pictures talk_open,ask_1,listen_3 (pictures of the middle, its own wall), --talk (HIS TALK: three talks of a minute, its own wall), --clips wait_1,ask_1 [--changes file.json], then d --clips film: the film again
     step speaking --try  his speaking films (trainer/gpu/speaking.py), booked in d with a wall of its own: the first look, ten pieces. First: fill speaking
     step speaking [--seeds 11,12] [--films s01-close,...] [--cost]    every film of the lesson, or only these; which sentences the near camera sees: trainer/gpu/speaking.py; --cost: only the estimate
+    step apt --try [--cost]  the test of AptAvatar (trainer/gpu/speaking.py): the pieces that FlashTalk had, for the judges. Only with a confirmed licence and the owner's wall steps.t_apt_try.
+                         First: fill speaking-films, practise apt
+    step fast [--cost]   the test of the faster live face (trainer/gpu/fast.py), only with the owner's wall steps.t_fast. First: practise fast
     films [film=seed|good|again ...] [--cameras 1|2] [--two]  after fetch speaking-lesson-01, and after this PC has repaired them (steps/speaking_finish.py): the films go into the lesson; --cameras 1: it stays on camera 1; --two: two films at a time, if 4 GB of memory are free
     practise late        the way of the late pass without a GPU
     step late --try --from speaking-try-2  the late pass (trainer/gpu/late.py): finished films once more through the whole Wan 2.2, for teeth, fingers, eyelids, hair and cloth;
@@ -30,8 +33,8 @@
     talk [port] [--practice]  the page "Talk with Eitan" for our admin on http://127.0.0.1:8797: price, what is left, one button (step e);
                          --practice: the same way without a card, with the stand-ins
     fetch <run>          everything of a run onto this PC, with a check that every file opens
-    clean practice|wan|speaking|all  deletes what the stand-ins made (after the practice), the whole Wan model (after step d), the model of the speaking films (after
-                         they are fetched), or both Volumes (at the end)
+    clean practice|wan|speaking|apt|all  deletes what the stand-ins made (after the practice), the whole Wan model (after step d), the model of the speaking films (after
+                         they are fetched), AptAvatar (after its test), or both Volumes (at the end)
     setup                makes envs/modal
 """
 from __future__ import annotations
@@ -41,7 +44,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import cloud, keys, late, prompt14, speaking
+from . import cloud, fast, keys, late, prompt14, speaking
 
 
 def _say(said) -> None:
@@ -189,6 +192,18 @@ def main(words: list[str]) -> int:
             seeds = next((rest[i + 1] for i, w in enumerate(rest[:-1]) if w == "--seeds"), "11,12")
             only = next((rest[i + 1].split(",") for i, w in enumerate(rest[:-1]) if w == "--films"), [])
             _say(speaking.step(first_look="--try" in rest, seeds=[int(s) for s in seeds.split(",")], only_cost="--cost" in rest, only=only))
+        elif word == "practise" and rest == ["apt"]:
+            _say(speaking.practise_apt())
+        elif word == "step" and rest[:1] == ["apt"]:
+            if set(rest[1:]) - {"--try", "--cost"} or "--try" not in rest:  # there is only the test: it makes no film of a lesson
+                raise cloud.Refused("step apt --try [--cost]")
+            _say(speaking.apt(only_cost="--cost" in rest))
+        elif word == "practise" and rest == ["fast"]:
+            _say(fast.practise())
+        elif word == "step" and rest[:1] == ["fast"]:
+            if rest[1:] not in ([], ["--cost"]):
+                raise cloud.Refused("step fast [--cost]")
+            _say(fast.step(only_cost="--cost" in rest))
         elif word == "practise" and rest == ["late"]:
             _say(late.practise())
         elif word == "step" and rest[:1] == ["late"]:
@@ -276,10 +291,10 @@ def _listing(path: str) -> list[dict]:
 
 def clean(what: str) -> dict:
     """Stored gigabytes cost every day: the Wan model after step d, everything at the end of December."""
-    if what in ("wan", "speaking"):
+    if what in ("wan", "speaking", "apt"):
         from ..store import MODELS
 
-        model = MODELS["clips-full" if what == "wan" else "speaking"].folder
+        model = MODELS[{"wan": "clips-full", "speaking": "speaking", "apt": "speaking-films"}[what]].folder
         cloud.cli("volume", "rm", "-r", "uavatar-models", f"/{model}", seconds=600)
         _deleted(what)
         return {"deleted": f"uavatar-models/{model}"}
@@ -300,12 +315,12 @@ def clean(what: str) -> dict:
     if what == "all":
         for name in ("uavatar-models", "uavatar-work"):
             cloud.cli("volume", "delete", name, "--yes", seconds=600)
-        _deleted("wan", "rest", "work", "speaking")
+        _deleted(*cloud.STORED)
         tokens = cloud.run_app("proxy-delete", {}, 120, lambda _: None)
         for name in ("modal-proxy-key", "modal-proxy-secret"):
             keys.forget(name)
         return {"deleted": ["uavatar-models", "uavatar-work"], "proxy_tokens": tokens}
-    raise cloud.Refused("clean practice | clean wan | clean speaking | clean all")
+    raise cloud.Refused("clean practice | clean wan | clean speaking | clean apt | clean all")
 
 
 if __name__ == "__main__":

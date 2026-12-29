@@ -42,11 +42,14 @@ STORED = {  # GiB on the Volumes, and when each part is deleted at the latest: W
     "rest": (22.5, "uavatar-models", "2027-01-01 00:00"),
     "work": (3.0, "uavatar-work", "2027-01-01 00:00"),
     "speaking": (51.1, "uavatar-models", "2027-01-01 00:00"),  # counted from its own fill on; `gpu clean speaking` when the films are fetched
+    "apt": (50.8, "uavatar-models", "2027-01-01 00:00"),  # AptAvatar, to be tested: the same, `gpu clean apt`. After that day every day counts until it is deleted
 }
+OWN_FILL = {"speaking": "speaking", "apt": "speaking-films"}  # these came later than the others, each with a fill of its own: its id in trainer/store.py
 A_MONTH_DAYS = 28  # a month of storage counted as 28 days: never less than Modal's own counting
 LIVE_MINUTES = 20  # "Talk with Eitan" ends by itself after so many minutes
 D_ROUNDS = 2
 ESTIMATE = {"a": 760, "b": 4000, "c": 1450, "d": 2400, "e": 1440, "f": 900}  # seconds on the card of each step (the plan); not money
+TESTS = {"apt_try": 700, "fast": 2300}  # the tests of 29 December 2026 (step "t"): seconds on the card of each, an estimate; nothing of them was measured
 LONGEST = 2  # a step's function ends by itself after twice its estimate, long before a wall that is much larger than its job (f: what is left of the month)
 
 
@@ -263,7 +266,7 @@ def bill_parts() -> dict[str, float]:
 def stored_since(book: dict) -> dict[str, datetime]:
     """Each part of the Volumes that is there, and when it began to cost: from the first fill on, the speaking model from its own fill on."""
     fills = [p for p in book.get("practice", []) if p.get("word") == "fill" and p.get("began")]
-    began = {part: [p["began"] for p in fills if part != "speaking" or "speaking" in p.get("what", "")] for part in STORED}
+    began = {part: [p["began"] for p in fills if part not in OWN_FILL or OWN_FILL[part] in p.get("what", "").removeprefix("fill ").split(", ")] for part in STORED}
     return {part: datetime.strptime(min(when), "%Y-%m-%d %H:%M:%S") for part, when in began.items() if when}
 
 
@@ -322,13 +325,14 @@ def of_step(book: dict, step: str) -> float:
     return sum(s.get("dollars", 0.0) or 0.0 for s in book["steps"] if s.get("step") == step)
 
 
-CHAIN = ("a", "b", "c", "d")  # ORDERS part 4: "a wall for each step; what is left over goes to the next one"; e and f stand apart
+CHAIN = ("a", "b", "c", "d")  # ORDERS part 4: "a wall for each step; what is left over goes to the next one"; e and f stand apart, and so does t: a test of a model
 
 
 def wall(step: str, so_far: float, book: dict, stored: float = 0.0, word: str = "") -> float:
     """Dollars that this step may use now; 0: it does not begin. In the owner's order (in_order) each of a to d has its own wall plus what the steps
     before it left over; never the other way. e has its own wall, kept for the owner the whole time: no other step touches what is left of it.
-    f only if its wall is left of the month beyond e's reservation, and then what is left. The month is the wall over all, with the Volumes
+    f only if its wall is left of the month beyond e's reservation, and then what is left. t, the tests of models: each has the wall that the owner gives for it (steps.t_<word>
+    in the private file), and nothing of the others. The month is the wall over all, with the Volumes
     (`stored`: all they cost this month, also what is still to come) and practice."""
     w = walls()
     keep = 0.0 if step == "e" else max(0.0, w["STEPS"]["e"] - of_step(book, "e"))
@@ -341,6 +345,8 @@ def wall(step: str, so_far: float, book: dict, stored: float = 0.0, word: str = 
         if book.get("judged", {}).get("c") != "good":
             return 0.0
         own = w["STEPS"]["e"] - of_step(book, "e")
+    elif step == "t":
+        own = w["STEPS"].get(f"t_{word}", 0.0) - sum(s.get("dollars", 0.0) or 0.0 for s in book["steps"] if s.get("step") == "t" and s.get("word") == word)
     else:
         own = sum(w["STEPS"][s] - of_step(book, s) for s in CHAIN[:CHAIN.index(step) + 1])  # its own wall and what the steps before it left
     return max(0.0, min(own, left))
@@ -352,7 +358,10 @@ def ran(book: dict, step: str, word: str = "") -> bool:
 
 
 def in_order(book: dict, step: str, word: str = "") -> str:
-    """The owner's order: a, then b (all twelve clips again), fetch, judge and choose from b's tries, then c; d, e and f after c. Empty: it may begin."""
+    """The owner's order: a, then b (all twelve clips again), fetch, judge and choose from b's tries, then c; d, e and f after c. Empty: it may begin.
+    A test (t) waits for no step, only for the owner: without its own wall it does not begin."""
+    if step == "t":
+        return "" if walls()["STEPS"].get(f"t_{word}") else f"The owner has given no limit for this test yet (steps.t_{word} in the private walls file): nothing starts without it."
     if step in CHAIN and (later := [s for s in CHAIN[CHAIN.index(step) + 1:] if any(e.get("step") == s for e in book["steps"])]):
         return f"Step {step} does not run again: step {later[0]} has begun, and what {step} left belongs to it."  # d's rounds and its film stay inside d
     if step == "b" and not ran(book, "a"):
@@ -413,7 +422,7 @@ def run_app(word: str, order: dict, seconds: float, shown: Callable[[str], None]
     It ends at the latest `seconds` + 5 minutes after it began: the container ended long before by its own watch.
     `secret`: the answer holds a key; then nothing is logged or shown, and only the answer comes back."""
     order = {"call": f"{datetime.now():%m%d-%H%M%S}"} | order  # one start: the watch in the container counts it anew
-    env = environment() | {"UAVATAR_LIVE_GPU": GPU if order.get("gpu") else "", "UAVATAR_LIVE_TIMEOUT": str(int(order.get("deadline", 600)) + 60)}
+    env = environment() | ({"UAVATAR_FAST": "1"} if word == "fast" else {}) | {"UAVATAR_LIVE_GPU": GPU if order.get("gpu") else "", "UAVATAR_LIVE_TIMEOUT": str(int(order.get("deadline", 600)) + 60)}
     program = subprocess.Popen([python(), "-X", "utf8", APP, word, json.dumps(order)], cwd=REPO, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
     RUNNING[word] = program
@@ -594,7 +603,7 @@ def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = p
         if why := in_order(book, step, word):
             raise Refused(why)
         most = wall(step, so_far, book, stored, word) if dollars is None else min(dollars, wall(step, so_far, book, stored, word))
-        deadline = min(seconds_for(most, hourly), LONGEST * ESTIMATE[step])
+        deadline = min(seconds_for(most, hourly), LONGEST * (TESTS[word] if step == "t" else ESTIMATE[step]))
         most = min(most, deadline / 3600 * hourly / SHARE)  # only what the time limit can cost is reserved
         if deadline < 120:
             raise Refused(f"Step {step} does not begin: its wall leaves {most:.2f} dollars; {so_far:.2f} of {walls()['MONTH']:.0f} are spent this month, the Volumes take {stored:.2f}.")

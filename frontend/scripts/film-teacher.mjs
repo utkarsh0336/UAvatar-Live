@@ -6,8 +6,8 @@
  *   FROM=60 begins at that second of the lesson. PICTURES=1 writes only one picture for each second beside the film, no film
  *   AT_ONCE=2 draws the film on two pages at the same time, each of them one half: faster where the processor has room, and about 0.5 GB more memory
  *
- * 1920 x 1080, 25 pictures a second, with the lesson's own sounds at the seconds at which they are heard, and a quiet room under them (-62 dB), as a recording has it. The page
- * itself says on the picture that he is an AI teacher; the film shows only the picture under that label, so say it where the film is shown.
+ * 1920 x 1080, 25 pictures a second, with the lesson's own sounds at the seconds at which they are heard, and a quiet room under them (-62 dB), as a recording has it. The label
+ * "AI teacher" of the page is drawn into every picture, so it is there wherever the film is shown (the owner's rule of 29 December 2026). Without the label there is no film.
  */
 import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -53,12 +53,12 @@ try {
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`${BASE}#teacher/eitan${PRACTICE ? "/clips" : ""}`);
     await page.waitForFunction(() => window.__lesson && window.__teacher, null, { timeout: 60000 });
-    await page.evaluate(async () => { await __lesson.ready(); await __lesson.learn(); __lesson.exactly(true); await __lesson.filmsReady(); });
+    await page.evaluate(async () => { await __lesson.ready(); await __lesson.learn(); __lesson.exactly(true); await __lesson.filmsReady(); __lesson.exactly(true); });
     return page;
   };
   const page = await open();
   const { cues, length, films, stretches } = await page.evaluate(() => ({ cues: __lesson.cues, length: __lesson.length, films: __lesson.films.films.length,
-    stretches: __lesson.films.stretches.map((s) => `${s.film.id} ${s.from.toFixed(1)}–${s.until.toFixed(1)} ${s.near ? "near" : "at the board"}${s.film.practice ? " (practice)" : ""}`) }));
+    stretches: __lesson.films.stretches.map((s) => `${s.film.id} ${s.from.toFixed(1)}–${s.until.toFixed(1)} ${s.film.near ? "head and chest, laid on his body" : "whole body"}${s.film.practice ? " (practice)" : ""}`) }));
   const until = Math.min(length, FROM + LONG), many = Math.round((until - FROM) * RATE);
   console.log(films ? `his films: ${stretches.join(", ")}` : "no speaking films in this lesson: he is shown as the live lesson shows him, without the live face");
 
@@ -66,18 +66,31 @@ try {
   const picture = (t, on = page) => on.evaluate(async (t) => {
     const until = performance.now() + 8000, frame = () => new Promise((r) => requestAnimationFrame(r));
     await __lesson.loaded(t);
+    const jump = Math.abs(__teacher.t - t) > 0.5;
     __lesson.go(t, false);
     do await frame(); while ((Math.abs(__teacher.t - t) > 1e-6 || !__lesson.found(t)) && performance.now() < until);
+    if (jump) __lesson.exactly(true); // nothing of the second before the jump is mixed into this picture
     await frame(); // the picture that was found is on the canvas now
     await frame();
-    return [document.querySelector(".tc-frame canvas").toDataURL("image/jpeg", 0.96), __teacher.camera || "as before", performance.now() < until];
+    const from = document.querySelector(".tc-frame canvas"), says = document.querySelector(".tc-frame .tc-ai-tag")?.textContent?.trim();
+    if (!says) throw new Error("The page has no label that he is an AI teacher: no film is made");
+    const all = Object.assign(document.createElement("canvas"), { width: from.width, height: from.height }), on = all.getContext("2d"), k = from.width / 1200; // as teacher.css has it on a page 1200 wide
+    on.drawImage(from, 0, 0);
+    on.font = `600 ${15 * k}px ${getComputedStyle(document.body).fontFamily}`;
+    on.fillStyle = "rgba(0, 0, 0, 0.62)";
+    on.beginPath();
+    on.roundRect(14 * k, 14 * k, on.measureText(says).width + 24 * k, 28 * k, 14 * k);
+    on.fill();
+    Object.assign(on, { fillStyle: "#fff", textBaseline: "middle" });
+    on.fillText(says, 26 * k, 28.5 * k);
+    return [all.toDataURL("image/jpeg", 0.96), __teacher.camera || "as before", performance.now() < until];
   }, t);
 
   let late = [], cuts = [], was = "";
   const parts = (n, [data, camera, found]) => {
     if (!found) late.push((FROM + n / RATE).toFixed(2));
-    if (camera !== was) cuts.push(`${(FROM + n / RATE).toFixed(2)} s ${camera}`);
-    was = camera;
+    if (camera !== "as before" && camera !== was) cuts.push(`${(FROM + n / RATE).toFixed(2)} s ${camera}`);
+    if (camera !== "as before") was = camera;
     return Buffer.from(data.slice(data.indexOf(",") + 1), "base64");
   };
   if (PICTURES) {
@@ -128,7 +141,7 @@ try {
     film.stdin.end();
     if (await over) throw new Error(`The film could not be written: ${said.trim().split("\n").pop()}`);
   }
-  console.log(`the camera: ${cuts.join(", ")}`);
+  console.log(cuts.length > 1 ? `the camera: ${cuts.join(", ")}` : "the camera: one, and it never moves");
   if (late.length) failed = `${late.length} pictures were not found within 8 seconds, the film is not right there: ${late.join(", ")} s`;
   if (errors.length) failed ||= `the page says: ${errors[0]}`;
   if (!failed) console.log(`${PICTURES ? "The pictures are" : "The film is"} ready: ${OUT}`);

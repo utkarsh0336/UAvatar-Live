@@ -1,13 +1,15 @@
-"""Films the teacher while he says sentences that are known before the lesson, or while he waits and listens, with SoulX-FlashTalk-14B on a large rented card. The whole
-upper body moves with the sound: mouth, breath, eyes, shoulders, hands. trainer/gpu/speaking.py writes the pieces and runs this in the Python of the live face (envs/face):
+"""Films the teacher while he says sentences that are known before the lesson, or while he waits and listens, with SoulX-FlashTalk-14B on a large rented card (or, to be tested,
+with AptAvatar, which is made of the same parts: see `Apt`). The whole upper body moves with the sound: mouth, breath, eyes, shoulders, hands. trainer/gpu/speaking.py writes
+the pieces and runs this in the Python of the live face (envs/face):
 
-    python trainer/steps/speaking_program.py <model> <ear> <folder of the run> <seconds left>
+    python trainer/steps/speaking_program.py <model> <ear> <folder of the run> <seconds left> [talk | apt]
 
 <run>/jobs/pieces.json is a list; every file in it lies in <run>/jobs:
     {"id", "picture": exactly as large as "size", "sound": 16 kHz, one channel, "sentence", "seed", "size": [wide, high]}      and if wanted
     "whole": {"side": 640, "window": [l, t, r, b]}   only this window of the picture is filmed; around it the green wall goes on, as in clips_program.py
     "level": his voice, 16 kHz                       for a piece without words: the ear hears it after the piece, so that a quiet room stays quiet for it (see `heard`)
     "voice": the same sound as people hear it        then film.mp4 has it too
+    "moves": [one sentence for each step]            only for AptAvatar: what his hands and his head do in these pictures (steps/speaking_moves.py)
 
 For every piece at once: <run>/done/<id>/raw.mkv (25 pictures a second, as good as without a loss), film.mp4 to look at, result.json. A piece that breaks leaves its reason
 in result.json and the next one begins; what is done stays done when the run begins again. One line of JSON for each piece goes to the caller.
@@ -26,6 +28,7 @@ practice for the way, never a film.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import json
 import math
 import os
@@ -38,23 +41,32 @@ import traceback
 import types
 import wave
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from PIL import Image
 
 RATE, PER_SECOND = 16000, 25
 STEP = RATE // PER_SECOND  # of sound for one picture
-FIRST, NEXT, AGAIN = 33, 28, 5  # pictures that the network makes at once: the first time all are new, then 5 are the last ones of before
+
+
+class Shape(NamedTuple):
+    """Pictures that a network makes at once: the first time all are new, then `again` of them are the last ones of before."""
+    first: int
+    new: int
+    again: int
+
+
+TALK, APT = Shape(33, 28, 5), Shape(73, 64, 9)
 OFF = 4  # pixels at the edge of a window that are not kept, as in clips_program.py
 GAP = 1.5  # seconds between a silent piece and the voice after it, which only the ear hears
 STAND_IN = os.environ.get("TRAINER_CLIPS_STAND_IN") == "1"
-A_STEP = 11.0  # seconds on the RTX PRO 6000 for 28 pictures of 544 x 592 before the first one is measured: an estimate from the clips of step b
 
 
 # --- without the network ---
-def steps(pictures: int) -> int:
+def steps(pictures: int, shape: Shape = TALK) -> int:
     """How often the network works for so many pictures."""
-    return 1 + max(0, math.ceil((pictures - FIRST) / NEXT))
+    return 1 + max(0, math.ceil((pictures - shape.first) / shape.new))
 
 
 def pictures_for(samples: int) -> int:
@@ -73,12 +85,12 @@ def read(file: Path) -> np.ndarray:
         return np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
 
 
-def heard(sound: np.ndarray, level: np.ndarray | None) -> tuple[np.ndarray, int]:
+def heard(sound: np.ndarray, level: np.ndarray | None, shape: Shape = TALK) -> tuple[np.ndarray, int]:
     """What the ear gets, and how many pictures of it are the film. The sound becomes as long as the steps are: its own end goes on, never a dead zero.
     `level`: the makers' code brings every sound to the same loudness, and the first layer of the ear does it again. A quiet room alone would become a loud hiss, and the
     mouth would move to it. With his voice a moment later the quiet stays as quiet as it is beside a voice."""
     many = pictures_for(len(sound))
-    whole = (FIRST + NEXT * (steps(many) - 1)) * STEP
+    whole = (shape.first + shape.new * (steps(many, shape) - 1)) * STEP
     out = sound
     while len(out) < whole:
         out = np.concatenate([out, out[::-1][:whole - len(out)]])
@@ -195,6 +207,9 @@ def stand_ins():
 # --- the network ---
 class FlashTalk:
     name = "SoulX-FlashTalk-14B"
+    package, pipeline, maker = "flash_talk", "flash_talk_pipeline", "FlashTalkPipeline"  # where its makers keep it in their code
+    shape = TALK
+    a_step = 11.0  # seconds on the RTX PRO 6000 for one step of 544 x 592 before the first one is measured: an estimate from the clips of step b
 
     def __init__(self, model: Path, ear: Path) -> None:
         began, code = time.monotonic(), model / "code"
@@ -202,16 +217,13 @@ class FlashTalk:
         import torch
         import transformers  # noqa: F401
 
-        os.chdir(code)  # it reads flash_talk/configs/infer_params.yaml from the folder in which it runs
+        os.chdir(code)  # it reads <package>/configs/infer_params.yaml from the folder in which it runs
         sys.path.insert(0, str(code))
         if STAND_IN:
             torch.cuda.current_device, torch.cuda.synchronize = lambda: 0, lambda *_: None  # named there without looking whether there is a card
         with stand_ins():
-            from flash_talk import inference
-            from flash_talk.infinite_talk.modules import multitalk_model
-            from flash_talk.src.pipeline import flash_talk_pipeline as made
-            from flash_talk.wan.modules import attention as theirs
-            from flash_talk.wan.modules import clip
+            inference, multitalk_model, made, theirs, clip = (importlib.import_module(f"{self.package}.{part}") for part in (
+                "inference", "infinite_talk.modules.multitalk_model", f"src.pipeline.{self.pipeline}", "wan.modules.attention", "wan.modules.clip"))
         for module in (theirs, clip, multitalk_model):  # each has taken the name for itself
             module.flash_attention = attention
         made.COMPILE_MODEL = made.COMPILE_VAE = False
@@ -219,9 +231,9 @@ class FlashTalk:
         made.match_and_blend_colors_torch = lambda pictures, start, much: match(pictures.float(), start.float(), much)
         self.torch, self.inference, self.p = torch, inference, inference.infer_params
         p = self.p
-        if (p["sample_rate"], p["tgt_fps"], p["frame_num"], p["motion_frames_num"]) != (RATE, PER_SECOND, FIRST, AGAIN):
+        if (p["sample_rate"], p["tgt_fps"], p["frame_num"], p["motion_frames_num"]) != (RATE, PER_SECOND, self.shape.first, self.shape.again):
             raise RuntimeError("This version of the code has other numbers than this program")
-        self.pipe = tiny(made, multitalk_model, clip, model, ear) if STAND_IN else inference.get_pipeline(1, str(model), str(ear))
+        self.pipe = tiny(self, made, multitalk_model, clip, model, ear) if STAND_IN else inference.get_pipeline(1, str(model), str(ear))
         encode, kind = self.pipe.vae.encode, self.pipe.param_dtype
         self.pipe.vae.encode = lambda pictures: encode(pictures.to(kind))
         self.layout = "" if STAND_IN else self._fast_unpacking()
@@ -254,7 +266,7 @@ class FlashTalk:
             self.torch.cuda.empty_cache()
             self.torch.cuda.reset_peak_memory_stats()
         p = self.p
-        self.pipe.prepare_params(input_prompt=sentence, cond_image=picture, target_size=(picture.height, picture.width), frame_num=FIRST, motion_frames_num=AGAIN,
+        self.pipe.prepare_params(input_prompt=sentence, cond_image=picture, target_size=(picture.height, picture.width), frame_num=self.shape.first, motion_frames_num=self.shape.again,
                                  sampling_steps=p["sample_steps"], seed=seed, shift=p["sample_shift"], color_correction_strength=p["color_correction_strength"])
 
     def listen(self, sound: np.ndarray):
@@ -264,19 +276,42 @@ class FlashTalk:
             raise RuntimeError(f"The ear gave {tuple(out.shape)} for {len(sound) // STEP} pictures")
         return out
 
-    def step(self, words, n: int) -> np.ndarray:
-        """The new pictures of step n, RGB."""
-        made = self.inference.run_pipeline(self.pipe, words[:, n * NEXT:n * NEXT + FIRST].contiguous())[AGAIN if n else 0:]
+    def step(self, words, n: int, moves: str = "") -> np.ndarray:
+        """The new pictures of step n, RGB. `moves`: what he does in them, for a network that can be told."""
+        if moves:
+            self.tell(moves)
+        first, new, again = self.shape
+        made = self.inference.run_pipeline(self.pipe, words[:, n * new:n * new + first].contiguous())[again if n else 0:]
         if not self.torch.isfinite(made).all():
             raise ValueError("The film is broken: it has places without a colour")
         return made.round().clamp(0, 255).to(self.torch.uint8).cpu().numpy()
 
+    def tell(self, moves: str) -> None:
+        raise ValueError(f"{self.name} has one sentence for the whole film: it cannot be told what he does in each step")
 
-def tiny(made, network, clip, model: Path, ear: Path):
+
+class Apt(FlashTalk):
+    """AptAvatar of TaoLiveAIGC (trainer/store.py names the version), to be tested against FlashTalk (the owner, 29 December 2026); no lesson uses it. It is made of the same parts
+    (Wan 2.1, InfiniteTalk, the same ear), so everything above holds for it. What is different, read in its code (commit c3cc19c): 73 pictures at once with 9 of before, two steps
+    of the sampler instead of four, and a new sentence for every step, which says with numbers of pictures what he does when."""
+    name = "AptAvatar"
+    package, pipeline, maker = "AptAvatar", "AptAvatar_pipeline", "TaoAvatarPipeline"
+    shape = APT
+    a_step = 12.0  # an estimate from the measured FlashTalk: 2.1 times the places in time, half the steps, twice the unpacking. Nothing is measured yet
+
+    def tell(self, moves: str) -> None:
+        self.pipe.set_input_prompt(moves)
+
+
+NETWORKS = {"talk": FlashTalk, "apt": Apt}  # "network" of a piece
+
+
+def tiny(which: FlashTalk, made, network, clip, model: Path, ear: Path):
     """The pipeline of the makers with all its parts, but tiny and of random numbers, in 32 bit on the processor. The ear and the readers of the words are the real ones."""
     import torch
-    from flash_talk.infinite_talk.configs import multitalk_14B as settings
-    from flash_talk.wan.modules import t5, vae
+
+    settings = importlib.import_module(f"{which.package}.infinite_talk.configs").multitalk_14B
+    t5, vae = (importlib.import_module(f"{which.package}.wan.modules.{part}") for part in ("t5", "vae"))
 
     torch.manual_seed(0)
     settings.param_dtype = settings.t5_dtype = settings.clip_dtype = torch.float32
@@ -297,14 +332,14 @@ def tiny(made, network, clip, model: Path, ear: Path):
     vae._video_vae = lambda pretrained_path, z_dim, **_: vae.WanVAE_(dim=8, z_dim=z_dim, dim_mult=[1, 2, 4, 4], num_res_blocks=1, attn_scales=[], temperal_downsample=[False, True, True])
     made.WanModel = types.SimpleNamespace(from_pretrained=lambda *_, **__: network.WanModel(
         dim=48, ffn_dim=64, num_heads=2, num_layers=2, in_dim=36, text_dim=32, intermediate_dim=64, output_dim=768, weight_init=True))
-    return made.FlashTalkPipeline(config=settings, checkpoint_dir=str(model), wav2vec_dir=str(ear), device="cpu")
+    return getattr(made, which.maker)(config=settings, checkpoint_dir=str(model), wav2vec_dir=str(ear), device="cpu")
 
 
 # --- the pieces ---
 class Work:
     def __init__(self, root: Path, left: float, answer) -> None:
         self.root, self.end, self.answer = root, time.monotonic() + left, answer
-        self.a_step, self.size = A_STEP, (544, 592)  # the seconds of one step, and for which size; measured from the first piece on
+        self.a_step, self.size = 0.0, (544, 592)  # the seconds of one step, and for which size: the estimate of the network, and measured from the first piece on
         self.network: FlashTalk | None = None
 
     def left(self) -> float:
@@ -319,22 +354,26 @@ class Work:
         if picture.size != size or any(edge % 16 for edge in size):
             raise ValueError(f"The picture is {picture.size}, the piece says {size}; both sides are 16 times something")
         sound = read(given / piece["sound"])
-        ears, many = heard(sound, read(given / piece["level"]) if piece.get("level") else None)
-        wanted = longer(self.a_step, size, self.size) * steps(many)
+        network, moves = self.network, piece.get("moves")
+        ears, many = heard(sound, read(given / piece["level"]) if piece.get("level") else None, network.shape)
+        times = steps(many, network.shape)
+        if moves and len(moves) != times:
+            raise ValueError(f"The piece says for {len(moves)} steps what he does, the film has {times}")
+        wanted = longer(self.a_step or network.a_step, size, self.size) * times
         if self.left() < wanted + 20:
             return {"word": "not begun", "problem": f"The time of this run is over: it needs about {wanted:.0f} s, {max(0, self.left()):.0f} s are left"}
-        network, started = self.network, picture if not STAND_IN else picture.resize([max(64, 16 * round(edge / 64)) for edge in size])
+        started = picture if not STAND_IN else picture.resize([max(64, 16 * round(edge / 64)) for edge in size])
         network.begin(started, piece["sentence"], int(piece["seed"]))
         words = network.listen(ears)
         side = piece["whole"]["side"] if piece.get("whole") else None
         film, took, short = Film(here / "raw.mkv", (side, side) if side else size), [], False
         try:
-            for n in range(steps(many) if not STAND_IN else min(2, steps(many))):
+            for n in range(times if not STAND_IN else min(2, times)):
                 if took and self.left() < 1.5 * max(took) + 15:
                     short = True  # what is there is kept, and the result says so
                     break
                 at = time.monotonic()
-                new = network.step(words, n)
+                new = network.step(words, n, *([moves[n]] if moves else []))
                 took.append(time.monotonic() - at)
                 if STAND_IN:
                     new = drawn(picture, sound, film.many, len(new))
@@ -374,7 +413,7 @@ class Work:
                     memory = type(e).__name__ == "OutOfMemoryError"
                     out = {"word": "broken", "problem": "The graphics memory is not enough" if memory else
                            f"{type(e).__name__}: {e}".splitlines()[0][:400] + f" ({Path(where.filename).name}, line {where.lineno})"}
-            out = {k: piece[k] for k in ("id", "sentence", "seed", "size", "whole") if k in piece} | out
+            out = {k: piece[k] for k in ("id", "sentence", "seed", "size", "whole", "network", "moves") if k in piece} | out
             part = to / "result.json.part"
             part.write_text(json.dumps(out, indent=1, ensure_ascii=False), "utf-8")
             os.replace(part, to / "result.json")
@@ -391,14 +430,14 @@ def drawn(picture: Image.Image, sound: np.ndarray, first: int, many: int) -> np.
     return out
 
 
-def main(model: Path, ear: Path, root: Path, left: float, answer) -> int:
+def main(model: Path, ear: Path, root: Path, left: float, answer, network: str = "talk") -> int:
     work, pieces = Work(root, left, answer), json.loads((root / "jobs/pieces.json").read_text("utf-8"))
     os.environ |= {"HF_HUB_OFFLINE": "1", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "TOKENIZERS_PARALLELISM": "false"}  # before torch is read
     try:
         import torch
 
         torch.set_grad_enabled(False)
-        work.network = FlashTalk(model, ear)
+        work.network = NETWORKS[network](model, ear)
     except BaseException as e:  # noqa: BLE001 - without it nothing is made: the reason goes to the caller, the whole of it into program.log
         traceback.print_exc()
         where = traceback.extract_tb(e.__traceback__)[-1]
@@ -414,4 +453,4 @@ if __name__ == "__main__":
     to_caller = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)  # what a library prints does not go into the answers
     sys.exit(main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), float(sys.argv[4]),
-                  lambda m: (to_caller.write(json.dumps(m, ensure_ascii=False) + "\n"), to_caller.flush())))
+                  lambda m: (to_caller.write(json.dumps(m, ensure_ascii=False) + "\n"), to_caller.flush()), *sys.argv[5:6]))

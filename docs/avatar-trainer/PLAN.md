@@ -133,12 +133,13 @@ Programs cannot see an extra finger: I look at all 96 clips once.
 - All sentences of a lesson are made and checked before the lesson starts. Only answers are made live.
 - The known sentences become films before the class, face, hands and upper body from one model ([MODELS.md](MODELS.md)). Only answers need the live face.
 - The live face (SoulX-FlashHead Pro) makes lips, eyes and small head movements from the sound. It fills one RTX 5090; voice and answers run on a second, small GPU or on the desktop. It is written for NVIDIA cards.
-- Close-up: the live face is the picture. Board view: it is placed on the moving body with the track of the head. If the seam is visible, the avatar speaks in the close-up and uses the board view to write and point.
+- He is seen beside his board, and the live face is placed on the moving body with the track of the head. The close-up, where the live face is the whole picture, comes only with its button (until 29 December 2026 the lesson went there by itself).
 
 ## 10. The live lesson
 
 - The lesson is a list of small steps (`sample_lesson.json` shows the form). The timeline gives every sentence, stroke and pose its time.
-- He starts to turn or to walk while the last sentence still runs. The voice is never silent for more than a second, except after a question to the class.
+- **One camera that never moves, as in a class that is filmed for YouTube (the owner, 29 December 2026).** He stands beside his board from the first second to the last one. Nothing comes onto the board by itself: every sign, underline and circle is a stroke of his hand, and he turns the page with his hand. No cut, no near view, no pointing from afar.
+- He turns to the board, writes, turns back, and only then speaks to the class: his lips are never seen while his back is turned. Short words he says at the board. The voice is silent for more than a second only after a question to the class, or while he turns, writes or changes the page.
 - The server plans at least two seconds ahead. The browser has the exact clock, its sound, draws the ink, plays the clips and reports which stroke is drawn.
 - "Stop" happens in the browser at once, within 0.25 seconds, and is told to the server after that. So a slow line does not matter.
 - Messages from the browser: hello, ready, stroke, question (sound or text), clear or not clear, pause, go on, one step back, bye. From the server: plan, line, sound, caption, face picture, view, answer, side note, status, problem.
@@ -165,7 +166,7 @@ Programs cannot see an extra finger: I look at all 96 clips once.
 - The service listens only on this PC. Requests from other pages are refused.
 - Hidden data in photos (place, time, camera) is removed at the upload.
 - A real person: no photo without the signed consent form; rented machines get these photos only if the form allows it; delete means delete.
-- The pages say that the teacher is an AI.
+- The label "AI teacher" is on his picture the whole time, in full screen and in every film that leaves the page too (the owner, 29 December 2026). The pages say it as well.
 
 ## 14. Going online
 

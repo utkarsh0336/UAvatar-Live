@@ -1,0 +1,19 @@
+# The Python for the test of the faster live face (envs/face-fast): only in the container of a rented card (trainer/gpu/fast.py), never on a PC and never for a lesson yet.
+# The versions of requirements-face.txt, but the torch that this vLLM was built for. FlashHead's own faster way (FLASHHEAD_LOSSY_ACCEL=1 in its README) multiplies in 8 bit with a
+# part of vLLM, and 0.14.0 is the last release that has it under the name the code asks for. vLLM: Apache 2.0.
+--extra-index-url https://download.pytorch.org/whl/cu129
+torch==2.9.1+cu129
+torchvision==0.24.1+cu129
+torchaudio==2.9.1+cu129
+vllm==0.14.0
+transformers==4.57.3
+diffusers==0.35.1
+accelerate==1.16.0
+safetensors==0.8.0
+opencv-python-headless==5.1.0.95
+imageio-ffmpeg==0.8.2
+pillow==13.0.0
+einops==0.8.1
+loguru==0.7.3
+pyloudnorm==0.1.1
+PyYAML==6.0.5

@@ -62,7 +62,7 @@ async function withRealClips(page, real) {
       for (let i = 0; i < 6; i++) if (m.seconds > 3 * PICTURE) inside.push(await change(m.at + ((i + 0.5) / 6) * (m.seconds - PICTURE)));
       for (let t = m.at; t < m.at + m.seconds - PICTURE; t += PICTURE) {
         const s = __lesson.scene(t);
-        if (s.movement?.pieces.length > 1) over.push(await change(t));
+        if (!s.soft && s.movement?.pieces.length > 1) over.push(await change(t)); // while only his hand goes to another line no clip is shown
         if (clip && s.pen) far.push(Math.hypot(s.tip[0] - s.pen.at[0], s.tip[1] - s.pen.at[1]));
       }
       out.push({ id: m.id, at: m.at, end: m.at + m.seconds, clip, plays, left, share: drawn.share, drawnTip: drawn.tip, usual: Math.max(STILL, median(inside)), over: Math.max(0, ...over), far: Math.max(0, ...far) });
@@ -181,13 +181,15 @@ try {
   check("each part appears with its word", off.length === 0, off.map((o) => `${o.step}/${o.id}`).join(", "));
   const silent = (() => {
     const said = L.cues.filter((c) => c.what === "say").sort((a, b) => a.at - b.at), waits = L.cues.filter((c) => c.what === "wait");
-    return said.slice(1).map((c, i) => [said[i].at + said[i].seconds, c.at]).filter(([a, b]) => b - a > 1 && !waits.some((w) => w.at <= a + 0.05 && w.at + w.seconds + 1.4 >= b));
+    // One camera sees everything: he turns round, turns the page or finishes a line, and only then he goes on speaking.
+    const busy = L.cues.filter((c) => (c.what === "movement" && /^(to_|up_|down_)/.test(c.id)) || c.what === "page" || c.what === "write");
+    return said.slice(1).map((c, i) => [said[i].at + said[i].seconds, c.at]).filter(([a, b]) => b - a > 1 && !waits.some((w) => w.at <= a + 0.05 && w.at + w.seconds + 2.5 >= b) && !busy.some((m) => m.at < b + 0.6 && m.at + m.seconds > a));
   })();
-  check("no silence longer than a second without a reason", silent.length === 0, silent.map(([a, b]) => `${a.toFixed(1)}–${b.toFixed(1)}`).join(", "));
+  check("no silence longer than a second in which he does nothing", silent.length === 0, silent.map(([a, b]) => `${a.toFixed(1)}–${b.toFixed(1)}`).join(", "));
 
   // The tip on the stroke, at ten moments while he writes.
   const tips = await page.evaluate(() => {
-    const writing = __lesson.groups.filter((g) => !__lesson.cues.some((c) => c.step === g.step && c.id === "glow"));
+    const writing = __lesson.groups;
     const ten = Array.from({ length: 10 }, (_, i) => writing[Math.floor(((i + 0.5) * writing.length) / 10)]);
     return ten.map((g) => {
       const t = (g.start + g.end) / 2, s = __lesson.scene(t);
@@ -195,6 +197,19 @@ try {
     });
   });
   check("the tip lies on the stroke at ten moments (6 px at most)", tips.every((x) => x.far !== null && x.far <= 6), tips.map((x) => `${x.t.toFixed(1)} s ${x.far?.toFixed(1)}`).join(", "));
+
+  // One camera from the first second to the last one, and no ink without his hand.
+  const camera = await page.evaluate(() => {
+    const views = new Set(), alone = [];
+    for (let t = 0, was = 0; t < __lesson.length; t += 0.04) {
+      const s = __lesson.scene(t), now = __lesson.counted(t);
+      views.add(s.view);
+      if (now > was && !(s.tip && /^write/.test(s.movement?.to ?? s.pose))) alone.push(t.toFixed(1));
+      was = now;
+    }
+    return { views: [...views], alone };
+  });
+  check("one camera that never moves, and nothing comes onto the board without his hand", camera.views.join() === "board" && !camera.alone.length, `${camera.views}; ${camera.alone.slice(0, 5).join(", ")}`);
 
   // His face never leaves the picture: the head stays below the upper edge, and he never goes more than 150 pixels to the left.
   const outside = await page.evaluate(() => {
@@ -221,7 +236,7 @@ try {
     const writing = __lesson.groups;
     for (const [n, page] of __lesson.lines.entries()) for (const line of page) {
       const end = Math.max(...writing.filter((g) => g.step === line.step).map((g) => g.end));
-      const next = writing.find((g) => g.start > end + 0.01 && g.step !== line.step)?.start ?? __lesson.length;
+      const next = writing.find((g) => g.start > end + 0.01 && g.step !== line.step && page.some((l) => l.step === g.step))?.start ?? __lesson.length;
       const pageTurn = __lesson.cues.find((c) => c.what === "page" && c.at > end)?.at ?? Infinity;
       let seen = false;
       for (let t = end; t < Math.min(next, pageTurn); t += 0.25) if ((await __lesson.covered(t)).find((x) => x.step === line.step)?.hidden === 0) { seen = true; break; }

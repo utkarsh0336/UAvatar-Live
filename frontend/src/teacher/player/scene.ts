@@ -2,7 +2,7 @@
  * What the player shows at one second of a lesson: the pose or the movement, where the teacher stands, the view, the sentence.
  * Like the board, it is a function of the second alone. All pixels are those of the stage (trainer/data/poses.json).
  */
-import { glowsAt, pageAt, penAt, type Board, type Cue, type Pen, type Stage } from "../board/board.ts";
+import { penAt, type Board, type Cue, type Pen, type Stage } from "../board/board.ts";
 import type { Point } from "../board/strokes.ts";
 import type { Head } from "./face.ts";
 
@@ -71,6 +71,8 @@ export interface Scene {
   view: View;
   say: Cue | null;
   step: string;
+  /** His arm goes into another pose without a clip of its own: the old picture goes over softly into the new one. */
+  soft: boolean;
 }
 
 /** The rules of poses.json: up or down at most this far from the height of the pose, and at most this far to the left of his own place. */
@@ -79,12 +81,15 @@ export const LEFT = 150;
 /** When a line or a pointing is done he goes back to his place in so many seconds; before the next one he comes in the same time. A long way takes longer: so many pixels a second. */
 const EASE = 0.6;
 const WALK = 450;
+/** Beside a clip a still picture of him begins to breathe and sway, and stops again, within so many seconds. */
+const WAKES = 0.4;
 /** Groups of strokes that follow each other within this time are one piece of writing: in between he does not go back to his place. */
 const PAUSE = 1.2;
-/** The tip of a pointing finger lies so far below the middle of its target, so that the arm covers nothing of that line. */
-const BELOW = 45;
-/** A tip further from its target than this has not reached it. */
-const REACHED = 6;
+/** From one line to the next only his hand goes, in so many seconds (trainer/live/timeline.py, REACH). */
+const REACH = 0.5;
+/** He turns the page with his hand: in so many seconds (SWEEP there), from here to there, and the old page goes with it. */
+export const SWEEP = 0.7;
+const SWEEPS: [Point, Point] = [[1010, 320], [680, 300]];
 /** While he writes, his body goes the mean way of so many seconds before and after this one. */
 const CALM = 0.6;
 /** Further than this only his hand does not go: then the whole teacher follows. */
@@ -126,18 +131,20 @@ export function standIn(movement: string, real: string[], ways: Geometry["ways"]
 
 /** The pose at this second, and the movement that runs. */
 function bodyAt(g: Geometry, t: number) {
-  let pose = "ready";
+  let pose = "ready", hop: { from: string; k: number } | null = null; // hop: from one line to the next only his hand goes, and no movement leads there
   for (const c of g.cues) {
     if (c.what !== "movement" || c.at > t) continue;
     const [from, to] = g.ways[c.id] ?? [pose, pose];
+    if (from !== pose && from.startsWith("write") && pose.startsWith("write")) hop = { from: pose, k: (t - c.at) / REACH };
+    if (hop && hop.k >= 1) hop = null;
     if (t < c.at + c.seconds) {
       const { speed, leave, later, over } = fit(c.seconds, c.speed ?? 1, g.film?.(c.id)), into = (t - c.at) * speed, k = Math.min(1, Math.max(0, (into - leave) / over));
       const pieces: Piece[] = [{ from: 0, into, share: 1 - k }, { from: leave + later, into: into + later, share: k }].filter((p) => p.share > 0);
-      return { pose: from, movement: { id: c.id, to, part: (t - c.at) / c.seconds, seconds: c.seconds, speed, into: k < 0.5 ? into : into + later, pieces } };
+      return { pose: from, movement: { id: c.id, to, part: (t - c.at) / c.seconds, seconds: c.seconds, speed, into: k < 0.5 ? into : into + later, pieces }, hop };
     }
     pose = to;
   }
-  return { pose, movement: null };
+  return { pose, movement: null, hop };
 }
 
 /**
@@ -158,21 +165,34 @@ function hand(g: Geometry, t: number, pose: string): PoseInfo | undefined {
   return tip === undefined || !m ? info : { file: "", frame: [0, 0, 0, 0], tip_y: info?.tip_y ?? null, top: info?.top ?? null, tip: tip ?? info?.tip ?? null, below: CLIP_BELOW };
 }
 
-const far = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const tipOf = (info: PoseInfo | undefined, way: Way): Point | null => (info?.tip ? [info.tip[0] + way[0] + way[2], info.tip[1] + way[1] + way[3]] : null);
+/** The writing poses from the highest stylus to the lowest. In practice mode one picture stands for all of them, and this is empty. */
+function arms(g: Geometry): { id: string; x: number; y: number }[] {
+  const all = Object.entries(g.poses).flatMap(([id, p]) => (id.startsWith("write") && p.tip ? [{ id, x: p.tip[0], y: p.tip[1] }] : [])).sort((a, b) => a.y - b.y);
+  return all.length > 1 && all[all.length - 1].y - all[0].y >= 50 ? all : [];
+}
 
-/** The writing pose whose tip is nearest to this height: still pictures show it while he underlines or circles, where a clip has its own arm. */
-function writingPoseFor(g: Geometry, y: number) {
-  const writing = Object.keys(g.poses).filter((p) => p.startsWith("write") && g.poses[p].tip && g.poses[p].tip_y != null);
-  return writing.sort((a, b) => Math.abs(g.poses[a].tip_y! - y) - Math.abs(g.poses[b].tip_y! - y))[0];
+/** The still picture for this height of the stylus: of the four writing poses only the arm is another one, so between two heights the one goes over into the other. */
+function byHeight(g: Geometry, y: number, pose: string): Shown & { x: number } {
+  const all = arms(g);
+  if (!all.length) return { from: pose, to: pose, k: 0, x: g.poses[pose]?.tip?.[0] ?? 0 };
+  const n = Math.min(all.length - 2, Math.max(0, all.findIndex((x) => x.y > y) - 1 + (y >= all[all.length - 1].y ? all.length : 0))), [a, b] = [all[n], all[n + 1]];
+  const part = Math.min(1, Math.max(0, (y - a.y) / (b.y - a.y)));
+  return { from: a.id, to: b.id, k: fade(part, 0.5, 0.24), x: a.x + (b.x - a.x) * part }; // x: where the tip is, if he stands in his place
 }
 
 /** How far he goes: the whole teacher (x, y) and in addition only his hand (x, y). */
 type Way = [number, number, number, number];
 const HOME: Way = [0, 0, 0, 0];
+/** Where he is on the stage: how far his body is from its own place, and where the tip of his stylus lies. */
+interface Place {
+  body: Point;
+  tip: Point | null;
+}
 
 const mix = <T extends number[]>(a: T, b: T, k: number) => a.map((v, i) => v + (b[i] - v) * k) as T;
 const soft = (k: number) => k * k * (3 - 2 * k);
+/** How much is seen of the second picture, if the one goes over into the other around this part of the time, and for so long a part of it. */
+const fade = (part: number, around: number, long: number) => Math.min(1, Math.max(0, (part - around + long / 2) / long));
 
 /** The pieces of writing: from the first stroke to the last one, over the short pauses. */
 const pieces = (board: Board) => board.groups.reduce<{ start: number; end: number }[]>((all, { start, end }) => {
@@ -192,10 +212,15 @@ function penIn(board: Board, t: number): Point {
 
 /** The way to the pen in a piece of writing: the hand makes the strokes, the body only follows the line. The tip lies on the pen in every moment. */
 function writing(g: Geometry, board: Board, piece: { start: number; end: number }, t: number, pose: string): Way {
-  const info = hand(g, t, pose), at = (s: number) => ({ pen: penIn(board, s), tip: hand(g, s, pose)?.tip ?? info!.tip! });
+  let info = hand(g, t, pose);
   if (!info?.tip) return HOME;
+  // In a still picture his arm has the height of the pen (byHeight): he stands on the floor and only goes along the line.
+  const stands = info.file !== "" && arms(g).length > 0, tip = info.tip;
+  if (stands) info = { ...info, tip_y: null };
+  const at = (s: number) => { const pen = penIn(board, s); return { pen, tip: stands ? ([byHeight(g, pen[1], pose).x, pen[1]] as Point) : hand(g, s, pose)?.tip ?? tip }; };
   const now = at(t);
-  const near = Array.from({ length: 9 }, (_, i) => at(Math.max(piece.start, Math.min(piece.end, t + ((i - 4) / 4) * CALM))));
+  const short = piece.end - piece.start <= 2 * CALM; // an underline: he stands before the middle of it, and his arm makes it
+  const near = Array.from({ length: 9 }, (_, i) => at(short ? piece.start + (i / 8) * (piece.end - piece.start) : Math.max(piece.start, Math.min(piece.end, t + ((i - 4) / 4) * CALM))));
   const mean = (of: (x: (typeof near)[0]) => number) => near.reduce((sum, x) => sum + of(x), 0) / near.length;
   const body = reach({ ...info, tip: [mean((x) => x.tip[0]), mean((x) => x.tip[1])] }, [mean((x) => x.pen[0]), mean((x) => x.pen[1])]);
   const whole: Point = [now.pen[0] - now.tip[0], now.pen[1] - now.tip[1]], long = Math.hypot(whole[0] - body[0], whole[1] - body[1]);
@@ -204,98 +229,106 @@ function writing(g: Geometry, board: Board, piece: { start: number; end: number 
   return [x, y, whole[0] - x, whole[1] - y];
 }
 
-/** What the teacher reaches for at this second: the pen while it writes, the target while he points. */
-function aim(g: Geometry, board: Board, t: number, pose: string): { way: Way; pen: Pen | null; pose: string; target: Point } | null {
+/** What the teacher reaches for at this second: the pen while it writes, the page while he turns it. */
+function aim(g: Geometry, board: Board, t: number, pose: string): { place: Place; pen: Pen | null } | null {
   const piece = pieces(board).find((x) => x.start <= t && t <= x.end);
   if (piece) {
-    const pen = penAt(board, t), at = penIn(board, t);
-    const marking = g.cues.find((c) => c.what === "movement" && /^(underline|circle)_/.test(c.id) && c.at <= t && t <= c.at + c.seconds);
-    const by = marking ? writingPoseFor(g, at[1]) ?? pose : pose;
-    return { way: writing(g, board, piece, t, by), pen, pose: by, target: at };
+    const [x, y] = writing(g, board, piece, t, pose);
+    return { place: { body: [x, y], tip: penIn(board, t) }, pen: penAt(board, t) };
   }
-  const pointing = g.cues.find((c) => c.what === "movement" && c.id.startsWith("point_") && c.at <= t && t <= c.at + c.seconds);
-  if (pointing) {
-    const page = board.pages[pageAt(board, t)], glow = glowsAt(page, t)[0] ?? page.glows.find((x) => x.start >= pointing.at - 1);
-    if (glow) {
-      const target: Point = [(glow.box.left + glow.box.right) / 2, (glow.box.top + glow.box.bottom) / 2 + BELOW];
-      const info = hand(g, pointing.at + pointing.seconds / 2, "aside"), [x, y] = reach(info, target); // his arm is out in the middle
-      const rest: Point = info?.tip && g.tips?.(pointing.id, 0) !== undefined ? [target[0] - info.tip[0] - x, target[1] - info.tip[1] - y] : [0, 0]; // a real arm goes the rest
-      const k = Math.min(1, ARM / Math.max(1, Math.hypot(...rest)));
-      return { way: [x, y, rest[0] * k, rest[1] * k], pen: null, pose: "aside", target };
-    }
-  }
-  return null;
+  const page = board.pages.find((p) => p.from > 0 && p.from <= t && t <= p.from + SWEEP);
+  if (!page) return null;
+  const tip = mix(...SWEEPS, soft((t - page.from) / SWEEP)), info = hand(g, t, pose), body = reach(info, tip);
+  return { place: { body: info?.file && arms(g).length ? [body[0], 0] : body, tip }, pen: null };
 }
 
-/**
- * Still pictures cannot point higher than their finger: there he stays in "ready" while the target glows (avatar.json of the kit).
- * Gives the times in which "aside" is shown as "ready": from the movement that leads to the side to the one that leads away.
- */
-function stills(g: Geometry, board: Board) {
-  const moves = g.cues.filter((c) => c.what === "movement");
-  const out: [number, number][] = [];
-  for (const c of moves.filter((c) => c.id.startsWith("point_"))) {
-    const middle = c.at + c.seconds / 2, a = aim(g, board, middle, "aside");
-    const tip = a && tipOf(hand(g, middle, "aside"), a.way);
-    if (a && tip && far(tip, a.target) <= REACHED) continue;
-    const into = [...moves].reverse().find((m) => m.at < c.at && g.ways[m.id]?.[1] === "aside" && g.ways[m.id]?.[0] !== "aside");
-    const away = moves.find((m) => m.at > c.at && g.ways[m.id]?.[0] === "aside" && g.ways[m.id]?.[1] !== "aside");
-    const from = into?.at ?? c.at, until = away ? away.at + away.seconds : c.at + c.seconds;
-    if (!moves.some((m) => from <= m.at && m.at < until && g.tips?.(m.id, 0) !== undefined)) out.push([from, until]); // in a real clip he does stand there
+/** The pose that he has at this second, or on his way to the board the one that he will have there. */
+function goalAt(g: Geometry, t: number): string {
+  const { pose, movement } = bodyAt(g, t);
+  return movement?.to.startsWith("write") ? movement.to : pose;
+}
+
+/** Whether a clip is seen at this second. Not while only his hand goes to another line. */
+function clipAt(g: Geometry, { movement, hop }: ReturnType<typeof bodyAt>): boolean {
+  return !!movement && !hop && g.tips?.(movement.id, 0) !== undefined;
+}
+
+/** How much he breathes and sways in a still picture, 0 to 1: nothing where a clip ends or begins, else he would leap there. */
+function awake(g: Geometry, t: number): number {
+  if (!g.tips) return 1;
+  let far = WAKES;
+  for (const c of g.cues) {
+    if (c.what !== "movement" || !c.seconds) continue;
+    for (const at of [c.at, c.at + REACH, c.at + c.seconds]) {
+      const away = Math.abs(t - at);
+      if (away < far && clipAt(g, bodyAt(g, at + (at <= t ? -1e-3 : 1e-3)))) far = away;
+    }
   }
-  return out;
+  return soft(far / WAKES);
 }
 
 /** The moments at which the teacher reaches for something, each with its way at its beginning and at its end. */
 function reaches(g: Geometry, board: Board) {
-  const out: { start: number; end: number; from: Way; to: Way }[] = [];
-  for (const { start, end } of pieces(board)) {
-    const pose = bodyAt(g, start + 1e-3).pose;
-    out.push({ start, end, from: aim(g, board, start, pose)?.way ?? HOME, to: aim(g, board, end, pose)?.way ?? HOME });
+  const out: { start: number; end: number; hold: number; from: Place; to: Place }[] = [], home = { body: [0, 0] as Point, tip: null }, all = pieces(board);
+  for (const [n, { start, end }] of all.entries()) {
+    const group = board.groups.find((x) => x.start <= end && end <= x.end), say = g.cues.find((c) => c.what === "say" && c.step === group?.step);
+    // Under what he has just marked his stylus stays while he speaks of it.
+    const marks = group?.strokes.length === 1 && group.end - group.start <= 1 && !!say && say.at + say.seconds - end > 1, next = Math.min(all[n + 1]?.start ?? Infinity, ...board.pages.map((p) => p.from).filter((x) => x > end));
+    const hold = marks ? Math.max(end, Math.min(say.at + say.seconds - 0.2, next - PAUSE)) : end;
+    out.push({ start, end, hold, from: aim(g, board, start, goalAt(g, start + 1e-3))?.place ?? home, to: aim(g, board, end - 1e-3, goalAt(g, end - 1e-3))?.place ?? home });
   }
-  for (const c of g.cues.filter((c) => c.what === "movement" && c.id.startsWith("point_"))) {
-    const o = aim(g, board, c.at + c.seconds / 2, "aside")?.way ?? HOME;
-    out.push({ start: c.at, end: c.at + c.seconds, from: o, to: o });
+  for (const { from } of board.pages.filter((p) => p.from > 0)) {
+    out.push({ start: from, end: from + SWEEP, hold: from + SWEEP, from: aim(g, board, from, goalAt(g, from + 1e-3))?.place ?? home, to: aim(g, board, from + SWEEP - 1e-3, goalAt(g, from + SWEEP - 1e-3))?.place ?? home });
   }
   return out.sort((a, b) => a.start - b.start);
 }
 
 export interface Prepared {
   moments: ReturnType<typeof reaches>;
-  ready: [number, number][];
 }
-export const prepare = (g: Geometry, board: Board): Prepared => ({ moments: reaches(g, board), ready: stills(g, board) });
+export const prepare = (g: Geometry, board: Board): Prepared => ({ moments: reaches(g, board) });
 
-/** So long he needs for this way, if `room` seconds are free. */
-const takes = (way: Way, room: number) => Math.min(Math.max(EASE, Math.hypot(way[0], way[1]) / WALK), room * 0.45);
+/** So long he needs for the way of his body, if `room` seconds are free. */
+const takes = ({ body }: Place, room: number) => Math.min(Math.max(EASE, Math.hypot(...body) / WALK), room * 0.45);
+const between = (a: Place, b: Place, k: number): Place => ({ body: mix(a.body, b.body, k), tip: a.tip && b.tip ? mix(a.tip, b.tip, k) : b.tip ?? a.tip });
 
 /** Everything at this second. */
-export function sceneAt(g: Geometry, board: Board, { moments, ready }: Prepared, t: number): Scene {
-  const body = bodyAt(g, t), m = body.movement;
-  const goal = m?.to.startsWith("write") ? m.to : body.pose;
-  const now = aim(g, board, t, goal);
-  const asReady = ready.some(([a, b]) => a <= t && t <= b), stand = (p: string) => (asReady && p === "aside" ? "ready" : p);
-  let way = HOME;
-  if (now && moments.some((x) => x.start <= t && t <= x.end)) way = now.way;
+export function sceneAt(g: Geometry, board: Board, { moments }: Prepared, t: number): Scene {
+  const body = bodyAt(g, t), { movement: m, hop } = body, clip = clipAt(g, body), tip = (pose: string) => g.poses[pose]?.tip ?? null;
+  const goal = goalAt(g, t), now = aim(g, board, t, goal);
+  // Raising and lowering his arm without a clip of its own: only the arm is another one in the second picture, so the stylus goes from the one place to the other.
+  const raised = m && !clip && body.pose !== m.to ? [tip(body.pose), tip(m.to)] : hop && !clip ? [tip(hop.from), tip(body.pose)] : [null, null];
+  const rest: Place = { body: [0, 0], tip: raised[0] && raised[1] ? mix(raised[0], raised[1], soft(hop ? hop.k : m!.part)) : hand(g, t, body.pose)?.tip ?? null };
+  let place = rest;
+  if (now && moments.some((x) => x.start <= t && t <= x.end)) place = now.place;
   else {
     const before = [...moments].reverse().find((x) => x.end <= t), after = moments.find((x) => x.start > t);
-    const room = (after?.start ?? Infinity) - (before?.end ?? -Infinity);
-    if (before && after && room <= PAUSE) way = mix(before.to, after.from, soft((t - before.end) / room)); // from one to the next
-    else if (before && t - before.end < takes(before.to, room)) way = mix(before.to, HOME, soft((t - before.end) / takes(before.to, room))); // back to his place
-    else if (after && after.start - t < takes(after.from, room)) way = mix(HOME, after.from, soft(1 - (after.start - t) / takes(after.from, room))); // on his way to the next
+    const room = (after?.start ?? Infinity) - (before?.hold ?? -Infinity);
+    if (before && t <= before.hold) place = before.to;
+    else if (before && after && room <= PAUSE + 1e-6) place = between(before.to, after.from, soft((t - before.hold) / room)); // from one to the next
+    else if (before && t - before.hold < takes(before.to, room)) place = between(before.to, rest, soft((t - before.hold) / takes(before.to, room))); // back to his place
+    else if (after && after.start - t < takes(after.from, room)) place = between(rest, after.from, soft(1 - (after.start - t) / takes(after.from, room))); // on his way to the next
   }
-  if (asReady) way = HOME;
-  // Still pictures: one pose turns into the next in the middle of a movement, with a short fade. Underlining shows the writing pose of its height.
-  let shown: Shown = { from: stand(body.pose), to: stand(body.pose), k: 0 };
-  if (m) shown = { from: stand(body.pose), to: stand(m.to), k: Math.min(1, Math.max(0, (m.part - 0.45) / 0.1)) };
-  if (now?.pen && now.pose !== goal) shown = { from: now.pose, to: now.pose, k: 0 };
-  const seen = shown.k >= 0.5 ? shown.to : shown.from;
+  // Still pictures: one pose turns into the next in the middle of a movement, with a short fade. At the board the picture follows the height of the stylus.
+  let shown: Shown = { from: body.pose, to: m?.to ?? body.pose, k: m ? fade(m.part, 0.5, 0.1) : 0 };
+  if (!clip && place.tip && (goal.startsWith("write") || (raised[0] && raised[1]))) {
+    const high = goal.startsWith("write") ? goal : body.pose, lines = byHeight(g, place.tip[1], high), near = lines.k >= 0.5 ? lines.to : lines.from;
+    const low = !m || body.pose === m.to || !raised[0] ? 0 : body.pose === high ? fade(m.part, 0.7, 0.16) : 1 - fade(m.part, 0.3, 0.16); // how much of the pose with the lowered arm is seen
+    shown = !low ? lines : body.pose === high ? { from: near, to: m!.to, k: low } : { from: body.pose, to: near, k: 1 - low };
+  }
+  const seen = shown.k >= 0.5 ? shown.to : shown.from, own = clip ? hand(g, t, seen)?.tip : tip(seen);
+  let way: Way = own && place.tip ? [...place.body, place.tip[0] - own[0] - place.body[0], place.tip[1] - own[1] - place.body[1]] : [...place.body, 0, 0];
+  // A still picture of him breathes and sways a little, as nobody stands still like a stone; his hand stays where it is.
+  if (own && !clip) {
+    const much = awake(g, t), x = much * (2.2 * Math.sin(1.17 * t) + 1.1 * Math.sin(0.53 * t + 1)), y = Math.max(much * 1.4 * Math.sin(1.65 * t + 2), -(g.poses[seen]?.top ?? Infinity) - way[1]); // his head stays inside the picture
+    way = [way[0] + x, way[1] + y, way[2] - x, way[3] - y];
+  }
   const views = g.cues.filter((c) => c.what === "view" && c.at <= t);
   const say = g.cues.find((c) => c.what === "say" && c.at <= t && t < c.at + c.seconds) ?? null;
   const step = [...g.cues].reverse().find((c) => c.at <= t)?.step ?? g.cues[0]?.step ?? "";
   return {
-    t, pose: body.pose, movement: m, shown, offset: [way[0], way[1]], arm: [way[2], way[3]], tip: tipOf(hand(g, t, seen), way), pen: now?.pen ?? null,
-    view: (views[views.length - 1]?.id as View) ?? "board", say, step,
+    t, pose: body.pose, movement: m, shown, offset: [way[0], way[1]], arm: [way[2], way[3]], tip: own ? [own[0] + way[0] + way[2], own[1] + way[1] + way[3]] : null, pen: now?.pen ?? null,
+    view: (views[views.length - 1]?.id as View) ?? "board", say, step, soft: !!hop,
   };
 }
 

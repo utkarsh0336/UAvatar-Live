@@ -5,9 +5,9 @@
    "seconds": 0.0,
    "step": "s01",
    "what": "view",
-   "id": "close",
+   "id": "board",
    "speed": 1.0,
-   "why": "lesson.start"
+   "why": "one camera, which never moves"
   },
   {
    "at": 0.0,
@@ -19,6 +19,24 @@
    "why": ""
   },
   {
+   "at": 0.0,
+   "seconds": 2.0,
+   "step": "s01",
+   "what": "movement",
+   "id": "talk_offer",
+   "speed": 1.0,
+   "why": "neutral talk, chosen by random"
+  },
+  {
+   "at": 0.0,
+   "seconds": 5.062,
+   "step": "s01",
+   "what": "expression",
+   "id": "smile",
+   "speed": 1.0,
+   "why": "lesson.start"
+  },
+  {
    "at": 2.0,
    "seconds": 3.73,
    "step": "s02",
@@ -26,6 +44,15 @@
    "id": "lesson-audio/s02.mp3",
    "speed": 1.0,
    "why": ""
+  },
+  {
+   "at": 2.0,
+   "seconds": 4.08,
+   "step": "s02",
+   "what": "movement",
+   "id": "talk_open",
+   "speed": 1.0,
+   "why": "neutral talk, chosen by random"
   },
   {
    "at": 6.08,
@@ -37,34 +64,25 @@
    "why": ""
   },
   {
-   "at": 7.625,
-   "seconds": 2.062,
+   "at": 6.08,
+   "seconds": 4.32,
+   "step": "s03",
+   "what": "movement",
+   "id": "talk_beat",
+   "speed": 1.0,
+   "why": "neutral talk, chosen by random"
+  },
+  {
+   "at": 10.4,
+   "seconds": 1.587,
    "step": "s04",
    "what": "movement",
    "id": "to_board_1",
-   "speed": 1.0,
+   "speed": 1.3,
    "why": "the way from “ready” to “turned”"
   },
   {
-   "at": 9.688,
-   "seconds": 1.062,
-   "step": "s04",
-   "what": "movement",
-   "id": "up_1",
-   "speed": 1.0,
-   "why": "the way from “turned” to “write1”"
-  },
-  {
-   "at": 10.75,
-   "seconds": 0.0,
-   "step": "s04",
-   "what": "view",
-   "id": "board",
-   "speed": 1.0,
-   "why": "board.write"
-  },
-  {
-   "at": 10.75,
+   "at": 11.894,
    "seconds": 5.11,
    "step": "s04",
    "what": "say",
@@ -73,8 +91,17 @@
    "why": ""
   },
   {
-   "at": 10.75,
-   "seconds": 1.1,
+   "at": 11.987,
+   "seconds": 0.817,
+   "step": "s04",
+   "what": "movement",
+   "id": "up_1",
+   "speed": 1.3,
+   "why": "the way from “turned” to “write1”"
+  },
+  {
+   "at": 12.804,
+   "seconds": 0.755,
    "step": "s04",
    "what": "write",
    "id": "0",
@@ -82,7 +109,16 @@
    "why": ""
   },
   {
-   "at": 11.97,
+   "at": 12.804,
+   "seconds": 4.2,
+   "step": "s04",
+   "what": "movement",
+   "id": "write1_1",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
+  },
+  {
+   "at": 13.559,
    "seconds": 1.45,
    "step": "s04",
    "what": "write",
@@ -91,7 +127,7 @@
    "why": ""
   },
   {
-   "at": 13.54,
+   "at": 15.009,
    "seconds": 0.65,
    "step": "s04",
    "what": "write",
@@ -100,8 +136,8 @@
    "why": ""
   },
   {
-   "at": 14.39,
-   "seconds": 1.35,
+   "at": 15.659,
+   "seconds": 1.345,
    "step": "s04",
    "what": "write",
    "id": "3",
@@ -109,7 +145,25 @@
    "why": ""
   },
   {
-   "at": 16.21,
+   "at": 17.004,
+   "seconds": 0.817,
+   "step": "s05",
+   "what": "movement",
+   "id": "down_1",
+   "speed": 1.3,
+   "why": "the way from “write1” to “turned”"
+  },
+  {
+   "at": 17.821,
+   "seconds": 1.587,
+   "step": "s05",
+   "what": "movement",
+   "id": "to_class_1",
+   "speed": 1.3,
+   "why": "the way from “turned” to “ready”"
+  },
+  {
+   "at": 19.408,
    "seconds": 3.48,
    "step": "s05",
    "what": "say",
@@ -118,16 +172,34 @@
    "why": ""
   },
   {
-   "at": 19.415,
-   "seconds": 1.062,
-   "step": "s06",
+   "at": 19.408,
+   "seconds": 3.165,
+   "step": "s05",
    "what": "movement",
-   "id": "down_1",
+   "id": "ask_2",
    "speed": 1.0,
-   "why": "the way from “write1” to “turned”"
+   "why": "ask.class"
   },
   {
-   "at": 19.69,
+   "at": 19.408,
+   "seconds": 5.062,
+   "step": "s05",
+   "what": "expression",
+   "id": "waiting",
+   "speed": 1.0,
+   "why": "ask.class"
+  },
+  {
+   "at": 22.573,
+   "seconds": 3.165,
+   "step": "s05",
+   "what": "movement",
+   "id": "talk_open",
+   "speed": 1.0,
+   "why": "neutral talk, chosen by random"
+  },
+  {
+   "at": 22.888,
    "seconds": 2.5,
    "step": "s05",
    "what": "wait",
@@ -136,16 +208,7 @@
    "why": "a question to the class"
   },
   {
-   "at": 20.478,
-   "seconds": 2.062,
-   "step": "s06",
-   "what": "movement",
-   "id": "to_class_1",
-   "speed": 1.0,
-   "why": "the way from “turned” to “ready”"
-  },
-  {
-   "at": 22.54,
+   "at": 25.738,
    "seconds": 4.07,
    "step": "s06",
    "what": "say",
@@ -154,7 +217,16 @@
    "why": ""
   },
   {
-   "at": 26.96,
+   "at": 25.738,
+   "seconds": 4.42,
+   "step": "s06",
+   "what": "movement",
+   "id": "talk_equal",
+   "speed": 1.0,
+   "why": "speak.equal"
+  },
+  {
+   "at": 30.158,
    "seconds": 3.46,
    "step": "s07",
    "what": "say",
@@ -163,25 +235,43 @@
    "why": ""
   },
   {
-   "at": 27.208,
-   "seconds": 2.062,
-   "step": "s08",
+   "at": 30.158,
+   "seconds": 3.46,
+   "step": "s07",
    "what": "movement",
-   "id": "step_aside",
+   "id": "talk_offer",
    "speed": 1.0,
-   "why": "the way from “ready” to “aside”"
+   "why": "speak.equal; within 20 s already or not in this mood, so a neutral one"
   },
   {
-   "at": 29.27,
-   "seconds": 4.0625,
+   "at": 33.618,
+   "seconds": 1.587,
    "step": "s08",
    "what": "movement",
-   "id": "point_1",
-   "speed": 1.0,
-   "why": "board.point"
+   "id": "to_board_1",
+   "speed": 1.3,
+   "why": "the way from “ready” to “turned”"
   },
   {
-   "at": 30.77,
+   "at": 35.204,
+   "seconds": 0.817,
+   "step": "s08",
+   "what": "movement",
+   "id": "up_1",
+   "speed": 1.3,
+   "why": "the way from “turned” to “write1”"
+  },
+  {
+   "at": 36.021,
+   "seconds": 4.221,
+   "step": "s07",
+   "what": "movement",
+   "id": "write1_2",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
+  },
+  {
+   "at": 36.022,
    "seconds": 4.37,
    "step": "s08",
    "what": "say",
@@ -190,25 +280,25 @@
    "why": ""
   },
   {
-   "at": 33.333,
-   "seconds": 1.587,
-   "step": "s09",
-   "what": "movement",
-   "id": "go_to_board",
-   "speed": 1.3,
-   "why": "the way from “aside” to “turned”"
+   "at": 36.022,
+   "seconds": 1.0,
+   "step": "s08",
+   "what": "write",
+   "id": "0",
+   "speed": 1.0,
+   "why": "his hand shows what he speaks of"
   },
   {
-   "at": 34.919,
-   "seconds": 0.817,
-   "step": "s09",
+   "at": 40.242,
+   "seconds": 0.5,
+   "step": "s08",
    "what": "movement",
-   "id": "up_2",
-   "speed": 1.3,
-   "why": "the way from “turned” to “write2”"
+   "id": "write2_1",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
   },
   {
-   "at": 35.49,
+   "at": 40.742,
    "seconds": 8.05,
    "step": "s09",
    "what": "say",
@@ -217,7 +307,7 @@
    "why": ""
   },
   {
-   "at": 35.736,
+   "at": 40.742,
    "seconds": 1.1,
    "step": "s09",
    "what": "write",
@@ -226,7 +316,16 @@
    "why": ""
   },
   {
-   "at": 36.836,
+   "at": 40.742,
+   "seconds": 4.2,
+   "step": "s09",
+   "what": "movement",
+   "id": "write2_2",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
+  },
+  {
+   "at": 41.962,
    "seconds": 1.45,
    "step": "s09",
    "what": "write",
@@ -235,7 +334,7 @@
    "why": ""
   },
   {
-   "at": 38.286,
+   "at": 43.532,
    "seconds": 1.45,
    "step": "s09",
    "what": "write",
@@ -244,7 +343,16 @@
    "why": ""
   },
   {
-   "at": 39.85,
+   "at": 44.942,
+   "seconds": 4.2,
+   "step": "s09",
+   "what": "movement",
+   "id": "write2_3",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
+  },
+  {
+   "at": 45.102,
    "seconds": 2.0,
    "step": "s09",
    "what": "write",
@@ -253,7 +361,7 @@
    "why": ""
   },
   {
-   "at": 41.97,
+   "at": 47.222,
    "seconds": 1.45,
    "step": "s09",
    "what": "write",
@@ -262,7 +370,7 @@
    "why": ""
   },
   {
-   "at": 43.89,
+   "at": 49.142,
    "seconds": 2.29,
    "step": "s10",
    "what": "say",
@@ -271,34 +379,34 @@
    "why": ""
   },
   {
-   "at": 43.89,
-   "seconds": 2.29,
+   "at": 49.142,
+   "seconds": 2.14,
+   "step": "s10",
+   "what": "movement",
+   "id": "write2_1",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
+  },
+  {
+   "at": 49.672,
+   "seconds": 1.0,
    "step": "s10",
    "what": "write",
-   "id": "glow",
+   "id": "0",
    "speed": 1.0,
-   "why": "no time to step aside and point: the target glows"
+   "why": "his hand shows what he speaks of"
   },
   {
-   "at": 44.405,
-   "seconds": 1.062,
-   "step": "s11",
+   "at": 51.282,
+   "seconds": 0.5,
+   "step": "s10",
    "what": "movement",
-   "id": "down_2",
+   "id": "write3_1",
    "speed": 1.0,
-   "why": "the way from “write2” to “turned”"
+   "why": "board.write: one version after the other"
   },
   {
-   "at": 45.468,
-   "seconds": 1.062,
-   "step": "s11",
-   "what": "movement",
-   "id": "up_3",
-   "speed": 1.0,
-   "why": "the way from “turned” to “write3”"
-  },
-  {
-   "at": 46.53,
+   "at": 51.782,
    "seconds": 3.58,
    "step": "s11",
    "what": "say",
@@ -307,7 +415,7 @@
    "why": ""
   },
   {
-   "at": 46.53,
+   "at": 51.782,
    "seconds": 1.1,
    "step": "s11",
    "what": "write",
@@ -316,7 +424,16 @@
    "why": ""
   },
   {
-   "at": 47.8,
+   "at": 51.782,
+   "seconds": 3.46,
+   "step": "s11",
+   "what": "movement",
+   "id": "write3_2",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
+  },
+  {
+   "at": 53.052,
    "seconds": 0.65,
    "step": "s11",
    "what": "write",
@@ -325,7 +442,7 @@
    "why": ""
   },
   {
-   "at": 48.64,
+   "at": 53.892,
    "seconds": 1.35,
    "step": "s11",
    "what": "write",
@@ -334,7 +451,25 @@
    "why": ""
   },
   {
-   "at": 50.46,
+   "at": 55.242,
+   "seconds": 0.817,
+   "step": "s12",
+   "what": "movement",
+   "id": "down_3",
+   "speed": 1.3,
+   "why": "the way from “write3” to “turned”"
+  },
+  {
+   "at": 56.059,
+   "seconds": 1.587,
+   "step": "s12",
+   "what": "movement",
+   "id": "to_class_1",
+   "speed": 1.3,
+   "why": "the way from “turned” to “ready”"
+  },
+  {
+   "at": 57.645,
    "seconds": 3.84,
    "step": "s12",
    "what": "say",
@@ -343,7 +478,34 @@
    "why": ""
   },
   {
-   "at": 54.3,
+   "at": 57.645,
+   "seconds": 5.062,
+   "step": "s12",
+   "what": "expression",
+   "id": "waiting",
+   "speed": 1.0,
+   "why": "ask.class"
+  },
+  {
+   "at": 57.646,
+   "seconds": 3.344,
+   "step": "s12",
+   "what": "movement",
+   "id": "ask_2",
+   "speed": 1.0,
+   "why": "ask.class"
+  },
+  {
+   "at": 60.99,
+   "seconds": 3.344,
+   "step": "s12",
+   "what": "movement",
+   "id": "talk_left",
+   "speed": 1.0,
+   "why": "neutral talk, chosen by random"
+  },
+  {
+   "at": 61.485,
    "seconds": 2.5,
    "step": "s12",
    "what": "wait",
@@ -352,7 +514,7 @@
    "why": "a question to the class"
   },
   {
-   "at": 57.15,
+   "at": 64.335,
    "seconds": 2.53,
    "step": "s13",
    "what": "say",
@@ -361,7 +523,34 @@
    "why": ""
   },
   {
-   "at": 60.03,
+   "at": 64.335,
+   "seconds": 2.53,
+   "step": "s13",
+   "what": "movement",
+   "id": "talk_apart",
+   "speed": 1.0,
+   "why": "speak.apart"
+  },
+  {
+   "at": 66.865,
+   "seconds": 1.587,
+   "step": "s14",
+   "what": "movement",
+   "id": "to_board_1",
+   "speed": 1.3,
+   "why": "the way from “ready” to “turned”"
+  },
+  {
+   "at": 68.452,
+   "seconds": 0.817,
+   "step": "s14",
+   "what": "movement",
+   "id": "up_3",
+   "speed": 1.3,
+   "why": "the way from “turned” to “write3”"
+  },
+  {
+   "at": 68.729,
    "seconds": 4.56,
    "step": "s14",
    "what": "say",
@@ -370,8 +559,8 @@
    "why": ""
   },
   {
-   "at": 60.03,
-   "seconds": 0.55,
+   "at": 69.269,
+   "seconds": 0.495,
    "step": "s14",
    "what": "write",
    "id": "0",
@@ -379,7 +568,16 @@
    "why": ""
   },
   {
-   "at": 60.7,
+   "at": 69.269,
+   "seconds": 3.945,
+   "step": "s14",
+   "what": "movement",
+   "id": "write3_3",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
+  },
+  {
+   "at": 69.764,
    "seconds": 0.65,
    "step": "s14",
    "what": "write",
@@ -388,7 +586,7 @@
    "why": ""
   },
   {
-   "at": 61.55,
+   "at": 70.414,
    "seconds": 1.35,
    "step": "s14",
    "what": "write",
@@ -397,7 +595,7 @@
    "why": ""
   },
   {
-   "at": 63.02,
+   "at": 71.764,
    "seconds": 1.45,
    "step": "s14",
    "what": "write",
@@ -406,16 +604,16 @@
    "why": ""
   },
   {
-   "at": 64.47,
-   "seconds": 0.817,
-   "step": "s15",
+   "at": 73.214,
+   "seconds": 0.425,
+   "step": "s14",
    "what": "movement",
-   "id": "down_3",
-   "speed": 1.3,
-   "why": "the way from “write3” to “turned”"
+   "id": "write4_1",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
   },
   {
-   "at": 65.165,
+   "at": 73.639,
    "seconds": 2.83,
    "step": "s15",
    "what": "say",
@@ -424,17 +622,17 @@
    "why": ""
   },
   {
-   "at": 65.287,
-   "seconds": 0.817,
+   "at": 73.639,
+   "seconds": 3.18,
    "step": "s15",
    "what": "movement",
-   "id": "up_4",
-   "speed": 1.3,
-   "why": "the way from “turned” to “write4”"
+   "id": "write4_2",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
   },
   {
-   "at": 66.105,
-   "seconds": 0.485,
+   "at": 73.714,
+   "seconds": 0.55,
    "step": "s15",
    "what": "write",
    "id": "0",
@@ -442,7 +640,7 @@
    "why": ""
   },
   {
-   "at": 66.59,
+   "at": 74.699,
    "seconds": 0.65,
    "step": "s15",
    "what": "write",
@@ -451,8 +649,8 @@
    "why": ""
   },
   {
-   "at": 67.24,
-   "seconds": 0.755,
+   "at": 75.549,
+   "seconds": 0.8,
    "step": "s15",
    "what": "write",
    "id": "2",
@@ -460,25 +658,7 @@
    "why": ""
   },
   {
-   "at": 67.995,
-   "seconds": 0.817,
-   "step": "s16",
-   "what": "movement",
-   "id": "down_4",
-   "speed": 1.3,
-   "why": "the way from “write4” to “turned”"
-  },
-  {
-   "at": 68.812,
-   "seconds": 3.0625,
-   "step": "s16",
-   "what": "movement",
-   "id": "underline_low",
-   "speed": 1.0,
-   "why": "board.underline"
-  },
-  {
-   "at": 68.945,
+   "at": 76.819,
    "seconds": 1.26,
    "step": "s16",
    "what": "say",
@@ -487,16 +667,43 @@
    "why": ""
   },
   {
-   "at": 69.112,
-   "seconds": 0.8,
+   "at": 76.819,
+   "seconds": 1.03,
+   "step": "s16",
+   "what": "movement",
+   "id": "write4_3",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
+  },
+  {
+   "at": 76.849,
+   "seconds": 1.0,
    "step": "s16",
    "what": "write",
    "id": "0",
    "speed": 1.0,
-   "why": ""
+   "why": "his hand shows what he speaks of"
   },
   {
-   "at": 70.555,
+   "at": 77.849,
+   "seconds": 0.817,
+   "step": "s17",
+   "what": "movement",
+   "id": "down_4",
+   "speed": 1.3,
+   "why": "the way from “write4” to “turned”"
+  },
+  {
+   "at": 78.667,
+   "seconds": 1.587,
+   "step": "s17",
+   "what": "movement",
+   "id": "to_class_1",
+   "speed": 1.3,
+   "why": "the way from “turned” to “ready”"
+  },
+  {
+   "at": 80.253,
    "seconds": 4.72,
    "step": "s17",
    "what": "say",
@@ -505,34 +712,52 @@
    "why": ""
   },
   {
-   "at": 71.874,
-   "seconds": 2.0625,
-   "step": "s18",
+   "at": 80.254,
+   "seconds": 4.719,
+   "step": "s17",
    "what": "movement",
-   "id": "swipe_left",
+   "id": "talk_offer",
    "speed": 1.0,
-   "why": "a new page"
+   "why": "neutral talk, chosen by random"
   },
   {
-   "at": 72.906,
+   "at": 84.973,
+   "seconds": 1.587,
+   "step": "s18",
+   "what": "movement",
+   "id": "to_board_1",
+   "speed": 1.3,
+   "why": "the way from “ready” to “turned”"
+  },
+  {
+   "at": 86.56,
+   "seconds": 0.817,
+   "step": "s18",
+   "what": "movement",
+   "id": "up_2",
+   "speed": 1.3,
+   "why": "the way from “turned” to “write2”"
+  },
+  {
+   "at": 87.377,
    "seconds": 0.0,
    "step": "s18",
    "what": "page",
    "id": "new",
    "speed": 1.0,
-   "why": "a new page"
+   "why": "a new page, turned by his hand"
   },
   {
-   "at": 74.562,
-   "seconds": 1.062,
-   "step": "s19",
+   "at": 87.377,
+   "seconds": 0.7,
+   "step": "s17",
    "what": "movement",
-   "id": "up_1",
+   "id": "write2_2",
    "speed": 1.0,
-   "why": "the way from “turned” to “write1”"
+   "why": "board.write: one version after the other"
   },
   {
-   "at": 75.625,
+   "at": 88.077,
    "seconds": 5.81,
    "step": "s19",
    "what": "say",
@@ -541,7 +766,16 @@
    "why": ""
   },
   {
-   "at": 75.625,
+   "at": 88.077,
+   "seconds": 2.875,
+   "step": "s19",
+   "what": "movement",
+   "id": "write1_3",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
+  },
+  {
+   "at": 88.577,
    "seconds": 1.8,
    "step": "s19",
    "what": "write",
@@ -550,7 +784,7 @@
    "why": ""
   },
   {
-   "at": 77.545,
+   "at": 90.377,
    "seconds": 1.45,
    "step": "s19",
    "what": "write",
@@ -559,7 +793,16 @@
    "why": ""
   },
   {
-   "at": 79.115,
+   "at": 90.952,
+   "seconds": 2.875,
+   "step": "s19",
+   "what": "movement",
+   "id": "write1_1",
+   "speed": 1.0,
+   "why": "board.write: one version after the other"
+  },
+  {
+   "at": 91.827,
    "seconds": 0.65,
    "step": "s19",
    "what": "write",
@@ -568,7 +811,7 @@
    "why": ""
   },
   {
-   "at": 79.965,
+   "at": 92.477,
    "seconds": 1.35,
    "step": "s19",
    "what": "write",
@@ -577,7 +820,7 @@
    "why": ""
   },
   {
-   "at": 81.315,
+   "at": 93.827,
    "seconds": 0.817,
    "step": "s20",
    "what": "movement",
@@ -586,16 +829,7 @@
    "why": "the way from “write1” to “turned”"
   },
   {
-   "at": 81.785,
-   "seconds": 2.68,
-   "step": "s20",
-   "what": "say",
-   "id": "lesson-audio/s20.mp3",
-   "speed": 1.0,
-   "why": ""
-  },
-  {
-   "at": 82.132,
+   "at": 94.644,
    "seconds": 1.587,
    "step": "s20",
    "what": "movement",
@@ -604,7 +838,34 @@
    "why": "the way from “turned” to “ready”"
   },
   {
-   "at": 84.815,
+   "at": 96.231,
+   "seconds": 2.68,
+   "step": "s20",
+   "what": "say",
+   "id": "lesson-audio/s20.mp3",
+   "speed": 1.0,
+   "why": ""
+  },
+  {
+   "at": 96.231,
+   "seconds": 3.03,
+   "step": "s20",
+   "what": "movement",
+   "id": "talk_left",
+   "speed": 1.0,
+   "why": "neutral talk, chosen by random"
+  },
+  {
+   "at": 96.231,
+   "seconds": 5.062,
+   "step": "s20",
+   "what": "expression",
+   "id": "big_smile",
+   "speed": 1.0,
+   "why": "the lesson asks for it"
+  },
+  {
+   "at": 99.261,
    "seconds": 5.51,
    "step": "s21",
    "what": "say",
@@ -613,7 +874,25 @@
    "why": ""
   },
   {
-   "at": 90.675,
+   "at": 99.261,
+   "seconds": 2.93,
+   "step": "s21",
+   "what": "movement",
+   "id": "talk_steps",
+   "speed": 1.0,
+   "why": "speak.steps"
+  },
+  {
+   "at": 102.191,
+   "seconds": 2.93,
+   "step": "s21",
+   "what": "movement",
+   "id": "talk_both",
+   "speed": 1.0,
+   "why": "neutral talk, chosen by random"
+  },
+  {
+   "at": 105.121,
    "seconds": 1.17,
    "step": "s22",
    "what": "say",
@@ -622,7 +901,25 @@
    "why": ""
   },
   {
-   "at": 91.845,
+   "at": 105.121,
+   "seconds": 2.76,
+   "step": "s22",
+   "what": "movement",
+   "id": "ask_3",
+   "speed": 1.0,
+   "why": "ask.class"
+  },
+  {
+   "at": 105.121,
+   "seconds": 5.062,
+   "step": "s22",
+   "what": "expression",
+   "id": "waiting",
+   "speed": 1.0,
+   "why": "ask.class"
+  },
+  {
+   "at": 106.291,
    "seconds": 4.0,
    "step": "s22",
    "what": "wait",
@@ -631,25 +928,43 @@
    "why": "a question to the class"
   },
   {
-   "at": 96.195,
-   "seconds": 0.0,
-   "step": "s23",
-   "what": "view",
-   "id": "close",
+   "at": 107.881,
+   "seconds": 2.76,
+   "step": "s22",
+   "what": "movement",
+   "id": "wait_2",
    "speed": 1.0,
-   "why": "lesson.end"
+   "why": "neutral wait, chosen by random"
   },
   {
-   "at": 96.195,
+   "at": 110.641,
    "seconds": 2.71,
    "step": "s23",
    "what": "say",
    "id": "lesson-audio/s23.mp3",
    "speed": 1.0,
    "why": ""
+  },
+  {
+   "at": 110.641,
+   "seconds": 2.71,
+   "step": "s23",
+   "what": "movement",
+   "id": "talk_offer",
+   "speed": 1.0,
+   "why": "neutral talk, chosen by random"
+  },
+  {
+   "at": 110.641,
+   "seconds": 2.71,
+   "step": "s23",
+   "what": "expression",
+   "id": "smile",
+   "speed": 1.0,
+   "why": "lesson.end"
   }
  ],
- "length": 98.90499999999999,
+ "length": 113.351,
  "stage": {
   "size": [
    1536,

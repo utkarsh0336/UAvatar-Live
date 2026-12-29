@@ -21,7 +21,6 @@ GAP = 0.05  # a shorter time between two movements is no gap: the next picture f
 MOST = 81 / 16  # one clip that starts and ends in the same pose: 81 pictures at 16 a second
 MEANING_AGAIN = 20.0  # a movement with a meaning not again within so many seconds
 LAST = 3  # and no movement again within the last three, where the pose has enough others
-CLOSE_UP_AFTER = 15.0  # speaking without anything on the board for longer: close-up
 THINK_AFTER = 1.0  # "thinking" only after one second
 CHEERFUL = ("smile", "big_smile", "surprise", "laugh", "praise_1", "praise_2")  # off in a serious lesson
 NOD = ("yes", "big_smile", "praise_1", "praise_2", "go_on")  # never before an answer of a student is checked
@@ -91,7 +90,7 @@ class Body:
 
 
 def full(lesson: Lesson, chooser: Chooser | None = None) -> list[Cue]:
-    """The whole plan of a lesson: the timeline, every second of the body, the expressions and the views."""
+    """The whole plan of a lesson: the timeline, every second of the body, and the expressions."""
     cues = timeline.plan(lesson)
     end = timeline.length(cues)
     body = Body(chooser or of_this_device(_seed(lesson)), lesson.mood)
@@ -120,22 +119,29 @@ def full(lesson: Lesson, chooser: Chooser | None = None) -> list[Cue]:
 
     out: list[Cue] = []
     pose, free = "ready", 0.0
+    lines = sorted(timeline.heights(lesson, cues))
     for c in [*placed, None]:
         until = c.at if c else end
+        while lines and lines[0][0] < until:  # his hand goes to another line
+            at, height = lines.pop(0)
+            if at > free and pose.startswith("write") and pose != height:
+                out += _fill(free, at, pose, lesson, steps, said, body, doing, board) if at - free > GAP else []
+                pose, free = height, at
         if until - free > GAP:
             out += _fill(free, until, pose, lesson, steps, said, body, doing, board)
         if c:
+            while lines and lines[0][0] <= c.at + c.seconds:  # the movement leads there
+                lines.pop(0)
             body.did(c.at, c.id)
             pose, free = ways[c.id][1], max(free, c.at + c.seconds)
     cues = sorted([*cues, *out], key=lambda c: c.at)
     cues += [c.model_copy(update={"seconds": round(min(c.seconds, end - c.at), 3)}) for c in _expressions(lesson, cues)]
-    cues += _close_ups(cues)
     return sorted(cues, key=lambda c: (c.at, c.what != "view"))
 
 
 def _fill(a: float, b: float, pose: str, lesson: Lesson, steps, said, body: Body, doing, board) -> list[Cue]:
     """Movements that start and end in `pose`, from `a` to `b`. A sentence that begins inside starts a new one, timed to its word."""
-    cuts = sorted({a, b, *(s.at for s in said if a < s.at < b)})
+    cuts = sorted({a, b, *(s.at for s in said if a + GAP < s.at < b - GAP)})
     out = []
     for x, y in zip(cuts, cuts[1:]):
         n = max(1, math.ceil((y - x) / MOST - 1e-9))
@@ -143,7 +149,7 @@ def _fill(a: float, b: float, pose: str, lesson: Lesson, steps, said, body: Body
             at, seconds = x + k * (y - x) / n, (y - x) / n
             what, cue = doing(at + 0.01)
             step = steps[cue.step] if cue is not None else None
-            first = k == 0 and cue is not None and what == "say" and abs(cue.at - x) < 0.01  # at the first word of a sentence
+            first = k == 0 and cue is not None and what == "say" and abs(cue.at - x) <= GAP  # at the first word of a sentence
             moment = Moment(step.say if step else "", step.seconds if step else 0, board(at), lesson.mood, tuple(i for _, i in body.done[-LAST:]))
             id, why = _choose(pose, what, step, first, at, moment, body, lesson, steps, cue)
             out.append(Cue(at=round(at, 3), seconds=round(seconds, 3), step=(cue.step if cue is not None else _step_at(at, said, lesson)), what="movement", id=id, why=why))
@@ -198,23 +204,6 @@ def _expressions(lesson: Lesson, cues: list[Cue]) -> list[Cue]:
         if want in off_in(lesson.mood):
             want, why = "serious", f"{why}; a serious lesson: serious instead"
         out.append(Cue(at=said[step.id].at, seconds=MOST, step=step.id, what="expression", id=want, why=why))
-    return out
-
-
-def _close_ups(cues: list[Cue]) -> list[Cue]:
-    """While he speaks in the board view without anything new on the board for more than 15 seconds: the close-up, until the board is needed again."""
-    out, view, last_board = [], "", 0.0
-    for c in sorted(cues, key=lambda c: (c.at, c.what != "view")):
-        if c.what == "view":
-            view = c.id
-        if c.what in ("write", "page") or (c.what == "movement" and c.id.startswith(("point_", "underline_", "circle_", "swipe_"))):
-            if view == "close" and out and out[-1].id == "close":
-                out.append(Cue(at=c.at, seconds=0, step=c.step, what="view", id="board", why="the board is needed again"))
-                view = "board"
-            last_board = c.at + c.seconds
-        if c.what == "say" and view == "board" and c.at - last_board > CLOSE_UP_AFTER:
-            out.append(Cue(at=c.at, seconds=0, step=c.step, what="view", id="close", why=f"speaking without the board for more than {CLOSE_UP_AFTER:.0f} s"))
-            view = "close"
     return out
 
 

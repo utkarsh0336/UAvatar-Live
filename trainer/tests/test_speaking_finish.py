@@ -10,7 +10,7 @@ from unittest import mock
 import numpy as np
 
 from trainer.steps import clips, speaking_finish as finish
-from trainer.steps.speaking_program import FIRST, NEXT
+from trainer.steps.speaking_finish import FIRST, NEXT
 from trainer.video import cv2
 
 HIGH, WIDE = 200, 160

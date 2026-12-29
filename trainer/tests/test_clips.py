@@ -263,7 +263,7 @@ class TheOrder(unittest.TestCase):
         ids, first = [job.item for job in jobs], load("movements")["first_test"]
         self.assertEqual((ids[:12], len(set(ids))), (first, 96))
         self.assertEqual({job.step for job in jobs[80:]}, {"face"})  # the 16 expressions come last
-        needed = ["up_1", "down_1", "point_1", "go_to_board", "up_3", "down_3", "up_4", "down_4", "underline_low", "swipe_left"]
+        needed = ["up_1", "down_1", "down_3", "up_3", "down_4", "talk_offer", "talk_beat", "write1_1", "ask_2", "talk_equal"]
         self.assertEqual(ids[12:22], needed)  # without these the sample lesson does not work, in the order in which it needs them
         self.assertEqual(sorted(m["id"] for m in movements_in_order()), sorted(m["id"] for m in load("movements")["movements"]))
 

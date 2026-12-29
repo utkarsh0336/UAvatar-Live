@@ -77,6 +77,10 @@ MODELS = {  # by the id in trainer/data/models.json
     "speaking": Model("SoulX-FlashTalk-14B", "Soul-AILab/SoulX-FlashTalk-14B", "f3fda6499a6022862cadd39fc41ae63b64706e1b",
                       ("*.safetensors", "*.json", "*.pth", "google/*", "xlm-roberta-large/*", "LICENSE.txt"), "apache-2.0", "face", 3.0, with_it=("speaking-ear",),
                       code=("https://github.com/Soul-AILab/SoulX-FlashTalk", "2ba2e1e801d59a9f526212a5aae5d374db8f2978")),
+    # To be tested against "speaking", and no lesson uses it (the owner, 29 December 2026). Its page declares no licence for the weights, so `get` refuses it: see licence_says
+    "speaking-films": Model("AptAvatar", "TaoLiveAIGC/AptAvatar", "e5ae7ce74e1766693ed19473c3b51247351a0c78",
+                            ("*.safetensors", "*.json", "*.pth", "google/*", "xlm-roberta-large/*", "LICENSE"), "apache-2.0", "face", 3.0, with_it=("speaking-ear",),
+                            code=("https://github.com/TaoLiveAIGC/AptAvatar", "c3cc19ca4481d0aafa35998fe6a538003e5cef61")),
     "speaking-ear": Model("chinese-wav2vec2-base", "TencentGameMate/chinese-wav2vec2-base", "3991242c806928916fff4a8c0e4f76acf661b743",
                           ("config.json", "preprocessor_config.json", "pytorch_model.bin"), "mit"),
     "voice": Model("VoxCPM2", "openbmb/VoxCPM2", "7936080b41163874f38610f46f438e2c0757f9fd", ("*.json", "*.py", "model.safetensors", "audiovae.pth"), "apache-2.0", "voxcpm", 3.0),
@@ -112,7 +116,20 @@ def _ask(address: str) -> dict:
 
 def licence_now(m: Model) -> str:
     """What the page of the model says today, not what it said when this list was written."""
-    return str(_ask(f"{PAGE}api/models/{m.repo}").get("cardData", {}).get("license", "none"))
+    return str((_ask(f"{PAGE}api/models/{m.repo}").get("cardData") or {}).get("license") or "none")
+
+
+def licence_says(id: str, m: Model | None = None) -> str:
+    """What the page says today, or the reason why this model is not loaded. A page without any licence counts only with the makers' own written answer: the owner puts its address
+    into trainer/data/models.json ("licence_said"). A page that names another licence is refused, whatever stands there."""
+    m = m or MODELS[id]
+    now, said = licence_now(m), str(about(id).get("licence_said", ""))
+    if now == m.licence:
+        return now
+    if now == "none" and m is MODELS[id] and said.startswith("https://"):
+        return f"none; the makers said {m.licence}: {said}"
+    raise Refused(f"The page of {m.repo} names no licence. Nothing is loaded before its makers have confirmed {m.licence} in writing." if now == "none" else
+                  f"The page of {m.repo} names another licence than before ({m.licence}): {now}. Nothing was loaded: look at it first.")
 
 
 def files(m: Model) -> dict[str, dict]:
@@ -229,10 +246,7 @@ def get(id: str) -> None:
     print(f"{card['name']}: {card['use']}")
     want, comes_from, to = {}, {}, folder(id)
     for part in (*m.also, m):  # what is small first
-        now = licence_now(part)
-        print(f"  licence   {now}, read just now on {PAGE}{part.repo}")
-        if now != part.licence:
-            raise Refused(f"The page names another licence than before ({part.licence}). Nothing was loaded: look at it first.")
+        print(f"  licence   {licence_says(id, part)}, read just now on {PAGE}{part.repo}")
         some = files(part)
         want |= some
         comes_from |= dict.fromkeys(some, part)

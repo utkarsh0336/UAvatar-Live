@@ -1,8 +1,13 @@
 """The timeline of a lesson: the exact second of every sentence, group of strokes, movement and view (PLAN.md, section 10).
 
-The ways between two poses come from movements.json. He starts to turn or to walk while the last sentence still runs, so that the voice is
-never silent for more than a second; only after a question to the class, and while a page is turned, it may be longer. Which neutral movement
-fills the rest is chosen in prompt 7 (rules and chooser): here only the movements that a step needs are placed.
+One camera that never moves, as in a class that is filmed for YouTube (the owner, 29 December 2026): the teacher stands beside his board the whole
+time, and between two pictures there is never a cut. So
+    - he stands either before the class or at the board. He turns, and then he speaks: a student sees his lips, or his back and his hand
+    - everything on the board comes from his hand. What he points at he underlines; nothing glows or writes itself
+    - from one line to the next only his hand goes, and he turns the page with it
+
+The ways between two poses come from movements.json. While he turns, the voice may be silent for longer than a second, as in a real class. Which neutral
+movement fills the rest is chosen in prompt 7 (rules and chooser): here only the movements that a step needs are placed.
 
     python -m trainer.live.timeline [lesson.json]      the table of the sample lesson, or of another one
 """
@@ -22,12 +27,15 @@ PAUSE = 0.35  # seconds between two sentences, as a person breathes
 MOST_SILENCE = 1.0  # longer only with a reason
 FASTER = 1.3  # turning, walking and raising the stylus may play so much faster, no other movement
 MAY_HURRY = ("turn", "walk", "stylus")
-EARLY = 0.3  # the arm rises a moment before the word that it points to
-RISES = 1.2  # in a clip of pointing his hands come together first (movements.json, point_1 to 4): so late the arm rises
-WORD_LATE = 0.6  # so long strokes may come after their words, when he comes from another line and a silence would be longer
+REACH = 0.5  # his hand goes from one line to the next in so many seconds
+LONG_LINE, STEP_BACK = 9, 1.0  # after a line of more signs than this he has to step back to its beginning, and that takes so many
+SWEEP = 0.7  # and turns the page in so many
+MARK = 1.0  # an underline or a circle
+WORD_LATE = 0.6  # so long after its words a stroke may come, when his hand comes from another place and a silence would be longer
 HAND = 1.6  # the hand may write so much faster than the lesson says, to keep up with the voice
-FACING = 2.0  # he turns to the class only if he can face it so long
-POINTING = ("board.point", "board.underline", "board.circle")
+FACING = 3.0  # between two things on the board he turns to the class only for so many seconds of speaking; a shorter word he says at the board
+AWAY = 0.4  # so long before the end of the turn to the board his lips are out of sight, and so long after the beginning of the turn to the class
+MARKS = ("board.point", "board.underline", "board.circle")
 BOARD = ("board.write", "board.point", "board.underline", "board.circle", "board.new_page", "board.show")
 
 
@@ -72,141 +80,105 @@ def height_of(line: int) -> int:
     return min(range(1, 5), key=lambda h: abs(poses[f"write{h}"]["tip_y"] - y))
 
 
-def pose_for(step: LessonStep, before: LessonStep | None, pose: str) -> str:
-    """Where he has to be for this step. A question right after a line stays at the board: he looks back at the class."""
+def pose_for(step: LessonStep) -> str:
+    """Where he has to be for this step: at the height of its line, or before the class."""
     if step.event == "board.write":
         return f"write{step.height or height_of(step.line or 1)}"
-    if step.event == "board.point":
-        return "aside"
-    if step.event in ("board.underline", "board.circle", "board.new_page"):
-        return "turned"
-    if step.event == "ask.class" and before is not None and before.event == "board.write":
-        return pose
-    if step.event == "board.show":
-        return "aside"
-    return "ready"
+    if step.event in MARKS:
+        return f"write{height_of(step.line or 1)}"
+    return "write2" if step.event == "board.new_page" else "ready"
 
 
-def view_for(step: LessonStep) -> str:
-    return "board" if step.event in BOARD or step.event == "ask.class" else "close" if step.event in ("lesson.start", "lesson.end") else ""
+def facing(lesson: Lesson) -> set[str]:
+    """The sentences that he says to the class. A short word between two things on the board he says without turning round."""
+    out, run, came = set(), [], False  # came: he was at the board before this run
+    for step in [*lesson.steps, None]:
+        if step is not None and step.event not in BOARD:
+            run.append(step)
+            continue
+        if not came or step is None or sum(s.seconds + s.wait for s in run) >= FACING:
+            out |= {s.id for s in run}
+        run, came = [], True
+    return out
 
 
 def plan(lesson: Lesson) -> list[Cue]:
-    """Every cue of the lesson, sorted by its second. Where stepping aside to point, or an underline with the whole arm, would leave the voice
-    silent for more than a second, he stays where he is: the target glows, as avatar.json says for a target that is too high, or the stylus
-    draws the line from where it is."""
-    short: set[str] = set()
-    while True:
-        cues = _plan(lesson, short)
-        late = {c.step for a, b, why in silences(cues) if b - a > MOST_SILENCE and not why for c in cues if c.what == "say" and abs(c.at - b) < 0.01}
-        guilty = {s.id for i, s in enumerate(lesson.steps) if s.id in late for s in (s, _held_up_by(lesson.steps[:i], short)) if s and s.event in POINTING and s.id not in short}
-        if not guilty:
-            return cues
-        short |= guilty
-
-
-def _held_up_by(steps: list[LessonStep], short: set[str]) -> LessonStep | None:
-    """What still keeps his arm busy: when he points twice in a row, or says a short sentence after it, it is not always the step just before."""
-    return next((s for s in reversed(steps) if s.id not in short and not s.event.startswith("speak")), None)
-
-
-def _plan(lesson: Lesson, short: set[str]) -> list[Cue]:
+    """Every cue of the lesson, sorted by its second."""
     cues: list[Cue] = []
-    pose, view, voice_free = "ready", "", 0.0
-    body_free = moving = 0.0  # body_free: from here on he may go on; moving: the last movement ends
-    before: LessonStep | None = None
+    pose, voice_free = "ready", 0.0
+    body_free = moving = 0.0  # body_free: from here on he may go; moving: the last movement ends
+    to_the_class, back = facing(lesson), REACH  # back: so long he needs to the next line
 
-    def go(ways: list[Way], ready_at: float, step: str) -> float:
-        """The ways, so that he is there at `ready_at` if he can; they never overlap. Gives the second at which he is there."""
-        nonlocal moving
-        if not ways:
-            return max(moving, body_free)
-        slow = sum(w.seconds for w in ways)
-        speed = FASTER if ready_at - slow < max(body_free, moving) and all(w.group in MAY_HURRY for w in ways) else 1.0
-        at = max(body_free, moving, ready_at - slow / speed)
-        for w in ways:
-            cues.append(Cue(at=round(at, 3), seconds=round(w.seconds / speed, 3), step=step, what="movement", id=w.id, speed=speed,
-                            why=f"the way from “{w.start}” to “{w.end}”"))
-            at += w.seconds / speed
-        moving = at
+    def go(need: str, step: str) -> float:
+        """He goes there as soon as he may. Gives the second at which he is there."""
+        nonlocal moving, pose, back
+        at = max(body_free, moving)
+        if pose.startswith("write") and need.startswith("write"):  # only his hand goes
+            at += back
+        else:
+            there = way(pose, need)
+            if pose != "ready" and need == "ready":  # what he says at the board is over before the class sees his lips
+                at = max(at, voice_free - sum(w.seconds for w in there[:-1]) / FASTER - AWAY)
+            for w in there:
+                speed = FASTER if w.group in MAY_HURRY else 1.0
+                cues.append(Cue(at=round(at, 3), seconds=round(w.seconds / speed, 3), step=step, what="movement", id=w.id, speed=speed,
+                                why=f"the way from “{w.start}” to “{w.end}”"))
+                at += w.seconds / speed
+        moving, pose, back = at, need, REACH
         return at
 
-    def clip(w: Way, at: float, step: str, why: str) -> None:
-        nonlocal moving
-        cues.append(Cue(at=round(at, 3), seconds=w.seconds, step=step, what="movement", id=w.id, why=why))
-        moving = at + w.seconds
+    def write(at: float, seconds: float, step: str, id: str, why: str = "") -> None:
+        cues.append(Cue(at=round(at, 3), seconds=round(seconds, 3), step=step, what="write", id=id, why=why))
 
-    for i, step in enumerate(lesson.steps):
-        after = lesson.steps[i + 1] if i + 1 < len(lesson.steps) else None
-        need, normal = pose_for(step, before, pose), voice_free + (PAUSE if cues else 0)
-        if step.id in short:
-            need = pose if pose != "ready" and not pose.startswith("write") else "turned" if pose.startswith("write") and step.event != "board.point" else pose
-            if step.event == "board.point" or pose == "ready":
-                need = pose
-        if need == "ready" and pose != "ready" and step.event.startswith("speak") and after is not None and after.event in BOARD:
-            there_and_back = sum(w.seconds / FASTER for w in way(pose, "ready") + way("ready", "turned"))
-            if min(step.seconds, normal + step.seconds - max(moving, body_free)) < there_and_back + FACING:
-                need = pose  # a short sentence between two things on the board, or his arm is still busy there: he stays and does not turn away for a moment
-        lead = EARLY + RISES if step.event == "board.point" and step.id not in short else 0  # so long before the word his clip begins
-        arrived = go(way(pose, need), normal - lead, step.id)
-        pose = need
-        begin = normal
-        if step.event == "board.write" and step.parts:  # the first strokes come at the latest with the end of their words
-            begin = max(normal, arrived - step.parts[0].at - step.parts[0].speech_seconds)
-            if begin - voice_free > MOST_SILENCE and begin - (voice_free + MOST_SILENCE - 0.05) <= WORD_LATE:
-                begin = voice_free + MOST_SILENCE - 0.05  # rather the first strokes a moment after their words than a long silence
-        elif step.event in POINTING and step.id not in short:  # he points with the first word, or begins on the way
-            begin = max(normal, min(arrived + EARLY, voice_free + MOST_SILENCE - 0.05))
-        elif step.event == "board.new_page":
-            begin = arrived  # without a sound: he turns the page while the last sentence still runs
-        if (wanted := view_for(step)) and wanted != view:
-            cues.append(Cue(at=round(begin, 3), seconds=0, step=step.id, what="view", id=wanted, why=step.event))
-            view = wanted
+    for step in lesson.steps:
+        if not cues:
+            cues.append(Cue(at=0, seconds=0, step=step.id, what="view", id="board", why="one camera, which never moves"))
+        normal = voice_free + (PAUSE if voice_free else 0)
+        stood = pose
+        need = "ready" if step.id in to_the_class else pose_for(step) if step.event in BOARD and step.event != "board.show" else pose
+        arrived = go(need, step.id)
+        begin = max(normal, arrived)
+        if step.event == "board.write" and step.parts:  # the first strokes come at the latest with the end of their words, and his lips are out of sight
+            seen = arrived - way("turned", need)[0].seconds / FASTER - AWAY if stood == "ready" else 0
+            begin = max(normal, seen, arrived - step.parts[0].at - step.parts[0].speech_seconds)
+        if step.event in MARKS and stood != "ready":
+            begin = max(normal, arrived - min(WORD_LATE, step.seconds / 2))
         end = begin + step.seconds
         if step.say or step.audio:
             cues.append(Cue(at=round(begin, 3), seconds=step.seconds, step=step.id, what="say", id=step.audio))
-        body_free = begin  # while he speaks he may go
+        body_free = end if need == "ready" else begin  # what he says at the board does not hold his hand up
         if step.event == "board.write":
             pen = arrived
             for n, part in enumerate(step.parts):
                 start = max(begin + part.at, pen)  # with its word; never before he is there, never over the strokes before
                 until = begin + step.parts[n + 1].at + step.parts[n + 1].speech_seconds * 0.5 if n + 1 < len(step.parts) else end
                 took = max(min(part.write_seconds, until - start), part.write_seconds / HAND)  # a faster hand, so that the next group keeps its word
-                cues.append(Cue(at=round(start, 3), seconds=round(took, 3), step=step.id, what="write", id=str(n)))
+                write(start, took, step.id, str(n))
                 pen = start + took
             body_free = moving = max(moving, pen)  # the next sentence may begin while the last strokes are made
-        elif step.id in short:
-            if step.event == "board.point" or not pose.startswith(("turned", "write")):
-                cues.append(Cue(at=round(begin, 3), seconds=step.seconds, step=step.id, what="write", id="glow",
-                                why="no time to step aside and point: the target glows"))
-            else:
-                cues.append(Cue(at=round(begin, 3), seconds=0.8, step=step.id, what="write", id="0", why="no time for the whole arm: the stylus draws it"))
-                body_free = moving = max(moving, begin + 0.8)
-        elif step.event in POINTING:
-            move = _pointing(step, pose)
-            start = max(arrived, moving, begin - (lead or EARLY))
-            clip(move, start, step.id, step.event)
-            if step.event != "board.point":
-                cues.append(Cue(at=round(start + EARLY, 3), seconds=0.8, step=step.id, what="write", id="0"))
-            body_free = moving
+            back = STEP_BACK if sum(len(p.write.replace(" ", "")) for p in step.parts) > LONG_LINE else REACH
+        elif step.event in MARKS:
+            write(max(begin, arrived), MARK, step.id, "0", "his hand shows what he speaks of")
+            body_free = moving = max(begin, arrived) + MARK
         elif step.event == "board.new_page":
-            swipe = next(w for w in movements() if w.id == ("swipe_right" if lesson.direction == "rtl" else "swipe_left"))
-            clip(swipe, begin, step.id, "a new page")
-            cues.append(Cue(at=round(begin + swipe.seconds / 2, 3), seconds=0, step=step.id, what="page", id="new", why="a new page"))
-            body_free = moving
-            end = end if step.audio else voice_free
+            cues.append(Cue(at=round(begin, 3), seconds=0, step=step.id, what="page", id="new", why="a new page, turned by his hand"))
+            body_free = moving = begin + SWEEP
+            end = max(end if step.audio else 0, moving - PAUSE)  # he turns the page, and then he goes on speaking
         if step.event == "ask.class" and step.wait:
             cues.append(Cue(at=round(end, 3), seconds=step.wait, step=step.id, what="wait", why="a question to the class"))
             end += step.wait
-        voice_free, before = end, step
+            body_free = max(body_free, end)
+        voice_free = end
     return sorted(cues, key=lambda c: (c.at, c.what != "view"))
 
 
-def _pointing(step: LessonStep, pose: str) -> Way:
-    height = height_of(step.line or 1)
-    wanted = {"board.point": f"point_{height}", "board.underline": f"underline_{'high' if height <= 2 else 'low'}",
-              "board.circle": f"circle_{'high' if height <= 2 else 'low'}"}[step.event]
-    return next(w for w in movements() if w.id == wanted)
+def heights(lesson: Lesson, cues: list[Cue]) -> list[tuple[float, str]]:
+    """From one line to the next only his hand goes, and no movement says so: from which second on he stands in which writing pose."""
+    steps, first = {s.id: s for s in lesson.steps}, {}
+    for c in cues:
+        if c.what in ("write", "page"):
+            first.setdefault(c.step, c.at)
+    return [(round(max(0.0, at - REACH), 3), pose_for(steps[id])) for id, at in first.items()]
 
 
 def teacher(poses: dict[str, str], cutouts: list[dict], example: bool, top: Callable[[str], int | None], size: Callable[[str], tuple[int, int] | None] = lambda f: None,
@@ -234,16 +206,19 @@ def teacher(poses: dict[str, str], cutouts: list[dict], example: bool, top: Call
 
 
 def silences(cues: list[Cue]) -> list[tuple[float, float, str]]:
-    """Every time without a voice: from, to and the reason ("" if there is none). A question to the class gives its waiting time and one second;
-    a new page gives the time to go to the board, turn the page and lift the stylus."""
+    """Every time without a voice: from, to and the reason ("" if there is none). A question to the class gives its waiting time; else he turns round, turns the page, or his hand is
+    still at work or on its way back after a long line, a moment longer than a breath."""
     said = sorted((c.at, c.at + c.seconds) for c in cues if c.what == "say")
+    turns = {w.id for w in movements() if w.start != w.end}
     out = []
     for (_, a), (b, _) in zip(said, said[1:]):
         if b - a <= 0.01:
             continue
         inside = [c for c in cues if a - 0.05 <= c.at <= b]
-        waited = sum(c.seconds for c in inside if c.what == "wait")
-        why = "a question to the class" if waited and b - a <= waited + MOST_SILENCE + PAUSE else "a new page" if any(c.what == "page" for c in inside) else ""
+        waited, turned = sum(c.seconds for c in inside if c.what == "wait"), sum(max(0, min(b, c.at + c.seconds) - max(a, c.at)) for c in cues if c.what == "movement" and c.id in turns)
+        page, hand = any(c.what == "page" for c in inside), any(c.what == "write" and c.at < b + WORD_LATE + 0.01 and c.at + c.seconds > a for c in cues)
+        most = waited + turned + (SWEEP + 2 * REACH if page else 0) + (REACH if hand else 0) + MOST_SILENCE + (PAUSE if waited or turned or page else 0.1)
+        why = "" if b - a > most else "a question to the class" if waited else "a new page" if page else "he turns round" if turned else "his hand is at work" if hand else ""
         out.append((round(a, 3), round(b, 3), why))
     return out
 
@@ -266,8 +241,9 @@ KIT_SIZES = {"cutouts/ready.png": (1536, 864), "cutouts/write.png": (1536, 1024)
 
 def fixture() -> str:
     from ..jobs.plan import STAND_IN
+    from .rules import AtRandom, full
     made = {p["id"]: p["ready_made"] or STAND_IN.get(p["id"], "") for p in load("poses")["poses"]}
-    cues = plan(Lesson(**load("sample_lesson")))
+    cues = full(Lesson(**load("sample_lesson")), AtRandom(0))
     geometry = teacher({id: f"poses/{id}.png" for id in made}, KIT_TIPS, True, lambda f: KIT_TOPS.get(f, 0), KIT_SIZES.get)
     return json.dumps({"cues": [c.model_dump(mode="json") for c in cues], "length": length(cues)} | geometry, ensure_ascii=False, indent=1) + "\n"
 

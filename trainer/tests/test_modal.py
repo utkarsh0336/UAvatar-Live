@@ -55,7 +55,7 @@ class TheCodeHasItsNets(unittest.TestCase):
                     self.assertIn(None, words, f"{name}: **LIMITS")  # max_containers=1, scaledown_window=2, retries=0
                     self.assertFalse(words & {"min_containers", "buffer_containers", "region", "keep_warm"}, name)
                     made += 1
-        self.assertEqual(made, 7)  # fill, jobs, speaking, late, measure, idle, Live
+        self.assertEqual(made, 8)  # fill, jobs, speaking, late, measure, fast, idle, Live
 
     def test_every_processor_has_a_limit(self) -> None:
         """A plain number is a request only: Modal then allows 16 cores more and bills what is used (modal/_resources.py)."""
@@ -96,7 +96,7 @@ class TheCodeHasItsNets(unittest.TestCase):
         self.assertNotIn("gpu", {k.arg for k in fill.keywords})
 
     def test_the_base_functions_have_no_gpu(self) -> None:
-        for name in ("jobs", "measure"):
+        for name in ("jobs", "measure", "fast"):
             self.assertNotIn("gpu", {k.arg for k in _decorators(self.tree)[name][0].keywords}, name)
 
 
@@ -634,8 +634,11 @@ class Steps(unittest.TestCase):
             writer.close()
             live_measure.joined(speaking, [clip], Path(room) / "none.png", out)
             frames, seconds = imageio_ffmpeg.count_frames_and_secs(str(out))
+            raw = subprocess.run([ff, "-v", "error", "-i", str(out), "-f", "rawvideo", "-pix_fmt", "gray", "-"], stdout=subprocess.PIPE, check=True).stdout
         self.assertAlmostEqual(seconds, 1.4, delta=0.15)
         self.assertGreaterEqual(frames, 33)
+        corner = np.frombuffer(raw, np.uint8).reshape(-1, live_measure.HIGH, live_measure.WIDE)[:, 14:46, 14:130]  # "AI teacher" on every picture, white on dark
+        self.assertTrue(all(c.max() > 200 and np.median(c) < 60 for c in corner), "the label is on every picture of the film")
 
     def test_a_again_for_its_clip_only_uses_the_rest_of_its_wall_and_no_live_container(self) -> None:
         from trainer.gpu import prompt14
@@ -840,7 +843,7 @@ class Steps(unittest.TestCase):
             self.assertGreater(cloud.wall("d", 1.5, book, word="jobs"), 0)  # not one of the two rounds
         call = next(n for n in ast.parse(APP.read_text("utf-8")).body if isinstance(n, ast.FunctionDef) and n.name == "_call")  # Modal itself is not installed here
         on_the_card = mock.Mock()
-        parts = {"jobs": mock.Mock(), "speaking": mock.Mock(), "late": mock.Mock(), "measure": on_the_card, "GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60}
+        parts = {"jobs": mock.Mock(), "speaking": mock.Mock(), "late": mock.Mock(), "fast": mock.Mock(), "measure": on_the_card, "GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60}
         exec(compile(ast.Module([call], []), "modal_app", "exec"), parts)
         parts["_call"]("talk", {"run": "d-talk", "deadline": 700, "gpu": True, "minutes": 0, "only": "talk"})
         options = on_the_card.with_options.call_args.kwargs

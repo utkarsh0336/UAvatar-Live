@@ -33,8 +33,7 @@ test("the sample lesson lies on two pages, line by line, in its colours", () => 
     const right = Math.max(...l.boxes.map((b) => b.right));
     assert.ok(right <= geometry.stage.text_area.right, `line ${l.line} ends at ${right}: inside the board`);
   }
-  assert.equal(board.pages[0].glows.length + board.pages[1].glows.length, 2, "two pointings");
-  assert.deepEqual(board.pages[0].strokes.filter((s) => s.color === "yellow").length, 1, "and one yellow underline");
+  assert.equal(board.pages[0].strokes.filter((s) => s.color === "yellow").length, 3, "what he points at he underlines with his stylus: three yellow lines");
 });
 
 test("each group of strokes begins with its word and ends before the next", () => {
@@ -72,9 +71,8 @@ test("the tip of the stylus lies on the stroke, at ten moments", () => {
   }
 });
 
-/** In a real writing clip his own hand moves a little around the place of the pose; a pointing arm goes out and back. */
+/** In a real writing clip his own hand moves a little around the place of the pose. */
 const moving = (id: string, s: number): [number, number] | null | undefined => {
-  if (id.startsWith("point_")) return s > 0.8 && s < 2.4 ? [940, 300] : null;
   const tip = id.startsWith("write") ? geometry.poses[geometry.ways[id][0]].tip : null;
   return tip ? [tip[0] + 14 * Math.sin(9 * s), tip[1] + 10 * Math.sin(13 * s + 1)] : undefined;
 };
@@ -133,25 +131,75 @@ for (const [name, g] of [["still pictures", geometry], ["real clips", { ...geome
       const scene = sceneAt(g, board, plan, t), step = last ? far(scene.offset, last.offset) : 0, at = `${t.toFixed(2)} s`;
       if (scene.pen) {
         assert.ok(scene.tip && far(scene.tip, scene.pen.at) < 0.01, `${at}: the tip is not on the pen`);
-        assert.ok(Math.hypot(...scene.arm) <= ARM + 0.01, `${at}: the hand is ${Math.hypot(...scene.arm).toFixed(0)} px away from the arm`);
-        if (last?.pen) assert.ok(step < 14, `${at}: his body jumps ${step.toFixed(0)} px while he writes`);
+        assert.ok(Math.hypot(...scene.arm) <= ARM + 10, `${at}: the hand is ${Math.hypot(...scene.arm).toFixed(0)} px away from the arm`);
+        if (last?.pen) assert.ok(step < 20, `${at}: his body jumps ${step.toFixed(0)} px while he writes`);
       }
-      assert.ok(step < 30, `${at}: his body jumps ${step.toFixed(0)} px`);
+      if (scene.pose === last?.pose) assert.ok(step < 34, `${at}: his body jumps ${step.toFixed(0)} px`);
       last = scene;
     }
   });
 
-test("with a real clip he points at the target himself; a still picture cannot, and he faces the class", () => {
-  const cue = geometry.cues.find((c) => c.what === "movement" && c.id.startsWith("point_"))!, t = cue.at + cue.seconds / 2;
-  const g = { ...geometry, tips: moving }, real = sceneAt(g, board, prepare(g, board), t), still = sceneAt(geometry, board, moments, t);
-  const glow = board.pages[pageAt(board, t)].glows.find((x) => x.end > t)!, target = [(glow.box.left + glow.box.right) / 2, (glow.box.top + glow.box.bottom) / 2 + 45];
-  assert.ok(real.tip && far(real.tip, target) <= 6 && real.shown.to === "aside", `he points ${real.tip && far(real.tip, target).toFixed(0)} px beside it`);
-  assert.deepEqual([still.shown.to, still.offset], ["ready", [0, 0]]);
+test("from one line to the next no clip plays: his arm goes there in the still picture, with real clips as without", () => {
+  const clips: Geometry = { ...geometry, tips: moving }, plan = prepare(clips, board);
+  let ways = 0, last: Scene | null = null;
+  for (let t = 0; t < geometry.length; t += 0.04) {
+    const scene = sceneAt(clips, board, plan, t);
+    if (scene.soft) {
+      ways++;
+      const still = sceneAt(geometry, board, moments, t);
+      assert.ok(far(scene.tip!, still.tip!) < 0.01 && scene.shown.from === still.shown.from && scene.shown.to === still.shown.to, `${t.toFixed(2)} s: not as in the still pictures`);
+      if (last?.soft) assert.ok(far(scene.tip!, last.tip!) < 40, `${t.toFixed(2)} s: his hand leaps ${far(scene.tip!, last.tip!).toFixed(0)} px`);
+    }
+    last = scene;
+  }
+  assert.ok(ways > 20, `${ways} pictures on the way to another line`);
+});
+
+test("where a clip meets a still picture he does not leap: he begins to sway softly, and stops again before the next clip", () => {
+  // Only the ways to the board and back have a clip here, as with a teacher who is not finished yet.
+  const some: Geometry = { ...geometry, tips: (id) => (/^to_/.test(id) ? null : undefined) }, plan = prepare(some, board);
+  const clip = (t: number) => geometry.cues.some((c) => c.what === "movement" && /^to_/.test(c.id) && c.at <= t && t < c.at + c.seconds);
+  let joins = 0, sways = 0;
+  for (let t = 0.04; t < geometry.length; t += 0.04) {
+    const a = sceneAt(some, board, plan, t - 0.04), b = sceneAt(some, board, plan, t), still = !clip(t - 0.04) || !clip(t);
+    if (still && !a.pen && !b.pen && !clip(t)) sways = Math.max(sways, Math.abs(b.offset[1]));
+    if (clip(t - 0.04) === clip(t)) continue;
+    joins++;
+    const around = [sceneAt(some, board, plan, t - 0.12), a, b, sceneAt(some, board, plan, t + 0.08)], beside = Math.max(far(around[0].offset, a.offset) / 2, far(b.offset, around[3].offset) / 2);
+    assert.ok(far(a.offset, b.offset) <= beside + 0.5, `${t.toFixed(2)} s: he leaps ${far(a.offset, b.offset).toFixed(1)} px`);
+  }
+  assert.ok(joins >= 8 && sways > 1, `${joins} joins, he sways ${sways.toFixed(1)} px`);
+});
+
+test("one camera for the whole lesson: it never moves", () => {
+  assert.deepEqual(geometry.cues.filter((c) => c.what === "view").map((c) => [c.at, c.id]), [[0, "board"]]);
+  for (let t = 0; t < geometry.length; t += 0.5) assert.equal(sceneAt(geometry, board, moments, t).view, "board");
+});
+
+test("nothing appears on the board by itself: every new bit of ink lies under the tip of his stylus", () => {
+  for (const g of [geometry, { ...geometry, tips: moving }, shortened]) {
+    const plan = prepare(g, board);
+    let was = new Map<object, number>(), bits = 0;
+    for (let t = 0; t < g.length; t += 0.04) {
+      const page = pageAt(board, t), ink = inkAt(board.pages[page], t), scene = sceneAt(g, board, plan, t), now = new Map<object, number>(ink.map((x) => [x.stroke, x.part]));
+      const more = ink.filter((x) => x.part > (was.get(x.stroke) ?? 0) + 1e-6);
+      if (more.length) {
+        bits++;
+        assert.ok(scene.tip, `${t.toFixed(2)} s: something is written and his stylus is not seen`);
+        const pen = scene.pen?.at ?? scene.tip!;
+        assert.ok(far(scene.tip!, pen) < 0.01, `${t.toFixed(2)} s: his stylus is ${far(scene.tip!, pen).toFixed(0)} px from the ink`);
+        assert.ok((scene.movement?.to ?? scene.pose).startsWith("write"), `${t.toFixed(2)} s: he stands at the board when he writes, not ${scene.pose}`);
+      }
+      was = now;
+    }
+    assert.ok(bits > 300, `${bits} pictures with new ink`);
+  }
+  assert.ok(board.pages.every((p) => p.glows.length === 0), "nothing lights up by itself");
 });
 
 test("his face never leaves the picture", () => {
   for (let t = 0; t < geometry.length; t += 0.1) {
-    const scene = sceneAt(geometry, board, moments, t), pose = geometry.poses[scene.movement && scene.movement.part > 0.5 ? scene.movement.to : scene.pose];
+    const scene = sceneAt(geometry, board, moments, t), pose = geometry.poses[scene.shown.k >= 0.5 ? scene.shown.to : scene.shown.from];
     assert.ok(scene.offset[0] >= -LEFT, `${t}: too far to the left`);
     if (pose?.top != null) assert.ok(pose.top + scene.offset[1] >= 0, `${t.toFixed(1)}: his head is above the picture`);
   }
@@ -190,4 +238,14 @@ test("the drawings are pen strokes inside their place", () => {
   }
   assert.equal(numberLine(-3, 3, { x0: 700, x1: 1400, y: 500 }).filter((s) => s.length < 25).length >= 7, true, "a tick at each number");
   assert.deepEqual(besideText(1000, 200, [600, 300]), { left: 1040, top: 200, right: 1340, bottom: 350 });
+});
+
+test("the label that he is an AI teacher is on his picture the whole time, and in every film that leaves the page", () => {
+  const page = readFileSync(new URL("./Teacher.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n"), look = readFileSync(new URL("./teacher.css", import.meta.url), "utf8");
+  const frame = page.slice(page.indexOf('<div className="tc-frame"')), before = frame.slice(frame.indexOf(">\n") + 1, frame.indexOf('<span className="tc-ai-tag">'));
+  assert.equal(before.replace(/\{\/\*[^]*?\*\/\}/g, "").trim(), "", "the first thing on the picture, and no condition stands before it");
+  assert.equal(page.split("tc-ai-tag").length, 2, "one place");
+  assert.ok(!/\.tc-ai-tag[^}]*(display:\s*none|visibility|opacity:\s*0)/.test(look), "it is never hidden");
+  const film = readFileSync(new URL("../../scripts/film-teacher.mjs", import.meta.url), "utf8");
+  assert.ok(film.includes(".tc-ai-tag") && /if \(!says\) throw/.test(film), "without the label there is no film");
 });

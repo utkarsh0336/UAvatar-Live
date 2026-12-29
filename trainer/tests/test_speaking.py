@@ -248,7 +248,7 @@ class TheProgram(InAFolder):
         speaking.write_sound(jobs / "s.wav", np.zeros(16000 * 2), 16000)
         said = []
         work = program.Work(self.folder, left, said.append)
-        work.network = types.SimpleNamespace(begin=lambda *_: None, listen=lambda s: s, memory=lambda: 1.0, step=step or (lambda w, n: np.zeros((28 if n else 33, 64, 64, 3), np.uint8)))
+        work.network = types.SimpleNamespace(shape=program.TALK, a_step=program.FlashTalk.a_step, begin=lambda *_: None, listen=lambda s: s, memory=lambda: 1.0, step=step or (lambda w, n: np.zeros((28 if n else 33, 64, 64, 3), np.uint8)))
         return work, said, [{"id": id, "picture": "p.png", "sound": "s.wav", "sentence": "", "seed": 1, "size": [64, 64]} for id in ("one", "two")]
 
     def test_films_of_exactly_the_length_of_the_sound_and_done_stays_done(self) -> None:

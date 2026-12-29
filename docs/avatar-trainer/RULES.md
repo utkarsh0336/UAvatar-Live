@@ -27,7 +27,11 @@ These rules hold for every prompt in `prompts/`. AGENTS.md holds too. Where the 
 ## Honest
 - Never say that something works when you have not tried it. Never invent a number.
 - Label everything that is only practice: still pictures, stand-in voice, stand-in face, example numbers.
-- An AI-made teacher is never shown as a real person.
+- An AI-made teacher is never shown as a real person. The label "AI teacher" is on his picture the whole time he is seen, in full screen and in every film that leaves the page too, not only when somebody asks (the owner, 29 December 2026; requirements 9.3).
+
+## One camera (the owner, 29 December 2026)
+- The camera is fixed for the whole lesson, as in a class that is filmed for YouTube. No cuts, no second camera, no zoom.
+- Only his hand writes. No word, line or mark appears on the board by itself.
 
 ## Quality
 - It has to work on Windows. Plain, short code, few packages, exact versions. Tests need no GPU and no internet.

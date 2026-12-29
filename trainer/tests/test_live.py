@@ -17,12 +17,17 @@ SAMPLE = Lesson(**load("sample_lesson"))
 MOVES = {w.id: w for w in timeline.movements()}
 
 
+def jumps(a: str, b: str) -> bool:
+    """From one line to another only his hand goes: between the four writing poses there is no jump."""
+    return a != b and not (a.startswith("write") and b.startswith("write"))
+
+
 def check(test: unittest.TestCase, lesson: Lesson, cues) -> None:
     """What every timeline has to keep."""
     pose, free = "ready", 0.0
     for c in (c for c in cues if c.what == "movement"):
         m = MOVES[c.id]
-        test.assertEqual(m.start, pose, f"{c.step}: {c.id} begins in “{m.start}”, he stands in “{pose}”: a jump")
+        test.assertFalse(jumps(m.start, pose), f"{c.step}: {c.id} begins in “{m.start}”, he stands in “{pose}”: a jump")
         test.assertGreaterEqual(c.at + 0.002, free, f"{c.step}: {c.id} begins before the last movement ends")
         test.assertAlmostEqual(c.seconds, m.seconds / c.speed, delta=0.01)
         test.assertTrue(c.speed == 1 or (m.group in timeline.MAY_HURRY and c.speed <= timeline.FASTER), f"{c.id} plays {c.speed} times as fast")
@@ -39,9 +44,22 @@ def check(test: unittest.TestCase, lesson: Lesson, cues) -> None:
             test.assertGreaterEqual(c.at + 0.002, words.at + part.at, f"{c.step}: “{part.write}” appears before its word")
             test.assertLessEqual(c.at, words.at + part.at + part.speech_seconds + timeline.WORD_LATE + 0.002,
                                  f"{c.step}: “{part.write}” appears after its word")
-            at_board = [m for m in cues if m.what == "movement" and m.at <= c.at]
-            test.assertTrue(at_board and MOVES[at_board[-1].id].end == f"write{steps[c.step].height}", f"{c.step}: he writes without being at the board")
-    strokes = sorted((c.at, c.at + c.seconds) for c in cues if c.what == "write" and c.id.isdigit())
+        # Nothing comes onto the board without his hand: he stands there already, and he does not go away before it is done.
+        if c.what in ("write", "page"):
+            test.assertTrue(c.id.isdigit() or c.what == "page", f"{c.step}: {c.id} comes by itself")
+            before = [m for m in cues if m.what == "movement" and m.at < c.at + 0.002]
+            test.assertTrue(before and MOVES[before[-1].id].end.startswith("write"), f"{c.step}: he writes without being at the board")
+            test.assertGreaterEqual(c.at + 0.002, before[-1].at + (before[-1].seconds if jumps(MOVES[before[-1].id].start, MOVES[before[-1].id].end) else 0), f"{c.step}: he writes on his way")
+            took = c.seconds or timeline.SWEEP
+            test.assertFalse([m.id for m in cues if m.what == "movement" and jumps(MOVES[m.id].start, MOVES[m.id].end) and c.at + 0.002 < m.at < c.at + took - 0.002], f"{c.step}: he goes away while he writes")
+    # One camera that never moves; and what he says to the class he says before the class, not on his way.
+    test.assertEqual([(c.at, c.id) for c in cues if c.what == "view"], [(0, "board")])
+    for s in (s for s in said if s.step in timeline.facing(lesson)):
+        for m in (m for m in cues if m.what == "movement" and MOVES[m.id].start != MOVES[m.id].end):
+            test.assertTrue(m.at + m.seconds <= s.at + 0.002 or m.at >= s.at + s.seconds - 0.002, f"{s.step}: he says it to the class while {m.id} runs")
+    for m in (m for m in cues if m.what == "movement" and MOVES[m.id].end == "ready" and MOVES[m.id].start != "ready"):  # nor does the class see closed lips over his voice
+        test.assertFalse([s.step for s in said if s.at < m.at + timeline.AWAY + 0.01 and m.at + timeline.AWAY + 0.01 < s.at + s.seconds], f"{m.id} at {m.at}: he still speaks to the board")
+    strokes = sorted((c.at, c.at + c.seconds) for c in cues if c.what == "write")
     for (_, end), (start, _) in zip(strokes, strokes[1:]):
         test.assertGreaterEqual(start + 0.002, end, "two groups of strokes at once")
 
@@ -73,15 +91,33 @@ class Timeline(unittest.TestCase):
         self.assertTrue(90 <= timeline.length(cues) <= 130, timeline.length(cues))
         self.assertEqual({c.step for c in cues if c.what == "say"}, {s.id for s in SAMPLE.steps if s.audio})
         self.assertEqual([c.id for c in cues if c.what == "page"], ["new"])
-        self.assertEqual([c.id for c in cues if c.what == "view"], ["close", "board", "close"])
-        self.assertEqual(sorted(why for a, b, why in silences(cues) if b - a > MOST_SILENCE), ["a question to the class"] * 3)
-        self.assertEqual(sum(c.what == "write" and c.id.isdigit() for c in cues), sum(len(s.parts) for s in SAMPLE.steps) + 1)  # and one underline
+        self.assertEqual({why for a, b, why in silences(cues) if b - a > MOST_SILENCE}, {"a question to the class", "a new page", "he turns round"})
+        self.assertEqual(sum(why == "a question to the class" for *_, why in silences(cues)), 3)
+        marks = [s.id for s in SAMPLE.steps if s.event in timeline.MARKS]
+        self.assertEqual(sum(c.what == "write" for c in cues), sum(len(s.parts) for s in SAMPLE.steps) + len(marks))
+        self.assertEqual([c.step for c in cues if c.what == "write" and c.why], marks)  # what he points at, he underlines
 
-    def test_he_turns_while_the_last_sentence_runs(self):
+    def test_he_turns_and_then_he_speaks(self):
+        """One camera sees his lips, or his back and his hand: he does not speak to the class over his shoulder."""
         cues = plan(SAMPLE)
-        s03 = next(c for c in cues if c.what == "say" and c.step == "s03")
-        turn = next(c for c in cues if c.what == "movement" and c.id.startswith("to_board"))
-        self.assertLess(turn.at, s03.at + s03.seconds)
+        said = {c.step: c for c in cues if c.what == "say"}
+        turns = [c for c in cues if c.what == "movement" and c.id.startswith("to_board")]
+        self.assertGreaterEqual(turns[0].at + 0.002, said["s03"].at + said["s03"].seconds)
+        self.assertEqual({s.id for s in SAMPLE.steps if s.audio and not s.event.startswith("board.")}, timeline.facing(SAMPLE))  # here every run is long enough to turn round for
+
+    def test_a_short_word_between_two_lines_he_says_at_the_board(self):
+        steps = {s.id: s for s in SAMPLE.steps}
+        told = lambda seconds: SAMPLE.model_copy(update={"steps": [steps["s01"], steps["s04"], steps["s06"].model_copy(update={"seconds": seconds, "wait": 0}), steps["s09"], steps["s23"]]})  # noqa: E731
+        self.assertEqual(timeline.facing(told(1.5)), {"s01", "s23"})
+        self.assertEqual(timeline.facing(told(3.5)), {"s01", "s06", "s23"})
+        turns = lambda lesson: sum(c.id.startswith("to_class") for c in plan(lesson))  # noqa: E731
+        self.assertEqual((turns(told(1.5)), turns(told(3.5))), (1, 2))
+
+    def test_after_a_long_line_he_has_time_to_step_back(self):
+        cues = [c for c in plan(SAMPLE) if c.what == "write"]
+        last = [c for c in cues if c.step == "s09"][-1]
+        after = next(c for c in cues if c.at > last.at)
+        self.assertGreaterEqual(after.at + 0.002, last.at + last.seconds + timeline.STEP_BACK)
 
     def test_the_ways_between_poses(self):
         self.assertEqual([w.id for w in way("ready", "write3")], ["to_board_1", "up_3"])
@@ -95,18 +131,11 @@ class Timeline(unittest.TestCase):
                 lesson = random_lesson(seed)
                 check(self, lesson, plan(lesson))
 
-    def test_the_arm_rises_with_the_word(self):
-        """His hands come together first: so the clip of pointing begins long enough before the word, and he is at the side by then."""
+    def test_from_one_line_to_the_next_only_his_hand_goes(self):
         cues = plan(SAMPLE)
-        point = next(c for c in cues if c.what == "movement" and c.id.startswith("point_"))
-        said = next(c for c in cues if c.what == "say" and c.step == point.step)
-        self.assertAlmostEqual(said.at - point.at, timeline.EARLY + timeline.RISES, delta=0.01)
-
-    def test_he_points_twice_in_a_row(self):
-        """The second time is cut short, and the first time still holds him up: then that one is cut short too."""
-        lesson = random_lesson(144)
-        self.assertIn(["board.point", "board.point", "board.write"], [[s.event for s in lesson.steps[i:i + 3]] for i in range(len(lesson.steps))])
-        self.assertEqual([(a, b) for a, b, why in silences(plan(lesson)) if b - a > MOST_SILENCE and not why], [])
+        self.assertEqual([MOVES[c.id].group for c in cues if c.what == "movement" and MOVES[c.id].start.startswith("write") and MOVES[c.id].end.startswith("write")], [])
+        poses = [pose for _, pose in timeline.heights(SAMPLE, cues)]
+        self.assertEqual(poses, [timeline.pose_for(s) for s in SAMPLE.steps if s.event in timeline.BOARD])
 
     def test_the_pages_test_the_timeline_of_today(self):
         self.assertEqual(timeline.FIXTURE.read_text("utf-8"), timeline.fixture(), "sample-timeline.json is old: python -m trainer.live.timeline --fixture")
@@ -120,7 +149,7 @@ def check_rules(test: unittest.TestCase, lesson: Lesson, cues) -> None:
     pose, free, done = "ready", 0.0, []
     for c in body:
         m = moves[c.id]
-        test.assertEqual(m.start, pose, f"{c.step}: {c.id} begins in “{m.start}”, he stands in “{pose}”: a jump")
+        test.assertFalse(jumps(m.start, pose), f"{c.step}: {c.id} begins in “{m.start}”, he stands in “{pose}”: a jump")
         test.assertGreaterEqual(c.at + 0.002, free, f"{c.step}: {c.id} begins before the last movement ends")
         test.assertLessEqual(c.at - free, rules.GAP, f"nothing is planned from {free:.2f} to {c.at:.2f}")
         test.assertLessEqual(c.seconds, MOVES[c.id].seconds / c.speed + 0.01, f"{c.id} lasts longer than its clip")
@@ -144,6 +173,9 @@ def check_rules(test: unittest.TestCase, lesson: Lesson, cues) -> None:
             test.assertNotIn(c.id, rules.CHEERFUL, f"{c.step}: {c.id} in a serious lesson")
         if c.what in ("movement", "expression", "view"):
             test.assertTrue(c.why, f"{c.step}: {c.what} {c.id} without a reason")
+        if c.what == "write":  # his arm has the height of the line
+            now = [b for b in body if b.at < c.at + 0.002][-1]
+            test.assertEqual(moves[now.id].end, timeline.pose_for(next(s for s in lesson.steps if s.id == c.step)), f"{c.step}: he writes in {now.id}")
 
 
 class Rules(unittest.TestCase):

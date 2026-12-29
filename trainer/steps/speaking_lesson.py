@@ -1,17 +1,16 @@
-"""The speaking films of a whole lesson: which sentences belong together, which of the two cameras sees them, what each film is made from, and the way from the raw film to the
+"""The speaking films of a whole lesson: which sentences belong together, what each film is made from, and the way from the raw film to the
 one that the lesson plays. No graphics card is needed here. trainer/gpu/speaking.py calls it; frontend/src/teacher/player/speaking.ts plays what comes out.
 
     <lesson>/speaking.json                       which film holds which sentence, and at which second of it
     <lesson>/speaking/<film>-<view>-<seed>/clip.mp4     colour above, mask below, as every clip
     <lesson>/speaking/<film>-<view>-<seed>/clip.json    as beside every clip, here empty
 
-Two cameras, as in a lesson that was really filmed, and between them only cuts, between two sentences:
-    board   he stands in his pose beside the board: the rule
-    close   head and chest: the greeting, the goodbye, the most important sentence, praise. About a third of his sentences, and never when the class has to read the board
+One camera that never moves (the owner, 29 December 2026): every film shows his whole body beside the board ("board"). Until then there were two, with cuts between two sentences.
+The near films of that time ("close": head and chest) still play, laid on the rest of his body, and new ones come only for sentences that somebody names (near.json).
 The way of a film: raw from the card; the first half of steps/speaking_finish.py (mouth, seams, blinks), a raw film again; if somebody wants it, the late pass on a card; and here
 `finished`: every picture one picture later, a quiet end, cut out.
 
-speaking.json: {"cameras": 2, "films": [...]}. With "cameras": 1 the player leaves camera 2 out, and the films for it are there too (python -m trainer gpu films --cameras 1).
+speaking.json: {"cameras": 1, "films": [...]}. "cameras" is from the time with two of them; the player takes the longest runs, and rather the whole body.
 One film: {"id": "s01-close", "cameras": [2], "what": "speak" | "wait" | "listen", "sentences": [{"id": "s01", "at": 0.8, "seconds": 1.68, "text": "Hello, class."}, ...],
 "file": "speaking/...", "seconds": 12.4, "seed": 11, "practice": false, "word": "", "place": [left, top, width, height], "camera": [left, top, width], "near": true}. All places are pixels of
 the stage. `place`: where the film lies. `camera`: the part of the stage that the near camera shows. `near`: he ends above the lower edge of the stage, so only that camera can
@@ -76,12 +75,13 @@ def to_the_class(step: LessonStep) -> bool:
 
 
 def blocks(lesson: Lesson, folder: Path) -> list[Block]:
-    """The runs of sentences between two works at the board, each with the pauses that the plan of the lesson really has, also the long one after a question to the class. Then
+    """The runs of sentences between two works at the board, each with the pauses that the plan of the lesson really has, also the long one after a question to the class. What
+    he says at the board without turning round is in none of them: nobody sees his lips. Then
     the ready answers, which the lesson knows too, one film for each question, and last what he always says around an answer ("Let me see.")."""
-    says = {c.step: c for c in timeline.plan(lesson) if c.what == "say"}
+    says, seen = {c.step: c for c in timeline.plan(lesson) if c.what == "say"}, timeline.facing(lesson)
     runs: list[list[LessonStep]] = [[]]
     for step in lesson.steps:
-        if to_the_class(step) and step.id in says:
+        if to_the_class(step) and step.id in says and step.id in seen:
             runs[-1].append(step)
         elif runs[-1]:
             runs.append([])
@@ -104,7 +104,7 @@ def blocks(lesson: Lesson, folder: Path) -> list[Block]:
     return out
 
 
-# --- the two cameras ---
+# --- the near camera, only where somebody asks for it: the lesson has one camera ---
 KEY, PRAISE = ("remember", "most important"), ("well done", "great work", "good work", "good job", "excellent")
 SHARE = 1 / 3  # of his sentences to the class are seen close
 IN_A_ROW, BETWEEN_CUTS = 2, 2.0  # sentences; seconds

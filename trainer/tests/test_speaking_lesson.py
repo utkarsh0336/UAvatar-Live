@@ -326,20 +326,32 @@ class TheStep(InAFolder):
         mock.patch.object(films, "blocks", return_value=only).start(), mock.patch.object(films, "SILENT", 1.0).start()
         self.addCleanup(mock.patch.stopall)
 
+    def near(self, *sentences: str) -> None:
+        (self.at / run.NEAR).parent.mkdir(exist_ok=True)
+        (self.at / run.NEAR).write_text(json.dumps(sentences), "utf-8")
+
+    def test_one_camera_unless_the_avatar_names_sentences_for_the_near_one(self) -> None:
+        self.assertEqual(run.step(print, seeds=[11], only_cost=True)[0]["pieces"], 5)  # s17 as the one camera sees him, and four silent ones
+        self.near("s17")
+        self.assertEqual(run.step(print, seeds=[11], only_cost=True)[0]["pieces"], 6)
+        self.near("s99")
+        self.assertRaisesRegex(cloud.Refused, "names s99", run.step, print, only_cost=True)
+
     def test_it_says_what_it_is_likely_to_cost_and_then_runs_in_its_own_wall(self) -> None:
         said: list[str] = []
         run.step(said.append)
         self.assertEqual((self.card.call_args.args[:3], self.card.call_args.kwargs), (("d", "speaking", {"run": "speaking-lesson-01"}), {"dollars": 3.0}))
-        self.assertEqual(json.loads(said[0])["expected"]["pieces"], 8)  # s17 from each camera with two seeds, and four silent ones
+        self.assertEqual(json.loads(said[0])["expected"]["pieces"], 6)  # s17 with two seeds, and four silent ones
         self.assertGreater(json.loads(said[0])["expected"]["dollars"], 0.1)
 
     def test_only_the_cost_starts_and_changes_nothing(self) -> None:
-        self.assertEqual(run.step(print, seeds=[11], only_cost=True)[0]["pieces"], 6)
+        self.assertEqual(run.step(print, seeds=[11], only_cost=True)[0]["pieces"], 5)
         self.card.assert_not_called()
         self.sent.assert_not_called()
         self.assertFalse((self.folder / "modal").exists())
 
     def test_what_has_come_is_not_paid_again_and_stays_in_the_list(self) -> None:
+        self.near("s17")
         run.step(lambda _: None, seeds=[11])
         came = self.folder / "modal/runs/speaking-lesson-01/came/done/s17-close-11"
         came.mkdir(parents=True)
@@ -352,6 +364,7 @@ class TheStep(InAFolder):
         self.assertEqual((len(kept), kept[0], kept[-1]), (7, "s17-close-12", "s17-close-11"))
 
     def test_the_practice_takes_the_shortest_film_of_each_camera(self) -> None:
+        self.near("s01")
         with mock.patch.object(films, "blocks", return_value=[*self.blocks[:1], *self.blocks[3:4]]), mock.patch.object(cloud, "cpu_step", return_value={}) as step:
             run.practise(lambda _: None)
         self.assertEqual([p["id"] for p in json.loads((self.folder / "modal/runs/practice-speaking/jobs/pieces.json").read_text("utf-8"))], ["s17-board-11", "s01-close-11"])

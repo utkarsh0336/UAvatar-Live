@@ -58,9 +58,13 @@ def _not_needed() -> None:
 class FlashHead:
     name = "SoulX-FlashHead-1.3B Model_Pro"
 
-    def __init__(self, model: Path, ear: Path, seed: int = 42, live: bool = True, compile: bool | None = None) -> None:
-        """`live`: everything stays on the card and is compiled for it, which takes a minute or two. Else the network waits in the main memory while pictures are unpacked."""
+    def __init__(self, model: Path, ear: Path, seed: int = 42, live: bool = True, compile: bool | None = None, fast: str = "") -> None:
+        """`live`: everything stays on the card and is compiled for it, which takes a minute or two. Else the network waits in the main memory while pictures are unpacked.
+        `fast`: the faster way of the makers, only for its test (trainer/gpu/fast.py): "all", or "no-fp8" without the multiplications in 8 bit. "": as the live lesson runs."""
+        if fast not in ("", "all", "no-fp8"):
+            raise ValueError(f"There is no faster way “{fast}”")
         began, code = time.time(), model / "code"
+        os.environ["FLASHHEAD_LOSSY_ACCEL"] = "1" if fast else "0"  # the code reads it once, while it is imported
         _not_needed()
         os.chdir(code)  # it reads flash_head/configs/infer_params.yaml from the folder in which it runs
         sys.path.insert(0, str(code))
@@ -68,6 +72,7 @@ class FlashHead:
         from flash_head.src.pipeline import flash_head_pipeline as made
 
         made.COMPILE_MODEL = made.COMPILE_VAE = live if compile is None else compile  # compiling takes a minute or two: a short test leaves it out
+        made.USE_FP8_GEMM = fast == "all"
         made.get_cond_image_dict = lambda pictures, crop: pictures  # they come as pictures, not as files
         match, network = made.match_and_blend_colors_torch, made.WanModelAudioProject
         # In 16 bit this turns an even wall green by 4 steps of 255 and lets the light flicker, because colours are rounded to a few coarse values. In 32 bit nothing moves.
@@ -89,6 +94,9 @@ class FlashHead:
         self.begin = self.end - p["frame_num"]
         self.heard = deque([0.0] * (RATE * p["cached_audio_duration"]), maxlen=RATE * p["cached_audio_duration"])
         self.first = True
+        network, whole = getattr(self.pipe.model, "_orig_mod", self.pipe.model), type(self.pipe.model).__name__
+        self.fast = {"asked": fast, "fp8": sum(type(m).__name__ == "FP8Linear" for m in network.modules()), "cudnn_benchmark": bool(torch.backends.cudnn.benchmark), "compiled": whole != type(network).__name__,
+                     "fused": bool(fast) and bool(sys.modules[type(network).__module__].FUSED_RMSNORM_ROPE_AVAILABLE)}  # what is really in use, not what was asked for
         if not live:
             self._take_turns()
         self.seconds_to_load = round(time.time() - began, 1)
@@ -126,6 +134,12 @@ class FlashHead:
             seen = (self._fit(picture.convert("RGB"), (SIDE, SIDE)).to(pipe.device, dtype=pipe.param_dtype) / 255 - 0.5) * 2
             pipe.cond_image_tensor_dict[mood] = seen
             pipe.ref_img_latent_dict[mood] = pipe.vae.encode(seen.repeat(1, 1, pipe.frame_num, 1, 1))
+
+    def anew(self, mood: str, picture: Image.Image) -> None:
+        """Forgets every sound and movement, as at the beginning: what was made to warm up is not in the film."""
+        self.heard.extend([0.0] * self.heard.maxlen)
+        self.first = True
+        self.take(mood, picture)
 
     def same(self, mood: str, first: str) -> None:
         for made in (self.pipe.cond_image_tensor_dict, self.pipe.ref_img_latent_dict):

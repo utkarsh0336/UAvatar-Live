@@ -80,34 +80,39 @@ def warm(model: str, address: str = "http://127.0.0.1:11434") -> dict:
     return {"load": round(time.perf_counter() - began, 1)} | out
 
 
-def answers(folder: Path, said: dict) -> None:
-    from ..contract import Avatar
-    from ..live.knowledge import Asked, Local, NoAnswer, Place
+def asked(question: str, local, a, folder: Path) -> dict:
+    """One question in the middle of the sample lesson: the seconds until the text of the answer, and until his voice has the first sentence of it."""
+    from ..live.knowledge import Asked, NoAnswer, Place
     from ..steps.face import _own_voice
 
-    a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
-    local, rows = Local(), []
-    loaded = warm(local.model, local.address)  # the cold load is measured apart; the first word is that of a lesson that has begun
     place = Place(lesson="sample", title="A small riddle", step="s04", said=["Three times a number, plus five, is twenty."], board=["3x + 5 = 20"])
-    for question in QUESTIONS[:2] if QUICK else QUESTIONS:
-        began = time.perf_counter()
-        try:
-            reply = local.ask(Asked(question=question, place=place))
-        except NoAnswer as e:  # one question without an answer does not hide the others
-            rows.append({"question": question, "problem": f"NoAnswer: {e}"[:200], "seconds": round(time.perf_counter() - began, 2)})
-            continue
-        text = time.perf_counter() - began
-        first = (reply.sentences or ["I am not sure."])[0]
-        began = time.perf_counter()
-        voice = _own_voice([first], a, folder)
-        spoken = time.perf_counter() - began
-        rows.append({"question": question, "text": round(text, 2), "voice": round(spoken, 2), "first_word": round(text + spoken, 2), "sure": reply.sure,
-                     "first_sentence": first, "own_voice": bool(voice)})
+    began = time.perf_counter()
+    try:
+        reply = local.ask(Asked(question=question, place=place))
+    except NoAnswer as e:  # one question without an answer does not hide the others
+        return {"question": question, "problem": f"NoAnswer: {e}"[:200], "seconds": round(time.perf_counter() - began, 2)}
+    text = time.perf_counter() - began
+    first = (reply.sentences or ["I am not sure."])[0]
+    began = time.perf_counter()
+    voice = _own_voice([first], a, folder)
+    spoken = time.perf_counter() - began
+    return {"question": question, "text": round(text, 2), "voice": round(spoken, 2), "first_word": round(text + spoken, 2), "sure": reply.sure, "first_sentence": first, "own_voice": bool(voice)}
+
+
+def answers(folder: Path, said: dict) -> None:
+    from ..contract import Avatar
+    from ..live.knowledge import Local
+
+    a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
+    local = Local()
+    loaded = warm(local.model, local.address)  # the cold load is measured apart; the first word is that of a lesson that has begun
+    rows = [asked(question, local, a, folder) for question in (QUESTIONS[:2] if QUICK else QUESTIONS)]
     words = sorted(r["first_word"] for r in rows if "first_word" in r)
     said["answers"] = {"model": loaded, "rows": rows} | ({"middle": words[len(words) // 2], "most": words[-1], "answered": len(words)} if words else {"problem": "no question was answered"})
 
 
-def face(folder: Path, root: Path, minutes: float, left: float, said: dict) -> None:
+def sound_for(folder: Path, root: Path, minutes: float) -> tuple[Path, Path, Path]:
+    """The lesson in his own voice, again and again for so many minutes: as the face hears it, as the film has it, and the picture that the face begins with."""
     from ..live.face import on_wall
     from ..steps.face import joined
     from PIL import Image
@@ -123,6 +128,11 @@ def face(folder: Path, root: Path, minutes: float, left: float, said: dict) -> N
     voice.write_bytes(joined(sounds, 48000)[: 44 + int(minutes * 60 * 96000)])
     a_face = next(folder.glob("poses/face/try-*/pose.png"), None) or folder / "photos/board_closeup.png"
     on_wall(Image.open(a_face), 512).save(start)
+    return heard, voice, start
+
+
+def face(folder: Path, root: Path, minutes: float, left: float, said: dict) -> None:
+    heard, voice, start = sound_for(folder, root, minutes)
     out = root / "face-10-minutes.mp4"
     done = subprocess.run([store.python("face"), "-X", "utf8", REPO / "trainer/gpu/face_server/measure.py", store.folder("live-face"), store.folder("live-face-ear"),
                            start, heard, voice, out, str(left)], stdout=subprocess.PIPE, encoding="utf-8")
@@ -189,6 +199,20 @@ INSTEAD = "wait_1"  # the one clip that all three judges of b took as real  # pr
 WIDE, HIGH, RATE = 1280, 720, 25
 
 
+def label(file: Path) -> Path:
+    """"AI teacher" as the page of the lesson has it on his picture: it is on every film of him too (the owner, 29 December 2026)."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    font = ImageFont.load_default(16)
+    left, top, right, bottom = font.getbbox("AI teacher")
+    picture = Image.new("RGBA", (right - left + 24, bottom - top + 14))
+    on = ImageDraw.Draw(picture)
+    on.rounded_rectangle((0, 0, picture.width - 1, picture.height - 1), picture.height // 2, fill=(0, 0, 0, 170))
+    on.text((12 - left, 7 - top), "AI teacher", font=font, fill="white")
+    picture.save(file)
+    return file
+
+
 def joined(speaking: Path, clips: list[Path], room: Path, out: Path) -> None:
     """The film: the speaking face, then each clip of his body before the classroom (a clip holds the picture above and its cut-out mask below), one after the other."""
     import tempfile
@@ -224,7 +248,8 @@ def joined(speaking: Path, clips: list[Path], room: Path, out: Path) -> None:
                             "-c:a", "aac", "-ar", "48000", "-ac", "2", "-shortest", str(parts[-1])], check=True)
         listing = Path(work) / "parts.txt"
         listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), "utf-8")
-        subprocess.run([ff, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(out)], check=True)
+        subprocess.run([ff, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-i", str(label(Path(work) / "label.png")), "-filter_complex", "[0:v][1:v]overlay=14:14,format=yuv420p[v]",
+                        "-map", "[v]", "-map", "0:a", "-c:v", "libx264", "-crf", "16", "-c:a", "copy", str(out)], check=True)
 
 
 RECORD_SECONDS = 600  # the recorder's own limit in c: two minutes of talk, his voice and the ear loaded; if it hangs, it does not eat the rest of the wall

@@ -5,14 +5,22 @@
     python -m trainer gpu step speaking --try [--cost]     the second look: four pieces from his calm start picture. (The first one, ten pieces, is the run speaking-try.)
     python -m trainer gpu fetch speaking-try-2       all of it onto this PC; done/<piece>/film.mp4 is the one to look at
     python -m trainer gpu step speaking [--seeds 11,12] [--films a,b] [--cost]     every film of the lesson (steps/speaking_lesson.py): first each once, then what he says with
-                                                     the second seed, as far as the wall allows. --cost says only what it is likely to cost. <avatar>/speaking/near.json:
-                                                     only these sentences are seen by the near camera, [] and camera 1 films the whole lesson
+                                                     the second seed, as far as the wall allows. --cost says only what it is likely to cost. The lesson has one
+                                                     camera; <avatar>/speaking/near.json: these sentences are filmed from near too
     python -m trainer gpu fetch speaking-lesson-01   all of it onto this PC (the number is that of the lesson)
     python -m trainer.steps.speaking_finish raw <run> <run>/repaired     mouth, seams and blinks, on this PC
     python -m trainer gpu films [s05-s07-board=12] [s17-close=again] [--cameras 1|2]     into the lesson, speaking.json beside it; another seed, or a word, for a film.
                                                      --cameras 1: the lesson stays on camera 1, whole; the films for that are among them
 
-It is booked in step d with two words of its own, each with its wall in the private walls file (steps.d_speaking_try, steps.d_speaking), as d's pictures are. It is not one of
+AptAvatar, to be tested against it (the owner, 29 December 2026): the same four pieces, only for the judges. No lesson uses it, and FlashTalk stays in place:
+
+    python -m trainer gpu step apt --try --cost      what it is likely to cost, and whether the licence of its weights is confirmed. It starts nothing
+    python -m trainer gpu fill speaking-films        refused until the licence is confirmed (trainer/store.py licence_says), and so are the next two
+    python -m trainer gpu practise apt
+    python -m trainer gpu step apt --try             only with the wall that the owner gives for it (steps.t_apt_try)
+    python -m trainer gpu fetch apt-try-1
+
+FlashTalk is booked in step d with two words of its own, each with its wall in the private walls file (steps.d_speaking_try, steps.d_speaking), as d's pictures are. It is not one of
 d's two rounds of new clips. One at a time as everything: it runs before, between or after them.
 
 The first half runs on this PC and costs nothing, `on_the_card` in the container (modal_app.speaking)."""
@@ -27,10 +35,13 @@ import time
 from pathlib import Path
 from typing import Callable, Iterable
 
+from .. import store
 from ..steps import speaking_program as program
 from . import cloud
 
 TRY, PRACTICE, LESSON = "speaking-try-2", "practice-speaking", "speaking-lesson-"  # and the number of the lesson: its sentences are in the films
+APT_TRY, APT_PRACTICE = "apt-try-1", "practice-apt"
+MODEL = {"talk": "speaking", "apt": "speaking-films"}  # the network of a piece: its id in trainer/store.py
 SENTENCES = ["s01", "s02", "s03"]
 SEEDS = (11, 12)
 LOOKS = (("board", 21), ("board", 22), ("close", 21), ("waits", 21))  # the second look: which camera, or how he waits; the seed
@@ -38,8 +49,7 @@ START = "speaking/start.png"  # in the folder of the avatar: his calm start pict
 LOAD = 65.0  # seconds until the model stands on the card. Measured: 62.7
 AROUND = 90.0  # seconds that Modal counts before and after the work. Measured: about 60
 LAST = 50.0  # seconds that stay for the last film on its way into the Volume
-NEAR = "speaking/near.json"  # in the folder of the avatar: the only sentences for the near camera, ["s01", "s23"]; [] and camera 1 films the whole lesson. Without the file the
-#                              rules of speaking_lesson.close_ones choose them
+NEAR = "speaking/near.json"  # in the folder of the avatar: sentences that are filmed from near too, ["s01", "s23"]. Without it there is one camera (the owner, 29 December 2026)
 FRAME = (544, 592)  # the window of his pose "ready": the size for which the seconds of a step are given
 
 
@@ -72,10 +82,11 @@ def lesson_sounds(folder: Path) -> dict[str, Path]:
     return {f.stem: f for f in sorted((newest_lesson(folder) / "lesson-audio").glob("*.wav"))}
 
 
-def try_pieces(a, folder: Path, run: str = TRY) -> list[dict]:
+def try_pieces(a, folder: Path, run: str = TRY, network: str = "talk") -> list[dict]:
     """The second look: three sentences as one sound from camera 1 with two seeds, the greeting from the near camera (its pictures cost most), and he waits without a word. Pictures,
-    sentences and quiet ends are those of the lesson, so what is good here is good there. The most telling one first: if the wall comes before the end, it is there."""
-    from ..steps import speaking
+    sentences and quiet ends are those of the lesson, so what is good here is good there. The most telling one first: if the wall comes before the end, it is there.
+    `network` "apt": the same sounds, pictures and seeds for AptAvatar, with what his hands do in every step (steps/speaking_moves.py)."""
+    from ..steps import speaking, speaking_moves
     from ..steps import speaking_lesson as films
 
     lines = lesson_sounds(folder)
@@ -96,6 +107,10 @@ def try_pieces(a, folder: Path, run: str = TRY) -> list[dict]:
             work.add(f"waits-{seed}", begins["board"], quiet | {"level": voice["sound"]}, films.WAITS, seed)
         else:
             work.add(f"{what}-{seed}", begins[what], says[what][0], speaking.SPEAKS, seed, sentences=says[what][1])
+    if network == "apt":
+        for n, p in enumerate(work.all):
+            moves = speaking_moves.of(program.pictures_for(p["samples"]), p.get("sentences", []), near=p["id"].startswith("close"), first=3 * n)  # the second seed begins with another one
+            p |= {"network": network, "moves": moves, "sentence": moves[0]}
     return work.write()
 
 
@@ -103,40 +118,64 @@ def measured() -> tuple[float, bool]:
     """The seconds of one step (28 pictures) in the window of his pose: from the films that have come back, else the estimate of the program."""
     found = [json.loads(f.read_text("utf-8")) for f in (cloud.folder() / "runs").glob("speaking-*/came/done/*/result.json")]
     steps = sorted(program.longer(r["a_step"], FRAME, r["size"]) for r in found if r.get("a_step") and not r.get("practice"))
-    return (steps[len(steps) // 2], True) if steps else (program.A_STEP, False)
+    return (steps[len(steps) // 2], True) if steps else (program.FlashTalk.a_step, False)
 
 
 def expected(pieces: list[dict]) -> dict:
     """What it is likely to take and to cost, said before anything begins."""
-    a_step, real = measured()
-    seconds = LOAD + sum(program.longer(a_step, p["size"], FRAME) * program.steps(program.pictures_for(p["samples"])) + 5 for p in pieces)  # 5: the pictures into the file
+    network = program.NETWORKS[pieces[0].get("network", "talk") if pieces else "talk"]
+    a_step, real = measured() if network is program.FlashTalk else (network.a_step, False)
+    seconds = LOAD + sum(program.longer(a_step, p["size"], FRAME) * program.steps(program.pictures_for(p["samples"]), network.shape) + 5 for p in pieces)  # 5: the pictures into the file
     hourly = cloud.per_hour(cloud.rates(), gpu=True)
     return {"pieces": len(pieces), "seconds_of_film": round(sum(p["samples"] for p in pieces) / program.RATE, 1), "seconds_on_the_card": round(seconds),
             "dollars": round((seconds + AROUND) / 3600 * hourly, 2), "from": "measured on this card" if real else "an estimate, nothing is measured on this card yet"}
 
 
-def left_of(word: str, book: dict) -> float:
+def left_of(word: str, book: dict, step: str = "d") -> float:
     """What the wall of this word (from the private file) still allows: all its runs together stay inside it."""
-    if why := cloud.in_order(book, "d", word):
+    if why := cloud.in_order(book, step, word):
         raise cloud.Refused(why)
-    most = cloud.walls()["STEPS"].get(f"d_{word}")
+    most = cloud.walls()["STEPS"].get(f"{step}_{word}")
     if not most:
-        raise cloud.Refused(f"The wall of this run (steps.d_{word}) is not in the private walls file: nothing starts without it.")
-    return max(0.0, most - sum(e.get("dollars") or 0.0 for e in book["steps"] if e.get("step") == "d" and e.get("word") == word))
+        raise cloud.Refused(f"The wall of this run (steps.{step}_{word}) is not in the private walls file: nothing starts without it.")
+    return max(0.0, most - sum(e.get("dollars") or 0.0 for e in book["steps"] if e.get("step") == step and e.get("word") == word))
 
 
-def on_card(word: str, run: str, make: Callable[[], list[dict]], shown: Callable[[str], None]) -> list[dict]:
+def on_card(word: str, run: str, make: Callable[[], list[dict]], shown: Callable[[str], None], step: str = "d") -> list[dict]:
     """The pieces, what they are likely to cost, then the card. If this word still runs (its driver was lost), nothing is made or sent again: gpu_step follows it."""
     from . import prompt14
 
-    most = left_of(word, cloud.ledger())
+    most = left_of(word, cloud.ledger(), step)
     if not _runs(word):
         said = expected([p for p in make() if not has_come(run, p)])
         shown(json.dumps({"run": run, "expected": said, "wall": round(most, 2)}))
         if said["dollars"] > most:
             shown("That is more than the wall still allows. The wall ends it: the films at the end of the list are then not made. Every film before them is whole.")
         prompt14.upload_jobs(run, shown)
-    return [cloud.gpu_step("d", word, {"run": run}, shown, dollars=most)]
+    return [cloud.gpu_step(step, word, {"run": run}, shown, dollars=most)]
+
+
+def apt(shown: Callable[[str], None] = print, only_cost: bool = False) -> list[dict]:
+    """The test of AptAvatar: the pieces that FlashTalk had, once. Its licence is asked before anything else, so an unconfirmed one costs nothing; only the estimate comes without it."""
+    from . import prompt14
+
+    a, folder = prompt14.avatar()
+    if only_cost:
+        try:
+            licence = store.licence_says(MODEL["apt"])
+        except (store.Refused, *store.STOPPED) as e:
+            licence = f"not confirmed: {e}"
+        return [expected(try_pieces(a, folder, APT_TRY, "apt")) | {"licence": licence}]
+    confirmed(MODEL["apt"])
+    return on_card("apt_try", APT_TRY, lambda: try_pieces(a, folder, APT_TRY, "apt"), shown, "t")
+
+
+def confirmed(id: str) -> str:
+    """The licence of this model, read on its page now. Nothing is filled, practised or started without it."""
+    try:
+        return store.licence_says(id)
+    except (store.Refused, *store.STOPPED) as e:
+        raise cloud.Refused(str(e)) from None
 
 
 def lesson_run(folder: Path) -> str:
@@ -161,8 +200,8 @@ def lesson_pieces(a, folder: Path, seeds: Iterable[int] = SEEDS, root: Path | No
     if missing := [s for s in told.sounds() if "question" not in s and not (at / s).is_file()]:
         raise cloud.Refused(f"The lesson has no sound {missing[0]}.")
     before = json.loads((root / "pieces.json").read_text("utf-8")) if (root / "pieces.json").is_file() else []
-    near = set(json.loads((folder / NEAR).read_text("utf-8"))) if (folder / NEAR).is_file() else None
-    if unknown := (near or set()) - {s.id for s in told.steps if films.to_the_class(s)}:
+    near = set(json.loads((folder / NEAR).read_text("utf-8"))) if (folder / NEAR).is_file() else set()
+    if unknown := near - {s.id for s in told.steps if films.to_the_class(s)}:
         raise cloud.Refused(f"{NEAR} names {', '.join(sorted(unknown))}: the lesson has no such sentence to the class.")
     made = films.pieces(root, told, at, begins_with(a, folder), seeds, near)
     if only:  # these films, in this order; what has come stays in the list, because it is the list of the lesson too
@@ -244,21 +283,33 @@ def practise(shown: Callable[[str], None] = print) -> dict:
     return cloud.cpu_step("practice: the way of the films without a card (a tiny random network)", "speaking_try", {"run": PRACTICE, "deadline": 480}, shown)
 
 
+def practise_apt(shown: Callable[[str], None] = print) -> dict:
+    from . import prompt14
+
+    confirmed(MODEL["apt"])
+    a, folder = prompt14.avatar()
+    made = try_pieces(a, folder, APT_PRACTICE, "apt")
+    (cloud.folder() / "runs" / APT_PRACTICE / "jobs/pieces.json").write_text(json.dumps([p for p in made if p["id"].startswith("close")], indent=1, ensure_ascii=False), "utf-8")
+    prompt14.upload_jobs(APT_PRACTICE, shown)
+    return cloud.cpu_step("practice: the way of AptAvatar without a card (a tiny random network)", "apt_try", {"run": APT_PRACTICE, "deadline": 480}, shown)
+
+
 # --- in the container ---
 def on_the_card(root: Path, left: float, programs: list, commit: Callable[[], None], say: Callable[[str], None]) -> dict:
     """Runs steps/speaking_program.py in the Python of the live face. Every line of it goes into the log, every finished piece into the Volume at once."""
-    from .. import store
-
     began, said, whole = time.monotonic(), {"pieces": {}}, False
-    if missing := [id for id in ("speaking", "speaking-ear") if not store.there(id)]:
-        said["problem"] = f"Not in the Volume, or not whole: {', '.join(missing)}. python -m trainer gpu fill speaking"
-    elif not (root / "jobs/pieces.json").is_file():
+    jobs = root / "jobs/pieces.json"
+    network = next((p.get("network", "talk") for p in json.loads(jobs.read_text("utf-8"))), "talk") if jobs.is_file() else "talk"  # one for the whole run
+    model = MODEL[network]
+    if missing := [id for id in (model, "speaking-ear") if not store.there(id)]:
+        said["problem"] = f"Not in the Volume, or not whole: {', '.join(missing)}. python -m trainer gpu fill {model}"
+    elif not jobs.is_file():
         said["problem"] = "The pieces are not in the Volume: jobs/pieces.json is missing"
     else:
         with open(root / "program.log", "ab") as log:
             # -P: the folder of the program is not a place for packages (it has a voice.py and others)
-            running = subprocess.Popen([str(store.python("face")), "-P", str(Path(program.__file__).resolve()), str(store.folder("speaking")), str(store.folder("speaking-ear")),
-                                        str(root), str(max(1.0, left - LAST))], stdout=subprocess.PIPE, stderr=log, encoding="utf-8")
+            running = subprocess.Popen([str(store.python("face")), "-P", str(Path(program.__file__).resolve()), str(store.folder(model)), str(store.folder("speaking-ear")),
+                                        str(root), str(max(1.0, left - LAST)), network], stdout=subprocess.PIPE, stderr=log, encoding="utf-8")
             programs.append(running)
             for line in running.stdout:
                 say(line.strip())

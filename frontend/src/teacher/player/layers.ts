@@ -4,7 +4,7 @@
  */
 import { Written } from "../board/written.ts";
 import type { Note } from "../board/note.ts";
-import { glowsAt, inkAt, type Board, type Stage } from "../board/board.ts";
+import { glowsAt, inkAt, type Board, type Page, type Stage } from "../board/board.ts";
 import { drawGlow, drawStroke } from "../board/ink.ts";
 import type { Point } from "../board/strokes.ts";
 import { Print, type Arm } from "./arm.ts";
@@ -280,7 +280,9 @@ export interface Seen {
   arm?: Arm;
 }
 
-const written = { page: new Written(), note: new Written() };
+const written = { page: new Written(), old: new Written(), note: new Written() };
+/** So long the old page goes away, with his hand (SWEEP in scene.ts). */
+const GOES = 0.7;
 
 /** Draws the board view of one second. A picture that fades in lies over the one that fades out, so nothing shines through him. */
 export function drawBoard(ctx: CanvasRenderingContext2D, room: HTMLCanvasElement, stage: Stage, board: Board, page: number, t: number, teachers: Seen[], offset: [number, number],
@@ -288,12 +290,23 @@ export function drawBoard(ctx: CanvasRenderingContext2D, room: HTMLCanvasElement
   const [W, H] = stage.size;
   ctx.clearRect(0, 0, W, H);
   ctx.drawImage(room, 0, 0);
-  const shown = board.pages[page];
+  const shown = board.pages[page], ink = (p: Page, all: Written) => {
+    const some = inkAt(p, t);
+    for (const g of glowsAt(p, t)) drawGlow(ctx, g, t);
+    all.draw(ctx, some.filter((i) => i.part >= 1).map((i) => i.stroke));
+    for (const { stroke, part } of some) if (part < 1) drawStroke(ctx, stroke, part);
+  };
   if (!note?.note.alone) {
-    const ink = inkAt(shown, t);
-    for (const g of glowsAt(shown, t)) drawGlow(ctx, g, t);
-    written.page.draw(ctx, ink.filter((i) => i.part >= 1).map((i) => i.stroke));
-    for (const { stroke, part } of ink) if (part < 1) drawStroke(ctx, stroke, part);
+    ink(shown, written.page);
+    const gone = (t - shown.from) / GOES;
+    if (page > 0 && gone >= 0 && gone < 1) { // the old page follows his hand to the left
+      const k = gone * gone * (3 - 2 * gone);
+      ctx.save();
+      ctx.globalAlpha = 1 - k;
+      ctx.translate(-0.5 * W * k, 0);
+      ink(board.pages[page - 1], written.old);
+      ctx.restore();
+    }
   }
   if (note) {
     const { note: { strokes }, seconds } = note;

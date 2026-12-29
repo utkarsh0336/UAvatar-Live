@@ -14,7 +14,7 @@ export interface Stage {
   board_glass: { left: number; top: number; right: number; bottom: number };
   text_area: { left: number; right: number; lines_y: number[]; letter_height: number };
 }
-/** A glow behind a part of a line: where the teacher has no time to point. */
+/** A glow behind a part of a line, for a cue that asks for one. The plan of a lesson has none: there everything on the board comes from his hand. */
 export interface Glow {
   box: Box;
   start: number;
@@ -63,7 +63,7 @@ export function lay(lesson: Lesson, cues: Cue[], stage: Stage): Board {
       pens.clear();
       continue;
     }
-    if (!step || !(cue.what === "write" || (cue.what === "say" && step.event === "board.point"))) continue;
+    if (!step || cue.what !== "write") continue;
     const row = step.line ?? 1, color = (COLORS.includes(step.color as Ink) ? step.color : "white") as Ink;
     const y = lines_y[Math.min(row, lines_y.length) - 1];
     if (step.event === "board.write" && /^\d+$/.test(cue.id)) {
@@ -81,13 +81,10 @@ export function lay(lesson: Lesson, cues: Cue[], stage: Stage): Board {
     }
     const target = targetBox(page, row, step.target);
     if (!target) continue;
-    if (step.event === "board.point") {
-      // He points while he says it, or the target glows: the same place on the board either way.
-      if (cue.what === "say") page.glows.push({ box: target, start: cue.at, end: cue.at + Math.max(cue.seconds, 1.5) });
-    } else if (cue.id === "glow") {
+    if (cue.id === "glow") {
       page.glows.push({ box: target, start: cue.at, end: cue.at + Math.max(cue.seconds, 1.5) });
     } else {
-      const mark = step.event === "board.circle" ? circle(target, color === "white" ? "yellow" : color) : underline(target, color);
+      const mark = step.event === "board.circle" ? circle(target, color === "white" ? "yellow" : color) : underline(target, step.event === "board.point" && color === "white" ? "yellow" : color); // what he points at he underlines
       const strokes = timed([mark], cue.at, cue.seconds);
       page.strokes.push(...strokes);
       groups.push({ step: step.id, part: 0, start: cue.at, end: cue.at + cue.seconds, strokes });

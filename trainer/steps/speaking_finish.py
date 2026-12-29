@@ -32,7 +32,7 @@ from PIL import Image
 from ..checks import seeing
 from ..video import cv2, read_clip, write_clip
 from . import speaking
-from .speaking_program import FIRST, NEXT, Film, with_sound
+from .speaking_program import TALK, Film, with_sound
 
 RATE = 25
 LATER = 1  # pictures
@@ -317,6 +317,7 @@ HEAD = 0.35  # of what his chest falls, his head does
 DARK = np.float32([-1.36, -1.25, -1.45, -1.75, -1.15, -0.6, -0.28, -0.12]) / 1.36  # his light after a seam against before it
 COLOURS = np.float32([-1.8, -0.95, -1.3])  # of 255, red, green, blue, in the first picture after a seam
 SHARP = np.float32([5, 5, 5.8, 6.2, 5.6, 3.8, 2.6, 2.0, 1.5, 0.8]) / 100  # so much more fine detail
+FIRST, NEXT = TALK.first, TALK.new  # the seams of FlashTalk; another network has them at other places (speaking_program.Shape)
 REACH = NEXT // 2  # pictures on both sides over which a jump is spread
 
 

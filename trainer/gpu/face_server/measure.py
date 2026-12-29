@@ -2,8 +2,9 @@
 
     python measure.py <folder of live-face> <folder of live-face-ear> <start.png> <heard.wav, 16 bit, 16 kHz, one channel> <the same sound for the film.wav> <film.mp4> <seconds left>
 
-TRAINER_FACE_STAND_IN=1: the drawn pictures of the tests instead of FlashHead, for practice without a card. The last line is JSON:
-{"pictures", "sound_seconds", "work", "per_second", "slowest", "late_steps", "load", "card_gb", "first", "last", "stand_in"} or {"problem": one sentence}.
+TRAINER_FACE_STAND_IN=1: the drawn pictures of the tests instead of FlashHead, for practice without a card. TRAINER_FACE_FAST=all or no-fp8: the faster way of the makers (engine.py).
+TRAINER_MEASURE_PACED=1: a step waits until its sound would be there, as in a lesson, and everything is compiled before the first one. The last line is JSON:
+{"pictures", "sound_seconds", "work", "per_second", "slowest", "late_steps", "load", "warm", "card_gb", "first", "last", "stand_in", "fast"} or {"problem": one sentence}.
 """
 from __future__ import annotations
 
@@ -21,6 +22,9 @@ from engine import PER_SECOND, SIDE, STEP, Drawn, FlashHead
 from PIL import Image
 
 
+WARM = 3  # steps before the film: the first two are compiled
+
+
 def measure(model: Path, ear: Path, start: Path, heard: Path, voice: Path, out: Path, left: float) -> dict:
     with wave.open(str(heard)) as w:
         sound = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 32768
@@ -28,10 +32,19 @@ def measure(model: Path, ear: Path, start: Path, heard: Path, voice: Path, out: 
     began = time.time()
     quick = os.environ.get("TRAINER_MEASURE_QUICK") == "1"  # step a: only whether it works, so not compiled; its pictures a second are lower than live
     compiled = os.environ.get("TRAINER_MEASURE_COMPILED") == "1"  # step a with everything: compiled as live, only shorter
-    engine = Drawn() if stand_in else FlashHead(model, ear, live=True, compile=False if quick and not compiled else None)  # live: compiled for the card, as in the face server
+    fast, paced = os.environ.get("TRAINER_FACE_FAST", ""), os.environ.get("TRAINER_MEASURE_PACED") == "1"
+    engine = Drawn() if stand_in else FlashHead(model, ear, live=True, compile=False if quick and not compiled else None, fast=fast)  # live: compiled for the card, as in the face server
     load = round(time.time() - began, 1)
     engine.take("neutral", Image.open(start))
-    count, size, steps = -(-len(sound) // STEP), engine.many * STEP, []
+    count, size, steps, warm = -(-len(sound) // STEP), engine.many * STEP, [], 0.0
+    if fast or paced:  # the first pictures wait for the compiler: in a lesson he warms up before the class comes in
+        one = time.perf_counter()
+        for _ in range(WARM):
+            engine.step(np.zeros(size, np.float32))
+        if not stand_in:
+            engine.anew("neutral", Image.open(start))
+        warm = round(time.perf_counter() - one, 1)
+    print("ready", flush=True)
     program = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIDE}x{SIDE}", "-r", str(PER_SECOND), "-i", "-",
                                 "-i", str(voice), "-map", "0:v", "-map", "1:a", "-shortest", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
                                 "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
@@ -40,6 +53,8 @@ def measure(model: Path, ear: Path, start: Path, heard: Path, voice: Path, out: 
     for k in range(0, count, engine.many):
         if time.time() - began > left:
             break  # the wall of the step: what is made is kept
+        if paced:
+            time.sleep(max(0.0, work_began + k / PER_SECOND - time.time()))
         part = sound[k * STEP: k * STEP + size]
         one = time.perf_counter()
         pictures = engine.step(np.pad(part, (0, size - len(part))))[: count - k]
@@ -62,7 +77,7 @@ def measure(model: Path, ear: Path, start: Path, heard: Path, voice: Path, out: 
 
         card = round(torch.cuda.max_memory_reserved() / 1e9, 2)
     return {"pictures": made, "sound_seconds": round(len(sound) / 16000, 1), "work": round(sum(steps), 1), "per_second": round(made / max(sum(steps), 1e-9), 1),
-            "slowest": round(max(steps, default=0), 3), "late_steps": sum(s > real_time for s in steps), "steps": len(steps), "load": load, "card_gb": card,
+            "slowest": round(max(steps, default=0), 3), "late_steps": sum(s > real_time for s in steps), "steps": len(steps), "load": load, "warm": warm, "card_gb": card, "fast": None if stand_in else engine.fast,
             "first": f"{out.stem}-first.png", "last": f"{out.stem}-last.png", "stand_in": stand_in}
 
 

@@ -16,7 +16,7 @@ import { Live, type At } from "./player/live.ts";
 import { CloseUp, closeAt, moodAt, type Speaks } from "./player/closeup.ts";
 import { LiveFace, type Spoken } from "./player/face.ts";
 import { headOf, OnBody } from "./player/onbody.ts";
-import { Behind, BOARD, Change, choose, chosen, prepareFilms, restBetween, SAME, sentenceOf, through, type Choice, type Sentence, type Speaking, type SpeakingFilm } from "./player/speaking.ts";
+import { Behind, Change, choose, chosen, OnHisBody, prepareFilms, restBetween, SAME, sentenceOf, through, type Choice, type Sentence, type Speaking, type SpeakingFilm } from "./player/speaking.ts";
 import { fit, prepare, saidAll, sceneAt, shows, standIn, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
 import "./teacher.css";
 
@@ -157,12 +157,12 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   const sounds = useMemo(() => new Map(lesson.steps.filter((s) => s.audio).map((s) => [s.id, Object.assign(new Audio(), { preload: "none", src: file(avatar.id, folder + s.audio) })])), [lesson, avatar.id, folder]);
   const voice = useRef<HTMLAudioElement | null>(null);
   // His speaking films (player/speaking.ts). Without them everything below that has to do with them does nothing.
-  const { films: spokenFilms, wide } = useMemo(() => chosen(base.films, clips), [base.films, clips]);
+  const spokenFilms = useMemo(() => chosen(base.films, clips), [base.films, clips]);
   // The plan of the session where it is there already, behind it the timeline of the lesson: so the camera is chosen from the beginning.
   const films = useMemo(() => {
     const until = cues.length ? line.current?.until ?? 0 : 0;
-    return prepareFilms(spokenFilms, [...cues, ...base.cues.filter((c) => c.at >= until)], base.ways, (id) => !!plays.get(id), base.length);
-  }, [spokenFilms, cues, base, plays]);
+    return prepareFilms(spokenFilms, [...cues, ...base.cues.filter((c) => c.at >= until)], base.ways, base.length);
+  }, [spokenFilms, cues, base]);
   const filmClips = useRef(new Map<string, Clip>()), waits = useRef<SpeakingFilm | null>(null); // the silent film that runs now
   const [change] = useState(() => new Change()), [behind] = useState(() => new Behind());
   const saying = useRef<{ voice: string; is: Sentence | null }>({ voice: "", is: null }); // the sentence of an answer that sounds, and which one of the films it is
@@ -176,6 +176,15 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       all.set(f.id, new Clip(at, at.replace(/[^/]+$/, "clip.json"), s ? Math.max(0, s.starts - Math.min(RUNS_IN, s.from)) : f.sentences[0]?.at ?? 0));
     }
     return all.get(f.id)!;
+  };
+  /** A film of head and chest, on the rest of his body: as the one camera sees him. Without any film of his whole body it stays what it is. */
+  const whole = useRef(new Map<string, { film: Clip; who: OnHisBody }>()), rest = useRef<Clip | null>(null);
+  const onHisBody = (f: SpeakingFilm) => {
+    const film = filmClip(f), of = f.near && spokenFilms.find((x) => !x.near), all = whole.current;
+    if (!of) return film;
+    rest.current ??= new Clip(file(avatar.id, folder + of.file));
+    if (all.get(f.id)?.film !== film) all.set(f.id, { film, who: new OnHisBody(film, rest.current, of.place) });
+    return all.get(f.id)!.who;
   };
   asking.rest = (before, next) => {
     const a = sentenceOf(spokenFilms, before), b = a && sentenceOf(spokenFilms, next, a.id);
@@ -236,7 +245,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
 
   /** What is seen of him at this moment: the clip of the movement, or still pictures, of which one turns into the next in the middle of a movement. */
   const seenAt = (scene: Scene, playing: boolean): Seen[] => {
-    const m = scene.movement, clip = m && clipFor(m.id), frame = (pose: string) => geometry.poses[pose]?.frame ?? [0, -40, 960, 960];
+    const m = scene.movement, clip = m && !scene.soft ? clipFor(m.id) : null, frame = (pose: string) => geometry.poses[pose]?.frame ?? [0, -40, 960, 960];
     // His hand makes the strokes, around the tip that this picture has. `main`: the tip for which the scene has worked out the way of the hand.
     const arm = (tip: [number, number] | null | undefined, main = tip) =>
       tip && main && Math.hypot(...scene.arm) > 0.2
@@ -264,9 +273,9 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       return [{ who: clip.over, seconds: m.into, share: 1, frame: CLIP_FRAME }];
     }
     const { from, to, k } = scene.shown, seen: Seen[] = [];
-    const first = k >= 1 || from === to ? to : from;
-    if (poses[first]) seen.push({ who: poses[first], seconds: 0, share: 1, frame: frame(first), arm: arm(geometry.poses[first].tip) });
-    if (poses[to] && k > 0 && k < 1 && to !== from) seen.push({ who: poses[to], seconds: 0, share: k, frame: frame(to), arm: arm(geometry.poses[to].tip) });
+    const first = k >= 1 || from === to ? to : from, main = geometry.poses[k >= 0.5 ? to : from]?.tip; // both pictures hold the stylus at the same place
+    if (poses[first]) seen.push({ who: poses[first], seconds: 0, share: 1, frame: frame(first), arm: arm(geometry.poses[first].tip, main) });
+    if (poses[to] && k > 0 && k < 1 && to !== from) seen.push({ who: poses[to], seconds: 0, share: k, frame: frame(to), arm: arm(geometry.poses[to].tip, main) });
     return seen;
   };
 
@@ -281,8 +290,6 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   /** Each film is fetched whole, a little before it is needed. */
   const loadFilms = (t: number) => {
     const near = new Set(films.stretches.filter((s) => s.from < t + 8 && s.until > t).map((s) => s.film));
-    // Beside a sentence of the near camera also the film in which camera 1 saw it: the button "Board" shows it at once.
-    for (const f of wide) if (!near.has(f) && [...near].some((n) => n.near && n.sentences.some((s) => f.sentences.some((x) => x.id === s.id)))) filmClip(f);
     for (const f of spokenFilms) if (f.what !== "speak" || near.has(f) || ((t > 1 || asking.active) && !films.stretches.some((s) => s.film === f))) filmClip(f);
     // It runs already when the camera goes over to it: a video that begins to play needs a moment.
     const next = clock.current.playing && films.stretches.find((s) => s.from > t && s.from - t < RUNS_IN);
@@ -291,7 +298,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   /** What is not seen stands still: a film of waiting where it is, the one of this moment too, every other at its beginning. */
   const restFilms = (seen: SpeakingFilm | null, now: SpeakingFilm | null) => {
     const next = films.stretches.find((s) => s.from > clock.current.t && s.from - clock.current.t < RUNS_IN)?.film;
-    for (const f of new Set([...spokenFilms, ...wide])) {
+    for (const f of spokenFilms) {
       const clip = filmClips.current.get(f.id);
       if (!clip || f === seen || (f === next && clock.current.playing)) continue;
       if (f === now || (f.what !== "speak" && clip.state().at < f.seconds - 0.4)) clip.pause();
@@ -308,7 +315,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   /** Him in his film. Until that has found its place, and where no film is there: waiting. */
   const filmed = (choice: Choice, playing: boolean): { seen: Seen; key: string; film: SpeakingFilm | null } | null => {
     const now = performance.now() / 1000, still = exact.current && !playing;
-    const seen = (f: SpeakingFilm, seconds: number) => ({ film: f, seen: { who: filmClip(f), seconds, share: 1, frame: f.place }, key: `film ${f.id}` });
+    const seen = (f: SpeakingFilm, seconds: number) => ({ film: f, seen: { who: choice.camera === "near" ? filmClip(f) : onHisBody(f), seconds, share: 1, frame: f.place }, key: `film ${f.id}` });
     if (choice.film && choice.second !== null) {
       const clip = filmClip(choice.film);
       if (still) clip.pause();
@@ -420,11 +427,10 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       const stage = geometry.stage.size;
       if (spokenFilms.length) loadFilms(t);
       const known = inFilms(spoken), choice = choose(films, {
-        t, playing: exact.current || (c.playing && !c.waiting), spoken: known, talks: !!spoken && !known, away: !films.stretches.some((s) => s.from <= t && t <= s.until) && (scene.pose !== "ready" || !!scene.movement),
-        asks: asking.active ? { board: !!asking.note && !noteRead } : null, button: lookAt !== null ? "board" : view, own,
-      }, wide);
+        t, playing: exact.current || (c.playing && !c.waiting), spoken: known, talks: !!spoken && !known, asks: asking.active, button: lookAt !== null ? "board" : view, own,
+      });
       const second = exact.current ? t : performance.now() / 1000;
-      const him = choice && choice.camera !== "alone" ? filmed(choice, c.playing) : null;
+      const him = choice && filmed(choice, c.playing);
       waiting.current = !!him && choice!.second === null;
       const inFilm = !!him?.film && choice!.second !== null;
       const want = him || choice ? (choice!.camera === "near" ? "close" : "board") : view !== "auto" ? view : own;
@@ -435,13 +441,6 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         behind.draw(ctx, camera, 3, `${then} ${counted(board, since)}`, (on) => drawBoard(on, room, geometry.stage, board, then, since, [], [0, 0]));
         const one = { ...him.seen, frame: through(camera, W, him.seen.frame), who: inFilm ? him.seen.who : onBody.put(him.seen.who, headOf(him.seen.who, geometry.poses.ready?.head), live) };
         change.draw(ctx, [one], him.key, "near", true, second);
-      } else if (choice?.camera === "alone") {
-        const { note, since } = noted.current, [left, top, wide] = BOARD, k = stage[0] / wide;
-        ctx.save();
-        ctx.setTransform(k, 0, 0, k, -left * k, -top * k);
-        drawBoard(ctx, room, geometry.stage, board, page, t, [], [0, 0], note && { note, seconds: (performance.now() - since) / 1000 });
-        ctx.restore();
-        change.forget();
       } else if (want === "close" && poses.face) {
         change.forget();
         closeUp.draw(ctx, [stage[0], stage[1]], { who: poses.face, seconds: 0, head: geometry.poses.face?.head ?? null }, mood.clip, live);
@@ -451,10 +450,10 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         const inPose = (who: unknown) => geometry.poses[Object.keys(poses).find((id) => poses[id] === who) ?? ""]?.head;
         let seen = (him ? [him.seen] : seenAt(scene, c.playing)).map((x) => ({ ...x, who: inFilm ? x.who : onBody.put(x.who, headOf(x.who, inPose(x.who)), live) }));
         let offset: [number, number] = him || (asking.active && asking.view) ? [0, 0] : scene.offset;
-        if (spokenFilms.length) { // he goes over softly from his film into the clip of a movement and back
-          const [x, y] = offset, all = seen.map((s) => ({ ...s, frame: [s.frame[0] + x, s.frame[1] + y, s.frame[2], s.frame[3]] as Seen["frame"] })), key = him?.key ?? `move ${scene.movement?.id ?? scene.pose}`;
+        { // he goes over softly from his film into the clip of a movement and back, and from one writing pose into the next: the camera stands still, so nothing of him may jump
+          const [x, y] = offset, all = seen.map((s) => ({ ...s, frame: [s.frame[0] + x, s.frame[1] + y, s.frame[2], s.frame[3]] as Seen["frame"] })), key = him?.key ?? (all[0] && Object.values(poses).includes(all[0].who as Still) ? "still" : `move ${scene.movement?.id ?? scene.pose}`);
           offset = [0, 0];
-          seen = [{ who: { ready: Promise.resolve(), draw: (on) => change.draw(on, all, key, "board", !!him, second) }, seconds: 0, share: 1, frame: [0, 0, stage[0], stage[1]] }];
+          seen = [{ who: { ready: Promise.resolve(), draw: (on) => change.draw(on, all, key, "board", !!him || scene.soft, second, him ? null : scene.tip) }, seconds: 0, share: 1, frame: [0, 0, stage[0], stage[1]] }];
         }
         drawBoard(ctx, room, geometry.stage, board, page, t, seen, offset, note && { note, seconds: (performance.now() - since) / 1000 });
       }
@@ -467,7 +466,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     };
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [geometry, board, moments, room, poses, sounds, lesson, view, lookAt, asking, speaks, face, onBody, closeUp, films, spokenFilms, wide, change, behind]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [geometry, board, moments, room, poses, sounds, lesson, view, lookAt, asking, speaks, face, onBody, closeUp, films, spokenFilms, change, behind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => face.dispose(), [face]);
   useEffect(() => () => {
@@ -475,6 +474,8 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       all.forEach((c) => c.dispose());
       all.clear();
     }
+    rest.current?.dispose();
+    rest.current = null;
     for (const s of sounds.values()) s.pause();
   }, [sounds]);
 
@@ -522,14 +523,14 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       }
     },
     films, /** For the test and for a film of the lesson: while it stands still, the page shows the very picture of this second. */
-    exactly: (on: boolean) => void (exact.current = on),
+    exactly: (on: boolean) => { exact.current = on; change.forget(); },
     /** What is in his films at this second has been found and cut out. */
     found: (t: number) => {
-      const choice = choose(films, { t, playing: true, spoken: null, talks: false, away: false, asks: null, button: view, own: "board" }, wide), film = choice?.film, m = sceneAt(geometry, board, moments, t).movement;
-      if (film) return filmClip(film).settled(choice.second ?? t % Math.max(1, film.seconds - 1));
-      return choice ? true : (m?.pieces ?? []).every((p) => { const c = clipFor(m!.id, p.from); return !c || c.settled(p.into); });
+      const choice = choose(films, { t, playing: true, spoken: null, talks: false, asks: false, button: view, own: "board" }), film = choice?.film, { movement: m, soft } = sceneAt(geometry, board, moments, t);
+      if (film) return onHisBody(film).settled(choice.second ?? t % Math.max(1, film.seconds - 1));
+      return choice || soft ? true : (m?.pieces ?? []).every((p) => { const c = clipFor(m!.id, p.from); return !c || c.settled(p.into); });
     },
-    filmsReady: () => Promise.all(spokenFilms.map((f) => filmClip(f).ready)),
+    filmsReady: () => Promise.all(spokenFilms.map((f) => onHisBody(f).ready)),
     drawn: (t: number) => seenAt(sceneAt(geometry, board, moments, t), false).filter((x) => x.share > 0).length,
     /** The clips of this second are loaded, and the page knows what is in them. */
     loaded: async (t: number) => {

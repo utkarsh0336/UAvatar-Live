@@ -248,7 +248,11 @@ def opens(file: Path) -> bool:
 
 # --- the steps ---
 def fill(ids: list[str] | None = None, shown: Callable[[str], None] = print) -> dict:
-    """The models into the Volume, by a function without a GPU."""
+    """The models into the Volume, by a function without a GPU. The licence of the model that is to be tested is asked here already: a container that only refuses costs cents too."""
+    from . import speaking
+
+    if speaking.MODEL["apt"] in (ids or FILL):
+        speaking.confirmed(speaking.MODEL["apt"])
     return cloud.cpu_step("fill " + ", ".join(ids or FILL), "fill", {"ids": ids or FILL}, shown)
 
 

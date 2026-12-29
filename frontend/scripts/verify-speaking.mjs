@@ -1,5 +1,5 @@
 /**
- * His speaking films in the running lesson, in real time: the film follows the sound, the camera cuts where a turn has no clip, and pause, question, back and the buttons work.
+ * His speaking films in the running lesson, in real time: the film follows the sound, the camera never moves, and pause, question, back and the buttons work.
  *
  *   REAL=<data folder> node scripts/verify-speaking.mjs [folder for pictures]      an avatar whose lesson has films (python -m trainer gpu films)
  *   PRACTICE=1 takes also practice films
@@ -34,13 +34,14 @@ try {
   const now = () => page.evaluate(() => ({ t: __teacher.t, camera: __teacher.camera, film: __teacher.film, asks: __teacher.asks }));
   const click = (name) => page.getByRole("button", { name, exact: true }).click();
   const { films, stretches, length } = await page.evaluate(() => ({ length: __lesson.length, films: __lesson.films.films.map((f) => ({ id: f.id, what: f.what, near: f.near })),
-    stretches: __lesson.films.stretches.map((s) => ({ begins: s.film.sentences.map((x) => x.at - s.starts + s.from), id: s.film.id, from: s.from, until: s.until, near: s.near, starts: s.starts })) }));
-  check("the lesson has speaking films", stretches.length > 0, stretches.map((s) => `${s.id} ${s.from.toFixed(1)}–${s.until.toFixed(1)} s ${s.near ? "near" : "at the board"}`).join(", "));
+    stretches: __lesson.films.stretches.map((s) => ({ begins: s.film.sentences.map((x) => x.at - s.starts + s.from), id: s.film.id, from: s.from, until: s.until, near: s.film.near, starts: s.starts })) }));
+  check("the lesson has speaking films", stretches.length > 0, stretches.map((s) => `${s.id} ${s.from.toFixed(1)}–${s.until.toFixed(1)} s ${s.near ? "head and chest, laid on his body" : "whole body"}`).join(", "));
   const silent = films.some((f) => f.what !== "speak");
 
   await wait(1500);
   let is = await now();
-  check("before the lesson begins he waits", (is.film?.key ?? "").startsWith("film") && !stretches.some((s) => is.film.key.startsWith(`film ${s.id}`)), is.film?.key);
+  if (!silent) console.log("      no films of waiting and listening here: what he does before the lesson and after it was not checked");
+  if (silent) check("before the lesson begins he waits", (is.film?.key ?? "").startsWith("film") && !stretches.some((s) => is.film.key.startsWith(`film ${s.id}`)), is.film?.key);
 
   // In real time: every picture of the page is asked how far the film is from the sound.
   const follow = async (from, seconds) => {
@@ -55,12 +56,13 @@ try {
       return out;
     }, seconds);
   };
-  const long = stretches.filter((s) => s.until - s.from > 4), first = long.find((s) => !s.near) ?? long[0], near = long.find((s) => s.near); // one of each camera
+  const long = stretches.filter((s) => s.until - s.from > 4), first = long.find((s) => !s.near) ?? long[0], near = long.find((s) => s.near); // one of each kind
   for (const s of [first, near].filter(Boolean)) {
     const seconds = Math.min(8, s.until - s.from - 0.6), seen = (await follow(Math.max(0, s.from - 1), seconds + (s.from > 1 ? 1 : 0))).filter((x) => x.t >= s.from && x.t < s.until);
+    check(`${s.id}: the camera stands still`, seen.every((x) => !x.camera || x.camera === "board"), [...new Set(seen.map((x) => x.camera || "as before"))].join(", "));
     const mine = seen.filter((x) => x.key.startsWith(`film ${s.id}`)), starts = (x) => s.begins.some((b) => x.t > b - 0.1 && x.t < b + 0.45); // a browser needs a moment to begin a sound
     const settled = mine.filter((x) => x.t > s.from + 1 && !starts(x)), begun = Math.max(0, ...mine.filter((x) => x.t > s.from + 1 && starts(x)).map((x) => Math.abs(x.apart))), far = settled.map((x) => Math.abs(x.apart)).sort((a, b) => a - b);
-    check(`${s.id}: his film is there from the cut on`, mine.length > 0 && mine[0].t - s.from < 0.35 && mine.length > 0.9 * seen.length, `${mine.length} of ${seen.length} pictures, the first at ${mine[0]?.t.toFixed(2)} s`);
+    check(`${s.id}: his film is there from its beginning on`, mine.length > 0 && mine[0].t - s.from < 0.35 && mine.length > 0.9 * seen.length, `${mine.length} of ${seen.length} pictures, the first at ${mine[0]?.t.toFixed(2)} s`);
     check(`${s.id}: the film is at most 0.04 s from the sound`, far.length > 5 && far[Math.floor(far.length * 0.95)] <= 0.04, `in the middle ${(settled.map((x) => x.apart).sort((a, b) => a - b)[Math.floor(settled.length / 2)] ?? NaN).toFixed(3)} s, 19 of 20 pictures within ${(far[Math.floor(far.length * 0.95)] ?? NaN).toFixed(3)} s, the worst ${far.at(-1)?.toFixed(3)} s, ${far.length} pictures`);
     check(`${s.id}: where a sentence begins, at most 0.15 s`, begun <= 0.15, `the worst ${begun.toFixed(3)} s`);
     const off = settled.filter((x) => Math.abs(x.apart) > 0.04);
@@ -113,27 +115,18 @@ try {
   is = await now();
   check("the button Board shows the board as before", is.camera !== "near", is.camera || "as before");
   await shot("5_board");
-  if (near) {
-    await page.evaluate((t) => __lesson.go(t, true), near.from + 1.5);
-    await wait(700);
-    is = await now();
-    check("the button Board in a sentence of camera 2 shows him beside the board, in step", is.camera === "board" && is.film?.key.endsWith("-board") && !/film (wait|listen)/.test(is.film.key) && Math.abs((is.film?.shows ?? 0) - (is.film?.wanted ?? 0)) < 0.15, `${is.film?.key || "as before"}, ${((is.film?.shows ?? 0) - (is.film?.wanted ?? 0)).toFixed(3)} s apart`);
-  }
   await page.evaluate((t) => __lesson.go(t, true), first.from + 2);
   await click("Close-up");
   await wait(500);
   is = await now();
   check("the button for the close-up shows him near, in his film", is.camera === "near" && is.film?.key.startsWith(`film ${first.id}`));
   await click("As the lesson says");
-  const cuts = await page.evaluate(() => {
-    const out = [];
-    for (const [a, b] of __lesson.films.alone) out.push(`${a.toFixed(1)}–${b.toFixed(1)}`);
-    return out;
-  });
-  console.log(`      the board without him: ${cuts.join(", ") || "never"} (movements without a clip that passed)`);
+  await wait(500);
+  is = await now();
+  check("as the lesson says: the one camera again", is.camera === "board" && is.film?.key.startsWith(`film ${first.id}`), is.camera);
   await follow(length - 2.5, 3.5);
   is = await now();
-  check("after the last sentence he goes on waiting", is.t >= length - 0.05 && (is.film?.key ?? "").startsWith("film"), `${is.t.toFixed(1)} s, ${is.film?.key}`);
+  if (silent) check("after the last sentence he goes on waiting", is.t >= length - 0.05 && (is.film?.key ?? "").startsWith("film"), `${is.t.toFixed(1)} s, ${is.film?.key}`);
   await shot("6_end");
   check("no errors in the page", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {
