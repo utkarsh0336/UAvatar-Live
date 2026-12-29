@@ -1,7 +1,7 @@
 // Checks what Sofia understands and whether she repeats herself. No browser, no microphone, no network: about a second.
 // Usage: node scripts/verify-sofia-brain.mjs [--all]    (--all prints every sentence with the meaning she found)
 import { existsSync, readFileSync } from "node:fs";
-import { createMind, sense, think, SECTIONS } from "../public/assets/sofia/v1/brain.js";
+import { createMind, sense, think, SECTIONS, LIVE_CUES } from "../public/assets/sofia/v1/brain.js";
 import { LINES } from "../public/assets/sofia/v1/lines.js";
 
 let failed = 0;
@@ -12,6 +12,12 @@ const check = (name, ok, detail = "") => {
 
 // 1. What visitors say, in many ways. Left: the meaning in brain.js; ">" marks a page or a part of the page that must open.
 const SAID = {
+  about_1: ["what is UAvatar all about"],
+  about_2: ["who are you building this for"],
+  today_1: ["what works today"],
+  isnt_2: ["is UAvatar an app"],
+  page_1: ["what can I find on this page"],
+  nancy_me: ["what is the difference between you and Nancy"],
   hello: ["hi", "hello", "hey Sofia", "good morning", "namaste", "hello there"],
   back: ["I'm back", "it's me again"],
   fine: ["how are you", "how are you doing today", "how's it going", "and you?", "what about you", "kaisi ho", "how do you feel", "I'm good, how are you?"],
@@ -172,6 +178,10 @@ check('"hmm, okay" is understood', !has(last(["what is UAvatar", "hmm okay"]), /
 check("a page order opens the page", last(["open the avatar page"]).open === "select" && last(["start a call with Nancy"]).open === "call");
 check('"stop. How much does it cost?": the question counts', has(last(["stop, how much does it cost"]), /^price_1/));
 {
+  const farewell = createMind({ random: () => 0 });
+  spoken(farewell, "what is your favorite book");
+  const goodbye = spoken(farewell, "goodbye");
+  check("goodbye after a favourite still ends the talk", goodbye.end && goodbye.play[0].startsWith("bye_"), goodbye.play.join());
   const m = createMind({ random: () => 0 });
   spoken(m, "how much");
   m.interrupted({ id: "price_1", at: 1, rest: [] });
@@ -182,6 +192,11 @@ check('"stop. How much does it cost?": the question counts', has(last(["stop, ho
 check("first guess and final words of one sentence have the same sense", sense("what does it cost") === sense("What does it cost?") && sense("what is you avatar") === sense("What is UAvatar?"));
 
 // 4. Everything she can choose has a text and a recording.
+const reserved = [LIVE_CUES.explanation, ...LIVE_CUES.thinking];
+check("all six thinking clips and the server explanation have distinct recordings",
+  new Set(reserved).size === 7 && reserved.every(id => LINES[id]));
+check("the prepared guide never promises live generation", Object.values(SAID).flat().every(t =>
+  !talk([t]).said.some(id => reserved.includes(id))));
 const own = JSON.parse(readFileSync(new URL("./sofia/lines.json", import.meta.url), "utf8")), ids = Object.keys(own);
 const source = readFileSync(new URL("../public/assets/sofia/v1/brain.js", import.meta.url), "utf8");
 const missing = ids.filter((id) => !LINES[id] || !existsSync(new URL(`../public/assets/sofia/v1/v/${id}.mp3`, import.meta.url)));

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Sofia • UAvatar-Live</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin:0; background:#f8f6f1; color:#142f2d; font:16px/1.5 "Segoe UI",sans-serif }
+  main { max-width:1200px; padding:30px 5vw; margin:auto }
+  header, footer, .now { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px }
+  header { border-bottom:1px solid #ccd3ca; padding-bottom:19px }
+  header strong { font-weight:700; letter-spacing:.025em }
+  header span, footer, small { font-size:14px; color:#4c605c }
+  h1 { font:normal clamp(58px,7vw,92px)/1.1 Georgia,serif; letter-spacing:-.04em; margin:26px 0 }
+  .layout { display:grid; grid-template-columns:1.8fr 1fr; gap:clamp(24px,4vw,56px); align-items:start }
+  figure { margin:0 }
+  .portrait { aspect-ratio:16/9; position:relative; overflow:hidden; border-radius:14px; background:#e6ddd4 }
+  img { width:111%; position:absolute; bottom:0; left:-5.5% }
+  .now { margin:17px 0 7px }
+  audio { width:100% }
+  h2 { font-size:21px; margin:0 0 4px; font-weight:600 }
+  p { color:#4c605c; margin:0 0 18px }
+  button { display:flex; align-items:center; gap:12px; width:100%; border:0; border-bottom:1px solid #d0d7cd;
+    padding:15px 10px; text-align:left; font:inherit; color:inherit; background:none; cursor:pointer }
+  button::before { content:""; border:6px solid transparent; border-left:9px solid; margin-left:6px }
+  button:hover { background:#e4ebe4 }
+  button[aria-pressed=true] { color:white; background:#205849; border-color:transparent; border-radius:7px }
+  button:focus-visible { outline:3px solid #99520d; outline-offset:2px }
+  footer { margin-top:40px; padding-top:15px; border-top:1px solid #ccd3ca }
+  a { color:inherit; text-underline-offset:3px }
+  @media(max-width:800px) { .layout { grid-template-columns:1fr } main { padding:20px } h1 { margin:19px 0 } }
+</style>
+<main>
+  <header><strong>UAvatar-Live</strong><span>AI avatar &nbsp; / &nbsp; Offline preview</span></header>
+  <h1>Sofia</h1>
+  <div class="layout">
+    <figure>
+      <div class="portrait"><img src="../../public/assets/sofia/v1/img/poster.jpg" alt="Sofia, a fictional AI avatar"></div>
+      <figcaption class="now"><strong id="label" aria-live="polite">Hello, Sofia</strong><small>Supertonic 3 · Voice 2</small></figcaption>
+      <audio controls preload="metadata" src="../../public/assets/sofia/v1/v/hi_1.mp3" aria-labelledby="label"></audio>
+    </figure>
+    <section>
+      <h2>Listen to Sofia</h2>
+      <p>Choose a question to hear a prepared reply. The portrait stays still in this preview.</p>
+      <button aria-pressed="true" data-id="hi_1">Hello, Sofia</button>
+      <button aria-pressed="false" data-id="what_1">What is UAvatar?</button>
+      <button aria-pressed="false" data-id="real_1">Are you a real person?</button>
+      <button aria-pressed="false" data-id="teachers_1">How do AI teachers work?</button>
+      <button aria-pressed="false" data-id="price_1">What does it cost?</button>
+      <button aria-pressed="false" data-id="privacy">Do you save our conversation?</button>
+    </section>
+  </div>
+  <footer><span>For the moving avatar, open the home page and choose “Talk to Sofia live”.</span>
+    <a href="../../public/assets/sofia/v1/credits.html">Credits and licences</a></footer>
+</main>
+<script>
+  const audio = document.querySelector('audio');
+  const label = document.getElementById('label');
+  const buttons = document.querySelectorAll('button[data-id]');
+  for (const button of buttons) button.onclick = () => {
+    for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+    label.textContent = button.textContent;
+    audio.src = '../../public/assets/sofia/v1/v/' + button.dataset.id + '.mp3';
+    audio.play().catch(error => {
+      if (error.name !== 'AbortError') label.textContent = 'Press play below or check the downloaded audio files.';
+    });
+  };
+</script>
+</html>

@@ -30,8 +30,21 @@
   height: calc(100% + var(--up) + var(--down));
   object-fit: cover;
 }
+.sofia__body {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.sofia__body img {
+  height: 106.6667%;
+  width: auto;
+  max-width: none;
+  flex: none;
+}
 /* The still picture stays in front until the live face is drawn, then it melts into it. */
 .sofia__still {
+  will-change: opacity;
   pointer-events: none;
 }
 .sofia__still[data-shown="false"] {
@@ -343,8 +356,8 @@ html:has(.sofia-window[open]) {
   content: "";
   position: absolute;
   inset: auto 0 0;
-  height: 56%;
-  background: linear-gradient(rgba(26, 11, 61, 0), rgba(26, 11, 61, 0.55) 50%, rgba(26, 11, 61, 0.92));
+  height: 37%;
+  background: linear-gradient(transparent, rgba(26, 11, 61, 0.12) 34%, rgba(26, 11, 61, 0.88));
   pointer-events: none;
 }
 .sofia__chip {
@@ -505,4 +518,44 @@ html:has(.sofia-window[open]) {
   .sofia[data-place="corner"] .sofia__caption {
     max-height: 2.8em;
   }
+}
+
+/* The same canvas and audio graph stay mounted throughout the call. */
+.sofia[data-place="corner"] .sofia__caption {
+  background: rgba(18, 10, 38, 0.78);
+  border-radius: 6px;
+  padding: 0 5px;
+  max-height: 2.8em;
+  overflow: hidden;
+}
+.sofia[data-place="corner"] .sofia__bar { gap: 4px; }
+.sofia[data-place="corner"] .sofia__button { width: 36px; height: 36px; flex: none; }
+.sofia[data-place="corner"] .sofia__input { padding-inline: 9px; }
+.sofia[data-place="corner"] .sofia__wait { pointer-events: none; font-size: 13px; }
+.sofia[data-place="corner"] .sofia__foot { z-index: 3; }
+@media (max-width: 420px) {
+  .sofia[data-place="corner"] .sofia__foot { left: 126px; right: 6px; bottom: 7px; }
+  .sofia[data-place="corner"] .sofia__button { width: 32px; }
+  .sofia[data-place="corner"] .sofia__input { padding-inline: 5px; font-size: 16px; }
+}
+@media (min-width: 821px) and (min-aspect-ratio: 4/3) {
+  .sofia-window { padding: 0; }
+  .sofia-window__panel {
+    grid-template: auto 1fr / minmax(0, 1fr) clamp(270px, 24vw, 360px);
+    border: 0; border-radius: 0;
+  }
+  .sofia-window__middle { grid-area: 1 / 1 / 3 / 2; margin: 0; }
+  .sofia-window__frame { height: 100cqh; width: 100cqw; border-radius: 0; }
+  .sofia-window__head { grid-area: 1 / 2; flex-wrap: wrap; padding: 16px; gap: 8px; }
+  .sofia-window__foot { grid-area: 2 / 2; align-self: end; padding: 16px; min-width: 0; overflow-y: auto; max-height: 100%; }
+  .sofia-window__controls { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .sofia-window__foot .sofia__bar { width: 100%; min-width: 0; }
+  .sofia[data-place="window"] .sofia__caption { max-height: 4.2em; }
+}
+
+.sofia[data-film="rehearsal"] .sofia__body { visibility: hidden; }
+.sofia[data-film="rehearsal"] .sofia__film { top: 0; height: 100%; object-fit: cover; }
+.sofia[data-film="rehearsal"]::before {
+  content: "3D rehearsal"; position: absolute; inset: 48px auto auto 8px; z-index: 2;
+  color: white; background: #211336ce; padding: 3px 8px; font-size: 11px; border-radius: 8px;
 }

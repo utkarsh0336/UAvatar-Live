@@ -30,6 +30,12 @@ const OPEN = /\b(open|show|get me to|go|take|see|visit|navigate|bring|move|switc
 
 // Questions and their answers. The number is how sure the words make us.
 const ANSWERS = [
+  ['today_1', 9, /\bwhat (works|can i (use|try)) (here )?(today|right now)\b/],
+  ['about_1', 9, /\bwhat is uavatar( live)? (all )?about\b/],
+  ['about_2', 9, /\bwho (are you building|do you build) (this|uavatar) for\b/],
+  ['isnt_2', 9, /\bis uavatar (an app|finished)\b/],
+  ['page_1', 9, /\bwhat can i (find|read) on (this|the home) page\b/],
+  ['nancy_me', 9, /\b(difference between|compare) (you|sofia) and nancy\b/],
   // --- leading the talk
   ['hear', 9, /\b(can|do|could) you (still )?hear( me)?\b|\bare you (there|listening|still there)\b|\bhear me\b|\bhello hello\b/],
   ['volume', 9, /\b(can not|do not|could not|barely|hardly) hear you\b|\b(speak|talk) (up|louder)\b|\blouder\b|\bvolume\b|\btoo quiet\b/],
@@ -156,11 +162,19 @@ export const sense = (text) => { const r = think(text); return [r.say, r.open, r
 
 // ---------- what she can say
 // All the lines for one meaning. She goes through them without saying one twice; the lines of an inner list come in any order. Every other meaning has one line with the same name.
+// These clips describe server-generated replies. Never serve them as
+// ordinary answers while the guide is using only the prepared library.
+export const LIVE_CUES = Object.freeze({
+  explanation: 'made_1',
+  fallback: Object.freeze(['busy_live', 'crisis_live', 'safe_live', 'advice_live', 'unsure_live']),
+  thinking: Object.freeze(['think_1', 'think_2', 'think_3', 'think_4', 'think_5', 'think_6']),
+});
+
 const SETS = {
   hi: [['hi_1', 'hi_time']], back: [['back_1', 'back_2']], hello: [['hello_1', 'hello_2', 'hello_3']], fine: [['fine_1', 'fine_2'], 'fine_3'], glad: [['glad_1', 'glad_2']], sad: ['sad_1', 'sad_2'], hear: ['hear_1', ['hear_2', 'hear_3']],
   wait: [['wait_1', 'wait_2', 'wait_3']], goon: [['goon_1', 'goon_2', 'goon_3']], else: [['else_1', 'else_2', 'else_3', 'else_4']], no: [['no_1', 'no_2', 'no_3']], wow: [['wow_1', 'wow_2', 'wow_3']], thanks: [['thanks_1', 'thanks_2', 'thanks_3']],
   nice: [['nice_1', 'nice_2', 'nice_3']], rude: ['rude_1', 'rude_2'], sorry: [['sorry_1', 'sorry_2']], bye: [['bye_1', 'bye_2', 'bye_3']], joke: [['joke_1', 'joke_2', 'joke_3', 'joke_4'], 'joke_end'], name: [['name_1', 'name_2']],
-  me: [['me_1', 'me_2']], real: [['real_1', 'real_2'], 'real_3'], what: [['what_1', 'what_2'], 'what_3'], how: [['how_1', 'how_2']], nancy: ['nancy_1', 'nancy_2'], teachers: ['teachers_1', 'teachers_2'], who: ['who_1', 'who_2'], when: ['when_1', 'when_2'],
+  me: [['me_1', 'me_2']], real: [['real_1', 'real_2'], 'real_3', 'isnt_1'], what: [['what_1', 'what_2'], 'what_3'], how: [['how_1', 'how_2']], nancy: ['nancy_1', 'nancy_2'], teachers: ['teachers_1', 'teachers_2', 'teachers_3'], who: ['who_1', 'who_2'], when: ['when_1', 'when_2'],
   price: ['price_1', 'price_2'], language: ['language_1', 'language_2'], help: [['help_1', 'help_2']], select: [['select_1', 'select_2']], create: ['create_1', 'create_2'], planned: ['planned_1', 'planned_2'], home: [['home_1', 'home_2']], down: [['down_1', 'down_2']], any: [['any_1', 'any_2']],
   unknown: [['u_1', 'u_2', 'u_3', 'u_4', 'u_5', 'u_6', 'u_7']], again: [['again_1', 'again_2', 'again_3']],
 };
@@ -173,7 +187,7 @@ const MORE = {
   brain: ['brain', 'face', 'tech'], face: ['face', 'tech', 'brain'], tech: ['tech', 'face', 'brain'], maker: ['maker', 'tech', 'vision'], vision: ['vision', 'teachers'], why: ['why', 'vision', 'biz'], privacy: ['privacy', 'brain'], interrupt: ['interrupt', 'face'], joke: ['joke'], story: ['story', 'joke'], language: ['language', 'who'],
 };
 // Her own questions, what a "yes" to each of them brings, and after which answers they fit.
-const ASKS = { q_what: 'what', q_how: 'how', q_nancy: 'nancy', q_call: 'call', q_call2: 'call', q_select: 'select', q_teach: 'teachers', q_board: 'board', q_quest: 'questions', q_own: 'custom', q_create: 'create', q_time: 'time', q_tour: 'tour', q_face: 'face', q_joke: 'joke' };
+const ASKS = { page_1: 'tour', q_what: 'what', q_how: 'how', q_nancy: 'nancy', q_call: 'call', q_call2: 'call', q_select: 'select', q_teach: 'teachers', q_board: 'board', q_quest: 'questions', q_own: 'custom', q_create: 'create', q_time: 'time', q_tour: 'tour', q_face: 'face', q_joke: 'joke' };
 const ANY = ['q_what', 'q_nancy', 'q_teach', 'q_tour', 'q_face', 'q_how', 'q_own', 'q_joke'];
 const NEXT = {
   what: ['q_how', 'q_teach', 'q_nancy'], avatar: ['q_face', 'q_what'], how: ['q_tour', 'q_nancy'], whocan: ['q_select', 'q_nancy'], nancy: ['q_call', 'q_call2'], nancy_call: ['q_call', 'q_call2'], nancy_real: ['q_call2', 'q_face'], biz: ['q_nancy', 'q_own'], demo: ['q_nancy'], teachers: ['q_board', 'q_quest'], noa: ['q_board', 'q_quest'], eitan: ['q_quest', 'q_board'], board: ['q_quest'], questions: ['q_board', 'q_own'],
@@ -232,6 +246,8 @@ export function createMind({ random = Math.random, hour = () => new Date().getHo
     if (r.say === 'goon' && broken) return { play: [pick('goon')], resume: broken };
     // "Stop. How much does it cost?" and "No, that is not what I asked. Open the first page.": the rest counts
     const rest = s.replace(LEAD, ' '); if (rest !== s && rest.trim().split(' ').length > 1) { const q = think(rest); if (!['unknown', 'again', 'hello'].includes(q.say) || (q.say === 'unknown' && rest.trim().split(' ').length > 3 && ['hello', 'thanks', 'wow', 'glad'].includes(r.say))) r = q; }
+    // A short goodbye ends the call even when we just asked a question.
+    if (r.say === 'bye') return { play: [pick('bye')], end: true };
     if (offer && (YES.test(s) || r.say === 'goon' || (r.say === 'more' && !broken))) return accept(offer);
     if (implied && SURE_YES.test(s)) return accept(implied);
     if (NO.test(s) && !(hope === 'mood' && /\bi am (good|fine)\b/.test(s))) { S.calm = S.turn + 3; return offer || S.last.startsWith('q_') ? plan(pick('no')) : /^any_|^thanks_|^else_/.test(S.last) ? { ...plan(pick('bye')), end: true } : plan(pick('no')); }
@@ -248,11 +264,10 @@ export function createMind({ random = Math.random, hour = () => new Date().getHo
     if (r.open) return go(r.open);
     if (r.section) { S.main = [r.say]; return { ...plan(r.say), section: r.section }; }
     if (r.say === 'tour') return tour();
-    if (r.say === 'bye') return { play: [pick('bye')], end: true };
     if (['down', 'up', 'next'].includes(r.say)) return { ...plan(...(r.say === 'down' ? [pick('down')] : [])), move: r.say };
     if (r.say === 'fine' && /\bi am (\w+ )?(good|fine|great|well|okay|ok)\b|^ (good|fine|great|very well)\b/.test(s)) return plan('fine_4');
     if (r.say === 'unknown' && s.trim().split(' ').length < 3 && S.lost < 2) r = { ...r, say: 'again' };                  // one or two words that make no sense: probably not heard well
-    if (r.say === 'unknown' || r.say === 'again') { if (r.say === 'again' && ++S.lost % 3 === 0) return plan('again_4', ...ask('okay')); const id = pick(r.say); S.main = [id]; return plan(id, ...(r.say === 'again' ? [] : ask('unknown'))); }
+    if (r.say === 'unknown' || r.say === 'again') { if (r.say === 'again' && ++S.lost % 3 === 0) return { ...plan('again_4', ...ask('okay')), openQuestion: true }; const id = pick(r.say); S.main = [id]; return { ...plan(id, ...(r.say === 'again' ? [] : ask('unknown'))), openQuestion: true }; }
     S.lost = 0; if (r.more && MORE[r.say] && S.told.includes(r.say)) return deeper(r.say);
     if (r.say === 'thanks') { S.main = [pick('thanks')]; return plan(...S.main, ...(was('any_1') || was('any_2') ? [] : [mark(pick('any'))])); }
     return tell(r.say);
@@ -260,6 +275,8 @@ export function createMind({ random = Math.random, hour = () => new Date().getHo
   return {
     // The first words of a talk.
     greet() { const id = pick(S.talks++ ? 'back' : 'hi'); S.main = [id]; return plan(id); },
+    reset() { S.main = []; S.cut = null; S.last = ''; S.offer = S.implied = null; S.expect = ''; S.topic = ''; before = null; },
+    remembered(ids) { S.main = [...ids]; S.offer = S.implied = null; S.expect = ''; S.lost = 0; },
     interrupted(at) { S.cut = at; },                   // where she was when the visitor spoke
     begins(id) { S.last = id; mark(id); S.offer = ASKS[id] || null; S.implied = IMPLIED[id] || null; S.expect = EXPECT[id] || ''; },   // she starts to say this line
     asks: (id) => !!ASKS[id],                          // is this line one of her own questions?

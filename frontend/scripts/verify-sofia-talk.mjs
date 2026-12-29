@@ -6,7 +6,7 @@
 import { chromium } from "playwright-core";
 import { visitor } from "./sofia/visitor.mjs";
 
-const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5173/?session=preview";
+const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5290/?session=preview";
 const only = process.argv[2] ?? "";
 
 const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
@@ -18,6 +18,8 @@ async function talk(name, run) {
   const page = await ctx.newPage(), errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.route("**/faces/*", (r) => r.abort());
+  // This suite tests the default, offline guide. verify-sofia-live exercises the optional stream.
+  await page.route("**/api/sofia/ask", (r) => r.fulfill({ json: { live: false } }));
   await page.route("**/api/access", (r) => r.fulfill({ json: { required: false, ok: true, video_replies: false } }));
   const v = {
     page,

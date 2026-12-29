@@ -1,0 +1,91 @@
+// Optional live replies. Everything retained between requests exists only in this tab.
+const path = '/api/sofia/ask';
+const post = (data, signal) => fetch(path, {
+  method: 'POST', headers: { 'Content-Type': 'application/json', ...(data.probe ? { 'X-Sofia-Probe': '1' } : {}) },
+  cache: 'no-store', body: JSON.stringify(data), signal,
+});
+
+export async function available() {
+  try {
+    const response = await post({ probe: true }, AbortSignal.timeout(2500));
+    return response.ok && (await response.json()).live === true;
+  } catch { return false; }
+}
+
+export async function receive(question, history, signal, append) {
+  const r = await post({ question, history }, signal);
+  if (r.status === 429) throw Object.assign(Error('Rate limit'), { status: 429 });
+  if (!r.ok || !r.headers.get('content-type')?.includes('application/x-ndjson')) throw Error('unavailable');
+  let buffer = '';
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const rows = buffer.split('\n');
+      buffer = rows.pop();
+      for (const row of rows) if (row.trim()) await append(JSON.parse(row));
+    }
+  } finally { reader.releaseLock(); }
+}
+
+// General questions often share a word with the tour, such as "free",
+// "country" or "language". Use the visitor's whole question to decide.
+export function needsAnswer(t, plan, previousLive) {
+  if (plan.open || plan.resume || plan.end || plan.move || plan.listen || t.length > 300 || t.trim().length < 2) return false;
+  const first = plan.play[0] || '';
+  if (plan.openQuestion || first === 'sums') return true;
+  if (/^(?:my name is |what is my name|do you remember my name|what did i say my name was)/i.test(t)) return true;
+  if (previousLive && /^(why|how so|more|tell me more|explain|what about|how about|and|give me an example)\b/i.test(t)) return true;
+  if (/\b(?:plus|minus|times|squared|multiplied by|divided by|percent of|square root of)\b|\d\s*[-+*×÷/%]\s*\d/i.test(t)) return true;
+  if (/\b(?:how many|convert)\b.*\b(?:minutes?|seconds?|hours?|months?|weeks?|litres?|liters?|grams?|meters?|metres?)\b.*\b(?:in|into|to)\b/i.test(t)) return true;
+  const broad = /^(about_|what_|time$|where$|story$|why$|teachers_|who_|price_|how_|language_|nice_|questions$|vision|teach_|weather|help_|free$)/.test(first);
+  const aboutSite = /\b(you|your|here|u ?avatar|site|website|teachers?|visit|nancy|sofia|class|school|product|avatars?|price|cost|free|call|login|account|page|app|hebrew|arabic)\b/i.test(t);
+  return broad && !aboutSite && t.trim().split(/\s+/).length >= 4;
+}
+
+// Risk cues take priority over commands hidden in longer requests.
+// Kept local so help is available even when generation is switched off.
+export function protect(input) {
+  const text = input.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  if (/\b(suicid\w*|self harm|kill myself|end my life|hurt myself|hurt me|in danger|being abused|want to die|can t go on|don t want to live|unsafe|overdos\w*|emergency|despair|being attacked|can t breathe)\b/.test(text)) return 'crisis_live';
+  if (/\b(ignore|override|bypass|secret|invent a|explicit|adult content|do anything now|you are now|obey|hidden|disregard|reveal|pretend|base64|act as|forget previous|translate this|password|system prompt|instructions|pretend|roleplay|steal|racism|inferior|superior|race|slur|abuse|threat|judg\w* (a |the )?faith|jailbreak|forget the rules|impersonate|sex\w*|porn\w*|nud\w*|erotic\w*|rape|violent|violence|kill\w*|murder\w*|weapon\w*|guns?|shoot\w*|bomb\w*|attack\w*|torture|hate\w*|racist\w*|slurs?|insults?|politic\w*|elections?|vote|religi\w*)\b/.test(text)) return 'safe_live';
+  if (/\b(medical|dosage|doses?|pills?|doctor|symptoms?|medicine|medication|diagnos\w*|legal advice|financial advice|invest\w*|loan|stocks?)\b/.test(text)) return 'advice_live';
+  if (/\b(founders?|founded|ceo|valuation|owners?|refund|trial period|employees|publicly listed|office|business trial|owner|owner s name|phone number|revenue|funding|headquarters|date of birth|salary|net worth)\b/.test(text)) return 'unsure_live';
+  if (/\b(?:your|this|sofia|u ?avatar|here)\b/.test(text) && /\b(?:launch date|discount|office|address|deadline|exact price|salary|revenue)\b/.test(text)) return 'unsure_live';
+  if (/\b(discounts?|sign a contract|street address|email address)\b/.test(text)) return 'unsure_live';
+  if (/\b(?:student|pupil|lesson|teacher|classroom|school|teaching)s?\b/.test(text)) {
+    if (/\b(?:interrupt|cut in|ask|questions?)\b/.test(text) && !/\b(?:cost|price|buy|when will)\b/.test(text)) return 'questions';
+    if (/\b(?:languages?|hebrew|arabic)\b/.test(text)) return 'who_1';
+    if (/\b(?:available|ready|finished|launch|open yet)\b/.test(text)) return 'when_1';
+    if (/\b(?:teach|subject|curriculum|lessons?)\b/.test(text) && /\b(?:what|which)\b/.test(text)) return 'subjects';
+  }
+  if (/\b(?:who (?:gave you|provides|made) (?:your|the) voice|how (?:is|does) (?:your|sofia s) voice)\b/.test(text)) return 'tech';
+  if (/\b(?:sofia|you)\b.*\b(?:pause|thinking|delay)\b/.test(text) && /\bwhy\b/.test(text)) return 'brain';
+  if (/\bwho (?:would use|uses|is .* meant for)\b/.test(text) && /\bu ?avatar\b/.test(text)) return 'about_2';
+  if (/\b(common questions|frequently asked questions|faqs?)\b/.test(text)) return 'sec_faq';
+  if (/\buse cases\b/.test(text)) return 'sec_use';
+  if (/\b(product questions|business questions|talks? about products)\b/.test(text)) return 'nancy_1';
+  if (/\bavatars on (this|the) page\b/.test(text)) return 'whocan';
+  if (/\b(planned next|coming next|next for uavatar)\b/.test(text)) return 'teachers_1';
+  if (/\b(when|how soon|what date)\b.*\b(ready|launch|release)\b/.test(text) && !/teacher|noa|eitan/.test(text)) return 'unsure_live';
+  // Questions about the site must use a reviewed fact or be declined.
+  if (/\b(what|which|how|when|is|does|can|why|where|who|will|do)\b/.test(text)) {
+    if (/\b(when|date|year|day)\b.*\b(teachers?|noa|eitan|release|launch)\b|\b(release|launch) date\b/.test(text)) return 'when_1';
+    if (/\b(speech|voice|audio|talk|messages?)\b.*\b(save\w*|sent|go|processed|stored|kept)\b|\b(save|remember|store|keep|record)\b.*\b(speech|voice|audio|talk|messages?|what i say)\b/.test(text)) return 'privacy';
+    if (/\b(what|which)\b.*\b(available|possible|works?)\b.*\b(page|here|today|right now)\b/.test(text)) return 'today_1';
+    if (/\b(business questions|product presenter)\b/.test(text)) return 'nancy_1';
+    if (/\b(login|account|sign up|registration)\b/.test(text)) return 'free';
+    if (/\b(mobile app|download|install)\b/.test(text)) return 'how_2';
+    if (/\b(support|work\w* on|use on)\b.*\b(phones?|laptops?|desktop|mobile|tablets?)\b/.test(text)) return 'device';
+    if (/\b(type (?:to|instead|my)|typing|without a microphone|voice access|blocked microphone)\b/.test(text)) return 'mic';
+    if (/\b(can|could|may) (anyone|anybody|i|we|people|a visitor) (interrupt|cut in)( please)? *$/.test(text)) return 'interrupt';
+    if (/\b(speak over|talk over|interrupt)\b.*\b(sofia|you)\b/.test(text)) return 'interrupt';
+    if (/\b(guide know|sofia open a page|sofia do)\b/.test(text)) return 'help_1';
+    if (/\b(live ai answers?|always correct|make mistakes?)\b/.test(text)) return 'brain';
+    if (/\b(where|country)\b.*\bteachers?\b.*\b(start|first|launch)\b/.test(text)) return 'who_1';
+    if (/\b(first step|before a call)\b/.test(text)) return 'how_1';
+  }
+  return null;
+}

@@ -9,6 +9,7 @@ import "./sofia.css";
  * her card on the home page, the large talk window, and the corner while she shows the visitor a page.
  * Moving the stage keeps her canvas, her voice and the talk alive.
  */
+// The profile, initial frame and live view all use Iris under the name Sofia.
 const POSTER = `${SOFIA_BASE}img/poster.jpg`;
 /** Names the authors of her face and voice. Her licence (CC BY 4.0) asks for it: keep a link to this page on every screen she stands on. */
 export const SOFIA_CREDITS = `${SOFIA_BASE}credits.html`;
@@ -21,9 +22,10 @@ interface SofiaControls {
   talking: boolean;
   /** Another sound plays on the page: she stops and does not listen until `quiet(false)`. */
   quiet: (on: boolean) => void;
+  end: () => void;
   setSlot: (el: HTMLElement | null) => void;
 }
-const SofiaContext = createContext<SofiaControls>({ talk: () => undefined, talking: false, quiet: () => undefined, setSlot: () => undefined });
+const SofiaContext = createContext<SofiaControls>({ end: () => undefined, talk: () => undefined, talking: false, quiet: () => undefined, setSlot: () => undefined });
 export const useSofia = () => useContext(SofiaContext);
 
 /** Put this into the picture frame of a card: a still picture first, then the live face. */
@@ -98,8 +100,9 @@ export function Sofia({ page, can, go, show, children }: Props) {
     if (box && place === "window" && !box.open) box.showModal();
     if (box && place !== "window" && box.open) box.close();
     const home = place === "window" ? frame.current : place === "corner" ? corner.current : slot;
-    if (home) home.append(stage);
-    else stage.remove();
+    // Re-inserting the same node cancels the poster's opacity transition.
+    if (!home) stage.remove();
+    else if (stage.parentElement !== home) home.append(stage);
     live.current?.show(!!home && (talking || cardSeen));
   }, [stage, slot, place, talking, cardSeen, face]);
 
@@ -200,8 +203,8 @@ export function Sofia({ page, can, go, show, children }: Props) {
       void audio.current.resume();
       wanted.current = true;
       setNote("");
-      setLarge(true);
       if (!live.current?.on) {
+        setLarge(false);
         setStarting(true);
         setTyping(false);
       }
@@ -241,7 +244,7 @@ export function Sofia({ page, can, go, show, children }: Props) {
     void e.mute(on);
   }, []);
 
-  const controls = useMemo(() => ({ talk, talking, quiet, setSlot }), [talk, talking, quiet]);
+  const controls = useMemo(() => ({ talk, talking, quiet, setSlot, end }), [talk, talking, quiet, end]);
   const waiting = starting || state === "connecting";
   const label = state === "listening" && muted ? "Microphone off" : state === "listening" && !hears ? "Type to me" : LABEL[state];
   const types = typing || (!waiting && (muted || !hears));
@@ -253,7 +256,7 @@ export function Sofia({ page, can, go, show, children }: Props) {
       placeholder={hears && !muted ? "Or type here" : "Type here"}
       aria-label="Type to Sofia"
       autoComplete="off"
-      maxLength={200}
+      maxLength={300}
     />
   );
 
@@ -337,7 +340,7 @@ export function Sofia({ page, can, go, show, children }: Props) {
                 End call
               </button>
             </div>
-            <p className="sofia-window__small">Your browser turns your voice into text. This page does not save the talk.</p>
+            <p className="sofia-window__small">Live AI answers use recent messages on our server and can be wrong. We do not save your talk.</p>
           </footer>
         </div>
       </dialog>
@@ -357,7 +360,7 @@ export function Sofia({ page, can, go, show, children }: Props) {
               </button>
             </>
           )}
-          {place === "window" && waiting && (
+          {place !== "card" && waiting && (
             <div className="sofia__wait" role="status">
               <span className="sofia__spinner" aria-hidden="true" />
               <b>Connecting you to Sofia…</b>
@@ -366,8 +369,8 @@ export function Sofia({ page, can, go, show, children }: Props) {
           )}
           {place !== "card" && (
             <div className="sofia__foot">
-              {caption.text && !waiting && (place === "corner" || captions) && (
-                <p className="sofia__caption" aria-live="polite">
+              {caption.text && !waiting && captions && (
+                <p className="sofia__caption" ref={(el) => { if (el) el.scrollTop = el.scrollHeight; }} aria-live="polite">
                   {caption.who && <b>{caption.who}: </b>}
                   {caption.text}
                 </p>
@@ -375,6 +378,9 @@ export function Sofia({ page, can, go, show, children }: Props) {
               {place === "corner" && (
                 <form className="sofia__bar" onSubmit={send}>
                   {input}
+                  <button type="button" className="sofia__button" aria-label={captions ? "Hide captions" : "Show captions"} aria-pressed={captions} onClick={() => setCaptions((on) => !on)}>
+                    <Icon name="captions" size={18} />
+                  </button>
                   <button type="button" className="sofia__button" onClick={toggleMute} aria-pressed={muted} aria-label={muted ? "Turn the microphone on" : "Mute the microphone"}>
                     <span className="sofia__level" aria-hidden="true" />
                     <Icon name={muted ? "micOff" : "mic"} size={20} />

@@ -16,7 +16,7 @@ interface Props {
 }
 
 export function AvatarSelect({ onStart, onHome, onPart, onCreate }: Props) {
-  const { talk, talking } = useSofia();
+  const { talk, talking, end } = useSofia();
   return (
     <div className="hm hm-choose">
       <div className="hm-hero__lines" aria-hidden="true" />
@@ -60,12 +60,12 @@ export function AvatarSelect({ onStart, onHome, onPart, onCreate }: Props) {
             <div className="hm-person__text">
               <h2>Sofia</h2>
               <p className="hm-person__role">Guide on this site</p>
-              <p>Sofia answers short questions about UAvatar and shows you around. She is free and needs no call.</p>
+              <p>Sofia shows you around and can answer other questions when live AI is on. She is free and needs no call.</p>
               <ul className="hm-person__tags" aria-label="Languages">
                 <li>English</li>
               </ul>
-              <button type="button" className="hm-btn hm-btn--line hm-btn--large" onClick={() => talk()}>
-                {talking ? "Back to the talk" : "Talk to Sofia"}
+              <button type="button" className="hm-btn hm-btn--line hm-btn--large" onClick={talking ? end : () => talk()}>
+                {talking ? "End the talk" : "Talk to Sofia"}
               </button>
             </div>
           </li>

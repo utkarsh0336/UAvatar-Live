@@ -12,12 +12,12 @@ import "../home/home.css";
 const NANCY = AVATARS[0];
 const [NOA, EITAN] = TEACHERS, [RIYA, DANIEL, MEERA, KABIR] = PLANNED;
 
-/** Measured with scripts/verify-sofia-speed.mjs, see docs/STATUS.md. Measure again before changing a number. */
+/** Measured with scripts/verify-sofia-speed.mjs, see docs/SOFIA.md. Measure again before changing a number. */
 const ANSWER_SECONDS = "0.7";
-const LINES = 215; // in scripts/sofia/lines.json
+const LINES = 235; // in scripts/sofia/lines.json
 
 const TOOLS: [IconName, string][] = [
-  ["voice", "Kokoro"],
+  ["voice", "Supertonic 3"],
   ["browser", "WebGL"],
   ["mic", "Web Speech API"],
   ["captions", "Whisper"],
@@ -41,7 +41,7 @@ const TALKS: { id: "hello" | "cut" | "pages"; label: string; lines: [who: "Sofia
     lines: [
       ["Sofia", "Hi, I'm Sofia! Nice of you to stop by. What would you like to know?"],
       ["You", "What is UAvatar?"],
-      ["Sofia", "UAvatar lets you talk live with AI avatars. You speak, they answer, and you can cut in whenever you like."],
+      ["Sofia", "UAvatar lets you talk to AI avatars in real time. You speak, they answer, and you can cut in whenever you like."],
       ["You", "And what does it cost?"],
       ["Sofia", "Talking to me is free. The prices for everything else aren't set yet."],
     ],
@@ -71,10 +71,10 @@ const TALKS: { id: "hello" | "cut" | "pages"; label: string; lines: [who: "Sofia
 ];
 
 const FAQ: { id?: string; q: string; a: string; create?: boolean }[] = [
-  { q: "What is UAvatar?", a: "UAvatar lets you talk live with AI avatars. You speak, the avatar answers aloud, and you can cut in whenever you like." },
+  { q: "What is UAvatar?", a: "UAvatar lets you talk to AI avatars in real time. You speak, the avatar answers aloud, and you can cut in whenever you like." },
   { q: "Who can I talk to today?", a: "Two avatars. Sofia is the guide on this page. Nancy is a product and sales presenter, and you reach her with a live voice call." },
   { q: "Is Sofia a real person?", a: "No. Sofia is an AI-made character, and she is not made after a real person. Your browser draws her face, and a computer made her voice." },
-  { q: "What can Sofia answer?", a: "Short questions about UAvatar, Nancy, the AI teachers, prices and privacy, and a little small talk. Her answers are written and recorded in advance, and she picks the one that fits. When she doesn't know something, she says so." },
+  { q: "What can Sofia answer?", a: "Sofia has prepared answers about this site. With live answers on, she can also answer other questions in English. A small AI on our server helps her and can make mistakes." },
   { q: "How do I call Nancy?", a: "Press “Start a call”, choose Nancy and test your microphone. Then join. It is a live voice call: you see her picture, and she listens and answers aloud. A camera is optional and only shows you yourself. On a private copy of this site, the call also asks for an access code." },
   { q: "What does it cost?", a: "Talking to Sofia is free, without an account and without a time limit. The prices for everything else are not set yet." },
   { q: "Can I interrupt the avatars?", a: "Yes, at any time. Just start to speak: she stops, listens and answers. With Sofia you can also say “go on”, and she continues where she was." },
@@ -83,7 +83,7 @@ const FAQ: { id?: string; q: string; a: string; create?: boolean }[] = [
   {
     id: "faq-privacy",
     q: "What happens to my voice?",
-    a: "This page does not save your talk with Sofia. Your browser turns your voice into text, and some browsers, Chrome for example, use an online service of their maker for that. The microphone is open only during a talk. In a call with Nancy, your voice goes to the UAvatar server, because it has to understand you to answer.",
+    a: "With live answers on, our server receives new questions and up to eight recent exchanges. We do not save your talk with Sofia. Your browser turns your voice into text, and some browsers, Chrome for example, use an online service of their maker for that. The microphone is open only during a talk. In a call with Nancy, your voice goes to the UAvatar server, because it has to understand you to answer.",
   },
   { q: "When do the AI teachers come?", a: "There is no date yet. The first two, Noa and Eitan, are still being built. They start with schools in Israel, first in English, then in Hebrew and Arabic." },
   { q: "Can I get an avatar of my own?", a: "That is planned: you give us photos, and they become an avatar that can teach. The training isn't open yet and has no price, but you can already try every step as a preview.", create: true },
@@ -103,10 +103,10 @@ interface Props {
 type UseCase = "sales" | "teaching" | "guide";
 
 export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
-  const { talk, talking } = useSofia();
+  const { talk, talking, end } = useSofia();
   const [use, setUse] = useState<UseCase>("sales");
   const [example, setExample] = useState<(typeof TALKS)[number]["id"]>("hello");
-  const talkLabel = talking ? "Back to the talk" : "Talk to Sofia";
+  const talkLabel = talking ? "End the talk" : "Talk to Sofia";
 
   /** An avatar that nobody can call yet: Sofia tells about it. */
   const laterCard = (a: AvatarProfile): CarouselCard => ({
@@ -121,7 +121,7 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
     onAction: () => talk(`Who is ${a.name}?`),
   });
   const cards: CarouselCard[] = [
-    { id: "sofia", name: "Sofia", about: "AI avatar, live right here", chip: "Live", live: true, picture: <SofiaSlot />, icon: "mic", action: talkLabel, onAction: () => talk() },
+    { id: "sofia", name: "Sofia", about: "AI avatar, live right here", chip: "Live", live: true, picture: <SofiaSlot />, icon: "mic", action: talkLabel, onAction: talking ? end : () => talk() },
     { id: "nancy", name: "Nancy", about: "AI avatar, talks about products", chip: "Voice call", live: true, picture: <Portrait avatar={NANCY} className="hm-photo" alt="Nancy, an AI avatar" />, icon: "phone", action: "Call Nancy", onAction: onCall },
     laterCard(NOA),
     laterCard(RIYA),
@@ -154,9 +154,9 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
                   Start a call
                   <Icon name="arrowRight" size={16} />
                 </button>
-                <button type="button" className="hm-btn hm-btn--line hm-btn--large" onClick={() => talk()}>
+                <button type="button" className="hm-btn hm-btn--line hm-btn--large" onClick={talking ? end : () => talk()}>
                   <span className="hm-red hm-red--beat" aria-hidden="true" />
-                  {talking ? "Back to the talk" : "Talk to Sofia live"}
+                  {talking ? "End the talk" : "Talk to Sofia live"}
                 </button>
               </div>
               <p className="hm-print">
@@ -174,7 +174,7 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
                 ))}
               </div>
               <p className="hm-tiny">
-                Your browser turns your voice into text. This page doesn't save the talk. <PrivacyLink />
+                Your browser turns your voice into text. Live AI answers use recent messages on our server and may be wrong. <PrivacyLink />
               </p>
             </div>
           </div>
@@ -207,7 +207,7 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
           <Head center id="ways-title" eyebrow="Get started" title="Three ways to meet an avatar" text="Talk to Sofia on this page, call Nancy by voice, or ask about the teachers we are building." />
           <ul className="hm-ways">
             <Way first eyebrow="On this page" name="Sofia" price="Free" priceText="without a time limit" text="Ask her what UAvatar is, how a call works or who Nancy is. She answers aloud and can open the pages for you.">
-              <button type="button" className="hm-btn hm-btn--main" onClick={() => talk()}>
+              <button type="button" className="hm-btn hm-btn--main" onClick={talking ? end : () => talk()}>
                 {talkLabel}
               </button>
               <a className="hm-more" href="#how">
@@ -236,7 +236,7 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
         <section className="hm-wrap hm-section" id="avatars" aria-labelledby="avatars-title">
           <Head id="avatars-title" eyebrow="Avatars" title="Meet the avatars" text="Two of them can talk to you today, and more are on the way. Each one tells you openly that it is an AI." />
           <ul className="hm-people">
-            <Person name="Sofia" about="Guide on this page" chip="Live" picture={<SofiaPicture alt="Sofia, an AI avatar" />} pill="Say hello" onPill={() => talk("Hello!")} action={talkLabel} live onAction={() => talk()} />
+            <Person name="Sofia" about="Guide on this page" chip="Live" picture={<SofiaPicture alt="Sofia, an AI avatar" />} pill="Say hello" onPill={() => talk("Hello!")} action={talkLabel} live onAction={talking ? end : () => talk()} />
             <Person name="Nancy" about="Product and sales presenter" chip="Voice call" picture={<Portrait avatar={NANCY} className="hm-photo" alt="Nancy, an AI avatar" />} pill="Who is she?" onPill={() => talk("Who is Nancy?")} action="Start a call" actionLabel="Start a call with Nancy" live onAction={onCall} />
             {TEACHERS.map((a) => (
               <Person key={a.id} board name={a.name} about={a.role} chip="In the making" picture={<Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar, at a smart board`} />} pill={`Who is ${a.name}?`} onPill={() => talk(`Who is ${a.name}?`)} action="About the AI teachers" onAction={() => talk("Tell me about the AI teachers")} />
@@ -317,7 +317,7 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
 
         <section className="hm-wrap hm-section hm-two hm-two--speed" id="speed" aria-labelledby="speed-title">
           <div>
-            <Head id="speed-title" eyebrow="Speed" title="Quick to answer, quick to stop" text="Sofia's answers are recorded in advance, and your own device draws her face. That's why she needs no long pause to think." />
+            <Head id="speed-title" eyebrow="Speed" title="Quick to answer, quick to stop" text="These times are for prepared answers. New AI answers can take longer. Your device draws her face as she talks." />
             <div className="hm-actions hm-actions--row">
               <button type="button" className="hm-btn hm-btn--main" onClick={() => talk()}>
                 Try it yourself <Icon name="arrowRight" size={15} />
@@ -338,7 +338,7 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
               <p className="hm-tiny hm-tiny--left">Middle value of 12 answers in our own test in December 2026: Chrome on one Windows computer that also held the files, and a simulated visitor. The time your browser needs to understand your words comes on top.</p>
             </div>
             <dl>
-              <Fact big={String(LINES)} small="recorded lines she can choose from" />
+              <Fact big={String(LINES)} small="recorded voice lines" />
               <Fact big="24 MB" small="for her face, loaded once and then kept by your browser" />
             </dl>
           </div>
@@ -363,7 +363,7 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
                 </button>
               </p>
               <div className="hm-actions hm-actions--row">
-                <button type="button" className="hm-btn hm-btn--main" onClick={() => talk()}>
+                <button type="button" className="hm-btn hm-btn--main" onClick={talking ? end : () => talk()}>
                   {talkLabel} <Icon name="arrowRight" size={15} />
                 </button>
                 <button type="button" className="hm-btn hm-btn--night" onClick={onStart}>
@@ -430,7 +430,7 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
                   id: "guide",
                   label: "Website guide",
                   panel: (
-                    <Use word="Guide" picture={<SofiaPicture />} title="Someone who knows the way" text="Sofia is the example: she answers short questions, scrolls to the right part of the page and opens the next one." items={["Runs in the visitor's browser", "Answers spoken and typed questions", "Only says what was written for her"]}>
+                    <Use word="Guide" picture={<SofiaPicture />} title="Someone who knows the way" text="Sofia is the example: she answers short questions, scrolls to the right part of the page and opens the next one." items={["Runs in the visitor's browser", "Answers spoken and typed questions", "Optional live answers can be wrong"]}>
                       <button type="button" className="hm-textlink" onClick={() => talk("Show me around")}>
                         Let Sofia show you around <Icon name="arrowRight" size={14} />
                       </button>
@@ -512,9 +512,9 @@ export function Home({ onHome, onPart, onStart, onCall, onCreate }: Props) {
               <button type="button" className="hm-btn hm-btn--main hm-btn--large" onClick={onStart}>
                 Start a call <Icon name="arrowRight" size={16} />
               </button>
-              <button type="button" className="hm-btn hm-btn--night hm-btn--large" onClick={() => talk()}>
+              <button type="button" className="hm-btn hm-btn--night hm-btn--large" onClick={talking ? end : () => talk()}>
                 <span className="hm-red hm-red--beat" aria-hidden="true" />
-                {talking ? "Back to the talk" : "Talk to Sofia live"}
+                {talking ? "End the talk" : "Talk to Sofia live"}
               </button>
             </div>
             <p className="hm-last__links">

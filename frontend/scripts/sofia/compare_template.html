@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="hi-Latn"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src 'self' file:">
+<title>Sofia · Film ki jaanch</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf9fc;color:#231e38;font:16px/1.55 'Segoe UI',system-ui,sans-serif}
+main{width:min(1080px,94%);margin:24px auto 40px}
+header,nav,.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0 auto 0 0;font-size:clamp(25px,4vw,36px);letter-spacing:-1px}
+.tag{font-size:14px;padding:5px 12px;background:#e8e1fc;color:#5225a4;border-radius:22px;font-weight:600}
+p{margin:7px 0 16px;color:#59536d}
+section{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+article{min-width:0;background:white;padding:12px;border:1px solid #dedbe6;border-radius:18px}
+select,button{font:inherit;font-weight:600;border-radius:9px;color:#30254a;cursor:pointer;border:1px solid #dcd6e9;background:#fff;padding:9px 14px}
+select{width:100%;min-width:0;margin-bottom:10px}
+video{width:100%;aspect-ratio:1;display:block;border-radius:10px;background:#181624;cursor:pointer}
+.detail{margin:10px 2px 2px;font-size:14px;color:#564d68;font-variant-numeric:tabular-nums}
+button:hover,select:hover{border-color:#6638be}
+#go{color:white;background:#652de2;border-color:#652de2;min-width:112px}
+nav{margin:18px 0 10px}input{flex:1;min-width:100px;accent-color:#652de2}
+output{font-variant-numeric:tabular-nums;font-size:15px;min-width:86px}
+.tools button{font-size:14px;padding:7px 11px}
+aside{margin-top:22px;border-top:1px solid #dedbe6;padding-top:14px;font-size:15px}
+@media(max-width:650px){main{margin-top:10px}article{padding:5px;border-radius:12px}section{gap:6px}select{font-size:12px;padding:5px 2px}.detail{font-size:12px}p{font-size:14px}.tools button{font-size:12px;padding:7px}#go{min-width:85px}nav{gap:6px}}
+</style>
+<main><header><h1>Sofia ki film</h1><span class="tag">AI avatar</span></header>
+<p>Ek hi awaaz aur tasveer. Dono taraf aankhein, daant aur kandhe dekhein. Yeh pehle se bani film hai.</p>
+<section></section>
+<nav><button id="go">Chalao</button><input id="bar" aria-label="Film mein jagah" type="range" min="0" max="249" value="0"><output></output></nav>
+<div class="tools"><button id="back">Pichhla frame</button><button id="next">Agla frame</button><button id="slow">Aadhi raftaar</button><button id="reset">Shuru se</button></div>
+<aside><strong>Kaise padhein</strong><p>Har second mein 25 frame hain. Saadhe paanch minute ka samay isi raftaar ka andaaza hai. Taiyari ka samay alag hai. Dono mein se chhoti film poori hote hi dono rukengi.</p><p id="note">Baal aur kandhon par bhi dhyan dein.</p></aside>
+</main>
+<script>
+const data=/* FILMS */ [];
+const $=q=>document.querySelector(q);
+const player=[], choices=[], bar=$('#bar'), go=$('#go');
+let end=0, rate=1, playing=false, run=0;
+for(let i=0;i<2;i++){
+ const art=document.createElement('article');$('section').append(art);
+ art.innerHTML='<select aria-label="Film '+(i+1)+'"></select><video playsinline preload="auto"></video><div class="detail"></div>';
+ let v=art.querySelector('video'),select=art.querySelector('select');v.muted=i===1;
+ player.push(v);choices.push(select);
+ data.forEach((d,j)=>select.add(new Option(d.title,j)));
+ select.value=i===0?0:data.length-1;select.onchange=load;v.onclick=toggle;
+}
+function stop(){run++;playing=false;player.forEach(v=>v.pause());go.textContent='Chalao'}
+function display(frame){bar.value=frame;$('output').textContent=(frame/25).toFixed(2)+' / '+end+' s'}
+function seek(frame){
+ stop();frame=Math.min(+bar.max,Math.max(0,+frame));player.forEach(v=>v.currentTime=frame/25+.001);display(frame)
+}
+function load(){
+ stop();end=10;
+ choices.forEach((sel,i)=>{
+ const d=data[sel.value];player[i].src=d.file;end=Math.min(end,d.length);
+ sel.parentNode.querySelector('.detail').textContent=d.model+' · '+d.side+' × '+d.side+'   ·   1 s banane mein '+d.per+' s   ·   5½ min ke liye '+d.hours+' ghante';
+ });bar.max=end*25-1;display(0)
+}
+async function toggle(){
+ if(playing){stop();return}
+ if(+bar.value>=+bar.max)seek(0);
+ const token=++run;playing=true;go.textContent='Roko';
+ try{await Promise.all(player.map(v=>{v.playbackRate=rate;return v.play()}))}catch(e){if(run===token){stop();$('#note').textContent='Film nahi khuli. Dono MP4 file isi folder mein rakhein.'}return}
+ function tick(){
+ if(run!==token)return;
+ const t=player[0].currentTime;
+ if(t>=end-.004||player.some(v=>v.ended)){seek(bar.max);return}
+ if(Math.abs(player[1].currentTime-t)>.065&&!player[1].seeking)player[1].currentTime=t;
+ display(Math.floor(t*25));requestAnimationFrame(tick)
+ }tick()
+}
+go.onclick=toggle;bar.oninput=()=>seek(bar.value);
+$('#back').onclick=()=>seek(+bar.value-1);$('#next').onclick=()=>seek(+bar.value+1);
+$('#slow').onclick=()=>{rate=rate===1 ? .5 : 1;player.forEach(v=>v.playbackRate=rate);$('#slow').textContent=rate===1?'Aadhi raftaar':'Poori raftaar'};
+$('#reset').onclick=()=>seek(0);load();
+</script></html>
