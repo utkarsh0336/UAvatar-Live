@@ -20,16 +20,17 @@ Is repo (UAvatar-Live) par aage ka kaam karo. Desktop ne 29 December 2026 ki sha
 1. Pehle "git status". Is laptop par do adhoori local branches aur private files hain: unhe mat chhedo. Phir "git pull --rebase origin main". Koi change mile jo kisi log mein nahi likha hai, to pehle mujhse poochho.
 2. worklog/START-HERE.md padho aur "Start" karo. Phir worklog/2026-12-29.md ka aakhri hissa "Hand-over", aur docs/STATUS.md ke sabse upar wale hisse.
 3. Private zip "live-avatars-laptop.zip" Downloads mein hai. Uska README.txt padho aur waise hi rakho. Zip na mile to mujhe batao.
-4. Tests chalao: backend ke "python -m tests.<naam>", frontend mein "npm install" aur "npm test", aur "python -m trainer test".
+4. Tests chalao: backend ke "python -m tests.<naam>" (jin files mein __main__ nahi hai unke liye "python -m unittest tests.<naam>"), frontend mein "npm install" aur "npm test", aur "python -m trainer test".
 5. Mujhse yeh sawaal ek-ek karke poochho, main jawab dunga, khud se kuch assume mat karna:
    a) Jarvis ki awaaz: 1, 2 ya 3 (zip mein voices\index.html)
    b) SPM mein cards kaun approve karega
    c) catalogue Rev04 sahi hai ya website wala Rev05
    d) UBOSS ke cards theek hain ya nahi: naam aur phone number bol sakte hain? partner commission bol sakte hain? 30 din ka pilot kis product ke liye hai?
    e) public call ke page ke texts theek hain ya nahi
-   f) kaam local branch par ho aur poora hone par main mein jaye: theek hai?
+   f) Jarvis ki tasveer: 1, 2 ya 3 (zip mein jarvis-pictures\all.jpg; sunte hue clips abhi sirf 1 ke liye bane hain)
+   g) kaam local branch par ho aur poora hone par main mein jaye: theek hai?
 6. Phir PDF (zip ke folder "papers" mein) ka Prompt 0 ka bacha hissa: Modal par kya chal raha hai, kya rakha hai, storage ka roz ka kharcha, bacha credit. Sirf dekhna. Modal par rakhe models 31 December ko delete hone ka plan hai: kuch delete hone se pehle mujhse poochho.
-7. Uske baad PDF ka Prompt 2 (chehre ki speed). Pehle cost batao aur meri haan ka intezaar karo. GPU ka ek second bhi meri haan, jagah aur limit ke bina nahi.
+7. Uske baad PDF ka Prompt 2 (chehre ki speed). Pehle docs/LIVE_CALL_NOTES.md padho: AVTR-1 company ke liye bina likhit permission ke nahi, FlashHead Lite public site par nahi, FlashHead Pro theek hai. Pehle cost batao aur meri haan ka intezaar karo. GPU ka ek second bhi meri haan, jagah aur limit ke bina nahi.
 8. Ek prompt poora hone par ruko aur report do. Main "next" likhunga.
 9. Repo public hai: SPM ya UBOSS ke cards, photo, awaaz, key ya limit git mein kabhi nahi. work\trial ke cards approved nahi hain, server par kabhi nahi. Live website ko mat chhedo.
 10. Mujhe chhote, simple Hinglish mein jawab do, time IST mein.
@@ -39,7 +40,7 @@ Is repo (UAvatar-Live) par aage ka kaam karo. Desktop ne 29 December 2026 ki sha
 
 | | |
 |---|---|
-| **Turn** | the laptop, since 29 December 2026, 18:00 IST. On the owner's word the desktop works beside it until about 18:45 on the free parts of prompts 4 to 9 (backend/, frontend/, docs/STATUS.md): pull before every push, and leave those files alone until then |
+| **Turn** | the laptop, since 29 December 2026. The desktop stopped at about 18:20 IST and makes nothing more by itself |
 | **Handed over** | yes, by the desktop: everything finished is on GitHub. What is only on the laptop stays there, see “Only on one device” |
 | **Next step** | On the laptop. **0. First, on the owner's word of 29 December, the live call with Jarvis and Nancy:** the private paper with the prompts 0 to 10, state in [2026-12-29.md](2026-12-29.md), “Hand-over from the desktop”. The owner starts it with the message above: first the questions, then the rest of prompt 0, then prompt 2 with a yes and a limit. **1. The new UI** is a design in the owner's own Claude account and changes nothing here until the owner says that it is final. All its pages are simple since 29 December 2026 and wait for the owner's word: changes, or “final”. After “final” they are built into the project. **2. Avatar Trainer, [prompt 14](../docs/avatar-trainer/STATUS.md):** all models are decided since 29 December 2026: [MODELS.md](../docs/avatar-trainer/MODELS.md). The code for its first two proofs (the faster live face, his films with AptAvatar) is written since 29 December 2026 and has not run: each run needs the owner's yes and a limit, and AptAvatar first the licence of its weights. A lesson has one fixed camera now, and only his hand writes. The turns to the board and back are the weakest movement: they need the GPU, best with the video of a real adult. Of the yes of 27 December one more round of clips and one recording of his talk are left. Only the lead session starts them, never two at once. **3. School platform:** the open tasks of the [plan](../docs/school/PLAN.md). Prompts 15 to 17 only with a new yes of the owner, a place and a limit in rupees |
 | **Waits for the owner** | The word about the new demo with the fixed camera. A yes with a limit for the first proof (the faster live face). Whether the makers of AptAvatar may be asked about the licence of their weights, and what to do about Vidu S3. The word about the simple pages of the design: what to change, or “final”. One question for the design that the owner answers later: does a training start at once, or only after the yes of the platform's owner? Later the choice between the old and the new try of each of the twelve clips. The six pictures of the cards, see “Only on one device” |
