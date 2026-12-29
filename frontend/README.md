@@ -50,7 +50,7 @@ The pictures in `<outDir>` contain private portraits, so keep them out of Git. T
 - `src/App.tsx`: the pages, the browser's Back and Forward, and the access code.
 - `src/screens/*`: Home, AvatarSelect, PreCall, CallRoom.
 - `src/home/*`: header, cards, tabs and drawings of the first page (`home.css`).
-- `src/sofia/*`: the talk window and the corner; the engine itself is in `public/assets/sofia/v1/` and is loaded with a script tag.
+- `src/sofia/*`: the talk window and the corner; the engine itself is in `public/assets/sofia/v2/` and is loaded with a script tag.
 - `src/studio/*`: "Create your own avatar", the preview; `data.ts` holds its example numbers. This is what the public website shows.
 - `src/studio/trainer/*`: the same pages for the service of [trainer](../trainer/README.md), in development only, with `VITE_TRAINER=1` in `.env.local`. `api.ts` is the only file that talks to it;
   its types are in `contract.ts`, made by `python -m trainer contract`.

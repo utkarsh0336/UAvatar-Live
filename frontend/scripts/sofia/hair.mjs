@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 
-const [, , source, target = new URL("../../public/assets/sofia/v1/faces/sofia.bin", import.meta.url)] = process.argv;
+const [, , source, target = new URL("../../public/assets/sofia/v2/faces/sofia.bin", import.meta.url)] = process.argv;
 if (!source) throw new Error("Usage: node scripts/sofia/hair.mjs <the face before this step> [<result>]");
 
 // ---------- the file: length of the header, header (JSON), then one array after the other

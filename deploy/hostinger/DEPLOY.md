@@ -170,7 +170,8 @@ Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Productio
 
 - `KNOWLEDGE=spm` and `KNOWLEDGE_DIR=/data/knowledge` in the private env file; mount the private folder read only, with `spm/cards.json` in it. The cards are never in the image or in git.
 - The server does not start when the pack is missing. Only cards with the status "approved" are loaded; its log says how many.
-- Before the build: `node scripts/sofia/iris.mjs` in `frontend`, else Sofia shows a still picture.
+- Sofia's face: the Dockerfile downloads it by itself (48 MB, checksum-pinned) and the build stops with a clear sentence when that fails. A build without Docker: `node scripts/sofia/iris.mjs` in `frontend` first.
+- Leave `SOFIA_LIVE` off: her live voice is not in the image yet (`docs/SOFIA.md`). When a file in `frontend/public/assets/sofia/v2` changes after a release, rename the folder.
 
 ## The 2-minute call for every visitor (`PUBLIC_CALLS`, off by default)
 

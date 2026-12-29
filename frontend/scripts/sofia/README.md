@@ -3,14 +3,14 @@
 The live character uses the front-facing OpenIris Iris v26 avatar under the name Sofia.
 The Sofia Vite configuration prepares the verified file in ignored local media on first launch.
 This takes one 47.7 MB download. The browser loads it from the same site.
-For an ordinary Vite build run `node scripts/sofia/iris.mjs` from frontend before building.
+For an ordinary Vite build run `node scripts/sofia/iris.mjs` from frontend before building; `deploy/hostinger/Dockerfile` does it by itself.
 For offline setup pass the path of an already downloaded Iris v26 full.bin to that script.
-Keep the local-media/sofia/iris-26.bin file with the built site. See [credits](../../public/assets/sofia/v1/credits.html).
+Keep the local-media/sofia/iris-26.bin file with the built site. See [credits](../../public/assets/sofia/v2/credits.html).
 The old hair and shirt tools below apply only to the earlier character.
 
 ## Local live answers on Windows
 
-Use a separate checkout of the `sofia` branch. Install Python 3.12, Node.js with npm and FFmpeg on your own computer if needed. First review the [voice terms](../../public/assets/sofia/v1/licences/supertonic.txt) and [credits](../../public/assets/sofia/v1/credits.html). From the root of this checkout run the following command.
+Use a separate checkout of the `sofia` branch. Install Python 3.12, Node.js with npm and FFmpeg on your own computer if needed. First review the [voice terms](../../public/assets/sofia/v2/licences/supertonic.txt) and [credits](../../public/assets/sofia/v2/credits.html). From the root of this checkout run the following command.
 
 ```powershell
 py -3.12 frontend/scripts/sofia/local.py --setup
@@ -56,9 +56,9 @@ Run the remaining commands in `frontend` only to change the prepared voice libra
 Change or add a line:
 
 1. Edit `scripts/sofia/lines.json`.
-2. For authoring only, use Python with the backend requirements, `sherpa-onnx==2.0.4`, numpy, soundfile and FFmpeg. Read the [Open RAIL-M terms](../../public/assets/sofia/v1/licences/supertonic.txt) before using the [int8 Supertonic 3 model](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2). Extract the model outside the repository. Run `python scripts/sofia/record.py --model /path/to/extracted-model hi_1` or use `--new` or `--all` instead of the id. Keep the weights and intermediate WAV files out of Git.
+2. For authoring only, use Python with the backend requirements, `sherpa-onnx==2.0.4`, numpy, soundfile and FFmpeg. Read the [Open RAIL-M terms](../../public/assets/sofia/v2/licences/supertonic.txt) before using the [int8 Supertonic 3 model](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2). Extract the model outside the repository. Run `python scripts/sofia/record.py --model /path/to/extracted-model hi_1` or use `--new` or `--all` instead of the id. Keep the weights and intermediate WAV files out of Git.
 3. `node scripts/sofia/lips.mjs` updates the text and fallback letter times. Then run `python scripts/sofia/tracks.py` with the backend dependencies to regenerate all phoneme, expression and body tracks, or append the changed ids. Run `node scripts/verify-sofia-tracks.mjs`.
-4. For a new meaning, add in `public/assets/sofia/v1/brain.js` a row to `ANSWERS`, and to `SETS` if there are several lines for it. If it is a fact about UAvatar, add it to `FACTS` too, and to `MORE` and `NEXT` for the talk that follows. Then add a few sentences to `SAID` in `scripts/verify-sofia-brain.mjs`.
+4. For a new meaning, add in `public/assets/sofia/v2/brain.js` a row to `ANSWERS`, and to `SETS` if there are several lines for it. If it is a fact about UAvatar, add it to `FACTS` too, and to `MORE` and `NEXT` for the talk that follows. Then add a few sentences to `SAID` in `scripts/verify-sofia-brain.mjs`.
 5. The home page shows the number of lines (`LINES`) and example talks (`TALKS`), both in `src/screens/Home.tsx`. The examples are her real lines.
 6. `node scripts/verify-sofia-brain.mjs` checks all of this in about a second.
 
@@ -71,10 +71,10 @@ Change or add a line:
 
 ## After a release
 
-The server tells browsers to keep files under `/assets/` for a year. If you change a file in `public/assets/sofia/v1/` after a release, rename the folder to `v2`, here and wherever `git grep sofia/v1` finds it.
+The server tells browsers to keep files under `/assets/` for a year. If you change a file in `public/assets/sofia/v2/` after a release, rename the folder to `v3` with `git mv`, here and wherever `git grep sofia/v2` finds it.
 
 ## Where the parts come from
 
-`openavatar-align.js` belongs to the project that made her face and the viewer (Apache-2.0; only the path of the viewer was changed). `lexicon/cmudict.txt` is the CMU Pronouncing Dictionary. All sources and licences are in `public/assets/sofia/v1/licences/`.
+`openavatar-align.js` belongs to the project that made her face and the viewer (Apache-2.0; only the path of the viewer was changed). `lexicon/cmudict.txt` is the CMU Pronouncing Dictionary. All sources and licences are in `public/assets/sofia/v2/licences/`.
 
 `visitor.mjs` is the simulated visitor of the tests: a voice made of noise, and a stand-in for the browser's speech recognition with the timing of the real one.

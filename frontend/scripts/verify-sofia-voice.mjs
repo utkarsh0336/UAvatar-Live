@@ -1,7 +1,7 @@
 // Runs against a file checkout. No dev server, network, model or microphone.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { LINES } from "../public/assets/sofia/v1/lines.js";
+import { LINES } from "../public/assets/sofia/v2/lines.js";
 
 const browser = await chromium.launch({
   channel: process.env.BROWSER ?? "chrome",
@@ -15,7 +15,7 @@ try {
     if (request.url().startsWith("http")) errors.push("Unexpected network request");
   });
   await page.goto(new URL("./sofia/preview.html", import.meta.url).href);
-  assert.deepEqual(await page.locator("img").evaluate(img => [img.naturalWidth, img.naturalHeight]), [1672, 941]);
+  assert.deepEqual(await page.locator("img").evaluate(img => [img.naturalWidth, img.naturalHeight]), [1600, 900]);
   const samples = page.locator("button[data-id]");
   assert.equal(await samples.count(), 6);
   for (const button of await samples.all()) {

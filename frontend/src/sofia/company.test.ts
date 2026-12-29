@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 // @ts-expect-error a plain script of the page
-import { asksCompany, protect } from "../../public/assets/sofia/v1/live.js";
+import { asksCompany, protect } from "../../public/assets/sofia/v2/live.js";
 
 const profiles = new URL("../profiles/", import.meta.url);
 
@@ -15,6 +15,8 @@ test("the website lists only Nancy; Sofia's profile is a guide", () => {
 test("questions about a company go to the server, those about this page do not", () => {
   const goes = (t: string, play: string[], more = {}, live = false) => asksCompany(t, protect(t), { play, ...more }, live);
   assert.equal(goes("How much does Planobix cost?", ["price_1"]), true);
+  assert.equal(goes("How much does Planobix cost?", ["o_4", "price_1"]), true); // with a short start before it
+  assert.equal(goes("How much does Planobix cost?", ["m_1", "price_2"]), true);
   assert.equal(goes("What is Planobix?", ["unknown_1"], { openQuestion: true }), true);
   assert.equal(goes("What is your phone number?", ["unsure_live"]), true);
   assert.equal(goes("And how much does it cost?", ["price_1"], {}, true), true);

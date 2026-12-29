@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { visitor } from "./sofia/visitor.mjs";
-import { LINES } from "../public/assets/sofia/v1/lines.js";
-import { needsAnswer, protect } from "../public/assets/sofia/v1/live.js";
+import { LINES } from "../public/assets/sofia/v2/lines.js";
+import { needsAnswer, protect } from "../public/assets/sofia/v2/live.js";
 
-const file = ext => readFileSync(new URL("../public/assets/sofia/v1/v/real_1." + ext, import.meta.url));
+const file = ext => readFileSync(new URL("../public/assets/sofia/v2/v/real_1." + ext, import.meta.url));
 const row = { text: LINES.real_1, audio: file("mp3").toString("base64"), ...JSON.parse(file("json")) };
 const base = process.env.BASE_URL ?? "http://127.0.0.1:5290/?session=preview";
 const b = await chromium.launch({channel: process.env.BROWSER ?? "chrome", args: ["--autoplay-policy=no-user-gesture-required", "--disable-accelerated-video-decode"]});

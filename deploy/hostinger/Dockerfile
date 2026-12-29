@@ -8,6 +8,9 @@ FROM node:22-bookworm-slim AS web
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
+# Sofia's face (CC BY 4.0, 48 MB, checksum-pinned) is not in git. A failed download ends the build here.
+COPY frontend/scripts/sofia/iris.mjs ./scripts/sofia/
+RUN node scripts/sofia/iris.mjs
 COPY frontend/ ./
 RUN npm run build
 
