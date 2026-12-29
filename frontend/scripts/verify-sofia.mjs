@@ -43,7 +43,7 @@ async function visitor(name, { face = true, locked = false, ...options }, run) {
   page.setDefaultTimeout(20000);
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("response", (r) => r.status() >= 400 && !r.url().includes("/api/access") && errors.push(`${r.status()} ${r.url()}`));
-  if (!face) await page.route("**/faces/*", (r) => r.abort());
+  if (!face) await page.route(/\/faces\/|\/local-media\/sofia\/.*\.bin/, (r) => r.abort());
   let open = !locked;
   // The unrelated local pilot runs only in the trainer. Supply an image in the isolated preview.
   if (new URL(BASE).port === "5290") await page.route("**/api/local-pilot/portrait.png*", r =>
