@@ -1,5 +1,14 @@
 # Sofia
 
+## 29 December 2026 - Release se pehle
+
+- Files ab `assets/sofia/v2` mein hain (`git mv`). Browser `/assets/` ko ek saal rakhta hai, isliye kisi file ke badalne par release se pehle naya folder: v3. `index.html` har baar naya aata hai aur sab kuch ek hi folder se leta hai, to purana aur naya panna milte nahi. Release ke waqt khula purana panna naye folder ki file nahi leta: use phir se kholna hoga.
+- Chehra: `deploy/hostinger/Dockerfile` khud `iris.mjs` chalata hai (curl ke bina, checksum ke saath). Download na ho to build ek saaf vaakya ke saath rukta hai. Docker yahan nahi hai: image khud nahi bani, wahi kadam saaf folder mein node 26 se chale.
+- `MEDIA_DIR` set ho (image mein hai) to server chehre ko niji folder mein dhoondhta tha aur 404 deta tha. Ab `/local-media/sofia/` bani hui website se aata hai.
+- Panna kabhi product ke daam ka sawaal server ko nahi bhejta tha: jab jawab se pehle chhoti shuruaat (`o_4`, `m_1`) aati thi. `live.js` mein theek kiya.
+- Poori jaanch: `node scripts/verify-sofia-whole.mjs` (`frontend` mein, pehle `iris.mjs` aur build; `SOFIA_VOICE_DIR`, `PYTHON`, chalta Ollama 11634). Do banawati company, das sawaal, asli server, awaaz B aur asli model. Is PC par pehli awaaz 202 se 245 ms (sochne ki pankti ya taiyar jawab). Server ka jawab beech mein 2.4 s, 1.5 se 10.1 s. 10.1 s model ka pehla sawaal tha: asli server use pehle se garam nahi karta. Band (`OFF=1`) par wahi panktiyan jo company wale kaam se pehle.
+- **Baaki:** server ki image mein Sofia ki live awaaz nahi chal sakti: `requirements.lock` mein sherpa-onnx, pocketsphinx aur callable-lipsync nahi, awaaz B ki files aur `cmudict.txt` bhi nahi, aur Ollama alag chahiye. Tab tak `SOFIA_LIVE=0`.
+
 ## 29 December 2026 - Company ke sawaal, wahi dimaag
 
 - `KNOWLEDGE` set ho to Sofia bhi manzoor kiye card se company ke sawaal ka jawab deti hai: `backend/uav_backend/sofia_company.py`, dimaag Nancy aur Jarvis wala `brain.py`. Kram: khatra aur mana kiye sawaal, phir saaf company ka sawaal, phir is website ke taiyar jawab, phir card ya tay jawab, ant mein uska chhota model. Model ko card nahi milta, uska har vaakya `Brain.guard` se bhi guzarta hai. `KNOWLEDGE` ke bina pehle jaisa.
@@ -8,7 +17,7 @@
 - Code aur phone number awaaz mein ek-ek akshar, caption jaisa likha hai. Honth bole gaye shabdon se chalte hain. Asli awaaz B aur honth ke samay ke saath do jawab banaye: 2.2 aur 1.5 second, sirf processor.
 - Jaanch: `python -m unittest tests.test_sofia_company` (do banawati company), `frontend/src/sofia/company.test.ts`.
 - Chrome mein banawati card ka asli awaaz wala jawab chalaya: code caption mein jaisa likha hai, aur agla sawaal history ke saath gaya. Server ka jawab wahan nakli tha, aur 3D chehre ke bina.
-- Baaki: panna, asli server aur asli chhota model ek saath nahi chalaye, honth aankh se nahi dekhe, koi card abhi manzoor nahi. `assets/sofia/v1` ki files badli hain: agli release se pehle folder ka naam badalna hoga, warna purani copy browser mein reh sakti hai.
+- Baaki: koi card abhi manzoor nahi. Panna, asli server aur asli chhota model ek saath: neeche.
 
 ## 29 December 2026 - Iris ka chehra, naam Sofia
 

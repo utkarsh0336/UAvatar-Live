@@ -31,11 +31,14 @@ export async function receive(question, history, signal, append) {
   } finally { reader.releaseLock(); }
 }
 
+// The line that answers: sometimes a short start (o_, m_ in brain.js) comes before it.
+const answers = (plan) => plan.play.find((id) => !/^[om]_\d$/.test(id)) || '';
+
 // General questions often share a word with the tour, such as "free",
 // "country" or "language". Use the visitor's whole question to decide.
 export function needsAnswer(t, plan, previousLive) {
   if (plan.open || plan.resume || plan.end || plan.move || plan.listen || t.length > 300 || t.trim().length < 2) return false;
-  const first = plan.play[0] || '';
+  const first = answers(plan);
   if (plan.openQuestion || first === 'sums') return true;
   if (/^(?:my name is |what is my name|do you remember my name|what did i say my name was)/i.test(t)) return true;
   if (previousLive && /^(why|how so|more|tell me more|explain|what about|how about|and|give me an example)\b/i.test(t)) return true;
@@ -57,7 +60,7 @@ export function asksCompany(t, guard, plan, previousLive) {
   if (previousLive && (/^(yes|yeah|sure|please|ok(ay)?|and|what about|how about)\b/.test(s) || /\b(it|its|they|them|their|these|those)\b/.test(s))) return true;
   if (/\b(company|products?|phone|e ?mail|address|contact|sell|manufactur\w*|certif\w*)\b/.test(s)) return true;
   // "How much does X cost?": the page thinks of itself, but X is not this page.
-  return /^(what_|price_|how_|about_|where$|who_|help_|free$|when_)/.test(plan.play[0] || '') && s.trim().split(/\s+/).length >= 3 && !/\b(you|your|here|me|site|website|call|talk|account|login|microphone)\b/.test(s);
+  return /^(what_|price_|how_|about_|where$|who_|help_|free$|when_)/.test(answers(plan)) && s.trim().split(/\s+/).length >= 3 && !/\b(you|your|here|me|site|website|call|talk|account|login|microphone)\b/.test(s);
 }
 
 // Risk cues take priority over commands hidden in longer requests.

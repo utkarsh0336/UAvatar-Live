@@ -36,9 +36,9 @@
   <h1>Sofia</h1>
   <div class="layout">
     <figure>
-      <div class="portrait"><img src="../../public/assets/sofia/v1/img/poster.jpg" alt="Sofia, a fictional AI avatar"></div>
+      <div class="portrait"><img src="../../public/assets/sofia/v2/img/poster.jpg" alt="Sofia, a fictional AI avatar"></div>
       <figcaption class="now"><strong id="label" aria-live="polite">Hello, Sofia</strong><small>Supertonic 3 · Voice 2</small></figcaption>
-      <audio controls preload="metadata" src="../../public/assets/sofia/v1/v/hi_1.mp3" aria-labelledby="label"></audio>
+      <audio controls preload="metadata" src="../../public/assets/sofia/v2/v/hi_1.mp3" aria-labelledby="label"></audio>
     </figure>
     <section>
       <h2>Listen to Sofia</h2>
@@ -52,7 +52,7 @@
     </section>
   </div>
   <footer><span>For the moving avatar, open the home page and choose “Talk to Sofia live”.</span>
-    <a href="../../public/assets/sofia/v1/credits.html">Credits and licences</a></footer>
+    <a href="../../public/assets/sofia/v2/credits.html">Credits and licences</a></footer>
 </main>
 <script>
   const audio = document.querySelector('audio');
@@ -61,7 +61,7 @@
   for (const button of buttons) button.onclick = () => {
     for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
     label.textContent = button.textContent;
-    audio.src = '../../public/assets/sofia/v1/v/' + button.dataset.id + '.mp3';
+    audio.src = '../../public/assets/sofia/v2/v/' + button.dataset.id + '.mp3';
     audio.play().catch(error => {
       if (error.name !== 'AbortError') label.textContent = 'Press play below or check the downloaded audio files.';
     });

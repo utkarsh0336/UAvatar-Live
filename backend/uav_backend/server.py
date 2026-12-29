@@ -260,7 +260,7 @@ def make_handler(app: App, extra_origins: set[str]):
                                   app.gate.session_id(self.headers.get("Cookie")))
             if path.startswith("/api/"):
                 return self._json(404, {"error": "not found"})
-            if media_root and path.startswith("/local-media/"):
+            if media_root and path.startswith("/local-media/") and not path.startswith("/local-media/sofia/"):  # her face is part of the built website
                 return self._file(media_root, path[len("/local-media/"):], fallback=None)
             if static_root:
                 return self._file(static_root, path.lstrip("/"), fallback="index.html")

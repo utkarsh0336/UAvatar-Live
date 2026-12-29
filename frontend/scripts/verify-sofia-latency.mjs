@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { visitor } from './sofia/visitor.mjs';
-import { LINES } from '../public/assets/sofia/v1/lines.js';
+import { LINES } from '../public/assets/sofia/v2/lines.js';
 
-const file = ext => readFileSync(new URL('../public/assets/sofia/v1/v/nice_1.' + ext, import.meta.url));
+const file = ext => readFileSync(new URL('../public/assets/sofia/v2/v/nice_1.' + ext, import.meta.url));
 const row = {text: LINES.nice_1, audio: file('mp3').toString('base64'), ...JSON.parse(file('json'))};
 const browser = await chromium.launch({channel:'chrome', args:['--autoplay-policy=no-user-gesture-required']});
 try {
@@ -30,12 +30,12 @@ try {
   await page.route('**/api/sofia/ask', r => r.request().postDataJSON().probe
     ? r.fulfill({json:{live:true}})
     : r.fulfill({contentType:'application/x-ndjson',body:JSON.stringify(row)+'\n'}));
-  await page.route('**/assets/sofia/v1/face.js',async route => {
+  await page.route('**/assets/sofia/v2/face.js',async route => {
     const response = await route.fetch();
     const body = (await response.text()).replace('quietViewer(v);','quietViewer(v); window.avatarViewer = v;');
     await route.fulfill({response,body});
   });
-  await page.goto('http://127.0.0.1:5290/?session=preview');
+  await page.goto(process.env.BASE_URL ?? 'http://127.0.0.1:5290/?session=preview');
   await page.getByRole('button',{name:'Talk to Sofia live'}).first().click();
   await page.waitForFunction(()=>window.avatarViewer && window.sofia?.line?.startsWith('hi_'));
   const results = [];

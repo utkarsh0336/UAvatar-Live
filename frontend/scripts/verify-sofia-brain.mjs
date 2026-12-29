@@ -1,8 +1,8 @@
 // Checks what Sofia understands and whether she repeats herself. No browser, no microphone, no network: about a second.
 // Usage: node scripts/verify-sofia-brain.mjs [--all]    (--all prints every sentence with the meaning she found)
 import { existsSync, readFileSync } from "node:fs";
-import { createMind, sense, think, SECTIONS, LIVE_CUES } from "../public/assets/sofia/v1/brain.js";
-import { LINES } from "../public/assets/sofia/v1/lines.js";
+import { createMind, sense, think, SECTIONS, LIVE_CUES } from "../public/assets/sofia/v2/brain.js";
+import { LINES } from "../public/assets/sofia/v2/lines.js";
 
 let failed = 0;
 const check = (name, ok, detail = "") => {
@@ -198,8 +198,8 @@ check("all six thinking clips and the server explanation have distinct recording
 check("the prepared guide never promises live generation", Object.values(SAID).flat().every(t =>
   !talk([t]).said.some(id => reserved.includes(id))));
 const own = JSON.parse(readFileSync(new URL("./sofia/lines.json", import.meta.url), "utf8")), ids = Object.keys(own);
-const source = readFileSync(new URL("../public/assets/sofia/v1/brain.js", import.meta.url), "utf8");
-const missing = ids.filter((id) => !LINES[id] || !existsSync(new URL(`../public/assets/sofia/v1/v/${id}.mp3`, import.meta.url)));
+const source = readFileSync(new URL("../public/assets/sofia/v2/brain.js", import.meta.url), "utf8");
+const missing = ids.filter((id) => !LINES[id] || !existsSync(new URL(`../public/assets/sofia/v2/v/${id}.mp3`, import.meta.url)));
 check("every line has a text and a recording", missing.length === 0, missing.join(" ") || `${ids.length} lines`);
 const used = new Set([...source.matchAll(/'([a-z]+(?:_[a-z0-9]+)*)'/g)].map((m) => m[1]));
 const reach = new Set([...used, ...[...source.matchAll(/\b([a-z]+_[a-z0-9]+)\b/g)].map((m) => m[1])]);
