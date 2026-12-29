@@ -86,6 +86,7 @@ class Settings:
     sales_router: bool = True            # groq-sales-local: model labels the turn, cards speak (rollback: SALES_ROUTER=0)
     knowledge: str = ""                  # KNOWLEDGE=spm: every avatar answers by profile and approved cards (brain.py); "": as before
     knowledge_dir: str = field(default="", repr=False)  # private folder, one folder for each pack with its cards.json
+    brain_topics: bool = True            # with KNOWLEDGE: the language model names the topic of an open turn, a card speaks (topics.py; rollback: BRAIN_TOPICS=0)
     public_calls: bool = False           # PUBLIC_CALLS=1: 2-minute calls for visitors without an account (visitors.py); needs KNOWLEDGE
     public_call_s: int = 120
     costs_file: str = ""                 # private cost log, one line a day (costs.py); "": beside VISITORS_FILE or in LIVE_GPU_KEY_DIR
@@ -189,6 +190,7 @@ def load_settings(env_path: Path | None = None) -> Settings:
         sales_router_url=get("SALES_ROUTER_URL", "http://127.0.0.1:11500"),
         sales_router=get("SALES_ROUTER", "1").strip().lower() in ("1", "true", "yes", "on"),
         knowledge="" if get("KNOWLEDGE", "").strip().lower() in ("", "0", "off", "none") else get("KNOWLEDGE", "").strip().lower(),
+        brain_topics=get("BRAIN_TOPICS", "1").strip().lower() not in ("0", "off", "false", "no"),
         knowledge_dir=get("KNOWLEDGE_DIR", str(PRIVATE / "live-avatars")),
         public_calls=get("PUBLIC_CALLS", "0").strip().lower() in ("1", "true", "yes", "on"),
         public_call_s=max(30, int(get("PUBLIC_CALL_S", "120"))),
