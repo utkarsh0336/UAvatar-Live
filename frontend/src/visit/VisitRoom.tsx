@@ -233,7 +233,7 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
     setCues(s.cues);
     if (s.live) {
       slot.current?.appendChild(s.live.canvas);
-      s.live.match = new Match(avatar.portraitUrl, avatar.live);
+      s.live.match = new Match(avatar.portraitUrl, avatar.live, !!avatar.alive?.head); // `head` is measured for made-up people only: no picture of a real person is bent
       s.live.onFace = setFace;
     }
     const times = measuring() ? new Measure(avatar.name, device(navigator.userAgent), new Date().toLocaleString("en-GB")) : null;
@@ -314,7 +314,7 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
           <div className="vs-call__picture">
             <div className="vs-call__scene">
               <Portrait avatar={avatar} className="vs-call__still" eager alt={`${avatar.name}, an AI avatar`} />
-              {avatar.alive && cues && <AlivePicture url={avatar.portraitUrl} map={avatar.alive} now={{ speaking: state === "speaking", covered: picture && face !== "off", state }} cues={cues}
+              {avatar.alive && cues && <AlivePicture url={avatar.portraitUrl} map={avatar.alive} now={{ speaking: state === "speaking", covered: picture && face !== "off", state, cut: !session.current?.live?.match?.bends }} cues={cues}
                 onAlive={(on) => void (session.current?.live && (session.current.live.from = on ? MIXED_FRAMES : 0))} />}
               <div className={`vs-call__live${avatar.live ? " vs-call__live--part" : ""}`} ref={slot} hidden={!picture}
                 style={avatar.live && { left: `${avatar.live.x * 100}%`, top: `${avatar.live.y * 100}%`, width: `${avatar.live.width * 100}%` }} />

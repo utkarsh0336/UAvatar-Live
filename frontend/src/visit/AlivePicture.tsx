@@ -40,8 +40,8 @@ export function AlivePicture({ url, map, now, cues, onAlive }: { url: string; ma
         if (ms - before < 30 || !el.clientWidth) return; // 30 pictures a second are enough, and the battery lasts longer
         before = ms;
         const is = state.current, x = life.step(ms / 1000, is);
-        if (is.covered && is.speaking && !was.speaking) shut = ms + COMES_MS;
-        else if (was.covered && !is.covered) shut = ms;
+        if (is.cut && is.covered && is.speaking && !was.speaking) shut = ms + COMES_MS;
+        else if (is.cut && was.covered && !is.covered) shut = ms;
         was = is;
         painter.draw({ ...x, lids: Math.max(x.lids, lids(ms - shut)) });
         setOn(true);
