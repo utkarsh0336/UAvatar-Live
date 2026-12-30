@@ -195,6 +195,49 @@ class InTheCall(unittest.TestCase):
         self.assertIsNone(self.says("Wait."))  # said over an answer: he is silent
 
 
+class AShortWordFirst(unittest.TestCase):
+    """"Let me see." only when the answer of the language model is late."""
+
+    def talk(self, first_after, fails=False, face=None):
+        from uav_backend.conversation import Turn
+        from uav_backend.llm import LLMError
+        conv, *_ = call()
+        self.addCleanup(setattr, conv, "closed", True)
+        conv.live_avatar = face
+        said = []
+
+        def answer():
+            time.sleep(first_after)
+            if fails:
+                raise LLMError("no answer")
+            yield "Cats rest to save strength."
+            yield "So do lions."
+
+        turn = Turn(1)
+        turn.m["speech_end"] = time.perf_counter() - 0.7
+        conv.brain.free = lambda *_: answer()
+        conv.speak_stream = lambda turn, reply, sentences=None, spoken=None: said.extend(sentences)
+        conv.brain_turn(turn, "Why do cats sleep so long every day?")
+        return said, conv.brain.leads, conv.brain.failed()
+
+    def test_an_answer_in_time_has_none(self):
+        self.assertEqual(self.talk(0.1)[0], ["Cats rest to save strength.", "So do lions."])
+
+    def test_a_late_answer_has_one(self):
+        said, leads, _ = self.talk(1.2)
+        self.assertIn(said[0], leads)
+        self.assertEqual(said[1:], ["Cats rest to save strength.", "So do lions."])
+
+    def test_a_model_that_fails_is_still_said(self):
+        self.assertEqual(len(self.talk(0.1, fails=True)[0]), 1)
+        said, leads, _ = self.talk(1.0, fails=True)
+        self.assertIn(said[0], leads)
+        self.assertEqual(len(said), 2)
+
+    def test_none_in_a_video_call(self):
+        self.assertEqual(self.talk(1.2, face=object())[0], ["Cats rest to save strength.", "So do lions."])
+
+
 class GlanceEar(Ear):
     quick = ("", 0.0)
 

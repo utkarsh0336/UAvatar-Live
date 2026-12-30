@@ -756,7 +756,7 @@ class Conversation:
 
         threading.Thread(target=pull, daemon=True).start()
         try:
-            one = came.get(timeout=max(LEAD_ASKED_S, turn.m["speech_end"] + LEAD_AFTER_S - now()))
+            one = came.get(timeout=max(LEAD_ASKED_S, turn.m.get("speech_end", now()) + LEAD_AFTER_S - now()))
         except queue.Empty:
             if lead := self.brain.lead(text):
                 yield lead
@@ -1377,7 +1377,7 @@ class Conversation:
 
     def goes_on(self, turn: Turn, seconds: float) -> bool:
         """Lets the caller think until he has been silent for so many seconds in all, listening as before. True: he went on, and his next line begins with this audio."""
-        if not seconds:
+        if not seconds or "speech_end" not in turn.m:  # nothing to wait for, or a line that was not spoken
             return False
         if not self.await_commit(turn):
             return True

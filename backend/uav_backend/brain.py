@@ -65,7 +65,7 @@ WAYS = {
     "sorry": ("No problem. Please go on.", "That is all right. Go ahead."),
     "no": ("All right. I am here if you need anything else.", "Okay. Just ask if something comes to mind.", "All right. What else can I tell you?"),
     "bye": ("Goodbye.", "Bye, take care.", "Goodbye, and all the best."),  # after the goodbye of the profile
-    "trouble": ("I am sorry to hear that. What happened?", "I am sorry about that. Please tell me more."),
+    "trouble": ("I am sorry to hear that. What happened?", "That is not good to hear. Please tell me more."),
     "sad": ("I am sorry to hear that.", "That sounds hard. I am sorry."),
     "missed": ("Sorry about that. Please ask me once more, in a few words.", "Sorry, I got that wrong. Please ask me again.", "I am sorry. Could you say it in other words?"),
     "language": ("I speak English only for now.", "For now I can only speak English."),
@@ -73,7 +73,16 @@ WAYS = {
 }
 ONCE_MORE = ("Of course.", "Sure, once more.", "No problem, here it is again.")  # he asked for it: before the same answer
 SAID_BEFORE = ("Once more:", "Here it is again.", "Let me say it again.")  # he asked the same question a second time
-TROUBLE = "I am sorry about that."
+# Before the team is named, when he tells of a trouble. It says that he was heard, not that somebody made a fault, and it promises nothing.
+REGRET = ("I am sorry to hear that.", "That is not good to hear, I am sorry.", "I understand, that must be upsetting.", "Oh, I am sorry that this happened.")
+TELL_THEM = ("Please tell the {company} team directly.", "The {company} team should hear about this. Please tell them directly.", "That is something for the {company} team. Please tell them directly.")  # when their number was said already
+_HELPLESS = re.compile(r"\b(?:what|how) (?:should|shall|can|do|could|must) (?:i|we) do(?: now| about it| about this| then)?\b|\bwhat now\b|\b(?:can|could|will) (?:you|somebody|anybody) (?:please )?(?:help|do something)(?: me| us| about it| about this)?\b|\bdo something\b")
+_ASKS_FOR = re.compile(r"\b(?:do|does|did|can|could|will|would|have|are|is) (?:you|it|they|there|the|this|that|these|your)\b|\b(?:what|which|whose|whom|how|why|where)\b|\b(?:tell|show|give|send|explain|recommend|suggest)\b|\b(?:need|looking for|searching for|interested in|want|would like)\b(?! to (?:complain|make a complaint|report))")
+_HURT = re.compile(r"\b(?:pricked|stabbed|injur\w+|hurt|accident|bleeding|cut (?:himself|herself|myself|(?:his|her|my) \w+))\b")
+_DEATH = re.compile(r"\b(?:died|passed away|funeral|is dead)\b")
+_GRIEF = re.compile(r"\b(?:died|dead|dying|passed away|funeral|sad|lonely|alone|depressed|ill|sick|unwell|hospital|cancer|lost (?:my|our)|bad news|heart ?broken|tired|exhausted|stressed|worried|scared|afraid)\b")
+_COMPLAINT = re.compile(r"\b(?:problems?|issues?|trouble|complain\w*|nobody|no one|wrong|late|delayed|broken?|damaged|defective|leak\w*|faulty|expired|missing|torn|dirty|cracked|crash\w*|work(?:s|ing|ed)?|arrived?|deliver\w*|order(?:s|ed)?|service|support|quality|emails?|calls?|called|bills?|invoices?|payments?|money|staff|team|company|you|your)\b")
+_ANGER = re.compile(r"\bi (?:am|feel|was)(?: \w+)? (?:angry|upset|frustrated|disappointed|unhappy|not (?:\w+ )?(?:happy|satisfied|impressed))\b")
 # Callers mix Hindi words into an English sentence. Only the small words that make the question; the ambiguous ones count when a clear one is there.
 _HINDI = {w: to for to, said in {"what": "kya", "who": "kaun kon", "which": "kaunsa kaunsi kaunse konsa konsi", "where": "kahan kahaan kidhar", "when": "kab", "how": "kaise kaisa kaisi kese", "why": "kyun kyon kyu", "how many": "kitne kitni",
                                  "how much": "kitna", "need": "chahiye chahie", "available": "milega milegi milta milti milenge", "and": "aur", "also": "bhi", "one": "wala wale wali", "not": "nahi nahin", "you": "aap", "your": "aapka aapke aapki apka apke apki",
@@ -360,7 +369,7 @@ _CHAT = [(why, re.compile(a)) for why, a in (
     ("ask", r"^(?:yes|yeah|yep)(?: please| yes| yeah)?$"),
     ("hmm", r"^(?:h+m+|m+h*m*|u+h+|u+m+|a+h+)(?: (?:h+m+|m+|ok(?:ay)?))*$"),
     ("hold", r"^(?:(?:ok(?:ay)?|and|so|please|sorry|yes|h+m+|u+m+|jarvis|nancy) )*(?:(?:can|could) you )?(?:(?:please )?(?:wait|hold on|hold)|(?:please )?(?:wait|hold on|hold)(?: (?:for )?(?:a|one|1|two|2|some) (?:\w+ )?(?:minutes?|moments?|seconds?|sec|mins?))|(?:just )?(?:a|one|1|two|2) (?:minutes?|moments?|seconds?|sec|mins?)|give me (?:just )?(?:a|one|1|two|2|some) (?:minutes?|moments?|seconds?|sec|mins?|time)|let me (?:think|see|check)(?: (?:for )?(?:a|one) (?:\w+))?|i (?:am|will be) (?:just )?(?:back|thinking)(?: in a (?:minute|moment|second))?)(?: (?:please|jarvis|nancy|thanks|thank you))*$"),
-    ("trouble", r"^(?:(?:and|so|ok|but|hello|hi|yes) )*(?:(?:i|we) (?:have|had|got|am having|are having)|there is) (?:a |an |some |one )?(?:\w+ )?(?:problems?|issues?|complaints?|trouble)$|^(?:(?:and|so|ok) )*(?:i|we) (?:want|would like|need) to (?:make a complaint|complain)$|^something (?:is|went) wrong$"),
+    ("trouble", r"^(?:(?:and|so|ok|but|hello|hi|yes) )*(?:(?:i|we) (?:have|had|got|am having|are having)|there is) (?:a |an |some |one )?(?:\w+ )?(?:problems?|issues?|complaints?|trouble)(?: (?:today|yesterday|again|now|here|(?:last|this) \w+))?$|^(?:(?:and|so|ok) )*(?:i|we) (?:want|would like|need) to (?:make a complaint|complain)$|^something (?:is|went) wrong$"),
     ("sad", r"^(?:(?:and|so|oh|well) )*i (?:am|feel|am feeling)(?: (?:so|very|really|a bit|a little|quite|just))* (?:sad|tired|upset|worried|lonely|exhausted|down|bad|disappointed|stressed|not (?:so |very |too |really )?(?:good|well|fine|happy))(?: today| now| right now)?$|^(?:not (?:so |very |too |really )(?:good|well|great))(?: today)?$|^(?:i had )?(?:a )?bad day$"),
     ("ask", r"^(?:(?:ok|so|and|please) )*(?:i have (?:a|some|one|a few|another) (?:\w+ )?questions?|can i ask (?:you )?(?:something|a question|some questions|one thing)|may i ask (?:you )?(?:something|a question))(?: for you)?$"),
 )]
@@ -455,6 +464,7 @@ class Brain:
         self.near = False  # of the turn that is open: the rules saw the company or a product in it
         self.after_ours = False  # of the turn that is open: the answer before was about the company or a product
         self.instead = False  # of the turn that is open: it corrects what was asked before, "no, I mean ..."
+        self.told_before: frozenset[str] = frozenset()  # of the turn that is open: whose number was said before it
         self.memory = Memory()
         self.pick = pick or random.choice
         self._names = None  # all names of the cards as one pattern, made when first needed
@@ -464,6 +474,7 @@ class Brain:
     def decide(self, text: str) -> Said:
         m = self.memory
         told, self.near, self.after_ours = m.contact_said, False, m.ours
+        self.told_before = told
         self.sure_no = self.other = False
         name, text = self._his_name(text) if self.varied else ("", text)
         m.caller = name or m.caller
@@ -471,6 +482,10 @@ class Brain:
         said = said or (Said("talk", (f"Nice to meet you, {name}.", "What would you like to know?"), why="name") if name and len(plain(text).split()) < 2 else self._decide(self.bare(english(text))))
         if safe := safe_answer(text, said.lane == "free"):
             said = Said("talk", (safe[1],), why=safe[0])
+        elif said.why == "patient" and _DEATH.search(plain(text)) and self._reports(text) and not self.about_us(plain(text)):
+            said = Said("talk", (self._way(WAYS["sad"]),), why="heard")
+        elif said.why in ("", "no_card", "delivery", "which") and self._reports(text) and (heard := self._regret(text, said)):
+            m.contact_said, said = told | m.contact_said if heard.cards else told, heard
         elif self.topics and said.why == "no_card" and not self.sure_no and not _TEAM.search(plain(self.meant(english(text)))):
             m.contact_said, self.near, m.open = told, True, ""  # not said yet: first the language model may name the topic
             said = Said("free")
@@ -527,6 +542,30 @@ class Brain:
             return new[0] if first else self.pick(tuple(new))
         return min(ways, key=lambda w: len(given) - given[::-1].index(w) if w in given else 0)
 
+    def _reports(self, text: str) -> bool:
+        """He tells of a trouble, a complaint or something sad, and asks for nothing that a card could answer."""
+        if not self.varied or mood(text) != "serious" or _ASKS_FOR.search(_HELPLESS.sub(" ", plain(text))):
+            return False
+        lines = [x for x in re.split(r"(?<=[.!?,;])\s+", text) if not _HELPLESS.search(plain(x))]
+        return not any(x.rstrip().endswith("?") or re.match(rf"(?:(?:and|so|ok|okay|but|well|then|hello|hi|yes|no|sorry|please) )*{_ASKING}", plain(x)) for x in lines)
+
+    def _regret(self, text: str, said: Said) -> Said | None:
+        """What a person says to that: first that he heard it, then where it can be put right. None: the language model may talk about it."""
+        t, who = plain(text), self.company
+        if _HURT.search(t):
+            return Said("fixed", (FIXED["patient"],), why="patient")  # the regret comes before it in _in_other_words
+        if said.lane == "free" and _GRIEF.search(t) and not re.search(r"\byou\w*\b", t):
+            return Said("talk", (self._way(WAYS["sad"]),), why="heard")
+        if said.lane == "free" and _ANGER.search(t) and not _COMPLAINT.search(t):
+            return Said("talk", (self._way(WAYS["trouble"]),), why="heard")
+        if said.lane == "free" and not _COMPLAINT.search(t):
+            return None
+        known = self.pack and self.pack.name in self.told_before
+        team = self.no_card(ask=False)
+        if team.lane == "card" and not known:
+            return Said("fixed", (self._way(REGRET), f"Please tell the {who} team directly: {team.text}"), team.cards, why="report")
+        return Said("fixed", (self._way(REGRET), self._way(tuple(x.format(company=who) for x in TELL_THEM))), why="report")
+
     def _in_other_words(self, said: Said, text: str) -> Said:
         """The same answer as a person gives it in a call: not twice in the same words. A card keeps its words, a short opening comes before it."""
         m = self.memory
@@ -550,16 +589,13 @@ class Brain:
         elif why == "no_card":
             who, (first, *rest) = self.company, said.sentences
             ways = (first, *(w.format(company=who) for w in AGAIN_FIXED["no_card"]))
-            if feels == "serious" and _TERMS.search(plain(text)):
-                team = self.no_card(ask=False)  # a complaint: no "I have no answer", but where to go with it
-                said = replace(said, sentences=(TROUBLE, f"Please tell the {who} team: {team.text}" if team.lane == "card" else f"Please tell the {who} team."), cards=team.cards)
-            elif (way := self._way(ways, first=True)) != first:
+            if (way := self._way(ways, first=True)) != first:
                 said = replace(said, sentences=(way, *(r for r in rest if said.cards)))
         elif why in AGAIN_FIXED:
             said = replace(said, sentences=(self._way((said.text, *(w.format(company=self.company) for w in AGAIN_FIXED[why])), first=True),))
-            if why == "patient" and feels == "serious" and _PERSON.search(plain(text)) and WAYS["sad"][0] not in m.given:
-                said = replace(said, sentences=(WAYS["sad"][0], *said.sentences))
-        elif why not in ("again", "name", "your_name", "list", "care", "urgent") and said.text in m.given:
+            if why == "patient" and (self._reports(text) or feels == "serious" and _PERSON.search(plain(text)) and not {*REGRET} & {*m.given}):
+                said = replace(said, sentences=(self._way(REGRET, first=True), *said.sentences))
+        elif why not in ("again", "name", "your_name", "list", "care", "urgent", "report", "heard") and said.text in m.given:
             said = replace(said, sentences=(self._way(SAID_BEFORE), *said.sentences))
         whole = " ".join(said.sentences[1:]) if said.sentences[0] in SAID_BEFORE + ONCE_MORE else said.text
         m.given = (*m.given, *dict.fromkeys((whole, *said.sentences)))[-120:]
@@ -1798,7 +1834,7 @@ class Brain:
         first = (p.welcome(), *self.leads, p.identity, *(v.format(company=n) for n in names for v in FIXED.values()), "I do not have a confirmed answer to that.", self.without_model(), p.goodbye, *(ways[0] for ways in WAYS.values()))
         if not self.varied:
             return tuple(dict.fromkeys(first))
-        return tuple(dict.fromkeys((*first, *ONCE_MORE, *SAID_BEFORE, TROUBLE, *(f"The {n} team can tell you." for n in names), *(w for ways in WAYS.values() for w in ways), *(v.format(company=n) for n in names for ways in AGAIN_FIXED.values() for v in ways),
+        return tuple(dict.fromkeys((*first, *ONCE_MORE, *SAID_BEFORE, *REGRET, *(f"The {n} team can tell you." for n in names), *(w for ways in WAYS.values() for w in ways), *(v.format(company=n) for n in names for ways in AGAIN_FIXED.values() for v in ways),
                                     "What would you like to know?", *(f"Good {x}!" for x in ("morning", "afternoon", "evening")))))
 
     def likely(self) -> tuple[str, ...]:
