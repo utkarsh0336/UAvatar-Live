@@ -55,3 +55,15 @@ def note(voice: str, made: dict, folder: Path = FOLDER) -> None:
     file.parent.mkdir(parents=True, exist_ok=True)
     old = json.loads(file.read_text("utf-8")) if file.is_file() else {}
     file.write_text(json.dumps(old | made, indent=1, ensure_ascii=False), "utf-8")
+
+
+def tell(voice: str, avatar: str, speak, tries: int, about: dict) -> None:
+    """Every line some times, because these models never say it twice in the same way; page.py takes the best one. `speak(text, line, seed)` -> sound, rate, {"took", "first", ...}"""
+    from .sound import save
+    for line in lines():
+        text = " ".join(said(s) for s in line["says"])
+        for n in range(1, tries + 1):
+            sound, rate, m = speak(text, line, n)
+            save(FOLDER / f"raw/{voice}/{avatar}/{line['id']}-{n}.wav", sound, rate)
+            note(voice, {f"{avatar}/{line['id']}-{n}": {"seconds": round(len(sound) / rate, 3)} | m, "about": about})
+            print(f"{voice} {avatar} {line['id']}-{n}: {len(sound) / rate:.1f} s in {m['took']} s, first {m.get('first')}", flush=True)

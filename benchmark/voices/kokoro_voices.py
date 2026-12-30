@@ -27,6 +27,10 @@ SPEED = {"question": 1.0, "joy": 1.04, "regret": .92, "number": .96, "code": .88
 PAUSE = {"question": .22, "joy": .25, "regret": .4, "calm": .45, "goodbye": .28}  # seconds between two sentences, together with the 0.12 that Kokoro leaves
 
 
+def written(sentence: str) -> str:
+    return said(sentence).replace("venous access", "veenus access")  # Kokoro alone says "VEN-us", heard as "Venice"
+
+
 def mixed(kokoro, parts: dict[str, float]) -> np.ndarray:
     return sum(kokoro.get_voice_style(name) * share for name, share in parts.items()).astype(np.float32)
 
@@ -45,7 +49,7 @@ def best(tts, avatar: str, line: dict, parts: dict | None = None) -> tuple[np.nd
     style, speed, pieces, first = mixed(tts.k, parts or BEST[avatar]), SPEED[line["feeling"]], [], 0.0
     for sentence in line["says"]:
         began = time.perf_counter()
-        sound = trimmed(tts.k.create(said(sentence), voice=style, speed=speed, lang="en-us")[0], RATE)
+        sound = trimmed(tts.k.create(written(sentence), voice=style, speed=speed, lang="en-us")[0], RATE)
         pieces += [warmer(sound, RATE), np.zeros(int(PAUSE.get(line["feeling"], .25) * RATE), np.float32)]
         first = first or time.perf_counter() - began
     return np.concatenate(pieces[:-1]), first
