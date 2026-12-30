@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Awaaz chuno: Jarvis aur Nancy</title>
+<style>
+:root { color-scheme: light dark; --ground: #eef2f1; --sheet: #fff; --ink: #14211f; --soft: #566663; --line: #d3dcda; --mark: #0b6e66; --on-mark: #fff; --wash: #dff0ed; }
+@media (prefers-color-scheme: dark) { :root { --ground: #0f1716; --sheet: #182321; --ink: #e8efed; --soft: #9fb0ac; --line: #30403d; --mark: #5cc9bc; --on-mark: #06201d; --wash: #1d3a36; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 940px; margin: 0 auto; padding: 24px 16px 56px; }
+h1 { font-size: 1.45rem; margin: 0 0 4px; }
+h2 { font-size: 1rem; font-weight: 600; margin: 0; color: var(--soft); }
+p { margin: 0; }
+button, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--mark); outline-offset: 3px; }
+.soft { color: var(--soft); font-size: .92rem; }
+.steps { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 20px 0; }
+.steps h2 { margin-bottom: 6px; }
+.steps div { display: flex; gap: 6px; }
+.steps button { flex: 1; min-width: 0; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); font-variant-numeric: tabular-nums; }
+.steps .done { background: var(--wash); border-color: var(--mark); }
+.steps [aria-current] { background: var(--mark); border-color: var(--mark); color: var(--on-mark); font-weight: 700; }
+.sheet { background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; padding: 28px; }
+.says { font-size: 1.5rem; line-height: 1.4; margin: 8px 0 24px; text-wrap: balance; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 12px; }
+.voices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.voice { border: 2px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 12px; }
+.voice:has(input:checked) { border-color: var(--mark); background: var(--wash); }
+.play { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; height: 84px; border: 0; border-radius: 10px; background: var(--mark); color: var(--on-mark); font-size: 2rem; font-weight: 700; }
+.play svg { width: 34px; height: 34px; fill: currentColor; }
+.play .stop, .playing .play .go { display: none; }
+.playing .play .stop { display: block; }
+.bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--mark); }
+.pick { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--mark); }
+.none { margin-top: 12px; }
+.note { display: grid; gap: 6px; margin-top: 16px; }
+textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--ground); resize: vertical; }
+.go-on { display: flex; justify-content: space-between; gap: 12px; margin-top: 24px; }
+.plain, .strong { min-height: 48px; padding: 0 22px; border-radius: 10px; border: 1px solid var(--line); background: transparent; }
+.strong { background: var(--mark); border-color: var(--mark); color: var(--on-mark); font-weight: 700; }
+.keys { margin-top: 18px; }
+kbd { border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; background: var(--sheet); font: inherit; font-size: .88rem; }
+.result { display: grid; gap: 16px; justify-items: start; }
+.result textarea { min-height: 330px; font-family: Consolas, monospace; font-size: .95rem; }
+.wide { overflow-x: auto; width: 100%; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td b { color: var(--mark); }
+[hidden] { display: none !important; }
+@media (max-width: 560px) { .steps { grid-template-columns: 1fr; gap: 12px; } .sheet { padding: 18px; } .says { font-size: 1.25rem; } .keys { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Kaun si awaaz sabse asli lagti hai?</h1>
+  <p class="soft">Headphone lagao, sab suno, har sentence ke liye ek chuno. Volume sab ka barabar hai. A, B, C har sentence mein badal jaate hain. Sab AI awaazein hain, kisi asli insaan ki copy nahi.</p>
+  <nav class="steps" aria-label="Sentences"></nav>
+  <section class="sheet" id="listen">
+    <h2 id="kind"></h2>
+    <p class="says" id="says" lang="en"></p>
+    <fieldset>
+      <legend class="soft">Play dabao, phir sabse achhi awaaz chuno</legend>
+      <div class="voices" id="voices"></div>
+      <label class="pick none"><input type="radio" name="pick" value="-"> Koi bhi theek nahi</label>
+    </fieldset>
+    <label class="note"><span class="soft">Kuch kehna hai? (zaroori nahi, jaise: "B ne naam galat bola")</span><textarea id="note" rows="2"></textarea></label>
+    <div class="go-on"><button class="plain" id="back">Pichla</button><button class="plain" id="all">Sab ek ke baad ek</button><button class="strong" id="next">Agla</button></div>
+    <p class="soft keys">Keyboard: <kbd id="k-play"></kbd> suno, <kbd id="k-pick"></kbd> chuno, <kbd>Space</kbd> dobara ya band, <kbd>&larr;</kbd> <kbd>&rarr;</kbd> pichla, agla</p>
+  </section>
+  <section class="sheet result" id="end" hidden>
+    <h2>Result</h2>
+    <p id="count"></p>
+    <button class="strong" id="show">Result dikhao</button>
+    <textarea id="text" readonly hidden aria-label="Result"></textarea>
+    <div class="go-on" id="after" hidden><button class="strong" id="copy">Copy karo</button><button class="plain" id="who">Kaun sa kaun tha?</button></div>
+    <div class="wide" id="key" hidden></div>
+    <button class="plain" id="again">Wapas sentences par</button>
+  </section>
+  <p class="soft" role="status" id="status" style="margin-top:12px;min-height:1.5em"></p>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent), $ = (id) => document.getElementById(id);
+const steps = D.avatars.flatMap((a) => D.lines.map((l) => ({ a, l, id: `${a.id}/${l.id}`, clips: D.clips[`${a.id}/${l.id}`] })));
+const store = `awaaz-${D.build}`;
+let kept = {}, at = 0, last = 0, sound = null, row = false, shown = false;
+try { kept = JSON.parse(localStorage.getItem(store)) || {}; } catch { /* a browser that keeps nothing for a file: the choices stay until the page is closed */ }
+const mine = (s) => (kept[s.id] ??= { pick: "", note: "" });
+const keep = () => { try { localStorage.setItem(store, JSON.stringify(kept)); } catch { /* see above */ } };
+const el = (tag, props = {}, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
+
+function stop() {
+  if (sound) { sound.pause(); sound = null; }
+  document.querySelectorAll(".playing").forEach((v) => v.classList.remove("playing"));
+}
+function play(n) {
+  const card = $("voices").children[n], was = card?.classList.contains("playing");
+  stop();
+  if (!card || was) { row = false; return; }
+  last = n;
+  const now = sound = new Audio(steps[at].clips[n].src), bar = card.querySelector("i"), letter = steps[at].clips[n].letter;
+  card.classList.add("playing");
+  $("status").textContent = `Awaaz ${letter} chal rahi hai`;
+  const draw = () => { if (sound !== now) return; bar.style.width = `${100 * now.currentTime / (now.duration || 1)}%`; requestAnimationFrame(draw); };
+  now.onended = () => { bar.style.width = "100%"; stop(); $("status").textContent = `Awaaz ${letter} suni`; if (row && n + 1 < steps[at].clips.length) setTimeout(() => row && play(n + 1), 500); else row = false; };
+  now.onerror = () => { stop(); row = false; $("status").textContent = `Awaaz ${letter} ki file nahi mili. "sounds" folder isi page ke saath rakho.`; };
+  now.play().then(draw, () => {});
+}
+function pick(value) { mine(steps[at]).pick = value; keep(); draw(); }
+
+function draw() {
+  const s = steps[at], m = mine(s);
+  document.querySelectorAll(".steps button").forEach((b, n) => {
+    b.classList.toggle("done", !!mine(steps[n]).pick);
+    b.toggleAttribute("aria-current", n === at && !$("listen").hidden);
+    b.setAttribute("aria-label", `${steps[n].a.name}, sentence ${steps[n].l.id}${mine(steps[n]).pick ? ", ho gaya" : ""}`);
+  });
+  document.querySelectorAll("[name=pick]").forEach((r) => { r.checked = r.value === m.pick; });
+}
+function open(n) {
+  stop(); row = false; last = 0;
+  if (n < 0) return;
+  $("listen").hidden = n >= steps.length; $("end").hidden = n < steps.length;
+  $("status").textContent = "";
+  if (n >= steps.length) { finish(); return; }
+  at = n;
+  const s = steps[at];
+  $("kind").textContent = `${s.a.name}, ${at % D.lines.length + 1} / ${D.lines.length}: ${s.l.kind}`;
+  $("says").textContent = s.l.text;
+  $("voices").replaceChildren(...s.clips.map((c, i) => {
+    const button = el("button", { className: "play", type: "button", onclick: () => { row = false; play(i); } });
+    button.innerHTML = '<svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><svg class="stop" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h12v14H6z"/></svg>';
+    button.append(c.letter);
+    button.setAttribute("aria-label", `Awaaz ${c.letter} suno`);
+    new Audio(c.src).preload = "auto";
+    return el("div", { className: "voice" }, button, el("div", { className: "bar" }, el("i")),
+      el("label", { className: "pick" }, el("input", { type: "radio", name: "pick", value: c.letter }), `${c.letter} sabse achhi`));
+  }));
+  $("note").value = mine(s).note;
+  $("back").disabled = !at;
+  $("next").textContent = at === steps.length - 1 ? "Result" : "Agla";
+  draw();
+}
+function result() {
+  const out = [`Awaaz ka result (page ${D.build})`];
+  for (const s of steps) {
+    if (s.l === D.lines[0]) out.push("", s.a.name);
+    const m = mine(s);
+    out.push(`${s.l.id} ${s.l.kind}: ${m.pick === "-" ? "koi nahi" : m.pick || "baaki"}${m.note.trim() ? ` | ${m.note.trim().replace(/\s+/g, " ")}` : ""}`);
+  }
+  return out.join("\n");
+}
+function finish() {
+  const open = steps.filter((s) => !mine(s).pick).length;
+  $("count").textContent = open ? `${open} sentence abhi baaki hain. Result phir bhi ban sakta hai.` : "Sab ho gaya, shukriya!";
+  if (shown) $("text").value = result();
+  draw();
+}
+function solve() {
+  const K = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(D.key), (c) => c.charCodeAt(0))));
+  $("key").replaceChildren(...D.avatars.flatMap((a) => {
+    const own = steps.filter((s) => s.a === a), votes = {};
+    for (const s of own) for (const c of s.clips) votes[K.solution[s.id][c.letter]] ??= [];
+    for (const s of own) { const v = K.solution[s.id][mine(s).pick]; if (v) votes[v].push(s.l.id); }
+    const body = Object.entries(votes).sort((x, y) => y[1].length - x[1].length).map(([v, won]) => el("tr", {}, el("td", {}, K.names[v]), el("td", {}, el("b", { textContent: won.length })),
+      el("td", { textContent: won.join(", ") || "-" }), el("td", { textContent: own.map((s) => `${s.l.id}${Object.keys(K.solution[s.id]).find((c) => K.solution[s.id][c] === v) || "?"}`).join(" ") })));
+    return [el("h2", { textContent: a.name }), el("table", {}, el("thead", {}, el("tr", {}, ...["Awaaz", "Kitni baar chuni", "Kis sentence mein", "Kahan thi"].map((t) => el("th", { textContent: t, scope: "col" })))), el("tbody", {}, ...body))];
+  }));
+  $("key").hidden = false;
+}
+async function copy() {
+  $("text").select();
+  let done = false;
+  try { await navigator.clipboard.writeText($("text").value); done = true; } catch { done = document.execCommand("copy"); }
+  $("status").textContent = done ? "Copy ho gaya. Ab chat mein paste karo." : "Text select hai: Ctrl+C dabao.";
+}
+
+for (const a of D.avatars) {
+  const own = steps.map((s, n) => [s, n]).filter(([s]) => s.a === a);
+  document.querySelector(".steps").append(el("section", {}, el("h2", { textContent: a.name }), el("div", {}, ...own.map(([s, n]) => el("button", { type: "button", textContent: s.l.id, onclick: () => open(n) })))));
+}
+$("listen").addEventListener("change", (e) => { if (e.target.name === "pick") pick(e.target.value); });
+$("note").addEventListener("input", () => { mine(steps[at]).note = $("note").value; keep(); });
+$("back").onclick = () => open(at - 1);
+$("next").onclick = () => open(at + 1);
+$("all").onclick = () => { stop(); row = true; play(0); };
+$("show").onclick = () => { shown = true; $("text").value = result(); $("text").hidden = $("after").hidden = false; };
+$("copy").onclick = copy;
+$("who").onclick = solve;
+$("again").onclick = () => open(Math.max(0, steps.findIndex((s) => !mine(s).pick)));
+const most = Math.max(...steps.map((s) => s.clips.length));
+$("k-play").textContent = `A-${String.fromCharCode(64 + most)}`;
+$("k-pick").textContent = `1-${most}`;
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey || $("listen").hidden || e.target === $("note")) return;
+  const clips = steps[at].clips, letter = clips.findIndex((c) => c.letter === e.key.toUpperCase()), number = +e.key;
+  if (letter >= 0) { row = false; play(letter); }
+  else if (number >= 1 && number <= clips.length && e.key !== " ") pick(clips[number - 1].letter);
+  else if (e.key === " " && e.target.tagName !== "BUTTON") play(last);
+  else if (e.key === "ArrowLeft") open(at - 1);
+  else if (e.key === "ArrowRight") open(at + 1);
+  else return;
+  e.preventDefault();
+});
+open(Math.max(0, steps.findIndex((s) => !mine(s).pick)));
+</script>
+</body>
+</html>
