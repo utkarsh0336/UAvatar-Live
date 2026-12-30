@@ -14,7 +14,9 @@ No rented GPU ran for this. Where the live face is needed, two stand-ins take it
 | Speaks into a pause for thought | 14 of 24 new lines, 11 of 32 with real pauses | 4 of 24, 2 of 32 | the real ear, computer voices |
 | Stops at "stop", "wait", "no" | median 0.44 s, 28 of 96 within 0.3 s | 0.25 s, 64 of 96; no false stop | the real ear, computer voices |
 | The quick ear knows "stop", "wait", "hold on" | 33 of 56 | 38 of 56; of 284 other short words and noises only "weight" was taken for "wait" | four computer voices |
-| Silent after "Wait." in the filmed call | 0.4 s after the word | 0.15 s | whole filmed calls |
+| Silent after "Wait." in the filmed call | 0.4 s after the word | with the end of the word | whole filmed calls; in some films in between 0.8 s, because the quick look waited behind a usual one (518 ms, now 176 ms) |
+| Card answers in the last filmed call, from the caller's last sound to his first | 1.90 to 2.29 s | 1.75 to 1.77 s | whole filmed calls, quiet PC; line and drawing included |
+| "I am sorry to hear that" in the same films, pause in the caller's line | 2.80 s | 2.54 s | the same |
 | Between the live face and the listening one | a cut in one picture, eyes suddenly shut | his picture is bent from one pose into the other in 0.26 s, one outline all the way | pictures of the film, 30 a second |
 | Card answer in a video call, line 100 ms | 2.1 s | 1.8 s; 0.95 s with kept first pictures (off, never tried with the real model) | made-up face server |
 | Card answer said for the first time, line 100 ms | 3.2 s | 2.5 s | the same |
@@ -30,11 +32,11 @@ The same call was filmed before and after: made-up caller, real ear, real voice,
 | Fault | Now |
 |---|---|
 | Two faces for 0.16 s when he was stopped, weaker at the end of other answers | repaired: bent, not faded |
-| "Wait." heard, but he spoke on for 1.2 s | repaired: 0.15 s |
+| "Wait." heard, but he spoke on for 1.2 s | repaired: silent with the end of the word |
 | Stands frozen for 0.6 s before he speaks | repaired: he listens and thinks until about 0.3 s before the first picture |
 | Thinking, listening, thinking in the status line | repaired |
 | A smile just before and in "I am sorry to hear that" | repaired, see "The serious picture" |
-| His face is sharper while he speaks than while he listens | both are brought to the detail of the photo at the size of the screen |
+| His face is sharper while he speaks than while he listens | both are brought to the detail of the photo at the size of the screen; detail (variance of the Laplacian) listening / speaking, before and now: eyes and nose 272 / 645 and 488 / 615, hair 554 / 1407 and 1127 / 1474, cheeks and mouth 180 / 466 and 301 / 405 |
 | The mouth begins about 0.2 s after the sound (0.35 s before) | the first six pictures are mixed with the listening face; not mixed where both lie the same |
 
 ## The serious picture
@@ -62,7 +64,23 @@ A separate reviewer read the whole branch before it goes anywhere. Nothing in it
 | The name of the caller stood in the history for the language model | taken out |
 | "Sorry?" over the welcome could cut it before the words "AI avatar" | the welcome is never cut by the quick ear |
 
+Found by a test that failed 1 time in 8, and also in the code of the live site: when the line to the face server breaks and a sending thread sees it first, the page never heard that the video is gone. Now it is told once, from whichever thread sees it first (16 of 16).
+
 Also: a line said just before the caller hangs up starts no answer any more, and three threads cannot end a call by reading the same field.
+
+## Phones and slow computers
+
+Chrome in the size of a phone, a made-up caller, recorded pictures of the live face for Jarvis; not a real phone. Tool: `frontend/scripts/verify-devices.mjs`.
+
+| | Seen |
+|---|---|
+| 390 x 844, both avatars | label, buttons and captions fit. The table of codes lay over the whole face; now it lies below the mouth with all its columns |
+| 844 x 390, both avatars | the table hid its column of codes and showed one row; now it stands beside the face with all its columns |
+| No WebGL, or the graphics card taken away and given back in the call | the photo stays, the call goes on, the listening face comes back |
+| Processor four and six times slower | listening face 28 and 20 pictures a second while he speaks, lips 24 and 20 of 25, no hole in the sound. After this measurement a rule was added: on a slow computer the face draws less, at last the photo stands still (tested only in the unit test) |
+| Five calls one after the other in one page | 0.3 MB more, no drawing, clock or sound left behind |
+
+One crash of the browser (Nancy, 844 x 390) was seen once, not again; its cause is not known.
 
 ## Voices to choose from
 
@@ -94,6 +112,8 @@ The result text of the page has only letters, and they change from sentence to s
 | Qwen3-TTS, Chatterbox | none yet | their sentences would have to be made first, in the same form; then `ready:<the first word of "voice" in index.json>` |
 
 **What is not there:** when one sentence of an answer is missing, the whole answer is said by kokoro-best, so two voices never speak in one answer. The same for every open answer of the language model, because nobody knows its sentences beforehand, and for the welcome with the caller's name. So with `ready:` a caller hears two voices in one call, in different answers. `ready:voxcpm2+kokoro` takes the voice as before for the rest.
+
+**Ready now** (private folder, made on the desktop until 18:11 on 30 December): 270 of 1,662 sentences for each avatar: all 135 that belong to no card, the main cards of both companies, and the general, sterile and size cards of 23 of 40 SPM products. Missing: 17 SPM products, 13 of 14 UBOSS products and nearly all single codes (`missing.txt`). The rest needs about an hour and a quarter for each avatar on the desktop's card: `make.ps1` in that folder goes on where it stopped. Only programs have listened to them, no person.
 
 **VoxCPM2 for free sentences too needs a graphics card.** It is not built into the call; the laptop cannot do it.
 
@@ -133,5 +153,10 @@ First sound on this PC with other work beside it, middle of 8 sentences, best of
 - After a statement (not a question) he waits up to 1.4 s, because people often go on.
 - No short word such as "let me see" before a late answer in a video call: it would need its own pictures and cost as much time as it saves.
 - "Jarvis, stop" takes about 1.1 s: the name comes first.
+- When he is stopped in a serious sentence, the smile of the portrait is there for about 0.3 s: the portrait is the neutral face, and it smiles a little.
+- At twice the screen size (2x) one recording of the live face is sharper than the photo (hair 1.20 to 1.36 times), and `verify-seams` fails there; at 1x it is within 0.96 to 1.20.
+- A thin bright rim at the left of the hair of the listening face.
+- At the start of the welcome a hole of 0.14 to 0.27 s in "Hello" in every film, old and new; not known whether it comes from the film tool.
+- On a busy computer everything takes longer: with other work beside it the same film needed 3 to 12 s for an answer.
 - A slight bend of the background beside Jarvis' hair when he turns; tiny specks in Nancy's lashes when her eyes are closed.
 - The hands lie still. The live model draws only the face; false hands would look worse than still ones.

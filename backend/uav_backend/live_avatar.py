@@ -351,7 +351,8 @@ class StreamingAvatarClient:
         self.sock.settimeout(None)
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.lock = threading.Lock()
-        self.closed = False
+        self.closed = self.lost = False
+        self.telling = threading.Lock()
         self.rtts: list[float] = []
         self.frames_relayed = 0
         self.sound_at: dict[int, float] = {}    # turn -> when its first sound went to the face server,
@@ -494,7 +495,16 @@ class StreamingAvatarClient:
                 self.sock.sendall(struct.pack("<I", len(payload) + 1) + typ + payload)
         except OSError as e:
             self.log(f"live avatar send failed: {e}")
-            self.closed = True
+            threading.Thread(target=self._gone, args=(e,), daemon=True).start()  # the caller may hold the lock of the conversation
+
+    def _gone(self, why: OSError) -> None:
+        """The line is broken: the call hears it once, from whichever thread sees it first. Before, a sending thread only closed the client, and the page waited for a video that was gone."""
+        with self.telling:
+            first, self.lost = not self.lost and not self.closed, True
+        if first:
+            self.log(f"live avatar connection lost: {why}")
+            self.on_event({"type": "lost", "error": str(why)})
+        self.closed = True
 
     def _rx(self, n: int) -> bytes:
         b = bytearray()
@@ -543,9 +553,7 @@ class StreamingAvatarClient:
                 elif typ == b"P":
                     self.rtts.append((time.perf_counter() - json.loads(p)["t"]) * 1000)
         except (ConnectionError, OSError) as e:
-            if not self.closed:
-                self.log(f"live avatar connection lost: {e}")
-                self.on_event({"type": "lost", "error": str(e)})
+            self._gone(e)
         self.closed = True
         self.stream = None
 

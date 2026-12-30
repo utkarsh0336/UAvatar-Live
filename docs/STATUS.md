@@ -9,7 +9,8 @@ The module Avatar Trainer (photos in, a teacher at a smart board out) has its ow
 - **The owner's order:** make the calls with Jarvis and Nancy as real as possible, on the local page only. Live only after the owner writes "real lag raha hai, live karo". No rented GPU on this desktop without a written yes for one call.
 - **Done, with numbers, limits and what was not tried:** [REAL_CALL.md](REAL_CALL.md).
 - **Three judges who were not told which film is older** (whole call, made-up caller, recorded face as a stand-in): all three took the new one. What they found is repaired or listed there.
-- **Tests:** 43 backend modules, website 256, visitor check 33 of 33, automatic GPU with a made-up Modal 15 of 15, 60 of 60 private questions.
+- **Tests, evening:** @@TESTS@@
+- **The voice** is one line for each avatar in `backend/.env` (`VOICE_EITAN`, `VOICE_NANCY`); the owner chooses on the laptop. 270 sentences for each avatar lie ready in one of the new voices.
 - **Not tried:** the real live face with any of it, a real person or phone, the language model at Groq.
 
 ## 2026-12-30, 10:12 — The calls are on the live website, and video is switched on

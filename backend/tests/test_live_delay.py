@@ -292,6 +292,43 @@ class Early(unittest.TestCase):
         self.assertEqual([d for d in did if d[0] != "sound"][:2], [("begin_turn", turn.turn_id), ("push_audio", turn.turn_id)])
 
 
+class Broken(unittest.TestCase):
+    def test_the_page_hears_of_a_broken_line_from_whoever_sees_it_first(self):
+        """Before: when a sending thread saw it first, the client counted as closed and nobody told the page that the video is gone."""
+        from uav_backend.live_avatar import StreamingAvatarClient
+
+        class Fails:
+            def __init__(self, sock):
+                self.real = sock
+
+            def __getattr__(self, name):
+                return getattr(self.real, name)
+
+            def sendall(self, data):
+                raise OSError("the line is broken")
+        with socket.create_server(("127.0.0.1", 0)) as srv:
+            hello = b"M" + json.dumps({"type": "hello"}).encode()
+            kept = []
+
+            def face():
+                line = srv.accept()[0]
+                line.sendall(struct.pack("<I", len(hello)) + hello)
+                kept.append(line)
+            threading.Thread(target=face, daemon=True).start()
+            events = []
+            c = StreamingAvatarClient(srv.getsockname()[1], lambda b: None, events.append, log=lambda *_: None)
+            c.sock = Fails(c.sock)
+            c.presence("listening")
+            t = time.time() + 3
+            while not any(e["type"] == "lost" for e in events) and time.time() < t:
+                time.sleep(0.01)
+            self.assertEqual([e["type"] for e in events].count("lost"), 1)
+            kept[0].close()  # the reading thread sees it too, a moment later
+            time.sleep(0.2)
+            self.assertEqual([e["type"] for e in events].count("lost"), 1)
+            self.assertTrue(c.closed)
+
+
 class Ahead(unittest.TestCase):
     def test_one_more_card_each_time_he_speaks(self):
         *_, conv = in_video(SimpleNamespace(close=lambda *_: None, heartbeat=lambda *_: None))
