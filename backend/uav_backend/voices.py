@@ -87,11 +87,17 @@ class Voiced:
             return small.astype(np.float32) / 32767, 0.0
         pcm, waited = self._say(text, cancel)
         if len(pcm) and not (cancel is not None and cancel.is_set()):
-            with self.lock:
-                self.kept[text] = (np.clip(pcm, -1, 1) * 32767).astype(np.int16)
-                while len(self.kept) > KEPT:
-                    self.kept.popitem(last=False)
+            self.keep(text, pcm)
         return pcm, waited
+
+    def keep(self, text: str, pcm: np.ndarray) -> None:
+        """Only the sentence of a card. Also one that was made at the GPU with the same voice (remote_speech.py)."""
+        if text not in self.cards:
+            return
+        with self.lock:
+            self.kept[text] = (np.clip(pcm, -1, 1) * 32767).astype(np.int16)
+            while len(self.kept) > KEPT:
+                self.kept.popitem(last=False)
 
     def synthesize_cancelable(self, text: str, cancel=None):
         return self.synthesize_styled(text, cancel)

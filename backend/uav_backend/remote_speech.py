@@ -34,6 +34,14 @@ def pack_names(packs) -> list[str]:
     return [row[i] for i in range(max(map(len, rows), default=0)) for row in rows if i < len(row)]
 
 
+def quietest(pcm: np.ndarray, width: int = 480) -> int:
+    """Where 20 ms are the quietest."""
+    parts = len(pcm) // width
+    if parts < 1:
+        return 0
+    return int(np.abs(pcm[:parts * width].astype(np.int32)).reshape(parts, width).sum(1).argmin()) * width + width // 2
+
+
 class _Conn:
     def __init__(self, port: int, host: str = "127.0.0.1", timeout: float = 8.0, first: dict | None = None):
         self.first, self.first_said = first, None  # said at the start of every connection; the worker's answer (None: it does not know it)
@@ -77,22 +85,67 @@ class _Conn:
                 self.first_said = json.loads(p) if said == b"H" else None
 
     def _ask(self, typ: bytes, payload: bytes) -> tuple[bytes, bytes]:
-        self.rid += 1
-        rid = self.rid
         try:
-            body = struct.pack("<I", rid) + payload
-            self.sock.sendall(struct.pack("<I", len(body) + 1) + typ + body)
-            while True:
-                n = struct.unpack("<I", self._rx(4))[0]
-                msg = self._rx(n)
-                rtyp, p = msg[:1], msg[1:]
-                if rtyp == b"P":
-                    continue
-                if struct.unpack("<I", p[:4])[0] == rid:
-                    return rtyp, p[4:]
+            rtyp, left = self._head(typ, payload)
+            return rtyp, self._rx(left)
         except (OSError, ConnectionError, struct.error):
             self.close_locked()
             raise
+
+    def _head(self, typ: bytes, payload: bytes) -> tuple[bytes, int]:
+        """A request, until its answer begins. -> the type of the answer, and how many bytes of it follow"""
+        self.rid += 1
+        body = struct.pack("<I", self.rid) + payload
+        self.sock.sendall(struct.pack("<I", len(body) + 1) + typ + body)
+        while True:
+            n, rtyp = struct.unpack("<Ic", self._rx(5))
+            if rtyp == b"P":
+                self._rx(n - 1)
+            elif struct.unpack("<I", self._rx(4))[0] == self.rid:
+                return rtyp, n - 5
+            else:
+                self._rx(n - 5)
+
+    def sound(self, payload: bytes):
+        """A sentence of the voice (K) in pieces of PCM16, while it still comes. The first is a little longer than the sound of 28 pictures, with which the face
+        server begins; then each is twice as long as the one before. They are cut where it is quietest, so that no cut is heard."""
+        with self.lock:
+            self.over = False
+            self._begin()
+            left, buf, need = 0, bytearray(), self.FIRST
+            try:
+                typ, left = self._head(b"K", payload)
+                if typ != b"W":
+                    raise RuntimeError(json.loads(self._rx(left)).get("error", "error"))
+                sr, ms = struct.unpack("<If", self._rx(8))
+                left -= 8
+                yield sr, ms
+                while left or buf:
+                    if left and len(buf) < 2 * (need + self.SPARE):
+                        part = self.sock.recv(min(left, 1 << 18))
+                        if not part:
+                            raise ConnectionError("speech worker closed the connection")
+                        buf += part
+                        left -= len(part)
+                        continue
+                    n = need + quietest(np.frombuffer(bytes(buf[2 * need:2 * (need + self.SPARE)]), "<i2")) if left else len(buf) // 2
+                    piece = np.frombuffer(bytes(buf[:2 * n]), "<i2")
+                    del buf[:2 * n]
+                    if not left and not len(piece):
+                        return
+                    need *= 2
+                    yield piece
+            except GeneratorExit:  # nobody wants the rest, but the next sentence comes after it on the same line
+                try:
+                    self._rx(left)
+                except (OSError, ConnectionError):
+                    self.close_locked()
+                raise
+            except (OSError, ConnectionError, struct.error):
+                self.close_locked()
+                raise
+
+    FIRST, SPARE = int(1.15 * 24000), int(0.2 * 24000)  # samples
 
     def close_locked(self) -> None:
         if self.sock is not None:
@@ -188,28 +241,38 @@ class RemoteTTS(_Remote):
         return None if small is None else small.astype(np.float32) / 32767
 
     def synthesize(self, text: str) -> np.ndarray:
+        pieces = list(self.pieces(text))
+        return pieces[0] if len(pieces) == 1 else np.concatenate(pieces or [np.zeros(0, np.float32)])
+
+    def pieces(self, text: str):
+        """The sentence in pieces, each as soon as it is here: a long one takes half a second and more over the line, and the face can begin with the first second of it."""
         if (pcm := self._laid_ready(text)) is not None:
             self.used_remote = False
-            return pcm
+            yield pcm
+            return
+        done = []
         if self.enabled:
             try:
                 if self.voice and (self.conn.begin() or {"voice": "af_heart"}).get("voice") != self.voice:  # an older worker has that one only
                     self.failures = self.max_failures  # it would speak with the voice of another avatar
                     raise RuntimeError("the worker does not have this voice")
-                typ, p = self.conn.call(b"K", json.dumps({"text": text}).encode())
-                if typ == b"W":
-                    sr, ms = struct.unpack("<If", p[:8])
-                    self.last_ms, self.used_remote, self.failures = round(ms, 1), True, 0
-                    if sr != 24000:
-                        raise RuntimeError(f"unexpected sample rate {sr}")
-                    return np.frombuffer(p[8:], "<i2").astype(np.float32) / 32768.0
-                raise RuntimeError(json.loads(p).get("error", "error"))
+                come = self.conn.sound(json.dumps({"text": text}).encode())
+                sr, ms = next(come)
+                if sr != 24000:
+                    raise RuntimeError(f"unexpected sample rate {sr}")
+                self.last_ms, self.used_remote, self.failures = round(ms, 1), True, 0
+                for piece in come:
+                    done.append(piece.astype(np.float32) / 32768.0)
+                    yield done[-1]
+                if self.voice and getattr(self.fallback, "voice", None) == self.voice and hasattr(self.fallback, "keep"):
+                    self.fallback.keep(text, np.concatenate(done or [np.zeros(0, np.float32)]))  # a card: the next time it lies ready here
+                return
             except Exception as e:  # noqa: BLE001
                 if self.conn.over:
-                    return np.zeros(0, np.float32)
+                    return
                 self._failed("TTS", e)
         self.used_remote = False
-        return self.fallback.synthesize(text)
+        yield self.fallback.synthesize(text)[sum(map(len, done)):]  # the same voice: from where the line broke
 
 
 def probe(port: int, timeout: float = 3.0) -> bool:

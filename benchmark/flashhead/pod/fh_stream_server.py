@@ -7,6 +7,7 @@ generator: silence while idle (a living listener), the turn's TTS audio while Na
 one unbroken motion stream.
 
   backend -> server: B {"turn"} | A <u32 turn><u32 seq> PCM16 16 kHz | E {"turn"} | C {"turn"} | P {...} | S {...}
+                     B {"turn","hold":true}  (when hello says "can_hold"): it is drawn at once, but the listening pictures go on until G {"turn"}; after C nobody ever saw it
                      V {"avatar": id}  optional, before the first turn: the picture and listening clips of this avatar ("" = the
                      one the server started with). Only when hello says "can_change". Answer: M {"type":"avatar","avatar","ok"};
                      from V until then no frame is sent, and after "ok" every frame shows that avatar
@@ -234,6 +235,15 @@ class FlashHead:
         self._base(image)
         self.dq.extend([0.0] * self.dq.maxlen)
         self.sample = self.step(np.zeros(self.slice * SPF, np.float32))[-1]
+
+    def state(self) -> tuple | None:
+        """What the next pictures go on from: the last movement and the sound heard before. None: this version of the makers' code has the movement under another name."""
+        last = getattr(self.pipe, "latent_motion_frames", None)
+        return None if last is None else (last.clone(), tuple(self.dq))
+
+    def back(self, state: tuple) -> None:
+        self.pipe.latent_motion_frames = state[0].clone()
+        self.dq.extend(state[1])
 
     def step(self, audio: np.ndarray) -> np.ndarray:
         """audio: float32, slice*SPF samples -> uint8 BGR frames (slice, H, W, 3) for exactly that audio."""
@@ -553,7 +563,7 @@ class Session:
                             continue
                         self.pending = {"turn": msg["turn"], "audio": np.zeros(0, np.int16), "end": False, "k": 0, "seen": False,
                                         "pos": 0, "t_begin": time.time(), "t_first_audio": None,
-                                        "emotion": msg.get("emotion"), "batches": []}
+                                        "emotion": msg.get("emotion"), "batches": [], "hold": bool(msg.get("hold")), "held_ms": 0.0, "before": None}
                         self.lock.notify_all()
                 elif typ == b"A":
                     turn = struct.unpack("<II", p[:8])[0]
@@ -565,6 +575,13 @@ class Session:
                                 st["t_first_audio"] = time.time()
                             st["audio"] = np.concatenate([st["audio"], pcm])
                             self.lock.notify_all()
+                elif typ == b"G":
+                    turn = json.loads(p)["turn"]
+                    with self.lock:
+                        for st in (self.turn, self.pending):
+                            if st is not None and st["turn"] == turn:
+                                st["hold"] = False
+                        self.lock.notify_all()
                 elif typ == b"E":
                     turn = json.loads(p)["turn"]
                     with self.lock:
@@ -676,8 +693,9 @@ class Session:
                     self.lock.wait(0.02)
                     continue
             tg = time.time()
-            if st is not None and st["k"] == 0:
+            if st is not None and st["pos"] == 0:
                 st["t_generate_started"] = tg
+                st["before"] = getattr(fh, "state", lambda: None)()
             frames = fh.step(audio if audio is not None else np.zeros(need, np.float32))
             if st is None:
                 frames = self._detailed(frames)
@@ -706,6 +724,11 @@ class Session:
             return  # the listening pictures are going on already
         frames = self._detailed(frames)
         if not st["seen"]:
+            ready = time.time()
+            with self.lock:
+                while st["hold"] and self.alive and st["turn"] not in self.cancelled:  # he listens on: the caller may not have finished
+                    self.lock.wait(0.05)
+            st["held_ms"] = round((time.time() - ready) * 1000, 1)
             with self.pace_lock, self.lock:  # no listening picture is under way and none comes after this one, so last_idle is what the caller sees now
                 if st["turn"] in self.cancelled:
                     return
@@ -732,7 +755,7 @@ class Session:
                     self.event(type="first_frame", turn=st["turn"],
                                audio_rx_to_first_frame_ms=round((st["t_first_frame"] - (st["t_first_audio"] or st["t_begin"])) * 1000, 1),
                                audio_rx_to_generate_ms=round((st["t_generate_started"] - (st["t_first_audio"] or st["t_begin"])) * 1000, 1),
-                               feat_ms=0, first_batch_ms=round(tgen * 1000, 1), batch=len(frames))
+                               held_ms=st["held_ms"], feat_ms=0, first_batch_ms=round(tgen * 1000, 1), batch=len(frames))
             except OSError:
                 self.alive = False
                 return
@@ -779,8 +802,10 @@ class Session:
             self.want = None
 
     def _finish(self, st, cancelled):
-        """Caller holds self.lock."""
+        """In the generator's thread, which holds self.lock."""
         self.turn = None
+        if cancelled and not st["seen"] and st["before"] is not None:
+            self.fh.back(st["before"])  # nobody saw or heard it, so the next answer does not go on from it
         self.cancelled.discard(st["turn"]) if not cancelled else None
         rec = {"type": "turn_done", "turn": st["turn"], "frames": st["k"], "cancelled": cancelled,
                "audio_s": round(len(st["audio"]) / SR, 3), "batches": st["batches"][-40:]}
@@ -804,7 +829,7 @@ class Session:
                        renderer=getattr(self.fh, "display_name", f"SoulX-FlashHead {self.fh.model_type.capitalize()}")
                        + (" HD" if self.fh.hd is not None else ""),
                        idle=self.idle_source, load_s=self.fh.load_s,
-                       first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
+                       can_hold=True, first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
                        **({"wire": "h264"} if self.wire is not None else {}), **({"can_change": True} if self.avatars is not None else {}), **capability)
         except OSError:
             return

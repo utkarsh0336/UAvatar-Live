@@ -398,8 +398,16 @@ class StreamingAvatarClient:
         raise error
 
     # ---- AvatarRenderer ----
-    def begin_turn(self, turn_id: int, emotion: str) -> None:
-        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion}).encode())
+    @property
+    def can_hold(self) -> bool:
+        return bool((self.hello or {}).get("can_hold"))
+
+    def begin_turn(self, turn_id: int, emotion: str, hold: bool = False) -> None:
+        """`hold` (only where can_hold is true): the caller may still go on. The face server draws already, but he goes on listening until go(); after cancel() nobody ever saw it."""
+        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion, **({"hold": True} if hold else {})}).encode())
+
+    def go(self, turn_id: int) -> None:
+        self._send(b"G", json.dumps({"turn": turn_id}).encode())
 
     def begin_sales_motion(self, turn_id: int, emotion: str, cue: str) -> None:
         # The cue shares the first audio turn's ordered begin message. Never send text,

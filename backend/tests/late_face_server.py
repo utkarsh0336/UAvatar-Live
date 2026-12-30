@@ -84,8 +84,8 @@ class Face(socketserver.StreamRequestHandler):
         self.send(b"F", struct.pack("<BIIId", kind, turn, k, 0, time.time()) + data)
 
     def handle(self) -> None:
-        self.gate, self.turn, self.alive, self.seen = threading.Lock(), None, True, False
-        self.send(b"M", json.dumps({"type": "hello", "renderer": "made up", "can_change": True}).encode())
+        self.gate, self.turn, self.alive, self.seen, self.answers, cancelled = threading.Lock(), None, True, False, 0, set()
+        self.send(b"M", json.dumps({"type": "hello", "renderer": "made up", "can_change": True, "can_hold": True}).encode())
         for f in (self.listening, self.speaking):
             threading.Thread(target=f, daemon=True).start()
         try:
@@ -96,15 +96,19 @@ class Face(socketserver.StreamRequestHandler):
                     self.send(b"P", p)
                 elif typ == b"V":
                     self.send(b"M", json.dumps({"type": "avatar", "ok": True}).encode())
-                elif typ == b"B":
-                    self.turn = {"turn": json.loads(p)["turn"], "sound": 0, "end": False, "came": None}
-                elif typ == b"A" and self.turn:
+                elif typ == b"B" and (msg := json.loads(p))["turn"] not in cancelled:
+                    self.turn = {"turn": msg["turn"], "sound": 0, "end": False, "came": None, "hold": msg.get("hold", False)}
+                elif typ == b"G" and self.turn and self.turn["turn"] == json.loads(p)["turn"]:
+                    self.turn["hold"] = False
+                elif typ == b"A" and self.turn and self.turn["turn"] == struct.unpack("<I", p[:4])[0]:
                     self.turn["came"] = self.turn["came"] or time.time()
                     self.turn["sound"] += (len(p) - 8) // 2 / 640
                 elif typ == b"E" and self.turn:
                     self.turn["end"] = True
-                elif typ == b"C" and self.turn and self.turn["turn"] == json.loads(p)["turn"]:
-                    self.turn = None
+                elif typ == b"C":
+                    cancelled.add(json.loads(p)["turn"])
+                    if self.turn and self.turn["turn"] in cancelled:
+                        self.turn = None
         except OSError:
             pass
         self.alive = False
@@ -127,7 +131,7 @@ class Face(socketserver.StreamRequestHandler):
                 if t is None or not (t["end"] or t["sound"] >= BATCH):
                     time.sleep(0.005)
                     continue
-                k, batch, way = 0, 0, self.LATE.get(t["turn"], [])
+                k, batch, way, held = 0, 0, self.LATE.get(self.answers + 1, []), 0.0
                 due = time.perf_counter()  # when the picture is there: a delay on the line does not slow down the drawing after it
                 while self.turn is t:
                     if not (t["end"] or t["sound"] - k >= BATCH):
@@ -138,13 +142,19 @@ class Face(socketserver.StreamRequestHandler):
                         break
                     due += DRAWS_S + (way[0] if way and batch == 0 else 0)
                     time.sleep(max(0, due + (way[batch] if batch and batch < len(way) else 0) - time.perf_counter()))
+                    if batch == 0:
+                        ready = time.perf_counter()
+                        while t["hold"] and self.turn is t and self.alive:
+                            time.sleep(0.002)
+                        held = time.perf_counter() - ready
+                        self.answers += self.turn is t
                     batch += 1
                     for _ in range(BATCH):
                         if self.turn is t and k < t["sound"]:
                             self.seen = True
                             self.picture(1, t["turn"], k, SPEAKS[k])
                             if k == 0:
-                                self.send(b"M", json.dumps({"type": "first_frame", "turn": t["turn"], "audio_rx_to_first_frame_ms": round((time.time() - t["came"]) * 1000, 1)}).encode())
+                                self.send(b"M", json.dumps({"type": "first_frame", "turn": t["turn"], "audio_rx_to_first_frame_ms": round((time.time() - t["came"]) * 1000, 1), "held_ms": round(held * 1000, 1)}).encode())
                             k += 1
                 if self.turn is t:
                     self.turn = None
