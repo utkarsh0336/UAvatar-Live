@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import pickle
 import socket
 import struct
 import sys
@@ -419,6 +420,40 @@ class Listening(Line):
             self.assertGreater(next(e for e in self.events if e["type"] == "first_frame")["held_ms"], 200)
             idle = [g[4][0] for g in self.got[:self.got.index(shown[0])]]
             self.assertEqual(idle, list(range(1, len(idle) + 1)))  # he listened on, no picture left out
+
+    def test_beginnings_that_are_kept(self):
+        """--keep. The model's state is a number here: how many times it has drawn."""
+        model, folder, name = self.model(0.3), self.dir / "begins", "ab" * 20
+        model.now, model.mark, steps, step = 0, lambda: "m", [], model.step
+
+        def draw(audio):
+            steps.append(model.now)
+            model.now += 1
+            return step(audio)
+        model.step, model.state, model.back = draw, lambda: model.now, lambda s: setattr(model, "now", s)
+        model.begins = self.fh.Beginnings(model, folder, lambda got, f: f.write_bytes(pickle.dumps(got)), lambda f: pickle.loads(f.read_bytes()))
+        self.open(model, overlap=True)
+        self.until(lambda: self.events, "hello")
+        self.assertTrue(self.events[0]["can_keep"])
+        self.tx(b"Y", bytes.fromhex(name) + b"\1\0" * (640 * 4))
+        self.until(lambda: list(folder.glob("*.pt")), "the file")
+        self.assertEqual((steps, model.now, {g[1] for g in self.got}), ([0], 0, {0}))  # nobody saw it, and the model stands where it stood
+        for turn, begin, want in ((1, name, [0, 1]), (2, "cd" * 20, [0, 1, 2, 3])):  # the first pictures of turn 1 are there, those of turn 2 are drawn
+            asked = time.perf_counter()
+            self.tx(b"B", json.dumps({"turn": turn, "begin": begin}).encode())
+            self.tx(b"A", struct.pack("<II", turn, 0) + b"\1\0" * (640 * 8))
+            self.tx(b"E", b'{"turn": %d}' % turn)
+            self.until(lambda: self.done(turn), "the turn")
+            shown = [g for g in self.got if g[2] == turn and g[1] == 1]
+            self.assertEqual([g[3] for g in shown], list(range(8)))
+            self.assertEqual(shown[0][0] - asked < 0.2, begin == name)
+            self.assertEqual(steps, want)  # the next pictures go on from the state after the kept ones
+        again = self.fh.Beginnings(model, folder, None, lambda f: pickle.loads(f.read_bytes()))  # the next start of the server
+        again.reading.join(5)
+        self.assertEqual(list(again.kept), [f"m-{name}"])
+        model.mark = lambda: "other"  # another person or model: not these pictures
+        again.take(name, np.zeros(4 * 640, np.float32))
+        self.assertEqual(len(steps), 5)
 
     def test_an_interruption_while_he_speaks(self):
         """The model still works on pictures that nobody will see: he listens again at once."""

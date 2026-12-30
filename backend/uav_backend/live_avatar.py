@@ -14,6 +14,7 @@ LIVE_PICTURES=small (off by default) is for phones on mobile data: see Lane and 
 from __future__ import annotations
 
 import io
+import hashlib
 import json
 import os
 import socket
@@ -402,9 +403,26 @@ class StreamingAvatarClient:
     def can_hold(self) -> bool:
         return bool((self.hello or {}).get("can_hold"))
 
-    def begin_turn(self, turn_id: int, emotion: str, hold: bool = False) -> None:
+    @property
+    def can_keep(self) -> bool:
+        return bool((self.hello or {}).get("can_keep"))
+
+    @staticmethod
+    def name_of(voice: str, text: str, sound: np.ndarray) -> str:
+        """The sentence and not its samples: another processor makes the same sentence with the same timing, but not with the same samples (measured, 30 December 2026)."""
+        return hashlib.sha1(f"{voice}|{text}|{len(sound)}".encode()).hexdigest()
+
+    def draw_ahead(self, name: str, audio_24k: np.ndarray) -> None:
+        """The face server draws the beginning of this sentence when it has nothing else to do, and keeps the pictures (fh_stream_server.py --keep, off by default)."""
+        self._send(b"Y", bytes.fromhex(name) + self._pcm(audio_24k[:28 * 960 + 8])[:self.PIECE])
+
+    @staticmethod
+    def _pcm(audio_24k: np.ndarray) -> bytes:
+        return (np.clip(resample_24k_to_16k(audio_24k), -1, 1) * 32767).astype("<i2").tobytes()
+
+    def begin_turn(self, turn_id: int, emotion: str, hold: bool = False, begin: str = "") -> None:
         """`hold` (only where can_hold is true): the caller may still go on. The face server draws already, but he goes on listening until go(); after cancel() nobody ever saw it."""
-        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion, **({"hold": True} if hold else {})}).encode())
+        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion, **({"hold": True} if hold else {}), **({"begin": begin} if begin else {})}).encode())
 
     def go(self, turn_id: int) -> None:
         self._send(b"G", json.dumps({"turn": turn_id}).encode())
@@ -422,7 +440,7 @@ class StreamingAvatarClient:
     PIECE = 2 * 16000 * 28 // FPS  # bytes: the sound of 28 pictures. The face server begins when it has that much, and a message counts only when all of it is there
 
     def push_audio(self, turn_id: int, seq: int, audio_24k: np.ndarray, pts_s: float) -> None:
-        pcm = (np.clip(resample_24k_to_16k(audio_24k), -1, 1) * 32767).astype("<i2").tobytes()
+        pcm = self._pcm(audio_24k)
         self._note(self.sound_at, turn_id)
         for i in range(0, len(pcm), self.PIECE):
             self._send(b"A", struct.pack("<II", turn_id, seq) + pcm[i:i + self.PIECE])
