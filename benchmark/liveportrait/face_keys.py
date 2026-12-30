@@ -99,6 +99,11 @@ class Keys:
         for a in (0, 24):  # LivePortrait's own landmarks: 24 around each eye
             cv2.fillConvexPoly(self.eyes, cv2.convexHull(self.lp.lmk[a:a + 24].astype(np.int32)), 1.0)
         self.eyes = np.clip(cv2.GaussianBlur(cv2.dilate(self.eyes, np.ones((11, 11))), (0, 0), 2.5), 0, 1)
+        self.jaw = np.zeros_like(self.eyes)
+        cv2.polylines(self.jaw, [self.lp.lmk[108:145].astype(np.int32)], False, 1.0, 17)  # the outline of the face, from ear to ear
+        # The pixels right at the edge of a photo are hard. When the head moves they would lie as a row of dots inside the new edge: there the render is the portrait.
+        self.clean = (self.rest0 - self.photo) * (cv2.GaussianBlur(self.jaw, (0, 0), 3) * self.mask)[..., None]
+        self.photo += self.clean
 
     def render(self, p: Pose) -> np.ndarray:
         """All of the rendered crop in the place of the portrait, without the soft edge (that comes at the end, once)."""
@@ -119,7 +124,7 @@ class Keys:
             total = f + cv2.remap(total, x + f[..., 0], y + f[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         return cv2.resize(total, (w // 2, h // 2), interpolation=cv2.INTER_AREA) / 2
 
-    def make(self, moves: dict, area: list[int], fine: int, coarse: int, soft: float, eyes: bool) -> tuple[dict, np.ndarray, np.ndarray]:
+    def make(self, moves: dict[str, list] | list, area: list[int], fine: int, coarse: int, soft: float, eyes: bool) -> tuple[dict, np.ndarray, np.ndarray]:
         x, y, w, h = area
         r = (slice(y, y + h), slice(x, x + w))
         edge = np.zeros((h, w), np.float32)
@@ -127,7 +132,7 @@ class Keys:
         keep = cv2.GaussianBlur(edge, (0, 0), 5) * self.mask[r] if eyes else self.mask[r]
         gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
         flows, rests, names = [], [], []
-        for name, steps in moves:
+        for name, steps in moves.items() if isinstance(moves, dict) else moves:
             frames, before = [self.rest0], Pose()
             for i, (weight, pose) in enumerate(steps):
                 frames += [self.render(between(before, pose, u)) for u in (0.25, 0.5, 0.75, 1)]
@@ -147,6 +152,10 @@ class Keys:
                 rests.append(cv2.resize(rest, (w // fine, h // fine), interpolation=cv2.INTER_AREA))
                 names.append({"move": name, "at": weight})
                 print(f"{name:10s} {weight!s:12} moves up to {np.linalg.norm(small, axis=-1).max():5.1f} px, colour left: mean {np.abs(rest).mean():.2f}, most {np.abs(rest).max():.0f}")
+        if "lids" in moves:  # a last layer that is always there and moves with the face
+            names.append({"move": "clean", "at": 0})
+            flows.append(np.zeros_like(flows[0]))
+            rests.append(self.clean[r])
         return {"area": area, "flow": [w // coarse, h // coarse], "rest": [w // fine, h // fine], "keys": names}, np.stack(flows), np.stack(rests)
 
 
@@ -166,8 +175,8 @@ def main() -> None:
     bx, by = int(lx.min() - 24) // 8 * 8, int(ly.min() - 30) // 8 * 8
     face = [bx, by, int(-(-(lx.max() + 24 - bx) // 8) * 8), int(-(-(ly.max() + 24 - by) // 8) * 8)]
     feelings = {name: [(1, FACES[who][name])] for name in ("glad", "serious", "brows")}
-    a, af, ar = k.make(HEAD.items(), head, 1, 4, 2.2, False)
-    b, bf, br = k.make({**FACE, **feelings}.items(), face, 1, 2, 1.0, True)
+    a, af, ar = k.make(HEAD, head, 1, 4, 2.2, False)
+    b, bf, br = k.make({**FACE, **feelings}, face, 1, 2, 1.0, True)
     e = k.lp.lmk[:48]
     ex, ey = int(e[:, 0].min() - 22) // 8 * 8, int(e[:, 1].min() - 22) // 8 * 8
     c, cf, cr = k.make([("gaze", [((x, y), gaze(x, y))]) for x, y in GAZE], [ex, ey, int(-(-(e[:, 0].max() + 22 - ex) // 8) * 8), int(-(-(e[:, 1].max() + 20 - ey) // 8) * 8)], 1, 2, 0.8, True)
