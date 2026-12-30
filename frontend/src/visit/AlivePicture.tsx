@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Cues } from "../session/cues";
-import { COMES_S, Life, type AliveMap, type Now } from "./alive";
-import { createPainter, loadKeys } from "./facePainter";
+import { COMES_S, Life, Pace, type AliveMap, type Now } from "./alive";
+import { createPainter, loadKeys, type Painter } from "./facePainter";
 
 /** His eyelids when the live face comes or goes: closed at the moment of the change, so that nobody sees that the head is a little elsewhere. `ms` since they begin to close. */
 const lids = (ms: number) => (ms < 0 || ms > 290 ? 0 : ms < 80 ? ms / 80 : ms < 130 ? 1 : (290 - ms) / 160);
@@ -19,8 +19,8 @@ export function AlivePicture({ url, map, now, cues, onAlive }: { url: string; ma
   useEffect(() => {
     const el = canvas.current!;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let frame = 0, gone = false, before = 0, shut = -1e9, was = state.current;
-    const life = new Life(), off = cues?.on((cue) => life.take(cue));
+    let frame = 0, gone = false, painter: Painter | null = null, before = 0, shut = -1e9, was = state.current;
+    const life = new Life(), pace = new Pace(), off = cues?.on((cue) => life.take(cue));
     const lost = (e: Event) => {
       e.preventDefault(); // else it never comes back
       cancelAnimationFrame(frame);
@@ -33,18 +33,21 @@ export function AlivePicture({ url, map, now, cues, onAlive }: { url: string; ma
       const image = new Image();
       image.src = url;
       const [keys] = await Promise.all([map.keys ? loadKeys(map.keys) : null, image.decode()]);
-      const painter = gone ? null : createPainter(el, map, image, keys);
-      if (!painter) return;
+      if (gone) return;
+      const drawer = (painter = createPainter(el, map, image, keys));
+      if (!drawer) return;
       const draw = (ms: number) => {
         frame = requestAnimationFrame(draw);
-        if (ms - before < 30 || !el.clientWidth) return; // 30 pictures a second are enough, and the battery lasts longer
+        pace.screen(ms);
+        if (ms - before < pace.every(state.current.covered && state.current.speaking) || !el.clientWidth) return;
         before = ms;
         const is = state.current, x = life.step(ms / 1000, is);
         if (is.cut && is.covered && is.speaking && !was.speaking) shut = ms + COMES_MS;
         else if (is.cut && was.covered && !is.covered) shut = ms;
         was = is;
-        painter.draw({ ...x, lids: Math.max(x.lids, lids(ms - shut)) });
-        setOn(true);
+        const drawn = pace.fine > 0 && drawer.draw({ ...x, lids: Math.max(x.lids, lids(ms - shut)) }, pace.fine);
+        if (!drawn) cancelAnimationFrame(frame); // no room on the graphics card, or it is far too slow: the photo below is seen
+        setOn(drawn);
       };
       frame = requestAnimationFrame(draw);
     })().catch(() => {}); // no picture: the page says so elsewhere
@@ -54,6 +57,7 @@ export function AlivePicture({ url, map, now, cues, onAlive }: { url: string; ma
       cancelAnimationFrame(frame);
       el.removeEventListener("webglcontextlost", lost);
       el.removeEventListener("webglcontextrestored", back);
+      setTimeout(() => el.isConnected || painter?.free()); // the call is over: a browser keeps only a few of them, and some phones only one or two
     };
   }, [url, map, cues, again]);
 

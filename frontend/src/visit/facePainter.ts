@@ -180,7 +180,8 @@ export function looks(keys: Look[], x: number, y: number): [number, number][] {
   return out;
 }
 
-export interface Painter { draw(pose: Pose): void; keyed: boolean }
+/** `fine`: so many points at most for one of the page. `draw`: false when the graphics card has no room for it; then the canvas holds nothing that may be seen. `free` gives the graphics card back; the canvas cannot be used again. */
+export interface Painter { draw(pose: Pose, fine?: number): boolean; free(): void; keyed: boolean }
 
 /** Null: it cannot run here (no WebGL 2, another picture than the measured one, nothing known about the face). */
 export function createPainter(canvas: HTMLCanvasElement, map: AliveMap, image: HTMLImageElement, found: FaceKeys | null): Painter | null {
@@ -238,6 +239,9 @@ export function createPainter(canvas: HTMLCanvasElement, map: AliveMap, image: H
     g.uniform2fv(u("outline"), body.outline.flat());
     g.uniform2f(u("body"), body.x, body.still);
   }
+  // A picture that did not fit into the memory of the card is black or empty: better the photo. Asked only here and at a new size, for the question waits for the card.
+  const fits = () => !g.isContextLost() && g.getError() === g.NO_ERROR, free = () => g.getExtension("WEBGL_lose_context")?.loseContext();
+  if (!fits()) return free(), null;
   const to = Object.fromEntries(["breath", "sway", "lean", "lids", "headOn", "faceOn", "gazeOn", "headN", "faceN", "gazeN", "lidsN", "hands", "roll", "blink", "shift", "turn"].map((n) => [n, u(n)]));
   const layers = (part: Name, list: [number, number][]) => {
     if (list.length) g.uniform2fv(to[`${part}On`], list.flat());
@@ -246,9 +250,12 @@ export function createPainter(canvas: HTMLCanvasElement, map: AliveMap, image: H
   const scale = wide / 1536; // the lengths of a pose are those of a picture so wide
   return {
     keyed: !!keys,
-    draw(x) {
-      const w = Math.round(canvas.clientWidth * Math.min(2, devicePixelRatio)) || canvas.width, h = Math.round((w * high) / wide);
+    free,
+    draw(x, fine = 2) {
+      let fresh = false;
+      const w = Math.round(canvas.clientWidth * Math.min(fine, devicePixelRatio)) || canvas.width, h = Math.round((w * high) / wide);
       if (canvas.width !== w || canvas.height !== h) {
+        fresh = true;
         canvas.width = w;
         canvas.height = h;
         // more points on the screen than in the photo: made larger once, as well as the page itself does it
@@ -279,6 +286,7 @@ export function createPainter(canvas: HTMLCanvasElement, map: AliveMap, image: H
         g.uniform2f(to.turn, small(-x.turn * 1.6, 4.5), small(x.down * 1.2, 5.5));
       }
       g.drawArrays(g.TRIANGLES, 0, 3);
+      return !fresh || fits();
     },
   };
 }

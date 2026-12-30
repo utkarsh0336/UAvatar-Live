@@ -150,6 +150,7 @@ export class Match {
   private fine = 0;                 // and the photo's detail there
   private sharp = { rest: unknown(), lips: unknown() };
   private asked = false;
+  private gone = false;             // the call was over before the photo was there
   private readonly board = document.createElement("canvas");
   private gl: Drawing | null = null;
   private bend: Drawing | null = null;
@@ -162,7 +163,7 @@ export class Match {
     image.src = url;
     image.decode().then(() => { // unpacked beside the page: else the first look at it stops everything for a third of a second
       const w = image.naturalWidth, g = this.board.getContext("2d", { willReadFrequently: true });
-      if (!g) return;
+      if (!g || this.gone) return;
       this.image = { from: image, x: part.x * w, y: part.y * image.naturalHeight, side: part.width * w };
       this.gl = start(FRAGMENT);
       if (bends) this.prepare();
@@ -336,6 +337,7 @@ export class Match {
   }
 
   dispose(): void {
+    this.gone = true;
     for (const one of [this.gl, this.bend]) one?.g.getExtension("WEBGL_lose_context")?.loseContext();
     this.gl = this.bend = null;
   }

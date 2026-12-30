@@ -99,6 +99,32 @@ const nodAt = (u: number, down: number) => (u <= 0 || u >= 1 ? 0 : u < down ? ea
 type Gesture = "nod" | "double" | "lids" | "brow";
 interface Dip { start: number; time: number; down: number; size: number }
 
+/** Does less where the computer is too slow, so that lips and voice come first. It hears of every picture that the screen shows. */
+export class Pace {
+  private gap = 17;  // ms between two pictures of the screen, on average
+  private last = 0;
+  private since = 0;
+  /** Points of the picture for one of the page: 2, 1, 0.5; 0: the photo has to do. It never goes up again, for every change is seen. */
+  fine = 2;
+
+  screen(ms: number): void {
+    const gap = ms - this.last;
+    this.last = ms;
+    this.since ||= ms;
+    if (gap > 500) return void (this.since = ms); // the tab was hidden
+    this.gap += (gap - this.gap) * 0.04;
+    if (ms - this.since < 2500 || this.gap < 50) return;
+    this.fine = this.fine > 0.5 ? this.fine / 2 : 0;
+    this.since = ms;
+    this.gap = 17;
+  }
+
+  /** ms between two pictures of the still face: 30 a second are enough, and the battery lasts longer. Under his live face (covered) 12, when the time is short. */
+  every(covered: boolean): number {
+    return covered && this.gap > 28 ? 80 : 30;
+  }
+}
+
 export class Life {
   private last: number | null = null;
   private was: Now | null = null;
