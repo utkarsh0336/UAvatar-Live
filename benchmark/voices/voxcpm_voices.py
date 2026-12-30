@@ -41,10 +41,6 @@ HELLO = "Hello, it is nice to meet you. I am here to help, so take your time and
 TRIES = 4
 
 
-def written(sentence: str) -> str:
-    return said(sentence).replace("Vein", "Vane")  # it says "Easy Vine" in 7 of 8 tries with a code behind it, and in none of 7 when it reads "Vane", which sounds as it should
-
-
 class Program:
     """voice_program.py in its own Python, one line in and one line out."""
 
@@ -102,7 +98,7 @@ def make(p: Program, only: list[str]) -> None:
         for line in lines():
             if only and str(line["id"]) not in only:
                 continue
-            text = " ".join(map(written, line["says"]))
+            text = " ".join(map(said, line["says"]))
             for n in range(1, TRIES + 1):
                 sound, rate, m = p.say(text, FEELING[line["feeling"]], n, like)
                 save(FOLDER / f"raw/voxcpm2/{avatar}/{line['id']}-{n}.wav", sound, rate)
@@ -117,7 +113,7 @@ def make(p: Program, only: list[str]) -> None:
 def first() -> int:
     room(7)
     env = os.environ | {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "HF_HUB_OFFLINE": "1"}
-    texts = {f"{a}/{line['id']}": {"say": written(line["says"][0]), "about": FEELING[line["feeling"]], "like": str(FOLDER / f"raw/reference-{a}.wav")} for a in AVATARS for line in lines()}
+    texts = {f"{a}/{line['id']}": {"say": said(line["says"][0]), "about": FEELING[line["feeling"]], "like": str(FOLDER / f"raw/reference-{a}.wav")} for a in AVATARS for line in lines()}
     out = subprocess.run([str(PYTHON), str(Path(__file__).with_name("voxcpm_first.py")), str(MODEL)], input=json.dumps(texts), stdout=subprocess.PIPE, encoding="utf-8", env=env)
     if out.returncode:
         return out.returncode

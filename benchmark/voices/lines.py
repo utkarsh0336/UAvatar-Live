@@ -30,6 +30,7 @@ FEELING = {
 
 REPAIRS = [(r"\bSPM\b", "S P M"),  # as one word the P follows the S and sounds like a B: "SBM Medicare"
            (r"\b([Pp])refilled\b", r"\1re-filled"),  # "profiled syringes"
+           (r"\bVein\b", "Vane"),  # sounds the same; with "Vein" VoxCPM2 said "Easy Vine" in 7 of 8 tries and Qwen in 3 of 3, with "Vane" VoxCPM2 in none of 7
            (r"\bWIN\b", "Win")]  # in capitals they spell it, "double-u I N"
 
 
@@ -38,7 +39,7 @@ def lines(folder: Path = FOLDER) -> list[dict]:
 
 
 def said(sentence: str, repaired: bool = True) -> str:
-    """As the call gives it to the voice (brain.spoken). `repaired`: what the ear heard wrong with every voice of Kokoro on 30 December 2026."""
+    """As the call gives it to the voice (brain.spoken). `repaired`: what the ear heard wrong on 30 December 2026."""
     from uav_backend.brain import spoken
     from uav_backend.speech import clean_for_speech, speech_pronunciation
     out = clean_for_speech(spoken(sentence))
