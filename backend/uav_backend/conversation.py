@@ -143,6 +143,8 @@ class Turn:
     user_text: str = ""
     cancel: threading.Event = field(default_factory=threading.Event)
     spoken_text: list[str] = field(default_factory=list)
+    whole: tuple[str, ...] = ()  # every sentence of this answer, when that is known before the first one
+    voice: object = None  # who says this answer from its first word to its last (voice_choice.py); None: self.tts
     chunks_sent: int = 0
     audio_done: bool = False
     m: dict = field(default_factory=dict)  # timestamps (perf_counter seconds)
@@ -334,7 +336,7 @@ class Conversation:
                     raise GpuError("speech worker unreachable", "boot")
                 if ep.ear:
                     stt = RemoteSTT(ep.speech_port, self.local_stt, log=self.log, hints=hint_line(pack_names(self.brain.packs)) if self.brain else "")
-                if ep.voice:
+                if ep.voice and not getattr(self.local_tts, "here_only", False):  # the worker has only the plain voices
                     tts = RemoteTTS(ep.speech_port, self.local_tts, log=self.log, voice=self.brain.profile.voice if self.brain else "")
                 for line in (stt, tts):
                     if line is not self.local_stt and line is not self.local_tts:
@@ -712,10 +714,11 @@ class Conversation:
         if said.table:
             self.turn_send(turn, {"type": "table", **said.table, "turn_id": turn.turn_id})
 
+        turn.whole = tuple(said.sentences)
         lane, last = ["brain-free"], [said]
 
         def label(named) -> None:  # the language model named a topic (BRAIN_TOPICS): a card or a fixed answer speaks
-            last[0] = named
+            last[0], turn.whole = named, tuple(named.sentences)
             lane[0] = f"brain-topic-{named.lane}" + (f"-{named.why}" if named.why else "")
             if named.table:
                 self.turn_send(turn, {"type": "table", **named.table, "turn_id": turn.turn_id})
@@ -734,7 +737,8 @@ class Conversation:
             except LLMError as e:
                 self.log(f"brain: the language model did not answer ({str(e)[:80]})")
                 turn.m["llm_failed"] = True
-                yield self.brain.failed()
+                turn.whole = (self.brain.failed(),)
+                yield turn.whole[0]
             finally:
                 turn.llm.model = lane[0]
         self.speak_stream(turn, None, sentences=sentences(), spoken=spoken)
@@ -1675,6 +1679,11 @@ class Conversation:
                     self.turn = None
             self.set_state("listening")
 
+    def one_voice(self, turn: Turn, said) -> None:
+        """Before the first word of an answer: who says it. `said`: all its sentences as they are spoken, or nothing if they are not known yet."""
+        if turn.voice is None and (pick := getattr(self.tts, "for_answer", None)):
+            turn.voice = pick(said)
+
     def speak_stream(self, turn: Turn, messages: list[dict] | None, *, fixed_reply: str | None = None,
                      split_sentences: bool = False, sentences=None, spoken=None) -> None:
         """Speak a streamed model reply or a local prompt/identity response. `sentences`: whole sentences, each spoken as soon as it is there.
@@ -1702,7 +1711,10 @@ class Conversation:
                         reply.append(line if not reply else " " + line)
                         self.turn_send(turn, {"type": "caption", "speaker": "avatar", "text": "".join(reply), "final": False, "turn_id": turn.turn_id})
                         said = clean_for_speech(spoken(line) if spoken else line)
-                        if len(reply) == 1 and "; " in said and said not in getattr(self.tts, "cards", ()):
+                        if len(reply) == 1:
+                            whole = [clean_for_speech(spoken(x) if spoken else x) for x in turn.whole]
+                            self.one_voice(turn, whole if whole[:1] == [said] else ())  # else a short word that comes before the answer
+                        if len(reply) == 1 and "; " in said and said not in getattr(turn.voice or self.tts, "cards", ()):
                             head, said = said.split("; ", 1)  # a list of codes: its first piece sounds while the others are made
                             texts.put(head + ";")
                         texts.put(said)
@@ -1719,8 +1731,10 @@ class Conversation:
                         # These bounded local replies are known in full: synthesize once, with natural prosody.
                         from .speech import clean_for_speech
                         from .sales_flow import speech_parts
-                        for part in speech_parts(local_line):  # bridge / line / question: each prewarmed
-                            texts.put(clean_for_speech(spoken(part) if spoken else part))  # the same words as those that lie ready
+                        parts = [clean_for_speech(spoken(part) if spoken else part) for part in speech_parts(local_line)]  # bridge / line / question: each prewarmed, in the same words as the clip that lies ready
+                        self.one_voice(turn, parts)
+                        for part in parts:
+                            texts.put(part)
                     else:
                         for c in chunker.feed(local_line):
                             texts.put(c)
@@ -1809,11 +1823,13 @@ class Conversation:
                     break
                 t0 = now()
                 seq += 1
-                abortable_tts = getattr(self.tts, "synthesize_cancelable", None)
+                self.one_voice(turn, ())
+                tts = turn.voice or self.tts
+                abortable_tts = getattr(tts, "synthesize_cancelable", None)
                 if local_cpu_path and abortable_tts is not None:
                     # Keep voice identity unchanged; pace only when a real face worker negotiated.
                     renderer_hello = getattr(self.avatar, "hello", None)
-                    styled_tts = getattr(self.tts, "synthesize_styled", None)
+                    styled_tts = getattr(tts, "synthesize_styled", None)
                     cue = "neutral_explain"
                     if self.sales_active and not turn.fallback and styled_tts is not None and renderer_hello:
                         from .sales_motion import FACE_PROFILE, VOICE_RATE, choose_cue, worker_profile
@@ -1825,11 +1841,13 @@ class Conversation:
                         audio, lock_ms = styled_tts(chunk, turn.cancel, rate_scale=VOICE_RATE[cue])
                     if seq == 0:
                         turn.m["first_tts_lock_wait_ms"] = lock_ms
-                elif hasattr(self.tts, "pieces") and not self.video_mode:
-                    pieces = iter(self.tts.pieces(chunk))
+                elif hasattr(tts, "pieces") and not self.video_mode:
+                    pieces = iter(tts.pieces(chunk))
                     audio = next(pieces, np.zeros(0, np.float32))
                 else:
-                    audio = self.tts.synthesize(chunk)
+                    audio = tts.synthesize(chunk)
+                if seq and len(audio) and turn.spoken_text and hasattr(tts, "rest"):  # a breath between two sentences
+                    audio = np.concatenate([np.zeros(int(tts.rest(turn.spoken_text[-1]) * 24000), np.float32), audio])
                 if seq == 0:
                     turn.m["first_tts_requested"] = t0
                     turn.m["first_voice"] = now()
@@ -1845,7 +1863,7 @@ class Conversation:
                 continue
             pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
             first, early = begins and seq == 0, None
-            known = {"begin": self.avatar.name_of(self.local_tts.voice, chunk, audio)} if first and self.brain and getattr(self.avatar, "can_keep", False) else {}
+            known = {"begin": self.avatar.name_of((turn.voice or self.local_tts).voice, chunk, audio)} if first and self.brain and getattr(self.avatar, "can_keep", False) else {}
             if first and turn.mood == "serious" and getattr(self.avatar, "can_feel", False):
                 known["mood"] = turn.mood
             if first and self.brain and not turn.committed.is_set() and getattr(self.avatar, "can_hold", False):

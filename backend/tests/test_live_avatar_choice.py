@@ -292,7 +292,7 @@ class Settings(unittest.TestCase):
 
     def test_the_call_asks_for_its_own_avatar(self):
         from uav_backend import conversation
-        for part, ear, voice in ((None, True, True), ("jarvis", True, True), ("jarvis", False, True), ("jarvis", False, False)):
+        for part, ear, voice, own in ((None, True, True, "voice"), ("jarvis", True, True, "voice"), ("jarvis", False, True, "voice"), ("jarvis", False, False, "voice"), ("jarvis", True, True, SimpleNamespace(here_only=True))):
             made = {}
             pack = SimpleNamespace(company_title=lambda: "One", title=lambda p: p, by=["catheter"])
             brain = SimpleNamespace(profile=SimpleNamespace(id="eitan", voice="am_michael"), packs=[pack]) if part else None
@@ -302,13 +302,16 @@ class Settings(unittest.TestCase):
                 made["avatar"] = k["avatar"]
                 return SimpleNamespace(hello={}, close=lambda: None)
             conv = SimpleNamespace(live_provider=SimpleNamespace(open=lambda *a: ep), session_tag="s", closed=False, live_request_id="r", ws=SimpleNamespace(send_bytes=None),
-                                   on_avatar_event=None, log=lambda *a: None, brain=brain, local_stt="ear", local_tts="voice", live_started_at=0.0, lock=threading.RLock(),
+                                   on_avatar_event=None, log=lambda *a: None, brain=brain, local_stt="ear", local_tts=own, live_started_at=0.0, lock=threading.RLock(),
                                    turn=None, _live_status=lambda *a, **k: None, _live_fail=lambda *a: self.fail(a), _apply_pending_live=lambda: None)
             with patch.object(conversation, "StreamingAvatarClient", client), patch("uav_backend.remote_speech.worker_device", lambda p: "cuda"):
                 conversation.Conversation._live_worker(conv, "r", threading.Event())
             _, stt, tts, _ = conv.pending_live
             self.assertEqual(made["avatar"], "eitan" if part else "")
             self.assertEqual(stt.conn.first if ear else stt, ({"hints": "One, catheter."} if part else None) if ear else "ear")
+            if own != "voice":  # chosen by the owner (voice_choice.py): the worker of the card does not have it
+                self.assertIs(tts, own)
+                continue
             self.assertEqual(tts.conn.first if voice else tts, ({"voice": "am_michael"} if part else None) if voice else "voice")
 
 
