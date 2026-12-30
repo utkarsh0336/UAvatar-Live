@@ -139,11 +139,11 @@ export class Match {
   constructor(url: string, part: { x: number; y: number; width: number } = { x: 0, y: 0, width: 1 }) {
     this.board.width = this.board.height = SIZE;
     const image = new Image();
-    image.onload = () => {
+    image.src = url;
+    image.decode().then(() => { // unpacked beside the page: else the first look at it stops everything for a third of a second
       const w = image.naturalWidth, side = part.width * w;
       this.photo = this.see(image, part.x * w, part.y * image.naturalHeight, side);
-    };
-    image.src = url;
+    }, () => undefined);
   }
 
   private see(from: CanvasImageSource, x: number, y: number, side: number): Match["photo"] {
@@ -169,10 +169,10 @@ export class Match {
     return colours(live, this.photo.colours) && headAway(live, this.photo.colours);
   }
 
-  /** The picture as it is to be drawn. */
-  dress(picture: Picture): Picture {
+  /** The picture as it is to be drawn. `look`: compare it with the photo, if it is time. That may wait for the graphics card, so not while he speaks. */
+  dress(picture: Picture, look = false): Picture {
     const now = performance.now();
-    if (this.photo && picture.width === picture.height && (this.times < FIRST || now >= this.next)) {
+    if (look && this.photo && picture.width === picture.height && (this.times < FIRST || now >= this.next)) {
       this.next = now + EVERY_MS;
       const live = this.see(picture, 0, 0, picture.width), c = live && colours(live.colours, this.photo.colours);
       this.goal = c ? { ...c, sharp: sharpness(live.detail, this.photo.detail) } : PLAIN;

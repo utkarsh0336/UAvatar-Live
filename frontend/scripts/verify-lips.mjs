@@ -77,7 +77,7 @@ const WATCH = (PAUSE) => {
   let mic, line;
   const start = AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start = function (at = 0, ...rest) {
-    if (this.context !== mic) {
+    if (this.context !== mic && !this.loop) { // what goes round is the room, not his voice
       w.last = this.context;
       w.sounds.push({ at, s: this.buffer.duration });
     }
