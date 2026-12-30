@@ -53,10 +53,10 @@ def compare(text: str, heard: str, must: list[list[str]] = ()) -> dict:
 
 
 class Ear:
-    def __init__(self, folder: Path = MODEL) -> None:
+    def __init__(self, folder: Path = MODEL, threads: int = 8) -> None:
         os.environ["HF_HUB_OFFLINE"] = "1"
         from faster_whisper import WhisperModel
-        self.model = WhisperModel(str(folder), device="cpu", compute_type="int8", cpu_threads=8)
+        self.model = WhisperModel(str(folder), device="cpu", compute_type="int8", cpu_threads=threads)
 
     def hear(self, sound: np.ndarray, rate: int) -> str:
         parts, _ = self.model.transcribe(to_rate(sound, rate, 16000), language="en", beam_size=5, vad_filter=False, condition_on_previous_text=False, temperature=0.0)

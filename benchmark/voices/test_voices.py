@@ -71,7 +71,7 @@ class Hearing(unittest.TestCase):
 class Lines(unittest.TestCase):
     def test_what_was_heard_wrong_is_spoken_in_another_way(self):
         self.assertEqual(said("SPM has a prefilled WIN, code 7QX415."), "S P M has a pre-filled Win, code seven Q X four one five.")
-        self.assertEqual(said("SPM has a prefilled WIN.", repaired=False), "SPM has a prefilled WIN.")
+        self.assertEqual((said("A new Vein."), said("A new Vein.", repaired=False)), ("A new Vane.", "A new Vein."))
 
 
 class Page(unittest.TestCase):
