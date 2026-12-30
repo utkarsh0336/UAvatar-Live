@@ -6,7 +6,7 @@ from unittest import mock
 
 from tests.test_brain_call import FixtureLLM, LLMError, answer
 from tests.test_brain_call import call as plain_call
-from uav_backend.brain import FIXED, Brain
+from uav_backend.brain import FIXED, REGRET, Brain
 from uav_backend.config import load_settings
 from uav_backend.knowledge import Pack
 from uav_backend.profiles import load
@@ -160,7 +160,7 @@ class Topics(unittest.TestCase):
                 out = said.sentences or tuple(self.brain.free(text, iter(Stream(reply))))
                 for sentence in out:
                     known = sentence in true or sentence == UNSURE or sentence.startswith((NO_CARD, "The ")) or sentence in {v.format(company=self.brain.company) for v in FIXED.values()} \
-                        or any(sentence.endswith(x) for x in true) or sentence in self.brain.profile.asks_back
+                        or any(sentence.endswith(x) for x in true) or sentence in self.brain.profile.asks_back or sentence in REGRET
                     self.assertTrue(known, sentence)
                     self.assertNotRegex(sentence, r"50|fifty|certified")
 
