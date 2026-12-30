@@ -22,20 +22,20 @@ import torch
 from lp_face import NancyLP, Pose
 
 
-
 def shut(much: float) -> dict:
     """A wider smile parts the lips: this holds them together."""
     return {(19, 1): -0.02 * much, (17, 1): -0.01 * much}
 
 
-# name: (steps of the movement; at each the weight in the page and the pose). The page goes straight from step to step.
+# name: (steps of the movement; at each the weight in the page and the pose). The page goes straight from step to step:
+# with one large step instead of two small ones, halfway there was a second, pale outline beside the head (measured against renders of the halfway pose: 1.70 to 0.73 of 255).
 HEAD = {
-    "down": [(4, Pose(pitch=4)), (8, Pose(pitch=8))],
-    "up": [(5, Pose(pitch=-5))],
-    "left": [(6, Pose(yaw=6))],
-    "right": [(6, Pose(yaw=-6))],
-    "tiltLeft": [(4, Pose(roll=-4))],
-    "tiltRight": [(4, Pose(roll=4))],
+    "down": [(2.5, Pose(pitch=2.5)), (5, Pose(pitch=5)), (8.5, Pose(pitch=8.5))],
+    "up": [(3, Pose(pitch=-3))],
+    "left": [(2, Pose(yaw=2)), (4.5, Pose(yaw=4.5))],
+    "right": [(2, Pose(yaw=-2)), (4.5, Pose(yaw=-4.5))],
+    "tiltLeft": [(1.5, Pose(roll=-1.5)), (3.5, Pose(roll=-3.5))],
+    "tiltRight": [(1.5, Pose(roll=1.5)), (3.5, Pose(roll=3.5))],
 }
 FACE = {
     "lids": [(0.3, Pose(eye_open=0.7)), (0.55, Pose(eye_open=0.45)), (0.78, Pose(eye_open=0.22)), (0.9, Pose(eye_open=0.1)), (1, Pose(eye_open=0.0))],
@@ -88,7 +88,6 @@ class Keys:
     def __init__(self, photo: np.ndarray, box: list[int]):
         self.photo, self.lp = photo.astype(np.float32), NancyLP(photo, box)
         away = person(photo, box)
-        self.hard = (away < 1).astype(np.float32)
         self.on, self.body = soft(away, 26), soft(away, 70)
         self.mask = np.asarray(self.lp.mask, np.float32)
         self.mask = (self.mask if self.mask.ndim == 2 else self.mask[..., 0]) * self.on
@@ -137,11 +136,11 @@ class Keys:
             for i, (weight, pose) in enumerate(steps):
                 frames += [self.render(between(before, pose, u)) for u in (0.25, 0.5, 0.75, 1)]
                 before = pose
-                f = self.flow(frames, r)
-                # Beside the edge of the person the room stands still. Mixed with that, the skin at the edge would be pushed together: so his own movement goes on beyond it.
-                own = cv2.erode(cv2.remap(self.hard[r], gx + f[..., 0], gy + f[..., 1], cv2.INTER_LINEAR), np.ones((5, 5)))[..., None]
-                near = sum(k * cv2.GaussianBlur(f * own, (0, 0), g) for k, g in ((1, 3), (0.01, 12))) / (1e-6 + sum(k * cv2.GaussianBlur(own, (0, 0), g) for k, g in ((1, 3), (0.01, 12)))[..., None])
-                f = cv2.GaussianBlur(own * f + (1 - own) * near, (0, 0), soft) * keep[..., None]
+                f = cv2.GaussianBlur(self.flow(frames, r), (0, 0), soft)
+                for _ in range(2 if name in HEAD else 0):  # what is still beside its place after that
+                    more = cv2.GaussianBlur(self.flow([cv2.remap(self.rest0[r], gx + f[..., 0], gy + f[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), frames[-1][r]], (slice(None), slice(None))), (0, 0), soft)
+                    f = more + cv2.remap(f, gx + more[..., 0], gy + more[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                f = f * keep[..., None]
                 small = np.round(cv2.resize(f, (w // coarse, h // coarse), interpolation=cv2.INTER_AREA) * 32) / 32
                 f = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)  # as the page will read it: what it loses goes into `rest`
                 back = lambda a: cv2.remap(a[r], gx + f[..., 0], gy + f[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
@@ -176,6 +175,7 @@ def main() -> None:
     face = [bx, by, int(-(-(lx.max() + 24 - bx) // 8) * 8), int(-(-(ly.max() + 24 - by) // 8) * 8)]
     feelings = {name: [(1, FACES[who][name])] for name in ("glad", "serious", "brows")}
     a, af, ar = k.make(HEAD, head, 1, 4, 2.2, False)
+    ar = np.stack([cv2.blur(r, (3, 3)) for r in ar])  # several head keys add up, and with them their grain: bright specks above the brows and in the hair
     b, bf, br = k.make({**FACE, **feelings}, face, 1, 2, 1.0, True)
     e = k.lp.lmk[:48]
     ex, ey = int(e[:, 0].min() - 22) // 8 * 8, int(e[:, 1].min() - 22) // 8 * 8
@@ -188,7 +188,7 @@ def main() -> None:
     info = {"size": [w, h], "eyes": eyes, "head": a, "face": b, "gaze": c, "body": [w // 4, h // 4]}
     text = json.dumps(info).encode()
     text += b" " * (-len(text) % 4)
-    colour = lambda x: np.clip(np.round(x[..., ::-1] * 0.8) + 128, 0, 255).astype(np.uint8).tobytes()  # noqa: E731
+    colour = lambda x: np.clip(np.round(x[..., ::-1] * 0.5) + 128, 0, 255).astype(np.uint8).tobytes()  # noqa: E731
     blocks = [af.astype(np.float16).tobytes(), bf.astype(np.float16).tobytes(), cf.astype(np.float16).tobytes(), colour(ar), colour(br), colour(cr), np.round(body * 255).astype(np.uint8).tobytes()]
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(gzip.compress(len(text).to_bytes(4, "little") + text + b"".join(blocks), 9, mtime=0))
