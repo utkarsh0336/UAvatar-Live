@@ -13,11 +13,14 @@
  * With LIVE_PICTURES=small on the server the pictures are one H.264 stream, if this browser can play it (playsH264).
  */
 import { FPS, Lips, Sound } from "./lips.ts";
+import type { Match } from "./match.ts";
 
 export const FRAME_MAGIC = 0xaf00af00;
 /** So many first frames of a reply the face server mixes with its own listening picture (fh_stream_server.py, _speak). */
 export const MIXED_FRAMES = 6;
 const STAYS_MS = 130;
+/** Where the page has no resting picture of its own, the last picture of an answer goes over into the listening ones, as the face server does it at the beginning. */
+const MELTS_MS = 240;
 /** While the sound itself is stopped (a phone call), no more pictures of an answer are kept than this. */
 const STOPPED_KEEPS = 50;
 
@@ -83,6 +86,8 @@ export class LiveAvatarPlayer {
   onFace: ((face: "off" | "soon" | "on") => void) | null = null;
   /** The first frame of a reply that is shown. MIXED_FRAMES where the page has its own resting picture: there the mixed ones would be two faces over each other. */
   from = 0;
+  /** Brings the pictures back to the colours and the sharpness of the photo around them. */
+  match: Match | null = null;
   private raf = 0;
   private idleShown = 0;
   /** Called once per enable() when the first live frame has been painted (browser media delivery confirmed). */
@@ -120,9 +125,10 @@ export class LiveAvatarPlayer {
   /** Whole frame, never cropped: the frame is fitted inside the call window and the rest of the window is filled
    *  with a soft, blurred, darkened copy of the same frame (like a phone video call of a portrait video). The
    *  blur comes from drawing through a tiny canvas, so it works in every browser and costs almost nothing. */
-  private draw(bmp: ImageBitmap): void {
+  private draw(raw: ImageBitmap): void {
     const g = this.g;
     if (!g) return;
+    const bmp = this.match?.dress(raw) ?? raw;
     const W = this.canvas.width, H = this.canvas.height;
     const fit = Math.min(W / bmp.width, H / bmp.height);
     const fw = Math.round(bmp.width * fit), fh = Math.round(bmp.height * fit);
@@ -178,6 +184,7 @@ export class LiveAvatarPlayer {
     this.canvas.dataset.lips = face === "on" ? "on" : "off";
     this.onFace?.(face);
     if (!lost) return;
+    if (!this.from && this.rest && this.g) return this.melt();
     // The page takes the canvas away behind his closed eyelids (visit.css): until then the last picture of the answer stays, else there would be two changes.
     const wait = this.from ? STAYS_MS : 0;
     this.restFrom = performance.now() + wait;
@@ -186,6 +193,26 @@ export class LiveAvatarPlayer {
     };
     if (wait) setTimeout(back, wait);
     else back();
+  }
+
+  /** The mouth closes softly instead of with a jump. */
+  private melt(): void {
+    const g = this.g!, last = document.createElement("canvas"), begins = performance.now();
+    last.width = this.canvas.width;
+    last.height = this.canvas.height;
+    last.getContext("2d")?.drawImage(this.canvas, 0, 0);
+    this.restFrom = begins + MELTS_MS;
+    const step = () => {
+      const u = (performance.now() - begins) / MELTS_MS;
+      if (this.face === "on" || !this.rest || !this.enabled) return;
+      this.draw(this.rest);
+      if (u >= 1) return;
+      g.globalAlpha = 1 - u * u * (3 - 2 * u);
+      g.drawImage(last, 0, 0, this.canvas.width, this.canvas.height);
+      g.globalAlpha = 1;
+      requestAnimationFrame(step);
+    };
+    step();
   }
 
   private st(turn: number): TurnState {
@@ -410,6 +437,7 @@ export class LiveAvatarPlayer {
   dispose(): void {
     this.enabled = false; // a picture that is still being unpacked is closed when it is ready
     this.closeDecoder();
+    this.match?.dispose();
     if (this.raf) cancelAnimationFrame(this.raf);
     for (const s of this.turns.values()) this.empty(s);
     this.turns.clear();

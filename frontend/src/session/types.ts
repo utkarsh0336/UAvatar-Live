@@ -1,5 +1,6 @@
 import type { AnswerTable } from "./answerTable";
 import type { Cues } from "./cues";
+import type { Match } from "./match";
 
 /**
  * Avatar call session interface. The UI talks only to this interface, so the
@@ -111,7 +112,7 @@ export interface AvatarSession {
   /** Video replies mode only: the element that plays reply clips (the call room mounts it). */
   readonly videoElement?: HTMLVideoElement | null;
   /** Live avatar canvas (benchmark wiring); shown only after the backend announces a live avatar. */
-  readonly live?: { canvas: HTMLCanvasElement; enabled: boolean; from: number; onFace: ((face: "off" | "soon" | "on") => void) | null } | null;
+  readonly live?: { canvas: HTMLCanvasElement; enabled: boolean; from: number; match: Match | null; onFace: ((face: "off" | "soon" | "on") => void) | null } | null;
   /** What the face may react to while the caller speaks. */
   readonly cues: Cues;
   getState(): CallState;

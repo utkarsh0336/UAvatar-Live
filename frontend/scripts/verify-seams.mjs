@@ -1,0 +1,167 @@
+// Do the live face and the still photo fit together, and is the change between them seen? A real browser, the real server, and a stand-in that sends the avatar's own portrait, changed
+// on purpose (more red, darker, softer, then compressed as in the call: backend/tests/seam_face_server.py). No model, no GPU, no network. Half a minute.
+//     npm run build; node scripts/verify-seams.mjs <portrait.png> [outDir] [Jarvis|Nancy] [dist]
+//   env: PORT (uses three); PLAIN=1 without the corrections, to compare; FACE_RED, FACE_LIGHT, FACE_SOFT;  SIZE=1280x800, SCALE=1
+//   The pictures in outDir show the portrait: not for git.
+import { spawn } from "node:child_process";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { chromium } from "playwright-core";
+
+const [portrait, out = "verify-out/seams", name = "Jarvis", dist = "dist"] = process.argv.slice(2);
+if (!portrait) throw new Error("which portrait?");
+const OUT = resolve(out), PORT = Number(process.env.PORT ?? 8951), PLAIN = !!process.env.PLAIN, made = name === "Jarvis"; // Nancy is a real person: her pictures stand still
+const [width, height] = (process.env.SIZE ?? "1280x800").split("x").map(Number);
+mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(f, what, ms = 20000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) {
+    const v = await f().catch(() => null);
+    if (v) return v;
+  }
+  throw new Error(`waited in vain: ${what}`);
+}
+let passed = 0;
+const failures = [], errors = [];
+const check = (what, ok, extra = "") => (console.log(`${ok ? "ok  " : PLAIN ? "no  " : "FAIL"} ${what}${extra ? `: ${extra}` : ""}`), ok ? passed++ : failures.push(what));
+
+const PAGE = (plain) => {
+  if (plain) { // only the canvas that corrects the live pictures is in no page
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...a) { return kind === "webgl2" && !this.isConnected ? null : get.call(this, kind, ...a); };
+  }
+  let mic, line;
+  navigator.mediaDevices.getUserMedia = async () => {
+    mic ??= new AudioContext();
+    line ??= mic.createMediaStreamDestination();
+    await mic.resume();
+    return new MediaStream(line.stream.getAudioTracks().map((t) => t.clone()));
+  };
+  window.__speak = async (url, s) => {
+    const n = mic.createBufferSource();
+    n.buffer = await mic.decodeAudioData(await (await fetch(url)).arrayBuffer());
+    n.connect(line);
+    n.start(0, 0, s);
+  };
+  const log = (window.__log = []); // when which face is there
+  let before = "";
+  const look = () => {
+    requestAnimationFrame(look);
+    const c = document.querySelector('[data-testid="live-avatar-canvas"]'), room = document.querySelector(".vs-call");
+    if (!c || !room) return;
+    const now = `${room.dataset.state} lips ${c.dataset.lips} live ${getComputedStyle(c).visibility === "visible" && !c.closest("[hidden]") ? "seen" : "hidden"}`;
+    if (now !== before) log.push([performance.now(), (before = now)]);
+  };
+  requestAnimationFrame(look);
+};
+/** In the page: the live picture as it lies there against the same place of the photo. */
+const COMPARE = async ({ url, part }) => {
+  const c = document.querySelector('[data-testid="live-avatar-canvas"]'), S = 512, image = new Image();
+  image.src = url;
+  await image.decode();
+  const read = (from, ...at) => {
+    const g = Object.assign(document.createElement("canvas"), { width: S, height: S }).getContext("2d", { willReadFrequently: true });
+    g.imageSmoothingQuality = "high";
+    g.drawImage(from, ...at, 0, 0, S, S);
+    return g.getImageData(0, 0, S, S).data;
+  };
+  const w = image.naturalWidth, live = read(c, 0, 0, c.width, c.height), photo = read(image, part.x * w, part.y * image.naturalHeight, part.width * w, part.width * w);
+  const edge = (x, y) => x < 0.14 * S || x >= 0.86 * S || y >= 0.86 * S;
+  const mean = (a, b, where) => {
+    const sum = [0, 0, 0]; let n = 0, far = 0;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (where(x, y)) {
+      const i = 4 * (y * S + x);
+      for (let k = 0; k < 3; k++) sum[k] += a[i + k] - b[i + k], far += Math.abs(a[i + k] - b[i + k]);
+      n++;
+    }
+    return { rgb: sum.map((s) => +(s / n).toFixed(1)), far: +(far / n / 3).toFixed(2) };
+  };
+  const fine = (d, x0, y0, side) => { // how much the light differs from its neighbours
+    const l = (i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    let s = 0;
+    for (let y = y0; y < y0 + side; y++) for (let x = x0; x < x0 + side; x++) { const i = 4 * (y * S + x); s += Math.abs(4 * l(i) - l(i - 4) - l(i + 4) - l(i - 4 * S) - l(i + 4 * S)); }
+    return +(s / side / side).toFixed(2);
+  };
+  return { edge: mean(live, photo, edge), whole: mean(live, photo, () => true), sharp: [fine(live, 160, 100, 192), fine(photo, 160, 100, 192)], wall: [fine(live, 12, 150, 80), fine(photo, 12, 150, 80)] };
+};
+
+const server = spawn(process.env.PYTHON ?? "python", ["-m", "tests.seam_face_server", String(PORT), resolve(dist), "120"], { cwd: resolve("../backend"), stdio: ["pipe", "pipe", "pipe"],
+  env: { ...process.env, FACE: resolve(portrait), FACE_MOVES: made ? "1" : "0", LIVE_PICTURES: "small", LATE_LINE: "100000,60" } });
+let said = "", browser;
+server.stdout.on("data", (d) => (said += d));
+server.stderr.on("data", (d) => (said += d));
+try {
+  await until(async () => said.includes("ready"), "the server", 40000);
+  browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] });
+  const page = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: Number(process.env.SCALE ?? 1) })).newPage();
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.addInitScript(PAGE, PLAIN);
+  await page.goto(`http://127.0.0.1:${PORT + 1}/`);
+  const spoken = `/assets/sofia/v2/${readdirSync("public/assets/sofia/v2", { recursive: true }).map((f) => String(f).replaceAll("\\", "/")).find((f) => /\.(mp3|m4a|ogg|opus|wav)$/.test(f))}`;
+  await page.locator(".vs-card").getByRole("button", { name: `Talk to ${name}` }).click();
+  await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click();
+  const join = page.getByRole("button", { name: "Join the call", exact: true });
+  await until(() => join.isEnabled(), "the microphone");
+  const shots = [], cdp = await page.context().newCDPSession(page);
+  cdp.on("Page.screencastFrame", (f) => (shots.push([f.metadata.timestamp * 1000, f.data]), void cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => undefined)));
+  await join.click();
+  await until(async () => (await page.locator(".vs-call").getAttribute("data-picture")) === "live", "the live picture");
+  await cdp.send("Performance.enable");
+  const spent = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value])), work = await spent();
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, everyNthFrame: 1 });
+  const lips = page.locator('[data-testid="live-avatar-canvas"][data-lips="on"]'), state = (s) => until(async () => (await page.locator(".vs-call").getAttribute("data-state")) === s, s);
+  const file = (await page.locator(".vs-call__still").evaluate((e) => (e instanceof HTMLImageElement ? e : e.querySelector("img")).getAttribute("src")));
+  const part = await page.locator(".vs-call__live").evaluate((e) => ({ x: parseFloat(e.style.left) / 100, y: parseFloat(e.style.top) / 100, width: parseFloat(e.style.width) / 100 }));
+  await until(() => lips.count(), "the first lips");
+  await sleep(900);
+  const speaks = await page.evaluate(COMPARE, { url: file, part });
+  await page.locator(".vs-call__scene").screenshot({ path: `${OUT}/${name}${PLAIN ? "-plain" : ""}-speaks.png` });
+  await state("listening");
+  await sleep(1200);
+  await page.locator(".vs-call__scene").screenshot({ path: `${OUT}/${name}${PLAIN ? "-plain" : ""}-listens.png` });
+  // an answer, and one that the caller interrupts
+  for (const cut of [false, true]) {
+    server.stdin.write("What sizes does the Brisk Flow come in?\n");
+    await page.evaluate((u) => window.__speak(u, 2.5), spoken);
+    await state("speaking");
+    await until(() => lips.count(), "the lips");
+    if (cut) {
+      await sleep(1500);
+      server.stdin.write("Stop\n");
+      await page.evaluate((u) => window.__speak(u, 1.2), spoken);
+    }
+    await state("listening");
+    await sleep(900);
+  }
+  const worked = await spent();
+  await cdp.send("Page.stopScreencast");
+  const { log, origin } = await page.evaluate(() => ({ log: window.__log, origin: performance.timeOrigin }));
+  console.table([{ what: "at the border", "red, green, blue": speaks.edge.rgb.join(", "), "each point": speaks.edge.far }, { what: "whole square", "red, green, blue": speaks.whole.rgb.join(", "), "each point": speaks.whole.far }]);
+  console.log(`${name}${PLAIN ? ", without the corrections" : ""}: detail of the face ${speaks.sharp[0]} (photo ${speaks.sharp[1]}), noise on the wall ${speaks.wall[0]} (photo ${speaks.wall[1]}); ${shots.length} pictures of the screen; scripts ${((100 * (worked.ScriptDuration - work.ScriptDuration)) / (worked.Timestamp - work.Timestamp)).toFixed(1)} % of the time`);
+  for (const [t, what] of log) console.log(Math.round(t), what);
+  // the pictures around every change, the face alone, to look at
+  const box = await page.locator(".vs-call__live").evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left / innerWidth, y: r.top / innerHeight, w: r.width / innerWidth, h: r.height / innerHeight }; });
+  const lab = await (await browser.newContext({ viewport: { width: 1560, height: 1700 } })).newPage();
+  const turns = log.filter(([, what], i) => i && what.includes("live seen") !== log[i - 1][1].includes("live seen") && !what.startsWith("connecting"));
+  const ends = made ? turns : log.filter(([, what], i) => i && what.includes("lips on") !== log[i - 1][1].includes("lips on"));
+  await lab.setContent(`<body style="margin:0;background:#fff;font:12px sans-serif">${ends.map(([t, what]) => `<p style="margin:2px">${what}<br>${shots.filter(([s]) => s - origin > t - 150 && s - origin < t + 330).slice(0, 14).map(([s, data]) =>
+    `<span style="display:inline-block;margin-right:2px"><span style="display:block;width:108px;height:120px;background:url(data:image/jpeg;base64,${data}) ${-(box.x + box.w * 0.22) * (108 / (box.w * 0.56))}px ${-(box.y + box.h * 0.05) * (108 / (box.w * 0.56)) * (height / width)}px / ${108 / (box.w * 0.56)}px auto"></span>${Math.round(s - origin - t)} ms</span>`).join("")}</p>`).join("")}`);
+  await lab.screenshot({ path: `${OUT}/${name}${PLAIN ? "-plain" : ""}-changes.png`, fullPage: true });
+  writeFileSync(`${OUT}/${name}${PLAIN ? "-plain" : ""}.json`, JSON.stringify({ speaks, log }, null, 1));
+  if (process.env.KEEP) shots.forEach(([t, s]) => writeFileSync(`${OUT}/${name}-${String(Math.round(t - origin)).padStart(6, "0")}.jpg`, Buffer.from(s, "base64")));
+
+  check("the colours at the border are those of the photo (3 of 255)", speaks.edge.rgb.every((x) => Math.abs(x) <= 3), speaks.edge.rgb.join(", "));
+  check("the colours of the whole square too (4 of 255)", speaks.whole.rgb.every((x) => Math.abs(x) <= 4), speaks.whole.rgb.join(", "));
+  // what the blur and the line took away does not come back; a face that moves loses more of it than one that stands still
+  check("the face is nearly as sharp as the photo and never sharper", speaks.sharp[0] / speaks.sharp[1] > (made ? 0.55 : 0.75) && speaks.sharp[0] / speaks.sharp[1] < 1.1, `${speaks.sharp[0]} and ${speaks.sharp[1]}`);
+  check("no more noise on the wall than in the photo", speaks.wall[0] <= speaks.wall[1] * 1.25 + 0.3, `${speaks.wall[0]} and ${speaks.wall[1]}`);
+  check("no error on the page", errors.length === 0, errors.join(" | "));
+} catch (e) {
+  failures.push(String(e));
+  console.log("FAIL", String(e), said.slice(-1500));
+} finally {
+  await browser?.close();
+  server.kill();
+}
+console.log(`${passed} passed, ${failures.length} failed`);
+process.exit(failures.length && !PLAIN ? 1 : 0);

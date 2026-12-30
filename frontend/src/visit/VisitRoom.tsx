@@ -10,6 +10,7 @@ import type { AnswerTable } from "../session/answerTable";
 import { createSession } from "../session/createSession";
 import type { Cues } from "../session/cues";
 import { MIXED_FRAMES } from "../session/liveAvatar";
+import { Match } from "../session/match";
 import type { AvatarSession, CallState } from "../session/types";
 import { AlivePicture } from "./AlivePicture";
 import { asLines, device, Measure, measuring } from "./measure";
@@ -233,6 +234,7 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
     if (s.live) {
       slot.current?.appendChild(s.live.canvas);
       if (avatar.alive) s.live.from = MIXED_FRAMES;
+      s.live.match = new Match(avatar.portraitUrl, avatar.live);
       s.live.onFace = setFace;
     }
     const times = measuring() ? new Measure(avatar.name, device(navigator.userAgent), new Date().toLocaleString("en-GB")) : null;
