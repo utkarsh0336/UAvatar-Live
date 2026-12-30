@@ -1,6 +1,6 @@
 # A call as if a person sat there
 
-Work of 30 December 2026 on the desktop, local branch `real-call`. Order of the owner: Jarvis and Nancy shall look, hear, think and talk like a person. **Nothing of this is on GitHub, the server or the website.** That happens only after the owner writes "real lag raha hai, live karo".
+Work of 30 December 2026 on the desktop, branch `real-call`. Order of the owner: Jarvis and Nancy shall look, hear, think and talk like a person. **Nothing of this is in `main`, on the server or on the website.** That happens only after the owner writes "real lag raha hai, live karo". The branch is on GitHub since the evening, so that the laptop can go on.
 
 No rented GPU ran for this. Where the live face is needed, two stand-ins take its place: a made-up face server (coloured pictures, right times) and recorded pictures that the real model FlashHead Pro drew slowly on this PC's RTX 3050 (right pictures, only for the sentences that were recorded, only Jarvis).
 

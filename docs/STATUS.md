@@ -4,7 +4,7 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
-## 2026-12-30, afternoon — "As if a person sat there": listening face, faster and calmer talk (local branch `real-call`, desktop; not on GitHub, not live)
+## 2026-12-30, afternoon — "As if a person sat there": listening face, faster and calmer talk (branch `real-call`; not in `main`, not live)
 
 - **The owner's order:** make the calls with Jarvis and Nancy as real as possible, on the local page only. Live only after the owner writes "real lag raha hai, live karo". No rented GPU on this desktop without a written yes for one call.
 - **Done, with numbers, limits and what was not tried:** [REAL_CALL.md](REAL_CALL.md).
