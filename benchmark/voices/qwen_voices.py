@@ -1,0 +1,114 @@
+"""Qwen3-TTS 1.7B CustomVoice (Apache-2.0): fixed speakers of the maker, and a few words that say the feeling. In its own Python (voice-models/env-qwen), on the graphics card.
+
+    env-qwen/Scripts/python -m benchmark.voices.qwen_voices [aiden=eitan ryan=eitan serena=nancy vivian=nancy]
+
+The package gives a sentence out only when it is whole ("simulates streaming", its own note). So the codes are taken here while they are made and every 0.32 s of them
+becomes sound at once, with two seconds of the codes before them, as in the package's own chunked_decode. `first` is the time to the first such piece; `heard` to the first
+one with a voice in it. The clip of the page is the whole sentence as the package gives it.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+
+os.environ |= {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
+
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+
+from .lines import FEELING, tell  # noqa: E402
+
+MODEL = Path(os.environ.get("VOICES_MODELS") or Path.home() / "Documents/UAvatar-private/live-avatars/voice-models") / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
+WHO = {"aiden": "eitan", "ryan": "eitan", "serena": "nancy", "vivian": "nancy"}
+TRIES, STEP, BACK = 3, 4, 25  # codes of 0.08 s
+CARD = torch.cuda.is_available()  # without one (CUDA_VISIBLE_DEVICES=-1) it runs on the processor, only to try this program
+
+
+def wait() -> None:
+    if CARD:
+        torch.cuda.synchronize()
+
+
+def memory() -> float | None:
+    return round(torch.cuda.max_memory_reserved() / 2**30, 2) if CARD else None
+
+
+class Pieces:
+    """Listens to the model while it works."""
+
+    def __init__(self, tts) -> None:
+        self.decoder, self.end = tts.model.speech_tokenizer.model.decoder, tts.model.config.talker_config.codec_eos_token_id
+        self.wide, self.on = int(self.decoder.total_upsample), False
+        tts.model.talker.register_forward_hook(self.step)
+
+    def begin(self) -> None:
+        self.codes, self.at, self.loud, self.long, self.done, self.over = [], [], [], [], 0, False
+        wait()
+        self.on, self.began = True, time.perf_counter()
+
+    def step(self, _module, _asked, out) -> None:
+        code = out.hidden_states[1]
+        if not self.on or code is None or self.over:
+            return
+        self.over = code[0, 0].item() == self.end
+        if self.over:
+            self.give()
+        else:
+            self.codes.append(code)
+            if len(self.codes) - self.done >= STEP:
+                self.give()
+
+    def give(self) -> None:
+        if len(self.codes) == self.done:
+            return
+        begin = max(0, self.done - BACK)
+        with torch.inference_mode():
+            sound = self.decoder(torch.stack(self.codes[begin:], -1))[..., (self.done - begin) * self.wide:].float().cpu().numpy().ravel()
+        self.done = len(self.codes)
+        self.at.append(time.perf_counter() - self.began)
+        self.long.append(len(sound))
+        self.loud.append(float(np.abs(sound).max()))
+
+    def finish(self, rate: int) -> dict:
+        self.on = False
+        if not self.at:
+            return {}
+        played, gap = self.at[0], 0.0
+        for n in range(1, len(self.at)):
+            played += self.long[n - 1] / rate
+            gap, played = max(gap, self.at[n] - played), max(played, self.at[n])
+        return {"first": round(self.at[0], 3), "heard_first": round(next((t for t, x in zip(self.at, self.loud) if x > .05), self.at[-1]), 3), "gap": round(gap, 3),
+                "share": round(self.at[-1] / (sum(self.long) / rate), 3)}
+
+
+def main(args: list[str]) -> int:
+    if CARD and (free := torch.cuda.mem_get_info()[0] / 2**30) < 5.5:
+        raise SystemExit(f"Only {free:.1f} GB of the card are free: it is started when the card is free")
+    from qwen_tts import Qwen3TTSModel
+    tts = Qwen3TTSModel.from_pretrained(str(MODEL), device_map="cuda:0" if CARD else "cpu", dtype=torch.bfloat16 if CARD else torch.float32, attn_implementation="sdpa", local_files_only=True)
+    pieces = Pieces(tts)
+
+    def speaker(name: str):
+        def speak(text: str, line: dict, seed: int):
+            say = lambda: tts.generate_custom_voice(text=text, language="English", speaker=name, instruct=FEELING[line["feeling"]], max_new_tokens=400)  # noqa: E731
+            torch.manual_seed(seed)
+            pieces.begin()  # once piece by piece, for the clock
+            say()
+            m = pieces.finish(24000)
+            torch.manual_seed(seed)
+            wait()
+            began = time.perf_counter()
+            wavs, rate = say()
+            return np.asarray(wavs[0], np.float32), rate, m | {"took": round(time.perf_counter() - began, 3), "memory_gb": memory()}
+        return speak
+    speaker("Aiden")("This one is only for warming up.", {"feeling": "calm"}, 1)
+    for name, avatar in (dict(a.split("=") for a in args) or WHO).items():
+        tell(f"qwen-{name}", avatar, speaker(name), TRIES, {"where": torch.cuda.get_device_name(0) if CARD else "processor", "first": "codes taken while they are made, a piece of 0.32 s; own way, not one of the package",
+                                                           "memory_gb": memory()})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
