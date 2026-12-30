@@ -155,16 +155,16 @@ export class Life {
     return this.free.at;
   }
 
-  private lidsDown(t: number, slow = 1): void {
-    if (t < this.blink.start + this.blink.close + this.blink.shut + this.blink.open) return;
+  private lidsDown(t: number, slow = 1, apart = 0): void {
+    if (t < this.blink.start + Math.max(apart, this.blink.close + this.blink.shut + this.blink.open)) return;
     this.blink = { start: t, close: this.between(0.07, 0.1) * slow, shut: this.between(0.025, 0.05) * slow, open: this.between(0.16, 0.26) * slow, size: this.random() < 0.15 ? this.between(0.75, 0.9) : 1 };
-    this.nextBlink = t + this.gap(8.4, 0.45, 1.4, 16);
+    this.nextBlink = t + this.gap(6.6, 0.45, 1.4, 14);
   }
 
   private lookTo(x: number, y: number, t: number): void {
     const l = this.look, far = Math.hypot(x - l.x, y - l.y);
     this.look = { x, y, fromX: this.lookNow(t).x, fromY: this.lookNow(t).y, start: t, time: clamp(0.04 + 0.045 * far, 0.04, 0.08) };
-    if (far > 0.3 && this.random() < 0.45) this.lidsDown(t);
+    if (far > 0.3 && this.random() < 0.45) this.lidsDown(t, 1, 2);
   }
   private lookNow(t: number): { x: number; y: number } {
     const l = this.look, u = ease((t - l.start) / l.time);
@@ -189,7 +189,7 @@ export class Life {
       const size = between(3.2, 6.4) * still, time = between(0.52, 0.78) / still;
       this.dips.push({ start, time, down: between(0.36, 0.46), size });
       if (what === "double") this.dips.push({ start: start + time * between(0.78, 0.92), time: time * between(0.8, 1), down: 0.42, size: size * between(0.45, 0.75) });
-      if (this.random() < 0.3) this.lidsDown(start + between(0.02, 0.12));
+      if (this.random() < 0.3) this.lidsDown(start + between(0.02, 0.12), 1, 2);
       this.lastNod = t;
     }
   }
@@ -303,7 +303,7 @@ export class Life {
       head.down.go(much * between(-1.1, 1.7), t, time);
       head.sway.go(much * between(-3.6, 3.6), t, time * 1.5);
       this.nextHead = t + time + this.gap(2.1, 0.6, 0.6, 7);
-      if (this.random() < 0.25) this.lidsDown(t + 0.1);
+      if (this.random() < 0.25) this.lidsDown(t + 0.1, 1, 2);
     }
     this.dips = this.dips.filter((d) => t < d.start + d.time);
     const nod = this.dips.reduce((sum, d) => sum + d.size * nodAt((t - d.start) / d.time, d.down), 0);
@@ -339,7 +339,7 @@ export class Life {
     if (t >= this.nextBlink) {
       const twice = t - this.blink.start < 0.7;
       this.lidsDown(t);
-      if (!twice && this.random() < 0.12) this.nextBlink = t + between(0.42, 0.6);
+      if (!twice && this.random() < 0.1) this.nextBlink = t + between(0.42, 0.6);
     }
     const b = this.blink, s = t - b.start;
     const lids = s < 0 ? 0 : b.size * (s < b.close ? ease(s / b.close) : s < b.close + b.shut ? 1 : 1 - (1 - (1 - clamp((s - b.close - b.shut) / b.open, 0, 1)) ** 2) ** 1.4); // opens fast at first and then slowly
@@ -358,7 +358,7 @@ export class Life {
     const down = f * (head.down.step(t) + 0.55 * still * drift.down.step(dt) + nod);
     const turn = f * (head.turn.step(t) + 0.7 * still * drift.turn.step(dt));
     // The smile of a portrait does not stand still for minutes: at rest it is mostly a little less.
-    const face = drift.face.step(dt), glad = this.glad.step(t), rest = clamp(0.2 + 0.4 * face, 0, 0.45) * (1 - glad);
+    const face = drift.face.step(dt), glad = this.glad.step(t), rest = clamp(0.16 + 0.3 * face, 0, 0.36) * (1 - glad);
     return {
       breath: breath * (0.25 + 0.75 * f),
       sway: f * (head.sway.step(t) + 1.6 * drift.sway.step(dt)),

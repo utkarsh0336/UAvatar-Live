@@ -138,7 +138,7 @@ test("a thought: the eyes go aside or down at once, come back within a second or
     if (frame === 9 * RATE) back = 0;
     if (frame === 9 * RATE + 4) {
       assert.ok(far > 0.4, `${far} after 0.13 s`);
-      ways.push(`${Math.sign(Math.round(x * 3))} ${Math.sign(Math.round(y * 3))} ${Math.abs(x) > 0.7}`);
+      ways.push(`${Math.abs(x) > 0.3 ? Math.sign(x) : 0} ${Math.abs(y) > 0.2 ? Math.sign(y) : 0}`);
     }
     if (turn > 9.3 && !back && far < 0.12) back = turn - 9;
     if (frame === 9 * RATE + 43) assert.ok(back > 0.55 && back < 1.35, `back after ${back}`);

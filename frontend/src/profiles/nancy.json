@@ -5,7 +5,12 @@
   "role": "Product and sales presenter",
   "description": "Nancy talks you through products and answers your questions in a natural, live voice call. You can interrupt her at any time.",
   "languages": ["English"],
-  "portrait": { "url": "/local-media/nancy-portrait.png", "position": "50% 26%", "face": { "x": 0.5, "y": 0.27, "zoom": 2.6 }, "ratio": 1.7768, "live": { "x": 0.277, "y": 0.01, "width": 0.4456 } },
+  "portrait": { "url": "/local-media/nancy-portrait.png", "position": "50% 26%", "face": { "x": 0.5, "y": 0.27, "zoom": 2.6 }, "ratio": 1.7768, "live": { "x": 0.277, "y": 0.01, "width": 0.4456 },
+    "alive": {
+      "size": [1672, 941],
+      "keys": "/local-media/nancy-face.bin",
+      "body": { "x": 845, "outline": [[540, 150], [610, 260], [680, 330], [750, 390], [850, 430], [941, 450]], "still": 960 }
+    } },
   "voice": "af_heart",
   "company": "SPM Medicare",
   "knowledge": ["spm", "uboss"],

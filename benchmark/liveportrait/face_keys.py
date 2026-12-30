@@ -21,7 +21,13 @@ import torch
 
 from lp_face import NancyLP, Pose
 
-SHUT = {(19, 1): -0.012, (17, 1): -0.006}  # a wider smile parts the lips: this holds them together
+
+
+def shut(much: float) -> dict:
+    """A wider smile parts the lips: this holds them together."""
+    return {(19, 1): -0.02 * much, (17, 1): -0.01 * much}
+
+
 # name: (steps of the movement; at each the weight in the page and the pose). The page goes straight from step to step.
 HEAD = {
     "down": [(4, Pose(pitch=4)), (8, Pose(pitch=8))],
@@ -33,13 +39,14 @@ HEAD = {
 }
 FACE = {
     "lids": [(0.3, Pose(eye_open=0.7)), (0.55, Pose(eye_open=0.45)), (0.78, Pose(eye_open=0.22)), (0.9, Pose(eye_open=0.1)), (1, Pose(eye_open=0.0))],
-    "glad": [(1, Pose(smile=0.6, extra=SHUT))],
-    "serious": [(1, Pose(smile=-0.45, brow=-5))],
-    "brows": [(1, Pose(brow=10, eye_open=1.2))],
 }
 # The eyes look in two directions at once: a net of small steps, for half an eye here and half an eye there would be two eyes over each other.
 GAZE = [(x, y) for y in (-0.9, -0.45, 0, 0.4, 0.8) for x in (-1, -0.6, -0.3, 0, 0.3, 0.6, 1) if x or y]
-FACES = {"jarvis": {"box": [680, 95, 875, 390]}}
+# Where the face is, and how far its feelings go: as strong as they must be to be seen in a small window, and no further than the person stays the same.
+FACES = {
+    "jarvis": {"box": [680, 95, 875, 390], "glad": Pose(smile=0.8, extra=shut(0.8)), "serious": Pose(smile=-0.6, brow=-7), "brows": Pose(brow=10, eye_open=1.2)},
+    "nancy": {"box": [715, 140, 970, 500], "glad": Pose(smile=0.5, extra=shut(0.55)), "serious": Pose(smile=-0.4, brow=-5), "brows": Pose(brow=6, eye_open=1.1)},
+}
 
 
 def gaze(x: float, y: float) -> Pose:
@@ -81,6 +88,7 @@ class Keys:
     def __init__(self, photo: np.ndarray, box: list[int]):
         self.photo, self.lp = photo.astype(np.float32), NancyLP(photo, box)
         away = person(photo, box)
+        self.hard = (away < 1).astype(np.float32)
         self.on, self.body = soft(away, 26), soft(away, 70)
         self.mask = np.asarray(self.lp.mask, np.float32)
         self.mask = (self.mask if self.mask.ndim == 2 else self.mask[..., 0]) * self.on
@@ -91,6 +99,11 @@ class Keys:
         for a in (0, 24):  # LivePortrait's own landmarks: 24 around each eye
             cv2.fillConvexPoly(self.eyes, cv2.convexHull(self.lp.lmk[a:a + 24].astype(np.int32)), 1.0)
         self.eyes = np.clip(cv2.GaussianBlur(cv2.dilate(self.eyes, np.ones((11, 11))), (0, 0), 2.5), 0, 1)
+        self.jaw = np.zeros_like(self.eyes)
+        cv2.polylines(self.jaw, [self.lp.lmk[108:145].astype(np.int32)], False, 1.0, 17)  # the outline of the face, from ear to ear
+        # The pixels right at the edge of a photo are hard. When the head moves they would lie as a row of dots inside the new edge: there the render is the portrait.
+        self.clean = (self.rest0 - self.photo) * (cv2.GaussianBlur(self.jaw, (0, 0), 3) * self.mask)[..., None]
+        self.photo += self.clean
 
     def render(self, p: Pose) -> np.ndarray:
         """All of the rendered crop in the place of the portrait, without the soft edge (that comes at the end, once)."""
@@ -111,7 +124,7 @@ class Keys:
             total = f + cv2.remap(total, x + f[..., 0], y + f[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         return cv2.resize(total, (w // 2, h // 2), interpolation=cv2.INTER_AREA) / 2
 
-    def make(self, moves: dict, area: list[int], fine: int, coarse: int, soft: float, eyes: bool) -> tuple[dict, np.ndarray, np.ndarray]:
+    def make(self, moves: dict[str, list] | list, area: list[int], fine: int, coarse: int, soft: float, eyes: bool) -> tuple[dict, np.ndarray, np.ndarray]:
         x, y, w, h = area
         r = (slice(y, y + h), slice(x, x + w))
         edge = np.zeros((h, w), np.float32)
@@ -119,12 +132,16 @@ class Keys:
         keep = cv2.GaussianBlur(edge, (0, 0), 5) * self.mask[r] if eyes else self.mask[r]
         gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
         flows, rests, names = [], [], []
-        for name, steps in moves:
+        for name, steps in moves.items() if isinstance(moves, dict) else moves:
             frames, before = [self.rest0], Pose()
             for i, (weight, pose) in enumerate(steps):
                 frames += [self.render(between(before, pose, u)) for u in (0.25, 0.5, 0.75, 1)]
                 before = pose
-                f = cv2.GaussianBlur(self.flow(frames, r), (0, 0), soft) * keep[..., None]
+                f = self.flow(frames, r)
+                # Beside the edge of the person the room stands still. Mixed with that, the skin at the edge would be pushed together: so his own movement goes on beyond it.
+                own = cv2.erode(cv2.remap(self.hard[r], gx + f[..., 0], gy + f[..., 1], cv2.INTER_LINEAR), np.ones((5, 5)))[..., None]
+                near = sum(k * cv2.GaussianBlur(f * own, (0, 0), g) for k, g in ((1, 3), (0.01, 12))) / (1e-6 + sum(k * cv2.GaussianBlur(own, (0, 0), g) for k, g in ((1, 3), (0.01, 12)))[..., None])
+                f = cv2.GaussianBlur(own * f + (1 - own) * near, (0, 0), soft) * keep[..., None]
                 small = np.round(cv2.resize(f, (w // coarse, h // coarse), interpolation=cv2.INTER_AREA) * 32) / 32
                 f = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)  # as the page will read it: what it loses goes into `rest`
                 back = lambda a: cv2.remap(a[r], gx + f[..., 0], gy + f[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
@@ -135,6 +152,10 @@ class Keys:
                 rests.append(cv2.resize(rest, (w // fine, h // fine), interpolation=cv2.INTER_AREA))
                 names.append({"move": name, "at": weight})
                 print(f"{name:10s} {weight!s:12} moves up to {np.linalg.norm(small, axis=-1).max():5.1f} px, colour left: mean {np.abs(rest).mean():.2f}, most {np.abs(rest).max():.0f}")
+        if "lids" in moves:  # a last layer that is always there and moves with the face
+            names.append({"move": "clean", "at": 0})
+            flows.append(np.zeros_like(flows[0]))
+            rests.append(self.clean[r])
         return {"area": area, "flow": [w // coarse, h // coarse], "rest": [w // fine, h // fine], "keys": names}, np.stack(flows), np.stack(rests)
 
 
@@ -153,8 +174,9 @@ def main() -> None:
     lx, ly = k.lp.lmk[:, 0], k.lp.lmk[:, 1]
     bx, by = int(lx.min() - 24) // 8 * 8, int(ly.min() - 30) // 8 * 8
     face = [bx, by, int(-(-(lx.max() + 24 - bx) // 8) * 8), int(-(-(ly.max() + 24 - by) // 8) * 8)]
-    a, af, ar = k.make(HEAD.items(), head, 1, 4, 2.2, False)
-    b, bf, br = k.make(FACE.items(), face, 1, 2, 1.0, True)
+    feelings = {name: [(1, FACES[who][name])] for name in ("glad", "serious", "brows")}
+    a, af, ar = k.make(HEAD, head, 1, 4, 2.2, False)
+    b, bf, br = k.make({**FACE, **feelings}, face, 1, 2, 1.0, True)
     e = k.lp.lmk[:48]
     ex, ey = int(e[:, 0].min() - 22) // 8 * 8, int(e[:, 1].min() - 22) // 8 * 8
     c, cf, cr = k.make([("gaze", [((x, y), gaze(x, y))]) for x, y in GAZE], [ex, ey, int(-(-(e[:, 0].max() + 22 - ex) // 8) * 8), int(-(-(e[:, 1].max() + 20 - ey) // 8) * 8)], 1, 2, 0.8, True)
@@ -176,7 +198,7 @@ def main() -> None:
         look.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(look / "body.jpg"), photo * (0.25 + 0.75 * k.body[..., None]))
         cv2.imwrite(str(look / "render0.png"), k.rest0)
-        for moves in (HEAD, FACE):
+        for moves in (HEAD, FACE, feelings):
             for name, steps in moves.items():
                 cv2.imwrite(str(look / f"render_{name}.png"), k.render(steps[-1][1]))
 
