@@ -37,7 +37,7 @@ async function until(f, what, ms = 25000) {
 const ENV = {
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(LIVE_|MODAL_|RUNPOD_|UAV_|SOFIA_|GROQ_)/i.test(k))), PYTHONUTF8: "1", PYTHONPATH: join(REPO, "backend"), UAV_ENV_FILE: join(TMP, "none.env"), BACKEND_PORT: String(PORT),
   STATIC_DIR: join(REPO, "frontend/dist"), PUBLIC_CALLS: "1", ACCESS_OPEN: "1", PUBLIC_ORIGINS: `http://127.0.0.1:${PORT}`, KNOWLEDGE: "spm,uboss", KNOWLEDGE_DIR: process.env.CARDS ?? "", VISITORS_FILE: join(TMP, "visitors.json"), COSTS_FILE: join(TMP, "costs.jsonl"), SOFIA_LIVE: "0",
-  FILM_OPEN: "I like them. They are calm, and people take more time to talk.", LIVE_GPU: "", ...(process.env.FACE_PORT ? { LIVE_AVATAR: "musetalk", LIVE_AVATAR_PORT: process.env.FACE_PORT, LIVE_LABEL: "rehearsal" } : { LIVE_AVATAR: "" }),
+  FILM_TALK: JSON.stringify({ thank: "You are welcome.", rainy: "I like them. They are calm, and people take more time to talk." }), LIVE_GPU: "", ...(process.env.FACE_PORT ? { LIVE_AVATAR: "musetalk", LIVE_AVATAR_PORT: process.env.FACE_PORT, LIVE_LABEL: "rehearsal" } : { LIVE_AVATAR: "" }),
 };
 const python = (code, ...args) => execFileSync("python", ["-X", "utf8", "-c", code, ...args], { cwd: join(REPO, "backend"), env: ENV, maxBuffer: 1e8 }).toString();
 python(`
