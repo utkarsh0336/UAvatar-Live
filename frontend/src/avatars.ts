@@ -23,7 +23,7 @@ export interface AvatarProfile {
   ratio?: number;
   /** The square of a wide portrait that the live face is made from and shown in: its left, top and width as parts of the portrait's width, height and width. Without it: all of the portrait. */
   live?: { x: number; y: number; width: number };
-  /** Where eyes, head, shoulders and hands are in the portrait: with it the still picture breathes and blinks in a call. Only for made-up people. */
+  /** Where eyes, head, shoulders and hands are in the portrait: with it the still picture breathes, blinks and listens in a call (visit/alive.ts). A real person has only the private `keys`: without that file her picture stands still. */
   alive?: AliveMap;
 }
 
