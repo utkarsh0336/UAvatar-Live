@@ -25,7 +25,7 @@ const MELTS_MS = 260;
  *  pictures are no two faces. FlashHead begins at the portrait (measured: 0.001, 0.006). `same`: two live pictures of one pose, which may be laid over each other. */
 const NEAR = { first: 0.004, begins: 0.01, same: 0.003 };
 /** The listening face needs this long back to the pose of the portrait. It is told so late, for until then he listens and thinks: a face that waits for its picture looks frozen. */
-const LEAD_MS = 320;
+const LEAD_MS = 320, POSED_MS = 240; // the second: it is there
 /** So long the first pictures of an answer took, before one was measured. */
 const HOLD_MS = 950;
 /** While the sound itself is stopped (a phone call), no more pictures of an answer are kept than this. */
@@ -71,7 +71,7 @@ interface TurnState {
   drawPerf: number[];
   offsets: number[];
   lips: Lips;
-  near: boolean;                 // its first picture lies where the resting picture of the page is
+  near: "" | "first" | "all";    // its first picture lies where the resting picture of the page is; so does the first one that is not mixed
   newest: number;
   interruptPerf: number | null;
   stopPerf: number | null;
@@ -265,7 +265,7 @@ export class LiveAvatarPlayer {
     if (!s) {
       s = {
         frames: new Map(), received: 0, firstAudioPerf: null, firstFramePerf: null, releasePerf: null, releasedBy: null, sound: new Sound(),
-        audioS: 0, drawn: new Set(), drawPerf: [], offsets: [], lips: new Lips(this.from), near: false, newest: -1, interruptPerf: null, stopPerf: null,
+        audioS: 0, drawn: new Set(), drawPerf: [], offsets: [], lips: new Lips(this.from), near: "", newest: -1, interruptPerf: null, stopPerf: null,
       };
       this.turns.set(turn, s);
     }
@@ -304,7 +304,7 @@ export class LiveAvatarPlayer {
     if (s.releasePerf !== null) return;
     s.releasePerf = performance.now();
     s.releasedBy = by;
-    if (by === "frame" && s.firstAudioPerf !== null) this.holds = Math.min(2500, s.releasePerf - s.firstAudioPerf);
+    if (by === "frame" && s.firstAudioPerf !== null) this.holds = Math.min(s.releasePerf - s.firstAudioPerf, (this.holds + s.releasePerf - s.firstAudioPerf) / 2, 2500); // told too late costs more than too early
     this.awaits(turn);
   }
 
@@ -390,8 +390,8 @@ export class LiveAvatarPlayer {
     }
     const s = this.st(turn), now = this.playing === turn ? this.heard(s) : null;
     if (k === 0) this.awaits(turn);
-    if (this.from && k === 0) s.near = this.near(bmp, NEAR.first) && performance.now() - this.soonAt > LEAD_MS - 80; // came sooner than expected: the listening face is still on its way
-    if (this.from && k === this.from && s.near && this.near(bmp, NEAR.begins)) s.lips.from = 0;
+    if (this.from && k === 0) s.near = this.near(bmp, NEAR.first) ? "first" : "";
+    if (this.from && k === this.from && s.near && this.near(bmp, NEAR.begins)) s.near = "all";
     s.received++;
     s.newest = Math.max(s.newest, k);
     if (now?.quiet === Infinity && s.frames.size >= STOPPED_KEEPS) bmp.close();
@@ -439,6 +439,7 @@ export class LiveAvatarPlayer {
     if (!s || !this.audio()) return;
     const now = this.heard(s);
     if (now && this.g) {
+      if (s.near === "all" && performance.now() - this.soonAt >= POSED_MS) s.lips.from = 0; // else the answer came sooner than expected, and the listening face is still on its way
       const k = s.lips.step(now.at, (n) => s.frames.has(n), s.newest, now.quiet);
       if (k !== null) {
         if (this.face !== "on") this.begin(s.frames.get(k)!, k);

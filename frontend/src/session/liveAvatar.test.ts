@@ -112,7 +112,7 @@ test("the page has a resting picture of its own: his face comes out of it and go
   };
   assert.deepEqual(await call(0.001, 0.006, true), { begins: 0, comes: false, goes: true, told: "soon,on|soon,on,off" }); // he begins where the photo is
   assert.deepEqual(await call(0.02, 0.02, true), { begins: 6, comes: true, goes: true, told: "soon,on|soon,on,off" });    // he begins elsewhere
-  assert.deepEqual(await call(0.001, 0.006, true, 0.1), { begins: 6, comes: true, goes: true, told: "soon,on|soon,on,off" }); // so soon that the listening face is not back yet
+  assert.deepEqual(await call(0.001, 0.006, true, 0.1), { begins: 3, comes: false, goes: true, told: "soon,on|soon,on,off" }); // so soon that the listening face is not back yet: as soon as it is
   assert.deepEqual(await call(0.02, 0.02, false), { begins: 6, comes: false, goes: false, told: "soon,on,off|soon,on,off" }); // another picture: at once, as before
 });
 
