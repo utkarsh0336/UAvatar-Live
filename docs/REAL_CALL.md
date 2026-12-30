@@ -66,7 +66,7 @@ Also: a line said just before the caller hangs up starts no answer any more, and
 
 ## Voices to choose from
 
-The same 8 sentences, 6 voices for each avatar, on one page without names (private folder, `films/voices/index.html`). The owner chooses; nobody may tell the names before. No live code uses a new voice yet.
+The same 8 sentences, 6 voices for each avatar, on one page without names (private folder, `films/voices/index.html`). The owner chooses; nobody may tell the names before. How the choice comes into the call: the next section.
 
 | Voice | Clips fully right (an ear program, all tries) | First sound | Work for a second of sound | Card memory | Licence, code and weights |
 |---|---|---|---|---|---|
@@ -79,6 +79,27 @@ The same 8 sentences, 6 voices for each avatar, on one page without names (priva
 Measured on an RTX 3050. Qwen ran in its plain package, so this is not its limit; Chatterbox was timed once, under load. The page plays the best try, a call has only one. No voice is a copy of a real person.
 
 Beside the face on one card (an estimate, not tried): the memory is enough, the computing time is doubtful, because the face alone uses about 95 per cent of an RTX PRO 6000 while he speaks. The safe way for VoxCPM2: the sentences of the cards are made beforehand (about 1.4 h for each avatar), only free sentences live. VoxCPM2 and Qwen say "Vein" in a product name as "Vine": write "Vane" for them in `brain.spoken`.
+
+## Choose the voice
+
+One line for each avatar in `backend/.env` (`VOICE_EITAN` is Jarvis, `VOICE_NANCY` is Nancy), then start the server again. Its first lines say who speaks with what. Empty: the voice as before, to the last sample.
+
+The result text of the page has only letters, and they change from sentence to sentence. "Kaun sa kaun tha?" (or `key.json`) turns them into names. The name that was chosen most often is the voice:
+
+| Name on the page | Setting | What happens |
+|---|---|---|
+| Kokoro, jaisa call mein pehle tha | empty, or `kokoro` | as before |
+| Kokoro, sudhara hua | `kokoro-best` | two Kokoro voices as one, the pace after the kind of sentence, short pauses between sentences. Processor only |
+| VoxCPM2 | `ready:voxcpm2` | sentences that were made beforehand, from `VOICE_READY_DIR/<avatar>/` (`index.json` and FLAC files, written by `benchmark/voices/ready_make.py`). Processor only |
+| Qwen3-TTS, Chatterbox | none yet | their sentences would have to be made first, in the same form; then `ready:<the first word of "voice" in index.json>` |
+
+**What is not there:** when one sentence of an answer is missing, the whole answer is said by kokoro-best, so two voices never speak in one answer. The same for every open answer of the language model, because nobody knows its sentences beforehand, and for the welcome with the caller's name. So with `ready:` a caller hears two voices in one call, in different answers. `ready:voxcpm2+kokoro` takes the voice as before for the rest.
+
+**VoxCPM2 for free sentences too needs a graphics card.** It is not built into the call; the laptop cannot do it.
+
+A wrong name or a missing folder does not stop the server: the log says "is NOT used" and why, and the avatar keeps the voice as before. New files in the folder count after the next start. The chosen voice is always made on the computer of the server, not on a rented card, whose worker has only the plain voices. All chosen voices are as loud as on the page (-20 LUFS); before, Jarvis was about 2 dB louder and Nancy about 1.5 dB softer.
+
+First sound on this PC with other work beside it, middle of 8 sentences, best of 4 tries each, two rounds, voice as before against kokoro-best: Jarvis 0.54 against 0.63 s and 0.94 against 1.19 s, because this voice speaks more slowly; Nancy 0.55 against 0.54 s and 0.73 against 0.74 s. Sentences laid ready beside the call have no wait with either. From the folder: 2 to 8 ms, the worst 0.1 s. Not tried: the laptop, a real call with a person, the live face with these voices.
 
 ## How it works
 
