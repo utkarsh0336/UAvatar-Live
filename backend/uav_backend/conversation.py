@@ -1080,6 +1080,7 @@ class Conversation:
     def _confirm_barge(self, turn: Turn, sample: int) -> None:
         """Still sound after BARGE_CONFIRM_S. Jarvis and Nancy first listen whether there are words in it: noise alone never stops them,
         "stop" does at once, and for other words they finish their sentence. Without a brain (Sales): a real interruption, she stops."""
+        upto = self.samples_in  # the usual look hears what it always heard, a glance only comes before it
         if self.brain and hasattr(self.stt, "glance") and turn.fallback != "local_greeting":
             if self.barge_hold != (turn, sample) or self._glance(turn):
                 return
@@ -1096,7 +1097,7 @@ class Conversation:
                     self.barge_hold = None
                     break
             try:
-                text, sound = self._listen(turn, self.utterance(max(start, self.samples_in - LOOK_AT_S * 16000), self.samples_in))
+                text, sound = self._listen(turn, self.utterance(max(start, upto - LOOK_AT_S * 16000), upto))
             except ValueError:  # the line ended in this moment: _short_barge has it
                 return
             with self.lock:
@@ -1109,6 +1110,7 @@ class Conversation:
                     self.finish_sentence(turn)
                     return  # the rest of the line comes with its end (_short_barge)
             time.sleep(LOOK_AGAIN_S)
+            upto = self.samples_in
         self.cancel_turn(notify=True, reason="barge_in")
 
     def _listen(self, turn: Turn, utter: np.ndarray) -> tuple[str, str]:
