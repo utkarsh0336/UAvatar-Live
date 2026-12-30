@@ -616,10 +616,10 @@ class TestBrain(unittest.TestCase):
         for c in self.approved:
             if c["field"] == "codes":  # every code of a card is read letter by letter
                 self.assertNotIn(c["value"].split(" | ")[0], spoken(c["say"]), c["id"])
-        for text in ("SPM", "FG14 is one size", "The year is 2004.", "5G", "I have two of them.", "It has a FDA number."):
+        for text in ("FG14 is one size", "The year is 2004.", "5G", "I have two of them.", "It has a FDA number."):
             self.assertEqual(spoken(text), text)
         for written, said in (  # what the voices read as a word or as a Roman number, as people say it
-                ("The IV cannula", "The I-V cannula"), ("the ABG syringe", "the A-B-G syringe"), ("DEHP-free", "D-E-H-P-free"),
+                ("SPM Medicare", "S P M Medicare"), ("prefilled", "pre-filled"), ("Easy Vein WIN", "Easy Vein Win"), ("venous access", "veenus access"), ("The IV cannula", "The I-V cannula"), ("the ABG syringe", "the A-B-G syringe"), ("DEHP-free", "D-E-H-P-free"),
                 ("SAP and USFDA", "S-eh-P and U-S-F-D-A"), ("Accu-Corvane", "Accu-Corvane"),
                 ("Class IIa, class IIb and Class I", "Class two eh, class two B and Class one"), ("Phase-II", "Phase two"), ("Class IV", "Class four"),
                 ("Sizes 21G, 23G and 25G", "Sizes 21 gauge, 23 gauge and 25 gauge"), ("27Gx1.5", "27 gauge by 1.5"), ("13x75 mm", "13 by 75 millimetres"),
