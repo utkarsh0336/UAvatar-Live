@@ -10,6 +10,8 @@ from uav_backend.patience import MAYBE, OPEN, WHOLE, patience
 from uav_backend.speech import Transcript
 
 IN_THE_AIR = """I want to know about
+We use gloves, what is the
+I need it for a child, can you
 can you tell me
 What is the shelf life of the
 So the thing...
@@ -53,6 +55,9 @@ I am calling from a hospital.
 It is for my father.
 Do you make tubes for""".split("\n")[:-1]
 SAID = """What is the shelf life of the insulin syringe?
+I wanted to ask about the IV cannula, which sizes does it come in?
+Wait. Is the suction catheter sterile?
+I have a question. How long can I keep it?
 Who is the managing director?
 What do you make?
 What is it for?

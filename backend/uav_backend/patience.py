@@ -35,6 +35,7 @@ _WHICH_THING = re.compile(rf"^(?:how many|(?:which|what|whose|how many|how much|
 _WHOLE_SHORT = re.compile(rf"^(?:what|who|where|when|why|how|which one|how much|how long|how come|what else|who else|where else|what for|since when|{_BE} (?:you|they|there|it)|who {_BE} you|{_WH}(?: \w+)? {_BE} {_ONE})$")
 _YES_IT_IS = re.compile(rf"^(?:yes|yeah|yep|no|nope)\b.*\b{_ONE} (?:{_BE}|{_DO}|have|has)(?: not)?$")
 _ASKS = re.compile(rf"^(?:{_WH}|{_DO}|{_BE}|has|have|tell|give|show|explain|describe|repeat|say|name|call|connect|compare|open|send|speak|talk)\b|\b(?:tell|show|explain|give) (?:me|us)\b \w+|\b(?:do|does|can|could|is|are) (?:you|it|they|there)\b|\b(?:right|correct)$")
+_LAST_ASKED = re.compile(rf"[.?!,;]\s+(?:(?:and|so|but|okay|ok|please|now|then)\s+)?((?:{_WH}|{_DO}|{_BE})\s+[^.?!,;]+\s[^.?!,;]+[.?!]?\s*)$", re.I)  # "I wanted to ask about the cannula, which sizes does it come in?"
 _SAID_ALL = re.compile(r"^(?:(?:thanks|thank you)\b.*|.*\b(?:thanks|thank you|please|bye|goodbye)|yes|yeah|yep|no|nope|ok|okay|sure|right|correct|exactly|hello|hi|hey|good (?:morning|afternoon|evening)|stop|enough|nothing|really|oh really|is that so|that is (?:all|it)|(?:very |really )?(?:good|great|nice|perfect|fine)|all right|alright|sorry|pardon|again|repeat|tell me more|more|go on|continue|go ahead)$")
 
 
@@ -46,6 +47,8 @@ def patience(text: str, names=lambda t: t) -> float:
         return WHOLE
     if re.search(r"(?:\.\.\.|…|[,;:\-–—])\s*$", said) and not re.fullmatch(r"(?:\w+\W*){1,2}", said):
         return OPEN  # the ear heard that the voice stays up
+    if last := _LAST_ASKED.search(said):
+        return patience(last.group(1), names)  # what he asked in the end counts, not how he began
     if _FILLER.search(t) and not _STRANDED.search(t):
         return OPEN
     core = _SMALL.sub("", t).strip()
