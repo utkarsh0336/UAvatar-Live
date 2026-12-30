@@ -16,7 +16,7 @@ _NUMBERS = {w: str(n) for n, w in enumerate("zero one two three four five six se
 _NUMBERS |= {w: str(10 * n) for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
 _SAME = [(r"\b(\d+) ?(?:ml|millilit(?:re|er)s?)\b", r"\1 ml"), (r"\b(\d+) ?(?:mm|millimet(?:re|er)s?)\b", r"\1 mm"), (r"\b(\d+) ?(?:g|gauge|gage)\b", r"\1 gauge"), (r"\bi m\b", "i am"),
          (r"\bthat s\b", "that is"), (r"\bit s\b", "it is"), (r"\bdon t\b", "do not"), (r"\bgood ?bye\b", "goodbye"), (r"\bok\b", "okay"), (r"\banytime\b", "any time"), (r"\bcolou?r\b", "color"),
-         (r"\bpre filled\b", "prefilled"), (r"\bvenus\b", "venous")]  # the last two sound the same; "Venice" does not
+         (r"\bpre filled\b", "prefilled"), (r"\bvenus\b", "venous"), (r"\bezy ?", "easy "), (r"\bwin(?=\d)", "win ")]  # these sound the same, only the ear writes them so; "Venice" and "vine" do not
 
 
 def plain(text: str) -> str:

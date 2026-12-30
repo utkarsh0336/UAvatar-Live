@@ -1,8 +1,9 @@
 """VoxCPM2: a voice from a description only, never from a person. Needs the graphics card (5.5 GB) and is started only when the card is free.
 
     python -m benchmark.voices.voxcpm_voices choose      three voices for each avatar say who they are and one hard line; the table is for choosing, --take writes the choice
-    python -m benchmark.voices.voxcpm_voices take eitan=2 nancy=1
+    python -m benchmark.voices.voxcpm_voices take eitan=2-1 nancy=1-1
     python -m benchmark.voices.voxcpm_voices make        all lines in the voice that was taken: its first clip is the reference, a few words in front say the feeling
+                                                         (make 5 7: only these lines, all tries new)
     python -m benchmark.voices.voxcpm_voices first       time to the first sound, piece by piece (voxcpm_first.py)
 
 It speaks with the program of the Avatar Trainer (trainer/steps/voice_program.py), which hears every sentence at once; a line with a wrong word or name is made again.
@@ -38,6 +39,10 @@ ABOUT = {
 }
 HELLO = "Hello, it is nice to meet you. I am here to help, so take your time and ask me anything you like."  # the reference of the voice: no fact, no name
 TRIES = 4
+
+
+def written(sentence: str) -> str:
+    return said(sentence).replace("Vein", "Vane")  # it says "Easy Vine" in 7 of 8 tries with a code behind it, and in none of 7 when it reads "Vane", which sounds as it should
 
 
 class Program:
@@ -91,18 +96,20 @@ def take(which: dict[str, str]) -> None:
         print(f"{AVATARS[avatar]}: {clip}")
 
 
-def make(p: Program) -> None:
+def make(p: Program, only: list[str]) -> None:
     for avatar in AVATARS:
         like = FOLDER / f"raw/reference-{avatar}.wav"
         for line in lines():
-            text = " ".join(said(s) for s in line["says"])
+            if only and str(line["id"]) not in only:
+                continue
+            text = " ".join(map(written, line["says"]))
             for n in range(1, TRIES + 1):
                 sound, rate, m = p.say(text, FEELING[line["feeling"]], n, like)
                 save(FOLDER / f"raw/voxcpm2/{avatar}/{line['id']}-{n}.wav", sound, rate)
                 h = compare(" ".join(line["says"]), m["heard"], line["must"])
                 note("voxcpm2", {f"{avatar}/{line['id']}-{n}": {"seconds": m["seconds"], "took": m["made"], "memory_gb": m["memory_gb"]} | h})
                 print(f"{avatar} {line['id']}-{n}: {'right' if h['right'] else (h['missing'], h['names_wrong'])}, {m['seconds']} s in {m['made']} s | {m['heard']}", flush=True)
-                if h["right"] and n >= 2:  # two at least, so that the manner can be compared too
+                if h["right"] and n >= 2 and not only:  # two at least, so that the manner can be compared too
                     break
     note("voxcpm2", {"about": {"where": p.hello.get("gpu"), "memory_gb": p.hello.get("memory_gb")}})
 
@@ -110,7 +117,7 @@ def make(p: Program) -> None:
 def first() -> int:
     room(7)
     env = os.environ | {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "HF_HUB_OFFLINE": "1"}
-    texts = {f"{a}/{line['id']}": {"say": said(line["says"][0]), "about": FEELING[line["feeling"]], "like": str(FOLDER / f"raw/reference-{a}.wav")} for a in AVATARS for line in lines()}
+    texts = {f"{a}/{line['id']}": {"say": written(line["says"][0]), "about": FEELING[line["feeling"]], "like": str(FOLDER / f"raw/reference-{a}.wav")} for a in AVATARS for line in lines()}
     out = subprocess.run([str(PYTHON), str(Path(__file__).with_name("voxcpm_first.py")), str(MODEL)], input=json.dumps(texts), stdout=subprocess.PIPE, encoding="utf-8", env=env)
     if out.returncode:
         return out.returncode
@@ -130,7 +137,7 @@ def main(args: list[str]) -> int:
     p = Program()
     print(p.hello, flush=True)
     try:
-        {"choose": choose, "make": make}[args[0]](p)
+        choose(p) if args[0] == "choose" else make(p, args[1:])
     finally:
         p.close()
     return 0

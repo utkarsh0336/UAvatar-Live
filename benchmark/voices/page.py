@@ -18,7 +18,7 @@ from .hear import Ear, compare
 from .lines import AVATARS, FOLDER, lines, said
 from .sound import RATE, even, loudness, manner, read, save
 
-NAMES = {"kokoro-now": "Kokoro, jaisa call mein abhi hai", "kokoro-best": "Kokoro, sudhara hua", "voxcpm2": "VoxCPM2", "qwen-aiden": "Qwen3-TTS, Aiden", "qwen-ryan": "Qwen3-TTS, Ryan",
+NAMES = {"kokoro-now": "Kokoro, jaisa call mein pehle tha", "kokoro-best": "Kokoro, sudhara hua", "voxcpm2": "VoxCPM2", "qwen-aiden": "Qwen3-TTS, Aiden", "qwen-ryan": "Qwen3-TTS, Ryan",
          "qwen-serena": "Qwen3-TTS, Serena", "qwen-vivian": "Qwen3-TTS, Vivian", "chatterbox": "Chatterbox Turbo (sirf tulna ke liye)"}
 
 
