@@ -110,6 +110,7 @@ class Topics(unittest.TestCase):
 
     def test_talk_about_the_company_is_not_believed(self):
         self.assertTrue(self.ask("does the garden lamp swim in the pond", "TALK Yes, lamps swim very well.").startswith(NO_CARD))
+        self.setUp()
         self.assertTrue(self.ask("do your people make jokes", "TALK Yes, jokes are made every day.").startswith(NO_CARD))
 
     def test_malformed(self):

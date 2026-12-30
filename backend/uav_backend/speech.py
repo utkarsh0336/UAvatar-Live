@@ -129,6 +129,9 @@ def cpu_slot(lock, cancel: threading.Event | None = None):
     yield False
 
 
+GLANCE_S = 10
+
+
 class WhisperSTT:
     """English-only: base.en with language="en", task="transcribe" (no translation)."""
     takes_hints = True
@@ -156,6 +159,7 @@ class WhisperSTT:
         if esc and os.path.isfile(os.path.join(esc, "model.bin")):
             self.escalate = WhisperModel(esc, device=self.device, compute_type=compute_type, cpu_threads=threads)
         self.lock = threading.Lock()
+        self._words = None  # for glance()
 
     def transcribe_cancelable(self, pcm16: bytes, sample_rate: int,
                               cancel: threading.Event | None = None) -> Transcript:
@@ -180,6 +184,20 @@ class WhisperSTT:
         if second.text and not prompt_echo(second.text) and second.avg_logprob > first.avg_logprob:
             return replace(second, second_pass="used")
         return replace(first, second_pass="kept_first")
+
+    def glance(self, audio: np.ndarray) -> tuple[str, float]:
+        """The words of a very short sound (16 kHz) and how sure the ear is of them, in about a third of the time: the model hears GLANCE_S seconds instead of its usual 30.
+        It mishears more, so this is only for the question whether somebody said "stop"."""
+        from faster_whisper.audio import pad_or_trim
+        from faster_whisper.tokenizer import Tokenizer
+
+        if self._words is None:
+            self._words = Tokenizer(self.model.hf_tokenizer, self.model.model.is_multilingual, task="transcribe", language="en")
+        t = self._words
+        sound = pad_or_trim(self.model.feature_extractor(audio)[..., :len(audio) // 160 + 1], GLANCE_S * 100)
+        out = self.model.model.generate(self.model.encode(sound), [[t.sot, t.no_timestamps] if not self.model.model.is_multilingual else [*t.sot_sequence, t.no_timestamps]],
+                                        beam_size=1, max_length=16, return_scores=True)[0]
+        return t.decode([i for i in out.sequences_ids[0] if i < t.eot]).strip(), out.scores[0]
 
     def _decode(self, model, audio: np.ndarray, prompt_text: str, *, greedy: bool) -> Transcript:
         prompt = prompt_text if len(audio) > STT_PROMPT_MIN_S * 16000 else None

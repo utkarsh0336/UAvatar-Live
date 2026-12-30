@@ -16,7 +16,10 @@ from dataclasses import dataclass, field, replace
 from itertools import chain
 
 from . import topics
+from .caller import display_name
 from .knowledge import _COLOR, _NUMBERS, _SAME, _TENS, GENERIC, Card, Pack, alike, plain
+from .mood import mood
+from .patience import MAYBE, patience
 from .profiles import Profile
 from .safety import answer as safe_answer, unsafe
 from .sales import is_identity_question
@@ -34,6 +37,43 @@ FIXED = {
     "comparison": "I do not compare us with other makers. I can tell you about the products of {company}.",
     "patient": PATIENT,
 }
+# The same thing said a second time in a call comes in other words: after the first line of FIXED these, and then from the beginning again. None of them says more than the first.
+AGAIN_FIXED = {
+    "price": ("Prices come from the {company} team only. They can make you an offer.", "I do not have the price. Please ask the {company} team for it."),
+    "stock": ("I cannot see the stock from here. Please ask the {company} team.",),
+    "delivery": ("I do not know the delivery time. Please ask the {company} team.",),
+    "approval": ("That approval is not on my cards, so I cannot confirm it. Please ask the {company} team.",),
+    "comparison": ("I would rather not judge other makers. Ask me anything about the products of {company}.",),
+    "patient": ("That is a question for the medical staff. Please follow the instructions for use.",),
+    "no_card": ("I cannot confirm that myself. Please ask the {company} team.", "I would rather not guess on that. The {company} team can check it for you.", "That one I do not know for sure. The {company} team is the right place to ask."),
+}
+# Small talk that needs no language model, a few ways for each: it comes at once, and also on a day when the free requests of the model are used up.
+WAYS = {
+    "hello": ("Hello! What would you like to know?", "Hello! How can I help you?", "Hello, good to have you here. What can I do for you?"),
+    "how": ("I am doing well, thank you. What would you like to know?", "I am doing well, thanks for asking. How can I help you?", "All is well here, thank you. What can I do for you?"),
+    "fine": ("Good to hear. What would you like to know?", "That is good to hear. How can I help you?"),
+    "meet": ("It is nice to talk to you too. What would you like to know?", "Nice to meet you too. How can I help you?"),
+    "praise": ("Thank you. What else would you like to know?", "That is kind of you. Is there anything else?", "Thank you, that is nice to hear."),
+    "ask": ("Yes, please ask.", "Of course, go ahead.", "Please, go ahead."),
+    "thanks": ("You are welcome.", "My pleasure.", "Any time."),
+    "okay": ("Good. What else would you like to know?", "All right. Is there anything else?", "Fine. I am here if you have another question."),
+    "hmm": ("Take your time.", "No hurry."),
+    "hold": ("Of course, take your time.", "Sure, I will wait.", "No problem, I am here."),
+    "hear": ("Yes, I can hear you.", "Yes, I hear you well.", "Yes, loud and clear."),
+    "here": ("Yes, I am here. Please go on.", "I am here. What would you like to know?", "Yes, I am listening."),
+    "stop": ("All right.", "Okay.", "All right, go ahead."),
+    "sorry": ("No problem. Please go on.", "That is all right. Go ahead."),
+    "no": ("All right. I am here if you need anything else.", "Okay. Just ask if something comes to mind.", "All right. What else can I tell you?"),
+    "bye": ("Goodbye.", "Bye, take care.", "Goodbye, and all the best."),  # after the goodbye of the profile
+    "trouble": ("I am sorry to hear that. What happened?", "I am sorry about that. Please tell me more."),
+    "sad": ("I am sorry to hear that.", "That sounds hard. I am sorry."),
+    "missed": ("Sorry about that. Please ask me once more, in a few words.", "Sorry, I got that wrong. Please ask me again.", "I am sorry. Could you say it in other words?"),
+    "language": ("I speak English only for now.", "For now I can only speak English."),
+    "which": ("Which product do you mean?", "Which product is it about?", "For which product, please?"),
+}
+ONCE_MORE = ("Of course.", "Sure, once more.", "No problem, here it is again.")  # he asked for it: before the same answer
+SAID_BEFORE = ("Once more:", "Here it is again.", "Let me say it again.")  # he asked the same question a second time
+TROUBLE = "I am sorry about that."
 # Callers mix Hindi words into an English sentence. Only the small words that make the question; the ambiguous ones count when a clear one is there.
 _HINDI = {w: to for to, said in {"what": "kya", "who": "kaun kon", "which": "kaunsa kaunsi kaunse konsa konsi", "where": "kahan kahaan kidhar", "when": "kab", "how": "kaise kaisa kaisi kese", "why": "kyun kyon kyu", "how many": "kitne kitni",
                                  "how much": "kitna", "need": "chahiye chahie", "available": "milega milegi milta milti milenge", "and": "aur", "also": "bhi", "one": "wala wale wali", "not": "nahi nahin", "you": "aap", "your": "aapka aapke aapki apka apke apki",
@@ -85,8 +125,8 @@ _TERMS = re.compile(r"\bcall (?:me|us) back\b|\bcallback\b|\b(?:test|lab|quality
                     r"\b(?:try|test|see|check) (?:it|this|that|them|the \w+)(?: \w+)? (?:before|first|live)\b|\btry before\b|\bvisit (?:the|your|you)\b|\byour people\b|\byou people\b")
 _USED = re.compile(r"\b(?:does|can|will|could|would) it (?:also )?(?:work|run|send|have|support|connect|handle|show|come|need|integrate|do)\b|\b(?:use|uses|using|download|install|open|access|join) it\b|\blog ?in\b|\bdata\b.*\b(?:stored?|kept|safe|secure)\b")
 _TOLD = re.compile(r"\btry\b|\btrial\b|\bdemo\b|\bpilot\b|\breturn\b|\bexchange\b")
-_IDENTITY = re.compile(r"\b(?:are you|am i (?:talking|speaking) (?:to|with)|is this|is that|(?:is|are) your (?:avatar|face|voice|picture))\b.*\b(?:real|human|person|machine|robot|bot|ai|computer|recording)\b|\bare you (?:\w+ ){0,3}(?:avatar|chat ?gpt|gpt|gemini|siri|alexa|claude|copilot|openai|google|doctor|nurse|teacher|girl|boy|man|woman|lady|employee)\b|^who are you$|\bwho am i (?:talking|speaking) (?:to|with)\b|^who is (?:this|speaking|there)$|^what are you$|\bwhat is your name\b|\bwhats your name\b|\bwho (?:made|created|built|developed|programmed) you\b|\bis it (?:an? )?(?:real )?(?:human|person|robot|bot|man|woman)$|\bwhich company are you (?:from|with|in|of)\b|\b(?:from|of|in) which company are you\b")
-_BYE = re.compile(r"^(?:ok(?:ay)? |thanks? (?:you )?|thank you (?:very much |so much )?|well |alright )*(?:good ?bye|bye(?: bye)?|see you(?: later)?|have a (?:nice|good) day|that(?:s| is) all)\b")
+_IDENTITY = re.compile(r"\b(?:are you|am i (?:talking|speaking) (?:to|with)|is this|is that|(?:is|are) your (?:avatar|face|voice|picture))\b.*\b(?:real|human|person|machine|robot|bot|ai|computer|recording)\b|\bare you (?:\w+ ){0,3}(?:avatar|chat ?gpt|gpt|gemini|siri|alexa|claude|copilot|openai|google|doctor|nurse|teacher|girl|boy|man|woman|lady|employee)\b|^who are you$|\bwho am i (?:talking|speaking) (?:to|with)\b|^who is (?:this|speaking|there)$|^what are you$|^tell me about (?:you|yourself)$|^introduce yourself$|\bwhat is your name\b|\bwhats your name\b|\bwho (?:made|created|built|developed|programmed) you\b|\bis it (?:an? )?(?:real )?(?:human|person|robot|bot|man|woman)$|\bwhich company are you (?:from|with|in|of)\b|\b(?:from|of|in) which company are you\b")
+_BYE = re.compile(r"^(?:ok(?:ay)? |no |and |so |thanks? (?:you )?(?:for \w+(?: \w+)? )?|thank you (?:very much |so much )?(?:for \w+(?: \w+)? )?|well |alright |all right )*(?:good ?bye|bye(?: bye)?|see you(?: later)?|have a (?:nice|good|great|lovely) (?:day|evening|weekend)|that(?:s| is| was) (?:all|it)(?: for (?:now|today))?|take care|i (?:have to|must) (?:go|leave)(?: now)?)\b")
 _THANKS = re.compile(r"^(?:ok(?:ay)? |great |perfect )*(?:thanks|thank you)(?: very much| so much| a lot)?(?: \w+)?$")
 _HELLO = re.compile(r"^(?:hi|hello|hey|good (?:morning|afternoon|evening))(?: there| \w+)?$")
 _AGAIN = re.compile(r"\b(?:say|repeat) (?:that|it)(?: again| once more)?\b|^(?:please )?repeat\b|^(?:sorry )?(?:once more|again|pardon|what did you say)\b|^come again$|\b(?:say|repeat) (?:the|your|that) (?:last |same )?(?:answer|sentence|thing|part)\b|\bi (?:did not|didnt|could not|couldnt|cannot|cant) (?:hear|catch|get|understand)(?: (?:you|that|it|what you said))?(?: properly| clearly)?$")
@@ -307,13 +347,30 @@ _WHAT_IS_IT = re.compile(r"^(?:(?:and|so|then|ok|exactly) )*(?:it what(?: make| 
                          r"|why (?:should|would|do|must|to) ?(?:i|we|you|anyone|anybody|people|companies|a company)? ?(?:use|need|have|get) it(?: .*)?|how (?:will|can|does|would|could|is) it (?:be )?(?:help\w*|useful)(?: (?:to |for )?(?:me|us|(?:my|our|a|the) \w+|companies|business(?:es)?))?"
                          r"|what is (?:the )?(?:use|benefit|advantage|purpose|point)s? of it|what is it (?:used |good |made )?for|what (?:does|can) it (?:help|do)(?: with| for (?:me|us|(?:my|our) \w+))?)$")
 _WHO_MAKES = re.compile(r"\bwho (?:has |have |is |are )?(?:made|makes?|making|manufactur\w*|produc\w*|buil(?:d|ds|t)|develop\w*|created?|creates)\b(?! you)|\b(?:made|manufactured|built|developed|produced) by (?:who|whom|which)\b|\bwhich (?:company|brand) (?:has )?(?:makes|made|manufactures|produces|built|builds|developed)\b|\bwho is (?:the|its) (?:maker|manufacturer|producer)\b")
-# Small talk that needs no language model: it comes at once, and also on a day when the free requests of the model are used up.
-_CHAT = [(re.compile(a), says) for a, says in (
-    (r"^(?:(?:hello|hi|hey|and|so|ok|yes) )*how (?:are|r) (?:you|things)(?: doing| going| feeling)?(?: today| now)?$|^(?:(?:hello|hi|and|so) )*how(?: is|s) (?:it going|your day|everything)(?: today| going)?$|^(?:are )?you (?:ok|fine|good|well)(?: today)?$", "I am doing well, thank you. What would you like to know?"),
-    (r"^(?:(?:hello|hi|and|so) )*(?:it is |its )?(?:nice|good|great|a pleasure|lovely) to (?:meet|see|talk to|speak (?:to|with)) you(?: too)?$", "It is nice to talk to you too. What would you like to know?"),
-    (r"^(?:(?:ok|oh|wow|yes) )*(?:that is |thats |you are |this is |its |it is )?(?:very |really |so )?(?:good|great|nice|wonderful|excellent|amazing|perfect|impressive|fantastic|cool)(?: job| work| answer)?$", "Thank you. What else would you like to know?"),
-    (r"^(?:(?:ok|so|and|please) )*(?:i have (?:a|some|one|a few) (?:more )?questions?|can i ask (?:you )?(?:something|a question|some questions|one thing)|may i ask (?:you )?(?:something|a question))(?: for you)?$", "Yes, please ask."),
+# Small talk by its kind, the key of WAYS.
+_CHAT = [(why, re.compile(a)) for why, a in (
+    ("how", r"^(?:(?:hello|hi|hey|and|so|ok|yes) )*how (?:are|r) (?:you|things)(?: doing| going| feeling)?(?: today| now)?$|^(?:(?:hello|hi|and|so) )*how(?: is|s) (?:it going|your day|everything)(?: today| going)?$|^(?:are )?you (?:ok|fine|good|well)(?: today)?$"),
+    ("meet", r"^(?:(?:hello|hi|and|so) )*(?:it is |its )?(?:nice|good|great|a pleasure|lovely) to (?:meet|see|talk to|speak (?:to|with)) you(?: too)?$"),
+    ("okay", r"^(?:(?:oh|and|so|yes|well) )*(?:ok(?:ay)?|all ?right|got it|i see|i got it|i understand|understood|fine|right|sure|that is (?:fine|ok(?:ay)?)|makes sense)(?: (?:ok(?:ay)?|then|now|good|great|fine|got it|i see|i understand|all ?right|jarvis|nancy))*$"),
+    ("praise", r"^(?:(?:ok|oh|wow|yes) )*(?:that is |thats |you are |this is |its |it is )?(?:very |really |so )?(?:good|great|nice|wonderful|excellent|amazing|perfect|impressive|fantastic|cool|helpful|kind|smart|funny)(?: job| work| answer)?$|^(?:(?:ok|oh|wow) )*(?:well done|good job|i like (?:it|that|you|your \w+))$"),
+    ("fine", r"^(?:(?:oh|and|so|yes|well) )*(?:i am |im |we are )(?:also |doing |very |quite )*(?:fine|good|well|ok(?:ay)?|great|all right)(?: too| also)?(?: (?:thanks|thank you)(?: for asking)?)?$"),
+    ("sorry", r"^(?:(?:oh|no|ok|i am|im|so|very) )*sorry(?: (?:about|for) (?:that|this|it))?$"),
+    ("no", r"^(?:ok(?:ay)? )*(?:no(?: no)*|nope|nothing(?: else| more)?|no,? (?:thanks|thank you|nothing(?: else)?|not now)|not (?:now|yet|really))$"),
+    ("here", r"^(?:hello )+hello$"),
+    ("ask", r"^(?:yes|yeah|yep)(?: please| yes| yeah)?$"),
+    ("hmm", r"^(?:h+m+|m+h*m*|u+h+|u+m+|a+h+)(?: (?:h+m+|m+|ok(?:ay)?))*$"),
+    ("hold", r"^(?:(?:ok(?:ay)?|and|so|please|sorry|yes|h+m+|u+m+|jarvis|nancy) )*(?:(?:can|could) you )?(?:(?:please )?(?:wait|hold on|hold)|(?:please )?(?:wait|hold on|hold)(?: (?:for )?(?:a|one|1|two|2|some) (?:\w+ )?(?:minutes?|moments?|seconds?|sec|mins?))|(?:just )?(?:a|one|1|two|2) (?:minutes?|moments?|seconds?|sec|mins?)|give me (?:just )?(?:a|one|1|two|2|some) (?:minutes?|moments?|seconds?|sec|mins?|time)|let me (?:think|see|check)(?: (?:for )?(?:a|one) (?:\w+))?|i (?:am|will be) (?:just )?(?:back|thinking)(?: in a (?:minute|moment|second))?)(?: (?:please|jarvis|nancy|thanks|thank you))*$"),
+    ("trouble", r"^(?:(?:and|so|ok|but|hello|hi|yes) )*(?:(?:i|we) (?:have|had|got|am having|are having)|there is) (?:a |an |some |one )?(?:\w+ )?(?:problems?|issues?|complaints?|trouble)$|^(?:(?:and|so|ok) )*(?:i|we) (?:want|would like|need) to (?:make a complaint|complain)$|^something (?:is|went) wrong$"),
+    ("sad", r"^(?:(?:and|so|oh|well) )*i (?:am|feel|am feeling)(?: (?:so|very|really|a bit|a little|quite|just))* (?:sad|tired|upset|worried|lonely|exhausted|down|bad|disappointed|stressed|not (?:so |very |too |really )?(?:good|well|fine|happy))(?: today| now| right now)?$|^(?:not (?:so |very |too |really )(?:good|well|great))(?: today)?$|^(?:i had )?(?:a )?bad day$"),
+    ("ask", r"^(?:(?:ok|so|and|please) )*(?:i have (?:a|some|one|a few|another) (?:\w+ )?questions?|can i ask (?:you )?(?:something|a question|some questions|one thing)|may i ask (?:you )?(?:something|a question))(?: for you)?$"),
 )]
+_DAYTIME = re.compile(r"\bgood (morning|afternoon|evening)\b")
+# His name, only when he says that it is one; "call me" and "I am" need the capital letter that the ear writes for a name.
+_A_NAME = r"((?:(?:Mr|Mrs|Ms|Dr)\.? )?[A-Z][a-z'’-]+(?: (?!From\b|And\b)[A-Z][a-z'’-]+)?)"
+_MY_NAME = [re.compile(rf"(?:^|(?<=[\s,.!]))(?:(?i:hello|hi|hey|and|so|well|yes|sir|madam)[,.! ]+)*{x}[.!]?\s*(?:(?i:and|but|so)\b[ ,]*)?") for x in (
+    rf"(?i:my (?:good |full |first )?name(?: is|['’]s)) {_A_NAME.replace('?[A-Z]', '?[A-Za-z]', 1)}(?=[\s.,!]|$)", rf"(?i:(?:you can |please )?call me) {_A_NAME}(?=[.,!]|$)",
+    rf"(?i:this is|i am|i['’]m) {_A_NAME}(?: (?i:here|speaking|calling|this side))(?=[\s.,!]|$)", rf"(?<![a-z] )(?i:(?:hello|hi|hey)[,.!]? (?:i am|i['’]m|this is)) {_A_NAME}(?=[.,!]|$)")]
+_NO_NAME = frozenset("not on in the a an is was from for with here there very so indian jarvis nancy sofia eitan uboss spm good fine sorry secret private important what who why how".split())
 _HOW_HELPS = re.compile(r"(?:(?:and|so|ok|but|then) )*how (?:can|could|will|would|does|do|is|might) (?!you\b|they\b|i\b|we\b)(.+?) (?:help|helps|support|benefit|useful|assist)(?: (?:me|us|to|in|for|with))*(?: (?:my|our|a|an|the|your) \w+(?: \w+)?)?")
 _IS_IT_GOOD = re.compile(r"(?:(?:and|so|ok|but) )*(?:is|are) (?:it|this|that|they|these|your products?|the products?|its quality) (?:any |really |very |also )*(?:good|reliable|trustworthy|trusted|of good quality|safe to buy)(?: or not)?")
 _GOOD = re.compile(r"\b(?:good|best|high|top) quality\b|\bquality (?:good|high|standards?|management|control|system)\b|\bhow (?:good )?is (?:the|your) quality\b|\bquality of (?:your|the) (?:products?|goods)\b")
@@ -321,7 +378,9 @@ _LANGUAGE = re.compile(r"^(?:(?:and|so|ok|please) )*(?:can|could|do|will|would) 
 _GET_IT = re.compile(r"\bi (?:want|would like|need|wish) to (?:buy|order|purchase)\b|\b(?:can|could|will|would) (?:you|someone|somebody|anyone) (?:please )?call me(?: back)?\b|\bhow (?:can|do|could|should) (?:i|we) (?:get|buy|order|purchase|start with) (?:it|one|this|that|them|these|(?:your|the) \w+)\b|\bwhere (?:can|do|could) (?:i|we) (?:get|buy|order|purchase)\b|\bwho (?:else )?(?:can|could|will|would) (?:tell|help|answer|inform) me\b|\bwho(?:m)? (?:should|can|do|must) (?:i|we) (?:ask|contact|call|talk to|speak (?:to|with)|write to)\b")
 _IS_A = re.compile(r"\bis an? (?!company of\b|part\b)\w+|\b(?:combines|brings)\b.*\bto help\b")
 _ABOUT_SOMEBODY = re.compile(r"\b(?:who|whom|whose|directors?|md|ceo|owners?|owns|owned|boss|head|chief|leads?|leaders?|founders?|founded|runs?|manag\w+|contact|person|people|name|behind|in charge)\b")
-LEADS = {"think": ("Let me think.", "Hm, let me see."), "sure": ("Sure.", "Of course."), "wait": ("One moment.",)}
+# Asides: they change nothing of what the talk is about. "no" too, but an offer that was refused is over.
+ASIDE = frozenset("again stop hold hmm hear here okay ask sorry thanks no praise your_name name".split())
+LEADS = ("Let me see.", "One moment.", "Let me think.")  # of an avatar whose profile names none
 
 
 @dataclass
@@ -344,6 +403,7 @@ class Memory:
     open: str = ""  # what was asked when she had to ask back: "Which product do you mean?"
     offer: tuple[Card, ...] = ()
     last: str = ""
+    parts: tuple[str, ...] = ()  # the same, sentence by sentence as the voice made them: "can you repeat that" finds them ready
     pack: str = ""  # the company that the talk is about, when there is more than one
     ours: bool = False  # the last question was about the company or a product
     company_asked: str = ""  # the last question about a company as a whole: "and the other one?" asks it again
@@ -356,6 +416,8 @@ class Memory:
     kind: str = ""  # the kind of the last answer, a field of a card or a refusal: "and of the flush syringe?" asks for the same of another product
     lead: str = ""
     asked_back: int = 0
+    given: tuple[str, ...] = ()  # what was said in this call, the newest last: nothing comes twice in the same words
+    caller: str = ""  # the name he told in this call; it stays here, the language model does not get it
     free: list[dict] = field(default_factory=list)  # the open talk only: no card goes to the language model
 
 
@@ -378,7 +440,7 @@ def upper(title: str) -> str:
 class Brain:
     """One for each call."""
 
-    def __init__(self, profile: Profile, packs: list[Pack], pick: Callable[[tuple], str] | None = None, screen: bool = True, topics: bool = False):
+    def __init__(self, profile: Profile, packs: list[Pack], pick: Callable[[tuple], str] | None = None, screen: bool = True, topics: bool = False, varied: bool = True):
         import random
 
         names = list(dict.fromkeys(filter(None, (x.company_title() for x in packs))))
@@ -395,13 +457,18 @@ class Brain:
         self.instead = False  # of the turn that is open: it corrects what was asked before, "no, I mean ..."
         self.memory = Memory()
         self.pick = pick or random.choice
+        self._names = None  # all names of the cards as one pattern, made when first needed
+        self.varied = varied  # in a call: other words the second time. Sofia finds her last answer again by its words, so hers stay as they are
 
     # ---------- the lane
     def decide(self, text: str) -> Said:
         m = self.memory
         told, self.near, self.after_ours = m.contact_said, False, m.ours
         self.sure_no = self.other = False
-        said = self._decide(self.bare(english(text)))
+        name, text = self._his_name(text) if self.varied else ("", text)
+        m.caller = name or m.caller
+        said = self._small(text) if self.varied else None
+        said = said or (Said("talk", (f"Nice to meet you, {name}.", "What would you like to know?"), why="name") if name and len(plain(text).split()) < 2 else self._decide(self.bare(english(text))))
         if safe := safe_answer(text, said.lane == "free"):
             said = Said("talk", (safe[1],), why=safe[0])
         elif self.topics and said.why == "no_card" and not self.sure_no and not _TEAM.search(plain(self.meant(english(text)))):
@@ -410,11 +477,15 @@ class Brain:
             m.ours = True
             m.offer = ()
             return said
-        if said.why not in ("again", "stop", "identity"):
+        said = self._in_other_words(said, text)
+        aside = said.why in ASIDE  # small words between two questions: what the talk is about stays as it is
+        if not aside and said.why != "identity":
             m.ours, m.strayed = said.lane in ("card", "fixed"), said.lane == "free"
-        if said.why not in ("again", "missed") and said.sentences:
-            m.last = said.text
-        if said.why not in ("again", "stop"):
+        if said.why != "missed" and said.sentences and not aside:
+            self._remember(said)
+        if aside and said.why != "no":
+            return said
+        if not aside:
             c = said.cards[0] if said.lane == "card" and said.cards and said.why not in ("both", "team") else None
             asked = Pack.field(self.meant(english(text)))  # nobody knew it, or she asked back: "of the insulin syringe" still asks for it
             same = c and m.told and m.about == c.product
@@ -423,12 +494,89 @@ class Brain:
         if said.lane != "card" and said.why != "which":
             m.offer = ()
         m.open = (Pack.field(self.meant(english(text))) or m.open) if said.why == "which" else ""
-        if len(self.packs) > 1 and said.why not in ("again", "stop"):
+        if len(self.packs) > 1 and not aside:
             t = self._heard(plain(self.meant(english(text))))
             if not self._only_name(t):
                 of_company = said.why != "both" and said.cards and said.cards[0].product == "company" or said.why == "approval" and not m.product
                 m.company_asked = t if of_company and not any(p.products(t, sure=True) for p in self.packs) else ""
         return said
+
+    def _small(self, text: str) -> Said | None:
+        """Small talk by the caller's whole line: `bare` takes the words around a question away, and here there is no question."""
+        m, t = self.memory, plain(english(text))
+        if m.offer and (_YES.match(t) or _NO.match(t)):
+            return None
+        if _AGAIN.search(t) and len(t.split()) <= 10 or re.fullmatch(r"(?:sorry|what|pardon|huh|excuse me)", t) and "?" in text:
+            return Said("talk", (self._way(ONCE_MORE), *(m.parts or (m.last or self.profile.welcome(),))), why="again")
+        if re.fullmatch(r"(?:(?:and|so|ok|please|well) )*(?:what is|whats|what s|(?:do you )?(?:know|remember)|tell me|say) my name(?: again)?", t):
+            return Said("talk", (f"You told me that your name is {m.caller}." if m.caller else "You have not told me your name yet.",), why="your_name")
+        if _HELLO.match(t) and m.last and not _DAYTIME.search(t):
+            return Said("talk", (), why="here")  # a "hello?" in the middle of a call: is somebody there
+        for why, asks in _CHAT:
+            if asks.search(t):
+                return Said("talk", (), why=why)
+        if _BYE.search(t) and len(t.split()) <= 9 and not re.search(r"\b(?:do|does|what|which|how|can)\b", t):
+            return Said("talk", (self.profile.goodbye,), why="bye")
+        return None
+
+    def _way(self, ways: tuple[str, ...], first: bool = False) -> str:
+        """One that was not said in this call; when all were, the one of the longest ago. `first`: the first one comes first."""
+        given = self.memory.given
+        new = [w for w in ways if w not in given]
+        if new:
+            return new[0] if first else self.pick(tuple(new))
+        return min(ways, key=lambda w: len(given) - given[::-1].index(w) if w in given else 0)
+
+    def _in_other_words(self, said: Said, text: str) -> Said:
+        """The same answer as a person gives it in a call: not twice in the same words. A card keeps its words, a short opening comes before it."""
+        m = self.memory
+        if not said.sentences and said.lane == "free":
+            return said
+        if not self.varied:
+            return said if said.sentences or said.why not in WAYS else replace(said, sentences=(WAYS[said.why][0],))
+        why, feels = said.why, mood(text)
+        if why == "hello" and (day := _DAYTIME.search(plain(text))):
+            said = replace(said, sentences=(f"Good {day[1]}!", self._way(("What would you like to know?", "How can I help you?"))))
+        elif why == "bye":
+            bye = self.profile.goodbye
+            if bye in m.given:
+                bye = self._way(WAYS["bye"])
+            elif m.caller:
+                m.given += (bye,)
+                bye = bye.replace("Thank you for calling", f"Thank you for calling, {m.caller}", 1)
+            said = replace(said, sentences=(bye,))
+        elif why in WAYS and not (why == "which" and said.sentences and said.sentences[0] not in WAYS["which"]):
+            said = replace(said, sentences=(self._way(WAYS[why], first=why in ("which", "missed", "language", "stop", "no")),))
+        elif why == "no_card":
+            who, (first, *rest) = self.company, said.sentences
+            ways = (first, *(w.format(company=who) for w in AGAIN_FIXED["no_card"]))
+            if feels == "serious" and _TERMS.search(plain(text)):
+                team = self.no_card(ask=False)  # a complaint: no "I have no answer", but where to go with it
+                said = replace(said, sentences=(TROUBLE, f"Please tell the {who} team: {team.text}" if team.lane == "card" else f"Please tell the {who} team."), cards=team.cards)
+            elif (way := self._way(ways, first=True)) != first:
+                said = replace(said, sentences=(way, *(r for r in rest if said.cards)))
+        elif why in AGAIN_FIXED:
+            said = replace(said, sentences=(self._way((said.text, *(w.format(company=self.company) for w in AGAIN_FIXED[why])), first=True),))
+            if why == "patient" and feels == "serious" and _PERSON.search(plain(text)) and WAYS["sad"][0] not in m.given:
+                said = replace(said, sentences=(WAYS["sad"][0], *said.sentences))
+        elif why not in ("again", "name", "your_name", "list", "care", "urgent") and said.text in m.given:
+            said = replace(said, sentences=(self._way(SAID_BEFORE), *said.sentences))
+        whole = " ".join(said.sentences[1:]) if said.sentences[0] in SAID_BEFORE + ONCE_MORE else said.text
+        m.given = (*m.given, *dict.fromkeys((whole, *said.sentences)))[-120:]
+        return said
+
+    def _remember(self, said: Said) -> None:
+        """For "can you repeat that": what was said, without the opening of a repeated answer."""
+        self.memory.parts = said.sentences[1:] if said.sentences[0] in SAID_BEFORE else said.sentences
+        self.memory.last = " ".join(self.memory.parts)
+
+    @staticmethod
+    def _his_name(text: str) -> tuple[str, str]:
+        """("Rahul", the rest of the line) when he says his name: "My name is Rahul, what do you make?"."""
+        for says in _MY_NAME:
+            if (hit := says.search(text)) and not any(w in _NO_NAME for w in plain(hit[1]).split()[:1]) and (name := display_name(hit[1].title() if hit[1].islower() else hit[1])):
+                return name, " ".join((text[:hit.start()] + " " + text[hit.end():]).split())
+        return "", text
 
     def _decide(self, text: str) -> Said:
         m, p = self.memory, self.profile
@@ -459,23 +607,23 @@ class Brain:
         if _BYE.search(t) and len(t.split()) <= 9:
             return Said("talk", (p.goodbye,), why="bye")
         if _THANKS.match(t):
-            return Said("talk", ("You are welcome.",), why="thanks")
+            return Said("talk", why="thanks")
         if _HELLO.match(t):
-            return Said("talk", ("Hello! What would you like to know?",), why="hello")
+            return Said("talk", why="hello")
         if _STOP_IT.match(t):
-            return Said("talk", ("All right.",), why="stop")
+            return Said("talk", why="stop")
         if _TEAM.search(t):
             return self.no_card(ask=False)
         if re.match(r"are you (?:from|with|of|working (?:for|with|at)) ", t) and any(x.names_company(t) for x in self.packs) or re.fullmatch(r"(?:for )?(?:which|what|whose) (?:company|companies|firm) (?:do|are) you (?:work(?:ing)?|speak(?:ing)?|represent(?:ing)?|from|with)(?: (?:for|with|at|here))?", t):
             return Said("fixed", (p.identity,), why="identity") if any(x.names_company(plain(p.identity)) for x in self.packs) or not (both := self._of_all("what do you make")) else both
         if re.match(r"(?:(?:hello|hi|hey|yes|ok|so|and) )*(?:(?:can|do|could) you (?:still |even )?hear me|are you (?:still )?(?:there|listening|here))\b", t) and len(t.split()) <= 8:
-            return Said("talk", ("Yes, I can hear you.",), why="hear")
-        if says := next((says for asks, says in _CHAT if asks.search(t)), None):
-            return Said("talk", (says,), why="chat")
+            return Said("talk", why="hear" if " hear me" in t else "here")
+        if (why := next((why for why, asks in _CHAT if asks.search(t)), "")) and (self.varied or why in ("how", "meet", "praise", "ask")):
+            return Said("talk", why=why)
         if _LANGUAGE.search(t):
-            return Said("talk", ("I speak English only for now.",), why="language")
+            return Said("talk", why="language")
         if _MISSED.search(t) and len(t.split()) <= 10:
-            return Said("talk", ("Sorry about that.", "Please ask me once more, in a few words."), why="missed")
+            return Said("talk", why="missed")
         if m.told and _MORE.match(t) and (said := self._more()):
             return said
         if m.last.startswith("Do you mean ") and re.fullmatch(r"(?:(?:and|so|ok|but) )*(?:which|what)(?: (?:types?|kinds?|ones?|options|are they|are those|are there|do you have|all))*", t):
@@ -1443,24 +1591,36 @@ class Brain:
     def about_us(self, t: str) -> bool:
         return bool(_OURS.search(t) or _FIRM.search(t) or _DEVICE.search(t) or any(p.names_company(t) or p.products(t) for p in self.packs))
 
+    def patience(self, text: str) -> float:
+        """How many seconds he may be silent in all before he is answered: longer when his line stops in the air (patience.py). 0: no longer than usual."""
+        if self._names is None:
+            words = sorted({x for p in self.packs for x in p.phrases if len(x) > 3}, key=len, reverse=True)
+            self._names = re.compile(rf"\b(?:{'|'.join(map(re.escape, words))})s?\b" if words else r"(?!)")
+        more = patience(text, lambda t: self._names.sub("it now", t))
+        return 0.0 if more == MAYBE and self.memory.open and text.rstrip().endswith(".") else more  # "Which product do you mean?" - "The syringe.": that is an answer
+
+    @staticmethod
+    def may_go_on(said: Said) -> float:
+        """The same for an answer that only asks back: "What is the shelf life?" - "of the flush syringe", he may add."""
+        return MAYBE if said.why == "which" else 0.0
+
     # ---------- open talk
     def lead(self, text: str) -> str:
-        """A short sound that he heard, while the language model begins. Never the same twice in a row, none after a few words."""
+        """Which short word fits while the answer is not there yet ("Let me see."), or "" when none does: after a few words, and after a line that asks nothing.
+        It promises no answer, so it also fits before a refusal. In the way of the avatar (`leads` of the profile), never the same twice in a row.
+        Whether it is said at all is decided by the call: only when the answer is late (conversation.py)."""
         t = plain(text)
-        if len(t.split()) < 4:
+        if len(t.split()) < 4 or not (text.rstrip().endswith("?") or re.match(rf"(?:(?:and|so|ok|okay|but|well|then|hi|hello|jarvis|nancy) )*(?:{_ASKING}|(?:please|tell|give|explain|describe|say)\b)", t)):
             return ""
-        if self.near:
-            kind = "think"  # no "Sure" before "I do not have a confirmed answer"
-        else:
-            kind = "sure" if re.match(r"(?:can|could|would|please|tell|give|explain)\b", t) else "think" if re.match(r"(?:why|how|what|which|who|when|where|do|is|are)\b", t) else ""
-        if not kind:
-            return ""  # he told something: a real answer, no "Sure"
-        options = [x for x in (*LEADS[kind], *LEADS["wait"]) if x != self.memory.lead]
-        self.memory.lead = self.pick(tuple(options))
+        self.memory.lead = self.pick(tuple(x for x in self.leads if x != self.memory.lead))
         return self.memory.lead
 
+    @property
+    def leads(self) -> tuple[str, ...]:
+        return self.profile.leads or LEADS
+
     def messages(self, text: str) -> list[dict]:
-        p = self.profile
+        p, text = self.profile, self._his_name(text)[1] or text  # his name is not for the language model
         if self.topics:
             company = " or ".join(dict.fromkeys((self.company, *(x.company_title() or p.company for x in self.packs[:4] if len(self.packs) > 1))))
             system = (f"You are {p.name}, an AI avatar of {company} in a live call on a website. " + topics.form(company, self._ids()[:120], self.memory.product)
@@ -1505,7 +1665,7 @@ class Brain:
 
     def failed(self) -> str:
         """The language model gave nothing: what is said then."""
-        return self.no_card().text if self.near else self.without_model()
+        return self._in_other_words(self.no_card(), "").text if self.near else self.without_model()
 
     def free(self, text: str, stream: Iterator[str], label: Callable[[Said], None] | None = None) -> Iterator[str]:
         """The rest of an open turn. `label` hears of a card or a fixed answer that the topic led to, before it is spoken."""
@@ -1521,8 +1681,9 @@ class Brain:
         if topic or (kind != "talk" and self.near):
             if hasattr(stream, "close"):
                 stream.close()
-            said = self.labelled(topic, text) if topic else self.no_card()
-            self.memory.ours, self.memory.last = True, said.text
+            said = self._in_other_words(self.labelled(topic, text) if topic else self.no_card(), text)
+            self.memory.ours = True
+            self._remember(said)
             if label:
                 label(said)
             yield from said.sentences
@@ -1619,28 +1780,30 @@ class Brain:
             if len(given) == 2:
                 break
         if not given:
-            out = self.no_card().text if self.near or self.about_us(plain(text)) else "I am not sure about that. What else would you like to know?"
+            out = self._in_other_words(self.no_card(), text).text if self.near or self.about_us(plain(text)) else "I am not sure about that. What else would you like to know?"
             given.append(out)
             yield out
         else:
             self.memory.free += [{"role": "user", "content": text[:500]}, {"role": "assistant", "content": " ".join(given)}]
-        self.memory.last = " ".join(given)
+        self.memory.last, self.memory.parts = " ".join(given), tuple(given)
 
     def without_model(self) -> str:
         names = list(dict.fromkeys((self.profile.company, *(x.company_title() or self.profile.company for x in self.packs if len(self.packs) > 1))))
         return f"Right now I can only talk about {self._and(names)} and {'its' if len(names) == 1 else 'their'} products."
 
     def fixed_lines(self) -> tuple[str, ...]:
-        """What can be laid ready in the voice before a call."""
+        """What can be laid ready in the voice before a call: first what is said most, then the other ways of saying it."""
         p = self.profile
         names = dict.fromkeys((p.company, *(x.company_title() or p.company for x in self.packs if len(self.packs) > 1)))
-        return tuple(dict.fromkeys((p.welcome(), *(x for l in LEADS.values() for x in l), p.identity, *(v.format(company=n) for n in names for v in FIXED.values()),
-                                    "I do not have a confirmed answer to that.", self.without_model(), p.goodbye, "You are welcome.",
-                                    *(says for _, says in _CHAT), "Yes, I can hear you.", "Which product do you mean?", "Sorry about that.", "Please ask me once more, in a few words.")))
+        first = (p.welcome(), *self.leads, p.identity, *(v.format(company=n) for n in names for v in FIXED.values()), "I do not have a confirmed answer to that.", self.without_model(), p.goodbye, *(ways[0] for ways in WAYS.values()))
+        if not self.varied:
+            return tuple(dict.fromkeys(first))
+        return tuple(dict.fromkeys((*first, *ONCE_MORE, *SAID_BEFORE, TROUBLE, *(f"The {n} team can tell you." for n in names), *(w for ways in WAYS.values() for w in ways), *(v.format(company=n) for n in names for ways in AGAIN_FIXED.values() for v in ways),
+                                    "What would you like to know?", *(f"Good {x}!" for x in ("morning", "afternoon", "evening")))))
 
     def likely(self) -> tuple[str, ...]:
         """The sentences of cards that are asked for most: what the companies are and how to reach them, then of every product what it is, how long it keeps and its sizes."""
-        ask, companies = Brain(self.profile, self.packs, pick=lambda x: x[0], topics=False), [p for p in self.packs if "company" in p.by]
+        ask, companies = Brain(self.profile, self.packs, pick=lambda x: x[0], topics=False, varied=False), [p for p in self.packs if "company" in p.by]
         first = [f"{what} {p.company_title()}" for p in companies for what in ("what is", "what is the phone number of", "what is the email of", "what is the website of", "where is", "who is the managing director of")]
         goods = [f"{what} {Pack.title(x)}" for what in ("what is the", "what is the shelf life of the", "which sizes of the", "is it sterile, the", "how is it packed, the") for p in self.packs for x in p.by if x != "company"]
         says = []
