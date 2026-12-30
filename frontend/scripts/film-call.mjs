@@ -1,7 +1,7 @@
 // A film of a whole call, picture and sound, with a made-up caller: the built page in Chrome, the real server with its real ear and voice, no GPU, no network. The face that speaks is a
 // stand-in (FACE_PORT: backend/tests/film_face_server.py or another one that speaks its protocol); without FACE_PORT it is a call by voice.
 //   npm run build; node scripts/film-call.mjs <out.mp4> [Jarvis|Nancy]
-//   env: REPO=<folder>  another state of the repo (built there);  CARDS=<folder with the packs>;  LINES=<json file>  other lines;  PORT=8930
+//   env: READY=<index.json of the recorded face: its sentences lie ready>;  REPO=<folder>  another state of the repo (built there);  CARDS=<folder with the packs>;  LINES=<json file>  other lines;  PORT=8930
 // Films show pictures and cards that are private: write them to a private folder, never into git.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,13 +18,11 @@ const LINES = process.env.LINES ? JSON.parse(readFileSync(process.env.LINES, "ut
   { say: ["Hi Jarvis, how are you?"], rest: 900 },
   { say: ["What does S P M Medicare do?"], rest: 1000 },
   { say: ["I wanted to ask about", 1100, "the I V cannula.", 350, "Which sizes does it come in?"], rest: 1200 },
-  { say: ["How long can I keep it?"], rest: 1000 },
   { say: ["Thank you, that is very helpful."], rest: 700 },
-  { say: ["We had a problem last week.", 600, "A glove was torn, and one of our nurses is really upset."], rest: 1500 },
-  { say: ["What do you think about rainy days?"], rest: 1200 },
-  { say: ["Wait."], over: 1300 },
+  { say: ["We had a problem last week.", 900, "A glove was torn, and one of our nurses is really upset."], rest: 1500 },
+  { say: ["Wait."], over: 2600 },
   { say: ["Is the suction catheter sterile?"], rest: 900 },
-  { say: ["Okay, thank you. Bye."], rest: 900 },
+  { say: ["Okay, thank you. Bye."], rest: 900 }, // a public call ends after two minutes
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(f, what, ms = 25000) {
@@ -37,7 +35,7 @@ async function until(f, what, ms = 25000) {
 const ENV = {
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(LIVE_|MODAL_|RUNPOD_|UAV_|SOFIA_|GROQ_)/i.test(k))), PYTHONUTF8: "1", PYTHONPATH: join(REPO, "backend"), UAV_ENV_FILE: join(TMP, "none.env"), BACKEND_PORT: String(PORT),
   STATIC_DIR: join(REPO, "frontend/dist"), PUBLIC_CALLS: "1", ACCESS_OPEN: "1", PUBLIC_ORIGINS: `http://127.0.0.1:${PORT}`, KNOWLEDGE: "spm,uboss", KNOWLEDGE_DIR: process.env.CARDS ?? "", VISITORS_FILE: join(TMP, "visitors.json"), COSTS_FILE: join(TMP, "costs.jsonl"), SOFIA_LIVE: "0",
-  FILM_TALK: JSON.stringify({ thank: "You are welcome.", rainy: "I like them. They are calm, and people take more time to talk." }), LIVE_GPU: "", ...(process.env.FACE_PORT ? { LIVE_AVATAR: "musetalk", LIVE_AVATAR_PORT: process.env.FACE_PORT, LIVE_LABEL: "rehearsal" } : { LIVE_AVATAR: "" }),
+  FILM_TALK: JSON.stringify({ thank: "You are welcome.", rainy: "I like them. They are calm, and people take more time to talk." }), LIVE_GPU: "", FILM_READY: process.env.READY ?? "", FILM_VOICE: name === "Nancy" ? "af_heart" : "am_fenrir", ...(process.env.FACE_PORT ? { LIVE_AVATAR: "musetalk", LIVE_AVATAR_PORT: process.env.FACE_PORT, LIVE_LABEL: "rehearsal" } : { LIVE_AVATAR: "" }),
 };
 const python = (code, ...args) => execFileSync("python", ["-X", "utf8", "-c", code, ...args], { cwd: join(REPO, "backend"), env: ENV, maxBuffer: 1e8 }).toString();
 python(`
@@ -81,7 +79,7 @@ const PAGE = () => {
     s.start();
     s.onended = () => r({ from, to: from + s.buffer.duration * 1000 });
   });
-  const heard = (window.__heard = { rate: 0, blocks: [], offset: Infinity });
+  const heard = (window.__heard = { rate: 0, blocks: [] });
   const module = URL.createObjectURL(new Blob([`registerProcessor("keep", class extends AudioWorkletProcessor {
     constructor() { super(); this.b = new Float32Array(2048); this.n = 0; }
     process([i]) { const c = i[0]; for (let k = 0; k < 128; k++) this.b[this.n++] = c ? c[k] : 0;
@@ -94,8 +92,7 @@ const PAGE = () => {
         const k = new AudioWorkletNode(this, "keep", { channelCount: 1, channelCountMode: "explicit" });
         k.port.onmessage = ({ data }) => {
           heard.rate = this.sampleRate;
-          heard.offset = Math.min(heard.offset, performance.timeOrigin + performance.now() - data.end * 1000);
-          heard.blocks.push({ end: data.end, b: Int16Array.from(data.b, (x) => Math.max(-1, Math.min(1, x)) * 32767) });
+          heard.blocks.push({ end: data.end, at: performance.timeOrigin + performance.now(), b: Int16Array.from(data.b, (x) => Math.max(-1, Math.min(1, x)) * 32767) });
         };
         link.call(this.tap, k);
         link.call(k, this.destination);
@@ -112,8 +109,7 @@ let said = "", browser;
 const server = spawn("python", ["-X", "utf8", "-u", join(HERE, "backend/tests/film_server.py")], { cwd: join(REPO, "backend"), env: ENV });
 for (const s of [server.stdout, server.stderr]) s.on("data", (d) => (said += d));
 try {
-  await until(() => said.includes("ready on"), "the server", 90000);
-  if (process.env.READY_S) await sleep(process.env.READY_S * 1000); // the voice lays its usual sentences ready
+  await until(() => said.includes("ready on"), "the server", 180000);
   browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--enable-gpu", "--ignore-gpu-blocklist", "--disable-background-timer-throttling"] });
   const ctx = await browser.newContext({ viewport: SIZE });
   await ctx.addInitScript(PAGE);
@@ -125,6 +121,7 @@ try {
   await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click();
   const go = page.getByRole("button", { name: "Join the call", exact: true });
   await until(() => go.isEnabled(), "the microphone");
+  if (process.env.READY_S) await sleep(process.env.READY_S * 1000);
   await page.evaluate((n) => Promise.all(Array.from({ length: n }, (_, i) => window.__load(i, `/__line/${i}.wav`))), LINES.length);
   await go.click();
   const state = () => page.locator(".vs-call").getAttribute("data-state", { timeout: 500 }).catch(() => "gone");
@@ -154,21 +151,24 @@ try {
   await until(async () => (await state()) !== "speaking", "the last word", 15000).catch(() => undefined);
   await sleep(900);
   await cdp.send("Page.stopScreencast");
-  const { rate, offset, sound, ends } = await page.evaluate(() => {
+  const { rate, sound, ends, ats } = await page.evaluate(() => {
     const h = window.__heard, all = new Int16Array(h.blocks.length * 2048);
     h.blocks.forEach((x, i) => all.set(x.b, i * 2048));
     const bytes = new Uint8Array(all.buffer);
     let s = "";
     for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    return { rate: h.rate, offset: h.offset, sound: btoa(s), ends: h.blocks.map((x) => x.end) };
+    return { rate: h.rate, sound: btoa(s), ends: h.blocks.map((x) => x.end), ats: h.blocks.map((x) => x.at) };
   });
   // ---- the numbers: from the caller's last sound to the first sound of the avatar
   const pcm = Buffer.from(sound, "base64"), wave = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length >> 1), step = Math.round(rate / 100), loud = [];
+  // When did a block begin, by the clock of the wall? The clock of the sound stands still when the computer is too slow, so only the blocks around it count: the one that was told soonest.
+  const own = ends.map((end, b) => ats[b] - end * 1000), near = Math.round((1.5 * rate) / 2048);
+  const starts = own.map((_, b) => ends[b] * 1000 + Math.min(...own.slice(Math.max(0, b - near), b + near + 1)) - 2048000 / rate);
   for (let i = 0; i + step <= wave.length; i += step) {
     let sum = 0;
     for (let k = i; k < i + step; k++) sum += wave[k] * wave[k];
     const b = Math.floor(i / 2048);
-    if (Math.sqrt(sum / step) > 150) loud.push(offset + (ends[b] - 2048 / rate + (i - b * 2048) / rate) * 1000);
+    if (Math.sqrt(sum / step) > 150) loud.push(starts[b] + ((i - b * 2048) / rate) * 1000);
   }
   const rows = asked.map((q, i) => {
     const next = asked[i + 1]?.from ?? Infinity, first = loud.find((t) => t > (q.over ? q.to + 200 : q.from + 200) && t < next + 200), m = told.slice(q.index).filter((x) => x.at < next + 100);
@@ -185,14 +185,18 @@ try {
   });
   writeFileSync(join(TMP, "list.txt"), list.join("\n"));
   writeFileSync(join(TMP, "avatar.raw"), pcm);
-  writeFileSync(join(TMP, "sound.json"), JSON.stringify({ rate, start: offset + (ends[0] - 2048 / rate) * 1000 - t0, lines: asked.map((q, i) => [i, q.from - t0]), length: shots.at(-1)[0] - t0 }));
+  writeFileSync(join(TMP, "sound.json"), JSON.stringify({ rate, starts: starts.map((x) => x - t0), lines: asked.map((q, i) => [i, q.from - t0]), length: shots.at(-1)[0] - t0 }));
   python(`
 import json, sys, numpy as np, soundfile as sf
 from pathlib import Path
 d = Path(sys.argv[1]); j = json.loads((d / "sound.json").read_text()); n = int(j["length"] * 48) + 48000; out = np.zeros(n + 480000)
 def put(a, rate, ms):
     b = np.interp(np.arange(int(len(a) * 48000 / rate)) * rate / 48000, np.arange(len(a)), a); at = int(ms * 48); b = b[max(0, -at):]; at = max(0, at); b = b[:max(0, len(out) - at)]; out[at:at + len(b)] += b
-put(np.frombuffer((d / "avatar.raw").read_bytes(), "<i2") / 32768, j["rate"], j["start"])
+a, s, i = np.frombuffer((d / "avatar.raw").read_bytes(), "<i2") / 32768, j["starts"], 0
+while i < len(s):  # as long as the clock of the sound ran on, in one piece
+    k = i + 1
+    while k < len(s) and abs(s[k] - s[i] - (k - i) * 2048000 / j["rate"]) < 15: k += 1
+    put(a[i * 2048:k * 2048], j["rate"], s[i]); i = k
 for i, ms in j["lines"]: put(*sf.read(d / f"{i}.wav"), ms)
 sf.write(d / "sound.wav", np.clip(out[:n], -1, 1), 48000)
 `, TMP);
