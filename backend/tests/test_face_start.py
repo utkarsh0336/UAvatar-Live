@@ -328,8 +328,8 @@ class Line(Case):
     def tx(self, kind, body):
         self.ours.sendall(struct.pack("<I", len(body) + 1) + kind + body)
 
-    def say(self, turn, pictures):
-        self.tx(b"B", b'{"turn": %d}' % turn)
+    def say(self, turn, pictures, hold=False):
+        self.tx(b"B", json.dumps({"turn": turn, **({"hold": True} if hold else {})}).encode())
         self.tx(b"A", struct.pack("<II", turn, 0) + b"\1\0" * (640 * pictures))
         self.tx(b"E", b'{"turn": %d}' % turn)
 
@@ -387,6 +387,38 @@ class Listening(Line):
         self.say(2, 4)
         self.until(lambda: self.done(2), "the next turn")
         self.assertEqual({g[2] for g in self.got if g[1] == 1}, {2})
+
+    def test_an_answer_that_is_held(self):
+        """Drawn while the caller may still go on: he listens until G. After C the model stands where it stood before, and nobody saw a picture."""
+        for overlap in (False, True):
+            model = self.model(0.2)
+            model.now, model.steps, step = 0, [], model.step
+
+            def draw(audio):
+                model.steps.append(model.now)
+                model.now += 1
+                return step(audio)
+            model.step, model.state, model.back = draw, lambda: model.now, lambda s: setattr(model, "now", s)
+            self.open(model, overlap=overlap)
+            self.until(lambda: any(e["type"] == "hello" for e in self.events), "hello")
+            self.assertTrue(next(e for e in self.events if e["type"] == "hello")["can_hold"])
+            self.say(1, 4, hold=True)
+            time.sleep(0.6)
+            self.assertEqual((model.steps, {g[1] for g in self.got}), ([0], {0}))
+            self.tx(b"C", b'{"turn": 1}')
+            self.until(lambda: self.done(1), "the end of the dropped turn")
+            self.say(2, 4, hold=True)
+            time.sleep(0.6)
+            self.assertEqual((model.steps, {g[1] for g in self.got}), ([0, 0], {0}))
+            went = time.perf_counter()
+            self.tx(b"G", b'{"turn": 2}')
+            self.until(lambda: self.done(2), "the turn")
+            shown = [g for g in self.got if g[1] == 1]
+            self.assertLess(shown[0][0] - went, 0.15)  # not the time of drawing again
+            self.assertEqual([g[2:4] for g in shown], [(2, k) for k in range(4)])
+            self.assertGreater(next(e for e in self.events if e["type"] == "first_frame")["held_ms"], 200)
+            idle = [g[4][0] for g in self.got[:self.got.index(shown[0])]]
+            self.assertEqual(idle, list(range(1, len(idle) + 1)))  # he listened on, no picture left out
 
     def test_an_interruption_while_he_speaks(self):
         """The model still works on pictures that nobody will see: he listens again at once."""

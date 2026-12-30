@@ -353,6 +353,8 @@ class StreamingAvatarClient:
         self.closed = False
         self.rtts: list[float] = []
         self.frames_relayed = 0
+        self.sound_at: dict[int, float] = {}    # turn -> when its first sound went to the face server,
+        self.picture_at: dict[int, float] = {}  # and when its first picture was here (conversation.py, waited)
         self.hello: dict | None = None
         self.shown: dict | None = None        # the server's answer to the chosen avatar
         self.held = avatar is not None        # no frame goes to the browser until it is known whose face it is
@@ -396,8 +398,16 @@ class StreamingAvatarClient:
         raise error
 
     # ---- AvatarRenderer ----
-    def begin_turn(self, turn_id: int, emotion: str) -> None:
-        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion}).encode())
+    @property
+    def can_hold(self) -> bool:
+        return bool((self.hello or {}).get("can_hold"))
+
+    def begin_turn(self, turn_id: int, emotion: str, hold: bool = False) -> None:
+        """`hold` (only where can_hold is true): the caller may still go on. The face server draws already, but he goes on listening until go(); after cancel() nobody ever saw it."""
+        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion, **({"hold": True} if hold else {})}).encode())
+
+    def go(self, turn_id: int) -> None:
+        self._send(b"G", json.dumps({"turn": turn_id}).encode())
 
     def begin_sales_motion(self, turn_id: int, emotion: str, cue: str) -> None:
         # The cue shares the first audio turn's ordered begin message. Never send text,
@@ -413,8 +423,16 @@ class StreamingAvatarClient:
 
     def push_audio(self, turn_id: int, seq: int, audio_24k: np.ndarray, pts_s: float) -> None:
         pcm = (np.clip(resample_24k_to_16k(audio_24k), -1, 1) * 32767).astype("<i2").tobytes()
+        self._note(self.sound_at, turn_id)
         for i in range(0, len(pcm), self.PIECE):
             self._send(b"A", struct.pack("<II", turn_id, seq) + pcm[i:i + self.PIECE])
+
+    @staticmethod
+    def _note(when: dict[int, float], turn_id: int) -> None:
+        """Only the first time counts, and only the last few turns."""
+        when.setdefault(turn_id, time.perf_counter())
+        while len(when) > 8:
+            when.pop(next(iter(when)))
 
     def end_turn(self, turn_id: int) -> None:
         self._send(b"E", json.dumps({"turn": turn_id}).encode())
@@ -476,6 +494,8 @@ class StreamingAvatarClient:
                     if self.held:
                         continue
                     kind, turn, k, base, _t = struct.unpack("<BIIId", p[:21])
+                    if kind == 1 and not k:
+                        self._note(self.picture_at, turn)
                     try:
                         if self.lane:
                             self.lane.picture(kind, turn, k, base, image)
