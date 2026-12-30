@@ -35,8 +35,8 @@ def key_of(text: str) -> str:
 
 
 def say_of(key: str) -> str:
-    """Kokoro needs "veenus" and "Ackew", VoxCPM2 does not; and an inch is a word."""
-    return re.sub(r"(\d)\s?(?:''|\")", r"\1 inch", said(key).replace("veenus", "venous").replace("Ackew-", "Accu-"))
+    """Kokoro needs "veenus" and "Ackew", VoxCPM2 does not; it says "UBASIS" now and then where a U stands before a word in capitals; and an inch is a word."""
+    return re.sub(r"(\d)\s?(?:''|\")", r"\1 inch", said(key).replace("veenus", "venous").replace("Ackew-", "Accu-").replace("UBOSS", "U-Boss"))
 
 
 def talk(brain) -> list[tuple[str, str]]:

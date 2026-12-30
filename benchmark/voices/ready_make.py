@@ -27,7 +27,7 @@ import numpy as np  # noqa: E402
 
 from .hear import MODEL, Ear, plain  # noqa: E402
 from .lines import room  # noqa: E402
-from .sound import even, level  # noqa: E402
+from .sound import even, level, manner, read  # noqa: E402
 
 RATE, SEEDS = 24000, (1, 2, 3)
 BEFORE, AFTER = .03, .2  # seconds of silence: in a call the answer begins at once
@@ -56,7 +56,7 @@ def wrong(row: dict, heard: str, seconds: float, sound: np.ndarray) -> str:
         return f"{gap / 100:.1f} s of silence inside"
     a, b = plain(row["text"]), plain(heard)
     figures = lambda t: "".join(re.findall(r"\d", re.sub(r"(?<=\d)[ -]?o(?=\b|\d)", "0", t)))  # noqa: E731
-    if figures(a) != figures(b):
+    if figures(b) not in (figures(a), figures(plain(row["say"]))):  # "Phase-II" is a number only when it is said
         return f"numbers: {figures(a)} / {figures(b)}"
     a, b = squash(row["text"]), squash(heard)
     for name in row["names"]:
@@ -76,6 +76,12 @@ def moved(old: Path, new: Path) -> None:
         except PermissionError:
             time.sleep(.1)
     print(f"  not moved: {old.name}", flush=True)
+
+
+def other(sound: np.ndarray, usual: float) -> tuple[float, str]:
+    """(height in hertz, "" or what is wrong): a short sentence now and then comes in the voice of somebody else."""
+    hertz = manner(sound, RATE, 1)["hertz"]
+    return hertz, f"another voice: {hertz:.0f} Hz, usual are {usual:.0f}" if hertz and not .72 < hertz / usual < 1.4 else ""
 
 
 class Index:
@@ -100,9 +106,21 @@ def main(until: str, most: int = 10**9) -> int:
     end = datetime.datetime.combine(datetime.date.today(), datetime.time.fromisoformat(until)).timestamp()
     rows, index = json.loads((ready / "list.json").read_text("utf-8"))[:most], Index(ready)
     before = lambda r: index.of[r["avatar"]].get(r["key"], {})  # noqa: E731
+    usual = {a: manner(*read(voices / f"reference-{a}.wav"), 1)["hertz"] for a in index.of}
+    for row in rows:
+        if before(row).get("state") == "good" and "hertz" not in before(row):
+            hertz, bad = other(soundfile.read(ready / row["avatar"] / row["file"], dtype="float32")[0], usual[row["avatar"]])
+            index.of[row["avatar"]][row["key"]] |= {"hertz": hertz} | ({"state": "again", "why": bad} if bad else {})
+            if bad:
+                print(f"  {row['avatar']}: {bad} | {row['text'][:80]}", flush=True)
     unheard = [r for r in rows if before(r).get("state") == "not heard yet" and (ready / r["avatar"] / r["file"]).is_file()]
-    todo = [(r, SEEDS.index(before(r)["seed"]) + 1 if before(r).get("state") == "again" else 0) for r in rows if r not in unheard and before(r).get("state") not in ("good", "left out")]
+    todo = [(r, min(SEEDS.index(before(r)["seed"]) + 1, len(SEEDS) - 1) if before(r).get("state") == "again" else 0) for r in rows if r not in unheard and before(r).get("state") not in ("good", "left out")]
     stop = lambda spare: time.time() > end - spare or (ready / "STOP").exists()  # noqa: E731
+    for row in rows:  # judged by the rules of today, from what was heard
+        old, there = before(row), ready / row["avatar"] / "left-out" / row["file"]
+        if old.get("state") == "left out" and there.is_file() and not wrong(row, old["heard"], old["seconds"], soundfile.read(there, dtype="float32")[0]) and not old["why"].startswith("another voice"):
+            moved(there, ready / row["avatar"] / row["file"])
+            index.put(row, {k: v for k, v in old.items() if k != "why"} | {"state": "good"})
     print(f"{len(todo)} of {len(rows)} are to be made, until {until}", flush=True)
     room(6)
     import torch
@@ -125,6 +143,8 @@ def main(until: str, most: int = 10**9) -> int:
                     heard = ear.hear(sound, RATE)
                     if not (bad := wrong(row, heard, entry["seconds"], sound)):
                         break
+                if not bad:
+                    entry["hertz"], bad = other(sound, usual[row["avatar"]])
             except Exception as e:  # noqa: BLE001 - one sentence must not end the night
                 heard, bad = "", f"{type(e).__name__}: {e}"
             if bad and tried + 1 < len(SEEDS):
