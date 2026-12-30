@@ -154,6 +154,8 @@ test("what the face reacts to: the caller speaks and stops; while the avatar is 
   line.says({ type: "mood", mood: "serious", turn_id: 6 });
   line.says({ type: "mood", mood: "furious", turn_id: 6 });
   assert.deepEqual(cues.splice(0), [{ type: "mood", mood: "serious" }]);
+  line.says({ type: "mood", mood: "serious", turn_id: 6, keeps: true });
+  assert.deepEqual(cues.splice(0), [{ type: "mood", mood: "serious", keeps: true }]);
   mic(1.5, false);
   line.says({ type: "vad", event: "speech_start" }); // somebody whispers
   assert.deepEqual(kinds(), ["speech"]);

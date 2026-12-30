@@ -1462,7 +1462,8 @@ class Conversation:
             if reason is None and self.brain:
                 from .mood import mood
                 turn.mood = mood(tr.text)
-                self.send({"type": "mood", "mood": turn.mood, "turn_id": turn.turn_id})  # at once: the face reacts while he may still go on
+                keeps = {"keeps": True} if turn.mood in (getattr(self.avatar, "moods", None) or ()) else {}  # the live face begins with that face too
+                self.send({"type": "mood", "mood": turn.mood, "turn_id": turn.turn_id, **keeps})  # at once: the face reacts while he may still go on
                 if self.goes_on(turn, self.brain.patience(tr.text)):
                     return
             elif reason is None and self.pipeline and _UNFINISHED.search(tr.text.strip()):

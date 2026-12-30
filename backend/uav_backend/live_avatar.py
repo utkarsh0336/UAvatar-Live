@@ -408,6 +408,11 @@ class StreamingAvatarClient:
         return bool((self.hello or {}).get("can_feel"))
 
     @property
+    def moods(self) -> list:
+        """The moods for which this avatar has a picture of its own on the face server: he begins to speak with that face."""
+        return ((getattr(self, "shown", None) or {}).get("moods") or (self.hello or {}).get("moods") or []) if self.can_feel else []
+
+    @property
     def can_keep(self) -> bool:
         return bool((self.hello or {}).get("can_keep"))
 

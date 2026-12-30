@@ -47,6 +47,7 @@ export interface Now {
 
 /** From the first sound of an answer to the first live picture that is shown (AlivePicture.tsx): in that time the head is back in the pose of the portrait. */
 export const COMES_S = 0.2;
+const KEPT = 0.65; // as serious as portrait_serious.png on the face server
 const NOD_GAP_S = 2.6;
 const EYE_DEG = 17; // so far do the eyes turn at 1
 
@@ -125,6 +126,7 @@ export class Life {
   private mood: Mood = "neutral";
   private glad = new Settle();
   private serious = new Settle();
+  private kept = new Settle(); // so serious is he also in the pose in which the live face begins
   private brows = new Settle();
   private moodEnds = Infinity;
   private browEnds = Infinity;
@@ -266,6 +268,7 @@ export class Life {
         this.away = false;
         this.glad.go(0, t, 0.1);
         this.serious.go(0, t, 0.1);
+        this.kept.go(0, t, 1.2);
         this.mood = "neutral";
         this.moodEnds = Infinity;
       }
@@ -278,7 +281,10 @@ export class Life {
         this.hearing = false;
         if (cue.spokeS >= 1.2 && t >= this.calm && now.state !== "thinking") this.react(t);
       } else if (cue.type === "mood") {
-        if (!now.covered && !talks) this.feel(cue.mood, t);
+        if (!now.covered && !talks) {
+          this.feel(cue.mood, t);
+          this.kept.go(cue.keeps && cue.mood === "serious" ? KEPT : 0, t, 0.3);
+        }
       } else if (cue.level > 0.75 && t >= this.calm && this.browEnds === Infinity && t - this.lastNod > 4 && this.random() < 0.15) this.raise(t, between(0.25, 0.5), between(0.2, 0.5));
     }
     const near = this.hearing && !now.covered && !talks ? 1 : 0;
@@ -376,7 +382,7 @@ export class Life {
       lookX: clamp(f * (look.x + this.tiny.x) + turn / EYE_DEG, -1, 1),
       lookY: clamp(f * (look.y + this.tiny.y) + down / EYE_DEG, -1, 1),
       glad: f * glad,
-      serious: f * Math.max(this.serious.step(t), rest),
+      serious: Math.max(f * Math.max(this.serious.step(t), rest), (1 - f) * this.kept.step(t)),
       brows: f * this.brows.step(t),
       hands: this.hands.map((h) => ({ roll: h.roll.step(t), x: h.x.step(t), y: h.y.step(t) })),
     };

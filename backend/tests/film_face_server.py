@@ -127,7 +127,7 @@ class Face(socketserver.StreamRequestHandler):
         self.films = Films(self.folder)  # anew for each call: films that were finished since then are in it
         print(f"call: {len(self.films.about)} films", flush=True)
         self.gate, self.turn, self.alive, self.seen, self.fade = threading.Lock(), None, True, False, []
-        self.event(type="hello", renderer="recorded FlashHead (stand-in)", can_change=True)
+        self.event(type="hello", renderer="recorded FlashHead (stand-in)", can_change=True, can_feel=True, moods=["serious"])
         for f in (self.listening, self.speaking):
             threading.Thread(target=f, daemon=True).start()
         try:

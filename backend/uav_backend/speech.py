@@ -175,8 +175,8 @@ class WhisperSTT:
         with cpu_slot(self.lock, cancel) as ready:
             if not ready:
                 return Transcript("")
-            # With a second model, no temperature fallback: it cost seconds and rarely rescued a line.
-            first = self._decode(self.model, audio, f"{hints} {STT_PROMPT}".strip(), greedy=self.escalate is not None)
+            # No temperature fallback, with a second model or without: it cost seconds and rarely rescued a line. An unsure line is asked again.
+            first = self._decode(self.model, audio, f"{hints} {STT_PROMPT}".strip(), greedy=True)
             if (self.escalate is None or not first.text or not first.unsure()
                     or (cancel is not None and cancel.is_set())):
                 return first

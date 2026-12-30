@@ -919,7 +919,7 @@ class Session:
             if self.wire is not None:
                 self.wire.restart()  # nothing of the face before is in the first picture of the new one
         try:
-            self.event(type="avatar", avatar=who, ok=not problem, **({"problem": problem} if problem else {"idle": self.idle_source}))
+            self.event(type="avatar", avatar=who, ok=not problem, **({"problem": problem} if problem else {"idle": self.idle_source, "moods": sorted(getattr(self.fh, "moods", ()))}))
         except OSError:
             self.alive = False
         if problem:
@@ -957,7 +957,7 @@ class Session:
                        idle=self.idle_source, load_s=self.fh.load_s,
                        can_hold=True, **({"can_keep": True} if self.begins is not None else {}), first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
                        **({"wire": "h264"} if self.wire is not None else {}), **({"can_change": True} if self.avatars is not None else {}),
-                       **({"can_feel": True} if hasattr(self.fh, "feel") else {}), **capability)
+                       **({"can_feel": True, "moods": sorted(getattr(self.fh, "moods", ()))} if hasattr(self.fh, "feel") else {}), **capability)
         except OSError:
             return
         ths = [threading.Thread(target=f, daemon=True) for f in (self.pacer, self.reader)]

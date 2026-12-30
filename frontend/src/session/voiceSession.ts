@@ -385,7 +385,7 @@ export class VoiceSession implements AvatarSession {
         if (msg.event === "speech_start" && this.micEnabled && (this.sounding() || this.ear.quietS > 1)) this.cues.give({ type: "speech" });
         break;
       case "mood":
-        if (MOODS.includes(msg.mood)) this.cues.give({ type: "mood", mood: msg.mood as Mood });
+        if (MOODS.includes(msg.mood)) this.cues.give({ type: "mood", mood: msg.mood as Mood, ...(msg.keeps === true ? { keeps: true } : {}) });
         break;
       case "clock":
         this.emit({ type: "clock", leftS: Number(msg.left_s) || 0 });

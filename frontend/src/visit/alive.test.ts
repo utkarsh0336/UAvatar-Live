@@ -130,6 +130,16 @@ test("the live face finds the pose of the portrait when the answer begins, and t
   }
 });
 
+test("when the live face begins serious, he does not go back to the smile of the portrait before it", () => {
+  for (const keeps of [true, false]) for (const seed of SEEDS) {
+    const now = (t: number): Now => (t < 9 ? listens : t < 11 ? is("thinking") : t < 11.3 ? is("thinking", true) : t < 16 ? is("speaking", true) : listens);
+    const x = run(24, now, [[9.1, { type: "mood", mood: "serious", ...(keeps ? { keeps } : {}) }]], seed).map((p) => p.serious), at = (a: number, b: number) => x.slice(Math.ceil(a * RATE), b * RATE);
+    if (keeps) assert.ok(at(10, 16).every((v) => v > 0.4) && at(11.3 + COMES_S, 16).every((v) => Math.abs(v - 0.65) < 0.02), `${Math.min(...at(10, 16))}`);
+    else assert.ok(Math.max(...at(11.3 + COMES_S, 16)) < 0.01);
+    assert.ok(Math.max(...at(19, 24)) < 0.5 && most(steps(at(16, 18))) < 0.06);
+  }
+});
+
 test("a thought: the eyes go aside or down at once, come back within a second or so, and never go the same way twice in a row", () => {
   const ways: string[] = [], life = new Life(seeded(11));
   for (let i = 0, back = 0; i < 30 * 12 * RATE; i++) {

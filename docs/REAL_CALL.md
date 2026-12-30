@@ -33,9 +33,21 @@ The same call was filmed before and after: made-up caller, real ear, real voice,
 | "Wait." heard, but he spoke on for 1.2 s | repaired: 0.15 s |
 | Stands frozen for 0.6 s before he speaks | repaired: he listens and thinks until about 0.3 s before the first picture |
 | Thinking, listening, thinking in the status line | repaired |
-| A smile just before and in "I am sorry to hear that" | see "The serious picture" |
-| His face is sharper while he speaks than while he listens | smaller than before, not gone |
+| A smile just before and in "I am sorry to hear that" | repaired, see "The serious picture" |
+| His face is sharper while he speaks than while he listens | both are brought to the detail of the photo at the size of the screen |
 | The mouth begins about 0.2 s after the sound (0.35 s before) | the first six pictures are mixed with the listening face; not mixed where both lie the same |
+
+## The serious picture
+
+The face model begins every sentence from the portrait, and the portrait smiles, so "I am sorry to hear that" began with a grin. Now the server may have a second picture, `portrait_serious.png` beside the portrait (private folder, made from the listening face at 65 per cent of the serious look), and begins from it when the caller's words are serious. Without the file nothing changes; Nancy has none.
+
+| Sentence "I am sorry ...", offline on the desktop's card | From the portrait | From the serious picture |
+|---|---|---|
+| Mouth corners up in the first second | 0.053 | 0.017 |
+| The same over the whole sentence | 0.089 | 0.045 |
+| Eyes shut in 12 s | 4 times, longest 0.12 s | 8 times, longest 0.28 s |
+
+He blinks more than before, and the forehead is up to 5 grey levels darker. Not tried: the change between the two pictures inside the running model on a rented card (by calculation 1.2 MB and one more encoding at the start).
 
 ## A second look at the code
 
