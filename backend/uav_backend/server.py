@@ -92,6 +92,7 @@ class App:
         self.sales_store = SalesSessionStore()  # in memory only: reconnect of the same call (SALES_NANCY=1)
         self.profiles, self.packs, self.voices = {}, {}, {}
         if settings.knowledge:
+            self.stt.one_try = True  # an unsure line is asked again, never tried several times
             from .brain import packs_from
             from .profiles import load
             self.profiles, self.packs = load(), {p.name: p for p in packs_from(settings)}

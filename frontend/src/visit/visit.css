@@ -531,11 +531,19 @@
 }
 @media (max-width: 720px) {
   .vs-call .uav-room__table {
-    top: 3.5rem;
-    right: 0.625rem;
-    width: calc(100% - 1.25rem);
+    top: auto; /* below his chin, beside the caller's own tile */
+    right: auto;
+    bottom: 0.625rem;
+    left: 0.625rem;
+    width: calc(100% - 7.375rem);
+    min-width: 0;
     max-width: none;
-    max-height: max(calc(100% - 13rem), 110px);
+    max-height: max(calc(100% - var(--wide) * 0.88), 110px);
+  }
+  .vs-call .uav-room__table :is(th, td) {
+    padding: 0.375rem 0.4375rem;
+    font-size: 0.8125rem;
+    white-space: normal;
   }
 }
 /* On its side there is room beside the picture, up to the edge of the screen. */

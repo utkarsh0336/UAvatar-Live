@@ -136,6 +136,8 @@ class WhisperSTT:
     """English-only: base.en with language="en", task="transcribe" (no translation)."""
     takes_hints = True
 
+    one_try = False  # True for Jarvis and Nancy (server.py)
+
     def __init__(self, model_dir: str, device: str = "cpu", compute_type: str = "int8",
                  escalate_dir: str | None = None):
         from faster_whisper import WhisperModel
@@ -175,8 +177,8 @@ class WhisperSTT:
         with cpu_slot(self.lock, cancel) as ready:
             if not ready:
                 return Transcript("")
-            # No temperature fallback, with a second model or without: it cost seconds and rarely rescued a line. An unsure line is asked again.
-            first = self._decode(self.model, audio, f"{hints} {STT_PROMPT}".strip(), greedy=True)
+            # With a second model, or in a call that asks again when it is unsure (one_try), no temperature fallback: it cost seconds and rarely rescued a line.
+            first = self._decode(self.model, audio, f"{hints} {STT_PROMPT}".strip(), greedy=self.escalate is not None or self.one_try)
             if (self.escalate is None or not first.text or not first.unsure()
                     or (cancel is not None and cancel.is_set())):
                 return first
