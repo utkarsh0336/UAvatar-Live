@@ -1679,6 +1679,8 @@ class Conversation:
                      split_sentences: bool = False, sentences=None, spoken=None) -> None:
         """Speak a streamed model reply or a local prompt/identity response. `sentences`: whole sentences, each spoken as soon as it is there.
         `spoken`: how a sentence is said (codes letter by letter); the caption keeps it as written."""
+        if spoken is None and self.brain:
+            from .brain import spoken  # the welcome and the goodbye too: "S P M", and the clip that lies ready is found
         texts: queue.Queue[str | None] = queue.Queue()
         reply: list[str] = []
 
@@ -1711,14 +1713,14 @@ class Conversation:
                         # A generated reply is not in the speech cache: the first sentence is synthesized
                         # first, so the caller hears it while the rest is still being made.
                         from .speech import clean_for_speech
-                        for c in chunker.feed(clean_for_speech(local_line)):
+                        for c in chunker.feed(clean_for_speech(spoken(local_line) if spoken else local_line)):
                             texts.put(c)
                     elif self.pipeline:
                         # These bounded local replies are known in full: synthesize once, with natural prosody.
                         from .speech import clean_for_speech
                         from .sales_flow import speech_parts
                         for part in speech_parts(local_line):  # bridge / line / question: each prewarmed
-                            texts.put(clean_for_speech(part))
+                            texts.put(clean_for_speech(spoken(part) if spoken else part))  # the same words as those that lie ready
                     else:
                         for c in chunker.feed(local_line):
                             texts.put(c)
