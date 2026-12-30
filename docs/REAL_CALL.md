@@ -52,6 +52,22 @@ A separate reviewer read the whole branch before it goes anywhere. Nothing in it
 
 Also: a line said just before the caller hangs up starts no answer any more, and three threads cannot end a call by reading the same field.
 
+## Voices to choose from
+
+The same 8 sentences, 6 voices for each avatar, on one page without names (private folder, `films/voices/index.html`). The owner chooses; nobody may tell the names before. No live code uses a new voice yet.
+
+| Voice | Clips fully right (an ear program, all tries) | First sound | Work for a second of sound | Card memory | Licence, code and weights |
+|---|---|---|---|---|---|
+| Kokoro as before | 10 of 16 | 0.9 s | 0.24 s, processor | none | Apache-2.0 |
+| Kokoro, a mix of two voices with pauses | 16 of 16 | 0.95 s | 0.24 s, processor | none | Apache-2.0 |
+| VoxCPM2 | 42 of 44 | 0.17 s | 0.65 s | 5.5 GB | Apache-2.0 |
+| Qwen3-TTS CustomVoice (two voices each) | 14 to 22 of 24 | 1.07 s | 3.2 s | 4.2 GB | Apache-2.0 |
+| Chatterbox Turbo, only to compare | 46 of 48 | about 3 s, no streaming | 0.8 s | 3.7 GB | MIT, hidden watermark |
+
+Measured on an RTX 3050. Qwen ran in its plain package, so this is not its limit; Chatterbox was timed once, under load. The page plays the best try, a call has only one. No voice is a copy of a real person.
+
+Beside the face on one card (an estimate, not tried): the memory is enough, the computing time is doubtful, because the face alone uses about 95 per cent of an RTX PRO 6000 while he speaks. The safe way for VoxCPM2: the sentences of the cards are made beforehand (about 1.4 h for each avatar), only free sentences live. VoxCPM2 and Qwen say "Vein" in a product name as "Vine": write "Vane" for them in `brain.spoken`.
+
 ## How it works
 
 - `frontend/src/visit/cues.ts`: the page hears the caller itself and tells the face: he speaks, he pauses, he is loud, what mood his words have.
