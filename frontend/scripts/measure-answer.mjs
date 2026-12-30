@@ -2,6 +2,7 @@
 // times of the real one (backend/tests/late_face_server.py). No GPU, no network. Three kinds of answers, some rounds each: a card that lies ready, a card said for the first time, open talk.
 //     npm run build; node scripts/measure-answer.mjs [outDir] [rounds] [Jarvis|Nancy] [dist]
 //   env: LATE_LINE=4000,270  the line to the face server (kbit/s, ms there and back);  BACKEND=<folder>  another copy of the backend, to compare
+//        LATE_KEEP=1  the face server has the first pictures of every card already (fh_stream_server.py --keep);  LATE_EAR=0.35  seconds of its ear
 //        REAL_SPEECH=1  a call by voice with the real ear and voice of this computer, no face
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -92,10 +93,11 @@ try {
   await join.click();
   if (!VOICE) await until(async () => (await page.locator(".vs-call").getAttribute("data-picture")) === "live", "the live picture");
   let last = await until(() => page.evaluate(() => window.__w.last), "the greeting", 40000);
-  if (VOICE) await sleep(Number(process.env.LAY_S ?? 60) * 1000); // the voice lays the cards ready meanwhile
   const got = Object.fromEntries(Object.keys(KINDS).map((k) => [k, []]));
   for (let r = 0; r < ROUNDS; r++) {
-    for (const [kind, words] of Object.entries(KINDS)) {
+    // by voice nothing is laid ready by an order (it would take a minute): what was said for the first time lies ready the second time
+    for (const kind of VOICE ? ["card first time", "card laid ready", "open talk"] : Object.keys(KINDS)) {
+      const words = KINDS[kind];
       if (kind === "card first time") server.stdin.write("!new\n");
       server.stdin.write(`${words(r)}\n`);
       await sleep(500);
