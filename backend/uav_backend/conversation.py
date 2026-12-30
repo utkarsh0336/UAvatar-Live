@@ -1292,7 +1292,7 @@ class Conversation:
         try:
             if self.pending_live:
                 self._apply_pending_live()
-            t0 = now()
+            t0 = turn.m["ear_from"] = now()
             pcm16 = (np.clip(utter, -1, 1) * 32767).astype("<i2").tobytes()
             abortable_stt = getattr(self.stt, "transcribe_cancelable", None)
             if len(utter) <= 1600:
@@ -1303,7 +1303,8 @@ class Conversation:
                 tr = abortable_stt(pcm16, 16000, turn.cancel)
             else:
                 tr = self.stt.transcribe(pcm16, 16000)
-            turn.m["stt_ms"] = (now() - t0) * 1000
+            turn.m["ear_done"] = now()
+            turn.m["stt_ms"] = (turn.m["ear_done"] - t0) * 1000
             turn.m["stt_avg_logprob"] = round(tr.avg_logprob, 3)
             if getattr(tr, "second_pass", ""):
                 turn.m["stt_second_pass"] = tr.second_pass
@@ -1689,7 +1690,8 @@ class Conversation:
                 audio = self.tts.synthesize(chunk)
             if seq == 0:
                 turn.m["first_tts_requested"] = t0
-                turn.m["first_tts_ms"] = (now() - t0) * 1000
+                turn.m["first_voice"] = now()
+                turn.m["first_tts_ms"] = (turn.m["first_voice"] - t0) * 1000
                 turn.m["first_tts_chars"] = len(chunk)
             if turn.cancel.is_set() or (turn.wrap.is_set() and turn.chunks_sent):
                 break
@@ -1843,6 +1845,25 @@ class Conversation:
                 self._sales_user(turn)
 
     # ---------- metrics ----------
+    def waited(self, turn: Turn) -> dict | None:
+        """Where the time from the end of the caller's words to the first sound went, in ms, one part after the other; together they are eos_to_first_audible_ms.
+        pause: silence before the ear began. brain: with the language model. commit: only waiting whether the caller goes on. line: to the face server and back. page: its reserve, and the way there."""
+        m, at, parts = turn.m, turn.m.get("speech_end"), {}
+        if at is None or "playback_started" not in m:
+            return None
+        sent = getattr(self.live_avatar, "sound_at", {}).get(turn.turn_id)
+        here = getattr(self.live_avatar, "picture_at", {}).get(turn.turn_id)
+        for part, until in (("pause", m.get("ear_from")), ("ear", m.get("ear_done")), ("brain", m.get("first_text")), ("voice", m.get("first_voice")),
+                            ("commit", sent or m.get("first_audio_sent")), ("line", here), ("page", m["playback_started"] + m.get("client_wait_ms", 0) / 1000)):
+            if until is not None:
+                parts[part] = round((max(at, until) - at) * 1000)
+                at = max(at, until)
+        pod = self.avatar_pod_events.get(turn.turn_id, {}).get("first_frame") or {}
+        if here is not None and (face := pod.get("audio_rx_to_first_frame_ms")) is not None:
+            held = min(face, pod.get("held_ms", 0))  # the pictures lay ready there before the turn was committed
+            parts["face"], parts["line"], parts["commit"] = round(face - held), max(0, round(parts["line"] - face)), parts["commit"] + round(held)
+        return parts
+
     def finish_metrics(self, turn: Turn) -> None:
         if turn.m.get("_reported"):
             return
@@ -1870,6 +1891,7 @@ class Conversation:
                 out["eos_to_first_audible_ms"] = round((m["playback_started"] - m["speech_end"]) * 1000
                                                        + m.get("client_wait_ms", 0), 1)
             out["output_latency_ms"] = round(m.get("output_latency_ms", 0), 1)
+            out["wait_ms"] = self.waited(turn)
         if m.get("interrupted"):
             out["interrupted"] = m["interrupted"]
             out["barge_onset_to_interrupt_sent_ms"] = ms("barge_onset", "interrupt_sent")
