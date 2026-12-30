@@ -132,7 +132,7 @@ try {
   await sleep(900);
   const scene = page.locator(".vs-call__scene"), fine = async () => page.evaluate(FINE, { png: (await scene.screenshot()).toString("base64"), part });
   const clear = [];
-  for (let i = 0; i < 6; i++, await sleep(80)) clear.push(await fine()); // done before he stops: for each one the recorded pictures have another size for a moment
+  for (const end = Date.now() + 2200; Date.now() < end; await sleep(60)) clear.push(await fine()); // done before he stops: for each one the recorded pictures have another size for a moment
   const speaks = await page.evaluate(COMPARE, { url: file, part });
   await page.locator(".vs-call__scene").screenshot({ path: `${OUT}/${name}${PLAIN ? "-plain" : ""}-speaks.png` });
   await state("listening");
