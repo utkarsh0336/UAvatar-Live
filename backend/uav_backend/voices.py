@@ -39,8 +39,8 @@ class Voiced:
         else:
             _HOLDS[id(call)] = time.monotonic() + max(0.0, seconds - LONGEST_S)
 
-    def lay_ready(self, lines, likely=tuple) -> None:
-        """Beside the call, once: until a sentence is ready it is made when it is needed. `likely`: gives the sentences of cards that are asked for most, the first ones first (called in the idle time, it takes a moment)."""
+    def lay_ready(self, lines, likely=tuple, skip=frozenset()) -> None:
+        """Beside the call, once: until a sentence is ready it is made when it is needed. `likely`: gives the sentences of cards that are asked for most, the first ones first (called in the idle time, it takes a moment). `skip`: cards that somebody else has."""
         if self._begun:
             return
         self._begun = True
@@ -58,7 +58,7 @@ class Voiced:
                     pcm.setflags(write=False)
                     self.ready[key] = pcm
             place = {key: i for i, key in reversed(list(enumerate(clean_for_speech(spoken(x)) for x in likely())))}
-            for key in sorted(self.cards, key=lambda t: (place.get(t, len(place)), t.startswith("The code of"), len(t)))[:LAID]:  # single codes are asked for least
+            for key in sorted(self.cards - skip, key=lambda t: (place.get(t, len(place)), t.startswith("The code of"), len(t)))[:LAID]:  # single codes are asked for least
                 _wait_until_idle()
                 with self.lock:
                     if key in self.kept:
