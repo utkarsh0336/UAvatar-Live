@@ -15,7 +15,7 @@ in vec2 uv; out vec4 color;
 uniform sampler2D photo, body; uniform vec2 size;
 uniform sampler2DArray headFlow, headRest, faceFlow, faceRest, gazeFlow, gazeRest;
 uniform vec4 headArea, faceArea, gazeArea, eye[2];
-uniform vec2 headOn[8], faceOn[8], gazeOn[4]; uniform int headN, faceN, gazeN, lidsN; // layer and share; the lids come first
+uniform vec2 headOn[8], faceOn[8], gazeOn[4]; uniform int headN, faceN, gazeN, lidsN; uniform float clean; // layer and share; the lids come first
 uniform vec4 trunk;                                                 // middle, top, where the chest ends, where it stands still
 uniform vec4 hand[2]; uniform vec2 wrist[2]; uniform vec3 hands[2];
 uniform float breath, sway, lean, lids;
@@ -54,6 +54,8 @@ void main() {
     rest += open * gazeOn[i].y * (textureLod(gazeRest, vec3(a, gazeOn[i].x), 0.).rgb - ZERO) * FULL;
   }
   q += move;
+  a = (q - faceArea.xy) / faceArea.zw;
+  if (a == clamp(a, 0., 1.)) rest += (textureLod(faceRest, vec3(a, clean), 0.).rgb - ZERO) * FULL; // the hard pixels at the outline of the face, taken away once
   color = vec4(texture(photo, q / size).rgb + rest / 255., 1.);
 }`;
 
@@ -119,7 +121,7 @@ function program(g: WebGL2RenderingContext, fragment: string): WebGLProgram | nu
   return null;
 }
 
-type Move = "down" | "up" | "left" | "right" | "tiltLeft" | "tiltRight" | "lids" | "glad" | "serious" | "brows";
+type Move = "down" | "up" | "left" | "right" | "tiltLeft" | "tiltRight" | "lids" | "glad" | "serious" | "brows" | "clean";
 interface Part<Key> { area: [number, number, number, number]; flow: [number, number]; rest: [number, number]; keys: Key[] }
 type Step = { move: Move; at: number };
 type Look = { at: [number, number] };
@@ -221,6 +223,7 @@ export function createPainter(canvas: HTMLCanvasElement, map: AliveMap, image: H
       g.uniform4f(u(`${part}Area`), ...area);
     }
     g.uniform4fv(u("eye"), keys.eyes.flat());
+    g.uniform1f(u("clean"), keys.face.keys.findIndex((k) => k.move === "clean"));
     g.uniform4f(u("trunk"), body.x, top, chest, body.still);
   } else {
     const head = map.head!, eyes = map.eyes!;

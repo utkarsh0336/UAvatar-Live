@@ -233,7 +233,6 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
     setCues(s.cues);
     if (s.live) {
       slot.current?.appendChild(s.live.canvas);
-      if (avatar.alive) s.live.from = MIXED_FRAMES;
       s.live.match = new Match(avatar.portraitUrl, avatar.live);
       s.live.onFace = setFace;
     }
@@ -308,14 +307,15 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
     setRoom(!room);
   };
   return (
-    <main className="vs vs-call" aria-label={`Call with ${avatar.name}`} data-state={state} data-picture={picture ? "live" : "still"} data-words={captions || line ? "on" : "off"} data-hands={avatar.alive ? "on" : "off"}
+    <main className="vs vs-call" aria-label={`Call with ${avatar.name}`} data-state={state} data-picture={picture ? "live" : "still"} data-words={captions || line ? "on" : "off"} data-hands={avatar.alive?.hands ? "on" : "off"}
       style={{ "--photo": avatar.ratio ?? 1, "--shape": Math.max(avatar.ratio ?? 1, 4 / 3), "--from-top": parseFloat(avatar.portraitPosition.split(" ")[1]) / 100 } as CSSProperties}>
       <div className="vs-call__stage">
         <div className="vs-call__frame">
           <div className="vs-call__picture">
             <div className="vs-call__scene">
               <Portrait avatar={avatar} className="vs-call__still" eager alt={`${avatar.name}, an AI avatar`} />
-              {avatar.alive && cues && <AlivePicture url={avatar.portraitUrl} map={avatar.alive} now={{ speaking: state === "speaking", covered: picture && face !== "off", state }} cues={cues} />}
+              {avatar.alive && cues && <AlivePicture url={avatar.portraitUrl} map={avatar.alive} now={{ speaking: state === "speaking", covered: picture && face !== "off", state }} cues={cues}
+                onAlive={(on) => session.current?.live && (session.current.live.from = on ? MIXED_FRAMES : 0)} />}
               <div className={`vs-call__live${avatar.live ? " vs-call__live--part" : ""}`} ref={slot} hidden={!picture}
                 style={avatar.live && { left: `${avatar.live.x * 100}%`, top: `${avatar.live.y * 100}%`, width: `${avatar.live.width * 100}%` }} />
             </div>

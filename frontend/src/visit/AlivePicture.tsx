@@ -8,11 +8,12 @@ const lids = (ms: number) => (ms < 0 || ms > 290 ? 0 : ms < 80 ? ms / 80 : ms < 
 const COMES_MS = COMES_S * 1000; // from the first sound to that: the first pictures of an answer are not shown (MIXED_FRAMES), and the sound needs a moment to the ear
 
 /** Lies over the still portrait and moves it. Where it cannot run (no WebGL 2, another picture, less motion wished), the portrait below stays as it is. */
-export function AlivePicture({ url, map, now, cues }: { url: string; map: AliveMap; now: Now; cues?: Cues }) {
+export function AlivePicture({ url, map, now, cues, onAlive }: { url: string; map: AliveMap; now: Now; cues?: Cues; onAlive?: (on: boolean) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef(now);
   state.current = now;
   const [on, setOn] = useState(false);
+  useEffect(() => onAlive?.(on), [on]); // eslint-disable-line react-hooks/exhaustive-deps
   const [again, setAgain] = useState(0); // the graphics card was taken away and is back
 
   useEffect(() => {
