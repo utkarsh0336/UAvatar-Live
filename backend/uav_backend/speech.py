@@ -155,7 +155,8 @@ class WhisperSTT:
                 print(f"[speech] Whisper on CUDA failed ({type(e).__name__}); using CPU", flush=True)
                 self.device, compute_type = "cpu", "int8"
         if self.device != "cuda":
-            self.model = WhisperModel(model_dir, device=self.device, compute_type=compute_type, cpu_threads=threads)
+            # two lines can be heard at once: the quick look for "stop" (glance) waited half a second behind a usual look, now it takes 0.18 s
+            self.model = WhisperModel(model_dir, device=self.device, compute_type=compute_type, cpu_threads=threads, num_workers=2)
         self.escalate = None
         esc = os.environ.get("WHISPER_ESCALATE_MODEL_DIR", "") if escalate_dir is None else escalate_dir
         if esc and os.path.isfile(os.path.join(esc, "model.bin")):

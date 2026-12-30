@@ -538,7 +538,7 @@
     width: calc(100% - 7.375rem);
     min-width: 0;
     max-width: none;
-    max-height: max(calc(100% - var(--wide) * 0.88), 110px);
+    max-height: max(42%, 110px);
   }
   .vs-call .uav-room__table :is(th, td) {
     padding: 0.375rem 0.4375rem;
