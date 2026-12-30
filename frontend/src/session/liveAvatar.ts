@@ -129,10 +129,10 @@ export class LiveAvatarPlayer {
   /** Whole frame, never cropped: the frame is fitted inside the call window and the rest of the window is filled
    *  with a soft, blurred, darkened copy of the same frame (like a phone video call of a portrait video). The
    *  blur comes from drawing through a tiny canvas, so it works in every browser and costs almost nothing. */
-  private draw(raw: ImageBitmap): void {
+  private draw(raw: ImageBitmap, look = false): void {
     const g = this.g;
     if (!g) return;
-    const bmp = this.match?.dress(raw) ?? raw;
+    const bmp = this.match?.dress(raw, look) ?? raw;
     const W = this.canvas.width, H = this.canvas.height;
     const fit = Math.min(W / bmp.width, H / bmp.height);
     const fw = Math.round(bmp.width * fit), fh = Math.round(bmp.height * fit);
@@ -337,7 +337,7 @@ export class LiveAvatarPlayer {
       this.rest = bmp;
       if (this.face !== "on" && this.g && performance.now() >= this.restFrom) {
         this.painted(bmp);
-        this.draw(bmp);
+        this.draw(bmp, true);
         this.idleShown++;
       }
       return;
