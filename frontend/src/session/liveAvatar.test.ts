@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { FPS } from "./lips.ts";
-import { FRAME_MAGIC, LiveAvatarPlayer } from "./liveAvatar.ts";
+import { FRAME_MAGIC, LiveAvatarPlayer, MIXED_FRAMES } from "./liveAvatar.ts";
+import type { Match } from "./match.ts";
 
 /** A page in numbers: a clock, pictures that can be counted, and a screen that draws only while it is seen. */
 let clock = 0, open = 0, most = 0, waiting: (() => void)[] = [], state = "running";
 const page = {
-  document: { createElement: () => ({ dataset: {}, setAttribute() {}, getContext: () => ({ drawImage: (b: Picture) => { drawn = b; }, fillRect() {} }), clientWidth: 100, clientHeight: 100 }) },
+  document: { createElement: () => ({ dataset: {}, setAttribute() {}, getContext: () => ({ drawImage: (b: Picture) => { drawn = b; }, fillRect() {}, clearRect() {} }), clientWidth: 100, clientHeight: 100 }) },
   requestAnimationFrame: (f: () => void) => waiting.push(f),
   cancelAnimationFrame: () => { waiting = []; },
   createImageBitmap: async (b: Blob) => new Picture(new Uint8Array(await b.arrayBuffer())[1]),
@@ -88,6 +89,31 @@ test("a normal answer: every picture is shown with its sound, and none is left o
   assert.deepEqual(a.shown.map((x) => x.k), Array.from({ length: a.total }, (_, k) => k));
   assert.ok(off(a.shown).every((ms) => ms > -1 && ms < 60));
   assert.equal(open, 0);
+});
+
+test("the page has a resting picture of its own: the mixed pictures are shown, and the end melts, only where his head lies on it", async () => {
+  /** The head lies so far from the resting one (parts of the width): in the first picture, in the first one that is not mixed, in the last one. */
+  const call = async (first: number | null, begins: number, ends: number) => {
+    const p = player();
+    p.from = MIXED_FRAMES;
+    const way = (x: number | null) => (x === null ? null : { x, y: 0 });
+    p.match = { dress: (b: Picture) => b, away: (b: Picture) => way(b instanceof Picture ? (b.k === 0 ? first : begins) : ends), dispose() {} } as unknown as Match;
+    const a = await answer(p, 1, [[0, 2]], batches);
+    return { begins: a.shown[0].k, melts: "melts" in p.canvas.dataset, p };
+  };
+  const { p, ...near } = await call(0.001, 0.006, 0.01);
+  assert.deepEqual(near, { begins: 0, melts: true });
+  for (let i = 0; i < 100 && "melts" in p.canvas.dataset; i++) { // it comes to an end by the clock of the page
+    await new Promise((r) => setTimeout(r, 10));
+    const now = waiting;
+    waiting = [];
+    now.forEach((f) => f());
+  }
+  assert.ok(!("melts" in p.canvas.dataset));
+  for (const [first, begins, ends, begin, melts] of [[0.006, 0.006, 0.01, 6, true], [0.001, 0.02, 0.01, 6, true], [0.001, 0.006, 0.03, 0, false], [null, 0, 0.03, 6, false]] as const) {
+    const { p: _, ...is } = await call(first, begins, ends);
+    assert.deepEqual(is, { begins: begin, melts }, `${first}, ${begins}, ${ends}`);
+  }
 });
 
 test("after a pause in the sound the lips are neither early nor late", async () => {

@@ -199,9 +199,11 @@
   display: block;
   width: 100%;
   height: 100%;
+  background: none; /* while it melts away, what is under it is seen through it */
 }
 /* The still picture, breathing and blinking (AlivePicture.tsx). While he listens it is all that is seen. The live face comes over it only with lips that belong to the voice, and
-   at once: for the time of a fade there would be two faces over each other. His eyelids hide the change, so the live face stays until they are down. */
+   at once: for the time of a fade there would be two faces over each other. His eyelids hide the change, so the live face stays until they are down. Only a live face that lies
+   where the still one is melts into it (data-melts, liveAvatar.ts). */
 .vs-call__alive {
   position: absolute;
   inset: 0;
@@ -216,7 +218,7 @@
   visibility: hidden;
   transition: visibility 0s 0.09s;
 }
-.vs-call__alive[data-on="true"] ~ .vs-call__live canvas[data-lips="on"] {
+.vs-call__alive[data-on="true"] ~ .vs-call__live canvas:is([data-lips="on"], [data-melts]) {
   visibility: visible;
   transition-delay: 0s;
 }

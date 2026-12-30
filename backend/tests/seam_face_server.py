@@ -4,12 +4,14 @@
 
 A stand-in, no model: every picture is the portrait itself (512 x 512, private, never in git), changed on purpose as a face server and a line may change it: FACE_RED (1.06 = 6 % more red),
 FACE_LIGHT (0.94 = darker), FACE_SOFT (blur, sigma in pixels). FACE_MOVES=1 moves the head a few pixels while he speaks and opens a dark mouth, to see whose picture is shown:
-only for a made-up person. Without it all pictures are the same.
+only for a made-up person. Without it all pictures are the same. FACE_FILM=<private folder with 00000.jpg ...>: recorded pictures of the real model instead, unchanged; every answer
+shows the same ones, so the lips do not fit the words.
 """
 from __future__ import annotations
 
 import io
 import os
+from pathlib import Path
 
 import numpy as np
 
@@ -45,6 +47,31 @@ class Speaks:
         return self.made[k % len(self.made)]
 
 
+class Film:
+    """Recorded pictures there and back again, the first six mixed with the portrait as the real server does it."""
+
+    def __init__(self, folder: Path):
+        from PIL import Image
+        files = [f.read_bytes() for f in sorted(folder.glob("*.jpg"))]
+        self.all = files + files[-2:0:-1]
+        self.portrait = Image.open(os.environ["FACE"]).convert("RGB").resize((512, 512), Image.LANCZOS)
+        self.listens = self.jpeg(self.portrait)
+        self.first = [self.jpeg(Image.blend(Image.open(io.BytesIO(files[k])).convert("RGB"), self.portrait, (6 - k) / 7)) for k in range(6)]
+
+    @staticmethod
+    def jpeg(picture) -> bytes:
+        out = io.BytesIO()
+        picture.save(out, "JPEG", quality=95)
+        return out.getvalue()
+
+    def __getitem__(self, k: int) -> bytes:
+        return self.first[k] if k < 6 else self.all[k % len(self.all)]
+
+
 if __name__ == "__main__":
-    late.LISTENS, late.SPEAKS = changed(), Speaks(float(os.environ.get("FACE_MOVES", "0")))
+    if film := os.environ.get("FACE_FILM"):
+        late.SPEAKS = Film(Path(film))
+        late.LISTENS = late.SPEAKS.listens
+    else:
+        late.LISTENS, late.SPEAKS = changed(), Speaks(float(os.environ.get("FACE_MOVES", "0")))
     late.main()

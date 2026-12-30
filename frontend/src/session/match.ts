@@ -56,6 +56,29 @@ export function colours(live: ArrayLike<number>, photo: ArrayLike<number>): Pick
   return { gain, offset };
 }
 
+/** The head without its eyes and mouth: that much of it only moves as a whole. */
+const HEAD = Array.from({ length: N * N }, (_, i) => i).filter((i) => {
+  const x = (i % N) / (N - 1) - 0.5, y = Math.floor(i / N) / (N - 1);
+  return (x / 0.27) ** 2 + ((y - 0.34) / 0.34) ** 2 < 1 && !(Math.abs(x) < 0.17 && Math.abs(y - 0.31) < 0.055) && (x / 0.13) ** 2 + ((y - 0.48) / 0.085) ** 2 > 1;
+});
+
+/** How far the head of the live picture lies from that of the photo, to the right and down, as parts of the width (both N x N, RGBA). Good for small ways, up to about 0.016. */
+export function headAway(live: ArrayLike<number>, photo: ArrayLike<number>): { x: number; y: number } {
+  const light = (a: ArrayLike<number>, i: number) => 0.299 * a[4 * i] + 0.587 * a[4 * i + 1] + 0.114 * a[4 * i + 2];
+  // the difference as a sum of: moved right, moved down, come nearer, brighter, more contrast. Least squares, the five equations in m
+  const m = Array.from({ length: 5 }, () => new Array<number>(6).fill(0));
+  for (const i of HEAD) {
+    const p = light(photo, i), gx = (light(photo, i + 1) - light(photo, i - 1)) / 2, gy = (light(photo, i + N) - light(photo, i - N)) / 2;
+    const row = [-gx, -gy, -gx * ((i % N) / N - 0.5) - gy * (Math.floor(i / N) / N - 0.35), 1, p / 128, light(live, i) - p];
+    for (let a = 0; a < 5; a++) for (let b = 0; b < 6; b++) m[a][b] += row[a] * row[b];
+  }
+  for (let a = 0; a < 5; a++) {
+    m[a][a] += 1e-3;
+    for (let r = 0; r < 5; r++) if (r !== a) for (let b = 5, by = m[r][a] / m[a][a]; b >= a; b--) m[r][b] -= by * m[a][b];
+  }
+  return { x: m[0][5] / m[0][0] / N, y: m[1][5] / m[1][1] / N };
+}
+
 /** How much fine detail a square picture (RGBA) has, and how much of it is more than noise. */
 export function detail(rgba: ArrayLike<number>, size: number): { all: number; clear: number } {
   const y = new Float32Array(size * size), h = new Float32Array(size * size);
@@ -129,8 +152,21 @@ export class Match {
     g.imageSmoothingQuality = "high";
     g.drawImage(from, x, y, side, side, 0, 0, SIZE, SIZE);
     const face = detail(g.getImageData(FACE_AT[0], FACE_AT[1], FACE, FACE).data, FACE);
+    return { colours: this.tiny(g, from, x, y, side), detail: face };
+  }
+
+  private tiny(g: CanvasRenderingContext2D, from: CanvasImageSource, x: number, y: number, side: number): Uint8ClampedArray {
+    g.imageSmoothingQuality = "high";
     g.drawImage(from, x, y, side, side, 0, 0, N, N);
-    return { colours: g.getImageData(0, 0, N, N).data, detail: face };
+    return g.getImageData(0, 0, N, N).data;
+  }
+
+  /** Where the head of this picture lies, measured from the photo (headAway). Null: that cannot be said. */
+  away(picture: Picture): { x: number; y: number } | null {
+    const g = this.photo && picture.width === picture.height ? this.board.getContext("2d", { willReadFrequently: true }) : null;
+    if (!g || !this.photo) return null;
+    const live = this.tiny(g, picture, 0, 0, picture.width);
+    return colours(live, this.photo.colours) && headAway(live, this.photo.colours);
   }
 
   /** The picture as it is to be drawn. */

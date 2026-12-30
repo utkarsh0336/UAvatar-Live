@@ -83,7 +83,7 @@ export class Lips {
   /** So often the picture for this moment was not there. */
   late = 0;
 
-  private readonly from: number;
+  from: number;
   private since = 0;
   private seen = -1;
   private paused = false;

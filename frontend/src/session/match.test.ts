@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { colours, detail, MOST, PLAIN, sharpness, toward } from "./match.ts";
+import { colours, detail, headAway, MOST, PLAIN, sharpness, toward } from "./match.ts";
 
 const N = 64;
 /** A made-up photo: a light wall, a dark jacket, a face. */
@@ -50,4 +50,18 @@ test("it goes there slowly", () => {
   assert.deepEqual(toward(PLAIN, goal, 0), PLAIN);
   assert.deepEqual(toward(PLAIN, goal, 1), goal);
   assert.ok(Math.abs(toward(PLAIN, goal, 0.01).gain[0] - 1.001) < 1e-9);
+});
+
+test("where the head is: a small way is found, whatever eyes, mouth and light do", () => {
+  const face = (x: number, y: number) => { // a soft head with hair, as small as the page looks at it
+    const r = Math.hypot((x - 32) / 15, (y - 22) / 18), hair = 1 / (1 + Math.exp((y - 12 + (x - 32) ** 2 / 60) * 1.5)), on = 1 / (1 + Math.exp((r - 1) * 12));
+    const v = 200 * (1 - on) + on * (170 - 110 * hair);
+    return [v, v, v];
+  };
+  const calm = picture(face);
+  for (const [x, y] of [[0, 0], [0.4, 0], [-0.6, 0.3], [0.9, -0.5]]) {
+    const live = picture((a, b) => (Math.abs(a - 32) < 9 && Math.abs(b - 20) < 3 || Math.hypot((a - 32) / 7, (b - 30) / 4) < 1 ? [40, 40, 40] : face(a - x, b - y)), (v) => v * 0.95 + 4);
+    const away = headAway(live, calm);
+    assert.ok(Math.hypot(away.x * N - x, away.y * N - y) < 0.2, `${x}, ${y}: ${away.x * N}, ${away.y * N}`);
+  }
 });

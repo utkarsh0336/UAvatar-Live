@@ -1,7 +1,8 @@
 // Do the live face and the still photo fit together, and is the change between them seen? A real browser, the real server, and a stand-in that sends the avatar's own portrait, changed
 // on purpose (more red, darker, softer, then compressed as in the call: backend/tests/seam_face_server.py). No model, no GPU, no network. Half a minute.
 //     npm run build; node scripts/verify-seams.mjs <portrait.png> [outDir] [Jarvis|Nancy] [dist]
-//   env: PORT (uses three); PLAIN=1 without the corrections, to compare; FACE_RED, FACE_LIGHT, FACE_SOFT;  SIZE=1280x800, SCALE=1
+//   env: FACE_FILM=<folder with recorded pictures of the real model (512 x 512)> instead of the changed portrait;
+//        PORT (uses three); PLAIN=1 without the corrections, to compare; FACE_RED, FACE_LIGHT, FACE_SOFT;  SIZE=1280x800, SCALE=1
 //   The pictures in outDir show the portrait: not for git.
 import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -139,9 +140,32 @@ try {
   console.table([{ what: "at the border", "red, green, blue": speaks.edge.rgb.join(", "), "each point": speaks.edge.far }, { what: "whole square", "red, green, blue": speaks.whole.rgb.join(", "), "each point": speaks.whole.far }]);
   console.log(`${name}${PLAIN ? ", without the corrections" : ""}: detail of the face ${speaks.sharp[0]} (photo ${speaks.sharp[1]}), noise on the wall ${speaks.wall[0]} (photo ${speaks.wall[1]}); ${shots.length} pictures of the screen; scripts ${((100 * (worked.ScriptDuration - work.ScriptDuration)) / (worked.Timestamp - work.Timestamp)).toFixed(1)} % of the time`);
   for (const [t, what] of log) console.log(Math.round(t), what);
-  // the pictures around every change, the face alone, to look at
+  // the pictures around every change, the face alone: numbers, and a sheet to look at
   const box = await page.locator(".vs-call__live").evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left / innerWidth, y: r.top / innerHeight, w: r.width / innerWidth, h: r.height / innerHeight }; });
   const lab = await (await browser.newContext({ viewport: { width: 1560, height: 1700 } })).newPage();
+  const around = log.filter(([, what], i) => i && what.includes("lips on") !== log[i - 1][1].includes("lips on")).map(([t, what]) => ({ what, shots: shots.filter(([s]) => s - origin > t - 200 && s - origin < t + 500).map(([s, data]) => [Math.round(s - origin - t), data]) }));
+  const jumps = await lab.evaluate(async ({ around, box }) => { // light of the face, and the largest step from one picture to the next
+    const g = Object.assign(document.createElement("canvas"), { width: 48, height: 48 }).getContext("2d", { willReadFrequently: true }), out = [];
+    g.imageSmoothingQuality = "high";
+    for (const { what, shots } of around) {
+      let before = null, step = 0, at = 0, dark = 255, bright = 0;
+      for (const [ms, data] of shots) {
+        const image = new Image();
+        image.src = `data:image/jpeg;base64,${data}`;
+        await image.decode();
+        const w = image.naturalWidth, h = image.naturalHeight;
+        g.drawImage(image, (box.x + box.w * 0.25) * w, (box.y + box.h * 0.05) * h, box.w * 0.5 * w, box.h * 0.65 * h, 0, 0, 48, 48);
+        const d = g.getImageData(0, 0, 48, 48).data, light = Float32Array.from({ length: 48 * 48 }, (_, i) => 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2]), mean = light.reduce((a, b) => a + b) / light.length;
+        dark = Math.min(dark, mean), bright = Math.max(bright, mean);
+        const far = before ? light.reduce((s, v, i) => s + Math.abs(v - before[i]), 0) / light.length : 0;
+        if (far > step) step = far, at = ms;
+        before = light;
+      }
+      out.push({ what, "largest step": +step.toFixed(1), "at ms": at, light: `${dark.toFixed(0)} to ${bright.toFixed(0)}` });
+    }
+    return out;
+  }, { around, box });
+  console.table(jumps);
   const turns = log.filter(([, what], i) => i && what.includes("live seen") !== log[i - 1][1].includes("live seen") && !what.startsWith("connecting"));
   const ends = made ? turns : log.filter(([, what], i) => i && what.includes("lips on") !== log[i - 1][1].includes("lips on"));
   await lab.setContent(`<body style="margin:0;background:#fff;font:12px sans-serif">${ends.map(([t, what]) => `<p style="margin:2px">${what}<br>${shots.filter(([s]) => s - origin > t - 150 && s - origin < t + 330).slice(0, 14).map(([s, data]) =>
@@ -155,6 +179,7 @@ try {
   // what the blur and the line took away does not come back; a face that moves loses more of it than one that stands still
   check("the face is nearly as sharp as the photo and never sharper", speaks.sharp[0] / speaks.sharp[1] > (made ? 0.55 : 0.75) && speaks.sharp[0] / speaks.sharp[1] < 1.1, `${speaks.sharp[0]} and ${speaks.sharp[1]}`);
   check("no more noise on the wall than in the photo", speaks.wall[0] <= speaks.wall[1] * 1.25 + 0.3, `${speaks.wall[0]} and ${speaks.wall[1]}`);
+  check("the light of the face stays the same at every change", jumps.length > 3 && jumps.every((j) => { const [a, b] = j.light.split(" to ").map(Number); return b - a < 6; }), jumps.map((j) => j.light).join(", "));
   check("no error on the page", errors.length === 0, errors.join(" | "));
 } catch (e) {
   failures.push(String(e));
