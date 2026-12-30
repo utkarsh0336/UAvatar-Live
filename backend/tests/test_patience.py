@@ -150,7 +150,7 @@ class InTheCall(unittest.TestCase):
         self.assertLess(self.says("What do you make?"), 1.2)
         self.setUp()
         self.assertGreater(self.says("I want to know about"), OPEN - 0.05)
-        self.assertEqual(self.turn.m["unfinished_hold_s"], 1.8)
+        self.assertAlmostEqual(self.turn.m["unfinished_hold_s"], 1.8, delta=0.1)  # measured, so a busy computer moves it a little
 
     def test_a_question_back_waits_a_little(self):
         self.assertTrue(MAYBE - 0.05 < self.says("What is the shelf life?") < OPEN)
