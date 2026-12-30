@@ -36,5 +36,6 @@ def lay_ready(self, lines, likely=tuple) -> None:
 llm.FixtureLLM.stream = answer
 if os.environ.get("FILM_READY"):
     voices.Voiced.lay_ready = lay_ready
+    getattr(brain, "_HEARD_WRONG", []).clear()  # the recorded face heard these words said the old way
 if __name__ == "__main__":
     sys.exit(server.main(["--llm", "fixture"]))

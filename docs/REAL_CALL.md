@@ -13,12 +13,29 @@ No rented GPU ran for this. Where the live face is needed, two stand-ins take it
 | Blinks | even | 12 to 14 a minute, uneven gaps | 10 simulated minutes |
 | Speaks into a pause for thought | 14 of 24 new lines, 11 of 32 with real pauses | 4 of 24, 2 of 32 | the real ear, computer voices |
 | Stops at "stop", "wait", "no" | median 0.44 s, 28 of 96 within 0.3 s | 0.25 s, 64 of 96; no false stop | the real ear, computer voices |
+| The quick ear knows "stop", "wait", "hold on" | 33 of 56 | 38 of 56; of 284 other short words and noises only "weight" was taken for "wait" | four computer voices |
+| Silent after "Wait." in the filmed call | 0.4 s after the word | 0.15 s | whole filmed calls |
+| Between the live face and the listening one | a cut in one picture, eyes suddenly shut | his picture is bent from one pose into the other in 0.26 s, one outline all the way | pictures of the film, 30 a second |
 | Card answer in a video call, line 100 ms | 2.1 s | 1.8 s; 0.95 s with kept first pictures (off, never tried with the real model) | made-up face server |
 | Card answer said for the first time, line 100 ms | 3.2 s | 2.5 s | the same |
 | Open answer, line 100 ms | 4.1 s | 3.4 s | the same, stand-in for the language model |
 | Picture of the live face | jagged folds and jaw, green in the teeth | smooth, green nearly gone, sharper (655 to 719 against 584 to 593; the photo has 759) | 3 recorded sentences |
 
 **The targets of 1.5 s (card) and 2.5 s (open question) are not reached.** The largest part is the face itself: the first 28 pictures need about 1.01 s on the rented card; the ear needs about 0.35 s, and the line comes on top.
+
+## Three judges who did not know which film is older
+
+The same call was filmed before and after: made-up caller, real ear, real voice, the real cards, recorded pictures of the live face. Three separate judges got both films without names and in mixed order. **All three took the new one**, in listening, thinking, changes, sound and page; speaking was nearly equal. What they found in the new film:
+
+| Fault | Now |
+|---|---|
+| Two faces for 0.16 s when he was stopped, weaker at the end of other answers | repaired: bent, not faded |
+| "Wait." heard, but he spoke on for 1.2 s | repaired: 0.15 s |
+| Stands frozen for 0.6 s before he speaks | repaired: he listens and thinks until about 0.3 s before the first picture |
+| Thinking, listening, thinking in the status line | repaired |
+| A smile just before and in "I am sorry to hear that" | see "The serious picture" |
+| His face is sharper while he speaks than while he listens | smaller than before, not gone |
+| The mouth begins about 0.2 s after the sound (0.35 s before) | the first six pictures are mixed with the listening face; not mixed where both lie the same |
 
 ## How it works
 

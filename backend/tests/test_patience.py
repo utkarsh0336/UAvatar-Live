@@ -280,9 +280,10 @@ class AtAGlance(unittest.TestCase):
     def test_stop_stops_before_the_line_is_over(self):
         for word in ("Stop.", "Wait", "No, no.", "Hold on."):
             self.assertTrue(0 < self.over((word, -0.5), word) < 0.3, word)
+        self.assertTrue(0 < self.over(("Wait", -1.4), "Wait.") < 0.3)  # nothing else sounds like it
 
     def test_only_such_a_word_and_only_a_sure_one(self):
-        for quick in (("Mm-hmm.", -0.2), ("Okay.", -0.1), ("What about the price?", -0.1), ("the", -4.0), ("Stop.", -2.0), ("Stopcock", -0.2), ("", 0.0)):
+        for quick in (("Mm-hmm.", -0.2), ("Okay.", -0.1), ("What about the price?", -0.1), ("the", -4.0), ("Stop.", -2.0), ("No", -1.4), ("Stopcock", -0.2), ("", 0.0)):
             self.assertFalse(self.over(quick, "Okay."), quick)
 
 
