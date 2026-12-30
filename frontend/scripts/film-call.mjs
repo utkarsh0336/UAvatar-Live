@@ -196,7 +196,7 @@ put(np.frombuffer((d / "avatar.raw").read_bytes(), "<i2") / 32768, j["rate"], j[
 for i, ms in j["lines"]: put(*sf.read(d / f"{i}.wav"), ms)
 sf.write(d / "sound.wav", np.clip(out[:n], -1, 1), 48000)
 `, TMP);
-  execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "concat", "-i", "list.txt", "-i", "sound.wav", "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest", OUT], { cwd: TMP });
+  execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "concat", "-i", "list.txt", "-i", "sound.wav", "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest", OUT], { cwd: TMP });
   writeFileSync(OUT.replace(/\.\w+$/, ".json"), JSON.stringify({ rows, metrics: told.filter((m) => m.type === "metrics"), lines: asked.map(({ index, ...q }) => ({ ...q, from: (q.from - t0) / 1000, to: (q.to - t0) / 1000 })), pictures: shots.length, seconds: (shots.at(-1)[0] - t0) / 1000 }, null, 1));
   console.log(`${OUT}: ${((shots.at(-1)[0] - t0) / 1000).toFixed(1)} s, ${(shots.length / ((shots.at(-1)[0] - t0) / 1000)).toFixed(1)} pictures a second`);
 } catch (e) {
