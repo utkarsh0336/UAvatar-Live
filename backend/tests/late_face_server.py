@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from uav_backend.config import load_settings
+from uav_backend.live_avatar import StreamingAvatarClient
 from uav_backend.live_provider import StaticLiveProvider
 from uav_backend.llm import FixtureLLM
 from uav_backend.server import App, serve
@@ -238,7 +239,7 @@ def main() -> None:
             for voice in app.voices.values() if line.startswith("!") else ():
                 voice.kept.clear()
                 for card in voice.cards if line.startswith("!lay") else ():
-                    voice.synthesize(card)
+                    Face.kept.add(StreamingAvatarClient.name_of(voice.voice, card, voice.synthesize(card)))  # as if they were drawn in an earlier call
         srv.shutdown()
 
 
