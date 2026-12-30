@@ -170,6 +170,7 @@ async function visitor(n, avatar, size) {
   edges.push(await edge(PORT + n, `203.0.113.${n}`));
   const ctx = await browser.newContext({ viewport: size ?? { width: 1280, height: 800 } });
   await ctx.addInitScript(PAGE);
+  await ctx.addInitScript(() => localStorage.setItem("uav-room-sound", "off")); // here every sound that is heard is his voice
   await ctx.route("**/__line/*.wav", (r) => r.fulfill({ contentType: "audio/wav", body: readFileSync(join(PRIVATE, r.request().url().split("/").pop())) }));
   const page = await ctx.newPage();
   const told = [];
