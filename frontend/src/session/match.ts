@@ -105,14 +105,14 @@ export function toward(from: Look, to: Look, much: number): Look {
   return { gain: from.gain.map((x, c) => go(x, to.gain[c])), offset: from.offset.map((x, c) => go(x, to.offset[c])), sharp: go(from.sharp, to.sharp) };
 }
 
-// Between two pictures (bend.ts): each goes its part of the way, so that there is one outline at every moment. The colours change over in the middle of the way.
+// Between two pictures (bend.ts): each goes its part of the way, so that there is one outline at every moment. The colours change over quickly in the middle of the way: open eyes and closed lids are not seen together for long.
 const BEND = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 color;
 uniform sampler2D picture, photo, way; uniform float much; // 0 the photo, 1 the picture
 void main() {
   vec2 w = texture(way, uv).xy;
-  color = vec4(mix(texture(photo, uv - much * w).rgb, texture(picture, uv + (1. - much) * w).rgb, smoothstep(.15, .85, much)), 1.);
+  color = vec4(mix(texture(photo, uv - much * w).rgb, texture(picture, uv + (1. - much) * w).rgb, smoothstep(.3, .7, much)), 1.);
 }`;
 const VERTEX = `#version 300 es
 in vec2 at; out vec2 uv;
