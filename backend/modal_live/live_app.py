@@ -6,7 +6,7 @@ The nets and the bridge are those of trainer/gpu/modal_app.py.
                                       It ends when its input closes; with it Modal ends the app and the container (not detached)
     live_app.py build --yes           only the images, so that the first start does not wait for them. No GPU. `fill` builds them too
     live_app.py fill --yes            the models into the Volume, by a function without a GPU. It costs processor time and storage
-    live_app.py portrait <folder> <name> --yes    <name>: the id of the avatar's profile (nancy, eitan). portrait.png, and if there are any portrait_hd.png and idle-lib/, into the Volume. Never into the image or git
+    live_app.py portrait <folder> <name> --yes    <name>: the id of the avatar's profile (nancy, eitan). portrait.png, and if there are any portrait_serious.png, portrait_hd.png and idle-lib/, into the Volume. Never into the image or git
 
 The settings are in the environment (UAV_LIVE_...); `python -m uav_backend.modal_gpu build|fill|portrait` gives this program those of the server, so that both mean the same image.
 
@@ -439,7 +439,7 @@ def main(words: list[str]) -> int:
     if words[0] == "portrait" and len(words) == 4:
         folder, to = Path(words[1]), f"portraits/{words[2]}"
         with volume.batch_upload(force=True) as batch:
-            for file in ("portrait.png", "portrait_hd.png"):
+            for file in ("portrait.png", "portrait_serious.png", "portrait_hd.png"):
                 if file == "portrait.png" or (folder / file).is_file():
                     batch.put_file(folder / file, f"{to}/{file}")
             if (folder / "idle-lib").is_dir():

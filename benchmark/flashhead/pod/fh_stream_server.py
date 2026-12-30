@@ -8,6 +8,7 @@ one unbroken motion stream.
 
   backend -> server: B {"turn"} | A <u32 turn><u32 seq> PCM16 16 kHz | E {"turn"} | C {"turn"} | P {...} | S {...}
                      B {"turn","hold":true}  (when hello says "can_hold"): it is drawn at once, but the listening pictures go on until G {"turn"}; after C nobody ever saw it
+                     B {"turn","mood":"serious"}  (when hello says "can_feel"): he speaks from his picture with that face, if he has one (portrait_serious.png)
                      Y <20 bytes name> PCM16  the first sound of a sentence that is said often, B {"turn","begin": the name in hex} when it begins an answer
                      (only when hello says "can_keep", see --keep)
                      V {"avatar": id}  optional, before the first turn: the picture and listening clips of this avatar ("" = the
@@ -208,8 +209,14 @@ class FlashHead:
         log("STEP warming" if short else "STEP compiling")
 
         def base(img) -> None:
-            get_base_data(self.pipe, cond_image_path_or_dir=str(img), base_seed=seed, use_face_crop=False)
-            self.image = Path(img)
+            show = lambda what: get_base_data(self.pipe, cond_image_path_or_dir=str(what), base_seed=seed, use_face_crop=False)  # noqa: E731
+            self.image, self.mood, self.moods = Path(img), "", moods(Path(img))
+            if not self.moods:
+                return show(img)
+            with tempfile.TemporaryDirectory() as d:  # the makers' code makes every PNG of a folder ready, and begins with the first by name
+                for name, file in {"plain": self.image, **self.moods}.items():
+                    shutil.copyfile(file, Path(d) / f"{name}.png")
+                show(d)
         self._base = base
         self._base(image)
         p = get_infer_params()
@@ -242,16 +249,25 @@ class FlashHead:
         self.dq.extend([0.0] * self.dq.maxlen)
         self.sample = self.step(np.zeros(self.slice * SPF, np.float32))[-1]
 
+    def feel(self, mood: str) -> None:
+        """Before a turn: the picture that he speaks from. The model keeps the face it began with: from the smiling portrait he said "I am sorry to hear that"
+        with a broad smile. Another mood than before begins at that picture; the same one, or a mood without a picture, changes nothing."""
+        mood = mood if mood in self.moods else ""
+        if mood != self.mood:
+            self.pipe.reset_person_name(mood or "plain")
+            self.mood = mood
+
     def mark(self) -> str:
-        """Whose pictures these are, and from which model."""
-        return hashlib.sha1(self.image.read_bytes() + f"{self.model_type} {self.fast}".encode()).hexdigest()[:12]
+        """Whose pictures these are, with which face, and from which model."""
+        return hashlib.sha1(self.moods.get(self.mood, self.image).read_bytes() + f"{self.model_type} {self.fast}".encode()).hexdigest()[:12]
 
     def state(self) -> tuple | None:
         """What the next pictures go on from: the last movement and the sound heard before. None: this version of the makers' code has the movement under another name."""
         last = getattr(self.pipe, "latent_motion_frames", None)
-        return None if last is None else (last.clone(), tuple(self.dq))
+        return None if last is None else (last.clone(), tuple(self.dq), self.mood)
 
     def back(self, state: tuple) -> None:
+        self.feel(state[2])
         self.pipe.latent_motion_frames = state[0].clone()
         self.dq.extend(state[1])
 
@@ -264,6 +280,20 @@ class FlashHead:
         if self.fast:
             video = video.round()  # else every value is cut down to the next whole one
         return video.cpu().numpy()[..., ::-1].astype(np.uint8)
+
+
+def moods(image: Path) -> dict[str, Path]:
+    """The same person with another face, in the same place of the picture: portrait_serious.png beside portrait.png. One that does not fit is left out."""
+    found = {}
+    for mood in ("serious",):
+        file = image.with_name(f"portrait_{mood}.png")
+        if file.is_file():
+            plain, other = cv2.imread(str(image)), cv2.imread(str(file))
+            if plain is not None and other is not None and plain.shape == other.shape:
+                found[mood] = file
+            else:
+                log(f"{file.name} is not used: no picture, or another size than the portrait")
+    return found
 
 
 class Beginnings:
@@ -643,7 +673,7 @@ class Session:
                             continue
                         self.pending = {"turn": msg["turn"], "audio": np.zeros(0, np.int16), "end": False, "k": 0, "seen": False,
                                         "pos": 0, "t_begin": time.time(), "t_first_audio": None,
-                                        "emotion": msg.get("emotion"), "batches": [], "hold": bool(msg.get("hold")), "held_ms": 0.0, "before": None, "begin": msg.get("begin")}
+                                        "emotion": msg.get("emotion"), "batches": [], "hold": bool(msg.get("hold")), "held_ms": 0.0, "before": None, "begin": msg.get("begin"), "mood": str(msg.get("mood") or "")}
                         self.lock.notify_all()
                 elif typ == b"A":
                     turn = struct.unpack("<II", p[:8])[0]
@@ -751,6 +781,7 @@ class Session:
     def _generate(self, out: ThreadPoolExecutor):
         fh = self.fh
         need = fh.slice * SPF
+        feel = getattr(fh, "feel", lambda mood: None)
         under_way = None  # the last pictures of this turn, not all sent yet
         while self.alive:
             if under_way is not None and (under_way.done() or self.turn is None or self.turn["turn"] in self.cancelled):
@@ -780,12 +811,14 @@ class Session:
                     continue
             if ahead is not None:
                 if audio is not None:
+                    feel("")
                     self.begins.draw(ahead[0], audio)
                 continue
             tg = time.time()
             if st is not None and st["pos"] == 0:
                 st["t_generate_started"] = tg
                 st["before"] = getattr(fh, "state", lambda: None)()
+                feel(st["mood"])
             if self.begins is not None and st is not None and st["pos"] == 0:
                 frames = self.begins.take(st["begin"], audio)
             else:
@@ -923,7 +956,8 @@ class Session:
                        + (" HD" if self.fh.hd is not None else ""),
                        idle=self.idle_source, load_s=self.fh.load_s,
                        can_hold=True, **({"can_keep": True} if self.begins is not None else {}), first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
-                       **({"wire": "h264"} if self.wire is not None else {}), **({"can_change": True} if self.avatars is not None else {}), **capability)
+                       **({"wire": "h264"} if self.wire is not None else {}), **({"can_change": True} if self.avatars is not None else {}),
+                       **({"can_feel": True} if hasattr(self.fh, "feel") else {}), **capability)
         except OSError:
             return
         ths = [threading.Thread(target=f, daemon=True) for f in (self.pacer, self.reader)]

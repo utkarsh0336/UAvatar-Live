@@ -404,6 +404,10 @@ class StreamingAvatarClient:
         return bool((self.hello or {}).get("can_hold"))
 
     @property
+    def can_feel(self) -> bool:
+        return bool((self.hello or {}).get("can_feel"))
+
+    @property
     def can_keep(self) -> bool:
         return bool((self.hello or {}).get("can_keep"))
 
@@ -420,9 +424,10 @@ class StreamingAvatarClient:
     def _pcm(audio_24k: np.ndarray) -> bytes:
         return (np.clip(resample_24k_to_16k(audio_24k), -1, 1) * 32767).astype("<i2").tobytes()
 
-    def begin_turn(self, turn_id: int, emotion: str, hold: bool = False, begin: str = "") -> None:
-        """`hold` (only where can_hold is true): the caller may still go on. The face server draws already, but he goes on listening until go(); after cancel() nobody ever saw it."""
-        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion, **({"hold": True} if hold else {}), **({"begin": begin} if begin else {})}).encode())
+    def begin_turn(self, turn_id: int, emotion: str, hold: bool = False, begin: str = "", mood: str = "") -> None:
+        """`hold` (only where can_hold is true): the caller may still go on. The face server draws already, but he goes on listening until go(); after cancel() nobody ever saw it.
+        `mood` (only where can_feel is true): "serious", and he speaks with that face, if there is a picture of it."""
+        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion, **({"hold": True} if hold else {}), **({"begin": begin} if begin else {}), **({"mood": mood} if mood else {})}).encode())
 
     def go(self, turn_id: int) -> None:
         self._send(b"G", json.dumps({"turn": turn_id}).encode())

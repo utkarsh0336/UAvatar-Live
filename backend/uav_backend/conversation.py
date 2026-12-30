@@ -147,6 +147,7 @@ class Turn:
     fallback: str | None = None  # why Nancy asked the caller to repeat in English
     llm: StreamStats = field(default_factory=StreamStats)
     emotion: str = "neutral"  # from the reply's emotion tag; drives the avatar's expression
+    mood: str = ""  # Jarvis and Nancy: of what the caller said (mood.py)
     video: bool = False  # video replies mode: audio is held back and rendered into a clip
     render_audio: list = field(default_factory=list)
     render_job: str | None = None
@@ -1454,7 +1455,8 @@ class Conversation:
             turn.user_text = tr.text
             if reason is None and self.brain:
                 from .mood import mood
-                self.send({"type": "mood", "mood": mood(tr.text), "turn_id": turn.turn_id})  # at once: the face reacts while he may still go on
+                turn.mood = mood(tr.text)
+                self.send({"type": "mood", "mood": turn.mood, "turn_id": turn.turn_id})  # at once: the face reacts while he may still go on
                 if self.goes_on(turn, self.brain.patience(tr.text)):
                     return
             elif reason is None and self.pipeline and _UNFINISHED.search(tr.text.strip()):
@@ -1835,6 +1837,8 @@ class Conversation:
             pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
             first, early = begins and seq == 0, None
             known = {"begin": self.avatar.name_of(self.local_tts.voice, chunk, audio)} if first and self.brain and getattr(self.avatar, "can_keep", False) else {}
+            if first and turn.mood == "serious" and getattr(self.avatar, "can_feel", False):
+                known["mood"] = turn.mood
             if first and self.brain and not turn.committed.is_set() and getattr(self.avatar, "can_hold", False):
                 early = self.avatar  # the face draws already while it is not sure yet that the caller has finished; drop_speculative cancels it
                 early.begin_turn(turn.turn_id, turn.emotion, hold=True, **known)
