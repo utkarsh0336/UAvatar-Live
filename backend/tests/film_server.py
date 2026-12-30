@@ -4,15 +4,15 @@ compared. FILM_READY, a file of the recorded face ([{"text": ...}]): these sente
 here by the processor in one or two. Nothing else is laid ready beside the call. It runs with the backend of the folder that PYTHONPATH names: a state before a change is filmed by the same rules."""
 import json
 import os
+import random
 import re
 import sys
 import threading
-from types import SimpleNamespace
 
 from uav_backend import brain, llm, server, voices
 
 TALK = json.loads(os.environ["FILM_TALK"])
-brain.random = SimpleNamespace(choice=lambda ways: ways[0])
+random.choice = lambda ways: ways[0]
 stream = llm.FixtureLLM.stream
 
 
