@@ -81,6 +81,8 @@ class Heard(unittest.TestCase):
         self.assertEqual(self.bad("Zorravane 22-gauge has the code ZX-220 and keeps for five years."), "")
         self.assertEqual(self.bad("Zorra Vane 22 gauge has the code ZX22O and keeps for 5 years"), "")
 
+        self.assertEqual(wrong({"text": "Zorra-Vein WIN is for venous access.", "say": "Zorra-Vane Win is for venous access.", "names": ["zorra vein"]}, "ZorraVane Win is for Venus access.", 3.0, np.full(3 * RATE, .1, np.float32)), "")
+
     def test_wrong(self):
         self.assertIn("numbers", self.bad("Zorra vane 22 gauge has the code ZX230 and keeps for five years."))
         self.assertIn("name", self.bad("Zorra vine 22 gauge has the code ZX220 and keeps for five years."))

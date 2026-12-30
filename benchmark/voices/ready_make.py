@@ -60,7 +60,7 @@ def wrong(row: dict, heard: str, seconds: float, sound: np.ndarray) -> str:
         return f"numbers: {figures(a)} / {figures(b)}"
     a, b = squash(row["text"]), squash(heard)
     for name in row["names"]:
-        if like(squash(name), b) < .8 or "vein" in name and re.search(r"v[iy]ne|wing?\b", heard, re.I):
+        if like(squash(name), b) < .8 or "vein" in name and re.search(r"v[iy]ne|wing\b", heard, re.I):
             return f"name: {name}"
     if (same := SequenceMatcher(None, a, b, autojunk=False).ratio()) < (.86 if len(a) > 20 else .75):
         return f"words: {same:.2f}"
@@ -122,6 +122,8 @@ def main(until: str, most: int = 10**9) -> int:
             moved(there, ready / row["avatar"] / row["file"])
             index.put(row, {k: v for k, v in old.items() if k != "why"} | {"state": "good"})
     print(f"{len(todo)} of {len(rows)} are to be made, until {until}", flush=True)
+    if not todo or stop(25):
+        return 0
     room(6)
     import torch
     sys.path.insert(0, str(REPO / "trainer/steps"))
