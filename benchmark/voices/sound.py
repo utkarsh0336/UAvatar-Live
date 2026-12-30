@@ -77,13 +77,13 @@ def trimmed(sound: np.ndarray, rate: int, before: float = 0.03, after: float = 0
     return np.asarray(sound[max(0, int((speech[0] / 100 - before) * rate)):int(((speech[-1] + 1) / 100 + after) * rate)], np.float32)
 
 
-def even(sound: np.ndarray, rate: int) -> np.ndarray:
+def even(sound: np.ndarray, rate: int, before: float = BEFORE, after: float = AFTER) -> np.ndarray:
     """How every clip of the page is made: the same rate, the same loudness, the same silence around it. Single peaks are bent, not cut."""
     out = np.array(trimmed(to_rate(sound, rate), RATE), np.float64)
     ends = int(0.01 * RATE)
     out[:ends] *= np.linspace(0, 1, ends)
     out[-ends:] *= np.linspace(1, 0, ends)
-    out = np.concatenate([np.zeros(int(BEFORE * RATE)), out, np.zeros(int(AFTER * RATE))])
+    out = np.concatenate([np.zeros(int(before * RATE)), out, np.zeros(int(after * RATE))])
     for _ in range(4):  # bending takes a little loudness away
         out = out * 10 ** ((LOUD - loudness(out, RATE)) / 20)
         size, knee = np.abs(out), 0.7
