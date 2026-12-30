@@ -2,6 +2,15 @@
 
 Start of every session, on both devices: [worklog/START-HERE.md](worklog/START-HERE.md). The module Avatar Trainer has its own status: [docs/avatar-trainer/STATUS.md](docs/avatar-trainer/STATUS.md).
 
+## A call as if a person sat there (local branch `real-call`, 30 December 2026; [REAL_CALL.md](docs/REAL_CALL.md))
+- [x] Film of the whole call before the change, and a tool that films it again.
+- [x] Round 1: listening and thinking face, pauses, "stop", mood, small talk, room sound, less waiting.
+- [ ] Round 2: the owner chooses a voice for Jarvis and one for Nancy on the page without names; then it goes into the call.
+- [x] Round 3, what works without a rented GPU: colours, sharpness, teeth and folds of the live picture; shot list and draft consent form.
+- [ ] One call with the real live face (the owner's written yes for exactly this call).
+- [ ] The owner: "real lag raha hai, live karo". Before that nothing goes to GitHub, the server or the website.
+- [ ] Before the site is built for the server: take `nancy-face.bin` out, unless the consent for her portrait is there.
+
 ## Phase 3 — FlashTalk-14B live renderer (owner choice 2026-12-22: most realistic)
 - [x] Sync latest main in a clean worktree; merge the desktop's uncommitted work on a branch; all offline suites pass.
 - [x] Research: InfiniteTalk is not real-time; SoulX-FlashTalk-14B is its streaming distillation (8xH800-class for real time).
