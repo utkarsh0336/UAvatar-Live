@@ -43,7 +43,7 @@ class Caller:
     """As uav_backend.live_avatar.StreamingAvatarClient speaks to the face server."""
 
     def __init__(self, port: int):
-        self.s, self.events, self.turns, self.idle = socket.create_connection(("127.0.0.1", port)), [], {}, 0
+        self.s, self.events, self.turns, self.idle, self.listens = socket.create_connection(("127.0.0.1", port)), [], {}, 0, []
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self) -> None:
@@ -59,6 +59,7 @@ class Caller:
                         self.turns.setdefault(turn, []).append((k, np.asarray(Image.open(io.BytesIO(body[22:])))[16, 16]))
                     else:
                         self.idle += 1
+                        self.listens.append(int(np.asarray(Image.open(io.BytesIO(body[22:])))[16, 16][0]))  # red: 0 in the portrait
 
     def send(self, typ: bytes, body: bytes) -> None:
         self.s.sendall(struct.pack("<I", len(body) + 1) + typ + body)
@@ -122,9 +123,15 @@ class TestFilmFaceServer(unittest.TestCase):
 
     def test_the_film_of_the_sound(self):
         self.c.say(1, self.one)
+        self.assertTrue(until(lambda: self.c.turns.get(1)))
+        before = self.c.idle
         got = self.pictures(1, 40)  # 37.5 pictures of sound and two of the shift
         self.assertEqual(got[:6], [-1] * 6)
         self.assertLessEqual(max(abs(p - 60 - k) for k, p in enumerate(got[6:], 6)), 2)
+        self.assertTrue(until(lambda: self.c.idle >= before + 8))
+        fade = self.c.listens[before:before + 8]  # back to the portrait step by step, not with a jump
+        self.assertEqual(fade, sorted(fade, reverse=True))
+        self.assertTrue(70 < fade[0] < 95 and 5 < fade[5] < 25 and fade[7] < 5, fade)
 
     def test_two_sentences_of_one_film_and_one_alone(self):
         self.c.say(1, self.two, self.three)
