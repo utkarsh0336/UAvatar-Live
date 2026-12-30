@@ -75,6 +75,8 @@ class Ear:
 
 class Face(socketserver.StreamRequestHandler):
     LATE = late(os.environ.get("LATE", ""))
+    KEEP = os.environ.get("LATE_KEEP") == "1"  # like fh_stream_server.py --keep: the first pictures of a card are there at once, if Y named it before
+    kept: set[str] = set()
 
     def send(self, typ: bytes, body: bytes) -> None:
         with self.gate:
@@ -85,7 +87,7 @@ class Face(socketserver.StreamRequestHandler):
 
     def handle(self) -> None:
         self.gate, self.turn, self.alive, self.seen, self.answers, cancelled = threading.Lock(), None, True, False, 0, set()
-        self.send(b"M", json.dumps({"type": "hello", "renderer": "made up", "can_change": True, "can_hold": True}).encode())
+        self.send(b"M", json.dumps({"type": "hello", "renderer": "made up", "can_change": True, "can_hold": True, **({"can_keep": True} if self.KEEP else {})}).encode())
         for f in (self.listening, self.speaking):
             threading.Thread(target=f, daemon=True).start()
         try:
@@ -97,7 +99,9 @@ class Face(socketserver.StreamRequestHandler):
                 elif typ == b"V":
                     self.send(b"M", json.dumps({"type": "avatar", "ok": True}).encode())
                 elif typ == b"B" and (msg := json.loads(p))["turn"] not in cancelled:
-                    self.turn = {"turn": msg["turn"], "sound": 0, "end": False, "came": None, "hold": msg.get("hold", False)}
+                    self.turn = {"turn": msg["turn"], "sound": 0, "end": False, "came": None, "hold": msg.get("hold", False), "kept": msg.get("begin") in self.kept}
+                elif typ == b"Y":
+                    self.kept.add(p[:20].hex())
                 elif typ == b"G" and self.turn and self.turn["turn"] == json.loads(p)["turn"]:
                     self.turn["hold"] = False
                 elif typ == b"A" and self.turn and self.turn["turn"] == struct.unpack("<I", p[:4])[0]:
@@ -140,7 +144,7 @@ class Face(socketserver.StreamRequestHandler):
                         continue
                     if k >= t["sound"]:
                         break
-                    due += DRAWS_S + (way[0] if way and batch == 0 else 0)
+                    due += (0 if t["kept"] and batch == 0 else DRAWS_S) + (way[0] if way and batch == 0 else 0)
                     time.sleep(max(0, due + (way[batch] if batch and batch < len(way) else 0) - time.perf_counter()))
                     if batch == 0:
                         ready = time.perf_counter()

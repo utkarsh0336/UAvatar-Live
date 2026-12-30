@@ -8,6 +8,8 @@ one unbroken motion stream.
 
   backend -> server: B {"turn"} | A <u32 turn><u32 seq> PCM16 16 kHz | E {"turn"} | C {"turn"} | P {...} | S {...}
                      B {"turn","hold":true}  (when hello says "can_hold"): it is drawn at once, but the listening pictures go on until G {"turn"}; after C nobody ever saw it
+                     Y <20 bytes name> PCM16  the first sound of a sentence that is said often, B {"turn","begin": the name in hex} when it begins an answer
+                     (only when hello says "can_keep", see --keep)
                      V {"avatar": id}  optional, before the first turn: the picture and listening clips of this avatar ("" = the
                      one the server started with). Only when hello says "can_change". Answer: M {"type":"avatar","avatar","ok"};
                      from V until then no frame is sent, and after "ok" every frame shows that avatar
@@ -204,7 +206,11 @@ class FlashHead:
             encode = self.pipe.vae.encode  # the pictures come in 32 bit now
             self.pipe.vae.encode = lambda pictures: encode(pictures.to(self.pipe.param_dtype))
         log("STEP warming" if short else "STEP compiling")
-        self._base = lambda img: get_base_data(self.pipe, cond_image_path_or_dir=str(img), base_seed=seed, use_face_crop=False)
+
+        def base(img) -> None:
+            get_base_data(self.pipe, cond_image_path_or_dir=str(img), base_seed=seed, use_face_crop=False)
+            self.image = Path(img)
+        self._base = base
         self._base(image)
         p = get_infer_params()
         assert p["sample_rate"] == SR and p["tgt_fps"] == FPS, p
@@ -236,6 +242,10 @@ class FlashHead:
         self.dq.extend([0.0] * self.dq.maxlen)
         self.sample = self.step(np.zeros(self.slice * SPF, np.float32))[-1]
 
+    def mark(self) -> str:
+        """Whose pictures these are, and from which model."""
+        return hashlib.sha1(self.image.read_bytes() + f"{self.model_type} {self.fast}".encode()).hexdigest()[:12]
+
     def state(self) -> tuple | None:
         """What the next pictures go on from: the last movement and the sound heard before. None: this version of the makers' code has the movement under another name."""
         last = getattr(self.pipe, "latent_motion_frames", None)
@@ -254,6 +264,46 @@ class FlashHead:
         if self.fast:
             video = video.round()  # else every value is cut down to the next whole one
         return video.cpu().numpy()[..., ::-1].astype(np.uint8)
+
+
+class Beginnings:
+    """--keep: the first pictures of sentences that are said often (the cards), drawn while nobody needs the model, with the state of the model after them. When such a sentence
+    begins an answer, its pictures are there at once and not after a second of drawing, and the next ones go on from that state. Never tried with a real model (30 December 2026)."""
+    MOST = 40  # 22 MB each
+
+    def __init__(self, fh, folder: Path, save, load):
+        self.fh, self.folder, self.save, self.kept = fh, folder, save, {}
+        folder.mkdir(parents=True, exist_ok=True)
+
+        def read() -> None:
+            for f in sorted(folder.glob("*.pt"), key=lambda f: -f.stat().st_mtime)[:self.MOST]:
+                try:
+                    self.kept.setdefault(f.stem, load(f))
+                except Exception as e:  # noqa: BLE001 - it is drawn when it is needed
+                    log(f"beginning {f.name} not read: {e!r}")
+        self.reading = threading.Thread(target=read, daemon=True)
+        self.reading.start()
+
+    def take(self, begin: str | None, audio: np.ndarray) -> np.ndarray:
+        got = self.kept.get(f"{self.fh.mark()}-{begin}") if begin else None
+        if got is None:
+            return self.fh.step(audio)
+        self.fh.back(got[1])
+        return got[0].copy()
+
+    def draw(self, begin: str, audio: np.ndarray) -> None:
+        name, before = f"{self.fh.mark()}-{begin}", self.fh.state()
+        if name in self.kept or before is None or len(self.kept) >= self.MOST:
+            return
+        frames = self.fh.step(audio)
+        self.kept[name] = got = (frames, self.fh.state())
+        self.fh.back(before)
+
+        def write() -> None:
+            part = self.folder / f"{name}.part"
+            self.save(got, part)
+            part.replace(self.folder / f"{name}.pt")
+        threading.Thread(target=write, daemon=True).start()
 
 
 class Detail:
@@ -492,6 +542,8 @@ class Session:
         self.idle_source = getattr(fh, "idle_source", "FlashHead silence")
         self.xfading = False
         self.avatars = getattr(fh, "avatars", None)
+        self.begins: Beginnings | None = getattr(fh, "begins", None)
+        self.ahead: deque[tuple] = deque(maxlen=4)  # beginnings to draw when nothing else is to do
         self.want: str | None = None       # the avatar that V asked for, until the generator has it
         self.pace_lock = threading.Lock()  # held while an idle frame is chosen and sent: none of the old face is under way
         self.overlap = bool(getattr(args, "overlap", False))
@@ -563,7 +615,7 @@ class Session:
                             continue
                         self.pending = {"turn": msg["turn"], "audio": np.zeros(0, np.int16), "end": False, "k": 0, "seen": False,
                                         "pos": 0, "t_begin": time.time(), "t_first_audio": None,
-                                        "emotion": msg.get("emotion"), "batches": [], "hold": bool(msg.get("hold")), "held_ms": 0.0, "before": None}
+                                        "emotion": msg.get("emotion"), "batches": [], "hold": bool(msg.get("hold")), "held_ms": 0.0, "before": None, "begin": msg.get("begin")}
                         self.lock.notify_all()
                 elif typ == b"A":
                     turn = struct.unpack("<II", p[:8])[0]
@@ -575,6 +627,9 @@ class Session:
                                 st["t_first_audio"] = time.time()
                             st["audio"] = np.concatenate([st["audio"], pcm])
                             self.lock.notify_all()
+                elif typ == b"Y" and self.begins is not None:
+                    with self.lock:
+                        self.ahead.append((p[:20].hex(), np.frombuffer(p[20:], "<i2")))
                 elif typ == b"G":
                     turn = json.loads(p)["turn"]
                     with self.lock:
@@ -680,7 +735,7 @@ class Session:
                 if self.turn is None and self.pending is not None:  # a turn starts at a chunk boundary
                     self.turn, self.pending = self.pending, None
                 st = self.turn
-                audio = None
+                audio = ahead = None
                 if st is not None:
                     if st["turn"] in self.cancelled:
                         self._finish(st, True)
@@ -689,14 +744,24 @@ class Session:
                     if audio is None:
                         self.lock.wait(0.02)
                         continue
+                elif self.ahead and self.lib is not None:
+                    ahead = self.ahead.popleft()
+                    audio = self._turn_audio({"audio": ahead[1], "pos": 0, "end": False}, need)
                 elif self.lib is not None or len(self.idle_q) >= self.IDLE_LOW:
                     self.lock.wait(0.02)
                     continue
+            if ahead is not None:
+                if audio is not None:
+                    self.begins.draw(ahead[0], audio)
+                continue
             tg = time.time()
             if st is not None and st["pos"] == 0:
                 st["t_generate_started"] = tg
                 st["before"] = getattr(fh, "state", lambda: None)()
-            frames = fh.step(audio if audio is not None else np.zeros(need, np.float32))
+            if self.begins is not None and st is not None and st["pos"] == 0:
+                frames = self.begins.take(st["begin"], audio)
+            else:
+                frames = fh.step(audio if audio is not None else np.zeros(need, np.float32))
             if st is None:
                 frames = self._detailed(frames)
                 made = list(zip(frames, self.enc_many(frames)))
@@ -829,7 +894,7 @@ class Session:
                        renderer=getattr(self.fh, "display_name", f"SoulX-FlashHead {self.fh.model_type.capitalize()}")
                        + (" HD" if self.fh.hd is not None else ""),
                        idle=self.idle_source, load_s=self.fh.load_s,
-                       can_hold=True, first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
+                       can_hold=True, **({"can_keep": True} if self.begins is not None else {}), first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
                        **({"wire": "h264"} if self.wire is not None else {}), **({"can_change": True} if self.avatars is not None else {}), **capability)
         except OSError:
             return
@@ -863,6 +928,7 @@ def main():
     ap.add_argument("--fast", choices=WAYS, default="", help="FlashHead Pro only: the makers' faster way. no-fp8: 26.3 pictures a second on an RTX PRO 6000 "
                     "(29 December 2026); all: with 8 bit too, which needs vLLM")
     ap.add_argument("--compiled", type=Path, default=None, help="folder that keeps what PyTorch compiled, so that the next start does not compile again")
+    ap.add_argument("--keep", type=Path, default=None, help="off without it. Folder for the first pictures of sentences that are said often (class Beginnings)")
     ap.add_argument("--overlap", action="store_true", help="make the next pictures of a turn while the last ones are encoded and sent")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--av-shift", type=int, default=0, help="frames the mouth is delayed against the audio")
@@ -930,6 +996,8 @@ def main():
     first = (args.image, args.hd_ref, args.idle_lib)
     log("STEP clips")
     fh.avatars = None
+    if args.keep and args.engine == "flashhead":
+        fh.begins = Beginnings(fh, args.keep.resolve(), fh.torch.save, lambda f: fh.torch.load(f, map_location="cuda", weights_only=False))
     avatars = Avatars(fh, args.avatars and args.avatars.resolve(), first, dress)
     avatars.put_on(avatars.home, dress(*first))
     if args.avatars and args.engine == "flashhead":  # FlashTalk's other ranks would have to change too: not built

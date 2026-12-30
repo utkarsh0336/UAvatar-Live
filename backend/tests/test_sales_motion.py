@@ -15,6 +15,7 @@ class RecordingRigClient(StreamingAvatarClient):
     def __init__(self, hello):
         self.hello = hello
         self.messages = []
+        self.sound_at, self.picture_at = {}, {}  # the notes of the metrics, as in the real one
     def _send(self, tag, data):
         self.messages.append((tag, data))
 

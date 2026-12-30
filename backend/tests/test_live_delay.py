@@ -21,7 +21,7 @@ from uav_backend.voices import Voiced
 
 from .live_net_server import Slow
 from .test_live_avatar_choice import Ear, Voice, accept, module
-from .test_public_video import in_video
+from .test_public_video import in_video, until
 
 
 class Sound(unittest.TestCase):
@@ -179,7 +179,7 @@ class Laid(unittest.TestCase):
         t = self.tts("am_michael", here)
         pieces = list(t.pieces("long"))
         sizes = [len(p) for p in pieces]
-        self.assertGreater(len(sizes), 2)
+        self.assertGreater(len(sizes), 1)  # on a fast line the second piece is all the rest
         self.assertGreaterEqual(sizes[0], 28 * 960)  # the face begins with 28 pictures
         self.assertLess(sizes[0], 1.36 * 24000)
         np.testing.assert_allclose(np.concatenate(pieces), wave, atol=1e-3)
@@ -282,6 +282,27 @@ class Early(unittest.TestCase):
         conv.commit(turn)
         t.join(5)
         self.assertEqual([d for d in did if d[0] != "sound"][:2], [("begin_turn", turn.turn_id), ("push_audio", turn.turn_id)])
+
+
+class Ahead(unittest.TestCase):
+    def test_one_more_card_each_time_he_speaks(self):
+        *_, conv = in_video(SimpleNamespace(close=lambda *_: None, heartbeat=lambda *_: None))
+        sent, voice = [], Voiced(Voice(), "am_michael", frozenset({"Short.", "A card.", "More."}))
+        voice.kept.update({"Short.": np.full(9600, 9, np.int16), "A card.": np.arange(40000, dtype=np.int16), "More.": np.full(30000, 7, np.int16)})
+        face = StreamingAvatarClient.__new__(StreamingAvatarClient)
+        face.hello, face.lane, face.sound_at, face._send = {}, None, {}, lambda typ, p: sent.append((typ, p))
+        conv.avatar, conv.local_tts = face, voice
+        conv.draw_ahead()
+        self.assertEqual(sent, [])  # the switch is off
+        face.hello = {"can_keep": True}
+        for n in (1, 2, 2):
+            conv.draw_ahead()
+            until(lambda: len(sent) == n, "the beginning")
+        sound = voice.synthesize("A card.")
+        face.push_audio(1, 0, sound, 0.0)
+        self.assertEqual([t for t, _ in sent], [b"Y", b"Y", b"A", b"A"])
+        self.assertEqual(sent[0][1][20:], sent[2][1][8:])  # exactly the sound with which that answer begins
+        self.assertEqual(sent[0][1][:20].hex(), face.name_of("am_michael", "A card.", sound))
 
 
 class Lead(unittest.TestCase):

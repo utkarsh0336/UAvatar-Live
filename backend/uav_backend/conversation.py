@@ -247,6 +247,7 @@ class Conversation:
         # Caller audio of a turn cancelled before Nancy said anything (the caller kept talking after a
         # pause): it is transcribed again together with the next utterance, so no words are lost.
         self.carry_audio: tuple[np.ndarray, int] | None = None
+        self.drawn: set[str] = set()  # cards whose beginning the face server has (draw_ahead)
         self.sent_ahead = 0  # up to this sample the ear at the GPU has the line that he is saying
         self.spec_dropped = 0  # speculative turns dropped because the caller kept talking
         self.presence_sent: str | None = None
@@ -1017,8 +1018,20 @@ class Conversation:
         if self.brain and hasattr(self.local_tts, "release"):
             self.local_tts.release(self, seconds) if seconds and not self.closed else self.local_tts.hold(self)
 
+    def draw_ahead(self) -> None:
+        """While the caller speaks the face server has nothing to draw, so it draws the beginning of one more card that lies ready here. Only where it keeps them."""
+        face, voice = self.avatar, self.local_tts
+        if not (self.brain and getattr(face, "can_keep", False) and hasattr(voice, "kept")):
+            return
+        with voice.lock:
+            text, small = next(((t, s) for t, s in voice.kept.items() if t not in self.drawn and len(s) >= 28 * 960), (None, None))
+        if text is not None:
+            self.drawn.add(text)
+            threading.Thread(target=lambda: face.draw_ahead(face.name_of(voice.voice, text, small), small.astype(np.float32) / 32767), daemon=True, name="draw-ahead").start()
+
     def on_speech_start(self, sample: int) -> None:
         self.voice_idle(0)
+        self.draw_ahead()
         self.utter_start_sample = max(self.audio_start_sample, sample - int(PRE_ROLL_S * 16000))
         self.onset_near_nancy = self.state == "speaking" or now() - self.spoke_until < ECHO_WINDOW_S
         with self.lock:
@@ -1819,9 +1832,10 @@ class Conversation:
                 continue
             pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
             first, early = begins and seq == 0, None
+            known = {"begin": self.avatar.name_of(self.local_tts.voice, chunk, audio)} if first and self.brain and getattr(self.avatar, "can_keep", False) else {}
             if first and self.brain and not turn.committed.is_set() and getattr(self.avatar, "can_hold", False):
                 early = self.avatar  # the face draws already while it is not sure yet that the caller has finished; drop_speculative cancels it
-                early.begin_turn(turn.turn_id, turn.emotion, hold=True)
+                early.begin_turn(turn.turn_id, turn.emotion, hold=True, **known)
                 early.push_audio(turn.turn_id, seq, audio, pts)
             if first and not self.await_commit(turn):
                 if early:
@@ -1839,7 +1853,7 @@ class Conversation:
                     motion(turn.turn_id, turn.emotion,
                            choose_cue(turn.user_text, stage, self.meeting.preview(turn.user_text)))
                 elif not early:
-                    self.avatar.begin_turn(turn.turn_id, turn.emotion)
+                    self.avatar.begin_turn(turn.turn_id, turn.emotion, **known)
                 self.set_state("speaking")
                 turn.m["first_audio_sent"] = now()
                 if self.visit:
