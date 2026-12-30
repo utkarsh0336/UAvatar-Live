@@ -27,17 +27,31 @@ class Topic:
 
 
 def parse(line: str, products) -> Topic | None:
-    """None: not the strict form, or a product, field or refusal that does not exist."""
-    m = _LINE.fullmatch(line.strip())
+    """None: not the form, or a product or refusal that does not exist. A small model sometimes forgets the field, quotes the words or repeats the form: that is understood."""
+    line = " ".join(re.sub(r"<[a-z ]+>|[\"“”]", " ", line).split())
+    m = _LINE.fullmatch(line)
     if not m:
-        return None
+        return _loose(line, products)
     if m["unknown"]:
         return Topic("unknown")
     if m["refuse"]:
         return Topic("refuse", field=m["refuse"]) if m["refuse"] in REFUSE else None
-    if m["field"] not in FIELDS or m["product"] not in ("company", "any") and m["product"] not in products:
+    if m["field"] not in FIELDS:
+        return _loose(line, products)
+    if m["product"] not in ("company", "any") and m["product"] not in products:
         return None
     return Topic("card", m["product"], m["field"], tuple(re.findall(r"[\w'-]+", m["words"])[:3]))
+
+
+def _loose(line: str, products) -> Topic | None:
+    kind, product, *rest = (line.split() + ["", ""])[:6]
+    rest = [w for w in rest if w]
+    if kind != "TOPIC" or "TALK" in line or not rest or product not in ("company", "any") and product not in products or not re.fullmatch(r"[\w .,'-]+", line):
+        return None
+    if rest[0] in REFUSE:
+        return Topic("refuse", field=rest[0])
+    field = rest.pop(0) if rest[0] in FIELDS else "company" if product == "company" else "feature"
+    return Topic("card", product, field, tuple(w.strip(".,'") for w in rest[:3]))
 
 
 def opened(stream: Iterator[str]) -> tuple[str, str]:

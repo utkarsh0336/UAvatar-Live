@@ -152,6 +152,22 @@ def queue() -> None:
     check(v2.join("z2", A[2]).code == "near" and v2.join("z3", A[3]) is None, "one address has one waiting place, others may wait beside it")
 
 
+def nobody_knows_the_address() -> None:
+    """A second proxy in front: everybody seems to come from one address inside the network. Then only the browser counts."""
+    from uav_backend.server import inside
+    check(all(map(inside, ("172.16.7.2", "10.0.0.9", "192.168.1.4", "127.0.0.1", "::ffff:172.16.7.2", "fd00::1"))) and not any(map(inside, ("203.0.113.7", "8.8.8.8", "2001:db8::1", "172.32.0.1", "", "x"))),
+          "an address inside the network of the server is not that of a visitor")
+    c = Clock()
+    v = visitors(c)
+    a = v.address("")
+    p = v.claim("anna", a)
+    p.began = c.t
+    check(a == "" and v.join("ben", a) is None and v.join("cleo", a) is None, "one calls, and two more may wait")
+    v.done(p)
+    check(v.status("ben")["type"] == "turn" and v.refusal("anna", a).code == "gap", "the next has his turn at once; the pause is only for the browser that called")
+    check(not v.addresses and not any(k.startswith("a:") for k in v.ended), "nothing is counted for an address")
+
+
 def one_address() -> None:
     c = Clock()
     v = visitors(c)
@@ -311,7 +327,7 @@ def the_clock() -> None:
     check(conv.ws.closed == (4001, "The time is over"), "one second after his goodbye the call ends, with the same reason as at 2:00")
     for name in ("live",):
         c, v, visit, conv, stt = talk()
-        conv.live_started_at = time.perf_counter() - 12
+        conv.live_started_at, conv.live_cold = time.perf_counter() - 12, True
         conv.awaiting_live, conv.live_request_id = True, "r"
         conv.live_avatar = type("A", (), {"hello": {"fake": True}})()
         conv.meet_brain("eitan")
@@ -319,7 +335,7 @@ def the_clock() -> None:
         visit.step(conv)
         check(visit.place.began is None, "video: the clock stands while the picture is prepared")
         conv.on_live_media({"request_id": "r"})
-        check(visit.place.began == c.t and v.about_s() == 12, "it starts with the first picture, and the time until then is measured")
+        check(visit.place.began == c.t and v.about_s() == 12 and v.about_s(cold=False) is None, "it starts with the first picture, and the time until then is measured")
     c, v, visit, conv, stt = talk()
     c.t += 601
     visit.step(conv)
@@ -405,8 +421,11 @@ def over_the_wire() -> None:
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "spm").mkdir()
             (Path(d) / "spm" / "cards.json").write_text(FIX.read_text("utf-8"), "utf-8")
-            s = Settings(port=0, knowledge="spm", knowledge_dir=d, public_calls=True, public_call_s=2, trust_proxy=True, visitors_file=str(Path(d) / "v.json"))
-            srv = serve(s, App(s, FakeSTT(), Mouth(), FixtureLLM(0, 0, "Yes.")))
+            s = Settings(port=0, knowledge="spm", knowledge_dir=d, public_calls=True, public_call_s=2, trust_proxy=True, visitors_file=str(Path(d) / "v.json"),
+                         public_calls_a_day=7, public_gap_s=60)
+            app = App(s, FakeSTT(), Mouth(), FixtureLLM(0, 0, "Yes."))
+            check(app.visitors.per_day == 7, "PUBLIC_CALLS_A_DAY of a server for tests is its limit")
+            srv = serve(s, app)
             port = srv.server_address[1]
             threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -443,6 +462,18 @@ def over_the_wire() -> None:
             s.live_gpu, srv.app.live_provider = "modal", type("P", (), {"name": "modal"})()
             check(ask("203.0.113.50")[0]["public_calls"]["rented_gpu"] is True, "with live video on a rented GPU the sheet says so")
             s.live_gpu, srv.app.live_provider = "none", None
+            def broken():
+                raise RuntimeError("made up")
+            _, cx = ask("203.0.113.52")
+            srv.app.live_provider = type("P", (), {"name": "modal", "m": type("M", (), {"full_by": staticmethod(broken)})()})()
+            srv.handle_error, noisy = lambda *_: None, srv.handle_error
+            try:
+                line("/ws", "203.0.113.52", cx)
+                check(False, "a call whose start broke")
+            except ConnectionError:
+                until(lambda: not srv.app.visitors.places and srv.app.active == 0, "the place of a call whose start broke")
+                check(True, "a call whose start breaks gives its place back")
+            srv.app.live_provider, srv.handle_error = None, noisy
             _, cb = ask("203.0.113.51")
             wa = line("/ws/wait", "203.0.113.50", ca)
             check(told(wa, "turn")["keep_s"] == 30, "over the wire: a free place at once")
@@ -470,7 +501,8 @@ def over_the_wire() -> None:
             check(told(wb, "turn")["keep_s"] in (29, 30), "then it is the turn of the second")
             wb.sock.shutdown(2)
             until(lambda: not srv.app.visitors.places, "the closed tab")
-            check(srv.app.active == 0, "a closed tab gives the place back at once")
+            until(lambda: srv.app.active == 0, "the end of the call is counted")
+            check(True, "a closed tab gives the place back at once")
             check(ask("203.0.113.50", ca)[0]["public_calls"]["refused"]["code"] == "gap", "the first has to wait a minute")
             check("203.0.113" not in "\n".join(log) + (Path(d) / "v.json").read_text("utf-8"), "no address in the log, none on the disk")
             cost = [json.loads(x) for x in (Path(d) / "costs.jsonl").read_text("utf-8").splitlines()]
@@ -484,12 +516,13 @@ def over_the_wire() -> None:
             except ValueError as e:
                 check("KNOWLEDGE" in str(e), "public calls without approved cards: the server does not start")
         check(not load_settings(Path("__none__")).public_calls, "PUBLIC_CALLS is off unless it is set")
+        check(load_settings(Path("__none__")).public_calls_a_day == 3, "three calls a day, as the page says, unless PUBLIC_CALLS_A_DAY is set")
     finally:
         server_mod.log = old
 
 
 def main() -> int:
-    for part in (limits, midnight, cookies, queue, one_address, unused_places, private_files, kept, the_clock, page_numbers, not_cut, over_the_wire):
+    for part in (limits, midnight, cookies, queue, nobody_knows_the_address, one_address, unused_places, private_files, kept, the_clock, page_numbers, not_cut, over_the_wire):
         part()
     print(f"\n{PASSED} checks passed")
     return 0

@@ -69,7 +69,7 @@ async function join(page) {
   await button(page, "Join the call").click();
 }
 const left = async (page) => {
-  const [m, s] = (await page.locator(".vs-clock").innerText()).split(":").map(Number);
+  const [m, s] = (await page.locator(".vs-clock").innerText({ timeout: 1000 })).split(":").map(Number);
   return m * 60 + s;
 };
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -91,6 +91,15 @@ try {
   const a = await visitor(PORT, 1);
   await card(a, "Jarvis").waitFor();
   check("cards for Jarvis and Nancy", (await card(a, "Nancy").count()) === 1);
+  // What stands beside the middle card is what comes there with one step: the row is drawn before the server says who can be called.
+  const row = () => a.evaluate(() => { const t = document.querySelector(".hm-carousel__track"), r = t.getBoundingClientRect(), at = (e) => { const x = e.getBoundingClientRect(); return Math.round(x.left + x.width / 2 - r.left - r.width / 2); };
+    return [...t.children].filter((e) => getComputedStyle(e).opacity > 0.3).map((e) => [e.querySelector("h2").textContent, at(e)]).sort((x, y) => x[1] - y[1]); });
+  const beside = (await row()).filter((x) => x[1] < -20).at(-1)[0];
+  await button(a, "Previous avatar").click();
+  await a.waitForTimeout(700);
+  const inMiddle = (await row()).find((x) => Math.abs(x[1]) < 5)?.[0];
+  check("the card on the left of the first one is Jarvis, and one step to the left shows him", beside === "Jarvis" && inMiddle === "Jarvis", `${beside}, then ${inMiddle}`);
+  await button(a, "Next avatar").click();
   const says = await a.evaluate(() => [...document.querySelectorAll("#calls, .hm-ways, #faq, .hm-foot, .hm-last, #avatars")].map((e) => e.textContent).join(" "));
   check("the first page names both, the kind and the length of the call, and no code", /Choose Jarvis or Nancy/.test(says) && says.includes("live voice call of 30 seconds") && !/access code|Eitan/.test(says));
   await a.locator("#live-calls").scrollIntoViewIfNeeded();

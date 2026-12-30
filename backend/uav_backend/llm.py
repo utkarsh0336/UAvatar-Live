@@ -6,6 +6,7 @@ request header and is never logged, echoed, or returned.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -78,20 +79,21 @@ class GroqLLM:
     name = "groq"
 
     def __init__(self, api_key: str, model: str, base_url: str, reasoning_effort: str = "",
-                 max_completion_tokens: int = 400, timeout_s: float = 30.0):
+                 max_completion_tokens: int = 400, timeout_s: float = 30.0, temperature: float = 0.6):
         self._key = api_key
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.reasoning_effort = reasoning_effort
         self.max_completion_tokens = max_completion_tokens
         self.timeout_s = timeout_s
+        self.temperature = temperature
 
     def __repr__(self) -> str:  # never show the key
         return f"GroqLLM(model={self.model!r})"
 
     def build_body(self, messages: list[Message]) -> dict:
         body = {"model": self.model, "messages": messages, "stream": True,
-                "max_completion_tokens": self.max_completion_tokens, "temperature": 0.6}
+                "max_completion_tokens": self.max_completion_tokens, "temperature": self.temperature}
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
         return body
@@ -118,7 +120,8 @@ class GroqLLM:
                 detail = json.loads(e.read().decode("utf-8", "replace")).get("error", {}).get("message", "")
             except Exception:
                 pass
-            raise LLMError(f"Groq HTTP {e.code}: {detail[:200]}") from None
+            which = re.search(r"\((?:RPM|RPD|TPM|TPD)\)[^.]*", detail)  # which of the limits, first: the log shows only the beginning
+            raise LLMError(f"Groq HTTP {e.code}: {which[0] + '; ' if which else ''}{detail[:200]}") from None
         except urllib.error.URLError as e:
             raise LLMError(f"Groq unreachable: {e.reason}") from None
         try:
@@ -242,5 +245,6 @@ def make_llm(settings) -> LLM:
                        settings.groq_reasoning_effort, min(400, settings.groq_max_completion_tokens), timeout_s=12)
     if settings.llm_provider == "groq":
         return GroqLLM(settings.groq_api_key, settings.groq_model, settings.groq_base_url,
-                       settings.groq_reasoning_effort, settings.groq_max_completion_tokens)
+                       settings.groq_reasoning_effort, settings.groq_max_completion_tokens,
+                       temperature=0.1 if settings.knowledge else 0.6)  # with cards it names a topic: the same question gets the same answer
     raise ValueError(f"unknown LLM_PROVIDER {settings.llm_provider!r}")

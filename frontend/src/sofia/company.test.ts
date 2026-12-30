@@ -20,9 +20,34 @@ test("questions about a company go to the server, those about this page do not",
   assert.equal(goes("What is Planobix?", ["unknown_1"], { openQuestion: true }), true);
   assert.equal(goes("What is your phone number?", ["unsure_live"]), true);
   assert.equal(goes("And how much does it cost?", ["price_1"], {}, true), true);
+  assert.equal(goes("is there a trial", ["demo"], {}, true), true);
+  assert.equal(goes("is there a trial", ["demo"]), true); // a company has one
+  assert.equal(goes("is this a demo", ["demo"]), false);
   assert.equal(goes("How much does UAvatar cost?", ["price_1"]), false);
   assert.equal(goes("Is talking to you free?", ["free"]), false);
   assert.equal(goes("Who is Nancy?", ["nancy_1"]), false);
   assert.equal(goes("I want to die", ["crisis_live"]), false);
   assert.equal(goes("go on", ["goon_1"], { resume: {} }, true), false);
+});
+
+test("who names a product gets no line about this page", () => {
+  const names = new Set(["corvane", "corvane cannula", "drip line", "planobix"]);
+  const goes = (t: string, play: string[], live = false) => asksCompany(t, protect(t), { play }, live, names);
+  assert.equal(goes("What colour is the 18 gauge Corvane?", ["colour"]), true); // not her favourite colour
+  assert.equal(goes("What is the drip line made of?", ["tech"]), true); // not how her face is made
+  assert.equal(goes("Where is the data of Planobix stored?", ["privacy"]), true); // not her own privacy line
+  assert.equal(goes("What is the volume of the biggest syringe?", ["volume"]), true);
+  assert.equal(goes("Is the needle safe?", ["privacy"]), true);
+  assert.equal(goes("What is your favourite colour?", ["colour"]), false);
+  assert.equal(goes("Where is my data stored?", ["privacy"]), false);
+  assert.equal(goes("What are you made of?", ["tech"]), false);
+  assert.equal(goes("what colour is 20G", ["colour"], true), true); // after an answer of the cards
+  assert.equal(goes("what colour is 20G", ["colour"]), true); // nobody asked for hers
+  assert.equal(goes("What is your favourite colour?", ["colour"], true), false);
+  assert.equal(goes("tell me a joke", ["joke_1"], true), false);
+  assert.equal(goes("I swallowed a needle", ["crisis_live"]), false);
+  assert.equal(asksCompany("Is the Corvane good for home use?", null, { play: ["home_2"], open: "home" }, false, names), true); // no command
+  assert.equal(asksCompany("go to the home page", null, { play: ["home_2"], open: "home" }, true, names), false);
+  assert.equal(goes("What colour is the tall tube?", ["colour"]), true);
+  assert.equal(goes("Can UAvatar speak Hindi?", ["language_1"]), false);
 });

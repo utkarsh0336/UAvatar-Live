@@ -40,6 +40,7 @@ class _Conn:
         self.addr, self.timeout = (host, port), timeout
         self.sock: socket.socket | None = None
         self.lock = threading.Lock()
+        self.over = False  # the call ended while something was under way
         self.rid = 0
 
     def _open(self) -> socket.socket:
@@ -59,6 +60,7 @@ class _Conn:
 
     def call(self, typ: bytes, payload: bytes) -> tuple[bytes, bytes]:
         with self.lock:
+            self.over = False
             self._begin()
             return self._ask(typ, payload)
 
@@ -100,9 +102,18 @@ class _Conn:
                 pass
         self.sock = None
 
-    def close(self) -> None:
-        with self.lock:
+    def close(self, over: bool = True) -> None:
+        """The GPU ends after this: what is under way is not waited for, it ends with an error. `over`: the whole call ends, else it goes on without the GPU."""
+        self.over = over
+        if (s := self.sock) is not None:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            s.close()  # Windows wakes the waiting one only with this
+        if self.lock.acquire(timeout=0.2):
             self.close_locked()
+            self.lock.release()
 
 
 class _Remote:
@@ -122,8 +133,20 @@ class _Remote:
         self.log(f"remote {what} failed ({e}); using the local model"
                  + ("; remote speech off for this call" if not self.enabled else ""))
 
-    def close(self) -> None:
-        self.conn.close()
+    def open_early(self) -> None:
+        """The connection is there before the first sentence needs it: over a long way it costs several times there and back."""
+        def begin() -> None:
+            try:
+                self.conn.begin()
+            except (OSError, ValueError, struct.error):
+                pass  # the first request tries again, and tells what is wrong
+        threading.Thread(target=begin, daemon=True, name="speech-line").start()
+
+    def close(self, over: bool = True) -> None:
+        """`over=False`: only the video is gone. The local model takes the sentence or the question that is under way, and all that follows."""
+        if not over:
+            self.failures = self.max_failures
+        self.conn.close(over)
 
 
 class RemoteSTT(_Remote):
@@ -140,6 +163,8 @@ class RemoteSTT(_Remote):
                     return Transcript(d["text"], d["avg_logprob"], d["compression_ratio"], d["no_speech_prob"])
                 raise RuntimeError(json.loads(p).get("error", "error"))
             except Exception as e:  # noqa: BLE001
+                if self.conn.over:
+                    return Transcript("")  # the call is over: nobody waits for it
                 self._failed("STT", e)
         self.used_remote = False
         return self.fallback.transcribe(pcm16, sample_rate)
@@ -152,7 +177,20 @@ class RemoteTTS(_Remote):
         super().__init__(port, fallback, log, max_failures, timeout, {"voice": voice} if voice else None)
         self.voice = voice
 
+    def _laid_ready(self, text: str) -> np.ndarray | None:
+        """voices.py made this sentence here already, with the same model and the same voice: the greeting and most cards. No way there and back, no work."""
+        here = self.fallback
+        if not self.voice or getattr(here, "voice", None) != self.voice:
+            return None
+        if (pcm := getattr(here, "ready", {}).get(text)) is not None:
+            return pcm
+        small = getattr(here, "kept", {}).get(text)
+        return None if small is None else small.astype(np.float32) / 32767
+
     def synthesize(self, text: str) -> np.ndarray:
+        if (pcm := self._laid_ready(text)) is not None:
+            self.used_remote = False
+            return pcm
         if self.enabled:
             try:
                 if self.voice and (self.conn.begin() or {"voice": "af_heart"}).get("voice") != self.voice:  # an older worker has that one only
@@ -167,6 +205,8 @@ class RemoteTTS(_Remote):
                     return np.frombuffer(p[8:], "<i2").astype(np.float32) / 32768.0
                 raise RuntimeError(json.loads(p).get("error", "error"))
             except Exception as e:  # noqa: BLE001
+                if self.conn.over:
+                    return np.zeros(0, np.float32)
                 self._failed("TTS", e)
         self.used_remote = False
         return self.fallback.synthesize(text)

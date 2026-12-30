@@ -82,7 +82,8 @@ export type SessionEvent =
   | ({ type: "table" } & AnswerTable)
   | { type: "remote-media"; stream: MediaStream | null }
   | { type: "metrics"; metrics: TurnMetrics }
-  | { type: "notice"; text: string }
+  /** `stays`: the line holds until the next notice; one with an empty text takes it away. */
+  | { type: "notice"; text: string; stays?: boolean }
   | { type: "reply-state"; status: ReplyStatus | null }
   | { type: "reply-video"; showing: boolean; turnId: number; fixture: boolean; renderer: string }
   | { type: "live-avatar"; on: boolean; renderer: string; label?: string }
@@ -109,12 +110,14 @@ export interface AvatarSession {
   /** Video replies mode only: the element that plays reply clips (the call room mounts it). */
   readonly videoElement?: HTMLVideoElement | null;
   /** Live avatar canvas (benchmark wiring); shown only after the backend announces a live avatar. */
-  readonly live?: { canvas: HTMLCanvasElement; enabled: boolean } | null;
+  readonly live?: { canvas: HTMLCanvasElement; enabled: boolean; from: number; onFace: ((face: "off" | "soon" | "on") => void) | null } | null;
   getState(): CallState;
   /** Starts connecting and returns immediately; progress arrives as events. */
   connect(options: ConnectOptions): void;
   /** Must never block or throw; safe in any state, including while connecting. */
   setMicrophoneEnabled(enabled: boolean): void;
+  /** Another microphone in the same call, because the one before is gone. False: it cannot be used. */
+  setMicrophone?(track: MediaStreamTrack): boolean;
   /** Must never block or throw; idempotent. */
   end(reason?: string): void;
   /** Live video call only: retry the video, or continue by voice (explicit caller choice). */

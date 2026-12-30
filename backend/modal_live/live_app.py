@@ -1,17 +1,26 @@
 """What runs at Modal for the Live Video Call (LIVE_GPU=modal). Only a Python with the package `modal` reads this file (backend/uav_backend/modal_gpu.py starts it as a
-program of its own); the website's server never imports it. NOT TRIED AT MODAL YET: the nets and the bridge are those of trainer/gpu/modal_app.py, which ran there.
+program of its own); the website's server never imports it. It ran at Modal on 29 and 30 December 2026, started from the owner's laptop, never from a server.
+The nets and the bridge are those of trainer/gpu/modal_app.py.
 
     live_app.py live <order>          the container with the face server and the speech worker, and two ports on this machine that lead to them.
                                       It ends when its input closes; with it Modal ends the app and the container (not detached)
+    live_app.py build --yes           only the images, so that the first start does not wait for them. No GPU. `fill` builds them too
     live_app.py fill --yes            the models into the Volume, by a function without a GPU. It costs processor time and storage
     live_app.py portrait <folder> <name> --yes    <name>: the id of the avatar's profile (nancy, eitan). portrait.png, and if there are any portrait_hd.png and idle-lib/, into the Volume. Never into the image or git
 
+The settings are in the environment (UAV_LIVE_...); `python -m uav_backend.modal_gpu build|fill|portrait` gives this program those of the server, so that both mean the same image.
+
 Nets: at most one container, none kept warm, no retries, scaledown 2 seconds; Modal's time limit for every connection and for the start; and a watch in the container that ends
-it at a fixed time of the clock, also after a restart. The one address asks for a proxy token. No key is in the image or in the container.
+it at a fixed time of the clock, also after a restart. A start is paid once: the container that Modal puts in the place of a lost one loads nothing and says so.
+The one address asks for a proxy token. No key is in the image or in the container.
+
+What the start says, one JSON a line: {"live": "starting" | "waiting" | "loading" | "compiling" | "ready" | "failed", "parts": {name: seconds}}. The parts: app (Modal's list of
+functions, the files), container (asked for until it speaks), then in it unpacking, loading, compiling or warming and recording, packing, clips for the face, and beside them speech.
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import subprocess
@@ -29,6 +38,7 @@ CARD = os.environ.get("UAV_LIVE_CARD", "RTX-PRO-6000")
 CORES = float(os.environ.get("UAV_LIVE_CPU", "4"))
 MEMORY = int(float(os.environ.get("UAV_LIVE_MEMORY_GIB", "48")) * 1024)
 SECONDS = int(os.environ.get("UAV_LIVE_SECONDS", "600"))  # the longest life
+FAST = os.environ.get("UAV_LIVE_FAST", "")  # the makers' faster way of the face: "", "no-fp8" or "all" (fh_stream_server.py --fast)
 PORTS = {"face": 8790, "speech": 8792}
 BIG = Path("/big")  # the Volume
 HEAD, EAR = ("Soul-AILab/SoulX-FlashHead-1_3B", "74d81686a7bd750b276ec1ade295bc4077c5868a"), ("facebook/wav2vec2-base-960h", "22aad52d435eb6dbaf354bdad9b0da84ce7d6156")
@@ -54,22 +64,30 @@ volume = modal.Volume.from_name("uavatar-live-models", create_if_missing=True, v
 NETS = dict(max_containers=1, scaledown_window=2, retries=0)
 
 
-def _image() -> modal.Image:
-    """The two Pythons of benchmark/flashhead/pod/setup_eval.sh (they ran on a rented RTX 4090 with the Lite model), then our own code last."""
+def _image(fast: str = FAST) -> modal.Image:
+    """The two Pythons of benchmark/flashhead/pod/setup_eval.sh (they ran on a rented RTX 4090 with the Lite model), then our own code last.
+    `fast`: the Python of the face is then the one that was measured, trainer/requirements-face-fast.txt: torch 2.9.1, because vLLM 0.14.0 was built for it, and that vLLM is the
+    last one with the 8 bit under the name that the makers' code asks for. Also for "no-fp8": its 26.3 pictures a second were measured with this torch, not with 2.7.1.
+    flash-attn, xfuser and mediapipe are not in it; the face server puts empty ones in their place."""
     flash = "https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.0.post2/flash_attn-2.8.0.post2+cu12torch2.7cxx11abiFALSE-cp312-cp312-linux_x86_64.whl"
     pip = "bin/python -m pip install --quiet --disable-pip-version-check"
     image = (modal.Image.debian_slim(python_version="3.12").apt_install("git", "curl", "libgl1", "libglib2.0-0", "libgomp1")
-             .run_commands(f"git clone --quiet {CODE[0]} /opt/face && git -C /opt/face checkout --quiet {CODE[1]}",
-                           "python -m venv /opt/face-env",
-                           f"/opt/face-env/{pip} torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128",
-                           f"/opt/face-env/{pip} '{flash}'",
-                           "sed -e /mediapipe/d -e /gradio/d -e /nvidia-nccl/d -e /xfuser/d /opt/face/requirements.txt > /opt/face-requirements.txt",
-                           f"/opt/face-env/{pip} -r /opt/face-requirements.txt xfuser==0.4.3 attrs",
-                           f"/opt/face-env/{pip} --no-deps mediapipe==0.10.21 && /opt/face-env/{pip} absl-py flatbuffers sounddevice 'protobuf<5' matplotlib")
-             .add_local_file(REPO / "benchmark/musetalk/pod/requirements-speech.txt", "/opt/requirements-speech.txt", copy=True)
+             .run_commands(f"git clone --quiet {CODE[0]} /opt/face && git -C /opt/face checkout --quiet {CODE[1]}", "python -m venv /opt/face-env"))
+    if fast:
+        image = (image.add_local_file(REPO / "trainer/requirements-face-fast.txt", "/opt/requirements-face-fast.txt", copy=True)
+                 .run_commands(f"/opt/face-env/{pip} -r /opt/requirements-face-fast.txt"))
+    else:
+        image = image.run_commands(f"/opt/face-env/{pip} torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128",
+                                   f"/opt/face-env/{pip} '{flash}'",
+                                   "sed -e /mediapipe/d -e /gradio/d -e /nvidia-nccl/d -e /xfuser/d /opt/face/requirements.txt > /opt/face-requirements.txt",
+                                   f"/opt/face-env/{pip} -r /opt/face-requirements.txt xfuser==0.4.3 attrs",
+                                   f"/opt/face-env/{pip} --no-deps mediapipe==0.10.21 && /opt/face-env/{pip} absl-py flatbuffers sounddevice 'protobuf<5' matplotlib")
+    image = (image.add_local_file(REPO / "benchmark/musetalk/pod/requirements-speech.txt", "/opt/requirements-speech.txt", copy=True)
              .run_commands("python -m venv /opt/speech-env", f"/opt/speech-env/{pip} torch==2.7.1 --index-url https://download.pytorch.org/whl/cu128",
                            f"/opt/speech-env/{pip} -r /opt/requirements-speech.txt", "/opt/speech-env/bin/python -m pip uninstall --quiet -y onnxruntime || true",
                            f"/opt/speech-env/{pip} --force-reinstall --no-deps onnxruntime-gpu==1.23.2"))
+    # the pictures as one H.264 stream (--wire h264). Last, so that the large parts above stay as they are. Without x264 the build ends here, where no card costs anything
+    image = image.run_commands(f"/opt/face-env/{pip} av==19.0.2", "/opt/face-env/bin/python -c \"import av; av.CodecContext.create('libx264', 'w')\"")
     for name in ("benchmark/flashhead/pod/fh_stream_server.py", "benchmark/flashhead/pod/detail_hd.py", "benchmark/musetalk/pod/speech_worker.py"):
         image = image.add_local_file(REPO / name, f"/repo/live/{Path(name).name}")
     for name in ("__init__.py", "speech.py"):
@@ -121,8 +139,17 @@ def programs() -> dict[str, tuple[list[str], str]]:
     if not (who / "portrait.png").is_file():
         raise RuntimeError("the portrait is not in the Volume")
     face = ["/opt/face-env/bin/python", "/repo/live/fh_stream_server.py", "--model-type", "pro", "--code", "/opt/face", "--ckpt", str(BIG / "face"), "--wav2vec", str(BIG / "ear"),
-            "--image", str(who / "portrait.png"), "--av-shift", "2", "--port", str(PORTS["face"]),
+            "--image", str(who / "portrait.png"), "--av-shift", "2", "--port", str(PORTS["face"]), "--overlap",
+            "--threads", str(max(4, int(2 * CORES) - 2)),  # Modal's core has two threads
+            "--jpeg-q", "85",  # 6.5 megabits a second to the server instead of 9.2 at 92 (measured on a film of this face)
+            "--cache-idle-chunks", "4",  # only for an avatar without listening clips: 4.5 s of his own silence, so that the card is free while he listens
             "--avatars", str(BIG / "portraits")]  # a call may choose another one: no new container
+    if os.environ.get("UAV_LIVE_WIRE") == "h264":
+        face += ["--wire", "h264"]  # about 1 megabit a second; without H.264 in this Python the server says so and sends JPEG
+    if FAST:
+        face += ["--fast", FAST]
+    if os.environ.get("UAV_LIVE_KEEP") == "1":
+        face += ["--compiled", str(BIG / "compiled")]
     if (who / "portrait_hd.png").is_file():
         face += ["--hd-ref", str(who / "portrait_hd.png")]
     if (who / "idle-lib/index.json").is_file():
@@ -133,27 +160,61 @@ def programs() -> dict[str, tuple[list[str], str]]:
 
 
 class State:
-    """What the bridge tells the server: loading, ready, or failed with the last lines of the program."""
+    """What the bridge tells the server: loading, compiling, ready, or failed with the last lines of the program; and the seconds of every part that is over."""
 
     def __init__(self) -> None:
         self.ready: set[str] = set()
-        self.problem = ""
+        self.problem, self.now = "", ""
+        self.parts: dict[str, float] = {}
 
     def said(self) -> dict:
-        return {"live": "failed", "problem": self.problem} if self.problem else {"live": "ready" if self.ready >= set(PORTS) else "loading"}
+        if self.problem:
+            return {"live": "failed", "problem": self.problem}
+        return {"live": "ready" if self.ready >= set(PORTS) else "compiling" if self.now == "compiling" else "loading", "parts": dict(self.parts)}
 
 
 STATE = State()
 
 
-def follow(name: str, program: subprocess.Popen, word: str, state: State) -> None:
+def follow(name: str, program: subprocess.Popen, word: str, state: State, packed=lambda: None, clock=time.monotonic) -> None:
+    """The log of one program. The face says "STEP <part>" when a part begins; the other one is one part with its own name. `packed`: a new pack is written."""
     last: list[str] = []
+    part, since = "loading" if name == "face" else name, clock()
     for line in program.stdout:
         print(f"{name}: {line}", end="", flush=True)
         last = [*last[-3:], line.strip()[:200]]
-        if word in line:
-            state.ready.add(name)
+        step = line.partition(" STEP ")[2].strip()
+        if name not in state.ready and (step or word in line):
+            state.parts[part] = round(state.parts.get(part, 0) + clock() - since, 1)
+            if part == "packing":
+                packed()
+            part, since = step, clock()
+            if step:
+                state.now = step
+            else:
+                state.ready.add(name)
     state.problem = state.problem or f"{name} ended ({program.wait()}): {' | '.join(last)}"
+
+
+def commit() -> None:
+    """Modal also writes by itself every few seconds; this is for a container that ends the next moment."""
+    try:
+        volume.commit()
+    except Exception as e:  # noqa: BLE001 - the call goes on; the next start compiles again at the worst
+        print(f"the Volume was not written: {type(e).__name__}", flush=True)
+
+
+def first_time(start: str, book: Path) -> bool:
+    """False when this start was here before: Modal took its container away and gives the work to a new one (its guide to preemption; it cannot be turned off for a GPU)."""
+    try:
+        if book.read_text("utf-8") == start:
+            return False
+    except OSError:
+        pass
+    book.parent.mkdir(parents=True, exist_ok=True)
+    book.write_text(start, "utf-8")
+    commit()
+    return True
 
 
 def watch(end_at: float, stop, clock=time.time, sleep=time.sleep) -> None:
@@ -163,7 +224,8 @@ def watch(end_at: float, stop, clock=time.time, sleep=time.sleep) -> None:
 
 
 @app.cls(image=_image(), gpu=CARD, cpu=(CORES, CORES), memory=(min(32768, MEMORY), MEMORY), timeout=SECONDS, startup_timeout=min(600, SECONDS), volumes={str(BIG): volume},
-         env={k: os.environ.get(k, "") for k in ("UAV_LIVE_END_AT", "UAV_LIVE_FACE", "UAV_LIVE_PORTRAIT", "UAV_LIVE_EAR")}, **NETS)
+         env={k: os.environ.get(k, "") for k in ("UAV_LIVE_START", "UAV_LIVE_END_AT", "UAV_LIVE_FACE", "UAV_LIVE_FAST", "UAV_LIVE_WIRE", "UAV_LIVE_KEEP", "UAV_LIVE_PORTRAIT", "UAV_LIVE_EAR",
+                                                 "UAV_LIVE_APP")} | {"UAV_LIVE_CPU": str(CORES)}, **NETS)
 @modal.concurrent(max_inputs=32)  # every TCP connection of the tunnel is one input
 class Live:
     @modal.enter()
@@ -172,12 +234,14 @@ class Live:
         threading.Thread(target=watch, args=(float(os.environ.get("UAV_LIVE_END_AT") or 0), self._end), daemon=True).start()  # no time given: it ends at once
         libs = ":".join(str(p) for p in sorted(Path("/opt/speech-env/lib").glob("python3*/site-packages/nvidia/*/lib")))  # as boot.sh: the ear looks for CUDA there
         try:
+            if not first_time(os.environ.get("UAV_LIVE_START", ""), BIG / "starts" / NAME):
+                raise RuntimeError("Modal took the container of this start away and began a second one: it is not paid twice")
             for name, (words, word) in programs().items():
+                # The face as it was measured, without expandable_segments: the card has room enough
                 p = subprocess.Popen(words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", cwd="/repo/live",
-                                     env=os.environ | {"PYTHONUNBUFFERED": "1", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"}
-                                     | ({"LD_LIBRARY_PATH": libs} if name == "speech" else {}))
+                                     env=os.environ | {"PYTHONUNBUFFERED": "1", "DO_NOT_TRACK": "1", "HF_HUB_DISABLE_TELEMETRY": "1"} | ({"LD_LIBRARY_PATH": libs} if name == "speech" else {}))
                 self.running.append(p)
-                threading.Thread(target=follow, args=(name, p, word, STATE), daemon=True).start()
+                threading.Thread(target=follow, args=(name, p, word, STATE, commit), daemon=True).start()
         except (OSError, RuntimeError) as e:
             STATE.problem = str(e)
 
@@ -260,8 +324,12 @@ def say(**what) -> None:
     print(json.dumps(what), flush=True)
 
 
-async def tunnel(address: str, ports: dict[str, int], seconds: float, ended: asyncio.Event) -> None:
-    """127.0.0.1:<port> for each name, over a WebSocket with the proxy token. It ends with `ended`, with the container, or after `seconds`."""
+TRIES = 3  # to reach the container. The trainer's bridge was once held for 191 s by one request until its container spoke, so more than a few answers "no" are a container that breaks
+
+
+async def tunnel(address: str, ports: dict[str, int], seconds: float, ended: asyncio.Event, parts: dict[str, float] | None = None) -> None:
+    """127.0.0.1:<port> for each name, over a WebSocket with the proxy token. It ends with `ended`, with the container, or after `seconds`.
+    Only the line "hold" starts a container: the ports carry nothing before it is there and after it is gone, so nothing starts a second one."""
     import aiohttp
 
     headers = {"Modal-Key": os.environ["UAV_MODAL_PROXY_KEY"], "Modal-Secret": os.environ["UAV_MODAL_PROXY_SECRET"]}
@@ -269,6 +337,8 @@ async def tunnel(address: str, ports: dict[str, int], seconds: float, ended: asy
     async with aiohttp.ClientSession(headers=headers, timeout=aiohttp.ClientTimeout(total=None, connect=900)) as http:
 
         async def carry(reader, writer, name: str) -> None:
+            if not there.is_set():
+                return writer.close()
             try:
                 async with http.ws_connect(f"{over}/tcp/{name}", max_msg_size=0, heartbeat=20) as ws:
 
@@ -289,8 +359,10 @@ async def tunnel(address: str, ports: dict[str, int], seconds: float, ended: asy
             finally:
                 writer.close()
 
+        there = asyncio.Event()
         servers = [await asyncio.start_server(lambda r, w, name=name: carry(r, w, name), "127.0.0.1", port) for name, port in ports.items()]
-        over_by, stop = time.monotonic() + seconds, asyncio.ensure_future(ended.wait())
+        asked, tries = time.monotonic(), 0
+        over_by, stop = asked + seconds, asyncio.ensure_future(ended.wait())
         try:
             while not stop.done() and time.monotonic() < over_by:  # the first call starts the container; Modal may say "not yet" for a while
                 ask = asyncio.ensure_future(http.ws_connect(f"{over}/tcp/hold", heartbeat=20))
@@ -305,10 +377,16 @@ async def tunnel(address: str, ports: dict[str, int], seconds: float, ended: asy
                     if status in (401, 403, 404):
                         say(live="failed", problem=f"the address answers {status}" + (": is the proxy token allowed?" if status != 404 else ""))
                         return
+                    tries += not isinstance(e, aiohttp.ClientConnectorError)  # no connection to Modal at all: nothing was started
+                    if tries >= TRIES:
+                        say(live="failed", problem=f"the container cannot be reached: {status or type(e).__name__}, {tries} times")
+                        return
                     say(live="waiting", status=status or type(e).__name__)
                     await asyncio.wait([stop], timeout=5)
                     continue
                 async with hold:
+                    there.set()
+                    before = (parts or {}) | {"container": round(time.monotonic() - asked, 1)}
                     while not stop.done():
                         heard = asyncio.ensure_future(hold.receive())
                         await asyncio.wait([heard, stop], timeout=max(0.1, over_by - time.monotonic()), return_when=asyncio.FIRST_COMPLETED)
@@ -318,29 +396,42 @@ async def tunnel(address: str, ports: dict[str, int], seconds: float, ended: asy
                         if heard.result().type != aiohttp.WSMsgType.TEXT:
                             say(live="failed", problem="the container closed the connection")
                             return
-                        say(**json.loads(heard.result().data))
+                        said = json.loads(heard.result().data)
+                        say(**said | ({"parts": before | said["parts"]} if "parts" in said else {}))
         finally:
+            there.clear()
             stop.cancel()
             for s in servers:
                 s.close()
 
 
-async def _live(address: str, order: dict) -> None:
+async def _live(address: str, order: dict, parts: dict[str, float]) -> None:
     ended, loop = asyncio.Event(), asyncio.get_running_loop()
-    threading.Thread(target=lambda: (sys.stdin.read(), loop.call_soon_threadsafe(ended.set)), daemon=True).start()
-    await tunnel(address, order["ports"], order["end_at"] - time.time(), ended)
+
+    def wait() -> None:
+        sys.stdin.read()
+        with contextlib.suppress(RuntimeError):  # the container ended first: the loop is closed already, and nobody waits for this word
+            loop.call_soon_threadsafe(ended.set)
+    threading.Thread(target=wait, daemon=True).start()
+    await tunnel(address, order["ports"], order["end_at"] - time.time(), ended, parts)
 
 
 def main(words: list[str]) -> int:
     if words[:1] == ["live"] and len(words) == 2:
         order = json.loads(words[1])
         say(live="starting")
+        began = time.monotonic()
         with app.run():  # not detached: if this program or its machine goes away, Modal ends the app
-            asyncio.run(_live(Live().address.get_web_url() or "", order))
+            asyncio.run(_live(Live().address.get_web_url() or "", order, {"app": round(time.monotonic() - began, 1)}))
         return 0
     if words[-1:] != ["--yes"]:
         print(__doc__)
         return 2
+    if words[0] == "build":
+        began = time.monotonic()
+        with modal.enable_output(), app.run():
+            say(built=round(time.monotonic() - began, 1), face=FAST or "as before")
+        return 0
     if words[0] == "fill":
         with app.run():
             say(gib=fill.remote())

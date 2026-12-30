@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import ast
+import contextlib
+import importlib.util
 import inspect
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -79,6 +82,22 @@ class NothingWithoutTheOwner(Driver):
         self.assertEqual((self.card.call_args.args[:3], self.card.call_args.kwargs), (("t", "fast", {"run": "fast-1", "minutes": 10.0}), {"dollars": 2.0}))
         self.avatar.assert_called_once()
         self.assertIn("an estimate", shown[0], "what it is likely to cost is said before it begins")
+
+    def test_the_second_run_needs_the_other_face_and_keeps_to_what_is_left(self) -> None:
+        book = BOOK | {"steps": [{"step": "t", "word": "fast", "dollars": 0.5, "open": False}]}
+        self.assertRaisesRegex(cloud.Refused, "other face is not ready", self.go, lambda: fast.step(lambda _: None, second=True), book, walls(fast=2.5))
+        self.assertFalse(self.card.called or self.avatar.called)
+
+        def ready() -> None:
+            jobs = cloud.folder() / "runs/fast-2/jobs"
+            jobs.mkdir(parents=True)
+            for name in fast.OTHER:
+                (jobs / name).write_bytes(b"1")
+            fast.step(lambda _: None, second=True)
+
+        self.go(ready, book, walls(fast=2.5))
+        self.assertEqual((self.card.call_args.args[2], self.card.call_args.kwargs), ({"run": "fast-2", "minutes": 10.0}, {"dollars": 2.0}))
+        self.assertEqual(self.jobs.call_args.args[0], "fast-2")
 
     def test_a_lost_driver_is_followed_and_nothing_is_sent_again(self) -> None:
         self.go(lambda: fast.step(lambda _: None), BOOK | {"steps": [{"step": "t", "word": "fast", "dollars": 2.5, "open": True}]}, walls(fast=2.5))
@@ -233,6 +252,91 @@ class InTheContainer(unittest.TestCase):
         self.assertEqual((said, order[:3], order[-1]), ({"pictures": 1}, ["compiling", "ready", "questions"], "end"))
         env = begun.call_args.kwargs["env"]
         self.assertEqual((env["TRAINER_FACE_FAST"], env["TRAINER_MEASURE_PACED"], env["TRAINER_MEASURE_QUICK"]), ("all", "1", ""))
+
+    def test_the_8_bit_is_made_inside_the_setting_of_vllm(self) -> None:
+        """The first run on a card ended here: a part of vLLM was made without vLLM's setting."""
+        now: list[str] = []
+
+        @contextlib.contextmanager
+        def set_current(setting):
+            now.append(setting.device)
+            yield
+            now.pop()
+
+        config = types.ModuleType("vllm.config")
+        config.DeviceConfig = lambda device: types.SimpleNamespace(device=device)
+        config.VllmConfig = lambda device_config: device_config
+        config.set_current_vllm_config = set_current
+        spec = importlib.util.spec_from_file_location("the_engine", REPO / "trainer/gpu/face_server/engine.py")
+        engine = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(engine)
+        with mock.patch.dict(sys.modules, {"vllm": types.ModuleType("vllm"), "vllm.config": config}):
+            with engine._setting_of_vllm(device="cpu"):
+                self.assertEqual(now, ["cpu"])
+            self.assertEqual(now, [])
+        with engine._setting_of_vllm(False):  # today's way and no-fp8 never ask for vLLM
+            self.assertEqual(now, [])
+
+    def test_practice_says_when_the_8_bit_cannot_be_made(self) -> None:
+        code = self.root / "code/flash_head"
+        code.mkdir(parents=True)
+        with mock.patch.object(store, "python", return_value=Path(sys.executable)), mock.patch.object(store, "folder", return_value=self.root):
+            self.assertIn("left_out", fast.eight_bit())
+            (code / "fp8_gemm.py").write_text("raise RuntimeError('no setting')", "utf-8")
+            with mock.patch.object(subprocess, "run", return_value=types.SimpleNamespace(returncode=1, stdout="", stderr="Traceback\nAssertionError: no setting")):
+                bad = fast.eight_bit()
+            with mock.patch.object(subprocess, "run", return_value=types.SimpleNamespace(returncode=0, stdout='a warning\n{"made": "FP8Linear", "way": "torch"}\n', stderr="")):
+                self.assertEqual(fast.eight_bit()["made"], "FP8Linear")
+        self.assertEqual(bad, {"problem": "AssertionError: no setting"})
+        self.assertIs(fast.verdict({"stand_in": True}, bad)["keeps_up"], False)
+        self.assertIsNone(fast.verdict({"stand_in": True}, {"made": "FP8Linear"})["keeps_up"])
+
+    def second(self, minutes: float = 0.1, **film) -> dict:
+        """again() with the files of this test, in a folder as in the Volume."""
+        root = self.root / "work/runs/fast-2"
+        (root / "jobs").mkdir(parents=True)
+        for name, file in zip(fast.OTHER, ("start.png", "heard.wav", "voice.wav")):
+            shutil.copyfile(self.root / file, root / "jobs" / name)
+        with mock.patch.object(live_measure, "STAND_IN", True), mock.patch.object(live_measure, "_avatar", return_value=self.root), \
+                mock.patch.object(live_measure, "sound_for", return_value=self.sounds), mock.patch.object(store, "python", return_value=Path(sys.executable)), \
+                mock.patch.object(store, "folder", return_value=self.root), mock.patch.dict(os.environ, {"TRAINER_FACE_STAND_IN": "1"}), \
+                (mock.patch.object(fast, "film", **film) if film else contextlib.nullcontext()):
+            said = fast.again(root, minutes, 2000)
+        self.assertEqual(json.loads((root / "measured.json").read_text("utf-8")), said)
+        self.assertTrue((self.root / "work/kept/face-compiled.tar").is_file())
+        return said
+
+    def test_the_second_run_films_the_other_face_first_and_then_starts_again(self) -> None:
+        said = self.second()
+        for name, made in (("other", "face-other.mp4"), ("all", "face-all.mp4")):
+            self.assertNotIn("problem", said[name], name)
+            self.assertEqual(said[name]["way"], "all")
+            self.assertTrue((self.root / "work/runs/fast-2" / made).is_file(), made)
+        self.assertEqual(len(said["all"]["halves"]), 2, "with and without questions")
+        self.assertEqual(said["all"]["late_at"], [])
+
+    def test_what_was_compiled_reaches_the_second_start_only_through_the_pack(self) -> None:
+        seen: list[tuple] = []
+
+        def film(way, paced, *files, compiled):
+            seen.append((way, paced, compiled.name, sorted(f.name for f in compiled.rglob("*")) if compiled.is_dir() else []))
+            compiled.mkdir(exist_ok=True)
+            (compiled / "kernel.bin").write_bytes(b"1")
+            return {"stand_in": True}
+
+        said = self.second(side_effect=film)
+        self.assertEqual(seen, [("all", False, "first", []), ("all", True, "second", ["kernel.bin"])])
+        self.assertEqual(said["pack"]["files"], 1)
+
+    def test_without_the_8_bit_the_second_run_goes_on_and_says_so(self) -> None:
+        said = self.second(side_effect=[{"problem": "no 8 bit"}, {"pictures": 1}, {"stand_in": True}])
+        self.assertEqual((said["without_8_bit_because"], said["other"]["way"], said["all"]["way"]), ("no 8 bit", "no-fp8", "no-fp8"))
+
+    def test_the_questions_wait_for_the_second_half(self) -> None:
+        ask = fast.Questions.__new__(fast.Questions)
+        ask.over, ask.rows, ask.quiet, waits = types.SimpleNamespace(wait=lambda s: waits.append(s) or len(waits) == 2), [], 300.0, []
+        ask._ask()
+        self.assertEqual((waits, ask.rows), ([300.0, fast.EVERY], []))
 
     def test_what_the_numbers_say(self) -> None:
         good = {"per_second": 29.0, "late_steps": 0, "steps": 536, "pictures": 15000, "sound_seconds": 600.0, "slowest": 1.01, "fast": {"fp8": 300}}

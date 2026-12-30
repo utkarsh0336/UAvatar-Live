@@ -27,7 +27,7 @@ import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -62,9 +62,17 @@ FULL = ("budget", "limits", "disabled")  # a cap or the kill switch, not a fault
 class GpuError(RuntimeError):
     """The live GPU cannot be provided right now. `code` selects the safe reason shown to the visitor."""
 
-    def __init__(self, msg: str, code: str = "provider"):
+    def __init__(self, msg: str, code: str = "provider", cap: str = ""):
         super().__init__(msg)
-        self.code = code
+        self.code, self.cap = code, cap  # cap: which limit it was, for the morning report (costs.py)
+
+
+def is_day(text: str) -> bool:
+    """A real day as YYYY-MM-DD. The last day is compared as text, so written in another way (2026-12-9, tomorrow) it would never be over."""
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -118,7 +126,7 @@ class GpuConfig:
     def limits_missing(self) -> list[str]:
         miss = [n for n in ("price_per_hr", "day_cap_usd", "month_cap_usd", "max_starts_per_day")
                 if not getattr(self, n) or getattr(self, n) <= 0]
-        return miss + ([] if self.approved_until else ["approved_until"])
+        return miss + ([] if is_day(self.approved_until) else ["approved_until"])
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -172,7 +180,13 @@ class SpendLedger:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path, self.clock = path, clock
         self.lock = threading.Lock()
-        self.pods: list[dict] = json.loads(path.read_text()) if path.is_file() else []
+        try:
+            self.pods: list[dict] = json.loads(path.read_text()) if path.is_file() else []
+            broken = not isinstance(self.pods, list) or not all(isinstance(p, dict) for p in self.pods)
+        except ValueError:
+            broken = True
+        if broken:
+            raise ValueError(f"{path.name} cannot be read, so nobody knows what was spent: no GPU starts until it is repaired")
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -191,6 +205,14 @@ class SpendLedger:
             for p in self.pods:
                 if p["id"] == pod_id and p["end"] is None:
                     p.update(kv)
+            self._save()
+
+    def ready(self, pod_id: str, seconds: float) -> None:
+        """How long the start took; only the first time counts."""
+        with self.lock:
+            for p in self.pods:
+                if p["id"] == pod_id and p["end"] is None:
+                    p.setdefault("ready_s", round(seconds, 1))
             self._save()
 
     def close(self, pod_id: str, reason: str = "") -> None:
@@ -365,9 +387,13 @@ class LivePodManager:
                     p = self.pod
                     if p is not None and call_id not in p.calls and len(p.calls) >= self.cfg.max_sessions:
                         raise GpuError("pod at session capacity", "busy")
+                    if p is not None and call_id not in p.calls:
+                        self._check_last_day()  # a container that still waits from yesterday
                     if p is None:
+                        if cancel.is_set():
+                            raise GpuError("cancelled before the start", "cancelled")
                         self._check_caps()
-                        p = self._create()
+                        p = self._create(cancel)
                     p.calls[call_id] = self.clock()
                     p.idle_since = p.deadline = None
                     self.ledger.mark(p.pod_id, deadline=None)
@@ -377,25 +403,34 @@ class LivePodManager:
             if cancel.is_set():
                 raise GpuError("cancelled while waiting for cleanup", "cancelled")
             self.sleep(1.0)
+        cold = p.phase != "ready"
         try:
             self._wait_ready(p, on_status, cancel)
         except GpuError:
             self.release(call_id)  # an abandoned or failed start falls under the normal 60 s idle rule
             raise
+        if cold:
+            self.ledger.ready(p.pod_id, self.clock() - p.created)
         return self.cfg.local_port
 
     def refused_now(self) -> str:
         """Why a cap or the kill switch would refuse a video call now (the code of the reason), else "". It changes nothing."""
+        return self._refusal()[0]
+
+    def full_by(self) -> str:
+        """Which limit that is, else ""."""
+        return self._refusal()[1]
+
+    def _refusal(self) -> tuple[str, str]:
         if self._disabled():
-            return "disabled"
-        try:
-            if self.pod is None:
-                self._check_caps()
-        except GpuError as e:
-            if e.code in FULL:
-                return e.code
-        calls_today = getattr(self, "_calls_today", None)  # only Modal counts the calls of a day
-        return "budget" if calls_today and len(calls_today()) >= self.cfg.max_calls_per_day else ""
+            return "disabled", "kill switch"
+        for check in (self._check_caps if self.pod is None else self._check_last_day, self._check_calls):
+            try:
+                check()
+            except GpuError as e:
+                if e.code in FULL:
+                    return e.code, e.cap
+        return "", ""
 
     def heartbeat(self, call_id: str) -> None:
         with self.lock:
@@ -430,22 +465,27 @@ class LivePodManager:
             p.tunnel.terminate()
 
     # ---- caps ----
+    def _check_calls(self) -> None:
+        """Only Modal counts the calls of a day."""
+
+    def _check_last_day(self) -> None:
+        if datetime.fromtimestamp(self.clock(), IST).strftime("%Y-%m-%d") > self.cfg.approved_until:
+            raise GpuError(f"spending approval expired on {self.cfg.approved_until}", "budget", "last day of the approval")
+
     def _check_caps(self) -> None:
         missing = self.cfg.limits_missing()
         if missing:
-            raise GpuError(f"spending limits not configured: {', '.join(missing)}", "limits")
-        today = datetime.fromtimestamp(self.clock(), IST).strftime("%Y-%m-%d")
-        if today > self.cfg.approved_until:
-            raise GpuError(f"spending approval expired on {self.cfg.approved_until}", "budget")
+            raise GpuError(f"spending limits not configured: {', '.join(missing)}", "limits", "a limit is not set")
+        self._check_last_day()
         d, m = self.ledger.spend_today_month()
         worst = self.cfg.price_per_hr * (self.cfg.max_pod_minutes + self.cfg.cleanup_margin_min) / 60
         if d + worst > self.cfg.day_cap_usd:
-            raise GpuError(f"daily cap: ${d:.2f} spent + up to ${worst:.2f} > ${self.cfg.day_cap_usd:.2f}", "budget")
+            raise GpuError(f"daily cap: ${d:.2f} spent + up to ${worst:.2f} > ${self.cfg.day_cap_usd:.2f}", "budget", "dollars a day")
         if m + worst > self.cfg.month_cap_usd:
             raise GpuError(f"monthly cap: ${m:.2f} spent + up to ${worst:.2f} > ${self.cfg.month_cap_usd:.2f}",
-                           "budget")
+                           "budget", "dollars a month")
         if self.ledger.starts_today() >= self.cfg.max_starts_per_day:
-            raise GpuError(f"start cap: {self.ledger.starts_today()} pods started today", "budget")
+            raise GpuError(f"start cap: {self.ledger.starts_today()} pods started today", "budget", "starts a day")
 
     # ---- lifecycle ----
     def _spec(self, name: str, pubkey: str, gpu_type: str | None = None) -> dict:
@@ -466,7 +506,7 @@ class LivePodManager:
             spec["mounts"] = {"network": [{"volumeId": c.network_volume_id, "path": "/workspace"}]}
         return spec
 
-    def _create(self) -> PodState:
+    def _create(self, cancel: threading.Event | None = None) -> PodState:
         self.gen += 1
         name = f"{POD_PREFIX}g{self.gen}-{secrets.token_hex(3)}"
         key = str(self.keygen(name))
@@ -635,6 +675,8 @@ class LivePodManager:
                 self._maybe_idle(p, "leases expired") if not p.calls else None
                 if now - p.created > self.cfg.max_pod_minutes * 60:
                     victim, why = p, f"lifetime cap {self.cfg.max_pod_minutes} min"
+                elif not p.calls and self._disabled():
+                    victim, why = p, "kill switch"  # no next caller is let in, so it waits for nobody
                 elif not p.calls and p.deadline is not None and now >= p.deadline:
                     victim, why = p, f"idle {self.cfg.idle_seconds:g}s"
                 if victim:  # fence: no new admission can reach this pod from here on

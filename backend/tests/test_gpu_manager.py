@@ -145,6 +145,16 @@ def t_zero_cost(tmp: Path) -> None:
         m2.acquire("c1", nostatus)
     except GpuError as e:
         check(e.code == "disabled" and api.creates == 0, "kill switch file: refused, no create")
+    m3 = make(tmp / "idle", clock, api)
+    m3.acquire("c1", nostatus)
+    m3.release("c1")
+    took = m3.ledger.pods[0]["ready_s"]
+    m3.acquire("c2", nostatus)
+    check(took > 0 and m3.ledger.pods[0]["ready_s"] == took, "the seconds of a start are kept in the ledger, once")
+    m3.release("c2")
+    (tmp / "idle" / "disabled").write_text("")
+    m3._reap_once()
+    check(m3.pod is None and m3.ledger.pods[0]["reason"] == "kill switch", "kill switch file: an idle pod waits for nobody")
 
 
 def t_lifecycle_60s(tmp: Path) -> None:
@@ -265,6 +275,30 @@ def t_failures(tmp: Path) -> None:
         m.acquire("c2", nostatus)
     except GpuError as e:
         check(e.code == "budget" and api.creates == 1, "daily start cap enforced")
+
+
+def t_last_day_and_ledger(tmp: Path) -> None:
+    clock = Clock()
+    api = FakeApi(clock)
+    for n, day in enumerate(("2099-1-1", "31-12-2099", "2099/12/31", "20991231", "2099-02-30", " 2099-12-31", "tomorrow")):
+        try:
+            make(tmp / f"d{n}", clock, api, approved_until=day).acquire("c1", nostatus)
+            check(False, f"a last day written as {day!r} must refuse")
+        except GpuError as e:
+            check(e.code == "limits" and api.creates == 0, f"last day {day!r}: refused before create")
+    left = threading.Event()
+    left.set()
+    try:
+        make(tmp / "left", clock, api).acquire("c1", nostatus, left)
+    except GpuError as e:
+        check(e.code == "cancelled" and api.creates == 0, "who has left already starts no pod")
+    for text in ("", '[{"id"', "{}", "[1]"):
+        (tmp / "ledger.json").write_text(text)
+        try:
+            SpendLedger(tmp / "ledger.json", clock)
+            check(False, "a damaged ledger must not count as nothing spent")
+        except ValueError as e:
+            check("ledger.json cannot be read" in str(e), f"damaged ledger {text!r}: it says so")
 
 
 def t_cancel_and_leases(tmp: Path) -> None:
@@ -444,7 +478,7 @@ def t_flashtalk_multi_gpu(tmp: Path) -> None:
 
 
 def main() -> int:
-    tests = [t_zero_cost, t_lifecycle_60s, t_concurrency, t_lost_create, t_failures, t_cancel_and_leases, t_restart,
+    tests = [t_zero_cost, t_lifecycle_60s, t_concurrency, t_lost_create, t_failures, t_last_day_and_ledger, t_cancel_and_leases, t_restart,
              t_delete_errors_and_race, t_retry_and_diagnosis, t_flashtalk_multi_gpu]
     for t in tests:
         with tempfile.TemporaryDirectory() as d:

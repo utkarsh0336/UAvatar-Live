@@ -5,7 +5,7 @@ import { callLine, contactParts, sheetLines } from "./visit";
 import "./visit.css";
 
 /** The avatars that any visitor may call. */
-export function VisitCards({ avatars, video, callS, onCall }: { avatars: AvatarProfile[]; video: boolean; callS: number; onCall: (id: string) => void }) {
+export function VisitCards({ avatars, video, callS, onCall }: { avatars: AvatarProfile[]; video: (id: string) => boolean; callS: number; onCall: (id: string) => void }) {
   return (
     <ul className="vs-cards">
       {avatars.map((a) => (
@@ -16,7 +16,7 @@ export function VisitCards({ avatars, video, callS, onCall }: { avatars: AvatarP
           </div>
           <div className="vs-card__text">
             <h3>{a.name}</h3>
-            <p>{callLine(video, callS)}</p>
+            <p>{callLine(video(a.id), callS)}</p>
             <button type="button" className="hm-btn hm-btn--main hm-btn--large" onClick={() => onCall(a.id)}>
               Talk to {a.name}
             </button>

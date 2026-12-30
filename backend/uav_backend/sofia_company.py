@@ -6,16 +6,22 @@ from __future__ import annotations
 
 import re
 
-from .brain import _IT, _NO, _OURS, _TEAM, _YES, Brain, Said, spoken
-from .knowledge import Pack, plain
+from .brain import _HOUSE, _ALL, _IT, _NO, _OURS, _REFUSE, _TEAM, _TOLD, _TOOL, _WANTED, _YES, Brain, Said, english, spoken
+from .knowledge import _ORDINARY, Pack, plain
 from .sofia_math import number
-from .sofia_policy import BLOCK, DANGER, norm
+from .sofia_policy import ACCIDENT, BLOCK, DANGER, norm
 
 # This website, its avatars and Sofia herself: her prepared answers come first.
 OWN = re.compile(r"\b(?:u ?avatar\w*|you avatar\w*|so[fp]h?ia|nancy|noa|eitan|jarvis|this (?:page|site|website|app)|your (?:site|website|voice)|(?:talk|talking|chat|chatting|speak|speaking) (?:to|with) you)\b")
 # The page declines these by itself while there are no cards; with cards they come here, and what the core cannot answer is declined as before.
 UNSURE = re.compile(r"\b(?:founders?|founded|ceo|valuation|owners?|refund|trial period|employees|publicly listed|office|phone number|revenue|funding|headquarters|date of birth|salary|net worth|discounts?|street address|email address|medication)\b")
 _ON = re.compile(r"^(?:and|what about|how about)\b")
+
+
+def names(packs: list[Pack]) -> list[str]:
+    """What the page must know to send a question here although it has a line that sounds like it: "what colour is the 18G cannula" is not about her favourite colour."""
+    said = {n for p in packs for n in (*p.phrases, *p.company)}
+    return sorted(n for n in said if 2 < len(n) <= 40 and len(n.split()) <= 4 and n not in _ORDINARY and n not in ("water", "closed", "education", "examination", "measured", "oral", "extension") and not OWN.search(n))
 
 
 class Company:
@@ -37,23 +43,29 @@ class Company:
     def final(question: str) -> bool:
         """Danger and what nobody may ask her: no card comes before that."""
         s = re.sub(r"\bhackathons?\b", "", norm(question))  # an event, no break-in
-        return bool(DANGER.search(s) or BLOCK.search(s))
+        return bool(DANGER.search(s) or ACCIDENT.search(s) or BLOCK.search(s))
 
     def asked(self, question: str) -> bool:
         """Is this clearly a question about a company, so that no prepared line about the website may answer it?"""
-        t, m = plain(question), self.brain.memory
+        t, m = plain(english(question)), self.brain.memory
         if OWN.search(norm(question)):
             return False
         if self.last and m.offer and (_YES.match(t) or _NO.match(t)):
             return True
-        if self.last and m.product and len(t.split()) <= 10 and (_IT.search(t) or _ON.search(t)):
+        if self.last and m.product and len(t.split()) <= 10 and (_IT.search(t) or _ON.search(t) or Pack.field(t) or any(asks.search(t) for why, asks in _REFUSE if why in ("price", "stock", "delivery"))):
+            return True
+        if self.last and len(t.split()) <= 10 and (Pack.field(t) == "contact" or _TOLD.search(t) or (m.company_asked or m.ours) and _IT.search(t) or m.ours and any(x.search(t) for x, _ in _HOUSE)):  # "and the phone number", "which modules does it have", after an answer about a company
+            return True
+        if len(self.brain.packs) > 1 and _ALL.search(t):
+            return True
+        if m.open and len(t.split()) <= 7 or self.brain.shelf(t):  # she asked which product, or nobody said it yet
             return True
         return bool(_OURS.search(t) or _TEAM.search(t) or any(p.names_company(t) or p.products(t, sure=True) or p.code_in(t) for p in self.brain.packs))
 
     def answer(self, question: str) -> Said | None:
         """A card or a fixed answer; None: it is not about a company, and the rest of her answers."""
-        t = plain(question)
-        if not (self.asked(question) or self.brain.about_us(t)):
+        t = plain(english(question))
+        if not (self.asked(question) or self.brain.about_us(t) or _WANTED.search(t) or _TOOL.search(t)):
             return None
         before = self.brain.memory
         self.brain.memory = type(before)(**vars(before))

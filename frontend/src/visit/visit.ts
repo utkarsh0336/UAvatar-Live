@@ -11,9 +11,14 @@ export interface PublicCalls {
   contact: string[];
   /** The live video, and with it the caller's voice, is made on a rented computer. */
   rented_gpu?: boolean;
+  /** The avatars that are called by video, as long as `live_video` is true. Without this word: all of them. */
+  video?: string[];
   refused: Refused | null;
 }
 export type Waiting = { type: "turn"; keep_s: number } | { type: "queue"; number: number; wait_s: number } | { type: "lost" } | ({ type: "refused" } & Refused);
+
+/** Is this avatar called by video now? For the others the server has no live face, so their call is a voice call from its beginning. */
+export const byVideo = (on: boolean | undefined, calls: Pick<PublicCalls, "video"> | undefined, id: string) => !!on && (calls?.video?.includes(id) ?? true);
 
 export const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
 const some = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -27,11 +32,14 @@ export const sheetLines = (rented?: boolean) => [SHEET, ...(rented ? [SHEET_RENT
 export const callLine = (video: boolean, s: number) => `Live ${video ? "video" : "voice"} call with an AI avatar, ${s < 60 ? some(s, "second") : minutes(s)}`;
 export const queueLine = (number: number, s: number) => `You are number ${number}, about ${minutes(s)}`;
 /** Without a measured time, or when it has passed, no number is named. */
-export const readyLine = (name: string, s?: number) => (s && s > 0 ? `${name} is getting ready, about ${some(s, "second")}` : `${name} is getting ready`);
+export const readyLine = (name: string, s?: number) => (s && s > 0 ? `${name} is getting ready, about ${s < 90 ? some(s, "second") : minutes(s)}` : `${name} is getting ready`);
 
 /** Why the picture does not come. "full": a cap of the server or its switch. */
 export const noVideoLine = (name: string, code?: string) => (code === "full" ? "Video calls are full for today" : `${name}'s video can't start right now`);
 export const VOICE_NOW = "The video stopped. We go on by voice.";
+export const MIC_GONE = "Your microphone has stopped. Press its button to try again.";
+/** A microphone ended by itself (unplugged, or taken back in the browser), `ms` after it was given: ask for one again? One that ends at once would be asked for without end. */
+export const asksAgain = (ms: number) => ms > 2000;
 
 export function refusedText(r: Refused, name: string): { title: string; text: string } {
   switch (r.code) {

@@ -257,10 +257,11 @@ def bill() -> float:
 
 
 def bill_parts() -> dict[str, float]:
-    """The bill, and its part for the Volumes: storage is counted on its own (see storage())."""
+    """The bill, its part for the Volumes (storage is counted on its own, see storage()), and what Modal gives back of it: some storage is free."""
     said = _json("billing", "summary")
     parts = said.get("metered_cost_breakdown") or {}
-    return {"all": float(said["metered_cost"]), "volumes": float(parts.get("volumes", 0) or 0)}
+    free = float((said.get("adjustments") or {}).get("free_storage", 0) or 0)
+    return {"all": float(said["metered_cost"]), "volumes": float(parts.get("volumes", 0) or 0), "volumes_given_back": max(0.0, -free)}
 
 
 def stored_since(book: dict) -> dict[str, datetime]:
@@ -286,7 +287,10 @@ def storage(book: dict, rate_a_month: float, now: datetime | None = None) -> dic
 
 
 def stored_dollars(book: dict, r: dict[str, float], parts: dict[str, float]) -> float:
-    """What the Volumes cost in this month, all of it: what the bill shows (or more, it shows it late) and what is still to come."""
+    """What the Volumes cost in this month, all of it: what the bill shows (or more, it shows it late) and what is still to come.
+    Nothing while the bill itself gives all of it back (the owner's word of 29 December 2026). A bill that gives back less, or says nothing of it, counts in full."""
+    if parts["volumes"] > 0 and parts.get("volumes_given_back", 0.0) >= parts["volumes"] - 0.001:
+        return 0.0
     st = storage(book, r["storage"])
     return round(max(parts["volumes"], st["so_far"]) + st["to_come"], 3)
 

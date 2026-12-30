@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import io
+import ipaddress
 import json
 import mimetypes
 import socket
@@ -103,7 +104,8 @@ class App:
                 log("public calls: OFF, because an access code is required (ACCESS_OPEN=1 opens the calls)")
             else:
                 from .visitors import Visitors
-                self.visitors = Visitors(self.gate.key, settings.max_calls, settings.public_call_s, settings.visitors_file, settings.hosted, log=log)
+                self.visitors = Visitors(self.gate.key, settings.max_calls, settings.public_call_s, settings.visitors_file, settings.hosted,
+                                         per_day=settings.public_calls_a_day, gap_s=settings.public_gap_s, log=log)
                 log(f"public calls: ON, {settings.public_call_s} s each")
                 threading.Thread(target=self._sweep_visitors, daemon=True, name="visitors-day").start()
                 if settings.hosted and not settings.trust_proxy:
@@ -112,6 +114,8 @@ class App:
         self.costs = None
         if file := where(settings):
             self.costs = Costs(file, getattr(getattr(self.live_provider, "m", None), "ledger", None), log=log)
+            if self.visitors:
+                self.visitors.count = self.costs.count
             self.costs.run()
         elif settings.public_calls or settings.live_gpu in ("runpod", "modal"):
             log("costs: no log is kept (COSTS_FILE)")
@@ -133,7 +137,7 @@ class App:
             voice = self.voices.get(profile.voice)
             if voice is None:
                 voice = self.voices[profile.voice] = Voiced(getattr(self.tts, "tts", self.tts), profile.voice, frozenset(clean_for_speech(spoken(c.say)) for p in self.packs.values() for c in p.cards))
-        voice.lay_ready(brain.fixed_lines())
+        voice.lay_ready(brain.fixed_lines(), brain.likely)
         return brain, voice
 
     def _sweep_visitors(self) -> None:
@@ -214,6 +218,18 @@ class Line(io.RawIOBase):
         if self.room is not None:
             self.room -= n
         return n
+
+
+INSIDE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "fc00::/7", "::1/128")]
+
+
+def inside(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address.strip().split("%")[0])
+    except ValueError:
+        return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return any(ip in n for n in INSIDE if n.version == ip.version)
 
 
 class Door:
@@ -321,12 +337,12 @@ def make_handler(app: App, extra_origins: set[str]):
                 return False
             self.line.within(BODY_S)
             if settings.trust_proxy:
-                address = self._client()
-                if not self.server.door.enter(address):
+                address = self._visitor()
+                if address and not self.server.door.enter(address):
                     self.close_connection = True
                     self._json(503, {"error": "too many connections"})
                     return False
-                self.entered = address
+                self.entered = address or None
             return True
 
         def log_message(self, fmt, *args):  # quiet default access log (no query strings or headers)
@@ -349,6 +365,11 @@ def make_handler(app: App, extra_origins: set[str]):
                 if fwd:
                     return fwd.split(",")[-1].strip()  # the address our own edge proxy appended
             return self.client_address[0]
+
+        def _visitor(self) -> str:
+            """The visitor's own address, or "" when a second proxy stands in front: then everybody comes from its address inside the network, and a limit for it would hold for all."""
+            client = self._client()
+            return "" if settings.trust_proxy and inside(client) else client
 
         def _allowed(self) -> bool:
             return app.gate.allowed(self.headers.get("Cookie"))
@@ -385,13 +406,15 @@ def make_handler(app: App, extra_origins: set[str]):
             if path == "/api/access":
                 public, cookie, video = {}, None, app.live_provider is not None
                 if v := getattr(app, "visitors", None):
-                    from .live_provider import on_the_card
+                    from .live_provider import on_the_card, video_for
                     from .visitors import contact_lines, video_full
                     video = video and not video_full(app.live_provider)
                     browser = v.browser(self.headers.get("Cookie"))
                     cookie = v.cookie(browser)
-                    no = v.refusal(browser, v.address(self._client())) if browser else None
-                    public = {"public_calls": {"avatars": list(app.profiles), "call_s": v.call_s, "contact": contact_lines(app.packs.values()),
+                    no = v.refusal(browser, v.address(self._visitor())) if browser else None
+                    if no and no.code == "day":  # the page asks here before a call, so a visitor without calls left is not seen later
+                        v.refused(v.address(self._visitor()), no)
+                    public = {"public_calls": {"avatars": list(app.profiles), "video": video_for(app.live_provider, list(app.profiles)) if video else [], "call_s": v.call_s, "contact": contact_lines(app.packs.values()),
                                                "rented_gpu": video and settings.live_gpu in ("runpod", "modal") and on_the_card()["ear"],  # the sheet says where the voice goes
                                                "refused": no.told() if no else None}}
                 return self._json(200, {"required": app.gate.required, "ok": self._allowed(),
@@ -546,22 +569,25 @@ def make_handler(app: App, extra_origins: set[str]):
             if self.headers.get("Upgrade", "").lower() != "websocket" or not key:
                 return self._json(400, {"error": "expected websocket upgrade"})
             visit = conv = timer = None
+            full = ""
             if v := getattr(app, "visitors", None):
-                from .visitors import Refusal, Visit, wait_in_queue
-                browser, address = v.browser(self.headers.get("Cookie")), v.address(self._client())
+                from .visitors import Refusal, Visit, full_by, wait_in_queue
+                browser, address = v.browser(self.headers.get("Cookie")), v.address(self._visitor())
                 if self.path.split("?", 1)[0] == "/ws/wait":
                     self._upgrade(key)
                     self.close_connection = True
                     return wait_in_queue(v, WebSocket(self.connection, self.rfile), self.connection, browser, address)
                 place = v.claim(browser, address)
                 if isinstance(place, Refusal):
+                    v.refused(address, place)
                     return self._json(409, {"error": "this call cannot start now", **place.told()})
                 visit = Visit(v, place)
             with app.lock:
                 if visit is None and app.active >= settings.max_calls:
                     return self._json(409, {"error": "a call is already active"})
                 app.active += 1
-            try:
+            try:  # from here on the place is given back, whatever breaks
+                full = full_by(app.live_provider) if visit else ""
                 self._upgrade(key)
                 ws = WebSocket(self.connection, self.rfile)
                 log("call started")
@@ -594,7 +620,7 @@ def make_handler(app: App, extra_origins: set[str]):
                 if visit:
                     app.visitors.done(visit.place)
                 if conv and getattr(app, "costs", None) and (visit is None or visit.place.began is not None):
-                    app.costs.call(conv.video_s)
+                    app.costs.call(conv.video_s, conv.pictures_s, conv.asked, full)
                 with app.lock:
                     app.active -= 1
                 self.close_connection = True

@@ -205,6 +205,7 @@ class WhisperSTT:
 
 def speech_pronunciation(text: str) -> str:
     """Speech-only brand spelling; leave captions and conversation text intact."""
+    text = re.sub(r"\bAccu(?=-)", "Ackew", text)  # it would say "uh-COO"
     return re.sub(r"\bUCXO\b", "you see ex oh", text, flags=re.I)
 
 

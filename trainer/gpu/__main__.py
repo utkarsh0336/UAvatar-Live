@@ -18,7 +18,7 @@
     step speaking [--seeds 11,12] [--films s01-close,...] [--cost]    every film of the lesson, or only these; which sentences the near camera sees: trainer/gpu/speaking.py; --cost: only the estimate
     step apt --try [--cost]  the test of AptAvatar (trainer/gpu/speaking.py): the pieces that FlashTalk had, for the judges. Only with a confirmed licence and the owner's wall steps.t_apt_try.
                          First: fill speaking-films, practise apt
-    step fast [--cost]   the test of the faster live face (trainer/gpu/fast.py), only with the owner's wall steps.t_fast. First: practise fast
+    step fast [--again] [--cost]   the test of the faster live face (trainer/gpu/fast.py), only with the owner's wall steps.t_fast. First: practise fast [--again]
     films [film=seed|good|again ...] [--cameras 1|2] [--two]  after fetch speaking-lesson-01, and after this PC has repaired them (steps/speaking_finish.py): the films go into the lesson; --cameras 1: it stays on camera 1; --two: two films at a time, if 4 GB of memory are free
     practise late        the way of the late pass without a GPU
     step late --try --from speaking-try-2  the late pass (trainer/gpu/late.py): finished films once more through the whole Wan 2.2, for teeth, fingers, eyelids, hair and cloth;
@@ -198,12 +198,12 @@ def main(words: list[str]) -> int:
             if set(rest[1:]) - {"--try", "--cost"} or "--try" not in rest:  # there is only the test: it makes no film of a lesson
                 raise cloud.Refused("step apt --try [--cost]")
             _say(speaking.apt(only_cost="--cost" in rest))
-        elif word == "practise" and rest == ["fast"]:
-            _say(fast.practise())
+        elif word == "practise" and rest in (["fast"], ["fast", "--again"]):
+            _say(fast.practise(second="--again" in rest))
         elif word == "step" and rest[:1] == ["fast"]:
-            if rest[1:] not in ([], ["--cost"]):
-                raise cloud.Refused("step fast [--cost]")
-            _say(fast.step(only_cost="--cost" in rest))
+            if set(rest[1:]) - {"--again", "--cost"} or len(rest) != len(set(rest)):
+                raise cloud.Refused("step fast [--again] [--cost]")
+            _say(fast.step(only_cost="--cost" in rest, second="--again" in rest))
         elif word == "practise" and rest == ["late"]:
             _say(late.practise())
         elif word == "step" and rest[:1] == ["late"]:

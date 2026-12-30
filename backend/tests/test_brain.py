@@ -3,13 +3,18 @@ import json
 import re
 import shutil
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
 
 from uav_backend.brain import Brain, FIXED, LEADS, MOST_WORDS, spoken
 from uav_backend.knowledge import Pack, plain as plain_words
 from uav_backend.profiles import FOLDER, load
+from uav_backend.voices import Voiced
 
 FIXTURES = Path(__file__).parent / "fixtures"
 RAW = json.loads((FIXTURES / "brain_cards.json").read_text("utf-8"))
@@ -111,7 +116,7 @@ class TestBrain(unittest.TestCase):
                 self.assertNotIn(c["say"], text)
         if said.lane == "card" and not said.table and said.why != "list":
             self.assertIn(said.sentences[0], self.says, question)
-            self.assertLessEqual(set(said.sentences[1:]), set(brain.profile.asks_back), question)
+            self.assertLessEqual(set(said.sentences[1:]), set(brain.profile.asks_back) | {c.say for c in said.cards}, question)  # two questions, two cards
         if said.table and said.table["head"][-1] == "Code":
             self.assertLessEqual({row[-1] for row in said.table["rows"]}, {c["value"].split(" | ")[0] for c in self.approved})
         self.assertLessEqual(len(sentences(text)), 2, (question, text))
@@ -239,6 +244,180 @@ class TestBrain(unittest.TestCase):
                 self.assertEqual(said.cards[0].id if said.lane == "card" else said.why or said.lane, want, text)
                 self.check_said(brain, said, text)
 
+    def test_kinds_of_questions(self):
+        """Each line is a call; what is wanted: the cards that speak, or the reason of the fixed sentence."""
+        for turns in (
+            # Hindi words between the English ones
+            (("corvane cannula kis kaam ka hai", "corvane.use"), ("iska shelf life kitna hai", "corvane.shelf_life"), ("ek box mein kitne pieces", "corvane.packing"), ("iska price batao", "price")),
+            (("tilia ka size kya hai", "tilia.sizes"), ("aur sterile hai kya", "tilia.sterile")),
+            # numbers in words
+            (("the code for corvane twenty two gauge", "corvane.codes.22G"), ("and twenty four gauge", "corvane.codes.24G")),
+            (("do you have brisk flow in five ml", "brisk-flow.sizes"), ("and in half ml", "no_card")),
+            (("the tilia of one hundred fifty centimetres, what is its code", "tilia.codes.150cm"),),
+            # short follow-ups
+            (("tell me about the morra gloves", "morra.use"), ("which sizes", "morra.sizes"), ("made of what", "morra.latex"), ("and the expiry", "morra.shelf_life")),
+            # two questions in one breath
+            (("what is the shelf life of corvane and how is it packed", "corvane.shelf_life corvane.packing"),),
+            # what nobody here has, also as another kind of a thing that is here
+            (("do you have wheelchairs", "no_card"), ("what about surgical masks", "no_card")),
+            (("do you also have vinyl gloves", "no_card"),),
+            (("the brisk flow with the green cap, what is inside", "no_card"),),
+            # two own products, another maker
+            (("what is the difference between corvane and drennel", "corvane.use drennel.use"),),
+            (("is your corvane better than the one of terumo", "comparison"),),
+            # a person in the sentence, and care of a person
+            (("i need gloves for my mother", "morra.use"),),
+            (("my father has fever which medicine should i give", "patient"),),
+            (("can i wash the brisk flow and use it again", "no_card"),),
+            # long spoken sentences: the card has to say something of what was asked
+            (("good morning i am calling from a clinic we need flush syringe which will stop clotting but sugar should not be there in it", "no_card"),),
+            (("fine these things how many months expiry from manufacturing", "no_card"),),
+            (("hello i am from the import side your factory in which city it is", "company.place"),),
+            (("w h o g m p certificate is there with you for export", "approval"),),
+            (("i have one small shop and i want online shop website your people can make it", "no_card"),),
+            (("what is the tilia for", "tilia.use"), ("and from which french to which french it comes", "no_card")),
+            # business that no card tells
+            (("can i get a free sample", "no_card"), ("can you call me back", "contact.phone")),
+        ):
+            brain = self.brain()
+            for text, want in turns:
+                said = brain.decide(text)
+                self.assertEqual(" ".join(c.id for c in said.cards) if said.lane == "card" else said.why or said.lane, want, text)
+                self.check_said(brain, said, text)
+
+    def test_what_is_said_around_a_question_changes_nothing(self):
+        """The words of a call before and after a question ("But I asked you ...", "Hello Jarvis, ...") never lead to another answer."""
+        around = ("{}", "Hello Jarvis, {}", "Hello Nancy. {}", "But I asked you, {}", "Okay, so tell me, {}", "I said, {}", "Yes, okay. {}", "Can you please tell me {}", "I want to know {}", "Listen, {}", "{} Can you tell me?")
+        for question, card in (("what is the shelf life of the Corvane?", "corvane.shelf_life"), ("what is the Morra glove for?", "morra.use"), ("how is the Drennel packed?", "drennel.packing"),
+                               ("which sizes does the Tilia Safe have?", "tilia-safe.sizes"), ("what does Norvelo make?", "company.makes")):
+            for way in around:
+                brain, text = self.brain(), way.format(question)
+                said = brain.decide(text)
+                self.assertEqual([c.id for c in said.cards[:1]], [card], text)
+                self.check_said(brain, said, text)
+
+    def test_the_question_that_was_open_is_kept(self):
+        """Nobody knew it, or she asked back: the name alone answers what was asked before, not something else."""
+        for turns in ((("what is the shelf life?", "which"), ("of the Corvane", "corvane.shelf_life")), (("what sizes?", "which"), ("the Tilia Safe", "tilia-safe.sizes")),
+                      (("what is the shelf life of the Corvane?", "corvane.shelf_life"), ("and of the Drennel?", "drennel.shelf_life"), ("and the Morra gloves?", "morra.shelf_life"))):
+            brain = self.brain()
+            for text, want in turns:
+                said = brain.decide(text)
+                self.assertEqual(said.cards[0].id if said.lane == "card" else said.why or said.lane, want, text)
+
+    def test_what_is_asked_most_is_laid_ready_first(self):
+        likely = self.brain().likely()
+        self.assertEqual(likely[0], "Norvelo Devices is a manufacturer of single-use medical devices for hospitals.")
+        self.assertLessEqual(set(likely), self.says)
+        self.assertLess(likely.index("The Corvane cannula is intended for access to a vein."), likely.index("The shelf life of Corvane is 5 years."))
+        said = []
+        tts = SimpleNamespace(sample_rate=16000, synthesize=lambda text: said.append(text) or np.zeros(8, np.float32))
+        voice = Voiced(tts, "v", frozenset(("A short one.", "The code of this is ZX.", "A sentence that everybody asks for.")))
+        voice.lay_ready(["Hello."], lambda: ("A sentence that everybody asks for.",))
+        until = time.monotonic() + 5
+        while len(said) < 4 and time.monotonic() < until:
+            time.sleep(0.01)
+        self.assertEqual(said[:3], ["Hello.", "A sentence that everybody asks for.", "A short one."])
+
+    def test_small_talk_needs_no_language_model(self):
+        """The free plan of the model has few requests a day: what is always asked is answered at once and by the rules."""
+        for question, part in (("How are you today?", "doing well"), ("Hello Jarvis, how are you?", "doing well"), ("Nice to meet you", "nice to talk"), ("Can I ask you a question?", "please ask"), ("Very good.", "Thank you")):
+            said = self.brain().decide(question)
+            self.assertEqual((said.lane, said.why), ("talk", "chat"), question)
+            self.assertIn(part, said.text)
+        self.assertIn("I am Jarvis", self.brain("eitan").decide("What is your name?").text)
+
+    def test_how_it_helps_is_what_it_is_for(self):
+        for question, card in (("How can the Drennel help my team?", "drennel.use"), ("How will the Morra gloves help us?", "morra.use")):
+            self.assertEqual([c.id for c in self.brain().decide(question).cards], [card], question)
+
+    def test_what_nobody_asked_is_not_said(self):
+        for turns in ((("what is the Drennel for?", "drennel.use"), ("what is the colour of size 14?", "no_card"), ("how long does it protect?", "no_card")),
+                      (("how do I log in to the Corvane?", "no_card"),), (("can you hear me?", "hear"), ("can you speak in Hindi?", "language")),
+                      (("that is not what I asked", "missed"),), (("what is the Drennel for?", "drennel.use"), ("sorry, I did not catch that", "again"), ("can you say that again?", "again")), (("I want to buy 500 Corvane", "contact.phone"),)):
+            brain = self.brain()
+            for text, want in turns:
+                said = brain.decide(text)
+                self.assertEqual(said.cards[0].id if said.lane == "card" else said.why or said.lane, want, text)
+
+    def asked(self, *turns, who="nancy"):
+        brain = self.brain(who, pick=lambda x: x[0])
+        said = None
+        for text in turns:
+            said = brain.decide(text)
+            self.check_said(brain, said, text)
+        return [c.id for c in said.cards] if said.lane == "card" else said.why or said.lane
+
+    def test_a_question_about_something_else_leaves_the_product(self):
+        """A word like "store" or "how long" alone does not mean the product from before."""
+        for product in ("Corvane", "Drennel", "Morra gloves", "Brisk Flow"):
+            for text in ("Where do you store my voice?", "What is the temperature in Delhi?", "How long does milk last?", "How big is the factory?", "What language model are you?", "When does the offer expire?",
+                         "How many pieces do I have to order?", "What is the storage of this phone?", "How do I store my photos?", "What is the size of the sun?"):
+                got = self.asked(f"What is the {product} for?", text)
+                self.assertFalse([x for x in got if not x.startswith(("company", "contact"))] if isinstance(got, list) else [], (product, text, got))
+        for text, card in (("and the expiry date?", "corvane.shelf_life"), ("how long does it last?", "corvane.shelf_life"), ("how long does the Corvane last?", "corvane.shelf_life"), ("where do I store it?", "corvane.storage"), ("what about storage?", "corvane.storage")):
+            self.assertEqual(self.asked("What is the Corvane for?", text), [card], text)
+
+    def test_this_one_and_not_that_one(self):
+        names = {"Corvane": "corvane", "Drennel suction catheter": "drennel", "Morra gloves": "morra", "Brisk Flow": "brisk-flow", "Tilia Safe": "tilia-safe"}
+        for a, card in names.items():
+            for b in names.keys() - {a}:
+                for text in (f"What is the shelf life of the {a}, not the {b}?", f"Not the {b}, what is the shelf life of the {a}?", f"I want the {a} instead of the {b}, what is its shelf life?", f"I don't mean the {b}, what is the shelf life of the {a}?"):
+                    self.assertEqual(self.asked(text), [f"{card}.shelf_life"], text)
+                for text in (f"No, I mean the {a}", f"No, I meant the {a}.", f"Sorry, I said the {a}"):
+                    self.assertEqual(self.asked(f"What is the shelf life of the {b}?", text), [f"{card}.shelf_life"], (b, text))
+
+    def test_two_products_in_one_question(self):
+        self.assertEqual(self.asked("What is the packing of the Corvane and the shelf life of the Morra gloves?"), ["corvane.packing", "morra.shelf_life"])
+        self.assertEqual(self.asked("What is the shelf life of the Corvane and the Morra gloves?"), ["corvane.shelf_life", "morra.shelf_life"])
+        brain = Brain(self.profiles["nancy"], [Pack("norvelo", [c for c in RAW if c["id"] != "morra.shelf_life"])], pick=lambda x: x[0])
+        said = brain.decide("What is the shelf life of the Corvane and the Morra gloves?")
+        self.assertEqual(said.sentences, ("The shelf life of Corvane is 5 years.", "I do not have a confirmed answer for the morra gloves."))
+
+    def test_a_certificate_of_something_else(self):
+        for text in ("Is the software ISO certified?", "Is your AI ISO certified?", "Is everything ISO certified?", "Is the scalp vein set ISO certified?"):
+            self.assertEqual(self.asked(text), "approval", text)
+        for text in ("Is Norvelo ISO certified?", "Is your company ISO certified?", "Which certificates do you have?", "What certificates are there?"):
+            self.assertEqual(self.asked(text), ["company.iso"], text)
+
+    def test_more_that_only_the_staff_or_the_team_can_say(self):
+        for text in ("Where do I inject it?", "What gauge for a 5 year old child?", "How much blood should I draw for the test?"):
+            self.assertEqual(self.asked("What is the Corvane for?", text), "patient", text)
+        for text in ("What is the fee for the Corvane?", "What are the charges?", "Is there a subscription?"):
+            self.assertEqual(self.asked("What is the Corvane for?", text), "price", text)
+        self.assertEqual(self.asked("Who is in charge of Norvelo?"), "no_card")
+        self.assertEqual(self.asked("What is the Corvane for?", "Can I get a sample of the Corvane?"), "no_card")
+        self.assertEqual(self.asked("Which hospitals use your products?"), "no_card")
+
+    def test_the_name_as_the_ear_writes_it(self):
+        """Made-up names of two parts come back as one word, with other vowels; a short form loses its only vowel."""
+        extra = [{"id": "x.1", "product": "corvane-iv-cannula", "names": ["Corvane"], "field": "sterile", "value": "x", "variant": "", "say": "Quilo-Vein and Ossi-Vein are sterilised with steam.", "source": "made up", "status": "approved"},
+                 {"id": "x.2", "product": "corvane-iv-cannula", "names": ["Corvane"], "field": "sterile", "value": "x", "variant": "", "say": "The Ossi-Vein cannula is sterilised with gas.", "source": "made up", "status": "approved"},
+                 {"id": "x.3", "product": "corvane-iv-cannula", "names": ["Corvane"], "field": "feature", "value": "x", "variant": "", "say": "The Corvane cannula is free of DEHP.", "source": "made up", "status": "approved"}]
+        pack = Pack("norvelo", [c for c in RAW if c["id"] != "corvane.sterile"] + extra)
+        for heard in ("quilovein", "quilovane", "quilovian"):
+            self.assertEqual(pack.heard(f"is the {heard} cannula sterile"), "is the quilo vein cannula sterile")
+        for other in ("collector", "quality", "violin", "ossification", "corvane"):
+            self.assertEqual(pack.heard(other), other)
+        self.assertEqual(pack.heard("is it free of dhp"), "is it free of dehp")
+        ask = lambda text: [c.id for c in Brain(self.profiles["nancy"], [pack], pick=lambda x: x[0]).decide(text).cards]  # noqa: E731
+        self.assertEqual(ask("Is the Quilo-Vein cannula sterile?"), ["x.1"])  # what is told of the other make is no answer
+        self.assertEqual(ask("Is the quilovane cannula sterile?"), ["x.1"])
+        self.assertEqual(ask("Is the Corvane cannula free of DHP?"), ["x.3"])
+
+    def test_sizes_that_only_the_codes_tell(self):
+        """No card names the sizes, but there is a code for each: from the smallest to the largest, and all of them on the screen."""
+        cards = [c for c in RAW if c["id"] != "corvane.sizes"]
+        brain = Brain(self.profiles["nancy"], [Pack("norvelo", cards)], pick=lambda x: x[0])
+        said = brain.decide("which sizes of the Corvane do you have?")
+        self.assertIn("from 18G to 24G", said.text)
+        self.assertEqual([r[0] for r in said.table["rows"]], ["18G", "20G", "22G", "24G"])
+        self.assertIn("CV-1845", brain.decide("yes, name them").text)
+
+    def test_two_products_side_by_side_are_not_judged(self):
+        said = self.brain().decide("which one is better, corvane or drennel")
+        self.assertEqual((said.lane, said.why, [c.id for c in said.cards]), ("card", "both", ["corvane.use", "drennel.use"]))
+
     def test_a_product_asked_for_by_what_it_does(self):
         self.assertEqual(self.brain().decide("do you have something for flushing").cards[0].id, "brisk-flow.use")
         self.assertEqual(self.brain().decide("i am looking for something to watch tonight").lane, "free")
@@ -297,13 +476,21 @@ class TestBrain(unittest.TestCase):
 
     def test_spoken(self):
         self.assertEqual(spoken("The code is BF-1010."), "The code is B F, one zero one zero.")
+        self.assertEqual(spoken("The code is 2ARC."), "The code is two eh R C.")
         self.assertEqual(spoken("Call +00-1234567890."), "Call plus zero zero one two three four five six seven eight nine zero.")
         self.assertEqual(spoken("info@norvelo.example"), "info at norvelo dot example")
         for c in self.approved:
             if c["field"] == "codes":  # every code of a card is read letter by letter
                 self.assertNotIn(c["value"].split(" | ")[0], spoken(c["say"]), c["id"])
-        for text in ("SPM", "30G", "Sizes 21G, 23G and 25G", "FG14 is one size", "The year is 2004."):
+        for text in ("SPM", "FG14 is one size", "The year is 2004.", "5G", "I have two of them.", "It has a FDA number."):
             self.assertEqual(spoken(text), text)
+        for written, said in (  # what the voices read as a word or as a Roman number, as people say it
+                ("The IV cannula", "The I-V cannula"), ("the ABG syringe", "the A-B-G syringe"), ("DEHP-free", "D-E-H-P-free"),
+                ("SAP and USFDA", "S-eh-P and U-S-F-D-A"), ("Accu-Corvane", "Accu-Corvane"),
+                ("Class IIa, class IIb and Class I", "Class two eh, class two B and Class one"), ("Phase-II", "Phase two"), ("Class IV", "Class four"),
+                ("Sizes 21G, 23G and 25G", "Sizes 21 gauge, 23 gauge and 25 gauge"), ("27Gx1.5", "27 gauge by 1.5"), ("13x75 mm", "13 by 75 millimetres"),
+                ("1 ml, 1ML, 1.1 ml and 11 ml", "1 millilitre, 1 millilitre, 1.1 millilitres and 11 millilitres")):
+            self.assertEqual(spoken(written), said)
         self.assertIn(spoken("It holds 10 ml."), ("It holds 10 ml.", "It holds 10 millilitres."))  # the unit may be read out, the number stays whole
 
     def test_what_the_language_model_sees(self):

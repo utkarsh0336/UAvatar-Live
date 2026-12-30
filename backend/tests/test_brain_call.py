@@ -81,7 +81,7 @@ def main() -> int:
     text, new = answer(conv, stt, "What is the shelf life of the Brisk syringe?")
     check(text == "The Brisk syringe has a shelf life of 4 years.", "a card is said word for word")
     check(not model.calls, "a card needs no request to the language model")
-    check(tts.said[-1][0] == "am_michael", "Jarvis speaks with his own voice")
+    check(tts.said[-1][0] == "am_fenrir", "Jarvis speaks with his own voice")
     text, _ = answer(conv, stt, "And how do I store it?")
     check("dry" not in text and "confirmed answer" in text and "1234567890" in text, "a card that is not approved is not said; the contact is")
     text, new = answer(conv, stt, "What is the code?")

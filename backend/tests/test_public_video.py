@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import socket
 import tempfile
 import threading
 import time
@@ -17,6 +18,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy as np
+
 from tests.test_gpu_manager import Clock as GpuClock
 from tests.test_modal_gpu import LIMITS, FakeModal
 from tests.test_visitors import SlowTTS, kinds, talk, until, welcome
@@ -24,8 +27,10 @@ from uav_backend import costs, llm
 from uav_backend.config import Settings
 from uav_backend.conversation import Turn
 from uav_backend.gpu_manager import IST, REASONS, GpuError
-from uav_backend.live_provider import DisabledLiveProvider, ModalLiveProvider, StaticLiveProvider
+from uav_backend.live_provider import DisabledLiveProvider, ModalLiveProvider, StaticLiveProvider, video_for
 from uav_backend.modal_gpu import ModalConfig, ModalLedger, ModalManager
+from uav_backend.remote_speech import RemoteSTT, RemoteTTS
+from uav_backend.speech import Transcript
 from uav_backend.visitors import video_full
 
 
@@ -37,7 +42,7 @@ class Folder(unittest.TestCase):
         self.clock = GpuClock()
 
     def manager(self, **cfg):
-        c = ModalConfig(key_dir=str(self.dir), **{**LIMITS, **cfg}).priced()
+        c = ModalConfig(key_dir=str(self.dir), **{**LIMITS, "avatars": "nancy,eitan", **cfg}).priced()
         return ModalManager(c, FakeModal(self.clock), ModalLedger(self.dir / "ledger.json", self.clock), background=lambda f: f(), log=lambda *_: None,
                             clock=self.clock, sleep=self.clock.sleep, ready_probe=lambda *a, **k: True, start_reaper=False)
 
@@ -95,6 +100,34 @@ class Full(Folder):
         conv._live_fail("budget", "x")
         self.assertEqual((kinds(conv, "live_status")[-1]["message"], len(closed)), (REASONS["budget"], 1))
 
+    def test_no_gpu_for_an_avatar_without_a_live_face(self):
+        m = self.manager(portrait="eitan", avatars="")
+        p = ModalLiveProvider(m)
+        self.assertEqual((video_for(p, ["nancy", "eitan"]), video_for(None, ["nancy"]), video_for(StaticLiveProvider(1), ["nancy"])), (["eitan"], [], ["nancy"]))
+        c, v, visit, conv, stt = talk()
+        conv.live_provider = p
+        conv.meet_brain("nancy")
+        conv.enable_live_mode()
+        said = kinds(conv, "live_status")[-1]
+        self.assertEqual((said["state"], said["code"], m.api.starts), ("failed", "face", 0))
+
+    def test_the_first_visitor_hears_how_long_it_takes(self):
+        m = self.manager()
+        m.acquire("c1", lambda *_: None)
+        m.release("c1")
+        c, v, visit, conv, stt = talk()
+        conv.live_provider = ModalLiveProvider(m)
+        conv._live_status("allocating", "x", 500)
+        self.assertEqual(kinds(conv, "live_status")[-1].get("about_s"), round(m.usual_s()))  # from the ledger: no visitor was here before
+
+    def test_a_new_server_says_what_was_measured_elsewhere(self):
+        for told, said in ((0, None), (225, 225)):
+            c, v, visit, conv, stt = talk()
+            conv.settings.live_gpu_usual_start_s = told
+            conv.live_provider = ModalLiveProvider(self.manager())
+            conv._live_status("allocating", "x", 500)
+            self.assertEqual(kinds(conv, "live_status")[-1].get("about_s"), said)
+
 
 class Dies(Folder):
     def test_the_call_goes_on_by_voice(self):
@@ -126,6 +159,79 @@ class Dies(Folder):
         line.join(5)
         self.assertEqual(turn.chunks_sent, 3)
 
+    def stalled(self):
+        """A speech worker behind a line that stalls: it takes every request and never answers. (port, the requests)"""
+        srv, got = socket.create_server(("127.0.0.1", 0)), []
+        self.addCleanup(srv.close)
+
+        def serve(c):
+            with contextlib.suppress(OSError):
+                while b := c.recv(65536):
+                    got.append(b)
+
+        def accept():
+            with contextlib.suppress(OSError):
+                while True:
+                    threading.Thread(target=serve, args=(srv.accept()[0],), daemon=True).start()
+        threading.Thread(target=accept, daemon=True).start()
+        return srv.getsockname()[1], got
+
+    def test_the_voice_of_the_server_takes_the_sentence_that_is_under_way_at_the_gpu(self):
+        port, got = self.stalled()
+        for over in (False, True):
+            with self.subTest(call_over=over):
+                c, v, visit, conv = in_video(StaticLiveProvider(1))
+                made, sent, send = [], [], conv.ws.send_bytes
+                here = conv.local_tts = SimpleNamespace(synthesize=lambda text: made.append(text) or np.full(2400, 0.1, np.float32))
+                conv.tts = RemoteTTS(port, here, log=lambda *_: None)
+                conv.ws.send_bytes = lambda b: (sent.append(len(b) - 8), send(b))
+                with conv.lock:
+                    conv.turn_seq += 1
+                    turn = conv.turn = Turn(conv.turn_seq)
+                got.clear()
+                line = threading.Thread(target=conv.speak_stream, args=(turn, None), kwargs={"sentences": iter(["One.", "Two.", "Three."])})
+                line.start()
+                until(lambda: got, "the request at the worker")
+                began = time.monotonic()
+                if over:  # nobody waits for a word any more
+                    conv.closed = True
+                    turn.cancel.set()
+                conv._drop_live("gone")
+                line.join(5)
+                self.assertLess(time.monotonic() - began, 3)
+                self.assertEqual((made, sent), ([], []) if over else (["One.", "Two.", "Three."], [4800] * 3))
+
+    def test_the_ear_of_the_server_takes_the_question_that_is_under_way_at_the_gpu(self):
+        port, got = self.stalled()
+        c, v, visit, conv = in_video(StaticLiveProvider(1))
+        heard = []
+        here = conv.local_stt = SimpleNamespace(transcribe=lambda *a, **k: heard.append(1) or Transcript("What sizes does the Brisk Flow come in?", -0.2, 1.0, 0.01))
+        conv.stt = RemoteSTT(port, here, log=lambda *_: None)
+        conv.start_turn(np.random.default_rng(1).normal(0, 0.1, 32000).astype(np.float32), time.perf_counter(), voiced_ms=1500)
+        turn = conv.turn
+        until(lambda: got, "the question at the worker")
+        conv._drop_live("gone")
+        until(lambda: turn.audio_done, "the answer")
+        self.assertEqual((len(heard), turn.user_text), (1, "What sizes does the Brisk Flow come in?"))
+        self.assertIn("3 ml, 5 ml and 10 ml", [m["text"] for m in kinds(conv, "caption") if m["speaker"] == "avatar"][-1])
+
+    def test_a_full_disk_in_a_start_is_told_and_holds_no_gpu(self):
+        for public in (True, False):
+            with self.subTest(public=public):
+                m = self.manager(idle_seconds=0)
+                c, v, visit, conv, stt = talk()
+                conv.live_provider = ModalLiveProvider(m)
+                conv.meet_brain("eitan")
+                if not public:
+                    conv.visit = None
+                with patch.object(m.ledger, "ready", side_effect=OSError(28, "No space left on device")):
+                    conv.enable_live_mode()
+                    until(lambda: any(m["state"] == "failed" for m in kinds(conv, "live_status")), "the word for the caller")
+                self.assertEqual(kinds(conv, "live_status")[-1]["message"], REASONS["provider"])
+                until(lambda: m.pod is None and not m.api.up, "the lease")
+                self.assertEqual(m.api.starts, 1)
+                conv.closed = True
+
     def test_a_call_that_is_not_public_keeps_its_choice(self):
         c, v, visit, conv = in_video(StaticLiveProvider(1))
         conv.visit = None
@@ -143,6 +249,23 @@ class Dies(Folder):
         conv._drop_live("gone")
         self.assertEqual(kinds(conv, "live_status")[-1]["state"], "failed")
         self.assertEqual((m.pod, m.api.up, visit.place.began), (None, [], None))
+
+
+class Words(unittest.TestCase):
+    def test_the_browser_never_reads_the_words_of_the_language_model_s_provider(self):
+        c, v, visit, conv, stt = talk()
+        said, conv.log = [], lambda text: said.append(text)
+        conv.visit, stt.text = None, "Tell me about the weather."
+
+        def refuse(*_):
+            raise llm.LLMError("Groq HTTP 429: (TPD): Limit 1000, Used 999; organization org_madeup")
+        conv.llm = SimpleNamespace(name="groq", model="x", stream=refuse)
+        self.assertIsNone(conv.brain)
+        conv.start_turn(np.random.default_rng(1).normal(0, 0.1, 32000).astype(np.float32), time.perf_counter(), voiced_ms=1500)
+        until(lambda: kinds(conv, "error"), "the error")
+        self.assertEqual(kinds(conv, "error")[-1]["message"], "The answer could not be made. Please ask again.")
+        self.assertNotIn("org_madeup", json.dumps(conv.ws.sent))
+        self.assertTrue(any("429" in line for line in said))
 
 
 class Log(Folder):

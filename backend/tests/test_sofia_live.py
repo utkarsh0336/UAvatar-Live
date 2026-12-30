@@ -93,6 +93,74 @@ class TestSofia(unittest.TestCase):
         for x in (*a, *b):
             x.close()
 
+    def test_only_sentences_of_the_cards_are_kept(self):
+        from uav_backend import sofia_live
+        from uav_backend.knowledge import Pack
+        from uav_backend.profiles import load
+        cards = json.loads((Path(__file__).parent / "fixtures" / "brain_cards.json").read_text("utf-8"))
+        s, made = Service(), []
+        s.answers = Answers(load(kind="guide")["sofia"], [Pack("norvelo", cards)])
+        s.known = s.answers.own_sentences()
+        s.speaker = SimpleNamespace(render=lambda r, text, company: made.append(text) or {"text": text})
+        first = list(s.answers.first_sentences())
+        self.assertIn(" ".join(s.answers.stream(Fake(), "What does Norvelo make?", [])), first)
+        self.assertTrue(any("The Norvelo Devices team" in line for line in first), first)
+        self.assertLessEqual(set(first), s.known)
+        for text in (*first, *first, "My name is Asha.", "My name is Asha."):
+            self.assertEqual(s.say(Settings(), Request(""), text), {"text": text})
+        self.assertEqual(made, [*first, "My name is Asha.", "My name is Asha."])
+        self.assertEqual(list(s.spoken), first)
+        with patch.object(sofia_live, "KEPT", 2):
+            s.say(Settings(), Request(""), next(c.say for c in s.answers.packs[0].cards if c.say not in first))
+        self.assertEqual(len(s.spoken), 2)
+
+    def test_the_folder_with_spoken_sentences(self):
+        import tempfile
+        from uav_backend.knowledge import Pack
+        from uav_backend.profiles import load
+        cards = json.loads((Path(__file__).parent / "fixtures" / "brain_cards.json").read_text("utf-8"))
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Settings(sofia_spoken_dir=str(Path(folder) / "spoken"), sofia_per_minute=9)
+
+            def service(made):
+                s = Service(settings)
+                s.answers = Answers(load(kind="guide")["sofia"], [Pack("norvelo", cards)])
+                s.known = s.answers.own_sentences()
+                s.speaker = SimpleNamespace(render=lambda r, text, company: made.append(text) or {"text": text, "audio": "x"})
+                return s
+            made, again = [], []
+            first = service(made)
+            with patch("builtins.print"):
+                first.lay(settings)
+            self.assertIn("The shelf life of Corvane is 5 years.", made)
+            self.assertEqual(len(made), len(set(made)))
+            second = service(again)
+            with patch("builtins.print"):
+                second.lay(settings)
+            self.assertEqual(second.say(settings, Request(""), "The shelf life of Corvane is 5 years.")["audio"], "x")
+            self.assertEqual(again, [])  # all of it lay there
+            second.file("Tilia is packed in cartons of 200 pieces.").write_text("{broken", "utf-8")
+            second.spoken.clear()
+            second.say(settings, Request(""), "Tilia is packed in cartons of 200 pieces.")
+            second.say(settings, Request(""), "My name is Asha.")
+            self.assertEqual(again, ["Tilia is packed in cartons of 200 pieces.", "My name is Asha."])
+            self.assertFalse(second.file("My name is Asha.").exists())
+            self.assertEqual([second.admit("tab", 0) for _ in range(10)], [True] * 9 + [False])
+
+    def test_ready_once_and_never_beside_a_call(self):
+        said = []
+        for active, expected in ((0, ["a", "b"]), (1, [])):
+            s, app = Service(), SimpleNamespace(settings=Settings(), active=active)
+            s.answers = SimpleNamespace(packs=[1], first_sentences=lambda: iter(["a", "b"]))
+            s.speaker = SimpleNamespace(render=lambda r, text, company: r.check() or said.append(text))
+            said.clear()
+            s.ready(app)
+            s.ready(app)
+            for t in threading.enumerate():
+                if t.name == "sofia-ready":
+                    t.join(5)
+            self.assertEqual(said, expected)
+
     def test_local_settings_stay_here(self):
         root = Path(__file__).resolve().parents[2]
         if not (root / ".git").exists():

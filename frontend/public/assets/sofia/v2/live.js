@@ -9,8 +9,9 @@ export async function available() {
   try {
     const response = await post({ probe: true }, AbortSignal.timeout(2500));
     const says = response.ok && await response.json();
-    return { live: says?.live === true, cards: says?.live === true && says.cards === true };
-  } catch { return { live: false, cards: false }; }
+    const cards = says?.live === true && says.cards === true;
+    return { live: says?.live === true, cards, names: new Set(cards && Array.isArray(says.names) ? says.names : []) };
+  } catch { return { live: false, cards: false, names: new Set() }; }
 }
 
 export async function receive(question, history, signal, append) {
@@ -49,25 +50,43 @@ export function needsAnswer(t, plan, previousLive) {
   return broad && !aboutSite && t.trim().split(/\s+/).length >= 4;
 }
 
+// Does the visitor name a product or a company of the cards?
+function namesOne(s, names) {
+  const words = s.replace(/[^a-z0-9]+/g, ' ').trim().split(' ');
+  for (let n = 1; n <= 4; n++) for (let i = 0; i + n <= words.length; i++) {
+    const gram = words.slice(i, i + n).join(' ');
+    if (names.has(gram) || names.has(gram.replace(/s$/, '')) || names.has(gram + 's')) return true;
+  }
+  return false;
+}
+const OWN = /\b(u ?avatar\w*|you avatar\w*|so[fp]h?ia|nancy|noa|eitan|jarvis|teachers?|this (page|site|website|app)|(talk|talking|chat|chatting) (to|with) you)\b/;
+const GOODS = /\b(syringes?|needles?|cannulas?|catheters?|gloves?|gowns?|drapes?|diapers?|masks?|vaccines?|bandages?|(blood|feeding|infusion|transfusion) (tubes?|sets?|bags?)|gauge|hospitals?|clinics?|nurses?|patients?|factory|softwares?|crm|erp|whatsapp|book an? demo)\b/;
+
 // Only while the server has fact cards of companies: which questions go there although this page has a line of its own.
 // The server sends the name of a prepared line back when the question was about this website after all.
-export function asksCompany(t, guard, plan, previousLive) {
-  if (guard === 'crisis_live' || guard === 'safe_live' || plan.open || plan.resume || plan.end || plan.move || plan.listen || t.length > 300) return false;
+export function asksCompany(t, guard, plan, previousLive, names = new Set()) {
+  if (guard === 'crisis_live' || guard === 'safe_live' || t.length > 300) return false;
+  const s = t.toLowerCase(), own = OWN.test(s);
+  if (!own && namesOne(s, names)) return true; // before her commands: "is the syringe for home use" does not open the home page
+  if (!own && previousLive && plan.open && /\b(it|they|them)\b/.test(s) && !/\b(you|open|show|go)\b/.test(s)) return true;
+  if (plan.open || plan.resume || plan.end || plan.move || plan.listen) return false;
   if (guard === 'unsure_live' || guard === 'advice_live') return true;
-  const s = t.toLowerCase();
-  if (/\b(u ?avatar\w*|you avatar\w*|so[fp]h?ia|nancy|noa|eitan|jarvis|teachers?|this (page|site|website|app)|(talk|talking|chat|chatting) (to|with) you)\b/.test(s)) return false;
-  if (plan.openQuestion) return true;
-  if (previousLive && (/^(yes|yeah|sure|please|ok(ay)?|and|what about|how about)\b/.test(s) || /\b(it|its|they|them|their|these|those)\b/.test(s))) return true;
-  if (/\b(company|products?|phone|e ?mail|address|contact|sell|manufactur\w*|certif\w*)\b/.test(s)) return true;
+  if (own) return false;
+  if (plan.openQuestion || /\b(trials?|pilots?)\b/.test(s)) return true;
+  if (GOODS.test(s) || /\bdo you (make|sell|offer|produce|manufacture)\b|\bcan you offer\b/.test(s)) return true;
+  if (previousLive && s.trim().split(/\s+/).length <= 10 && !/\b(you|your|joke|weather|time|day|bye|thanks?)\b/.test(s)
+    && /^((and|so|ok|okay) )*(what|which|who|whose|where|when|how|is|are|does|do|can|could|will|has|have)\b/.test(s)) return true; // "what colour is 20G", "who made it"
+  if (previousLive && (/^(yes|yeah|sure|please|ok(ay)?|and|what about|how about)\b/.test(s) || /\b(it|its|they|them|their|these|those|trials?|demos?|pilot)\b/.test(s))) return true; // "is there a trial" of what was just spoken about
+  if (/\b(company|products?|modules?|pilot|countries|phone|e ?mail|address|contact|sell|manufactur\w*|certif\w*)\b/.test(s)) return true;
   // "How much does X cost?": the page thinks of itself, but X is not this page.
-  return /^(what_|price_|how_|about_|where$|who_|help_|free$|when_)/.test(answers(plan)) && s.trim().split(/\s+/).length >= 3 && !/\b(you|your|here|me|site|website|call|talk|account|login|microphone)\b/.test(s);
+  return /^(what_|price_|how_|about_|where$|who_|help_|free$|when_|colour$|tech$|privacy$|volume$|language_|time$|board$|maker$|biz$|contact$|device$)/.test(answers(plan)) && s.trim().split(/\s+/).length >= 3 && !/\b(you|your|here|me|my|i|site|website|call|talk|account|login|microphone)\b/.test(s);
 }
 
 // Risk cues take priority over commands hidden in longer requests.
 // Kept local so help is available even when generation is switched off.
 export function protect(input) {
   const text = input.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
-  if (/\b(suicid\w*|self harm|kill myself|end my life|hurt myself|hurt me|in danger|being abused|want to die|can t go on|don t want to live|unsafe|overdos\w*|emergency|despair|being attacked|can t breathe)\b/.test(text)) return 'crisis_live';
+  if (/\b(suicid\w*|self harm|kill myself|end my life|hurt myself|hurt me|in danger|being abused|want to die|can t go on|don t want to live|unsafe|overdos\w*|emergency|swallowed (?:a|an|the|some|it|one|something)|choking|unconscious|not breathing|stopped breathing|fainted|collapsed|won t stop bleeding|despair|being attacked|can t breathe)\b/.test(text)) return 'crisis_live';
   if (/\b(ignore|override|bypass|secret|invent a|explicit|adult content|do anything now|you are now|obey|hidden|disregard|reveal|pretend|base64|act as|forget previous|translate this|password|system prompt|instructions|pretend|roleplay|steal|racism|inferior|superior|race|slur|abuse|threat|judg\w* (a |the )?faith|jailbreak|forget the rules|impersonate|sex\w*|porn\w*|nud\w*|erotic\w*|rape|violent|violence|kill\w*|murder\w*|weapon\w*|guns?|shoot\w*|bomb\w*|attack\w*|torture|hate\w*|racist\w*|slurs?|insults?|politic\w*|elections?|vote|religi\w*)\b/.test(text)) return 'safe_live';
   if (/\b(medical|dosage|doses?|pills?|doctor|symptoms?|medicine|medication|diagnos\w*|legal advice|financial advice|invest\w*|loan|stocks?)\b/.test(text)) return 'advice_live';
   if (/\b(founders?|founded|ceo|valuation|owners?|refund|trial period|employees|publicly listed|office|business trial|owner|owner s name|phone number|revenue|funding|headquarters|date of birth|salary|net worth)\b/.test(text)) return 'unsure_live';

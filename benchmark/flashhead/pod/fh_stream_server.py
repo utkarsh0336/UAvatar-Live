@@ -11,25 +11,37 @@ one unbroken motion stream.
                      one the server started with). Only when hello says "can_change". Answer: M {"type":"avatar","avatar","ok"};
                      from V until then no frame is sent, and after "ok" every frame shows that avatar
   server -> backend: F <u8 kind><u32 turn><u32 k><u32 base><f64 t> JPEG (kind 0 idle, 1 turn frame k) | M event | P
+                     with --wire h264 (hello says it) the pictures of all F together are one H.264 stream, so the backend opens every one in this order
 
 Turn frame k shows the mouth for audio frame k - av_shift (av_shift > 0 delays the mouth, in frames).
 Nothing here starts, stops or provisions cloud resources.
+
+Its log tells how far the start is: a line "STEP loading", "STEP compiling" ... when a part begins, and "READY port" only when everything is
+compiled and warm (backend/modal_live/live_app.py measures the seconds between them).
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
+import functools
 import hashlib
 import json
 import os
 import queue
 import re
+import shutil
 import socket
 import struct
+import subprocess
 import sys
+import tarfile
+import tempfile
 import threading
 import time
+import types
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 from pathlib import Path
 
 import cv2
@@ -43,15 +55,141 @@ def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
+# --- the faster way of FlashHead's makers, with the repairs of trainer/gpu/face_server/engine.py, where it was measured (29 December 2026) ---
+WAYS = ("", "no-fp8", "all")  # "": as before. "no-fp8": the faster way without its multiplications in 8 bit. "all": with them
+
+
+def _not_needed() -> None:
+    """The makers' code names packages that only several cards together or the search for a face in a photo need. Here empty ones stand in."""
+    empty = {"xfuser.core.distributed": ("get_sequence_parallel_rank", "get_sequence_parallel_world_size", "get_sp_group"),
+             "xfuser.core.long_ctx_attention": ("xFuserLongContextAttention",)}
+    for name in ("xfuser", "xfuser.core", *empty, "mediapipe"):
+        module = sys.modules[name] = types.ModuleType(name)
+        module.__path__ = []
+        for what in empty.get(name, ()):
+            setattr(module, what, None)
+
+
+def _setting_of_vllm(on: bool):
+    """The 8 bit is a part of vLLM, and its parts are only made while a setting of vLLM is there."""
+    if not on:
+        return contextlib.nullcontext()
+    from vllm.config import DeviceConfig, VllmConfig, set_current_vllm_config
+
+    return set_current_vllm_config(VllmConfig(device_config=DeviceConfig(device="auto")))
+
+
+def _faster(fast: str) -> None:
+    """Before the network is loaded."""
+    import torch
+    from flash_head.src.pipeline import flash_head_pipeline as made
+
+    made.USE_FP8_GEMM = fast == "all"
+    match, network = made.match_and_blend_colors_torch, made.WanModelAudioProject
+    # In 16 bit this turns an even wall green by 4 steps of 255 and lets the light flicker. In 32 bit nothing moves.
+    made.match_and_blend_colors_torch = lambda pictures, start, much: match(pictures.float(), start.float(), much)
+    network.from_pretrained = functools.partial(network.from_pretrained, torch_dtype=torch.bfloat16)
+
+
+# --- what PyTorch compiled, kept for the next start ---
+KEPT = 1  # raise it when something here changes what is compiled
+
+
+def about(code: Path, way: str) -> dict:
+    """What a pack belongs to. Another torch, card, code or way: another name, so it is never taken for this one."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    def of(package: str) -> str:
+        try:
+            return version(package)
+        except PackageNotFoundError:
+            return ""
+    try:
+        card = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, timeout=30).stdout.strip()
+        commit = (code / ".git/HEAD").read_text().strip()  # a checkout of one commit: the line is its number
+    except (OSError, subprocess.TimeoutExpired):
+        card = commit = ""
+    return {"torch": of("torch"), "vllm": of("vllm"), "card": card, "code": commit, "way": way, "kept": KEPT}
+
+
+class Compiled:
+    """The folder in which PyTorch keeps what it compiled (TORCHINDUCTOR_CACHE_DIR), as one tar in `packs`. Missing, broken or of something else:
+    it is compiled as without a pack, and a new one is written, first under a name of its own, so nobody ever reads half a pack."""
+
+    def __init__(self, packs: Path, what: dict, here: Path | None = None):
+        self.here = here or Path(tempfile.gettempdir()) / "compiled"
+        self.known = all(what.get(k) for k in ("torch", "card", "code"))
+        self.pack = packs / f"{hashlib.sha256(json.dumps(what, sort_keys=True).encode()).hexdigest()[:16]}.tar"
+        self.found = 0  # files that came out of the pack
+
+    def _files(self) -> int:
+        return sum(f.is_file() for f in self.here.rglob("*"))
+
+    def _empty(self) -> None:
+        shutil.rmtree(self.here, ignore_errors=True)
+        self.here.mkdir(parents=True, exist_ok=True)
+
+    def unpack(self) -> bool:
+        """Before torch is loaded. True: there is something, so the start is short."""
+        self._empty()
+        os.environ.update(TORCHINDUCTOR_CACHE_DIR=str(self.here), TORCHINDUCTOR_FX_GRAPH_CACHE="1")
+        if not self.known:
+            log("compiled pack: torch, card or code is not known, so none is used")
+        elif self.pack.is_file():
+            try:
+                with tarfile.open(self.pack) as tar:
+                    tar.extractall(self.here, filter="data")
+                self.found = self._files()
+            except (OSError, EOFError, tarfile.TarError) as e:
+                log(f"compiled pack: broken ({type(e).__name__}); it compiles and writes a new one")
+                self._empty()
+        return self.found > 0
+
+    def keep(self) -> bool:
+        """After the warm-up. A pack that already held nearly all of it stays."""
+        now = self._files()
+        if not self.known or not now or now <= self.found * 1.1:
+            return False
+        part = self.pack.with_name(f"{self.pack.stem}-{os.getpid()}-{time.time_ns()}.part")
+        try:
+            self.pack.parent.mkdir(parents=True, exist_ok=True)
+            for old in self.pack.parent.glob("*.part"):  # of a container that ended while it wrote
+                if time.time() - old.stat().st_mtime > 3600:
+                    old.unlink(missing_ok=True)
+            with tarfile.open(part, "w") as tar:
+                tar.add(self.here, arcname=".")
+            size = part.stat().st_size
+            os.replace(part, self.pack)
+        except OSError as e:  # the call matters more: the next start compiles again
+            log(f"compiled pack: not written ({type(e).__name__})")
+            with contextlib.suppress(OSError):
+                part.unlink(missing_ok=True)
+            return False
+        log(f"compiled pack: written, {now} files, {size / 1e6:.0f} MB")
+        return True
+
+
 class FlashHead:
     """Continuous FlashHead generator (stream audio-encode mode of upstream generate_video.py)."""
 
-    def __init__(self, code: Path, ckpt: Path, wav2vec: Path, image: Path, model_type: str, seed: int):
+    def __init__(self, code: Path, ckpt: Path, wav2vec: Path, image: Path, model_type: str, seed: int, fast: str = "", packs: Path | None = None):
+        """`fast`: one of WAYS. `packs`: the folder that keeps what was compiled; None: every start compiles."""
+        compiled = None
+        if packs is not None:
+            log("STEP unpacking")
+            compiled = Compiled(packs, about(code, f"{model_type} {fast}"))
+        short = compiled is not None and compiled.unpack()
+        log("STEP loading")
         t0 = time.time()
-        self.model_type = model_type
+        self.model_type, self.fast = model_type, fast
+        if fast:
+            os.environ["FLASHHEAD_LOSSY_ACCEL"] = "1"  # the makers' code reads it once, while it is imported
+            _not_needed()
         os.chdir(code)  # upstream reads flash_head/configs/infer_params.yaml relative to its tree
         sys.path.insert(0, str(code))
         import torch
+        if fast:
+            _faster(fast)
         from flash_head.inference import get_audio_embedding, get_base_data, get_infer_params, get_pipeline, run_pipeline
         if os.environ.get("UAV_FLASHHEAD_EAGER", "0") == "1":
             # Private first-frame checks can skip the long autotune startup; model weights/precision are unchanged.
@@ -59,7 +197,12 @@ class FlashHead:
             flash_head_pipeline.COMPILE_MODEL = False
             flash_head_pipeline.COMPILE_VAE = False
         self.torch, self._emb, self._run = torch, get_audio_embedding, run_pipeline
-        self.pipe = get_pipeline(world_size=1, ckpt_dir=str(ckpt), model_type=model_type, wav2vec_dir=str(wav2vec))
+        with _setting_of_vllm(fast == "all"):
+            self.pipe = get_pipeline(world_size=1, ckpt_dir=str(ckpt), model_type=model_type, wav2vec_dir=str(wav2vec))
+        if fast:
+            encode = self.pipe.vae.encode  # the pictures come in 32 bit now
+            self.pipe.vae.encode = lambda pictures: encode(pictures.to(self.pipe.param_dtype))
+        log("STEP warming" if short else "STEP compiling")
         self._base = lambda img: get_base_data(self.pipe, cond_image_path_or_dir=str(img), base_seed=seed, use_face_crop=False)
         self._base(image)
         p = get_infer_params()
@@ -71,14 +214,19 @@ class FlashHead:
         self.dq = deque([0.0] * (SR * p["cached_audio_duration"]), maxlen=SR * p["cached_audio_duration"])
         self.load_s = round(time.time() - t0, 1)
         t1 = time.time()
-        for _ in range(3):  # first call compiles/tunes kernels (~30-150 s); never inside a call
+        for i in range(3):  # first call compiles/tunes kernels (~30-150 s); never inside a call
             self.step(np.zeros(self.slice * SPF, np.float32))
+            if short and i == 0:
+                log("STEP recording")  # the first call reads what was compiled, the next ones record the graphs: two parts, so that it shows where a short start is long
         self.warm_s = round(time.time() - t1, 1)
         t2 = time.time()
         self.sample = self.step(np.zeros(self.slice * SPF, np.float32))[-1]  # colour reference for the idle library
         self.step_s = round(time.time() - t2, 3)
         log(f"FlashHead {model_type}: load {self.load_s}s, warm-up {self.warm_s}s, step {self.step_s}s "
             f"for {self.slice} frames ({self.slice / max(self.step_s, 1e-6):.0f} fps)")
+        if compiled is not None:
+            log("STEP packing")
+            compiled.keep()
 
     def set_image(self, image: Path) -> None:
         """Another person on the loaded (and compiled) model: upstream's get_base_data sets the picture, the seed and the first motion anew; the voice
@@ -93,6 +241,8 @@ class FlashHead:
         emb = self._emb(self.pipe, np.array(self.dq, dtype=np.float32), self.a_start, self.a_end)
         video = self._run(self.pipe, emb)[self.motion:]
         self.torch.cuda.synchronize()
+        if self.fast:
+            video = video.round()  # else every value is cut down to the next whole one
         return video.cpu().numpy()[..., ::-1].astype(np.uint8)
 
 
@@ -278,6 +428,42 @@ def _read_hd(p: Path) -> list:
     return out
 
 
+class Wire:
+    """--wire h264: all pictures of one connection as one H.264 stream, about 1 Mbit/s instead of 6.5 as JPEG 85. Every picture builds on the one before, so each one
+    that is made here must be sent, in this order: Session.frame() does both under one lock. No picture waits for the next one."""
+
+    CRF, KBIT, KBIT_HD = 20, 1500, 3000
+
+    def __init__(self):
+        import av
+
+        av.CodecContext.create("libx264", "w")  # not in every build of FFmpeg
+        self.av, self.encoder, self.n = av, None, 0
+
+    def restart(self) -> None:
+        """The next picture is a whole one."""
+        self.encoder = None
+
+    def make(self, picture) -> bytes:
+        if isinstance(picture, bytes):  # HD clips lie ready as WebP
+            picture = cv2.imdecode(np.frombuffer(picture, np.uint8), cv2.IMREAD_COLOR)
+        h, w = (n // 2 * 2 for n in picture.shape[:2])
+        frame = self.av.VideoFrame.from_ndarray(np.ascontiguousarray(picture[:h, :w]), format="bgr24")
+        frame = frame.reformat(format="yuv420p", dst_colorspace="ITU601", dst_color_range="JPEG")
+        if self.encoder is None or (self.encoder.width, self.encoder.height) != (w, h):
+            kbit = self.KBIT if max(w, h) <= 720 else self.KBIT_HD
+            e = self.av.CodecContext.create("libx264", "w")
+            e.width, e.height, e.pix_fmt, e.thread_count = w, h, "yuv420p", 1
+            e.color_range = 2  # 0 to 255, as in the pictures of the model: x264 takes it from here, not from its own words below
+            e.time_base, e.framerate, e.gop_size, e.max_b_frames = Fraction(1, FPS), Fraction(FPS, 1), 1500, 0
+            e.options = {"preset": "veryfast", "tune": "zerolatency", "crf": str(self.CRF), "maxrate": f"{kbit}k", "bufsize": f"{kbit // 2}k",
+                         "x264-params": "repeat-headers=1:annexb=1:scenecut=0:colormatrix=smpte170m:colorprim=smpte170m:transfer=smpte170m"}
+            self.encoder = e
+        frame.pts, frame.time_base, frame.pict_type = self.n, Fraction(1, FPS), 0
+        self.n += 1
+        return b"".join(bytes(p) for p in self.encoder.encode(frame))
+
+
 class Session:
     IDLE_LOW = 12  # generate the next idle chunk when fewer frames than this are queued (keeps idle latency low)
 
@@ -285,9 +471,9 @@ class Session:
         self.c, self.fh, self.args = conn, fh, args
         self.send_lock, self.lock = threading.Lock(), threading.Condition()
         self.alive = True
-        self.idle_q: deque[bytes] = deque()
-        self.last_idle: np.ndarray | None = None
-        self.last_jpeg: bytes | None = None
+        self.idle_q: deque[tuple] = deque()       # listening pictures that wait: (512 frame, what enc() made of it)
+        self.last_idle: np.ndarray | None = None  # the listening picture that was sent last
+        self.last_sent = None                     # the same, as enc() made it
         self.turn: dict | None = None      # active turn state
         self.pending: dict | None = None   # begun, not yet started by the generator
         self.cancelled: set[int] = set()
@@ -298,24 +484,43 @@ class Session:
         self.avatars = getattr(fh, "avatars", None)
         self.want: str | None = None       # the avatar that V asked for, until the generator has it
         self.pace_lock = threading.Lock()  # held while an idle frame is chosen and sent: none of the old face is under way
+        self.overlap = bool(getattr(args, "overlap", False))
+        self.wire = Wire() if getattr(args, "wire", "jpeg") == "h264" else None
 
     # ---- io ----
     def send(self, typ: bytes, payload: bytes):
         with self.send_lock:
-            self.c.sendall(struct.pack("<I", len(payload) + 1) + typ + payload)
+            self._put(typ, payload)
+
+    def _put(self, typ: bytes, payload: bytes):
+        self.c.sendall(struct.pack("<I", len(payload) + 1) + typ + payload)
 
     def event(self, **kw):
         kw.setdefault("t", time.time())
         self.send(b"M", json.dumps(kw).encode())
 
-    def frame(self, kind, turn, k, jpeg):
-        self.send(b"F", struct.pack("<BIIId", kind, turn, k, 0, time.time()) + jpeg)
+    def frame(self, kind, turn, k, picture):
+        with self.send_lock:  # an H.264 picture is made in the order in which it is sent, and none is made that is not sent
+            if self.wire is not None:
+                try:
+                    picture = self.wire.make(picture)
+                except Exception as e:  # noqa: BLE001  the rest of this call as JPEG
+                    log(f"wire: H.264 broke ({e!r}); JPEG from here on")
+                    self.wire = None
+            if isinstance(picture, np.ndarray):
+                picture = self._jpeg(picture)
+            self._put(b"F", struct.pack("<BIIId", kind, turn, k, 0, time.time()) + picture)
 
-    def enc(self, img: np.ndarray) -> bytes:
-        """512 frame -> wire bytes: HD WebP (portrait texture, same pass as the idle library) or 512 JPEG."""
+    def _jpeg(self, img: np.ndarray) -> bytes:
+        return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, self.args.jpeg_q])[1].tobytes()
+
+    def enc(self, img: np.ndarray):
+        """512 frame -> what goes out: HD WebP (portrait texture, same pass as the idle library) or 512 JPEG. With --wire h264 the picture itself: frame() packs it."""
+        if self.wire is not None:
+            return self.fh.hd.one(img) if self.fh.hd is not None else img
         if self.fh.hd is not None:
             return cv2.imencode(".webp", self.fh.hd.one(img), [cv2.IMWRITE_WEBP_QUALITY, self.args.webp_q])[1].tobytes()
-        return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, self.args.jpeg_q])[1].tobytes()
+        return self._jpeg(img)
 
     def enc_many(self, frames):
         """ordered lazy iterator; HD frames are processed in parallel"""
@@ -346,7 +551,7 @@ class Session:
                     with self.lock:
                         if msg["turn"] in self.cancelled:
                             continue
-                        self.pending = {"turn": msg["turn"], "audio": np.zeros(0, np.int16), "end": False, "k": 0,
+                        self.pending = {"turn": msg["turn"], "audio": np.zeros(0, np.int16), "end": False, "k": 0, "seen": False,
                                         "pos": 0, "t_begin": time.time(), "t_first_audio": None,
                                         "emotion": msg.get("emotion"), "batches": []}
                         self.lock.notify_all()
@@ -385,7 +590,7 @@ class Session:
                         if free:
                             self.want = who
                             self.idle_q.clear()
-                            self.last_idle = self.last_jpeg = None
+                            self.last_idle = self.last_sent = None
                             self.lock.notify_all()
                     if not free:
                         self.event(type="avatar", avatar=who, ok=False, problem="only before the first turn")
@@ -396,25 +601,25 @@ class Session:
             self.lock.notify_all()
 
     def pacer(self):
-        """Idle frames at 25 fps whenever no turn owns the stream."""
+        """Idle frames at 25 fps until the first picture of a turn is ready, and again from the moment it is cancelled: the model needs a second for its next
+        pictures or to end what it has begun, and a face that stands still for so long looks dead."""
         t_next = time.perf_counter()
         while self.alive:
             t_next += 1 / FPS
             with self.pace_lock:
                 with self.lock:
-                    speaking = self.turn is not None or self.want is not None
+                    st = self.turn
+                    speaking = self.want is not None or (st is not None and st["seen"] and st["turn"] not in self.cancelled)
                     if self.lib is not None and not speaking and not self.idle_q and not self.xfading:
                         f, hdb = self.lib.next()
-                        self.last_idle = f
-                        self.idle_q.append(hdb if hdb is not None else self.enc(f))
-                    jpeg = self.idle_q.popleft() if (self.idle_q and not speaking) else None
-                    if jpeg is not None:
-                        self.last_jpeg = jpeg
+                        self.idle_q.append((f, hdb if hdb is not None else self.enc(f)))
+                    if self.idle_q and not speaking:
+                        self.last_idle, self.last_sent = self.idle_q.popleft()
                         self.lock.notify_all()
-                    jpeg = jpeg or (None if speaking else self.last_jpeg)
-                if jpeg is not None:
+                    picture = None if speaking else self.last_sent
+                if picture is not None:
                     try:
-                        self.frame(0, 0, 0, jpeg)
+                        self.frame(0, 0, 0, picture)
                         self.n_idle_sent += 1
                     except OSError:
                         self.alive = False
@@ -440,16 +645,23 @@ class Session:
         return out
 
     def generator(self):
+        with ThreadPoolExecutor(1) as out:  # with --overlap the pictures are sharpened, encoded and sent while the next ones are made
+            self._generate(out)
+
+    def _generate(self, out: ThreadPoolExecutor):
         fh = self.fh
         need = fh.slice * SPF
+        under_way = None  # the last pictures of this turn, not all sent yet
         while self.alive:
+            if under_way is not None and (under_way.done() or self.turn is None or self.turn["turn"] in self.cancelled):
+                under_way.result()
+                under_way = None
             if self.want is not None:
                 self._change()
                 continue
             with self.lock:
                 if self.turn is None and self.pending is not None:  # a turn starts at a chunk boundary
                     self.turn, self.pending = self.pending, None
-                    self.idle_q.clear()  # unshown idle frames are dropped; speech starts now
                 st = self.turn
                 audio = None
                 if st is not None:
@@ -467,64 +679,82 @@ class Session:
             if st is not None and st["k"] == 0:
                 st["t_generate_started"] = tg
             frames = fh.step(audio if audio is not None else np.zeros(need, np.float32))
-            if fh.detail is not None and fh.hd is None:
-                frames = fh.detail(frames)
-            tgen = time.time() - tg
             if st is None:
-                jp = list(self.enc_many(frames))
+                frames = self._detailed(frames)
+                made = list(zip(frames, self.enc_many(frames)))
                 with self.lock:
                     if self.want is None:  # else these are pictures of the avatar before
-                        self.idle_q.extend(jp)
-                        self.last_idle = frames[-1]
+                        self.idle_q.extend(made)
                 continue
-            # speech: frames up to the end of the turn's (shifted) audio are turn frames; the rest continue as idle
-            total = -(-(len(st["audio"]) + self.args.av_shift * SPF) // SPF) if st["end"] else None
-            tail, send, k0 = [], [], st["k"]
-            for i, f in enumerate(frames):
-                k = k0 + len(send)
-                if total is not None and k >= total:
-                    tail.append(f)
-                    continue
-                if k < 6 and self.last_idle is not None:  # 6-frame blend from the last idle frame (no pose pop)
-                    a = (6 - k) / 7
-                    f = cv2.addWeighted(self.last_idle, a, f, 1 - a, 0)
-                send.append(f)
-            for f, jb in zip(send, self.enc_many(send)):
-                k = st["k"]
+            tgen = time.time() - tg
+            if under_way is not None:
+                under_way.result()  # one after the other, never two
+            with self.lock:
+                total = -(-(len(st["audio"]) + self.args.av_shift * SPF) // SPF) if st["end"] else None
+            st["pos"] += need
+            under_way = out.submit(self._speak, st, frames, tgen, total)
+            if not self.overlap or (total is not None and st["pos"] >= total * SPF):  # its last pictures: nothing begins before they are out
+                under_way.result()
+                under_way = None
+
+    def _detailed(self, frames):
+        return self.fh.detail(frames) if self.fh.detail is not None and self.fh.hd is None else frames
+
+    def _speak(self, st, frames, tgen: float, total: int | None) -> None:
+        """Pictures of a turn, up to the end of its (shifted) audio; the rest continue as idle."""
+        if st["turn"] in self.cancelled:
+            return  # the listening pictures are going on already
+        frames = self._detailed(frames)
+        if not st["seen"]:
+            with self.pace_lock, self.lock:  # no listening picture is under way and none comes after this one, so last_idle is what the caller sees now
                 if st["turn"] in self.cancelled:
-                    break
-                try:
-                    self.frame(1, st["turn"], k, jb)
-                except OSError:
-                    self.alive = False
                     return
+                st["seen"] = True
+                self.idle_q.clear()
+        tail, send, k0 = [], [], st["k"]
+        for i, f in enumerate(frames):
+            k = k0 + len(send)
+            if total is not None and k >= total:
+                tail.append(f)
+                continue
+            if k < 6 and self.last_idle is not None:  # 6-frame blend from the last idle frame (no pose pop)
+                a = (6 - k) / 7
+                f = cv2.addWeighted(self.last_idle, a, f, 1 - a, 0)
+            send.append(f)
+        for f, jb in zip(send, self.enc_many(send)):
+            k = st["k"]
+            if st["turn"] in self.cancelled:
+                return
+            try:
+                self.frame(1, st["turn"], k, jb)
                 if k == 0:
                     st["t_first_frame"] = time.time()
                     self.event(type="first_frame", turn=st["turn"],
                                audio_rx_to_first_frame_ms=round((st["t_first_frame"] - (st["t_first_audio"] or st["t_begin"])) * 1000, 1),
                                audio_rx_to_generate_ms=round((st["t_generate_started"] - (st["t_first_audio"] or st["t_begin"])) * 1000, 1),
                                feat_ms=0, first_batch_ms=round(tgen * 1000, 1), batch=len(frames))
-                st["k"] += 1
-            st["pos"] += need
-            st["batches"].append([len(frames), round(tgen * 1000, 1)])
-            if tail and self.lib is not None:  # speech -> idle crossfade, encoded here (off the pacer)
-                with self.lock:
-                    self.xfading = True
-                    lib_fr = [self.lib.next() for _ in range(IdleLib.XF)]
-                xf = [cv2.addWeighted(tail[0], 1 - (i + 1) / (IdleLib.XF + 1), lf, (i + 1) / (IdleLib.XF + 1), 0)
-                      for i, (lf, _) in enumerate(lib_fr)]
-                xb = list(self.enc_many(xf))
-                with self.lock:
-                    self.idle_q.extend(xb)
-                    self.last_idle = lib_fr[-1][0]
-                    self.xfading = False
-                tail = []
+            except OSError:
+                self.alive = False
+                return
+            st["k"] += 1
+        st["batches"].append([len(frames), round(tgen * 1000, 1)])
+        if tail and self.lib is not None:  # speech -> idle crossfade, encoded here (off the pacer)
             with self.lock:
-                if tail:
-                    self.idle_q.extend(self.enc(f) for f in tail)
-                    self.last_idle = tail[-1]
-                if total is not None and st["k"] >= total:
-                    self._finish(st, False)
+                self.xfading = True
+                lib_fr = [self.lib.next() for _ in range(IdleLib.XF)]
+            xf = [cv2.addWeighted(tail[0], 1 - (i + 1) / (IdleLib.XF + 1), lf, (i + 1) / (IdleLib.XF + 1), 0)
+                  for i, (lf, _) in enumerate(lib_fr)]
+            made = list(zip(xf, self.enc_many(xf)))
+            with self.lock:
+                if st["turn"] not in self.cancelled:
+                    self.idle_q.extend(made)
+                self.xfading = False
+            tail = []
+        with self.lock:
+            if tail and st["turn"] not in self.cancelled:
+                self.idle_q.extend((f, self.enc(f)) for f in tail)
+            if total is not None and st["k"] >= total:
+                self._finish(st, False)
 
     def _change(self) -> None:
         """In the generator's thread, so nothing else uses the model."""
@@ -536,6 +766,9 @@ class Session:
             log(f"avatar not changed: {problem}")
         with self.lock:
             self.lib, self.idle_source = self.fh.lib, self.fh.idle_source
+        with self.send_lock:
+            if self.wire is not None:
+                self.wire.restart()  # nothing of the face before is in the first picture of the new one
         try:
             self.event(type="avatar", avatar=who, ok=not problem, **({"problem": problem} if problem else {"idle": self.idle_source}))
         except OSError:
@@ -572,15 +805,21 @@ class Session:
                        + (" HD" if self.fh.hd is not None else ""),
                        idle=self.idle_source, load_s=self.fh.load_s,
                        first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
-                       **({"can_change": True} if self.avatars is not None else {}), **capability)
+                       **({"wire": "h264"} if self.wire is not None else {}), **({"can_change": True} if self.avatars is not None else {}), **capability)
         except OSError:
             return
-        ths = [threading.Thread(target=f, daemon=True) for f in (self.pacer, self.reader, self.generator)]
+        ths = [threading.Thread(target=f, daemon=True) for f in (self.pacer, self.reader)]
         for t in ths:
             t.start()
-        ths[1].join()
-        self.alive = False
-        ths[2].join()  # the generator lets go of the model before the next call takes it
+        try:
+            # In the thread of the caller, which also loaded and warmed the model: PyTorch keeps the recorded graphs of "max-autotune" for the thread that made them.
+            self.generator()
+        finally:  # also when the model broke: the backend sees a closed line and the call goes on by voice
+            self.alive = False
+            with contextlib.suppress(OSError):
+                self.c.shutdown(socket.SHUT_RDWR)
+            for t in ths:
+                t.join(10)
 
 
 def main():
@@ -596,13 +835,20 @@ def main():
     ap.add_argument("--cpu-offload", action="store_true", help="FlashTalk single-GPU low-VRAM mode (not real-time)")
     ap.add_argument("--ft-frame-num", type=int, default=None,
                     help="FlashTalk chunk length 4k+1 (vendor 33); shorter = lower latency, unvalidated quality")
+    ap.add_argument("--fast", choices=WAYS, default="", help="FlashHead Pro only: the makers' faster way. no-fp8: 26.3 pictures a second on an RTX PRO 6000 "
+                    "(29 December 2026); all: with 8 bit too, which needs vLLM")
+    ap.add_argument("--compiled", type=Path, default=None, help="folder that keeps what PyTorch compiled, so that the next start does not compile again")
+    ap.add_argument("--overlap", action="store_true", help="make the next pictures of a turn while the last ones are encoded and sent")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--av-shift", type=int, default=0, help="frames the mouth is delayed against the audio")
     ap.add_argument("--jpeg-q", type=int, default=92)
+    ap.add_argument("--wire", choices=("jpeg", "h264"), default="jpeg", help="how the pictures travel to the server of the website: each one as a JPEG (WebP with HD), "
+                    "or all as one H.264 stream, which needs PyAV with x264; without it they go as JPEG")
     ap.add_argument("--no-detail", action="store_true", help="send FlashHead frames without texture re-injection")
     ap.add_argument("--hd-ref", type=Path, default=None, help="high-res portrait crop (same framing) -> HD output")
     ap.add_argument("--hd-size", type=int, default=1024)
     ap.add_argument("--webp-q", type=int, default=80)
+    ap.add_argument("--threads", type=int, default=0, help="for HD pictures. 0 counts the cores of the whole machine, which is too many in a container with a limit")
     ap.add_argument("--port", type=int, default=8790)
     ap.add_argument("--idle-lib", type=Path, default=None, help="LivePortrait idle clips (index.json) for listening")
     ap.add_argument("--avatars", type=Path, default=None,
@@ -611,6 +857,14 @@ def main():
                     help="opt-in: pre-render silent motion before serving, without extra work during calls")
     args = ap.parse_args()
     args.image, args.ckpt, args.wav2vec = args.image.resolve(), args.ckpt.resolve(), args.wav2vec.resolve()
+    if args.threads:
+        cv2.setNumThreads(1)  # the pictures are shared out among our own threads already
+    if args.wire == "h264":
+        try:
+            Wire()
+        except Exception as e:  # noqa: BLE001  no PyAV, or one without x264
+            log(f"wire: no H.264 here ({e!r}); the pictures go as JPEG")
+            args.wire = "jpeg"
     if args.engine == "flashtalk":
         from flashtalk_engine import DEFAULT_PROMPT, FlashTalk
         if args.idle_lib or args.hd_ref or not args.no_detail:
@@ -622,14 +876,16 @@ def main():
             fh.follow()
             return
     else:
-        fh = FlashHead(args.code.resolve(), args.ckpt, args.wav2vec, args.image, args.model_type, args.seed)
+        if args.fast and args.model_type != "pro":
+            ap.error("--fast is only for --model-type pro")
+        fh = FlashHead(args.code.resolve(), args.ckpt, args.wav2vec, args.image, args.model_type, args.seed, args.fast, args.compiled and args.compiled.resolve())
 
     def dress(image: Path, hd_ref: Path | None, clips: Path | None) -> tuple:
         """Everything of one person beside the model: (detail, hd, lib, idle_source). The model already shows `image`."""
         detail, hd = None if args.no_detail else Detail(cv2.imread(str(image))), None
         if hd_ref and hd_ref.exists():
             from detail_hd import DetailHD
-            hd = DetailHD(cv2.imread(str(hd_ref)), args.hd_size, threads=max(4, (os.cpu_count() or 8) - 4))
+            hd = DetailHD(cv2.imread(str(hd_ref)), args.hd_size, threads=args.threads or max(4, (os.cpu_count() or 8) - 4))
             log(f"HD output {args.hd_size}px WebP q{args.webp_q}, {hd.pool._max_workers} threads")
         lib = (IdleLib(clips.resolve(), 512, detail(fh.sample[None])[0] if detail else fh.sample, hd_on=hd is not None, anchor=image)
                if clips and (clips / "index.json").exists() else None)
@@ -647,6 +903,7 @@ def main():
         return detail, hd, lib, source
 
     first = (args.image, args.hd_ref, args.idle_lib)
+    log("STEP clips")
     fh.avatars = None
     avatars = Avatars(fh, args.avatars and args.avatars.resolve(), first, dress)
     avatars.put_on(avatars.home, dress(*first))

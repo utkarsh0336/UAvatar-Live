@@ -17,12 +17,23 @@ services:
       DEPLOY_MODE: hosted
       VIDEO_RENDERER: none                         # Video replies off. No GPU is ever started by this app.
       TRUST_PROXY: "1"
-      SALES_NANCY: "1"                             # Sales Nancy on the site (owner, 2026-12-22). Rollback: remove
-      LLM_PROVIDER: groq-sales                     # these two lines and `docker compose -p uavatar-live up -d`.
+      # Sales Nancy (owner, 2026-12-22) as long as nothing else stands in the file .env beside this one. With KNOWLEDGE the avatars were tried
+      # with SALES_NANCY=0 and LLM_PROVIDER=groq: write both lines into that .env, then `docker compose -p uavatar-live up -d`.
+      SALES_NANCY: "${SALES_NANCY:-1}"
+      LLM_PROVIDER: "${LLM_PROVIDER:-groq-sales}"
+      # Places, no switches: unused until KNOWLEDGE, PUBLIC_CALLS or LIVE_GPU stands in uavatar.env (docs/GO_LIVE.md).
+      KNOWLEDGE_DIR: /data/knowledge
+      VISITORS_FILE: /data/calls/visitors.json
+      COSTS_FILE: /data/calls/costs.jsonl
+      LIVE_GPU_KEY_DIR: /data/live-gpu
     ports:
       - "${UAV_BIND_IP:-127.0.0.1}:8795:8787"
     volumes:
-      - /srv/uavatar-live/private/media:/data/media:ro   # nancy-portrait.png (consented likeness)
+      - /srv/uavatar-live/private/media:/data/media:ro   # nancy-portrait.png (consented likeness), jarvis.jpg
+      # For the calls of visitors. Make the three folders first (DEPLOY.md): docker would make them for root, and the app is uid 10001.
+      - /srv/uavatar-live/private/knowledge:/data/knowledge:ro   # spm/cards.json
+      - /srv/uavatar-live/private/calls:/data/calls:rw           # counts of visitors and the cost log: no word, no address
+      - /srv/uavatar-live/private/live-gpu:/data/live-gpu:rw     # ledger and state of the GPU, and the stop file "disabled"
       # Hosted Video replies (OFF). Only for a separately approved GPU test, with a pod that is already running:
       #   1. put that pod's SSH key in /srv/uavatar-live/private/it-pod/ (id_it_pod, known_hosts; owner uid 10001, mode 600)
       #   2. uncomment the two lines below, and in uavatar.env set VIDEO_RENDERER=infinitetalk, IT_SSH_HOST, IT_SSH_PORT,

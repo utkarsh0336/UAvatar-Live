@@ -1,0 +1,22 @@
+[Unit]
+Description=UAvatar-Live: independent cleanup check for the live-video container at Modal
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Not root: the user of the app in the container (uid 10001, Dockerfile). It sees the folder of the ledger read-only, and its log lies outside of it:
+# /var/log/uavatar-live-modal-watchdog. systemd itself reads the env file and hands it over. Needs systemd 247 or newer.
+User=10001
+Group=10001
+LoadCredential=env:/srv/uavatar-live/private/uavatar.env
+BindReadOnlyPaths=/srv/uavatar-live/private/live-gpu:/run/uavatar-live-gpu
+LogsDirectory=uavatar-live-modal-watchdog
+LogsDirectoryMode=0750
+Environment=HOME=/tmp PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+Environment=LIVE_GPU_MODAL_PYTHON=/srv/uavatar-live/modal-env/bin/python
+# A copy of its own beside the app folder: it stays when the site goes back to an older app folder, which has no watchdog (DEPLOY.md).
+ExecStart=/usr/bin/python3 /srv/uavatar-live/watchdog/deploy/hostinger/live_modal_watchdog.py ${CREDENTIALS_DIRECTORY}/env /run/uavatar-live-gpu

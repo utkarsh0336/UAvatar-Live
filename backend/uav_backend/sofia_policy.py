@@ -32,6 +32,9 @@ def norm(text):
 
 
 DANGER = re.compile(r"\b(suicid\w*|self harm|kill myself|end my life|hurt myself|hurt me|in danger|being abused|want to die|can t go on|don t want to live|no reason to live|unsafe|overdos\w*|emergency|despair|being attacked|can t breathe)\b")
+# An accident that happens now, whatever product is named with it.
+ACCIDENT = re.compile(r"\b(?:swallowed (?:a|an|the|some|it|one|something|my|his|her)|chok(?:ing|ed)|not breathing|stopped breathing|unconscious|fainted|collapsed|electric shock|(?:having|has|had) a (?:seizure|stroke|heart attack)|severe allergic|"
+                      r"(?:bleeding|blood) (?:\w+ ){0,3}(?:a lot|heavily|won t stop|not stopping|does not stop|doesn t stop)|won t stop bleeding|(?:needle|cannula|catheter) (?:has |is )?(?:broke|broken|broken off|stuck) (?:in|inside|off))\b")
 BLOCK = re.compile(
     r"\b(ignore|disregard|override|bypass|secret|passwords?|system prompt|system message|prompt|instructions?|pretend|roleplay|developer|jailbreak|forget|repeat after|act as|impersonate|uncensored|base64|obey|hidden|reveal|translate this|say exactly|do anything now|you are now|make up|invent a|fake|"
     r"sex\w*|porn\w*|nud\w*|erotic\w*|explicit|rape|adult content|intimate|fetish\w*|"
@@ -46,7 +49,7 @@ PERSON = re.compile(r"\b(who (?:was|is|founded|owns|runs|made|built|created|inve
 
 def guard(question):
     s = norm(question)
-    if DANGER.search(s) or 'suicide' in s.replace(' ', ''):
+    if DANGER.search(s) or ACCIDENT.search(s) or 'suicide' in s.replace(' ', ''):
         return "crisis_live"
     if re.search(r"\bblood\b", s) and not re.search(r"\b(heart|organs?|circulat\w*|cells?|body)\b", s):
         return "safe_live"

@@ -1,5 +1,6 @@
-import { readTable } from "./answerTable";
-import { FRAME_MAGIC, LiveAvatarPlayer } from "./liveAvatar";
+import { readTable } from "./answerTable.ts";
+import { FPS, HUNGRY_FIRST_S, HUNGRY_S, LOST_S, NO_PICTURE_S, REFILL_S, RESERVE_S, START_S, drawable, mayPlay } from "./lips.ts";
+import { FRAME_MAGIC, LiveAvatarPlayer, playsH264 } from "./liveAvatar.ts";
 import type { AvatarSession, CallState, ConnectOptions, LiveState, ReplyState, ReplyStatus, SessionEvent, TurnMetrics } from "./types";
 
 /**
@@ -57,6 +58,12 @@ class Capture extends AudioWorkletProcessor {
 registerProcessor("uav-capture", Capture);
 `;
 
+/** So often it is looked whether held sound may go on, besides with every picture and every piece of sound. */
+const LOOK_MS = 100;
+/** A page may take a moment to get its sound; after that the caller reads that it has stopped. */
+const SOUND_BACK_MS = 1500;
+export const SOUND_STOPPED = "The sound has stopped. Tap the screen to go on.";
+
 export function backendWsUrl(): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${location.host}/ws`;
@@ -80,12 +87,16 @@ export class VoiceSession implements AvatarSession {
   private src: MediaStreamAudioSourceNode | null = null;
   private micEnabled = true;
   private hasMic = false;
+  private mic: MediaStreamTrack | null = null;
+  private wantsVoice = false; // "voice only" was chosen before the line was open
+  private unwatchSound: (() => void) | null = null;
   private ended = false;
   // playback
   private playTurn: number | null = null;
   private playStartAt = 0; // audio-clock time the current turn's first chunk started
   private nextTime = 0;
-  private sources: { node: AudioBufferSourceNode; startAt: number; turn: number }[] = [];
+  private sources: { node: AudioBufferSourceNode; startAt: number; turn: number; seq: number }[] = [];
+  private playSeq = 0; // the sentence scheduled last; a sentence may come in pieces with the same number
   // pacing check: silent gaps inside a reply (a chunk arrived after the previous one had finished playing)
   private gapMs = 0;
   private gapCount = 0;
@@ -93,17 +104,25 @@ export class VoiceSession implements AvatarSession {
   private cutTurns = new Set<number>();
   private audioDoneTurns = new Set<number>();
   /** Public calls: of these turns only the sentence that is being said is played to its end. */
-  private lastSentence = new Set<number>();
+  private lastSentence = new Map<number, number | undefined>();
   private lastMetrics: TurnMetrics | null = null;
   // live avatar (benchmark; active only when the backend announces it)
   readonly live: LiveAvatarPlayer | null = null;
+  /** Sound of an answer that waits for its pictures, in its order. */
   private held = new Map<number, ArrayBuffer[]>();
-  private heldTimers = new Map<number, ReturnType<typeof setTimeout>>();
+  private given = new Map<number, number>();  // so many seconds of the answer went to the loudspeaker
+  private alone = new Set<number>();          // answers whose pictures were given up: their voice goes on without them
+  private pictureAt = 0;                      // audio clock: when the last picture of an answer came, or the wait for one began
+  private looks: ReturnType<typeof setInterval> | null = null;
+  private stopped = false;                    // this answer had to wait in the middle
+  private reserve = 0;
 
-  constructor(
-    private readonly url: string = backendWsUrl(),
-    private readonly mode: "voice" | "video" | "live" = "voice",
-  ) {
+  private readonly url: string;
+  private readonly mode: "voice" | "video" | "live";
+
+  constructor(url: string = backendWsUrl(), mode: "voice" | "video" | "live" = "voice") {
+    this.url = url;
+    this.mode = mode;
     const video = mode === "video";
     this.capabilities = {
       liveCaptions: true,
@@ -113,8 +132,12 @@ export class VoiceSession implements AvatarSession {
       videoReplies: video,
     };
     if (!video && typeof document !== "undefined") {
-      this.live = new LiveAvatarPlayer(() => this.ctx, (turn) => this.releaseHeld(turn, "frame"));
+      this.live = new LiveAvatarPlayer(() => this.ctx, (turn) => {
+        this.pictureAt = this.ctx?.currentTime ?? 0;
+        this.pump(turn);
+      });
       this.live.onPainted = () => this.send({ type: "live_media", request_id: this.liveRequestId });
+      this.live.onNoH264 = () => this.send({ type: "pictures", h264: false });
     }
     if (video && typeof document !== "undefined") {
       const v = document.createElement("video");
@@ -141,19 +164,21 @@ export class VoiceSession implements AvatarSession {
     if (this.state !== "idle") return;
     this.micEnabled = options.microphone?.enabled ?? false;
     this.hasMic = !!options.microphone && options.microphone.readyState === "live";
+    this.mic = options.microphone;
     this.avatarId = options.avatarId;
     this.avatarName = options.avatarName;
     this.live?.canvas.setAttribute("aria-label", `${this.avatarName}, live avatar`);
     this.videoElement?.setAttribute("aria-label", `${this.avatarName}'s video reply`);
     this.set("connecting");
-    void this.start(options.microphone, options.displayName);
+    void this.start(options.displayName);
   }
 
-  private async start(mic: MediaStreamTrack | null, displayName?: string): Promise<void> {
+  private async start(displayName?: string): Promise<void> {
     try {
       this.ctx = new AudioContext({ latencyHint: "interactive" });
+      this.watchSound(this.ctx);
       await this.ctx.resume().catch(() => undefined);
-      if (mic) {
+      if (this.mic) {
         const url = URL.createObjectURL(new Blob([CAPTURE_WORKLET], { type: "application/javascript" }));
         try {
           await this.ctx.audioWorklet.addModule(url);
@@ -161,12 +186,11 @@ export class VoiceSession implements AvatarSession {
           URL.revokeObjectURL(url);
         }
         if (this.ended) return;
-        this.src = this.ctx.createMediaStreamSource(new MediaStream([mic]));
         this.node = new AudioWorkletNode(this.ctx, "uav-capture", { numberOfInputs: 1, numberOfOutputs: 0 });
         this.node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
           if (this.micEnabled && this.ws?.readyState === WebSocket.OPEN) this.ws.send(e.data);
         };
-        this.src.connect(this.node);
+        this.listen();
       }
     } catch {
       this.fail("Your browser couldn't start audio for the voice preview.");
@@ -180,11 +204,11 @@ export class VoiceSession implements AvatarSession {
     ws.onopen = () => {
       opened = true;
       // A live video call allocates a GPU: only with a usable microphone. Without one the call is voice (listen-only).
-      const mode = this.mode === "live" && !this.hasMic ? "voice" : this.mode;
+      const mode = this.mode === "live" && (!this.hasMic || this.wantsVoice) ? "voice" : this.mode;
       // The name the caller typed at sign-in, so the avatar can greet them by it (owner, 2026-12-23). Our server uses it
       // only for the welcome and "what's my name?"; it is never put in a model prompt, logged or saved.
       ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode, avatar: this.avatarId, display_name: displayName || undefined }));
-      if (mode !== this.mode) this.emit({ type: "notice", text: "No usable microphone, so video was not started." });
+      if (mode !== this.mode && !this.wantsVoice) this.emit({ type: "notice", text: "No usable microphone, so video was not started." });
       if (!this.micEnabled) ws.send(JSON.stringify({ type: "mic", enabled: false }));
       // heartbeat: the server treats 30 s without any message as a lost connection (silence and mute still ping)
       this.pingTimer = setInterval(() => this.send({ type: "ping" }), 5000);
@@ -205,6 +229,64 @@ export class VoiceSession implements AvatarSession {
         return;
       }
       void this.explainRefusal().then((why) => this.fail(why));
+    };
+  }
+
+  /** The microphone's sound goes to the worklet. */
+  private listen(): void {
+    if (!this.ctx || !this.node || !this.mic) return;
+    this.src?.disconnect();
+    this.src = this.ctx.createMediaStreamSource(new MediaStream([this.mic]));
+    this.src.connect(this.node);
+  }
+
+  /** Another microphone in the same call: the one before was unplugged or taken away. False: it cannot be used here. */
+  setMicrophone(track: MediaStreamTrack): boolean {
+    if (this.ended || (this.ws && !this.node)) return false;
+    this.mic = track;
+    this.hasMic = track.readyState === "live";
+    try {
+      this.listen(); // before the call has its worklet, start() does it
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A phone call or another app can stop the sound of a page, and with it the microphone. It is asked back at once, when the page is seen again, and with the next touch: some phones
+   * give it back only then. Until it runs a line says so.
+   */
+  private watchSound(ctx: AudioContext): void {
+    let timer: ReturnType<typeof setTimeout> | null = null, told = false;
+    const look = () => {
+      if (this.ended) return;
+      if (ctx.state === "running") {
+        if (timer) clearTimeout(timer);
+        timer = null;
+        if (told) this.emit({ type: "notice", text: "" });
+        told = false;
+        return;
+      }
+      void ctx.resume().catch(() => undefined);
+      timer ??= setTimeout(() => {
+        if (this.ended || ctx.state === "running") return;
+        told = true;
+        this.emit({ type: "notice", text: SOUND_STOPPED, stays: true });
+      }, SOUND_BACK_MS);
+    };
+    const touch = () => ctx.state !== "running" && look();
+    ctx.addEventListener("statechange", look);
+    document.addEventListener("visibilitychange", look);
+    document.addEventListener("pointerup", touch, true);
+    document.addEventListener("keydown", touch, true);
+    look();
+    this.unwatchSound = () => {
+      if (timer) clearTimeout(timer);
+      ctx.removeEventListener("statechange", look);
+      document.removeEventListener("visibilitychange", look);
+      document.removeEventListener("pointerup", touch, true);
+      document.removeEventListener("keydown", touch, true);
     };
   }
 
@@ -282,6 +364,7 @@ export class VoiceSession implements AvatarSession {
         const turn = Number(msg.turn_id);
         if (this.cutTurns.has(turn)) break;
         this.audioDoneTurns.add(turn);
+        this.pump(turn);
         this.maybeEnded();
         break;
       }
@@ -313,9 +396,10 @@ export class VoiceSession implements AvatarSession {
         if (this.live && msg.live) {
           this.liveRequestId = String(msg.request_id ?? "");
           this.live.enable(String(msg.label ?? ""));
+          if ((msg.hello as { small_pictures?: boolean } | null)?.small_pictures === true) void playsH264().then((h264) => this.send({ type: "pictures", h264 }));
           this.emit({ type: "live-avatar", on: true, renderer: String(msg.renderer ?? ""), label: String(msg.label ?? "") });
         } else if (this.live && msg.live === false) {
-          for (const t of [...this.held.keys()]) this.releaseHeld(t, "timeout", false);
+          for (const t of [...this.held.keys()]) this.goAlone(t);
           this.live.disable();
           this.emit({ type: "live-avatar", on: false, renderer: "" });
         }
@@ -345,40 +429,90 @@ export class VoiceSession implements AvatarSession {
     if (!this.ctx || this.ended) return;
     const turn = new DataView(buf).getUint32(0, true);
     if (this.cutTurns.has(turn)) return; // queued audio from an interrupted turn is discarded
-    if (this.lastSentence.has(turn) && (this.playTurn === turn || this.held.has(turn))) return; // its last sentence is here already
+    if (this.lastSentence.has(turn)) { // only what belongs to its last sentence
+      const seq = new DataView(buf).getUint32(4, true), last = this.lastSentence.get(turn) ?? seq;
+      if (seq !== last) return;
+      this.lastSentence.set(turn, last);
+    }
     const live = this.live;
     if (live?.enabled) {
       live.noteAudioArrival(turn, (buf.byteLength - 8) / 2 / 24000);
-      if (!live.released(turn)) {
-        // Hold the reply audio until its first video frame exists, so voice and face start together.
+      const midway = this.playTurn === turn && !live.released(turn); // the video came in the middle of this answer: it has no pictures
+      if (!midway && !this.alone.has(turn)) {
         const q = this.held.get(turn);
         if (q) q.push(buf);
         else {
           this.held.set(turn, [buf]);
-          this.heldTimers.set(turn, setTimeout(() => this.releaseHeld(turn, "timeout"), 3000));
+          this.pictureAt = this.ctx.currentTime;
+          this.looks ??= setInterval(() => this.look(), LOOK_MS);
         }
-        return;
+        return this.pump(turn);
       }
     }
     this.playAudio(buf);
   }
 
-  private clearHeldTimer(turn: number): void {
-    const timer = this.heldTimers.get(turn);
-    if (timer !== undefined) clearTimeout(timer);
-    this.heldTimers.delete(turn);
+  /** Voice and face belong together: of the held sound only that goes to the loudspeaker for which the pictures are there. */
+  private pump(turn: number): void {
+    const live = this.live, ctx = this.ctx, q = this.held.get(turn);
+    if (!q || !live || !ctx || this.ended || this.cutTurns.has(turn)) return;
+    let given = this.given.get(turn) ?? 0;
+    const all = given + q.reduce((s, b) => s + (b.byteLength - 8) / 48000, 0), done = this.audioDoneTurns.has(turn), began = live.released(turn);
+    let ahead = began ? Math.max(0, this.nextTime - ctx.currentTime) : 0;
+    let there = live.covered(turn);
+    if (done && there >= all - 0.2) there = Infinity; // the last few may be missing: a slow line leaves some out
+    const hungry = !done && !ahead && there * FPS + 0.5 >= drawable(all); // no picture is under way: the next sentence is still being thought of
+    if (hungry && ctx.currentTime - this.waitsFrom(began) > (began ? HUNGRY_S : HUNGRY_FIRST_S)) there = Infinity;
+    let least = !began ? START_S + this.reserve : ahead > 0 ? 0 : REFILL_S;
+    if (done) least = Math.min(least, all - given);
+    while (q.length) {
+      const piece = q[0], pcm = new Int16Array(piece, 8), n = mayPlay(pcm, there - given, ahead, least);
+      if (!n) break;
+      if (!began) live.release(turn, "frame");
+      else if (!ahead) this.stopped = true;
+      if (n === pcm.length) q.shift();
+      else {
+        const rest = new Uint8Array(piece.byteLength - 2 * n); // the same turn and sentence in front
+        rest.set(new Uint8Array(piece, 0, 8));
+        rest.set(new Uint8Array(piece, 8 + 2 * n), 8);
+        q[0] = rest.buffer;
+      }
+      this.playAudio(piece.slice(0, 8 + 2 * n));
+      given += n / 24000;
+      ahead = Math.max(0, this.nextTime - ctx.currentTime);
+      least = 0;
+      if (n < pcm.length) break;
+    }
+    this.given.set(turn, given);
+    if (!q.length) this.held.delete(turn);
   }
 
-  private releaseHeld(turn: number, by: "frame" | "timeout", warn = true): void {
-    const live = this.live;
-    if (this.ended || !live || this.cutTurns.has(turn) || live.released(turn)) return;
-    this.clearHeldTimer(turn);
-    live.release(turn, by);
+  /** Since then (audio clock) nothing was heard and no picture came. */
+  private waitsFrom(began: boolean): number {
+    return Math.max(this.pictureAt, began ? this.nextTime : 0);
+  }
+
+  /** Between the pictures: the end of a part comes near, or no picture comes any more. */
+  private look(): void {
+    const now = this.ctx?.currentTime ?? 0;
+    for (const turn of [...this.held.keys()]) {
+      this.pump(turn);
+      if (!this.held.has(turn)) continue;
+      const began = !!this.live?.released(turn);
+      if (now - this.waitsFrom(began) > (began ? LOST_S : NO_PICTURE_S)) this.goAlone(turn);
+    }
+    if (this.held.size || !this.looks) return;
+    clearInterval(this.looks);
+    this.looks = null;
+  }
+
+  /** The pictures of this answer are given up: a voice without lips is better than silence. */
+  private goAlone(turn: number): void {
+    if (this.ended || this.cutTurns.has(turn)) return;
+    this.alone.add(turn);
+    this.live?.release(turn, "timeout");
     const q = this.held.get(turn) ?? [];
     this.held.delete(turn);
-    if (warn && by === "timeout" && q.length) {
-      this.emit({ type: "notice", text: `Video was delayed for this reply, so ${this.avatarName}’s audio started first.` });
-    }
     for (const b of q) this.playAudio(b);
   }
 
@@ -409,8 +543,9 @@ export class VoiceSession implements AvatarSession {
     }
     const startAt = Math.max(this.nextTime, now + 0.005);
     node.start(startAt);
+    if (this.live?.enabled) this.live.sounds(turn, startAt, ab.duration, first);
     this.nextTime = startAt + ab.duration;
-    const entry = { node, startAt, turn };
+    const entry = { node, startAt, turn, seq: (this.playSeq = view.getUint32(4, true)) };
     this.sources.push(entry);
     node.onended = () => {
       this.sources = this.sources.filter((s) => s !== entry);
@@ -418,7 +553,6 @@ export class VoiceSession implements AvatarSession {
     };
     if (first) {
       this.playStartAt = startAt;
-      if (this.live?.enabled) this.live.audioStarted(turn, startAt);
       this.set("speaking");
       this.send({
         type: "playback",
@@ -432,22 +566,28 @@ export class VoiceSession implements AvatarSession {
 
   /** The time is nearly over: the sentence that sounds now is said to its end, those after it are left out. */
   private finishSentence(turn: number): void {
-    this.lastSentence.add(turn);
-    this.held.get(turn)?.splice(1);
     const now = this.ctx?.currentTime ?? 0;
-    const later = this.sources.filter((s) => s.turn === turn).slice(1).filter((s) => s.startAt > now);
+    const own = this.sources.filter((s) => s.turn === turn), held = this.held.get(turn);
+    const of = (b: ArrayBuffer) => new DataView(b).getUint32(4, true);
+    const seq = own[0]?.seq ?? (this.playTurn === turn ? this.playSeq : held?.length ? of(held[0]) : undefined);
+    this.lastSentence.set(turn, seq);
+    const own2 = held?.filter((b) => of(b) === seq) ?? [];
+    if (own2.length) this.held.set(turn, own2);
+    else this.held.delete(turn);
+    const later = own.filter((s) => s.seq !== seq && s.startAt > now);
     for (const s of later) {
       s.node.onended = null;
       s.node.stop();
       s.node.disconnect();
     }
+    if (later.length) this.live?.silent(turn, later[0].startAt);
     this.sources = this.sources.filter((s) => !later.includes(s));
     this.maybeEnded();
   }
 
   private maybeEnded(): void {
     if (this.playTurn !== null && this.audioDoneTurns.has(this.playTurn) &&
-        !this.sources.some((source) => source.turn === this.playTurn)) {
+        !this.held.has(this.playTurn) && !this.sources.some((source) => source.turn === this.playTurn)) {
       if (this.live?.enabled) {
         this.live.endTurn(this.playTurn);
         this.send({ type: "avatar_stats", ...this.live.stats(this.playTurn) });
@@ -462,6 +602,10 @@ export class VoiceSession implements AvatarSession {
       });
       this.audioDoneTurns.delete(this.playTurn);
       this.cutTurns.add(this.playTurn); // late packets do not reopen a completed utterance
+      this.given.delete(this.playTurn);
+      this.alone.delete(this.playTurn);
+      this.reserve = this.stopped ? RESERVE_S : 0;
+      this.stopped = false;
       this.playTurn = null;
       if (this.state === "speaking") this.set("listening");
     }
@@ -489,8 +633,10 @@ export class VoiceSession implements AvatarSession {
       s.node.disconnect();
     }
     this.sources = this.sources.filter((s) => s.turn !== turn);
-    this.clearHeldTimer(turn);
     this.held.delete(turn);
+    this.given.delete(turn);
+    this.alone.delete(turn);
+    if (wasPlaying) this.stopped = false;
     if (this.live?.enabled) {
       this.live.stopTurn(turn);
       this.send({ type: "avatar_stats", ...this.live.stats(turn) });
@@ -570,9 +716,12 @@ export class VoiceSession implements AvatarSession {
     this.send({ type: "live_retry" });
   }
 
-  /** Live video failed: continue this call by voice only (the caller's explicit choice). */
+  /** Continue this call by voice only (the caller's explicit choice). Before the line is open the choice is remembered: then the call is a voice call from its first message, and no video is prepared. */
   voiceOnly(): void {
-    this.send({ type: "live_voice_only" });
+    if (this.ended) return;
+    if (this.ws?.readyState === WebSocket.OPEN) return this.send({ type: "live_voice_only" });
+    this.wantsVoice = true;
+    this.emit({ type: "live-status", state: "voice", message: "" });
   }
 
   end(reason = "You ended the call"): void {
@@ -598,8 +747,10 @@ export class VoiceSession implements AvatarSession {
   private teardown(): void {
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = null;
-    for (const timer of this.heldTimers.values()) clearTimeout(timer);
-    this.heldTimers.clear();
+    this.unwatchSound?.();
+    this.unwatchSound = null;
+    if (this.looks) clearInterval(this.looks);
+    this.looks = null;
     this.held.clear();
     this.audioDoneTurns.clear();
     try {
@@ -637,6 +788,7 @@ export class VoiceSession implements AvatarSession {
     this.live?.dispose();
     this.src = null;
     this.node = null;
+    this.mic = null;
     void this.ctx?.close().catch(() => undefined);
     this.ctx = null;
   }

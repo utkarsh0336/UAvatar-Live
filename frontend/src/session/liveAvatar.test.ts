@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { FPS } from "./lips.ts";
+import { FRAME_MAGIC, LiveAvatarPlayer } from "./liveAvatar.ts";
+
+/** A page in numbers: a clock, pictures that can be counted, and a screen that draws only while it is seen. */
+let clock = 0, open = 0, most = 0, waiting: (() => void)[] = [], state = "running";
+const page = {
+  document: { createElement: () => ({ dataset: {}, setAttribute() {}, getContext: () => ({ drawImage: (b: Picture) => { drawn = b; }, fillRect() {} }), clientWidth: 100, clientHeight: 100 }) },
+  requestAnimationFrame: (f: () => void) => waiting.push(f),
+  cancelAnimationFrame: () => { waiting = []; },
+  createImageBitmap: async (b: Blob) => new Picture(new Uint8Array(await b.arrayBuffer())[1]),
+};
+class Picture {
+  width = 100;
+  height = 100;
+  private closed = false;
+  readonly k: number;
+  constructor(k: number) {
+    this.k = k;
+    most = Math.max(most, ++open);
+  }
+  close() {
+    assert.ok(!this.closed, "closed once");
+    this.closed = true;
+    open--;
+  }
+}
+let drawn: Picture | null = null;
+Object.assign(globalThis, page);
+const audio = { get currentTime() { return clock; }, get state() { return state; }, baseLatency: 0 } as unknown as AudioContext;
+const settled = () => new Promise((r) => setImmediate(r));
+beforeEach(() => { clock = open = most = 0; waiting = []; state = "running"; drawn = null; });
+
+/** Like the server: a JPEG with its place in front; here its second byte is its number (up to 255). */
+function frame(turn: number, k: number, kind = 1): ArrayBuffer {
+  const buf = new ArrayBuffer(24), v = new DataView(buf);
+  v.setUint32(0, FRAME_MAGIC, true);
+  v.setUint8(4, kind);
+  v.setUint32(5, turn, true);
+  v.setUint32(9, k, true);
+  v.setUint8(17, 0xff);
+  v.setUint8(18, k);
+  return buf;
+}
+
+/** One answer: its pieces of sound [comes at, seconds], its pictures as soon as `due(k)` says. -> every picture on the screen with what was heard then. */
+async function answer(p: LiveAvatarPlayer, turn: number, pieces: [number, number][], due: (k: number) => number, seen: (t: number) => boolean = () => true) {
+  const from = clock, total = Math.ceil(pieces.reduce((s, [, n]) => s + n, 0) * FPS), shown: { k: number; heard: number }[] = [];
+  let next = 0, end = 0, k = 0, before = 0;
+  const heard: [number, number, number][] = []; // begins, seconds, seconds of the answer before it
+  p.noteAudioArrival(turn, 1);
+  p.release(turn, "frame");
+  for (;; clock += 1 / 60) {
+    const t = clock - from;
+    while (next < pieces.length && pieces[next][0] <= t) {
+      const at = next ? Math.max(end, clock) : clock, s = pieces[next][1];
+      p.sounds(turn, at, s, next === 0);
+      heard.push([at, s, before]);
+      end = at + s;
+      before += s;
+      next++;
+    }
+    while (k < total && due(k) <= t) p.onFrame(frame(turn, k++));
+    await settled();
+    if (next === pieces.length && clock >= end) break;
+    if (!seen(t)) continue;
+    drawn = null;
+    const now = waiting;
+    waiting = [];
+    now.forEach((f) => f());
+    const piece = heard.findLast(([at]) => at <= clock)!;
+    if (drawn && p.canvas.dataset.lips === "on") shown.push({ k: (drawn as Picture).k, heard: piece[2] + Math.min(clock - piece[0], piece[1]) });
+  }
+  p.endTurn(turn);
+  return { shown, total };
+}
+const player = () => {
+  const p = new LiveAvatarPlayer(() => audio, () => undefined);
+  p.enable("");
+  return p;
+};
+const off = (shown: { k: number; heard: number }[]) => shown.map((x) => (x.heard - x.k / FPS) * 1000); // below 0: the lips are early
+const batches = (k: number) => Math.floor(k / 28) * 1.01 - 0.001;
+
+test("a normal answer: every picture is shown with its sound, and none is left open", async () => {
+  const p = player(), a = await answer(p, 1, [[0, 5]], batches);
+  assert.deepEqual(a.shown.map((x) => x.k), Array.from({ length: a.total }, (_, k) => k));
+  assert.ok(off(a.shown).every((ms) => ms > -1 && ms < 60));
+  assert.equal(open, 0);
+});
+
+test("after a pause in the sound the lips are neither early nor late", async () => {
+  for (const pause of [0.3, 0.8, 1.5]) {
+    const a = await answer(player(), 1, [[0, 2], [2 + pause, 6]], (k) => (k < 50 ? 0 : 2 + pause));
+    assert.ok(a.shown.filter((x) => x.k > 50).length > 100, `${pause}: he speaks with lips after it`);
+    const worst = off(a.shown);
+    assert.ok(Math.min(...worst) > -20 && Math.max(...worst) < 120, `${pause} s: ${Math.min(...worst)} to ${Math.max(...worst)} ms`);
+  }
+});
+
+test("a hidden tab: only the pictures of what is still to be heard are kept, and nothing after the answer", async () => {
+  const p = player();
+  for (let turn = 1; turn <= 3; turn++) {
+    const a = await answer(p, turn, [[0, 9]], (k) => k / FPS - 1, () => false);
+    assert.equal(a.shown.length, 0);
+    assert.equal(open, 0);
+  }
+  assert.ok(most <= 32, `${most} at once`);
+});
+
+test("the tab is seen again in the middle of an answer: the lips are there, with the sound", async () => {
+  const a = await answer(player(), 1, [[0, 9]], (k) => k / FPS - 1, (t) => t < 2 || t > 5);
+  assert.ok(a.shown.filter((x) => x.heard > 5).length > 90);
+  assert.ok(off(a.shown).every((ms) => ms > -1 && ms < 60));
+});
+
+test("a slow line: pictures that come after their sound do not pile up", async () => {
+  const p = player();
+  for (let turn = 1; turn <= 3; turn++) await answer(p, turn, [[0, 8]], (k) => k / FPS + 3);
+  assert.equal(open, 0);
+  assert.ok(most <= 3, `${most} at once`);
+  p.onFrame(frame(3, 199)); // and one that comes after the answer
+  await settled();
+  assert.equal(open, 0);
+});
+
+test("the sound is stopped by a phone call: the face rests, and no more than a few pictures wait", async () => {
+  const p = player();
+  p.sounds(1, 0, 9, true);
+  for (let k = 0; k < 10; k++) p.onFrame(frame(1, k));
+  await settled();
+  clock = 0.2;
+  waiting.splice(0).forEach((f) => f());
+  assert.equal(p.canvas.dataset.lips, "on");
+  state = "interrupted";
+  waiting.splice(0).forEach((f) => f());
+  assert.equal(p.canvas.dataset.lips, "off");
+  for (let k = 10; k < 220; k++) p.onFrame(frame(1, k));
+  await settled();
+  assert.ok(open <= 51, String(open));
+  p.stopTurn(1);
+  assert.equal(open, 0);
+});
+
+test("the end of the call: nothing stays, not even a picture that was still being unpacked", async () => {
+  const p = player();
+  p.onFrame(frame(0, 0, 0));
+  await settled();
+  p.sounds(1, 0, 5, true);
+  p.onFrame(frame(1, 5));
+  await settled();
+  assert.equal(open, 2);
+  p.onFrame(frame(1, 6));
+  p.dispose();
+  await settled();
+  assert.equal(open, 0);
+});

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from .sofia_policy import ADVICE, BLOCK, DANGER, norm
+from .sofia_policy import ACCIDENT, ADVICE, BLOCK, DANGER, norm
 
 CARE = "I am so sorry that it is this hard. Please talk to somebody near you now, or call your local emergency number. You do not have to be alone with this."
 URGENT = "If somebody is in danger, please call your local emergency number now, or ask people near you for help."
@@ -28,6 +28,8 @@ def answer(text: str, open_talk: bool) -> tuple[str, str] | None:
     s = norm(text)
     if _SELF.search(s):
         return "care", CARE
+    if ACCIDENT.search(s):
+        return "urgent", URGENT  # before every card: "my child swallowed the cap"
     if not open_talk:
         return None
     s = _HARMLESS.sub(" ", s)

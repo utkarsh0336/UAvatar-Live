@@ -73,6 +73,8 @@ The Developer numbers stand in the source of the page, behind a switch. The acco
 - Month: 50 x 10 x 30 = 15,000 requests; 13.5 million tokens in, 0.9 million out. [own estimate]
 - Cost: $2.30 + $0.32 = **$2.62 a month, about Rs 249** at 95, before tax. Hidden reasoning tokens would add output: 200 more a request adds about $1.08. [own estimate]
 - Free is not enough: 100 requests are 10 calls a day. Developer has about 1,000 times the room we need. [own estimate]
+- **Counted by the server** (`python -m uav_backend.costs`, the laptop, 29 and 30 December 2026): 14 requests in 26 calls, about 1 in 2 calls. These calls were short and mostly about products, where a card answers without the language model. A visitor who only chats needs one request for each answer, up to 10 in a call of 2 minutes, so the estimate above stays the number to plan with: the free plan carries 10 such calls a day, and more when people ask about products. [measured; the rest own estimate]
+- Without the language model a call goes on: products, companies, refusals and small talk are answered by the rules, everything else with "no confirmed answer". [tests]
 - Developer needs a payment method: credit card, US bank account or SEPA. For India the bill comes at $1, $10, then every $100 ([billing](https://console.groq.com/docs/billing-faqs)). [page]
 
 ## 4. LiveKit on our own server
@@ -117,3 +119,16 @@ Running cost [page: [prices](https://modal.com/pricing), [regions](https://modal
 - Distance between caller, server and GPU adds delay. Keep them in one part of the world.
 
 **Could not find or open:** AVTR-1's card on Hugging Face (asks for a login; the GitHub licence files were read), memory use of AVTR-1, a clear Modal sentence on UDP from functions. The price row was read on Groq's model page, not on groq.com/pricing.
+
+## 5. The start of the GPU at Modal: measured, and what could make it faster
+
+Seconds from the start to the picture, one RTX PRO 6000, models and compiled code kept in the Volume (ledger of the server, 29 and 30 December 2026) [measured]:
+
+| Start | Whole | App | Container | Unpacking | Loading | Ear and voice (beside the rest) | Warming up | Clips |
+|---|---|---|---|---|---|---|---|---|
+| first of all, nothing kept yet | 726 | 10 | 9 | 0 | 20 | 68 | 670 (compiling) | 0 |
+| five starts after it | 185, 262, 192, 224, 235; middle 224 | 9 to 13 | 6 to 44 | 6 to 11 | 13 to 24 | 63 to 91 | 130 to 175 | 4 |
+
+- **Warming up is two thirds of the wait and of the price.** From the next start on the server notes its two parts (`warming` and `recording`) one by one.
+- A lone call of 2 minutes: 0.31 to 0.36 dollars. Six calls in a row in one container were not run.
+- **Modal's memory snapshot with GPU** could keep the warmed-up state. It is marked alpha, and it works only for a deployed app, not for the way we start now (`app.run()`). How much it saves for this model is not known; it needs a test that costs money, so it waits for the owner's yes. [Modal's pages; not tried]

@@ -89,6 +89,9 @@ class Settings:
     brain_topics: bool = True            # with KNOWLEDGE: the language model names the topic of an open turn, a card speaks (topics.py; rollback: BRAIN_TOPICS=0)
     public_calls: bool = False           # PUBLIC_CALLS=1: 2-minute calls for visitors without an account (visitors.py); needs KNOWLEDGE
     public_call_s: int = 120
+    public_calls_a_day: int = 3          # of one browser and one address; the page says 3
+    public_gap_s: int = 60               # between two calls of one browser or one address
+    live_gpu_usual_start_s: int = 0      # what the first visitors read as long as this server has measured no start itself; 0: no number
     costs_file: str = ""                 # private cost log, one line a day (costs.py); "": beside VISITORS_FILE or in LIVE_GPU_KEY_DIR
     visitors_file: str = ""              # counts of today (hashes, no address), private; "": in memory only
     sales_nancy: bool = False           # SALES_NANCY=1: Sales Nancy instructions + meeting state (rollback: 0)
@@ -96,6 +99,8 @@ class Settings:
     sofia_live: bool = False
     sofia_voice_dir: str = ""
     sofia_ollama: str = "http://127.0.0.1:11634"
+    sofia_per_minute: int = 6  # questions of one visitor
+    sofia_spoken_dir: str = ""  # a private folder with spoken sentences of the cards (python -m uav_backend.sofia_live speak)
 
     @property
     def hosted(self) -> bool:
@@ -139,7 +144,9 @@ def load_settings(env_path: Path | None = None) -> Settings:
     return Settings(
         sofia_live=get("SOFIA_LIVE", "0") == "1",
         sofia_voice_dir=get("SOFIA_VOICE_DIR", ""),
-        sofia_ollama=get("SOFIA_OLLAMA", "http://127.0.0.1:11634"),
+        sofia_per_minute=int(get("SOFIA_PER_MINUTE", "6")),
+        sofia_spoken_dir=get("SOFIA_SPOKEN_DIR", ""),
+        sofia_ollama="" if (small := get("SOFIA_OLLAMA", "http://127.0.0.1:11634")) == "off" else small,  # off: her prepared lines and the cards, no free talk
         llm_provider=get("LLM_PROVIDER", "groq").lower(),
         groq_api_key=v.get("GROQ_API_KEY", ""),
         groq_free_plan_confirmed=v.get("GROQ_FREE_PLAN_CONFIRMED", "") == "1",
@@ -194,6 +201,9 @@ def load_settings(env_path: Path | None = None) -> Settings:
         knowledge_dir=get("KNOWLEDGE_DIR", str(PRIVATE / "live-avatars")),
         public_calls=get("PUBLIC_CALLS", "0").strip().lower() in ("1", "true", "yes", "on"),
         public_call_s=max(30, int(get("PUBLIC_CALL_S", "120"))),
+        public_calls_a_day=max(1, int(get("PUBLIC_CALLS_A_DAY", "3"))),
+        public_gap_s=max(0, int(get("PUBLIC_CALL_GAP_S", "60"))),
+        live_gpu_usual_start_s=max(0, int(get("LIVE_GPU_USUAL_START_S", "0"))),
         visitors_file=get("VISITORS_FILE", ""),
         costs_file=get("COSTS_FILE", ""),
         sales_nancy=get("SALES_NANCY", "0").strip().lower() in ("1", "true", "yes", "on"),

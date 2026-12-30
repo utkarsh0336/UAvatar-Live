@@ -60,7 +60,7 @@ def setup(env):
     if not (DATA/VOICE/"voice.bin").is_file():
         archive = DATA/(VOICE+".tar.bz2")
         fetch("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/"+archive.name, archive,
-              "82fa96f91c4ef8abaaE3a14a3f4153facf88bed821d1f7331cec2700f432c427")
+              "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427")
         with tarfile.open(archive) as tar:
             tar.extractall(DATA, filter="data")
     if not PYTHON.is_file():

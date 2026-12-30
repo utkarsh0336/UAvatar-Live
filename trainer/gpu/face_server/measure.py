@@ -71,6 +71,10 @@ def measure(model: Path, ear: Path, start: Path, heard: Path, voice: Path, out: 
             Image.fromarray(picture).save(out.with_name(f"{out.stem}-{name}.png"))
     made = len(steps) * engine.many
     real_time = engine.many / PER_SECOND  # 1.12 s: what one step may take live
+    half = len(steps) // 2  # in the second run the questions come only in the second half: both halves are told apart
+    halves = [{"per_second": round(len(part) * engine.many / max(sum(part), 1e-9), 1), "slowest": round(max(part), 3), "late_steps": sum(s > real_time for s in part)}
+              for part in (steps[:half], steps[half:]) if part]
+    late_at = [round(k * real_time, 1) for k, s in enumerate(steps) if s > real_time][:60]  # seconds of the sound
     card = 0.0
     if not stand_in:
         import torch
@@ -78,7 +82,7 @@ def measure(model: Path, ear: Path, start: Path, heard: Path, voice: Path, out: 
         card = round(torch.cuda.max_memory_reserved() / 1e9, 2)
     return {"pictures": made, "sound_seconds": round(len(sound) / 16000, 1), "work": round(sum(steps), 1), "per_second": round(made / max(sum(steps), 1e-9), 1),
             "slowest": round(max(steps, default=0), 3), "late_steps": sum(s > real_time for s in steps), "steps": len(steps), "load": load, "warm": warm, "card_gb": card, "fast": None if stand_in else engine.fast,
-            "first": f"{out.stem}-first.png", "last": f"{out.stem}-last.png", "stand_in": stand_in}
+            "first": f"{out.stem}-first.png", "last": f"{out.stem}-last.png", "stand_in": stand_in, "halves": halves, "late_at": late_at}
 
 
 if __name__ == "__main__":

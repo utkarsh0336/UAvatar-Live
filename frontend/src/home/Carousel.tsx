@@ -24,7 +24,7 @@ const SHIFT = [0, 1, 1.65], SIZE = [1, 0.82, 0.62], VEIL = [0, 0.15, 0.5]; // fo
  * with a trackpad or Shift and the wheel, with the arrow keys, the arrows and the dots. After the last card comes the first. Nothing moves by itself.
  */
 export function Carousel({ cards }: { cards: CarouselCard[] }) {
-  const n = cards.length;
+  const n = cards.length, order = cards.map((c) => c.id).join(" ");
   const [at, setAt] = useState(0);
   const track = useRef<HTMLDivElement>(null);
   const pos = useRef(0); // the card in the middle; between two whole numbers while the cards move
@@ -32,6 +32,7 @@ export function Carousel({ cards }: { cards: CarouselCard[] }) {
   const frame = useRef(0);
   const pull = useRef<{ x: number; from: number; id: number; moving: boolean; last: number; speed: number; time: number } | null>(null);
   const pulled = useRef(false);
+  const middle = useRef(cards[0].id);
 
   const paint = useCallback(() => {
     [...track.current!.children].forEach((el, i) => {
@@ -43,9 +44,17 @@ export function Carousel({ cards }: { cards: CarouselCard[] }) {
       style.opacity = String(Math.min(1, Math.max(0, (SEEN + 0.5 - far) * 2))); // it goes round to the other side unseen
       style.setProperty("--veil", mix(VEIL).toFixed(3));
     });
-    setAt(mod(Math.round(pos.current), n));
-  }, [n]);
-  useLayoutEffect(paint, [paint]);
+    const now = mod(Math.round(pos.current), n);
+    middle.current = order.split(" ")[now];
+    setAt(now);
+  }, [n, order]);
+  // The cards can change after the first look, when the server has said who can be called. The places belong to the numbers of the cards,
+  // so they are given out anew, and the card in the middle stays there.
+  useLayoutEffect(() => {
+    cancelAnimationFrame(frame.current);
+    pos.current = goal.current = Math.max(0, order.split(" ").indexOf(middle.current));
+    paint();
+  }, [paint, order]);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   const go = useCallback(

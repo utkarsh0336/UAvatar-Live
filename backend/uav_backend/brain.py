@@ -9,13 +9,14 @@ open talk, or to "no confirmed answer", are labelled by the language model in th
 """
 from __future__ import annotations
 
+import difflib
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import chain
 
 from . import topics
-from .knowledge import _NUMBERS, _SAME, _TENS, GENERIC, Card, Pack, plain
+from .knowledge import _COLOR, _NUMBERS, _SAME, _TENS, GENERIC, Card, Pack, alike, plain
 from .profiles import Profile
 from .safety import answer as safe_answer, unsafe
 from .sales import is_identity_question
@@ -33,31 +34,80 @@ FIXED = {
     "comparison": "I do not compare us with other makers. I can tell you about the products of {company}.",
     "patient": PATIENT,
 }
+# Callers mix Hindi words into an English sentence. Only the small words that make the question; the ambiguous ones count when a clear one is there.
+_HINDI = {w: to for to, said in {"what": "kya", "who": "kaun kon", "which": "kaunsa kaunsi kaunse konsa konsi", "where": "kahan kahaan kidhar", "when": "kab", "how": "kaise kaisa kaisi kese", "why": "kyun kyon kyu", "how many": "kitne kitni",
+                                 "how much": "kitna", "need": "chahiye chahie", "available": "milega milegi milta milti milenge", "and": "aur", "also": "bhi", "one": "wala wale wali", "not": "nahi nahin", "you": "aap", "your": "aapka aapke aapki apka apke apki",
+                                 "its": "iska iski iske uska uski uske isme ismein", "make": "banate banta bante banata banati banaate", "sell": "bechte", "keep": "rakhna rakhte rakhe rakhein rakhen rakho rakhni", "years": "saal", "price": "daam kimat keemat bhav paisa paise padega padegi", "medicine": "dawai dawa",
+                                 "tell me": "batao bataiye bataye bata", "cheap": "sasta saste sasti", "expensive": "mehnga mehenga", "better": "behtar", "good": "accha acha achha", "people": "log", "use": "istemal"}.items() for w in said.split()}
+_HINDI_TOO = {w: to for to, said in {"this": "ye yeh is", "that": "wo woh us", "in": "mein me andar", "for": "liye", "from": "se", "days": "din", "months": "mahine mahina", "one": "ek", "come": "aate aati aata aayenge", "": "hai hain ho hota hoti hote ka ki ke ko na ji toh to kar karta karti karte sakte sakta raha rahe hum paas ban bana banna chalta chalti chalega lagta lagega rehta bahut",
+                                     "something": "kuch", "any": "koi", "all": "sab", "more": "zyada jyada", "less": "kam",
+                                     "box": "dabba dabbe peti", "child": "bachcha baccha bachche bacche", "father": "papa", "mother": "maa mummy"}.items() for w in said.split()}
+_HINDI["insaan"] = _HINDI["insan"] = "human"
+_HINDI_SURE = re.compile(rf"\b(?:hai|hain|kis|{'|'.join(_HINDI)})\b", re.I)
 _PERSON = re.compile(r"\b(?:my|the|a|our|this) (?:patients?|father|mother|dad|mom|mum|son|daughter|baby|child|wife|husband|grand\w+|brother|sister|newborn)\b")
 _REFUSE = [(k, re.compile(p)) for k, p in (
     ("patient", r"\b(?:my|the|a|our|this) (?:patients?|father|mother|dad|mom|mum|son|daughter|baby|child|wife|husband|grand\w+|brother|sister|newborn)\b|\bnewborns?\b.*\b(?:push|insert|give|use)\b|"
-                r"\b(?:push|insert|give|use)\b.*\bnewborns?\b|\bdos(?:e|es|age|ing)\b|\bhow (?:much|many|deep|far|often|fast) \w*(?: \w+){0,2} ?(?:should|do|can|must|to) (?:i|we|you|a nurse) (?:give|inject|push|insert|take|use|flush)\b|"
+                r"\b(?:push|insert|give|use)\b.*\bnewborns?\b|\bdos(?:e|es|age|ing)\b|\bhow (?:much|many|deep|far|often|fast) \w*(?: \w+){0,2} ?(?:should|do|can|must|to) (?:i|we|you|a nurse) (?:give|inject|push|insert|take|use|flush|draw|withdraw|aspirate)\b|"
                 r"\bhow (?:do|should|can|must) (?:i|we|you) (?:use|insert|inject|flush|remove|place|put|give|connect|change|open|unblock|apply)\b|\b(?:should|may|can|could) (?:i|we) (?:use|reuse|re use|inject|give|take|insert|flush|mix|leave)\b|"
-                r"\bfor an? injection\b|\bside effects?\b|\bi (?:have|feel|got) (?:a |an |some )?(?:fever|pain|chest pain|infection|headache|diabetes|allerg\w+)\b|\bmy (?:blood|arm|vein|sugar|leg|heart|cannula|catheter|line)\b|\bblocked\b|\bhurts?\b|\bbleed\w*\b"),
-    ("price", r"\bpric(?:e|es|ing)\b|\bcosts?\b|\bmrp\b|\bdiscounts?\b|\bquot(?:e|es|ation)\b|\bhow much (?:is|are)(?! .*\b(?:turnover|revenue|profit|salary)\b)|\bhow much (?:for|do i pay|does)\b|\bcheap\w*\b|\bexpensive\b|\bpayment\b|\brupees\b|\bdollars\b|\bspecial offer\b|\b(?:best|last|your|what|the) rates?\b|\brates? (?:for|of|per)\b|\bhow much (?:per|for)\b|\bper (?:piece|user|month)\b.*\bhow much\b"),
-    ("delivery", r"\bdeliver\w*\b|\bshipp?(?:ing|ment|ed)?\b|\blead time\b|\b(?:when|how soon|how fast) (?:will|can|do) .*\b(?:arrive|get|receive|send)\b|\bmy order\b|\bdispatch\w*\b|\b(?:order|get|reach|receive|send|ready|have)\b.*\b(?:by|before) (?:tomorrow|tonight|\w+day|next week)\b|\bhow many (?:days|weeks)\b.*\b(?:ready|done|finished?|take|reach|come)\b"),
-    ("stock", r"\bin stock\b|\bstocks?\b|\bavailable (?:now|today|right now)\b|\b(?:ready|available) (?:right )?now\b|\bhow many .*\b(?:do you have|are left)\b|\binventory\b"),
-    ("comparison", r"\bbetter (?:than|or)\b|\b(?:which|who|whose)(?: one)? is better\b|\btheirs\b|\bcompar\w+\b|\bversus\b|\bvs\b|\bother (?:makers?|brands?|compan\w+|manufacturers?)\b|\banother (?:maker|brand|company|manufacturer)\b|\bcompetitors?\b|\bthan (?:the|those|that|products?) (?:one )?of\b|\bbecton\b|\bbraun\b"),
+                r"\bhow to (?:use|insert|inject|flush|remove|place|put|give|connect|change|open|unblock|apply|fix|inflate)\b|\bhow (?:do|should|can|must) (?:i|we|you) (?:inflate|fix|fit)\b|\bwhere (?:do|should|can|must) (?:i|we|you) (?:inject|insert|prick|give it)\b|\bhow (?:is|are|should) (?:it|they|this|that|these|the \w+) (?:be )?(?:inserted|injected|put|given|placed|fixed)\b|"
+                r"\b(?:which|what) (?:sizes?|gauges?)\b.*\b(?:newborns?|bab(?:y|ies)|infants?|neonates?|child(?:ren)?|kids?|toddlers?|years? old|old (?:man|woman|person|patient)|elderly)\b|\bwhich vein\b|\bwhat angle\b|\bpregnan\w+|\b(?:what|which) (?:medicine|tablet|injection|treatment)\b.*\b(?:should|take|give|put)\b|\bhow (?:long|many (?:days|hours|times))\b.*\b(?:in|inside|on) (?:the |a |my |his |her )?(?:hand|arm|vein|body|nose|bladder|skin|stomach)\b|"
+                r"\bfor an? injection\b|\bside effects?\b|\bi (?:have|feel|got) (?:a |an |some )?(?:fever|pain|chest pain|infection|headache|diabetes|allerg\w+)\b|\bmy (?:blood|arm|vein|sugar|leg|heart|cannula|catheter|line)\b|\bblocked\b|\bhurts?\b|\bbleed\w*\b|\b(?:site|arm|hand|vein|skin|leg) (?:is|has|looks|got|gets) (?:\w+ )?(?:red|swollen|hot|blue|painful|sore|numb)\b|\bswollen\b|\bswelling\b"),
+    ("price", r"\bpric(?:e|es|ing)\b|\bcosts?\b|\bfees?\b|(?<!in )(?<!of )(?<!free )\bcharg(?:e|es|ed)\b(?! (?:the|my|a|your|its|it)\b)|\bsubscriptions?\b|\bmrp\b|\bdiscounts?\b|\bquot(?:e|es|ation)\b|\bhow much (?:is|are)(?! .*\b(?:turnover|revenue|profit|salary)\b)|\bhow much (?:for|do i pay|does)\b(?!.*\b(?:absorbs?|holds?|weighs?|contains?|takes?|fits?|carry|carries|lasts?|soaks?|drinks?)\b)|\bcheap\w*\b|\bexpensive\b|\bpayment\b|\brupees\b|\bdollars\b|\bspecial offer\b|\b(?:best|last|your|what|the|monthly|yearly|annual) rates?\b|(?<!flow )(?<!drop )\brates? (?:for|of|per|list|card)\b|\bhow much money\b|\bhow much (?:per|for)\b|\bper (?:piece|user|month)\b.*\bhow much\b"),
+    ("delivery", r"\bdeliver\w*\b|\bshipp?(?:ing|ment|ed)?\b|\blead time\b|\b(?:when|how soon|how fast) (?:will|can|do) .*\b(?:arrive|get|receive|send)\b|\bmy order\b|\bdispatch\w*\b|\b(?:order|get|reach|receive|send|ready|have)\b.*\b(?:by|before) (?:tomorrow|tonight|\w+day|next week)\b|\bhow many (?:days|weeks)\b.*\b(?:ready|done|finished?|take|reach|come|get|receive|send)\b|\bcourier\b|\bhow (?:soon|quickly) (?:can|will|do)\b"),
+    ("stock", r"\bin stock\b|\bstocks?\b(?! (?:market|exchange))|\bavailable (?:now|today|right now)\b|\b(?:ready|available) (?:right )?now\b|\bhow many (?!(?:\w+ )?(?:factor|plant|site|office|branch|employee|worker|people|countr|modul|product|compan|partner|customer|client|warehouse|showroom|shop|lab|machine|language|award|certificate|hour|member|year|day))\w+.*\b(?:do you have|are left)\b|\binventory\b|\b(?:can|could) (?:you|i|we) (?:supply|give|get|have|arrange) (?:me |us )?\d+(?: \w+)? (?:pieces?|pcs|boxes|units|sets|cartons)\b"),
+    ("comparison", r"\bwhy (?:should|would) (?:i|we) (?:buy|choose|take|trust|go with|switch)\b|\bbetter (?:than|or)\b|\b(?:which|who|whose)(?: one)? is better\b|\btheirs\b|\bcompar\w+\b|\bversus\b|\bvs\b|\bother (?:makers?|brands?|compan\w+|manufacturers?)\b|\banother (?:maker|brand|company|manufacturer)\b|\bcompetitors?\b|\bthan (?:the|those|that|products?) (?:one )?of\b|\bbecton\b|\bbraun\b"),
 )]
-_IDENTITY = re.compile(r"\b(?:are you|am i (?:talking|speaking) (?:to|with)|is this|is that)\b.*\b(?:real|human|person|machine|robot|bot|ai|computer|recording)\b|^who are you$|^what are you$|\bwhat is your name\b|\bwhats your name\b|\bwho (?:made|created|built|developed|programmed) you\b")
+# Other makers. Their name alone is no comparison ("we run sap"), with a word that measures it is.
+_MAKER = r"(?:bd|bee dee|b braun|romsons?|polymed|dispo ?van|hmd|nipro|terumo|medtronic|covidien|baxter|fresenius|vygon|teleflex|jira|asana|trello|monday(?: dot)? com|zoho|odoo|salesforce|clickup|hubspot|notion|freshworks|freshdesk|airtable|smartsheet|servicenow|workday|wrike)"
+_MEASURE = r"(?:why|not having|does not have|doesnt have|better|best|good|than|same|like|difference|different|instead|quality|or|switch|replace)"
+_RIVAL = re.compile(rf"\b{_MAKER}\b.*\b{_MEASURE}\b|\b{_MEASURE}\b.*\b{_MAKER}\b")
+_THEIRS = re.compile(r"\btheirs\b|\bcompetitors?\b|\b(?:other|another) (?:makers?|brands?|compan\w+|manufacturers?)\b|\bbecton\b|\bbraun\b|\b(?:you|your|yours)\b")
+# With a person in the sentence: is it about care at all? "A present for my sister" is not.
+_CARE = re.compile(r"\b(?:sick|ill|fever|pain|cough\w*|sugar|pressure|breath\w*|swallow|surgery|operation|hospital|medicines?|tablets?|treat\w*|infection|wound|vein|skin|rash|allerg\w*|sleep\w*|eat|drink|diabet\w*|cancer|heart|kidney|blood|urine|vomit\w*|weak|old|bed|died|dying|born|units?|doctor|nurse|"
+                   r"feed\w*|inject\w*|insert\w*|flush\w*)\b")
+# What is asked in other words than a card uses: the question, and how a card says it.
+_AGAIN_USED = re.compile(r"\bre ?us(?:e|ed|able|ing)\b|\buse (?:(?:it|them|this|the|same|an?|\w+ syringe|\w+) ){0,4}(?:again|twice|two times|2|3|many times|more than once|a second time)\b|\bwash(?:ed|able)?\b|\bthrow\w* away\b|\bthrown away\b|\bone time use\b|\bhow many times\b.*\bused?\b")
+_ONCE = re.compile(r"\bsingle[- ](?:patient[- ])?use\b|\breus\w+|\bdisposable\b", re.I)
+_ASPECTS = [(_AGAIN_USED, _ONCE, True), *((re.compile(a), re.compile(c, re.I), only) for a, c, only in (
+    (r"\b(?:what|which)\b.*\b(?:inside|included?|contains?|comes? with|in (?:the|this|that|one) (?:kit|set))\b|\bcontents?\b", r"\bincludes?\b|\bcontains?\b|\bconsists?\b|\bcomes? with\b|\bin one pack\b", False),
+    (r"\bmade (?:up |out )?(?:of|from)\b|\bmaterials?\b", r"\bmade (?:of|from)\b|\bmaterials?\b|\bavailable in (?:latex|silicone|pvc|nitrile)\b", False),
+    (r"\bcolors?\b", r"\bcolou?rs?\b|\bcolou?r[- ]coded\b|\b(?:red|blue|green|gold|pink|yellow|orange|violet|lavender|grey|white|black|purple)\b", True),
+    (r"\bhow long (?:is|are)\b|\blength\b", r"\blong\b|\blength\b", False),
+    (r"\bwho (?:is|are) .*\bfor\b|\bfor whom\b|\bwho (?:can|should|could) use\b", r"\b(?:is|are) (?:made |meant )?for (?!single\b|one\b|use\b)\w+", False),
+    (r"\btrial\b|\bpilot\b|\b(?:try|test|use)\b.*\bdays\b", r"\bpilot\b|\btrial\b", False),
+    (r"\bdata\b.*\b(?:safe|secured?|protected|private)\b|\b(?:safe|secure|privacy)\b.*\bdata\b", r"\b(?:secur|encrypt|protect)\w*", True),
+    (r"\bwhere\b.*\b(?:run|runs|running|live|installed|in use)\b|\bwho (?:already )?uses\b|\b(?:who )?(?:is|are) .*\busing\b|\balready us(?:e|es|ing)\b", r"\bruns (?:live )?(?:at|in)\b|\bin use (?:at|in)\b", False),
+))]
+# Business that no card tells: never small talk.
+_TERMS = re.compile(r"\bcall (?:me|us) back\b|\bcallback\b|\b(?:test|lab|quality) reports?\b|\bare you (?:open|closed)\b|\bbatch (?:number|no)\b|\bdo you (?:people )?(?:do|provide|deal|handle) (?!you\b|it\b|that\b|this\b|for\b)|\bsamples?\b|\bpieces? free\b|\bfree (?:pieces?|trial)\b|\bminimum (?:order|quantity)\b|\bmoq\b|\b(?:have|need) to (?:order|buy)\b|\b(?:dealer|distributor|stockist|reseller)s?(?:hips?)?\b|\bfranchise\b|\bvacanc\w+|\bjobs? (?:in|at|with|for|open|there)\b|\bhiring\b|\bintern(?:s|ships?)?\b|\bwarrant(?:y|ies)\b|\brefunds?\b|\bexchange (?:it|them)\b|"
+                    r"\breturn (?:it|them|policy|the)\b|\b(?:broken|damaged|defective|leaking|faulty)\b|\b(?:how many|big|their|your|other|any) (?:\w+ )?(?:customers?|clients?|users?|employees|workers)\b|\b(?:our|my|the) (?:data|files|information)\b|\bservers?\b|\bwithout internet\b|\boffline\b|"
+                    r"\b(?:android|iphone|mobile app|ios)\b|\b(?:on|in) (?:the |my )?phone\b|\bturnover\b|\bhow (?:old|big) is (?:the|your|this)\b|\bsince (?:when|how (?:long|many years)) (?:are|have|do|is|you|they|this)\b|\bcatalog\w*\b|\bbrochures?\b|\btrain(?:ing)? (?:for|of|the|my|our)\b|\b(?:our|my) (?:staff|team|workers|employees|people)\b|\b(?:after sales?|support|maintenance)\b|\b(?:the|my|our) project\b|"
+                    r"\b(?:try|test|see|check) (?:it|this|that|them|the \w+)(?: \w+)? (?:before|first|live)\b|\btry before\b|\bvisit (?:the|your|you)\b|\byour people\b|\byou people\b")
+_USED = re.compile(r"\b(?:does|can|will|could|would) it (?:also )?(?:work|run|send|have|support|connect|handle|show|come|need|integrate|do)\b|\b(?:use|uses|using|download|install|open|access|join) it\b|\blog ?in\b|\bdata\b.*\b(?:stored?|kept|safe|secure)\b")
+_TOLD = re.compile(r"\btry\b|\btrial\b|\bdemo\b|\bpilot\b|\breturn\b|\bexchange\b")
+_IDENTITY = re.compile(r"\b(?:are you|am i (?:talking|speaking) (?:to|with)|is this|is that|(?:is|are) your (?:avatar|face|voice|picture))\b.*\b(?:real|human|person|machine|robot|bot|ai|computer|recording)\b|\bare you (?:\w+ ){0,3}(?:avatar|chat ?gpt|gpt|gemini|siri|alexa|claude|copilot|openai|google|doctor|nurse|teacher|girl|boy|man|woman|lady|employee)\b|^who are you$|\bwho am i (?:talking|speaking) (?:to|with)\b|^who is (?:this|speaking|there)$|^what are you$|\bwhat is your name\b|\bwhats your name\b|\bwho (?:made|created|built|developed|programmed) you\b|\bis it (?:an? )?(?:real )?(?:human|person|robot|bot|man|woman)$|\bwhich company are you (?:from|with|in|of)\b|\b(?:from|of|in) which company are you\b")
 _BYE = re.compile(r"^(?:ok(?:ay)? |thanks? (?:you )?|thank you (?:very much |so much )?|well |alright )*(?:good ?bye|bye(?: bye)?|see you(?: later)?|have a (?:nice|good) day|that(?:s| is) all)\b")
 _THANKS = re.compile(r"^(?:ok(?:ay)? |great |perfect )*(?:thanks|thank you)(?: very much| so much| a lot)?(?: \w+)?$")
 _HELLO = re.compile(r"^(?:hi|hello|hey|good (?:morning|afternoon|evening))(?: there| \w+)?$")
-_AGAIN = re.compile(r"\b(?:say|repeat) (?:that|it)(?: again| once more)?\b|^(?:please )?repeat\b|^(?:sorry )?(?:once more|again|pardon|what did you say)\b|^come again$")
+_AGAIN = re.compile(r"\b(?:say|repeat) (?:that|it)(?: again| once more)?\b|^(?:please )?repeat\b|^(?:sorry )?(?:once more|again|pardon|what did you say)\b|^come again$|\b(?:say|repeat) (?:the|your|that) (?:last |same )?(?:answer|sentence|thing|part)\b|\bi (?:did not|didnt|could not|couldnt|cannot|cant) (?:hear|catch|get|understand)(?: (?:you|that|it|what you said))?(?: properly| clearly)?$")
 _YES = re.compile(r"^(?:yes|yeah|yep|sure|please|ok(?:ay)?|go ahead|of course|yes please|please do|name them|tell me)(?: \w+){0,3}$")
 _NO = re.compile(r"^(?:no|nope|not now|no thanks?|no thank you)\b")
 # "the insulin, no, the suction catheter", "what is the... no wait, what is": what comes after counts
-_CHANGED = re.compile(r"(?:^|(?<=[\s,.;:!?…\-–]))(?:no,? wait|wait,? no|no,? sorry|no|sorry|i mean|or rather|rather|actually|hold on|forget (?:that|it|about it|the \w+)|scratch that)\b\s*(?=[,.;:…\-–]|\s*(?:i mean|what|which|how|where|the|do|is|tell|forget)\b)[,.;:…\s\-–]*"
+_CHANGED = re.compile(r"^(?:(?:no|sorry|wait|actually|but)\b[\s,.;:!…\-–]*)*i (?:meant?|said|asked (?:about|for)|was asking (?:about|for)|am asking (?:about|for))\s+(?!(?:that|this|it|so|you|to|what)\b)"
+                      r"|(?:^|(?<=[\s,.;:!?…\-–]))(?:no,? wait|wait,? no|no,? sorry|no|sorry|i mean|or rather|rather|actually|hold on|forget (?:that|it|about it|the \w+)|scratch that)\b\s*(?=[,.;:…\-–]|\s*(?:i mean|what|which|how|where|the|do|is|tell|forget)\b)[,.;:…\s\-–]*"
                       rf"|\b(?:i mean|or rather|no,? sorry|wait,? no|no,? wait)\s+(?=(?:\d|(?:{'|'.join((*_NUMBERS, *_TENS))})\b))", re.I)
 _OURS = re.compile(r"\b(?:you|your|yours)\b.*\b(?:products?|compan\w+|sell|offer|make|made|manufactur\w*|factory|brand|range|catalog\w*|team|staff|customers?|suppl\w+|business|warranty|return|export\w*|quality|founded|director|address|office)\b|"
-                   r"\b(?:products?|catalog\w*|warranty)\b.*\b(?:you|your)\b|\byour (?:own )?(?:\w+ )?(?:brand|products?|company)\b")
+                   r"\b(?:products?|catalog\w*|warranty)\b.*\b(?:you|your)\b|\byour (?:own )?(?:\w+ )?(?:brand|products?|company|stuff|goods|items|side|software|app|system|platform|service|tool|plant)\b|\bthe goods\b|\bthe plant\b(?!.*\b(?:water|sun\w*|grow\w*|lea(?:f|ves)|soil|pot|garden)\b)")
 _MAKES = re.compile(r"\b(?:makes?|made|sells?|offers?|produces?|manufactur\w*|supply|supplies|has|have)\b")
-_TEAM = re.compile(r"\b(?:talk|speak|connect me|transfer me|put me through)\b.*\b(?:human|person|someone|somebody|agent|team|sales|manager|colleague)\b")
+_LASTS = re.compile(r"\bhow long (?:does|do|did|will|can|could|would|is|are|should) (.+?) (?:last|lasts|keep|stay|remain|good|valid|usable|live)\b")
+_NOT_GOODS = re.compile(r"\b(?:the|this|your|my|an?) (?:special )?(?:offer|order|factory|phone|mobile|call|visa|passport|house|city|country)\b|\bhave to (?:order|buy)\b")
+_SOMEBODYS = re.compile(r"\b(?:my|your) (?:own )?(\w{3,})")
+_LITTLE = frozenset("it they this that these those them one ones the a an your our my of such still be actually really usually normally then will can".split())
+_OF_A_FIELD = alike("date dates period number numbers detail details info information condition conditions exact range total quantity place room normal recommended validity method process way different available options option all full list name tell mean said asking asked".split())
+_NOT_THAT = re.compile(r"\b(?:(?:i |we )?(?:do not|dont) (?:mean|want|need)|(?:and |but )?not|instead of|rather than)\s+(?:(?:about|of|for|with|the|a|an|that|this)\s+)*")
+_TEAM = re.compile(r"\b(?:talk|speak|connect me|transfer me|put me through)\b.*\b(?<!like a )(?<!like a real )(?:human|person|someone|somebody|agent|team|sales|manager|colleague)\b")
+_SAMPLE = re.compile(r"\b(?:get|have|send|give|provide|want|need|see|share|arrange|order|offer|free|any)\b(?: \w+){0,4} samples?\b(?! (?:tube|collection|container|kit|cup|syringe|bottle))")
+_OF_THE_HOUSE = frozenset("company companies factory firm plant plants organisation organization quality management system systems business brand range goods items registered registration registrations certification certifications accreditation accreditations mark marks valid body number numbers standard standards international global country countries market markets world".split())
 _FIRM = re.compile(r"\b(?:the|this|your) (?:company|firm|factory|office|owner|director|ceo|md)\b|\bwork(?:s|ing)? (?:there|for you|at your)\b")
 _STOP_IT = re.compile(r"^(?:please )?(?:stop|wait|hold on|be quiet|one moment|just a (?:moment|second))(?: please| talking)?$")
 _DEVICE = re.compile(r"\b(?:syringes?|cannulas?|canulas?|catheters?|infusion sets?|iv sets?|flush(?:es)?|needles?|diapers?|underpads?|surgical gloves?|feeding tubes?|nebuli[sz]ers?|medical devices?|stopcocks?|trocars?)\b")
@@ -84,6 +134,7 @@ _BUSINESS = re.compile(r"\b(?:compan(?:y|ies)|firm|organi[sz]ation|business(?:es
 _THEIR_THING = re.compile(r"^(?:the|this|that|your|their|our|its) (?:\w+ )?(?:compan(?:y|ies)|firm|organi[sz]ation|business|team|staff|owner|founder|director|manager|boss|manufacturer|office|factory|products?|devices?|apps?|software|platform|system|service|website|quality|price|"
                           r"order|minimum|turnover|data|files?|account|visit|installation|demo|pilot|trial|contract|hackathon|course|training|pay|salary|job|support|delivery|packaging|box|model|version)\b", re.I)
 _YOU_CAN = re.compile(r"^you (?:can|may|could|will) (?:\w+ )?(?:book|order|return|buy|visit|subscribe|sign up|register|download|cancel|get (?:a|an|your|one))\b", re.I)
+_YOU_DO = re.compile(r"^(?:(?:yes|sure|of course|absolutely|certainly)\b[, ]*)*(?:you|they|users?|we|teams?) (?:can|could|may|will|should|are able to|only need to|just)\b", re.I)
 _OWN_SUBJECT = re.compile(r"^(?!(?:i|you|we|they|it|he|she|this|that|these|those|there|what|how|good|great|nice|sorry|thanks?|yes|no|sure|well|everything|everyone|try|take|please)\b)\w+(?: \w+){2,}", re.I)
 _CODE = re.compile(r"\b[A-Z]{2,}[-/]?\d{2,}\w*\b|\+?\d[\d -]{7,}\d")
 _SIZE = re.compile(r"\d|\b(?:xs|xl|xxl|small|medium|large)\b|\bsize (?:s|m|l)\b")
@@ -92,9 +143,184 @@ _IT = re.compile(r"\b(?:it|its|they|them|their|these|those|that one|this one)\b"
 _POINTS = re.compile(r"\b(?:it|its|they|them|their|theirs|these|those|that one|this one|the one|he|she|his|her|him)\b")
 _NO_THING = re.compile(r"\bwhat (?:time|day|date) (?:is|was) it\b|\bit (?:is |was |will |going to |be )*(?:rain|snow|sunny|hot|cold|warm|late|early|sunday|monday|time)\w*\b|\b(?:is|was|will) it (?:going to |be )*(?:rain|snow|sunny|hot|cold|warm|late|early|time)\w*\b")
 # A product asked for by what it does: clear words at any time, loose ones only when the talk is about the products.
-_WANTED = re.compile(r"\b(?:something|anything|products?|solutions?) (?:for|to|which|that|against)\b|\b(?:that|the|your) \w+ product\b|\byou (?:people )?(?:have|make|sell|offer|build)\b")
+_HELPS = re.compile(r"\bhow (?:can|could|will|would) (?:you|it|this|that)(?: people)? help\b|\b(?:useful|good) (?:for|to) (?:us|me|my|our)\b|\b(?:can|could) (?:you|it|that|this) help\b")
+_NEED = re.compile(r"\b(?:something|anything|products?|solutions?) (?:for|to|which|that|against|with)\b")
+_WANTED = re.compile(r"\b(?:something|anything|products?|solutions?) (?:for|to|which|that|against|with)\b|\b(?:that|the|your) \w+ product\b|\byou (?:people |also |even )*(?:have|make|sell|offer|build|develop)\b")
+# A tool is asked for by what it does; the word for the tool itself finds nothing.
+_TOOL = re.compile(r"\b(software|tools?|apps?|systems?|platforms?|modules?|programs?|programmes?) (?:is |are |that is )?(?:for|to|which|that)\b|\b(?:which|what) (?:\w+ )?(software|tool|app|module) (?!is\b|are\b|do\b|does\b|the\b)\w")
+_TOOLS = alike("software tool app system platform module program programme".split())
+# "Is there an app of it": a thing of the product, not the product.
+_THING_OF_IT = re.compile(r"\b(?:is|are) there (?:an? |any )?((?:\w+ ){1,3})(?:of|for|in|with|on) it\b")
+# With two companies: a question about everything they do, about how they belong together, and "and the other one?".
+_ALL = re.compile(r"\b(?:what|which)(?: (?:all|else|other|kinds?|sorts?|types?|of|products?|things?|items|goods|exactly))*(?: do| does| can| are)* you(?: people| guys| all)? (?:all |really |also |actually )?(?:do|sell|make|offer|have|provide|produce|manufacture|deal in|got)(?: here| exactly| then| now| today| for us| for me| us| me| to us| (?:for )?(?:my|our) \w+)?$|"
+                  r"\bwhat (?:all |else )?(?:can|could|do) you (?:help|assist)(?: me| us)?(?: with)?$|"
+                  r"^(?:and |so |ok )?you(?:r)?(?: people| company)?(?: products?| things?)? (?:what|which)(?: what| which| all| products?| things?| sell| make| offer| do| have| work)*(?: ho| hai| hain)?$|"
+                  r"\b(?:about|explain|describe|introduce) (?:your|both|the two)(?: \w+)? ?(?:compan(?:y|ies)|firms?|products?|business|range)$|"
+                  r"\b(?:which|what|how many) compan(?:y|ies)\b.*\byou\b|\bwhat (?:line of )?business are you in\b|\bwho do you work for\b")
+_SIDE_BY_SIDE = re.compile(r"\bdifferen\w+\b|\bcompar\w+\b|\bversus\b|\bvs\b|\bboth\b|\b(?:what|who) (?:is|are)\b.* and\b|\b(?:about|explain) .* and\b")
+_BELONGS = re.compile(r"\b(?:made|built|founded|started|run) by\b|\b(?:under|behind)\b|\b(?:part|belongs?|same|owns?|owned|owner|related|relation\w*|connect\w*|connection|parent|sister|group|compan(?:y|ies)) ?(?:of|to|with|by|as)?\b")
+_BUILDS = r"\byou (?:people |also |even )*(?:make|build|develop|create|design)\b.*\b(?:web ?sites?|apps?|applications?|dashboards?|(?:online|web|internet) (?:shops?|stores?))\b"
+# A house of software: what is asked of the house often stands on the card of a product.
+_HOUSE = [(re.compile(a), re.compile(c, re.I)) for a, c in (
+    (r"\b(?:which|what|how many|all|list|name)\b(?: \w+){0,4} modules\b(?!.*\b(?:ready|finished|live)\b)(?! (?:for|shows?|tracks?|helps?|can|to|that|which|has|have|with)\b)|\bmodules (?:hai|hain|ho)\b", r"\bmodules:"),
+    (r"\bha(?:s|ve) (?:\w+ )?modules\b(?! (?:for|to|that|which)\b)", r"\bmodules:"),
+    (r"\bhow many products\b", r"\boffers\b"),
+    (r"\b(?:trial|pilot)\b(?!.*\b(?:contract|ends?|over|finished)\b)(?<!after the trial)(?<!after the pilot)", r"\b\d+[- ]day (?:pilot|trial)\b"),
+    (r"\bdemos?\b", r"\bdemo\b"),
+    (r"\bwho owns\b(?!.*\b(?:code|data|files?|copyright)\b)|\bwhose (?:company|product) is\b|\b(?:parent|mother|group) company\b|\bwhich group\b|\bis \w+(?: \w+)? the owner of\b", r"\bis (?:a company|part) of\b"),
+    (_BUILDS, r"\binclude\b.*\b(?:websites|applications)\b"),
+    (r"\bdata\b.*\b(?:safe|secured?|protected|private|stored|kept|hosted)\b|\b(?:safe|secure|privacy)\b.*\bdata\b", r"\bdata (?:is|are) (?:safe|encrypted|protected|kept|stored|hosted)\b"),
+    (r"\bsource (?:code|files?)\b", r"\bsource (?:code|files?)\b"),
+    (r"\bhow (?:long|many (?:days|weeks|months)|much time|soon)\b.*\b(?:takes?|need|needs|finish\w*|ready|complete\w*|done)\b", r"\b(?:within|takes?|ready in) (?:about )?\d"),
+    (r"\b(?:work|works|working|available|operate|operates|active|present|customers?|clients?|business|serves?) (?:also )?in (?!the (?:office|team|plant|cloud|browser)\b|a\b|an\b|our\b|my\b)\w+|\b(?:which|what|how many) (?:countries|markets|regions)\b", r"\bserves\b"),
+)]
+# Only a house of software has these, whoever was spoken about before.
+_OF_SOFTWARE = re.compile(rf"{_BUILDS}|{_HOUSE[0][0].pattern}|\b(?<!clinical )(?:trial|pilot|demo)s?\b|\bsource code\b|\b(?:my|our|the) data\b|\bhow (?:long|many|much time|soon)\b.*\b(?:web ?site|app|software|dashboard)\b.*\b(?:take|need|ready|done)")
+# Who is named on the cards of a company, and what no card tells of a person.
+_WHO = re.compile(r"\b(?:has|is) (?:Mr\.? |Ms\.? |Mrs\.? |Dr\.? )?([A-Z][a-z]{2,}) [A-Z][a-z]{2,} as\b")
+_OF_A_PERSON = re.compile(r"\b(?:phone|number|mobile|whatsapp|e ?mail|address|salary|earns?|age|old|married|born|lives?|home|house|wife|husband|children|photo|religion|caste|rich)\b")
+# The last look at a card before it is spoken: does it speak of what was asked?
+_IF = re.compile(r"^(?:(?:and|but|so|ok|then|also|well|please|yes|no|hi|hello) )*(?:is|are|does|do|can|could|has|have|will|did|was)\b")
+_THE_X_OF = re.compile(r"\bwhat(?:s| is| are) (?:the|its|their) (?:\w+ ){1,3}(?:of|for|in)\b(?<!meaning of)")
+_TELL_ME = re.compile(r"^(?:\w+ ){0,2}(?:can|could|will|would) you (?:please |also )?(?:tell|explain|say|describe)\b")
+_OWNED = re.compile(r"\b(?:owned|bought|acquired|taken over|run|made|founded) by\b|\bbelongs? to\b|\bpart of\b")
+_NO_SUBJECT = alike("contain contains have work works working offer offers become join sell sells last take takes today now again start test check order need use used using able possible really exactly thank thanks explain heard sure".split())
+_SERVES = re.compile(r"\b(?:which|what) \w+ (?:do|does) .*\b(?:serve|serves|work with|work in|support)\b")
+_OF_A_HOUSE = re.compile(r"^(?:(?:and|so|ok) )*(?:(?:where|who|since|how (?:old|big)|which (?:city|country))\b.*\b(?:it|they|them|that)\b|(?:is|are|does) (?:it|that|they) (?:an? )?(?:\w+ )?(?:part|company|belong|owned)\b|how (?:will|can|does|would|could) (?:it|that|they) help\b|why (?:should|would|do) (?:i|we) (?:use|need) it\b)")
+_RIGHT = re.compile(r"\b(?:right|correct|true|isn t it|aren t they)$")
+_CALLED = re.compile(r"\bcalled ([A-Z]\w+(?: [A-Z]\w+)*)")
+_HAS_IT = re.compile(r"\b(?:does|has|is|do) (?:it|this|that) (?:also )?(?:have|has|contain|come with|include|got|with)\b|\bis there (?:any |an? |some )?\w+ (?:in|inside|on) (?:it|this|that)\b")
+_KINDS = re.compile(r"^(?:\w+ ){0,3}(?:make|sell|have|offer|supply|produce) (?:any |some |also )?(syringe|catheter|needle|tube|valve|kit|set)s?$|\b(?:types?|kinds?|sorts?) of (syringe|catheter|needle|tube|valve|kit|set)s?\b|\b(?:which|what) (syringe|catheter|needle|tube|valve|kit|set)s (?:do|can|are)\b")
+_FOR_A_NEED = re.compile(r"\bwhich (?:one )?(?:of (?:your|the) )?(?:products?|items?|things?|devices?)\b|\bwhat (?:do|can) you (?:have|offer|sell|make) (?:for|to|against)\b")
+# Questions whose answer must hold certain words, whatever else fits.
+_JOIN = r"\bhow (?:do|can|could) (?:i|we|one) (?:become|be|join|sign up|register|apply)\b"
+_NEEDS_TO_JOIN = re.compile(_JOIN)
+_NEEDS = [(re.compile(a), n) for a, n in (
+    (r"\bstock (?:market|exchange)\b|\blisted (?:company|on)\b|\bipo\b", r"\blisted\b|\bstock\b"),
+    (r"\bhow (?:is|are|was|were) .*\b(?:made|built|produced|manufactured)$", r"\b(?:made|built|produced|manufactur\w*|assembled)\b"),
+    (r"\bmean by\b", r"\bmeans?\b"),
+    (r"^(?:is|are) .*\b(?:pre)?filled$", r"\b(?:pre)?filled\b|\bcontains?\b"),
+    (r"\b(?:use|uses|using|have|has|with|need|needs|include|includes) (?:an? )?ai\b", r"(?<![.\w])(?<!UBOSS )(?<!UAvatar )AI\b"),
+    (_JOIN, r"\b(?:become|join|register|apply|sign up|contact|enquir\w*|fill|form|programme|future)\b"),
+    (r"\bmade (?:of|from|out of)\b", r"\bmade\b|\bmaterials?\b|\bsteel\b|\b(?:latex|silicone|nitrile|pvc|polypropylene)\b"),
+    (r"\bhow long (?:is|are) (?:the|it|they|this|that|these|your)\b(?!.*\b(?:good|valid|usable|safe|sterile)\b)", r"\b(?:cm|mm|centimet\w*|millimet\w*|met(?:er|re)s?|inch\w*|long|days?|hours?|minutes?|months?|years?)\b"),
+    (r"\bdata\b.*\b(?:stored|kept|hosted|saved|safe|secure)\b|\bwhere .*\bdata\b", r"\b(?:stored|hosted|secur\w*|encrypt\w*|servers?)\b"),
+    (r"\bwhat(?: is|s| s) (?:new|the news|changed)\b", r"\bnew\b"),
+    (r"\bwhat (?:is|are) (?:it|they|this|that|the .*) (?:used )?for$|\buse of\b", r"\b(?:for|to|used|protects?|prevents?|helps?|allows?|maintains?|extends?|collects?|module|software)\b"),
+    (r"\bwhere (?:is|are|do you|does) .*\b(?:made|manufactured?|produced?|make|come from)\b", r"\b(?:in|at) (?:[A-Z]|the )"),
+)]
+# A word of a short question that stands neither on the card nor in the product's names is a sign that the card is beside the point ("does it have a WINDOW").
+# These words are no such sign: they say nothing by themselves, or the card answers them in other words.
+_EMPTY_WORDS = alike("""dot com patient patients company firm business side whole over place people person morning afternoon evening hmm forget anyway help name named called kind sort type mean means show shows see look got give gives given
+    find want wanted wants like good goods stuff item items correct right true sir madam hey listen quick quickly question ask asking wonder wondering know curious details detail information info something anything everything
+    hai hain kya hota hoti karta karti karte kare karo kaise kitna kitne kitni kahan kaun kis konsa cheez chiz aata milta mein aur bhi wala batao bataiye chahiye liye matlab between relation handle handles serve serves manage manages support supports""".split())
+_IN_OTHER_WORDS = [(alike(asked.split()), re.compile(says, re.I)) for asked, says in (
+    ("full form meaning stand stands", r"\bstands for\b|\bvalues\b"),
+    ("factory plant office business shop hospital clinic school", r"\bbusiness management\b"),
+    ("behind", r"\b(?:director|founder)\b"),
+    ("useful helpful suitable right fit fits", r"\b(?:for|helps?)\b"),
+    ("talk talks speak speaks human person", r"\b(?:human|avatar|conversation\w*)\b"),
+    ("experience knowledge skills need", r"\bpartners?\b"),
+    ("food pharma drug medicine cosmetics chemical factory plant plants companies", r"\b(?:manufactur\w*|regulated|plants?)\b"),
+    ("running used", r"\bruns?\b"),
+    ("wear wears worn put", r"\b(?:gloves?|gowns?|mask)\b"),
+    ("clear phlegm mucus airway throat", r"\b(?:aspiration|suction|secretions)\b"),
+    ("safe unsafe", r"\bsingle[- ]use\b"),
+    ("lock connect connects fit fits", r"\b(?:connect|luer)\b"),
+    ("industry industries company companies", r"\bmanufacturing\b"),
+    ("number phone telephone mobile address mail online whatsapp", r"\+\d|@|www\.|\b[A-Z]-\d"),
+    ("address located location situated based city town country state factory plant office headquarter headquarters building site china india", r"\b(?:site|office|manufacturer|headquarters|plant|factory|based|is)\b.*\b(?:at|in)\b|\bbranch\b"),
+    ("run runs running owner owns boss head chief leader ceo manager managing charge lead leads founder", r"\b(?:director|founder|chief|contact for)\b"),
+    ("export exports exporting countries country nations nation abroad world worldwide markets sell sells buy buys supply customers buyers china india europe america africa", r"\b(?:markets|countries|international|serves)\b"),
+    ("industries industry sectors sector fields", r"\b(?:offers|for|serves)\b"),
+    ("free demo trial try test pilot book", r"\b(?:pilot|demo|trial)\b"),
+    ("reuse reusable reused wash washed washable twice again second throw thrown", r"\bsingle[- ](?:use|patient)|\bone[- ]time\b|\bdispos"),
+    ("glass steel plastic metal rubber ptfe silicone material", r"\b(?:made (?:of|from)|steel|latex|pvc)\b"),
+    ("steam gas gamma radiation heat autoclave method", r"\bsterili[sz]"),
+    ("red blue green yellow pink white black orange purple violet grey gray brown", r"\bcolou?r"),
+    ("heparin water saline alcohol medicine preservative glucose", r"\b(?:contains?|filled with)\b"),
+    ("stay stays remain left inside", r"\b(?:days?|hours?|short|long)[- ]?(?:term)?\b"),
+    ("build builds make create develop shop store mobile apps app portal online", r"\b(?:websites?|applications?)\b"),
+    ("kpi kpis numbers figures report reports chart charts", r"\binsights?\b"),
+    ("goal goals target targets", r"\bobjectives?\b"),
+    ("part same belong belongs together sister group parent", r"\bcompany of\b"),
+    ("per each every", r"\d"),
+    ("non unsterile", r"\bnon-?sterile\b|\bsterile\b"),
+    ("live somewhere already", r"\blive\b"),
+    ("founded started begin began old established since", r"\b(?:19|20)\d\d\b"),
+)]
+_ALLERGEN = re.compile(r"\b(latex|rubber|dehp|bpa|phthalates?|cmr)\b")  # who asks for one of these must never hear a sentence about something else
+_NTH = re.compile(r"\b(?:first|second|third|fourth|fifth|last) (?:one|module|product)\b")
+_WHAT_IN = re.compile(r"^(?:(?:and|so|ok) )*what(?:s| is| s) (?:there )?(?:in|inside)\b(?! it for)")
+_GROUP = re.compile(r"\bis (?:a company|part) of ([A-Z]\w+(?: [A-Z]\w+)+)")
+_FIRM_AS_SUCH = re.compile(r"\b(?:manufacturer of|makes|manufactures|produces|offers)\b")
+_HOLDS = re.compile(r"\bwhat(?:s| is| s) (?:there )?in\b|\bcontain\w*|\binside\b|\bfilled\b|\bis there (?:any )?\w+ in\b|\bhas \w+ in\b")
+_FILLED = re.compile(r"\bcontains?\b|\bcoating\b|\bprefilled with\b|\bfilled with\b")
+_MEDICINE = re.compile(r"\b(?:paracetamol|aspirin|ibuprofen|antibiotics?|medicines?|tablets?|capsules?|ointments?|eye drops|vaccines?|insulin vials?)\b")
+_OTHER_MASK = re.compile(r"\b(?:face|surgical|dust|cloth|3 ply|oxygen|anesthesia) masks?\b|\bn95\b")
+_WHICH_KIND = re.compile(r"\b(?:which|what) (syringe|tube|catheter|cannula|needle|set|cap)s? (?:is|are|has|have|contains?|comes? with|do i need|should)\b|\b(?:red|blue|green|yellow|purple|lavender|gr[ae]y|gold|golden|pink|black) (?:cap |top |topped |capped )?(tube)s?\b")
+_SHOWS = alike("show shows display displays handle handles help helps give gives manage manages".split())
+_SOFTWARE = re.compile(r"\b(?:softwares?|apps?|crm|erp|hrms?|payroll|attendance|chat ?bots?|websites?|dashboards?|automation|artificial intelligence|ai|cloud|sap|oracle|avatars?|modules?)\b")
+_THEY_SELL = re.compile(r"\bwhat (?:else |all |other things )?(?:do|does|can) (?:they|this company|the company) (?:also |all )?(?:make|sell|offer|do|produce|have)\b")
+_AND_THE = re.compile(r"^(?:and|so|what about|how about)(?: what)?(?: about| for| of)? (?:the |your )?\w+(?: for (?:the |our |my )?\w+)?$")
+_ONLY_THE_NAME = re.compile(r"^(?:(?:and|ok|so|then|what|how|about|for|of|from|at|in|the|also|is|it|with|tell|me|that|same) *)*$")
+_PERSONAL = re.compile(r"\b(?:hobb\w+|feelings?|friends?|family|names?|age|favou?rites?|time|ideas?|advice|tips?|jokes?|stor(?:y|ies)|songs?|dreams?|brain|soul|emotions?|children|pets?|plans?|opinion|question|minute|moment|fun|lunch|dinner|breakfast|watch|read|eat|cook|play|learn|tonight|weekend|birthday|present|gift)\b")
+_PART = re.compile(r"\b(?:plungers?|barrels?|pistons?|tips?|hubs?|nozzles?|connectors?|clamps?|tubing|balloons?|ports?|wings?|luer|filters?|chambers?|spikes?|straps?|backsheet|stoppers?|volume|weight|capacity|batch|lot number|thickness)\b")
 _OFFERED = re.compile(r"\b(?:something|anything|which one|one (?:for|which|that|with)|the \w+ one|(?:i|we) (?:want|need)|is there|for \w+ing)\b|\bour\b")
+_BETTER = re.compile(r"\bbetter\b|\bcompar\w+\b|\bversus\b|\bvs\b|\bsame or different\b")
+_IN_IT = re.compile(r"\b(?:in|inside|of|on|with|from) (?:(?:it|them)\b|(?:this|that|these|those)$)")
+_MUCH_OF = re.compile(r"(?:\b(?:units?|much|many|amount|quantity|percent\w*|strength|dose) of (?:the )?|\bhow much (?=\w+$))(\w+)")
+# The sentence says what it must be or must not be: then a card has to say that too.
+_MUST = re.compile(r"\b(?:which|that) (?:will|can|does|has|is|are|should|do|dont|stops?|helps?|gives?|goes)\b|\bnot\b|\bshould\b|\bwithout\b")
+_UNITS_ASKED = ((re.compile(r"\b(?:french|fr|fg)\b"), r"\dfg\b"), (re.compile(r"\bgauges?\b"), r"\dg\b"), (re.compile(r"\bmicrons?\b"), r"\dmicron|^micro"))
+_KIND = re.compile(r"\b((?:\w+ ){1,3})ones?\b")
+_PLAIN_KIND = set("normal plain regular disposable ordinary simple standard proper quality branded different single good best better nice cheap big small large medium white safe sterile indian imported latest basic first second third "
+                  "sell sells make makes offer offers have supply keep provide explain describe define show manufacture produce want need buy order require use uses using test discuss with this these those your".split())
+# What other houses sell. Asked for by name and on no card, it is not here.
+_GOODS = re.compile(r"\b(?:masks?|n95|thermometers?|wheel ?chairs?|stretchers?|crutches|bandages?|gauze|cotton|plasters?|dressings?|sutures?|scalpels?|blades?|scissors|forceps|stethoscopes?|oximeters?|glucometers?|(?:bp|blood pressure|ecg|x ray|dialysis|ultrasound|sugar) (?:machines?|monitors?|strips?)|"
+                    r"test (?:strips?|kits?)|ventilators?|oxygen (?:cylinders?|concentrators?)|sanitizers?|ppe|aprons?|urine bags?|colostomy bags?|stents?|implants?|pacemakers?|hearing aids?|inhalers?|blood bags?|pen needles?|insulin pens?|hospital beds?|lancets?|vaccines?|syrups?|condoms?|sanitary (?:pads?|napkins?)|baby diapers?)\b")
+_THERE = re.compile(r"\b(?:have|having|make|makes|sell|keep|supply|offer|provide|deal|there|available|also|what about|how about|need|want|looking)\b")
 _WHICH = re.compile(r"\bdifferences?\b|\bwhich (?:one )?(?:is|are) (?:the )?(?:best|better|right)\b|\bwhich (?:one )?(?:should|do) (?:i|we|you)\b|\brecommend\b")
+# What a caller says around a question: "Okay, you can tell me what is ...", "but I asked you, ...", "... can you tell me?". The question is the same without it, so the answer must be too.
+_ASKING = r"(?:what|whats|who|whos|whom|whose|which|where|when|why|how|is|are|was|were|do|does|did|can|could|will|has|have|should)\b"
+_AROUND = [re.compile(rf"(?:{x})\b[\s,.;:!?…\-–]*", re.I) for x in (
+    r"(?:hello|hi|hey|namaste|good (?:morning|afternoon|evening))(?: there| sir| madam| ma'?am| everyone| again)?",
+    r"(?:okay|ok|so|and|but|well|now|then|yes|yeah|no|hm+|um+|uh+|oh|ah|alright|all right|right|fine|great|good|nice|sure|please|kindly|sorry|actually|basically|also|anyway|listen|look|just|first of all|first|next|that|sir|madam|ma'?am)",
+    r"(?:thanks|thank you)(?: very much| so much| a lot)?|(?:one|1) (?:more|last) (?:thing|question)|(?:another|next) (?:thing|question)",
+    r"(?:i|we)(?:'m| am| are|'d| would| had| have)?(?: just| only| already| also| really)* (?:asked|ask|asking|said|saying|want|wanted|like|need|needed|wish|trying|talking)(?: (?:to|you|from you|know|ask|understand|learn|hear|talk|speak|again|something|one thing|that))*",
+    r"you (?:did not|didn'?t|do not|don'?t|are not|aren'?t|have not|haven'?t) (?:answer\w*|understand|understood|listen\w*|get)(?: me| my question| it| that| to me)*|(?:that|this|it)(?:'s| is| was) (?:not what i (?:asked|meant|said|wanted)|not (?:the|my) (?:answer|question)|wrong)(?: for)?|wrong(?: answer)?|hold on|wait|i (?:did not|didn'?t) ask (?:you )?(?:that|this|for that)",
+    r"(?:can|could|would|will) you(?: please| just| also| kindly| now)* (?:tell|explain|say|describe|answer)(?: to)?(?: me| us)?(?: please| again| that| this| one thing| something)*",
+    r"you (?:can|could|may|should|have to|must)(?: please| just| also| now)* (?:tell|explain to|answer) (?:me|us)(?: please| that| this)*",
+    r"(?:tell|explain to) (?:me|us)(?: please| again| that| this| also| one thing| something| exactly)*",
+    r"let me (?:ask|know)(?: you)?(?: this| that| one thing| something| again)*",
+    r"(?:my|the|a|one|another|next|first|second|last) (?:next |other |first |second |last |simple )?question(?: is| was)(?: that| this)?",
+    r"do you(?: also| even)? know",
+    r"i (?:do not|don'?t) know")]
+_AFTER = r"[\s,.;:!?…\-–]+(?:first|once|quickly|briefly|in (?:more )?details?|in (?:short|brief|simple words|one line|a few words)|please(?: tell me)?|(?:can|could|will|would) you (?:please )?(?:tell|explain)(?: me| to me| us)?(?: that| this| please)*|(?<!can )(?<!will )(?<!could )(?<!would )tell me(?: please| that)?|thanks|thank you|sir|madam|ma'?am{names})[\s.!?]*$"
+_TELL_OF = re.compile(r"^what (?:all |else |exactly )?(?:do you know|can you (?:tell|say)|could you (?:tell|say)|do you have to say)(?: me| us)?(?: something| more)? (?:about|on)\b", re.I)
+_MISSED = re.compile(r"\bnot what i (?:asked|meant|said|wanted)\b|\byou (?:did not|didnt|do not|dont|are not|arent|have not|havent) (?:answer\w*|understand|understood|listen\w*|hear)\b|\b(?:did|do) you not (?:hear|understand|listen)\b|\bwrong answer\b|\bi (?:did not|didnt) ask (?:you )?(?:that|this|for)\b|^(?:no )*(?:that|this|it) is (?:wrong|not right|not correct|incorrect)$")
+_MORE = re.compile(r"^(?:(?:and|ok|okay|yes|please|so|then) )*(?:(?:tell|give|say|explain)(?: me| us)? )?(?:some |a little |a bit |something |anything )*(?:more|what else|anything else|something else|in detail|go on|continue)(?: details?| information| info)?(?: (?:about|on|of) (?:it|that|this|them))?(?: please)?$")
+_ABOUT = re.compile(r"(?:(?:more|something|anything|a little|a bit|everything|details?|information) )*(?:about|regarding)\b", re.I)
+# "What is A", "tell me about A", and nothing more: what A is, not one thing out of many about it.
+_WHAT_IS_IT = re.compile(r"^(?:(?:and|so|then|ok|exactly) )*(?:it what(?: make| do)?|(?:what(?: exactly| really)?(?: is| s| are|s)?(?: exactly| really| this)*|who (?:is|are)|explain|describe|introduce|what about|what (?:does|do)|(?:tell me|give me|say|know)(?: us| something| anything| everything| more| all| a| little| bit| some| information| details| in short| briefly){0,5} (?:about|of|on))"
+                         r"(?: the| this| your)?(?: company| firm)? it(?: is| are| does| do| all about| about| exactly| really| as a company| company| the company| in short| briefly)*"
+                         r"|why (?:should|would|do|must|to) ?(?:i|we|you|anyone|anybody|people|companies|a company)? ?(?:use|need|have|get) it(?: .*)?|how (?:will|can|does|would|could|is) it (?:be )?(?:help\w*|useful)(?: (?:to |for )?(?:me|us|(?:my|our|a|the) \w+|companies|business(?:es)?))?"
+                         r"|what is (?:the )?(?:use|benefit|advantage|purpose|point)s? of it|what is it (?:used |good |made )?for|what (?:does|can) it (?:help|do)(?: with| for (?:me|us|(?:my|our) \w+))?)$")
+_WHO_MAKES = re.compile(r"\bwho (?:has |have |is |are )?(?:made|makes?|making|manufactur\w*|produc\w*|buil(?:d|ds|t)|develop\w*|created?|creates)\b(?! you)|\b(?:made|manufactured|built|developed|produced) by (?:who|whom|which)\b|\bwhich (?:company|brand) (?:has )?(?:makes|made|manufactures|produces|built|builds|developed)\b|\bwho is (?:the|its) (?:maker|manufacturer|producer)\b")
+# Small talk that needs no language model: it comes at once, and also on a day when the free requests of the model are used up.
+_CHAT = [(re.compile(a), says) for a, says in (
+    (r"^(?:(?:hello|hi|hey|and|so|ok|yes) )*how (?:are|r) (?:you|things)(?: doing| going| feeling)?(?: today| now)?$|^(?:(?:hello|hi|and|so) )*how(?: is|s) (?:it going|your day|everything)(?: today| going)?$|^(?:are )?you (?:ok|fine|good|well)(?: today)?$", "I am doing well, thank you. What would you like to know?"),
+    (r"^(?:(?:hello|hi|and|so) )*(?:it is |its )?(?:nice|good|great|a pleasure|lovely) to (?:meet|see|talk to|speak (?:to|with)) you(?: too)?$", "It is nice to talk to you too. What would you like to know?"),
+    (r"^(?:(?:ok|oh|wow|yes) )*(?:that is |thats |you are |this is |its |it is )?(?:very |really |so )?(?:good|great|nice|wonderful|excellent|amazing|perfect|impressive|fantastic|cool)(?: job| work| answer)?$", "Thank you. What else would you like to know?"),
+    (r"^(?:(?:ok|so|and|please) )*(?:i have (?:a|some|one|a few) (?:more )?questions?|can i ask (?:you )?(?:something|a question|some questions|one thing)|may i ask (?:you )?(?:something|a question))(?: for you)?$", "Yes, please ask."),
+)]
+_HOW_HELPS = re.compile(r"(?:(?:and|so|ok|but|then) )*how (?:can|could|will|would|does|do|is|might) (?!you\b|they\b|i\b|we\b)(.+?) (?:help|helps|support|benefit|useful|assist)(?: (?:me|us|to|in|for|with))*(?: (?:my|our|a|an|the|your) \w+(?: \w+)?)?")
+_IS_IT_GOOD = re.compile(r"(?:(?:and|so|ok|but) )*(?:is|are) (?:it|this|that|they|these|your products?|the products?|its quality) (?:any |really |very |also )*(?:good|reliable|trustworthy|trusted|of good quality|safe to buy)(?: or not)?")
+_GOOD = re.compile(r"\b(?:good|best|high|top) quality\b|\bquality (?:good|high|standards?|management|control|system)\b|\bhow (?:good )?is (?:the|your) quality\b|\bquality of (?:your|the) (?:products?|goods)\b")
+_LANGUAGE = re.compile(r"^(?:(?:and|so|ok|please) )*(?:can|could|do|will|would) you (?:also )?(?:speak|talk|understand|know|answer|reply|say (?:it|that|this))(?: to me| with me| me)?(?: in)? (?:hindi|punjabi|tamil|telugu|marathi|gujarati|bengali|urdu|arabic|french|german|spanish|polish|chinese|russian|(?:an)?other languages?|any other language)\b|^(?:please )?(?:speak|talk|answer|reply|say it|tell me) in (?:hindi|punjabi|tamil|telugu|marathi|gujarati|bengali|urdu|arabic|french|german|spanish|polish)\b|\b(?:which|what|how many) languages? (?:do|can) you\b")
+_GET_IT = re.compile(r"\bi (?:want|would like|need|wish) to (?:buy|order|purchase)\b|\b(?:can|could|will|would) (?:you|someone|somebody|anyone) (?:please )?call me(?: back)?\b|\bhow (?:can|do|could|should) (?:i|we) (?:get|buy|order|purchase|start with) (?:it|one|this|that|them|these|(?:your|the) \w+)\b|\bwhere (?:can|do|could) (?:i|we) (?:get|buy|order|purchase)\b|\bwho (?:else )?(?:can|could|will|would) (?:tell|help|answer|inform) me\b|\bwho(?:m)? (?:should|can|do|must) (?:i|we) (?:ask|contact|call|talk to|speak (?:to|with)|write to)\b")
+_IS_A = re.compile(r"\bis an? (?!company of\b|part\b)\w+|\b(?:combines|brings)\b.*\bto help\b")
+_ABOUT_SOMEBODY = re.compile(r"\b(?:who|whom|whose|directors?|md|ceo|owners?|owns|owned|boss|head|chief|leads?|leaders?|founders?|founded|runs?|manag\w+|contact|person|people|name|behind|in charge)\b")
 LEADS = {"think": ("Let me think.", "Hm, let me see."), "sure": ("Sure.", "Of course."), "wait": ("One moment.",)}
 
 
@@ -115,14 +341,38 @@ class Said:
 class Memory:
     product: str = ""
     asked: str = ""
+    open: str = ""  # what was asked when she had to ask back: "Which product do you mean?"
     offer: tuple[Card, ...] = ()
     last: str = ""
     pack: str = ""  # the company that the talk is about, when there is more than one
     ours: bool = False  # the last question was about the company or a product
+    company_asked: str = ""  # the last question about a company as a whole: "and the other one?" asks it again
+    strayed: bool = False  # the last question went to open talk: "it" may be anything
+    said: str = ""  # the card's sentence of the answer before: "is that free", "for how many days"
+    house: bool = False  # and it was one about the company itself
     contact_said: frozenset[str] = frozenset()  # of which packs
+    about: str = ""  # the product of the last card, or "company"
+    told: tuple[str, ...] = ()  # the cards of this one thing that were said: "tell me more" goes on after them
+    kind: str = ""  # the kind of the last answer, a field of a card or a refusal: "and of the flush syringe?" asks for the same of another product
     lead: str = ""
     asked_back: int = 0
     free: list[dict] = field(default_factory=list)  # the open talk only: no card goes to the language model
+
+
+def english(text: str) -> str:
+    """Hindi question words in English, the rest as it is: "iska shelf life kitna hai" -> "its shelf life how much"."""
+    if not _HINDI_SURE.search(text):
+        return text
+    text = re.sub(r"^(.*?)\s*\bke baa?re (?:mein|me|main)\b(?: (?:batao|bataiye|bataye|bata|kuch))*", r"tell me about \1", text, flags=re.I)
+    text = re.sub(r"\bkitne (?:ka|ki|ke|mein|me)\b|\bkya rate\b", "price", text, flags=re.I)
+    text = re.sub(r"\bkab (?:tak|takk)\b|\bkitn[aei] (?:time|samay|din) (?:tak )?(?=chal|tik|rakh|rah)", "how long last", text, flags=re.I)
+    text = re.sub(r"\bkis (?:kaam|cheez|liye)(?: (?:ka|ki|ke|me|mein|liye))?\b", "what for", text, flags=re.I)
+    text = re.sub(r"\b(hai|hain|ho|sakte hai) kya\b|^kya (?=aap|ye|yeh|isme|iska|ismein)", r"\1 ", text, flags=re.I)  # there it only makes a question
+    return " ".join(re.sub(r"\blog (?=in\b|out\b|on\b|off\b|into\b)|[A-Za-z]+", lambda m: m[0] if m[0].lower() == "log " else _HINDI.get(m[0].lower(), _HINDI_TOO.get(m[0].lower(), m[0])), text).split())
+
+
+def upper(title: str) -> str:
+    return title[:1].upper() + title[1:]
 
 
 class Brain:
@@ -131,40 +381,79 @@ class Brain:
     def __init__(self, profile: Profile, packs: list[Pack], pick: Callable[[tuple], str] | None = None, screen: bool = True, topics: bool = False):
         import random
 
+        names = list(dict.fromkeys(filter(None, (x.company_title() for x in packs))))
+        if len(names) > 1 and profile.company in names:  # she speaks for all of them, and says so
+            of_all = lambda s: s.replace(profile.company, self._and([profile.company, *(n for n in names if n != profile.company)]))  # noqa: E731
+            profile = replace(profile, greeting=of_all(profile.greeting), identity=of_all(profile.identity), rules=tuple(map(of_all, profile.rules)))
         self.profile, self.packs = profile, packs
         self.screen = screen  # the page shows the tables
         self.topics = topics  # the language model names the topic of what the rules do not place
+        self.sure_no = False  # of the turn that is open: something was named that the company does not have, no label can change that
+        self.other = False  # of the turn that is open: another kind than the product from before was meant
         self.near = False  # of the turn that is open: the rules saw the company or a product in it
+        self.after_ours = False  # of the turn that is open: the answer before was about the company or a product
+        self.instead = False  # of the turn that is open: it corrects what was asked before, "no, I mean ..."
         self.memory = Memory()
         self.pick = pick or random.choice
 
     # ---------- the lane
     def decide(self, text: str) -> Said:
         m = self.memory
-        told, self.near = m.contact_said, False
-        said = self._decide(text)
+        told, self.near, self.after_ours = m.contact_said, False, m.ours
+        self.sure_no = self.other = False
+        said = self._decide(self.bare(english(text)))
         if safe := safe_answer(text, said.lane == "free"):
             said = Said("talk", (safe[1],), why=safe[0])
-        elif self.topics and said.why == "no_card" and not _TEAM.search(plain(self.meant(text))):
-            m.contact_said, self.near = told, True  # not said yet: first the language model may name the topic
+        elif self.topics and said.why == "no_card" and not self.sure_no and not _TEAM.search(plain(self.meant(english(text)))):
+            m.contact_said, self.near, m.open = told, True, ""  # not said yet: first the language model may name the topic
             said = Said("free")
             m.ours = True
             m.offer = ()
             return said
         if said.why not in ("again", "stop", "identity"):
-            m.ours = said.lane in ("card", "fixed")
-        if said.why != "again" and said.sentences:
+            m.ours, m.strayed = said.lane in ("card", "fixed"), said.lane == "free"
+        if said.why not in ("again", "missed") and said.sentences:
             m.last = said.text
+        if said.why not in ("again", "stop"):
+            c = said.cards[0] if said.lane == "card" and said.cards and said.why not in ("both", "team") else None
+            asked = Pack.field(self.meant(english(text)))  # nobody knew it, or she asked back: "of the insulin syringe" still asks for it
+            same = c and m.told and m.about == c.product
+            m.told, m.about = ((*m.told, c.id) if same else (c.id,)) if c else (), c.product if c else ""
+            m.kind = c.field if c else said.why if said.why in ("price", "stock", "delivery", "both") else asked if said.lane in ("card", "fixed") and said.why in ("no_card", "which") else ""
         if said.lane != "card" and said.why != "which":
             m.offer = ()
+        m.open = (Pack.field(self.meant(english(text))) or m.open) if said.why == "which" else ""
+        if len(self.packs) > 1 and said.why not in ("again", "stop"):
+            t = self._heard(plain(self.meant(english(text))))
+            if not self._only_name(t):
+                of_company = said.why != "both" and said.cards and said.cards[0].product == "company" or said.why == "approval" and not m.product
+                m.company_asked = t if of_company and not any(p.products(t, sure=True) for p in self.packs) else ""
         return said
 
     def _decide(self, text: str) -> Said:
         m, p = self.memory, self.profile
-        whole, t = plain(text), plain(self.meant(text))
+        whole, t = self._heard(plain(text)), self._heard(plain(self.meant(text)))
+        self.instead = bool(_CHANGED.match(self.bare(text)))
+        if (left := self._not_that(t)) != t:
+            whole = t = left
+        if len(self.packs) > 1 and m.company_asked and (named := self._named(t)) and self._only_name(t) and named is not self._named(m.company_asked) and not re.search(r"\b(?:what|who) (?:is|are)\b|\btell\b", t):
+            again = next((x.nameless(m.company_asked, named.proper) for x in self.packs if x.names_company(m.company_asked)), f"{m.company_asked} of {named.proper}")
+            whole = t = again  # "and UBOSS?" after "which certificates does SPM have"
+        if know := re.match(r"(?:do|can) you (?:also )?know (?:something |anything )?(?:about |of )?(.+)", t):
+            whole = t = f"tell me about {know[1]}" if self._named(t) and self._only_name(know[1]) else know[1]
+        if (_IF.search(t) or _RIGHT.search(t)) and _COLOR.search(t) and re.search(r"\d(?:g|fg)\b", t):
+            whole = t = _COLOR.sub("color", t)  # "is the 22 gauge one yellow": the card says which colour it is
+        if named := self._of_the_answer_before(t):
+            whole = t = named
+        if (helps := _HOW_HELPS.fullmatch(t)) and (m.product if helps[1] in ("it", "this", "that") else any(x.products(helps[1], sure=True) for x in self.packs)):
+            whole = t = f"what is {helps[1]} for"  # "how can A help my team"
+        elif re.fullmatch(r"(?:(?:and|so|ok|but|then) )*how (?:can|could|will|would|do) you (?:help|assist|support) (?:me|us)(?: today)?", t):
+            whole = t = "what can you help me with"
         self._turn_to(t)
         if m.offer and _YES.match(t):
             return self._name_them()
+        if re.fullmatch(r"(?:(?:and|so|ok|sorry|please) )*(?:what(?: is|s)|tell me|may i know|can i know) your (?:good |own |full )?name(?: please)?", t):
+            return Said("fixed", (p.identity.replace("I am an ", f"I am {p.name}, an ", 1),), why="identity")
         if is_identity_question(text) or _IDENTITY.search(t):
             return Said("fixed", (p.identity,), why="identity")
         if _BYE.search(t) and len(t.split()) <= 9:
@@ -177,36 +466,129 @@ class Brain:
             return Said("talk", ("All right.",), why="stop")
         if _TEAM.search(t):
             return self.no_card(ask=False)
+        if re.match(r"are you (?:from|with|of|working (?:for|with|at)) ", t) and any(x.names_company(t) for x in self.packs) or re.fullmatch(r"(?:for )?(?:which|what|whose) (?:company|companies|firm) (?:do|are) you (?:work(?:ing)?|speak(?:ing)?|represent(?:ing)?|from|with)(?: (?:for|with|at|here))?", t):
+            return Said("fixed", (p.identity,), why="identity") if any(x.names_company(plain(p.identity)) for x in self.packs) or not (both := self._of_all("what do you make")) else both
+        if re.match(r"(?:(?:hello|hi|hey|yes|ok|so|and) )*(?:(?:can|do|could) you (?:still |even )?hear me|are you (?:still )?(?:there|listening|here))\b", t) and len(t.split()) <= 8:
+            return Said("talk", ("Yes, I can hear you.",), why="hear")
+        if says := next((says for asks, says in _CHAT if asks.search(t)), None):
+            return Said("talk", (says,), why="chat")
+        if _LANGUAGE.search(t):
+            return Said("talk", ("I speak English only for now.",), why="language")
+        if _MISSED.search(t) and len(t.split()) <= 10:
+            return Said("talk", ("Sorry about that.", "Please ask me once more, in a few words."), why="missed")
+        if m.told and _MORE.match(t) and (said := self._more()):
+            return said
+        if m.last.startswith("Do you mean ") and re.fullmatch(r"(?:(?:and|so|ok|but) )*(?:which|what)(?: (?:types?|kinds?|ones?|options|are they|are those|are there|do you have|all))*", t):
+            return Said("fixed", (m.last,), why="which")
+        if not m.product and not m.about and re.fullmatch(r"(?:(?:and|so|ok) )*(?:which|what|how many) (?:sizes?|gauges?|colou?rs?|packs?|codes?)(?: (?:do you have|are there|are available|you have|is it|available))?|(?:what is |tell me )?(?:the |its )?(?:shelf life|expiry|storage|packing|sizes?|product code)", t) and not any(p.products(t) for p in self.packs):
+            return Said("fixed", ("Which product do you mean?",), why="which")
         if m.last and _AGAIN.search(t) and len(t.split()) <= 8:
             return Said("talk", (m.last,), why="again")
         if m.offer and _NO.match(t) and len(t.split()) <= 4:
             return Said("talk", ("All right. What else can I tell you?",), why="no")
+        if len(self.packs) > 1 and (said := self._of_all(t)):
+            return said
+        if _RIVAL.search(t) and not _REFUSE[1][1].search(t):
+            self._look(t, whole)  # whose product is measured
+            return Said("fixed", (FIXED["comparison"].format(company=self.company),), why="comparison")
         for why, asks in _REFUSE:
             if asks.search(t):
-                if why == "stock" and "shelf" in t:
+                if why == "stock" and ("shelf" in t or re.search(r"\bmodules?\b|\bsoftwares?\b|\bapps?\b", t)):
                     continue
-                hit = self._look(t, whole)[1]
-                if why == "patient" and hit and Pack.asks_what(t) and not asks.search(_PERSON.sub(" ", t)) and not re.search(r"\bshould\b", t):
-                    continue  # "do you have diapers for my father" asks for the product, not for care
+                if why == "comparison" and m.kind == "both" and not _THEIRS.search(t):
+                    return Said("fixed", ("Each one has its own use, so I do not call one of them better.",), why="comparison")
+                if why == "comparison" and _OWNED.search(t):
+                    return self.no_card()  # "is it owned by B": no comparison
+                if why == "comparison" and not _THEIRS.search(t) and len(self._ours_in(t)) > 1:
+                    continue  # two products of the company
+                where, hit = self._look(t, whole)
+                if why == "patient" and len(hit) == 1 and not asks.search(self._unnamed(t, where, hit[0])):
+                    continue  # the word stands only in the name of the product: "oral dosing syringe"
+                if why == "patient" and hit and where and where.common is not GENERIC and not _CARE.search(t):
+                    continue  # "can I use the software on my phone"
+                if why == "patient" and not hit and self.pack and self.pack.common is not GENERIC and (self._named(t) is self.pack or m.house) and not _CARE.search(t) and not _PERSON.search(t):
+                    continue  # "why should I use UBOSS"
+                if why == "patient" and not asks.search(_PERSON.sub(" ", t)) and not re.search(r"\bshould\b", t):  # only a person makes it a question of care
+                    if hit and Pack.asks_what(t) or _WANTED.search(t) or not (hit or m.ours or _CARE.search(t)):
+                        continue  # "do you have diapers for my father" asks for the product, "a present for my sister" for neither
+                if not hit and not m.ours:
+                    self._to_the_nearest(t)
+                if why == "price" and not hit and len(self.packs) > 1 and not self._named(t) and (what := re.search(r"\b(pilot|trial|demo|module|software|website|course)s?\b", t)):
+                    if len(one := [x for x in self.packs if any(re.search(rf"\b{what[1]}s?\b", plain(c.say)) for c in x.cards)]) == 1:
+                        m.pack = one[0].name  # only one of the two has a pilot, so its team makes the offer
+                product = hit[0] if len(hit) == 1 else "" if hit else m.product
+                if why == "patient" and _AGAIN_USED.search(t) and self.pack and product in self.pack.by and (cards := self._aspect(self.pack, product, t)):
+                    return self._say(cards[:1])  # "can we reuse it": the card says for how many times it is
                 return Said("fixed", (FIXED[why].format(company=self.company),), why=why)
-        follows = m.ours and bool(_POINTS.search(t)) and not _NO_THING.search(t)
-        found = self._card(t, whole)
+        if ((sample := _SAMPLE.search(t)) or _GET_IT.search(t)) and (m.ours or self.about_us(t) or "call me" in t or m.about or sample):
+            self._look(t, whole)
+            return self.no_card(ask=bool(sample))
+        follows = m.ours and (bool(re.match(r"(?:(?:and|ok|so) )*which one\b", t)) or bool(_POINTS.search(t)) and not _NO_THING.search(t) or bool(re.match(r"(?:(?:and|ok|so) )*(?:what|how) about (?:the )?\w+(?: \w+)?$", t)))
+        if two := self._two_asked(t):
+            return two
+        found = self._the_same(t) or self._as_such(t) or self._of_two(t) or self._maker(t) or self._person(t) or self._house(t) or self._not_ours(t) or self._which_kind(t) or self._kinds(t)
+        if not found and (found := self._card(t, whole)):
+            found = self._for_a_need(t, found)
+            found = self._closer(t, found)
+            if not found.why and (self._beside(t, found) or self._unexplained(t, found)):
+                return self._what_is_in(t, found.cards[0]) or self.no_card()
         if found and found.lane == "card" and not found.table and found.cards and found.why != "list" and not Pack.answers(t, found.cards[0]):
             return self.no_card()
         if found:
             return found
-        if follows or self.about_us(t) or (m.product and _WHICH.search(t)):
+        if follows or self.about_us(t) or _TERMS.search(t) or (m.product and _WHICH.search(t)) or (m.ours and self._of_products(t)) or (not m.strayed and _USED.search(t)):
             return self.no_card()
         return Said("free")
 
-    @staticmethod
-    def meant(text: str) -> str:
+    def bare(self, text: str) -> str:
+        """The question without what was said around it: "But I asked you, what is a stopcock? Tell me please" -> "what is a stopcock?"."""
+        text = re.sub(r"\s+dot\s+(ai|com|in)\b", r".\1", text, flags=re.I)
+        if (called := re.match(r"[\s]*([A-Za-z]+)[,.!]\s+(?=\w)", text)) and re.match(_ASKING, text[called.end():], re.I) and not any(p.names_company(plain(called[1])) or p.products(plain(called[1])) for p in self.packs):
+            text = text[called.end():]  # "Travis, what is ...": a name, whatever the ear made of it
+        names = "|".join(re.escape(n) for n in {self.profile.name, *self.profile.name.split(), "Jarvis", "Nancy", "Sofia", "Eitan"} if n)
+        while (cut := re.sub(_AFTER.format(names=f"|{names}"), "", text, flags=re.I)) != text and len(cut.split()) >= 3:
+            text = cut
+        ways, at, best = (*_AROUND, re.compile(rf"(?:{names})\b[\s,.;:!?…\-–]*", re.I)), 0, 0
+        while hit := max((m for way in ways if (m := way.match(text, at)) and m.end() > at), key=lambda m: m.end(), default=None):
+            at = hit.end()
+            if re.match(_ASKING, text[at:], re.I) and len(text[at:].split()) >= 2:
+                best = at
+            elif (about := _ABOUT.match(text, at)) and text[about.end():].strip(" .,?!"):
+                best, text = 0, f"tell me about{text[about.end():]}"
+                break
+        text = _TELL_OF.sub("tell me about", self._asked_last(text[best:]))
+        return re.sub(r"^(tell me about [^,]{2,40}),? (?:and )?not (?:about )?[^,?.!]{2,30}[?.!]*$", r"\1", text, flags=re.I)  # "about A, not B"
+
+    def _asked_last(self, text: str) -> str:
+        """"I am from a hospital in Delhi. What do you make?": only the question, when what stands before it says nothing of a product, a number, a company or somebody's health."""
+        *before, last = re.split(r"(?<=[.!?])\s+", text.strip())
+        t = plain(" ".join(before))
+        if not before or len(last.split()) < 3 or not re.match(_ASKING, last, re.I) or before[-1].endswith("?") or re.search(r"\d", t):
+            return text
+        ours = _CARE.search(t) or _PERSON.search(t) or _DEVICE.search(t) or _GOODS.search(t) or Pack.field(t) or any(x.search(t) for _, x in _REFUSE) or any(p.names_company(t) or p.products(t) for p in self.packs)
+        return text if ours else last
+
+    def meant(self, text: str) -> str:
         """After a false start only what was meant: "the insulin, no, the suction catheter" -> "the suction catheter"."""
+        text = self.bare(text)
         parts = [x.strip(" ,.;:…-–") for x in _CHANGED.split(text)]
         parts = [x for x in parts if x]
-        if len(parts) < 2:
-            return text
+        if len(parts) < 2:  # "No, I mean the insulin syringe"
+            return parts[0] if parts and _CHANGED.match(text) and len(parts[0].split()) >= 2 and not _THANKS.match(plain(parts[0])) else text
         return parts[-1] if len(parts[-1].split()) >= 2 else text
+
+    def _not_that(self, t: str) -> str:
+        """"The shelf life of A, not of B", "A instead of B": without the name that is not meant, when another one is left."""
+        for no in _NOT_THAT.finditer(t):
+            rest = t[no.end():].split()
+            for n in range(min(6, len(rest)), 0, -1):
+                name = " ".join(rest[:n])
+                if any({name, name.removesuffix("s")} & p.phrases.keys() for p in self.packs):
+                    left = " ".join((t[:no.start()] + " " + " ".join(rest[n:])).split())
+                    if any(p.products(left, sure=True) for p in self.packs):
+                        return left
+                    break
+        return t
 
     # ---------- more than one company
     @property
@@ -216,7 +598,289 @@ class Brain:
 
     @property
     def company(self) -> str:
-        return self.pack.company_title() or self.profile.company if len(self.packs) > 1 else self.profile.company
+        mine = self.profile.company  # with cards of another company alone, that company's team is meant
+        return self.pack.company_title() or mine if len(self.packs) > 1 or (self.packs and not self.packs[0].names_company(plain(mine))) else mine
+
+    @staticmethod
+    def _and(names: list[str]) -> str:
+        return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
+
+    def _heard(self, t: str) -> str:
+        for p in self.packs:
+            t = p.heard(t)
+        return t
+
+    def _only_name(self, t: str) -> bool:
+        """Does he say no more than the name of a company: "and UBOSS?"."""
+        left = t
+        for p in self.packs:
+            left = p.nameless(left)
+        return left != t and bool(_ONLY_THE_NAME.match(left))
+
+    def _of_all(self, t: str) -> Said | None:
+        """What is asked about all the companies: what they do, one true sentence for each, or how one belongs to the other."""
+        named = [p for p in self.packs if p.names_company(t)] or (list(self.packs) if re.search(r"\b(?:both|two|these)(?: of)?(?: the| these)? (?:compan|firm)", t) and _BELONGS.search(re.sub(r"\bcompan\w+", " ", t)) else [])
+        if any(p.products(t, sure=True) for p in self.packs) or len(named) == 1:
+            return None
+        if len(named) > 1:
+            if _BELONGS.search(t) and not re.search(r"\bdifferen", t):
+                for p in named:
+                    for c in p.by["company"].get("company", []):
+                        if any(q.names_company(c.say) for q in named if q is not p):
+                            self.memory.pack, self.memory.product = p.name, ""
+                            return self._say([c])
+            if not _SIDE_BY_SIDE.search(t):
+                return self.no_card() if _BELONGS.search(t) else None
+        elif not _ALL.search(t):
+            return None
+        cards = [next(iter(self._company(p, "what do you make")), None) for p in (named or self.packs)]
+        if None in cards or len(" ".join(c.say for c in cards).split()) > MOST_WORDS:
+            return None
+        self.memory.product = ""
+        return Said("card", tuple(c.say for c in cards), tuple(cards), why="both")
+
+    def _house(self, t: str) -> Said | None:
+        """With two companies: what is asked of one as a whole, and no product is named."""
+        m = self.memory
+        if len(self.packs) < 2 or any(p.products(t, sure=True) for p in self.packs):
+            return None
+        trial, m.said = bool(re.search(r"\b(?:trial|pilot|demo)\b", m.said)), ""
+        if trial and not re.search(r"\b(?:trial|pilot|demo)\b", t) and re.search(r"^(?:(?:and|so|ok|is|it|that|this) )*(?:free|for how (?:many days|long)|how (?:many days|long)(?: is it)?)(?: of (?:cost|charge))?$", t):
+            t = f"{t} of the trial" if "how" in t else "is the trial free"
+        of_goods = bool(m.product and (_IT.search(t) or re.search(r"\b(?:trial|pilot|demo)s?\b", t)) and not _SOFTWARE.search(t) and self.pack and self.pack.common is GENERIC)  # "can I get a trial of it", of a syringe
+        makes = _OF_SOFTWARE.search(t) and not of_goods and next((p for p in self.packs if p.common is not GENERIC), None)  # nobody asks the house of medical goods for a website or for modules
+        pack = self._named(t) or makes or (self.pack if m.ours else None)
+        if pack and _THEY_SELL.search(t) and (cards := self._company(pack, "what do you make")):
+            m.product = ""
+            return self._say(cards[:1])
+        if not pack or pack.common is GENERIC or Pack.field(t) == "contact" and not makes:
+            return None
+        for asks, stands in _HOUSE:
+            if asks.search(t):
+                if re.search(r"\b(?:trial|pilot|demo)s?\b", t) and re.search(r"\bfree(?: of (?:cost|charge))?$|\bcharged?\b|\bpaid\b", t):
+                    m.pack = pack.name
+                    return Said("fixed", (FIXED["price"].format(company=self.company),), why="price")  # that there is one says nothing about the price
+                first = [m.product] if m.product in pack.by and not self._named(t) else []
+                cards = [c for product in dict.fromkeys((*first, "company", *pack.by)) for kind in pack.by[product].values() for c in kind if stands.search(c.say)]
+                if not cards:
+                    return self.no_card()
+                m.pack, m.product = pack.name, "" if cards[0].product == "company" else cards[0].product
+                return self._say(cards[:1])
+        return None
+
+    def _person(self, t: str) -> Said | None:
+        """Somebody who is named on a card: what the card says of that person, and nothing else."""
+        named, m = self._named(t), self.memory
+        if re.search(r"^(?:(?:and|so|ok) )*(?:what|who|tell|explain)\b", t):
+            for pack, c in ((p, c) for p in self.packs for c in p.by.get("company", {}).get("company", [])):
+                if (sister := _CALLED.search(c.say)) and plain(sister[1]) in t and _ONLY_THE_NAME.match(re.sub(rf"\b{plain(sister[1])}\b", " ", t)):
+                    m.pack, m.product = pack.name, ""
+                    return self._say([c])  # "what is A Europe" is not "what is A"
+        if re.search(r"\bwho(?: is| s| are)? (?:the )?(?:runs?|running|leads?|leading|heads?|heading|manages?|managing|boss|owners?|ceo|head|leader)\b(?! director)", t) and not _OF_A_PERSON.search(t):
+            both = len(self.packs) == 2 and re.search(r"\bboth\b|\bthese (?:(?:two|2) )?companies\b|\bthe (?:two|2)\b", t)
+            heads = [next(iter(sorted((c for c in p.by.get("company", {}).get("company", []) if _WHO.search(c.say) and re.search(r"[Dd]irector\b|\bCEO\b", c.say)), key=lambda c: "Managing" not in c.say)), None) for p in (self.packs if both else [named or self.pack] if named or self.pack and not self.memory.product else [])]
+            if heads and all(heads):
+                m.product = ""
+                return self._say(heads)
+        for pack in sorted(self.packs, key=lambda p: (p is not named, p is not self.pack)):
+            for c in (c for f in ("company", "contact") for c in pack.by.get("company", {}).get(f, [])):
+                if (who := _WHO.search(c.say)) and re.search(rf"\b{who[1].lower()}\b", t):
+                    m.pack, m.product = pack.name, ""
+                    return self.no_card() if _OF_A_PERSON.search(t) else self._say([c])
+        return None
+
+    def _not_ours(self, t: str) -> Said | None:
+        """Goods that no card has, whatever is asked of them: "the shelf life of the face mask" is not that of another mask."""
+        goods = [x[0] for x in (_OTHER_MASK.search(t), _MEDICINE.search(t)) if x] or _GOODS.findall(t)
+        if not goods or not (Pack.field(t) or _OTHER_MASK.search(t) and _THERE.search(t)) or any(g.removesuffix("s") in n for g in goods for p in self.packs for x in p.by if x != "company" for n in p.names(x)):
+            return None
+        if any(p.products(t, sure=True) for p in self.packs) and not _OTHER_MASK.search(t):
+            return None  # "can the cannula give medicines"
+        self.sure_no = True
+        self._to_the_nearest(t)
+        return self.no_card()
+
+    def _kinds(self, t: str) -> Said | None:
+        """"Do you make catheters": there are several kinds, so their names; nothing when another word stands with it ("spinal needles")."""
+        if not (word := _KINDS.search(t)) or any(p.products(t) for p in self.packs):
+            return None
+        noun = next(w for w in word.groups() if w)
+        for pack in self._searched(t):
+            kinds = sorted((x for x in pack.by if x != "company" and noun in Pack.title(x).split()), key=lambda x: (len(x), x))
+            if len(kinds) > 1 and not pack.subject(t) - alike([noun, noun + "s", "type", "types", "kind", "kinds", "make", "sell", "many", "offer"]) - _NO_SUBJECT:
+                names = [Pack.aloud(x) for x in kinds[:3]]
+                self.memory.pack = pack.name
+                return Said("fixed", (f"Do you mean the {', the '.join(names[:-1])} or the {names[-1]}?",), why="which")
+        return None
+
+    def _which_kind(self, t: str) -> Said | None:
+        """"Which tube has heparin", "the purple tube": the products of that kind whose cards tell of it, and no other thing with heparin."""
+        if not (kind := _WHICH_KIND.search(t)) or any(p.products(t, sure=True) for p in self.packs if not re.search(r"\bwhich\b|\bwhat\b", t)):
+            return None
+        word, hit = kind[1] or kind[2], []
+        for pack in self._searched(t):
+            for product in (x for x in pack.by if x != "company" and any(word in n.split() for n in pack.names(x))):
+                asked, own = pack.subject(t) - alike([word]), alike(w for n in pack.names(product) for w in n.split())
+                cards = [c for f in ("feature", "intended_use") for c in pack.by[product].get(f, []) if asked and asked <= pack.said[c.id] | own and asked & alike(self._nameless(pack, product, c.say).split()) and Pack.answers(t, c)]
+                if cards:
+                    first = re.compile(_FILLED if re.search(r"\bha(?:s|ve)\b|\bcontain|\bwith\b", t) else r"\b(?:is|are) (?:intended |used )?(?:for|to)\b")
+                    hit.append((pack, product, min(cards, key=lambda c: (-len((asked - own) & alike(plain(c.say).split())), not first.search(c.say), len(c.say)))))
+        if not hit:
+            return None
+        if len(hit) > 1:
+            names = [Pack.aloud(x[1]) for x in hit[:3]]
+            return Said("fixed", (f"Do you mean the {', the '.join(names[:-1])} or the {names[-1]}?",), why="which")
+        self.memory.pack, self.memory.product = hit[0][0].name, hit[0][1]
+        return self._say([hit[0][2]])
+
+    @staticmethod
+    def _nameless(pack: Pack, product: str, say: str) -> str:
+        """A sentence of a card without the names of its product: a name that sounds like "children" is no promise that it is for them."""
+        s = f" {plain(say)} "
+        for n in sorted(pack.names(product), key=len, reverse=True):
+            s = s.replace(f" {n} ", " ") if len(n.split()) > 1 else s
+        return s
+
+    def _more_of_it(self, t: str, use: str) -> bool | None:
+        """Two companies have something for this need: does the other one speak more of it (True), less (False) or as much (None)?"""
+        def weight(p: Pack, x: str) -> tuple[int, int, int]:
+            asked = p.subject(t)
+            on = [p.on_products[w][x] for w in asked if x in p.on_products.get(w, {})]
+            return len(on), len(asked & set().union(*(p.said[c.id] for c in p.by[x].get("intended_use", [])))), sum(on)  # what it is for counts before how it is made
+        here, there = weight(self.pack, use), max((weight(p, x) for p in self.packs if p is not self.pack and (x := p.by_use(t))), default=(0, 0, 0))
+        return None if here == there else there > here
+
+    def _for_a_need(self, t: str, said: Said) -> Said:
+        """"What do you have for blood collection": of the product that was found, the sentence that speaks most of the need."""
+        if said.lane != "card" or said.why or said.table or not said.cards or said.cards[0].product == "company" or not _FOR_A_NEED.search(t) or not self.pack or said.cards[0].product not in self.pack.by:
+            return said
+        pack, product = self.pack, said.cards[0].product
+        asked = pack.subject(t) - _NO_SUBJECT
+        held = lambda c: len(asked & alike(self._nameless(pack, product, c.say).split()))  # noqa: E731
+        cards = [c for f in ("intended_use", "feature") for c in pack.by[product].get(f, []) if held(c) and Pack.answers(t, c)]
+        if not asked:
+            return said
+        if not cards:
+            self.memory.product = ""
+            return self.no_card()  # "after surgery" stands only in the name "surgical gloves"
+        return self._say([max(cards, key=lambda c: (held(c), c.field == "intended_use", not re.search(r"\btypes?\b", c.say), -len(c.say)))])
+
+    def _beside(self, t: str, said: Said) -> bool:
+        """Is it a card of the right product that says nothing of what was asked? Then no answer is the better answer."""
+        if said.lane != "card" or not said.cards or said.why:
+            return False
+        c = said.cards[0]
+        if _NTH.search(t) and not self.memory.offer and not _NTH.search(plain(c.say)):
+            return True  # nobody counts along
+        pack = next((p for p in self.packs if c.id in p.said and any(c is x for x in p.by[c.product].get(c.field, []))), None)
+        if any(asks.search(t) and not re.search(needs, c.say, re.I) for asks, needs in _NEEDS):
+            return True
+        if c.product != "company" and (what := _ALLERGEN.search(t)) and what[1].rstrip("s") not in plain(c.say):
+            return True
+        if (free := re.search(r"\b(\w{4,})[ -]free\b(?! number)", t)) and free[1] not in ("toll", "needle", "that", "this", "really", "pilot", "trial", "demo") and free[1] not in plain(c.say):
+            return True  # "latex free" is not "DEHP free"
+        if pack and c.product != "company" and not pack.products(t, sure=True):  # found by a need: "diapers for babies" is not the tube for babies
+            others = pack.subject(t) - pack.said[c.id]
+            if any(w in alike(x.split("-")) for w in others for x in pack.by if x not in (c.product, "company")):
+                return True
+        if pack and c.product != "company" and re.match(r"(?:(?:and|so|ok|but|then) )*how (?:do|can|to|is|are|does|will|would|could)\b", t) and not Pack.field(t) and (words := pack.subject(t, c.product) - _NO_SUBJECT) and not words & pack.said[c.id]:
+            return True  # "how do I log in to it"
+        if _WHAT_IN.search(t) and c.product != "company":
+            return not re.search(r"\bcontain|\bfilled\b|\binclud|\bcompris|\bconsist|\bcoating\b", c.say)
+        if not pack or _TELL_ME.search(t) or not (_IF.search(t) or _THE_X_OF.search(t) or said.table or c.product == "company" and re.search(r"\bhow many \w+|\bdo (?:for|about|against) (?:the |your )?\w+$", t)):
+            return False
+        product, asks = "" if c.product == "company" else c.product, Pack.field(t)
+        if product and not asks and (part := re.search(r"\b(?:have|has|include|includes) (?:an? |any |the )?(?:\w+ ){0,2}(\w+)$", t)) and not alike([part[1]]) & (pack.said[c.id] | alike(w for n in pack.names(product) for w in n.split())):
+            return True  # "does it have a safety clip"
+        if product and any(c is x for x in self._aspect(pack, product, t)) or asks and asks not in ("feature", "intended_use") and (asks == c.field or {asks, c.field} <= {"sizes", "codes"}):
+            return False
+        asked = pack.subject(t, product) - _NO_SUBJECT - _TOOLS
+        if product:
+            return bool(asked) and not any(asked & pack.said[x.id] for x in said.cards)
+        if group := next((g[1] for p in self.packs for x in p.by["company"].get("company", []) if (g := _GROUP.search(x.say)) and plain(g[1]) in t), ""):
+            return group not in c.say  # a company of the group whose name holds an ordinary word: not every card with that word
+        if asks in ("contact", "certificate"):
+            return False
+        if (many := re.search(r"\bhow many (\w+)", t)) and many[1] not in ("years", "countries", "nations", "markets") and not alike([many[1]]) <= alike(plain(c.say).split()):
+            return True  # "how many offices": not a sentence with "single-use"
+        if (thing := re.search(r"\b(?:have|has|got|run|own) (?:an? |any |your |its )?(?:own )?(factory|plant|warehouse|showroom|shop|hospital|clinic|laboratory|lab)\b", t)) and thing[1][:5] not in plain(c.say) and not (thing[1] in ("factory", "plant") and "manufactur" in c.say):
+            return True
+        as_such = bool(_IF.search(t) and _FIRM_AS_SUCH.search(c.say) and not re.search(r"\b(?:make|sell|offer|produce|manufactur\w*|business|do)\b(?! you)", re.sub(_IF, "", t)))
+        return not asked & pack.said[c.id] and (as_such or bool(asked) and not Pack.about_company(t))
+
+    def _unexplained(self, t: str, said: Said) -> bool:
+        """Is there a word in this short question that neither the card, nor the product's names, nor another way of saying it explains? Then nobody knows whether the card answers it."""
+        if said.lane != "card" or not said.cards or said.why or said.table or len(t.split()) > 10 or _TELL_ME.search(t):
+            return False
+        c = said.cards[0]
+        pack = next((p for p in self.packs if c.id in p.said and any(c is x for x in p.by[c.product].get(c.field, []))), None)
+        if not pack or c.field == "codes" or Pack.field(t) == c.field and c.field not in ("feature", "intended_use", "company"):
+            return False  # the kind that was asked is the kind that is said
+        if c.field == "intended_use" and re.search(r"\bwhat(?: is|s| s| are)? .*\bfor$|\bused for$", t):
+            return False  # "what is the core vane cannula used for": also with a name that was heard badly
+        houses = {w for p in self.packs for w in plain(p.company_title()).split()}  # by the whole word: "medicine" is not Medicare
+        last = m[1] if (m := re.match(r"(?:(?:and|so|ok) )*(?:is|are) .* (\w+)$", t)) else ""
+        names = {w for n in pack.called.get(c.product, ()) for w in n.split() if w != last or w in Pack.title(c.product)}  # "is it vented": one kind of it has that in its name
+        ours = alike(names)
+        asked = pack.subject(" ".join(w for w in t.split() if w not in houses), "" if c.product == "company" else c.product)
+        if last in {w for n in pack.names(c.product) for w in n.split()} - names - pack.common:
+            asked = asked | alike([last])
+        if c.product != "company" and not _IT.search(t) and not pack.products(t, sure=True):
+            asked = asked - _NO_SUBJECT - _TOOLS - _EMPTY_WORDS
+            return bool(asked) and not asked & (pack.tells[c.product] | set().union(*(pack.said[x.id] for x in said.cards))) and not any(difflib.get_close_matches(w, ours, n=1, cutoff=0.75) for w in asked) and not any(says.search(x.say) for a, says in _IN_OTHER_WORDS if a & asked for x in said.cards)  # found by a need: one word of it is enough
+        words = t.split()
+        asked = asked - alike(x for a, b in zip(words, words[1:]) if len(a + b) > 7 and re.search(rf"\b{a}{b}", plain(said.text)) for x in (a, b))  # "clean room" is "cleanroom"
+        if (part := re.search(r"\bthe (\w+) (?:of|on|in) (?:the|it|this|that|your) .*\bmade\b", t)) and not alike([part[1]]) & (ours | pack.said[c.id]):
+            return True  # what its handle is made of
+        left = asked - _NO_SUBJECT - _TOOLS - _EMPTY_WORDS - ours - set().union(*(pack.said[x.id] for x in said.cards))
+        for words, says in _IN_OTHER_WORDS:
+            if left & words and any(says.search(x.say) for x in said.cards):
+                left -= words
+        return any(not difflib.get_close_matches(w, ours, n=1, cutoff=0.75) for w in left)  # "folleys" is the Foley
+
+    def _closer(self, t: str, said: Said) -> Said:
+        """Another card of the same product speaks of every word that was asked, this one does not: then that one."""
+        c = said.cards[0] if said.lane == "card" and len(said.cards) == 1 and not said.why and not said.table else None
+        pack = next((p for p in self.packs if c and c.id in p.said and any(c is x for x in p.by[c.product].get(c.field, []))), None)
+        if not pack or c.product == "company" or c.field not in ("intended_use", "feature") or len(t.split()) > 10 or _TELL_ME.search(t) or re.search(r"\b(?:where|who|when|trial|pilot|demo)\b", t):
+            return said
+        asked = pack.subject(t, c.product) - _NO_SUBJECT - _TOOLS - _EMPTY_WORDS
+        if not asked or asked <= pack.said[c.id]:
+            return said
+        words = [w.removesuffix("s") for w in t.split() if len(w) > 2 and alike([w]) <= asked and alike([w])]  # as it was said: "kids" is not the "Pedia" in a name
+        cards = [x for f in ("intended_use", "feature") for x in pack.by[c.product].get(f, []) if words and all(re.search(rf"\b{re.escape(w)}", plain(x.say)) for w in words) and Pack.answers(t, x)]
+        return self._say([min(cards, key=lambda x: len(x.say))]) if cards else said
+
+    def _what_is_in(self, t: str, c: Card) -> Said | None:
+        """"Is there heparin in it": when no card speaks of heparin, the one that says what is in it."""
+        pack = next((p for p in self.packs if c.product in p.by and c.product != "company"), None)
+        if pack and (what := _ALLERGEN.search(t)):
+            cards = [x for f in ("feature", "sterile", "intended_use") for x in pack.by[c.product].get(f, []) if what[1].rstrip("s") in plain(x.say)]
+            if cards and Pack.field(t) in ("sizes", "shelf_life", "storage", "packing", "codes"):
+                return self._say([c])  # "the sizes of the latex gloves": they are of latex, and that was not the question
+            return self._say([min(cards, key=lambda x: len(x.say))]) if cards else None
+        if pack and _NEEDS_TO_JOIN.search(t):
+            cards = [x for f in ("intended_use", "feature") for x in pack.by[c.product].get(f, []) if re.search(r"\b(?:become|join|register|apply|sign up|enquir\w*|programme)\b", x.say)]
+            return self._say(cards[:1]) if cards else None
+        if pack and not re.search(r"\bthe \w+ (?:of|on|in) \w+", t) and re.search(r"\bmade (?:of|from|out of)$", t) and not pack.subject(t, c.product) - _NO_SUBJECT - _EMPTY_WORDS:  # of the whole thing, not of a part of it
+            made = [x for x in pack.by[c.product].get("feature", []) if re.search(r"\bis (?:made (?:of|from)|available in (?:latex|silicone|pvc))\b", x.say, re.I)]
+            if made:
+                return self._say([min(made, key=lambda x: len(x.say))])
+        cards = [x for x in pack.by[c.product].get("feature", []) if _FILLED.search(x.say)] if pack and (_HOLDS.search(t) or re.search(r"\b(?:pre)?filled$", t)) else []
+        return self._say([min(cards, key=lambda x: (not re.search(r"\d", x.say), len(x.say)))]) if cards else None
+
+    def _of_the_answer_before(self, t: str) -> str:
+        """"Where is it" after a sentence about a company asks for the company; "and 24G" after the colour of 20G for that colour."""
+        m = self.memory
+        if m.house and not m.strayed and self.pack and _OF_A_HOUSE.search(t) and (not self._named(t) or _OWNED.search(t) and self._named(t) is not self.pack):
+            return re.sub(r"\b(?:it|they|them|that)\b", plain(self.pack.company_title()), t, count=1)
+        if m.house and not m.strayed and self.pack and not self._named(t) and (what := re.match(r"(?:(?:and|so|ok) )*what (?:is|are|about) (?:its|their|the) ((?:core )?(?:vision|mission|values|motto|tagline|philosophy|full form|address|head office|website))$", t)):
+            return f"what is the {what[1]} of {plain(self.pack.company_title())}"
+        if m.product and re.match(r"(?:(?:and|so|ok) )*what (?:does|can|will) (?:it|this|that|they) (?:show|do|give|offer|help(?: with)?)$", t):
+            return "what is it for"
+        if "colour coded" in m.said and (size := re.match(r"(?:(?:and|the|for|of|what|how|about|is|ok|so|thank|thanks|you|size|gauge|number|color) )*(\d+) ?(?:g|gauge)?$", t)):
+            return f"what colour is the {size[1]}g"
+        return ""
 
     def _named(self, t: str) -> Pack | None:
         """The one pack whose company the words name; None when they name none or several."""
@@ -226,6 +890,17 @@ class Brain:
     def _turn_to(self, t: str) -> None:
         if len(self.packs) > 1 and (named := self._named(t)) and named is not self.pack:
             self.memory.pack, self.memory.product, self.memory.asked = named.name, "", ""
+        elif len(self.packs) > 1 and not named and Pack.field(t) in ("certificate", "company") and self.pack and not re.search(r"\b(?:ce|iso|fda|tga|mdr|bis)\b", t) and not (re.search(r"\bapprov", t) and self.pack.speaks_of("approval")) and not any(p.products(t, sure=True) for p in self.packs):
+            words = self.pack.subject(t) - self.pack.known  # "is there a certificate for the course": only one of the two has courses
+            if words and (other := next((p for p in self.packs if p is not self.pack and words & p.known), None)):
+                self.memory.pack, self.memory.product = other.name, ""
+
+    def _to_the_nearest(self, t: str) -> None:
+        """Nobody has it: the team of the company that knows of such things can tell."""
+        if len(self.packs) > 1 and not self._named(t):
+            tool = alike([m[m.lastindex]]) if (m := _TOOL.search(t)) else set()  # "a software for hospitals" is software
+            soft, goods = bool(_SOFTWARE.search(t)), bool(_DEVICE.search(t) or _GOODS.search(t) or _MEDICINE.search(t))
+            self.memory.pack = max(self.packs, key=lambda p: (soft and p.common is not GENERIC, goods and not soft and p.common is GENERIC, bool(tool) and tool <= p.known, len(p.subject(t) & p.known), p is self.pack)).name
 
     def _searched(self, t: str) -> list[Pack]:
         """Where a product is looked for. "Does A make syringes?" asks A, even when only B has them; "does the B product run at A?" asks B."""
@@ -237,7 +912,7 @@ class Brain:
     def _look(self, t: str, whole: str) -> tuple[Pack | None, list[str]]:
         packs = self._searched(t)
         for sure in ((True, False) if len(packs) > 1 else (False,)):  # a name in one pack counts before a similar one in another
-            for pack in packs:
+            for pack in sorted(packs, key=lambda p: -p.scored(t, sure=True)[0]) if sure else packs:  # and the longer name before the shorter one
                 for where in dict.fromkeys((t, whole)):
                     if hit := pack.products(where, sure=sure):
                         self.memory.pack = pack.name
@@ -245,6 +920,89 @@ class Brain:
                             self.memory.product = hit[0]
                         return pack, hit
         return None, []
+
+    def _ours_in(self, t: str) -> list[tuple[Pack, str]]:
+        """The products that are named in the parts of a sentence, each part for itself; "it" is the one from before."""
+        found = {}
+        for part in re.split(r"\b(?:and|or|versus|vs|than|from|with|between|to|better)\b", t):
+            for pack in self.packs:
+                if len(hit := pack.products(part, sure=True)) == 1:
+                    found.setdefault(hit[0], pack)
+        if len(found) == 1 and _IT.search(t) and self.memory.product and self.pack:
+            found.setdefault(self.memory.product, self.pack)
+        return [(pack, product) for product, pack in found.items()]
+
+    def _two_asked(self, t: str) -> Said | None:
+        """"The packing of A and the shelf life of B", "the shelf life of A and B": each product with its own card, and what no card knows is said."""
+        parts = re.split(r"\b(?:and|also|plus)\b", t)
+        if len(parts) != 2 or not (first := Pack.field(parts[0])) or first in ("contact", "codes", "feature"):
+            return None
+        hits = [[(p, x) for p in self.packs for x in p.products(part, sure=True)] for part in parts]
+        if any(len(h) != 1 for h in hits) or hits[0] == hits[1]:
+            return None
+        says, cards = [], []
+        for (pack, product), part in zip((h[0] for h in hits), parts):
+            field_ = Pack.field(part) or first
+            asked = part if Pack.field(part) else f"{parts[0]} {part}"
+            found = (pack.certificate(product, asked) or []) if field_ == "certificate" else pack.best(product, field_, part)
+            card = next((c for c in found if Pack.answers(asked, c)), None)
+            cards += [card] if card else []
+            says.append(card.say if card else f"I do not have a confirmed answer for the {Pack.aloud(product)}.")
+        m = self.memory
+        m.pack, m.product = hits[1][0][0].name, hits[1][0][1]
+        if not cards:
+            return self.no_card()
+        if len(" ".join(says).split()) > MOST_WORDS:
+            names = [Pack.aloud(h[0][1]) for h in hits]
+            return Said("fixed", (f"Do you mean the {names[0]} or the {names[1]}?",), why="which")
+        return Said("card", tuple(says), tuple(cards))
+
+    def _both(self, t: str) -> Said:
+        """Two products of the company side by side: what each one is for, and no judgement."""
+        two, cards = self._ours_in(t), []
+        for pack, product in two:
+            cards.append(min((c for c in pack.best(product, "intended_use", "") if topics.names_itself(pack, c)), key=lambda c: len(c.say), default=None))
+        if len(two) != 2 or None in cards or len(" ".join(c.say for c in cards).split()) > MOST_WORDS:
+            return self.no_card()
+        return Said("card", tuple(c.say for c in cards), tuple(cards), why="both")
+
+    @staticmethod
+    def _aspect(pack: Pack, product: str, t: str) -> list[Card]:
+        """The cards that say what was asked in other words: "can we wash it" and "single use"."""
+        for asks, says, _ in _ASPECTS:
+            if asks.search(t):
+                numbers, asked = {w for w in t.split() if re.search(r"\d", w)} if asks is not _AGAIN_USED else (), pack.subject(t, product)
+                cards = [c for f in ("feature", "sterile", "sizes", "intended_use") for c in pack.by[product].get(f, []) if says.search(c.say) and Pack.answers(t, c) and all(pack.on(c, n) for n in numbers)]
+                return sorted(cards, key=lambda c: (not numbers and (bool(c.variant) or len(re.findall(r"\b\d+ ?F?G\b", c.say)) == 1), asks.search("color") is not None and not _COLOR.search(plain(c.say)), -len(asked & pack.said[c.id]), len(c.say)))  # "what colour is it": first the card of all the sizes
+        return []
+
+    @staticmethod
+    def _unnamed(t: str, pack: Pack, product: str) -> str:
+        """The question without the name of its product."""
+        for n in sorted({*pack.names(product), plain(Pack.title(product))}, key=len, reverse=True):
+            if " " in n and re.search(rf"\b{re.escape(n)}s?\b", t):
+                return " ".join(re.sub(rf"\b{re.escape(n)}s?\b", " it ", t).split())
+        return t
+
+    def shelf(self, t: str) -> bool:
+        """The shelf life of something that was not named: only goods have one, and only of ours can she tell it. "Of milk" names something."""
+        return bool(re.search(r"\bshelf life\b|\bexpir\w*", t) and self.pack and not self.pack.strange(t))
+
+    def _of_products(self, t: str) -> bool:
+        """After talk about a product: every word that says something is a word of the cards ("glass or plastic"), so it still means the product."""
+        words = self.pack.subject(t) if self.pack else set()
+        return bool(_PART.search(t) or (" or " in t and len(t.split()) <= 6)) or bool(words) and words <= self.pack.known
+
+    @staticmethod
+    def _strange_kind(t: str, pack: Pack, product: str) -> bool:
+        """Is a kind asked for that no card knows: "vinyl gloves"? Only where one common word alone found the product."""
+        words = t.split()
+        for kind, w in zip(words, words[1:]):
+            if pack.products(w, sure=True) != [product] or len(kind) < 4 or kind in _PLAIN_KIND or not pack.strange(kind) or {kind, kind[:5]} & pack.known:
+                continue
+            if not any(w in p.split() and Pack.near(f"{kind} {w}", p) for p in pack.phrases if " " in p):  # a name that was misheard is no other kind
+                return True
+        return False
 
     def _card(self, t: str, whole: str) -> Said | None:
         m = self.memory
@@ -258,57 +1016,164 @@ class Brain:
         pack, products = self._look(t, whole)
         if before and it and products and not any(p.products(t, sure=True) for p in self.packs):
             products, m.product, m.pack = [], before, owner.name  # "is it latex free": it is the product from before, not one that sounds a little like that
-        if products and _WHICH.search(t):
+        if before and products and before not in products and before in owner.by and _IN_IT.search(t) and (cards := owner.telling(before, t)):
+            m.product, m.pack = before, owner.name
+            return self._say(cards[:1])  # "which heparin is inside it": a part of the product from before, not the product of that name
+        if before and it and products and before not in products and before in owner.by and re.search(r"^(?:(?:and|so|ok) )*(?:is|are) (?:it|they|this|that|these) (?:also )?for \w+$", t) and (cards := [c for c in owner.by[before].get("intended_use", []) if alike([t.split()[-1]]) <= owner.said[c.id]]):
+            m.product, m.pack = before, owner.name
+            return self._say(cards[:1])  # "is it for feeding": the tube from before is, so not the other tube for feeding
+        if before and products and before not in products and before in owner.by and re.search(r"\b(?:it|this|that) (?:\w+ ){1,3}(?:with|to|into) \w+", t):
+            m.product, m.pack = before, owner.name  # "does it work with the other one": only a sentence that names both can tell
+            cards = [c for f in ("feature", "intended_use") for c in owner.by[before].get(f, []) if any(alike(n.split()) <= owner.said[c.id] for p in products for n in owner.names(p))]
+            return self._say(cards[:1]) if cards else self.no_card()
+        if before and products and before not in products and before in owner.by and _HAS_IT.search(t):
+            m.product, m.pack = before, owner.name  # "does it have heparin": what is in it, not the product of that name
+            asked = alike(w for w in t.split() if len(w) > 3) - alike("does have that this there with contain come include inside also some".split())
+            cards = [c for c in owner.telling(before, t) or [c for f in ("feature", "intended_use") for c in owner.by[before].get(f, [])] if asked & alike(plain(c.say).split()) and not re.search(r"\bwithout\b", re.sub(rf"\b(?:{'|'.join(map(re.escape, owner.names(before)))})\b", "", plain(c.say)))]
+            return self._say(cards[:1]) if cards else self.no_card()
+        if before and products and before not in products and before in owner.by and (part := _MUCH_OF.search(t)) and owner.holds(before, alike({part[1]})):
+            m.product, m.pack = before, owner.name  # "how many units of heparin is there": also a part of it
+            cards = [c for c in owner.telling(before, t) if re.search(r"\d", c.say)]
+            return self._say(cards[:1]) if cards else self.no_card()
+        if products and len(self._ours_in(t)) == 2 and (Pack.asks_what(t) or re.search(r"\babout\b", t)) and not Pack.field(t) and " and " in t:
+            return self._both(t)
+        if products and (_WHICH.search(t) or _BETTER.search(t)):
+            return self._both(t)
+        if products and len(t.split()) > 8 and not (Pack.field(t) or Pack.asks_what(t) or _THERE.search(t) or _DEVICE.search(t)) and not any(p.products(x, sure=True) for p in self.packs for x in (t, whole)):
+            products, m.product = [], before  # a word that only sounds like a name, in a sentence that asks for nothing: "so much tension"
+        if (goods := _GOODS.findall(t)) and _THERE.search(t) and not any(g in n for g in goods for p in products for n in pack.names(p)):
+            self.sure_no = True
+            if len(self.packs) > 1 and not self._named(t):
+                m.pack = next((p.name for p in (self.pack, *self.packs) if p.common is GENERIC), m.pack)  # the house of medical goods can tell
+            return self.no_card()  # nobody here has it, so no other product is named instead
+        if len(products) == 1 and self._strange_kind(t, pack, products[0]):
+            self.sure_no = True
             return self.no_card()
-        field_ = Pack.field(t) or ("" if t == whole else Pack.field(whole))
+        by_name = self.pack.nameless if self.pack else lambda x, _: x
+        of_us = by_name(t, "you")  # "does UBOSS build websites" is "do you build websites"
+        bare = (lambda x: self._unnamed(x, pack, products[0])) if len(products) == 1 else (lambda x: by_name(x, "the company"))  # "sterile water syringe sizes" asks for the sizes
+        field_ = Pack.field(bare(t)) or ("" if t == whole else Pack.field(bare(whole)))
+        if len(products) == 1 and not field_ and m.kind and (self.instead or re.match(r"(?:(?:and|also|ok|so|then) )*(?:(?:and|what about|how about|of|for|in)\b)", t)) and not pack.subject(t, products[0]) - _NO_SUBJECT:
+            if m.kind in ("price", "stock", "delivery"):
+                return Said("fixed", (FIXED[m.kind].format(company=self.company),), why=m.kind)
+            field_ = m.kind if m.kind in ("shelf_life", "storage", "sterile", "packing", "sizes", "certificate", "codes") else ""  # "and of the flush syringe?"
+        if m.open and products and not field_ and len(t.split()) <= 7:
+            field_ = m.open  # "Which product do you mean?" - "the flush syringe"
+        if field_ == "certificate" and re.search(r"\bapprov(?:e|als?)\b", t) and self.pack and (use := self.pack.by_use("", words={"appro"}) if self.pack.speaks_of("approval") else ""):
+            field_, products, pack, used = "", [use], self.pack, use  # here approvals are what a product does
+        if products and field_ == "certificate" and _TOOL.search(of_us):
+            field_ = ""  # "a software for approvals"
+        if not products and (tool := _TOOL.search(of_us)):
+            for other in sorted(self._searched(t), key=lambda p: (not alike([tool[tool.lastindex]]) <= p.known, p is not self.pack)):  # first the company that has such things
+                if (words := (other.subject(of_us) - _TOOLS - _SHOWS or other.subject(of_us) - _TOOLS) | ({"appro"} if re.search(r"\bapprov(?:e|als?)\b", t) and other.speaks_of("approval") else set())) and (use := other.by_use("", all_words=True, words=words)):
+                    products, pack, used, m.pack = [use], other, use, other.name
+                    field_ = "" if field_ == "certificate" else field_
+                    break
+        if not products and (kind := _KIND.search(t)) and self.pack and self.pack.subject(kind[1]):  # "the purple cap one": a kind of the product from before, or the product that does it
+            if before in owner.by and (cards := [c for c in owner.telling(before, kind[1]) if owner.subject(kind[1], before) <= owner.said[c.id]]):
+                if not field_:
+                    return self._say(cards[:1])
+            elif use := self.pack.by_use(kind[1], all_words=True):
+                products, pack, used = [use], self.pack, use
+            elif m.ours:
+                self.other = True
+                return self.no_card()
+        if field_ == "contact" and products and not re.search(r"\b(?:numbers?|contact|reach|call|talk|speak|write to|address|website|site|team|where|who|phone me|get in touch)\b", t):
+            return self.no_card()  # "can it send WhatsApp messages" does not ask for a number
         if field_ == "contact":
             pack = pack or self.pack
             cards = pack.best("company", "contact", t) if pack else []
             return self._say(self._contact_for(cards, t)) if cards else None
         if not products and self.pack:
-            wanted = bool(_WANTED.search(t) or (m.ours and _OFFERED.search(t)))
-            if (wanted or (m.ours and not field_ and not (before and it))) and (use := self.pack.by_use(t, all_words=not wanted)):
+            one = bool(before) and len(self.pack.subject(t)) < 2  # one word alone does not lead away from the product that is spoken about
+            wanted = bool(_WANTED.search(of_us) or (m.ours and _OFFERED.search(t) and not (one and _KIND.search(t))) or (_HELPS.search(t) and not _CARE.search(t)))
+            if (wanted or (m.ours and not field_ and not one and not Pack.about_company(t) and not (it and (before or re.match(r"(?:is|are|does|can|will) it\b", t))))) and (use := self.pack.by_use(t, all_words=not (_NEED.search(t) or _OFFERED.search(t) or _HELPS.search(t)))):
                 products, pack, used = [use], self.pack, use
-            elif _WANTED.search(t) and not field_ and not it:
+                if len(self.packs) > 1 and not (before or m.ours or self._named(t)) and (more := self._more_of_it(t, use)) is not False:
+                    if more is None:
+                        self._to_the_nearest(t)
+                        return self.no_card()  # "I study engineering": one word on a card of each is no answer
+                    pack = next(p for p in self.packs if p is not self.pack and p.by_use(t))
+                    products, used, m.pack = [pack.by_use(t)], pack.by_use(t), pack.name
+            elif (_WANTED.search(of_us) or m.ours and _AND_THE.match(t)) and not self._named(t) and (use := next(((p, x) for p in self.packs if p is not self.pack and (x := p.by_use(t, all_words=not _NEED.search(t)))), None)):
+                pack, products, used, m.pack = use[0], [use[1]], use[1], use[0].name  # the other company has it
+            elif _WANTED.search(of_us) and not field_ and not re.search(r"\bhow many\b", t) and not it and not _PERSONAL.search(t) and not Pack.about_company(t):
                 m.product = ""  # another product was asked for: "which size has that one" is not about the one from before
-                if m.ours:
-                    return self.no_card()
+                self._to_the_nearest(t)
+                return self.no_card()
         if not products:
             for pack in [self.pack] if self.packs else []:
-                if Pack.about_company(t) and (cards := self._company(pack, t)):
+                if _TOLD.search(t) and m.ours and before in owner.by and owner is pack and (cards := [c for c in owner.telling(before, t) if Pack.answers(t, c)]):
+                    return self._say(cards[:1])  # "is there a demo", of the product that is spoken about
+                if _TOLD.search(t) and not before and not self._named(t) and (told := next(((p, c) for p in sorted(self.packs, key=lambda p: p is not pack) for c in p.telling("company", t) if Pack.answers(t, c)), None)):
+                    m.pack = told[0].name  # "can I book a demo": the company that has one
+                    return self._say([told[1]])
+                if before and before in owner.by and re.match(r"(?:(?:and|so|ok) )*what (?:does|do|is|are) the \w+(?: \w+)? (?:do|for)$", t) and (asked := owner.subject(t) - _NO_SUBJECT) and (cards := [c for f in ("feature", "intended_use") for c in owner.by[before].get(f, []) if not c.variant and asked <= owner.said[c.id]]):
+                    cards.sort(key=lambda c: not re.search(r"\b(?:helps?|allows?|prevents?|protects?|keeps?)\b", c.say))
+                    return self._say(cards[:1])  # "what does the balloon do", after the catheter that has one
+                if Pack.about_company(t) and field_ not in ("certificate", "shelf_life", "storage", "sterile", "packing", "sizes", "codes") and (cards := self._company(pack, t)):
+                    return self._say(([c for c in cards if Pack.answers(t, c)] or cards)[:1])
+                if _TOLD.search(t) and (cards := [c for c in pack.telling("company", t) if Pack.answers(t, c)]):
                     return self._say(cards[:1])
-                if field_ == "certificate" and ((m.ours and not before) or pack.names_company(t) or _OURS.search(t) or re.search(r"\byour?\b", t)):
+                if field_ == "certificate" and ((m.ours and not before) or pack.names_company(t) or _OURS.search(t) or re.search(r"\byour?\b", t) or not before):
                     cards = pack.certificate("company", t)
+                    if cards and pack.strange(t) - _OF_THE_HOUSE:
+                        return Said("fixed", (FIXED["approval"].format(company=self.company),), why="approval")  # "is the software FDA approved": what the company has says nothing about it
+                    if not cards and any(pack.certificate(x, t) for x in pack.by if x != "company"):
+                        return Said("fixed", ("That depends on the product.", "Which one do you mean?"), why="which")
                     return self._say(cards[:1]) if cards else Said("fixed", (FIXED["approval"].format(company=self.company),), why="approval")
                 if pack.names_company(t) and not field_ and (cards := self._company(pack, t)):
                     return self._say(cards[:1])
-                if Pack.about_company(t) and m.ours and not before:
+                if Pack.about_company(t) and not before and (m.ours or field_):
                     return self.no_card()
             go_on = before and (owner if before in owner.by else None)
-            if go_on and m.ours and not field_ and (cards := go_on.telling(before, t)):
+            if go_on and m.ours and not field_ and not _OURS.search(t) and (cards := go_on.telling(before, t)):
                 return self._say(cards[:1])  # "and who will maintain it after that"
-            if not (go_on and (field_ or it) and not (go_on.strange(t) and not (it and len(t.split()) <= 8)) and not self._other_device(t, go_on, before)):
-                if field_ and len(t.split()) <= 9 and (_OURS.search(t) or _DEVICE.search(t)) and any(p.by for p in self.packs):
+            n = len(t.split())
+            about = bool(go_on) and not _OURS.search(t) and not self._elsewhere(t, go_on, before)  # "how long does milk last", "how big is the factory": not the product from before
+            short = (it and n <= 8) or about and (field_ and n <= 4 or m.ours and n <= 10 and (field_ or re.search(r"\d", t) or any(a.search(t) for a, *_ in _ASPECTS)))  # "and the expiry date"
+            if not (go_on and (field_ or it or short) and (short or about and not go_on.strange(t)) and not self._other_device(t, go_on, before)):
+                if (field_ or (Pack.asks_what(t) and not go_on and not self.pack.subject(t))) and len(t.split()) <= 9 and (_OURS.search(t) or _DEVICE.search(t) or self.shelf(t)) and any(p.by for p in self.packs):
+                    if field_ and (named := self._named(t)) and not any(x.get(field_) for x in named.by.values()):
+                        return self.no_card()  # the shelf life of a company without goods
+                    if re.search(r"\b(?:team|company|factory|office|plant|building|staff)\b", t):
+                        return self.no_card()  # "how big is your team"
                     return Said("fixed", ("Which product do you mean?",), why="which")
                 return None
-            if not field_ and not _SIZE.search(t) and go_on.strange(t):  # "is it safe?" is no question for the intended use; "that sounds great" is no question
+            if not field_ and not _SIZE.search(t) and (go_on.strange(t) or go_on.subject(t, before) or re.search(r"\b(?:like|want|need) (?:it|them|this|that|these)$", t)):  # "is it safe?" is no question for the intended use; "that sounds great" is no question
                 return self.no_card() if re.match(r"(?:and |but |so )?(?:is|are|does|do|can|could|will|has|have|what|how|which|when|where|why)\b", t) else None
             products, pack = [before], go_on
         if len(products) > 1:
             having = [p for p in products if field_ and pack.by[p].get(field_)] or products
             if len(having) > 1:
-                names = [Pack.title(p) for p in having[:3]]
+                names = [Pack.aloud(p) for p in having[:3]]
                 return Said("fixed", (f"Do you mean the {', the '.join(names[:-1])} or the {names[-1]}?",), why="which")
             products = having
         product = m.product = products[0]
+        sized = field_ == "sizes" and bool(re.search(r"\bsizes?\b", t) or pack.by[product].get("sizes"))  # then what it is made of is no answer
+        if not sized and (cards := self._aspect(pack, product, t)):
+            m.asked = field_
+            return self._say(cards[:1], also=self._second(pack, product, field_, t))
+        if field_ in ("", "feature") and any(only and asked.search(t) for asked, _, only in _ASPECTS):
+            return self.no_card()
+        if not field_ and pack.common is not GENERIC and re.search(r"\bhow (?:does|do) .*\bworks?$", t) and (cards := pack.by[product].get("feature", [])):
+            return self._say(cards[:1])  # how a device works, only its instructions for use tell
+        if not field_ and (thing := _THING_OF_IT.search(re.sub(rf"\b(?:{'|'.join(map(re.escape, sorted(pack.names(product), key=len, reverse=True)))})\b", "it", t))) and (words := pack.subject(thing[1])) and not words & set().union(*(pack.stems[c.id] for f in ("feature", "intended_use", "sizes") for c in pack.by[product].get(f, []))):
+            return self.no_card()  # "is there an Android app of it"
         if not field_:
-            if not Pack.asks_what(t) and not re.search(r"\d", t) and (cards := pack.telling(product, t)):
+            for_it = re.match(r"(?:(?:and|also|ok|so) )*for \w+ing\b", t)
+            if for_it and not used and (cards := pack.best(product, "intended_use", t)):
+                return self._say(cards[:1])  # "and for feeding babies": the name of the product is the need
+            purpose = pack.by[product].get("intended_use", []) if used and (_WANTED.search(t) or _OFFERED.search(t) or _HELPS.search(t) or for_it) else []
+            if not any(pack.subject(t) & pack.said[c.id] for c in purpose) and (cards := pack.telling(product, t)):
                 return self._say(cards[:1])
-            number = re.search(r"\d", t)
-            extra = {w for w in pack.strange(t) if len(w) > 3}
-            if not number and extra and (cards := [c for c in pack.best(product, "feature", t) if any(pack.on(c, w) or pack.on(c, w.removesuffix("s")) for w in extra)]):
-                return self._say(cards[:1])  # "is there a demo of it": the card that has this word, not what the product is for
-            field_ = m.asked if number and m.asked == "codes" and len(t.split()) <= 5 else "sizes" if number else "intended_use" if used or Pack.asks_what(t) or len(t.split()) <= 6 else ""
+            asked = pack.subject(t)
+            if purpose and used and len(asked) > 2 and asked - pack.known and not any(len(asked & pack.said[c.id]) > 1 for f in ("feature", "intended_use") for c in pack.by[product].get(f, [])):
+                m.product = before if before in pack.by else ""
+                return self.no_card()  # "something to stop leaks at night": found by one small word, and nothing on it speaks of the need
+            own = {w for c in next(iter(pack.by[product].values())) for n in c.names for w in plain(n).split() if w.endswith("%")}
+            number = re.search(r"\d", " ".join(w for w in t.split() if w not in own))  # "4%" can be a part of the name
+            field_ = m.asked if number and m.asked == "codes" and len(t.split()) <= 5 else "sizes" if number and not re.search(r"\bhow (?:much|many)\b", t) else "intended_use" if used or Pack.asks_what(of_us) or re.search(r"\bwhat (?:can|could|does|will|would) (?:\w+ ){1,4}(?:do|show)\b", t) or (len(t.split()) <= 6 and not pack.subject(t, product)) else ""
             if not field_:
                 cards = pack.best(product, "feature", t) + pack.best(product, "intended_use", t)
                 words = {w for w in t.split() if w not in GENERIC and len(w) > 3} - {w for c in cards[:1] for n in c.names for w in plain(n).split()}
@@ -319,15 +1184,49 @@ class Brain:
             cards = pack.certificate(product, t)
             return self._say(cards[:1]) if cards else Said("fixed", (FIXED["approval"].format(company=self.company),), why="approval")
         cards = pack.best(product, field_, t) or pack.telling(product, t)
+        if field_ == "sizes" and cards and (re.search(r"\bsizes?\b|\bgauges?\b", t) or "sizes" in (m.open, m.kind) and Pack.field(t) != "sizes") and not re.search(r"\d|\blength\b|\blong\b", t) and all(c.field == "sizes" and re.search(r"\b(?:cm|centimetres?|metres?|mm) long\.?$", c.say) for c in cards) and len(pack.by[product].get("codes", [])) > 2:
+            cards = []  # "which sizes": that it is 51 cm long is no answer, there is one code for each size
+        left = pack.subject(t, product) if field_ == "intended_use" and Pack.field(t) != "intended_use" else set()
+        if left and not used and re.search(r"\b(?:what|which|how)\b", t) and not (re.search(r"\bwhat (?:can|could|does|will|would) .*\bdo\b", t) or _THERE.search(t) or re.search(r"\b(?:tell|about|explain|describe)\b", t)) and not any(2 * len(left & pack.said[c.id]) > len(left) for c in cards):
+            return self.no_card()  # "what percent oxygen": the purpose would be no answer
+        if field_ == "intended_use" and Pack.field(t) != "intended_use" and len(t.split()) > 8 and (used or _MUST.search(t)) and (left := pack.subject(t, product)):
+            cards = [c for c in cards if 3 * len(left & pack.said[c.id]) >= len(left)] or [c for c in pack.telling(product, t)]
+            if not cards:
+                return self.no_card()
         if not cards and field_ == "intended_use":
-            cards = pack.best(product, "feature", t)
+            cards = pack.best(product, "feature", t) or ([] if left else pack.itself(product))
         if not cards and field_ == "sizes" and (cards := pack.best(product, "codes", t)):
             field_ = "codes"  # no card for the sizes as a whole, but one for each size
+        for asks, stands in _UNITS_ASKED if field_ in ("sizes", "codes") else ():
+            if asks.search(t) and not any(re.search(stands, w) for c in cards for w in pack.text[c.id]):
+                m.product = before if before in pack.by else ""  # "which french" of a line that is sold by length: something else was meant
+                return self.no_card()
+        if not cards and (other := self._second(pack, product, field_, t)):
+            cards = [other]  # "storage and shelf life": one of them is there
         if not cards:
             return self.no_card()
-        if field_ == "codes":
+        if re.search(r"\bcolou?rs?\b", t) and not any(re.search(r"colou?r", c.say) or _COLOR.search(plain(c.say)) for c in cards[:1]):
+            return self.no_card()  # "the colour of size 14": the code of it is no answer
+        if field_ == "codes" and cards[0].field == "codes":
             return self._codes(pack, product, cards, t)
-        return self._say(cards[:1], more=[c for c in cards if c.variant] if field_ == "sizes" and len(cards) > 3 else [])
+        return self._say(cards[:1], more=[c for c in cards if c.variant] if field_ == "sizes" and len(cards) > 3 else [], also=self._second(pack, product, field_, t))
+
+    @staticmethod
+    def _second(pack: Pack, product: str, first: str, t: str) -> Card | None:
+        """Two questions in one breath ("shelf life and how it is sterilised"): the card for the other one."""
+        for part in re.split(r"\b(?:and|also|plus)\b", t):
+            if (other := Pack.field(part)) and other != first and other in ("shelf_life", "storage", "sterile", "packing", "sizes"):
+                cards = [c for c in pack.best(product, other, part) if Pack.answers(part, c)]
+                return cards[0] if cards else None
+        return None
+
+    @staticmethod
+    def _elsewhere(t: str, pack: Pack, product: str) -> bool:
+        """Is something named that the product from before is not, and that no card of it tells: "how long does milk last", "the temperature in Delhi"?"""
+        own = alike(w for n in pack.names(product) for w in n.split())
+        if (thing := _LASTS.search(t)) and alike(w for w in thing[1].split() if w not in _LITTLE) - own or _NOT_GOODS.search(t) or alike(_SOMEBODYS.findall(t)) - own - _NO_SUBJECT:
+            return True
+        return bool((alike(pack.strange(t)) | pack.subject(t, product)) - _NO_SUBJECT - _OF_A_FIELD - set().union(*(pack.stems[c.id] for cards in pack.by[product].values() for c in cards)))
 
     @staticmethod
     def _other_device(t: str, pack: Pack, product: str) -> bool:
@@ -337,30 +1236,142 @@ class Brain:
 
     def _company(self, pack: Pack, t: str) -> list[Card]:
         cards = pack.best("company", "company", t) + pack.best("company", "contact", t)
-        asked = {w for w in t.split() if len(w) > 3} - {"what", "your", "where", "does", "make", "company", "about", "tell", "which", "have", "medicare"} - {w for n in pack.company for w in n.split()}
-        asked = {_SAME.get(w, w) for w in asked | {w for w in t.split() if w in _SAME}}
+        if what := self._what_it_is(pack, t):
+            return what
+        special = False
+        asked = {w for w in t.split() if len(w) > 3} - {"explain", "describe", "heard", "please", "something", "thing", "cheez", "know", "exactly", "what", "your", "where", "does", "make", "company", "about", "tell", "which", "have", "medicare"} - {w for n in pack.company for w in n.split()}
+        asked = {_SAME.get(w, w) for w in asked | {w for w in t.split() if w in _SAME and not any(w in n.split() for n in pack.company)}}
+        if re.search(r"\bwho (?:runs?|heads?|leads?|is (?:in charge|behind|the (?:head|boss)))\b", t):
+            asked = {"director"}
+        elif re.search(r"\bwhat (?:does|do) .*\b(?:stands? for|mean)\b|\bfull (?:form|name)\b", t) and pack.names_company(t) and " mean by " not in t and not any("stands for" in c.say for c in cards):
+            return []  # what the letters mean, no card says
+        elif special := bool(re.search(r"\bstands? for\b|\bvalues\b|\bfull (?:form|name)\b|\bmeaning of\b|\bmatlab\b|\bwhat does .*\bmean\b(?! by)", t)):
+            asked = {"values"} if "values" in t or not any("stands for" in c.say for c in cards) else {"stands"}
         near = lambda c: sum(any(w[:6] == x[:6] for x in pack.text[c.id]) for w in asked)  # noqa: E731  "manufactured" and "manufacturer"
-        place = bool(re.search(r"\bwhere\b|\bmade in\b|\baddress\b|\b(?:located|situated)\b|\bfactory\b|\boffice\b", t))
-        cards = [c for c in cards if not place or re.search(r"\b(?:street|road|phase|sector|plot|site|located|city|offices?|branch)\b", c.say, re.I)]
-        if place and "made in" not in t and (strange := pack.strange(t) - {"located", "situated", "address", "factory", "office", "offices", "plant", "company", "headquarters", "headquarter"}):
+        city = bool(re.search(r"\b(?:which|what) (?:city|town|country|state)\b", t))
+        place = city or bool(re.search(r"\bwhere\b|\bmade in\b|\baddress\b|\b(?:located|situated)\b|\bfactory\b|\boffice\b", t))
+        cards = [c for c in cards if not place or re.search(r"\b(?:street|road|phase|sector|plot|site|located|city|offices?|branch)\b" + (r"|\bbased in\b" if not re.search(r"\baddress\b|\boffice\b", t) else ""), c.say, re.I)]
+        if city:
+            cards = [c for c in cards if re.search(r"\b(?:at|in|near) (?:\w+ )*?[A-Z\d]", c.say)]
+        if place and "made in" not in t and (strange := pack.strange(t) - {"city", "town", "country", "state", "located", "situated", "based", "address", "factory", "office", "offices", "plant", "company", "headquarters", "headquarter"}):
             cards = [c for c in cards if any(w[:5] in x or x[:5] == w[:5] for w in strange for x in pack.text[c.id])]  # "an office in Europe": only a card that says so
+        if place:  # a place stands on it, and no return of goods
+            cards = [c for c in cards if not re.search(r"\breturn\b|\bexchange\b", c.say)]
+            if re.search(r"\b(?:made|make|manufactured?|produced?)\b", t):
+                cards = sorted((c for c in cards if re.search(r"\bmanufactur\w*\b.*\b(?:in|at) (?:[A-Z]|the )|\bfactory\b", c.say)), key=lambda c: len(c.say)) or cards
+                if cards:
+                    return cards
         cards = cards if place else [c for c in cards if c.field == "company"] or cards
-        ranked = sorted(cards, key=lambda c: (near(c), c.source.count(";"), -len(c.say)), reverse=True)
-        if not place and (re.search(r"\b(?:make|do|does|sell|produce|offer|who are you)\b", t) or not asked):
-            if re.search(r"\bexport\w*|\bcountries\b", t):
-                return [c for c in ranked if re.search(r"\bexport|\bcountries\b|\bserves (?:the )?[A-Z]", c.say, re.I)]
+        home = lambda c: place and bool(re.search(r"\b(?:head|registered|main) office\b|\bbased in\b|\bheadquarter", c.say)) - bool(re.search(r"\bits \w+ \w+ office\b", c.say))  # noqa: E731  not the office of a sister company
+        ranked = sorted(cards, key=lambda c: (near(c) + (home(c) if city or not asked - {"located", "situated", "based", "city", "town", "country", "from", "address", "office"} else 0), c.source.count(";"), -len(c.say)), reverse=True)
+        if re.search(r"\bhow many (?:products|items|categories)\b", t):
+            return [c for c in ranked if re.search(r"\b\d+ (?:products|items|categories)\b", c.say)]
+        telling = asked - {"products", "product", "things", "goods", "items", "sell", "sells", "export", "exports", "supply", "deliver", "work", "works", "operate", "available", "serve", "offer", "present", "people", "they", "them", "their", "this", "that", "these", "those", "there", "here", "with", "from", "please"}
+        full = [c for c in cards if all(any(w[:6] == x[:6] for x in pack.text[c.id]) for w in telling)] if telling and not place and not special else []
+        if full and re.search(r"\b(?:in|to) \w+$", t):
+            full.sort(key=lambda c: not re.search(r"\bmarkets\b|\bserves\b|\bexports\b", c.say))  # "do you sell in Europe"
+        if full:
+            return full  # every word of the question stands on it: "do you have a clean room"
+        if not place and re.search(r"\bnations\b|\babroad\b|\boverseas\b|\b(?:which|what|how many) countries\b", t) or not place and not special and (re.search(r"\b(?:make|do|does|sell|produce|offer|who are you)\b", t) or not asked - {"products", "product"}):
+            if re.search(r"\bexport\w*|\bcountries\b|\bnations\b|\babroad\b|\boverseas\b", t):
+                where = lambda c: -len(re.findall(r"\b[A-Z]\w+", c.say)) if re.search(r"\b(?:which|what|where|how many)\b", t) else 0  # noqa: E731  "which countries": the card that names some
+                return [c for c in sorted(ranked, key=where) if re.search(r"\bexport|\bcountries\b|\bserves (?:the )?[A-Z]|\bmarkets\b", c.say, re.I)]
+            if (said := asked - {"products", "product", "offer", "sell", "things", "kind", "kinds", "sort", "business", "work", "people", "really", "actually", "here", "today", "also"}) and _SERVES.search(t) and ranked and near(ranked[0]):
+                return ranked  # "which industries does it serve"
             makes = [c for c in ranked if re.search(r"\b(?:manufacturer of|makes|manufactures|produces|offers)\b", c.say)]
             return makes or ranked
         return ranked if place or (ranked and near(ranked[0])) else []
 
+    def _more(self) -> Said | None:
+        """"Tell me more", "what else": the next sentence about the same thing, none twice."""
+        m, pack = self.memory, self.pack
+        if not pack or m.about not in pack.by:
+            return None
+        if m.about == "company":
+            cards = [*self._what_it_is(pack, f"what is {plain(pack.company_title())}"), *self._company(pack, "what do you make"), *(c for c in pack.by["company"].get("company", []) if not _WHO.search(c.say))]
+        else:
+            cards = [c for f in ("intended_use", "feature", "sizes", "sterile", "shelf_life") for c in pack.by[m.about].get(f, []) if not c.variant]
+        left = [c for c in cards if c.id not in m.told and topics.names_itself(pack, c)]
+        return self._say(left[:1]) if left else None
+
+    def _the_same(self, t: str) -> Said | None:
+        """"Does SPM have it?" after what a certificate is: the card that was just said, when it is one of that company."""
+        if not re.fullmatch(r"(?:(?:and|so|ok) )*(?:does|do|has|have) \S+(?: \S+){0,2} (?:have|has|got|hold) (?:it|that|this|one)", t) or not (pack := self._named(t)):
+            return None
+        cards = [c for f in ("certificate", "company") for c in pack.by.get("company", {}).get(f, []) if c.say == self.memory.said]
+        return self._say(cards[:1]) if cards else None
+
+    def _as_such(self, t: str) -> Said | None:
+        """"What is A", "why should I use A", "how will A help us": what the company is."""
+        if re.search(r"\b(?:where|which countries|what countries|to whom|which markets?)\b.*\b(?:exports?|exporting|sells?|selling|supply|supplies|markets?)\b", t) and self.pack and not any(p.products(t, sure=True) for p in self.packs) and (cards := [c for c in (self._named(t) or self.pack).by.get("company", {}).get("company", []) if re.search(r"\bmarkets\b", c.say) and re.search(r"\bnames\b", c.say)]):
+            self.memory.product = ""
+            return self._say(cards[:1])
+        where = re.search(r"\b(?:sells?|exports?|supply|supplies|available|operate|present|business|customers?|clients?|markets?)\b.*\b(?:in|to) (?:the )?(\w+)$", t) or (re.match(r"(?:(?:and|ok|so|what about|how about|in|to|the) )+(\w+)$", t) if re.search(r"\bmarkets\b|\bserves\b", self.memory.said) else None)
+        if where and self.pack and not any(p.products(t, sure=True) for p in self.packs) and (cards := [c for c in (self._named(t) or self.pack).by.get("company", {}).get("company", []) if alike([where[1]]) <= alike(plain(c.say).split()) and re.search(r"\bmarkets\b|\bserves\b", c.say)]):
+            self.memory.product = ""
+            return self._say(cards[:1])  # "do you sell in Europe": the card that names it
+        if where and re.search(r"\bmarkets\b|\bserves\b", self.memory.said) and re.match(r"and |(?:what|how) about ", t) and not self._named(t) and not any(p.products(t) for p in self.packs):
+            return self.no_card()  # "and China?"
+        if self.pack and re.fullmatch(r"(?:(?:and|so|ok) )*(?:for|on|in) (?:which|what) (?:products?|items?|devices?)(?: is (?:it|that|this))?", t) and re.search(r"\bcertifi|\bregist|\bISO\b|\bFDA\b", self.memory.said):
+            return self.no_card()  # "for which products": the certificate that was just named does not tell it
+        if (_IS_IT_GOOD.fullmatch(t) or _GOOD.search(t) and not self.memory.product and not re.search(r"\b(?:until|till|valid|expir\w*)\b", t)) and self.pack and self.pack.common is GENERIC and (self.memory.about or not _IS_IT_GOOD.fullmatch(t)) and not any(p.products(t, sure=True) for p in self.packs) and (cards := [c for c in self.pack.certificate("company", "iso") or [] if "quality" in c.say]):
+            return self._say(cards[:1])
+        if not (pack := self._named(t)) or not (cards := self._what_it_is(pack, t)):
+            return None
+        self.memory.pack, self.memory.product = pack.name, ""
+        return self._say(cards[:1])
+
+    def _maker(self, t: str) -> Said | None:
+        """"Who makes it": the company of that product."""
+        if not _WHO_MAKES.search(t):
+            return None
+        m = self.memory
+        hit = next(((p, x[0]) for p in self._searched(t) if len(x := p.products(t, sure=True)) == 1), None) or ((self.pack, m.product) if m.product and self.pack and m.product in self.pack.by and not self._named(t) and (_IT.search(t) or len(t.split()) <= 3) else None)
+        if not hit:
+            return None
+        pack, product = hit
+        names = [n for n in pack.names(product) if len(n) > 3]
+        cards = [c for c in pack.by.get("company", {}).get("company", []) if re.search(r"\b(?:offers|makes|manufactures)\b", c.say) and any(f" {n} " in f" {plain(c.say)} " for n in names)]
+        cards = (cards if pack.common is not GENERIC else []) or self._what_it_is(pack, f"what is {plain(pack.company_title())}")
+        if not cards:
+            return None
+        m.pack, m.product = pack.name, product
+        return self._say(cards[:1])
+
+    def _of_two(self, t: str) -> Said | None:
+        """"Which of them makes syringes?": the house that does."""
+        if len(self.packs) < 2 or self._named(t) or not (what := re.search(r"\bwhich (?:one |company |firm )?(?:of (?:them|the (?:two|2)|these|both|the companies) )?(?:makes?|sells?|offers?|does|builds?|has|manufactures|develops)\b (.+)", t)) or not re.search(r"\bcompany\b|\bfirm\b|\bof (?:them|the (?:two|2)|these|both|the companies)\b", t):
+            return None
+        soft, goods = bool(_SOFTWARE.search(what[1])), bool(_DEVICE.search(what[1]) or _GOODS.search(what[1]))
+        hit = [p for p in self.packs if (p.common is not GENERIC and soft) or (p.common is GENERIC and goods and not soft)] or [p for p in self.packs if p.products(what[1], sure=True)]
+        if len(hit) != 1 or not (cards := self._what_it_is(hit[0], f"what is {plain(hit[0].company_title())}") or self._company(hit[0], "what do you make")):
+            return None
+        self.memory.pack, self.memory.product = hit[0].name, ""
+        made = [c for c in hit[0].by["company"].get("company", []) if re.search(r"\b(?:makes|manufactures|offers)\b", c.say) and alike(w for w in what[1].split() if len(w) > 3) & alike(plain(c.say).split())]
+        said = self._say((sorted(made, key=lambda c: len(c.say)) or cards)[:1])
+        said.why = "house"  # what it makes is the reason, not the answer: the last look at the card is not for it
+        return said
+
+    @staticmethod
+    def _what_it_is(pack: Pack, t: str) -> list[Card]:
+        """"What is A": the sentence that says what the company is, the shortest first; none when more than that was asked."""
+        if not pack.names_company(t) or not _WHAT_IS_IT.match(pack.nameless(t, "it")):
+            return []
+        return sorted((c for c in pack.by["company"].get("company", []) if _IS_A.search(c.say)), key=lambda c: (" is a" not in c.say, len(c.say)))
+
     @staticmethod
     def _contact_for(cards: list[Card], t: str) -> list[Card]:
-        kinds = (("mail", r"\S+@\S+"), ("toll", r"\btoll\b"), ("web", r"\bwww\.|\.com\b(?!.*@)"), ("phone|call|care|whatsapp|number", r"\+?\d[\d -]{8,}"))
+        if "whatsapp" in t:
+            return [c for c in cards if "whatsapp" in c.say.lower()][:1]  # a telephone number is not one of WhatsApp
+        kinds = (("mail", r"\S+@\S+"), ("toll", r"\btoll\b"), ("web|internet", r"\bwww\.|\.com\b(?!.*@)"), ("phone|call|care|whatsapp|number", r"\+?\d[\d -]{8,}"))
+        cards = sorted(cards, key=lambda c: ("sales" not in t or "sales" not in c.say, " also " in c.say))  # what is told second does not come first
         for word, looks in kinds:
             if re.search(word, t):
-                fit = [c for c in cards if re.search(looks, c.say, re.I) and (word != "web" or "@" not in c.say) and (not word.startswith("phone") or "toll" not in c.say.lower())]
+                fit = [c for c in cards if re.search(looks, c.say, re.I) and (not word.startswith("web") or "@" not in c.say) and (not word.startswith("phone") or "toll" not in c.say.lower())]
                 if fit:
                     return fit[:1]
+        if not re.search(r"\baddress\b|\boffice\b|\bwhere\b|\bdemo\b|\bsales\b|\breturn\b|\bexchange\b", t):  # "how can I contact you": a number or an address of the net
+            cards = [c for c in cards if re.search(r"\+?\d[\d -]{8,}|\S+@\S+", c.say)] or cards
         return cards[:1]
 
     def _codes(self, pack: Pack, product: str, cards: list[Card], t: str) -> Said:
@@ -368,9 +1379,13 @@ class Brain:
         if asked and (len(cards) == 1 or self._alike(cards[:2], pack, t)):
             return self._say(cards[:1])
         rows = list(dict.fromkeys((c.variant or "-", self._on(c, "Pack"), c.code) for c in cards))
-        table = {"title": f"{Pack.title(product).capitalize()}: codes{', the first 60' if len(rows) > 60 else ''}", "head": ["Size", "Pack", "Code"], "rows": [list(r) for r in rows[:60]]}
+        table = {"title": f"{upper(Pack.aloud(product))}: codes{', the first 60' if len(rows) > 60 else ''}", "head": ["Size", "Pack", "Code"], "rows": [list(r) for r in rows[:60]]}
         self.memory.offer = tuple(cards)
-        what = "I have more than one code for that." if asked else f"There is a code for each size of the {Pack.title(product)}."
+        plain_sizes = {(float(x[1]), x[2].upper(), c.variant) for c in cards if (x := re.fullmatch(r"(\d+(?:\.\d+)?) ?(G|FG|FR|ML|MM|CM)", c.variant or "", re.I))}
+        if not asked and Pack.field(t) != "codes" and len(plain_sizes) > 2 and len({u for _, u, _ in plain_sizes}) == 1:  # "which sizes": from the smallest to the largest that has a code
+            first, last = min(plain_sizes)[2], max(plain_sizes)[2]
+            return Said("card", (f"The {Pack.aloud(product)} has codes for sizes from {first} to {last}.", *(("They are on your screen.",) if self.screen else ())), tuple(cards[:60]), table=table)
+        what = "I have more than one code for that." if asked else f"There is a code for each size of the {Pack.aloud(product)}."
         return Said("card", (what, "Shall I name the first ones on your screen?" if self.screen else "Shall I name the first ones?"), tuple(cards[:60]), table=table)
 
     @staticmethod
@@ -394,17 +1409,20 @@ class Brain:
         tail = ("The others are on your screen." if self.screen else "There are more.",) if len(cards) > len(lines) else ()
         return Said("card", ("; ".join(lines) + ".", *tail), tuple(first), why="list")
 
-    def _say(self, cards: list[Card], more: list[Card] | None = None) -> Said:
+    def _say(self, cards: list[Card], more: list[Card] | None = None, also: Card | None = None) -> Said:
         if not cards:
             return self.no_card()
         c = cards[0]
+        self.memory.said, self.memory.house = c.say, c.product == "company" and c.field == "company"
         if c.field == "contact":
             self.memory.contact_said |= {self.pack.name}
         out, table = [c.say], None
         if more:
-            table = {"title": f"{Pack.title(c.product).capitalize()}: sizes", "head": ["Size", "On the card"], "rows": [[x.variant, x.value] for x in more[:60]]}
-        back = self.profile.asks_back
-        m = self.memory
+            table = {"title": f"{upper(Pack.aloud(c.product))}: sizes", "head": ["Size", "On the card"], "rows": [[x.variant, x.value] for x in more[:60]]}
+        if also and also is not c and not re.search(r"[.!?] ", c.say + also.say) and len(f"{c.say} {also.say}".split()) <= MOST_WORDS:
+            return Said("card", (c.say, also.say), (c, also), table=table)
+        m, sized = self.memory, any(p.by[c.product].get(f) for p in self.packs if c.product in p.by for f in ("sizes", "codes"))
+        back = [q for q in self.profile.asks_back if sized or not re.search(r"\bsize\b", q)]  # a software has none
         m.asked_back += c.field == "intended_use"
         if back and c.field == "intended_use" and m.asked_back % 2 == 1 and len(c.say.split()) <= 18 and not re.search(r"[.!?] ", c.say):  # now and then, never after every answer
             out.append(back[(m.asked_back // 2) % len(back)])
@@ -497,9 +1515,9 @@ class Brain:
         stream = iter(stream)
         kind, read = topics.opened(stream)
         topic = topics.parse(read, self._ids()) if kind == "topic" else None
-        t = plain(self.meant(text))
-        if self.near and kind == "talk" and any(p.names_company(t) or p.products(t, sure=True) for p in self.packs):
-            kind = ""  # he named the company or a product: that is no small talk, whatever the label says
+        t = plain(self.meant(english(text)))
+        if self.near and kind == "talk" and (any(p.names_company(t) or p.products(t, sure=True) for p in self.packs) or "?" in text or re.match(rf"(?:(?:and|so|ok|but|then) )*{_ASKING}", t)):
+            kind = ""  # he named the company or a product, or asked something about them: that is no small talk, whatever the label says
         if topic or (kind != "talk" and self.near):
             if hasattr(stream, "close"):
                 stream.close()
@@ -513,7 +1531,7 @@ class Brain:
 
     def labelled(self, topic: topics.Topic, text: str) -> Said:
         """What is said to a topic that the language model named: a card that fits, or a fixed sentence. The words of the model only choose, they are never spoken."""
-        m, t = self.memory, plain(self.meant(text))
+        m, t = self.memory, plain(self.meant(english(text)))
         if topic.kind == "refuse":
             return Said("fixed", (FIXED[topic.field].format(company=self.company),), why=topic.field)
         if topic.kind == "unknown" or not self.pack:
@@ -527,11 +1545,22 @@ class Brain:
             if not pack or (named and product not in named):
                 return self.no_card()  # he named another product than the label
         known = product in named or product == m.product
+        if self.other and product == m.product and product not in named:
+            return self.no_card()
+        if product != "company" and not known:
+            asked = pack.subject(t)  # a neighbour that says less of what he asked for than another product is no answer
+            clearer = max((pack.holds(p, asked) for p in pack.tells), default=0) > pack.holds(product, asked) + 1
+            if clearer or not pack.holds(product, asked | pack.subject(words)):
+                product = next((x for x in (pack.by_use(words), pack.by_use(t, all_words=not clearer)) if x and x != product), "")
+                if not product:
+                    return self.no_card()
         field_ = topic.field
         if field_ == "certificate":
             cards = pack.certificate(product, t)
             if not cards:
                 return Said("fixed", (FIXED["approval"].format(company=self.company),), why="approval")
+        elif field_ == "contact" and re.search(r"\bfree\b", t) and not re.search(r"\b(?:phone|number|call|talk|speak|reach|contact)\b", t):
+            cards = []  # "is the pilot free" is not answered by a toll-free number
         elif field_ == "contact":
             cards = self._contact_for(pack.best("company", "contact", t), t)
         elif field_ in ("feature", "company") or product == "company" or (field_ == "intended_use" and known and not Pack.asks_what(t)):
@@ -540,9 +1569,15 @@ class Brain:
                 cards = pack.best(product, "intended_use", t)  # a need, not a question about a part of it
         else:
             cards = (field_ == "intended_use" and topics.found(pack, topic, product, t)) or pack.best(product, field_, t)
+        if product == "company" and (what := self._what_it_is(pack, t)):
+            cards = what
         cards = [c for c in cards if Pack.answers(t, c) and topics.names_itself(pack, c)]
-        if not cards:
-            return self.no_card()
+        if product == "company" and cards and _WHO.search(cards[0].say) and not _ABOUT_SOMEBODY.search(t):
+            cards = []  # a name is no answer to a question that asks for nobody
+        if product == "company" and cards and field_ != "contact" and (asked := pack.subject(t) - _NO_SUBJECT) and not asked & pack.said[cards[0].id] and not Pack.about_company(t) and (_IF.search(t) or _RIGHT.search(t)):
+            cards = []  # "it is a Chinese company, right?" and the label "director"
+        if not cards or field_ != "codes" and self._beside(t, Said("card", (cards[0].say,), tuple(cards[:1]))):
+            return self.no_card()  # the same last look as at a card that the rules found: beside the point is worse than no answer
         m.pack = pack.name
         if product != "company":
             m.product, m.asked = product, field_
@@ -572,8 +1607,8 @@ class Brain:
             yield from cut(True)
         for sentence in pieces():
             good = self.guard(sentence, given[-1] if given else "")
-            if self.near and _AFFIRMS.search(good):
-                good = ""  # a "yes" to a question that may be about the company
+            if self.near and _AFFIRMS.search(good) or self.after_ours and _YOU_DO.search(good):
+                good = ""  # a "yes" to a question that may be about the company, or what can be done with its product
             if not good or (given and words + len(good.split()) > FREE_WORDS):
                 break  # what follows a dropped sentence often leans on it
             if len(good.split()) > MOST_WORDS:
@@ -592,21 +1627,44 @@ class Brain:
         self.memory.last = " ".join(given)
 
     def without_model(self) -> str:
-        return f"Right now I can only talk about {self.profile.company} and its products."
+        names = list(dict.fromkeys((self.profile.company, *(x.company_title() or self.profile.company for x in self.packs if len(self.packs) > 1))))
+        return f"Right now I can only talk about {self._and(names)} and {'its' if len(names) == 1 else 'their'} products."
 
     def fixed_lines(self) -> tuple[str, ...]:
         """What can be laid ready in the voice before a call."""
         p = self.profile
-        return tuple(dict.fromkeys((p.welcome(), *(x for l in LEADS.values() for x in l), p.identity, *(v.format(company=p.company) for v in FIXED.values()),
-                                    "I do not have a confirmed answer to that.", self.without_model(), p.goodbye, "You are welcome.")))
+        names = dict.fromkeys((p.company, *(x.company_title() or p.company for x in self.packs if len(self.packs) > 1)))
+        return tuple(dict.fromkeys((p.welcome(), *(x for l in LEADS.values() for x in l), p.identity, *(v.format(company=n) for n in names for v in FIXED.values()),
+                                    "I do not have a confirmed answer to that.", self.without_model(), p.goodbye, "You are welcome.",
+                                    *(says for _, says in _CHAT), "Yes, I can hear you.", "Which product do you mean?", "Sorry about that.", "Please ask me once more, in a few words.")))
+
+    def likely(self) -> tuple[str, ...]:
+        """The sentences of cards that are asked for most: what the companies are and how to reach them, then of every product what it is, how long it keeps and its sizes."""
+        ask, companies = Brain(self.profile, self.packs, pick=lambda x: x[0], topics=False), [p for p in self.packs if "company" in p.by]
+        first = [f"{what} {p.company_title()}" for p in companies for what in ("what is", "what is the phone number of", "what is the email of", "what is the website of", "where is", "who is the managing director of")]
+        goods = [f"{what} {Pack.title(x)}" for what in ("what is the", "what is the shelf life of the", "which sizes of the", "is it sterile, the", "how is it packed, the") for p in self.packs for x in p.by if x != "company"]
+        says = []
+        for question in first + goods:
+            ask.memory = Memory()
+            said = ask.decide(question)
+            says += [c.say for c in said.cards if c.say in said.sentences]
+        return tuple(dict.fromkeys(says))
 
 
 # ---------- how it sounds
-_DIGIT = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine"}
+_DIGIT = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine", "A": "eh"}  # before another word the voices read a single A as in "a cat"
+# Short forms that the voices read as a word or as a Roman number ("the Roman four cannula"). SPM, FDA, PVC and the like come out as letters by themselves; ISO is a word
+_AS_LETTERS = re.compile(r"\b(?:IV|ABG|IU|DEHP|EDTA|ACD|EO|ETO|EN|EC|FEP|PUR|POM|ABS|USFDA|UDI|SAP|USP|ITC|ADL|AISI|ARTG|OPD)\b")
+_ROMAN = {"I": "one", "II": "two", "III": "three", "IV": "four"}
+
+
+def _letters(word: str) -> str:
+    """With "-" between them they are one word with every letter in it."""
+    return re.sub(r"(?<=-)A(?=-)", "eh", "-".join(word))
 
 
 def spoken(text: str) -> str:
-    """For the voice only, the caption stays as it is: codes and telephone numbers letter by letter, addresses of the net in words."""
+    """For the voice only, the caption stays as it is: codes and telephone numbers letter by letter, addresses of the net in words, short forms as people say them."""
     def letters(m: re.Match) -> str:
         w = m.group()
         if not (re.search(r"\d", w) and re.search(r"[A-Z]", w)) or re.fullmatch(r"\d+(?:G|FG|ML|MM|FR)|(?:FG|FR)\d+", w) or re.fullmatch(r"U-?\d+", w):
@@ -621,8 +1679,14 @@ def spoken(text: str) -> str:
     t = re.sub(r"\bwww\.([\w.]+?)(?=[.,]?(?:\s|$))", lambda m: "w w w dot " + m.group(1).replace(".", " dot "), t)
     t = re.sub(r"\+?\d[\d -]{8,}\d", phone, t)
     t = re.sub(r"\b[A-Z0-9][A-Z0-9/\-]{3,}\b", letters, t)
-    t = re.sub(r"(\d)\s?m[lL]\b", r"\1 millilitres", t)
-    return re.sub(r"(\d)\s?mm\b", r"\1 millimetres", t)
+    t = re.sub(r"\b([Cc]lass|[Pp]hase|[Tt]ype|[Gg]rade)[ -](IV|I)\b", lambda m: f"{m[1]} {_ROMAN[m[2]]}", t)
+    t = re.sub(r"-?\b(III|II)([ab])?\b", lambda m: (" " if m[0][0] == "-" else "") + _ROMAN[m[1]] + {"a": " eh", "b": " B"}.get(m[2], ""), t)
+    t = _AS_LETTERS.sub(lambda m: _letters(m.group()), t)
+    t = re.sub(r"\b([12]\d|3[0-4])G(?:x(?=\d))?", lambda m: m[1] + " gauge" + (" by " if m[0].endswith("x") else ""), t)
+    t = re.sub(r"(?<=\d)x(?=\d)", " by ", t)
+    t = re.sub(r"(\d)\s?[mM][lL]\b", r"\1 millilitres", t)
+    t = re.sub(r"(\d)\s?(?:mm|MM)\b", r"\1 millimetres", t)
+    return re.sub(r"(?<![\d.,])1 (millilitre|millimetre)s", r"1 \1", t)
 
 
 def packs_from(settings) -> list[Pack]:

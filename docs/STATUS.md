@@ -4,6 +4,83 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
+## 2026-12-30, 10:12 — The calls are on the live website, and video is switched on
+
+This and the entries below that name the local branch `live-call` came into `main` together, as one commit, on 30 December 2026.
+
+- **The owner's order of 9:46:** put the live call onto uavatar-live.ubossai.com, with both packs of cards, open to everybody.
+- **Done** as in [DEPLOY.md](../deploy/hostinger/DEPLOY.md), "The way there and back", blocks 1 to 3: the image was built on the server (the first real build), tried on a closed port, then swapped. The site before it is kept there (image, folder and settings).
+- **Seen on the live site from outside:** the page on a computer and in phone size without a failed request; one whole voice call with Jarvis by a made-up microphone: four answers, all right, 0.9 to 2.1 s after the question.
+- **Video on since 10:11:** the owner brought the keys of Modal to the server. The watchdog ran once without a fault, its timer runs every 2 minutes, Modal's own list was empty at 10:12. The page offers a video call for Jarvis and Nancy.
+- **First start of a GPU from the server, 10:12:** it began by itself with the call and was off 17 s after the call. The call ended after 1:52, before the picture (a start takes 3 to 4.5 minutes), and the page had named no time, because this server had not measured a start yet.
+- **Repaired and live since 10:22** (38 backend modules, a trial on the closed port): a start time from the first call on (`LIVE_GPU_USUAL_START_S`), the pause between two calls is a setting (`PUBLIC_CALL_GAP_S`), and no limit for the address of the proxy in front: behind it all visitors have one address, so one visitor's call held up all others. Now only the browser counts there.
+- **First video call with a picture on the live site, 10:24 to 10:28:** ready after 186 s, greeting 170 of 177 pictures. One answer was cut off at picture 98 of 180, because any sound of 0.6 s stopped the avatar without a look at the words.
+- **Noise and words over an answer (Jarvis and Nancy):** the ear now looks for words first. Noise, "mm-hmm" and the avatar's own echo do not stop it; at other words it says its sentence to the end and then answers; "stop", "wait" and "no" stop it at once. While it listens, unsure noise and voices 9 dB quieter than the caller are left alone. Measured on the laptop with the real small ear and 12 made sounds over an answer: 12 of 12 as wanted, before 7 of 12; while it listens 11 of 12. Limits set by 26 lines of real calls. **Not tried:** with the large ear at the GPU and real people in a room. A second person near the microphone, almost as loud as the caller, is still taken for the caller.
+- **Call with the new rules on the live site, 10:59 to 11:02** (owner: "it seems fine now"): ready after 171 s; a sound over the greeting (1.3 s, the large ear unsure at -0.66) did not stop the avatar; greeting 170 of 177 pictures, one answer 100 of 107, no gap, 3.3 s after the question; the GPU was off 6 s after the call, about 0.22 $. A question over an answer did not come up in this call.
+- **Not tried yet:** the time on the live page as a visitor sees it, a real phone, many visitors at once, Nancy on the live site.
+- **Sofia** on the live site speaks her recorded sentences only; her live voice and her answers from the cards are not in the image.
+
+## 2026-12-30, morning — On a slow line the voice waits for the face (local branch `live-call`; the owner's page on the laptop only)
+
+- **Seen in the owner's real call with Jarvis, 8:50:** the greeting was right; the answer after it was spoken by a still face. Its first picture came 3.5 s after the voice was ready, the page waited only 3 s, and then none of the 108 pictures that came was in time. The line to the laptop was uneven at that hour (78 to 1,109 ms there and back to a public address).
+- **Repaired** (`lips.ts`, `voiceSession.ts`): the voice goes only as far as its pictures are there. When the line stops, both stop together at a quiet moment and go on together. Only after 8 s without a first picture, or 5 s without a next one, the voice goes on alone.
+- **The same call with a made-up face server** (`verify-lips.mjs`, answer 7), before and after: with lips 0 and 96 % of the answer, still face 5.8 and 0.3 s. The price: on such a line this answer begins about 1 s later.
+- **Tests:** website 227 (one speed test of the school part failed once on the busy laptop and passed twice alone), lips 10 of 10 (Jarvis) and 9 of 9 (Nancy), visitor check 33 of 33, automatic GPU with a made-up Modal 15 of 15.
+- **Not tried:** the real live face with this repair. Nothing was changed on the GPU's side.
+
+## 2026-12-30 — The free rest of the live-call prompts: a review and its repairs (local branch `live-call`; the owner's page on the laptop only)
+
+- **Answers:** a question about something else no longer gets a card of the product before (676 of 1,950 made-up cases before, 39 now, all of them rightly); "A, not B" is answered for A in every pair that was asked; two products in one question each get their card. Older lists: no wrong card.
+- **By voice:** 60 questions, 58 heard and answered as in writing. In the two others the test voice read "IV" as "Roman four"; repaired, spoken again, and both right.
+- **Money and server:** failed starts always count, a last day in a wrong form switches the video off, `stop` and the watchdog work also with a bad setting or a full disk.
+- **Website:** lips no longer run ahead after a pause in the voice (up to 1.19 s before, 0 now, with a made-up face server); a lost microphone or a stopped sound is taken back.
+- **Prompt 7:** five starts 185 to 262 s, about 1 request to the language model in 2 calls: [LIVE_CALL_NOTES.md](LIVE_CALL_NOTES.md), sections 3 and 5.
+- **Tests:** 38 backend modules, website 216, visitor check 33 of 33, automatic GPU 15 of 15, lips 9 of 9 and 8 of 8, with stand-ins. **Not tried:** the real live face with these repairs, a real phone, a Docker build, staging.
+
+## 2026-12-30 — After two real calls: no second face, no late lips, answers to the question that was asked (local branch `live-call`; the owner's page on the laptop only)
+
+- **Picture and voice**, measured with a made-up face server (`frontend/scripts/verify-lips.mjs`), before and after: pictures with two faces 73 of 2,799 and 0 of 2,454, lips at worst 716 and 40 ms behind the voice, a card question answered after 4.3 and 2.5 s. **Not tried at Modal.** When pictures come very late, the voice starts after 3 s with the resting face (changed the same morning, see above).
+- **Answers:** what is said around a question no longer changes the answer (178 of 1,284 wrapped questions before, 0 now); an open question is kept; where no card answers, the avatar says so. Small talk needs no language model.
+- **Tests:** 38 backend modules, website 199, visitor check 33 of 33, automatic GPU 15 of 15 and lips 7 of 7, both with stand-ins.
+- In detail: [the log](../worklog/2026-12-30.md).
+
+## 2026-12-30 — The GPU starts with a video call and ends when the caller hangs up (local branch `live-call`; on for the owner's page on the laptop only)
+
+- With public calls the container no longer waits for the next caller (`LIVE_GPU_IDLE_SECONDS=0` is the default there). `LIVE_GPU_AVATARS` names whose call may start it.
+- `frontend/scripts/verify-auto-gpu.mjs`, real browser and server, made-up Modal: 15 of 15, the end 0.1 s after hanging up, a closed tab or a killed server.
+- One real call at Modal with Nancy: started by itself, live picture after 278 s, greeting with moving lips, Modal's list empty 10 s after hanging up, 0.34 dollars. **Not tried:** her answer to a question on the GPU, two callers one after the other, a real phone.
+- Every caller waits for a start of his own (185 s and 262 s measured) and costs about 0.36 to 0.45 dollars for 2 minutes of talk.
+
+## 2026-12-30 — All three avatars know both companies, and say nothing rather than something wrong (local branch `live-call`; nothing deployed)
+
+- One card core with both packs for Jarvis, Nancy and Sofia (`KNOWLEDGE=spm,uboss`). The cards are not approved: laptop only.
+- Eight lists of made-up questions, 1,021 turns, read by Claude alone. At the first asking 8 to 14 in 100 were wrong or beside the point in seven lists; with the general rule about unexplained words 4 of 122 in the eighth, none with a wrong fact.
+- Sofia's page sends every question that names a product or a company to the cards; before, 133 of 1,021 stayed with the page and some got a line about herself.
+- Backend modules, website 190 tests, visitor check 33 of 33. Not tried: a real microphone or phone, together with the live face.
+- In detail: [the log](../worklog/2026-12-30.md).
+
+## 2026-12-29 — First video call at Modal, a light video line, a new call page, Sofia and the companies (local branch `live-call`; nothing deployed)
+
+- **First video call at Modal** (one RTX PRO 6000, 1,320 s): the start took 726 s, 670 of them for compiling and warming up. The pictures stalled: as JPEG they need 6.5 megabits a second to the laptop, the line gave 3 to 9. Lips up to 0.8 s off.
+- **Second video call** (Jarvis, 325 s, 0.36 dollars): start 185 s from the kept pack, 25 pictures a second without a gap, lips 10 to 12 ms off (18 ms at the worst 95 percent). Open: one answer came 11.8 s after the question.
+- **Jarvis while he listens:** the browser lets the whole still picture breathe, blink and move the head, and his hands move lightly while he speaks; no GPU. Not yet tried together with the real live face.
+- **The answer to the first call's pictures:** they travel as one H.264 stream (`LIVE_GPU_WIRE`, default `h264`), and the avatar goes on listening until the first picture of the answer is ready. With stand-ins on a line of 3 megabits: 1.13 instead of 2.99 megabits, 24.8 instead of 11.8 pictures a second, no stall. Broken pictures: JPEG, or the call goes on by voice.
+- **Call page:** the avatar fills the page, the visitor is a small picture, subtitles over the picture, "AI avatar" always visible. Looked at in four sizes with a film as the live face. Not tried: a real phone.
+- **Card core:** 218 of 315 older judged questions right by the rules alone (169 before), a wrong card once (14 times before). Part of these questions was used while repairing. The language model's part was not run.
+- **Sofia** answers about the companies by voice when `SOFIA_LIVE=1`, also without a small local model (`SOFIA_OLLAMA=off`), and understands misheard, Hinglish and short follow-up questions: 1,071 of 1,100 made questions (750 before; also used for the repair). Only on the laptop: no card is approved.
+- **Tests:** website 189, visitor check 33, the backend modules of the changed parts, the trainer's suite: four of its tests failed while the computer was fully busy and passed alone.
+- The day in detail: [the log](../worklog/2026-12-29.md).
+
+## 2026-12-29 — Speed of the live face at Modal: 26.3 pictures a second for one minute, start 7 minutes (local branch `live-call`)
+
+- Measured on one RTX PRO 6000 with SoulX-FlashHead Pro, the makers' faster way without 8 bit, compiled: 26.3 pictures a second over 60 s of sound, one of 54 steps late; compiling and warming up 426.5 s. File: `measured.json` of the run `fast-1` (private).
+- Not measured: the way with 8 bit (it ended while loading; repaired, not tried on a card again), ten minutes in real time, a start that keeps the compiled model. All of it: [the log of the day](../worklog/2026-12-29.md).
+
+## 2026-12-29 — Jarvis has his own voice and face; tests on the laptop (local branch `live-call`; nothing deployed, no GPU)
+
+- `frontend/src/profiles/eitan.json`: voice `am_fenrir`, picture `/local-media/jarvis.jpg` (AI-made by the owner, private, not in git). Website 181 tests, backend 34 modules pass. Not tried: the new face in the live video, the pages with the picture in a browser. His listening clips are not made yet.
+- The state at Modal and how the tests ran here: [the log of the day](../worklog/2026-12-29.md).
+
 ## 2026-12-29 — Limits for connections, the right face, true texts, check list (desktop; nothing deployed, no paid service)
 
 - **Connections** (`server.py`, constants at its top): 15 s for the head of a request, 15 s for its body, 150 s for a line that waits for its next request, 32 KB for a head; 64 lines at once from one address (behind the proxy with `TRUST_PROXY` the visitor's own), 160 in all. Calls, the queue, clips and Sofia's answers have none of these time limits. The timer of `MAX_CALL_S` ends with its call.

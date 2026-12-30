@@ -32,6 +32,7 @@ class WebSocket:
         self.mask_outgoing = mask_outgoing  # True only for clients
         self.send_lock = threading.Lock()
         self.closed = False
+        self.lane = None  # live_avatar.Lane while a live video call sends in small portions
         if not mask_outgoing:
             try:  # only for sending: a side that listens in silence is no fault
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO,
@@ -81,6 +82,8 @@ class WebSocket:
                 self._send_frame(OP_PONG, payload)
                 continue
             if op == OP_PONG:
+                if self.lane:
+                    self.lane.answered(payload)
                 continue
             if op == OP_CLOSE:
                 if not self.closed:
@@ -95,6 +98,9 @@ class WebSocket:
             elif op == OP_CONT:
                 message += payload
             if fin and message_op is not None:
+                if self.lane and message_op == OP_TEXT and self.lane.told(message):
+                    message, message_op = b"", None  # it was about the line, not about the call
+                    continue
                 return message_op, message
 
     def _send_all(self, data: bytes) -> None:
@@ -136,12 +142,17 @@ class WebSocket:
                 raise
 
     def send_text(self, text: str) -> None:
-        if not self.closed:
+        if not self.closed and not (self.lane and self.lane.keeps(text)):
             self._send_frame(OP_TEXT, text.encode("utf-8"))
 
     def send_bytes(self, data: bytes) -> None:
-        if not self.closed:
+        if not self.closed and not (self.lane and self.lane.sound(data)):
             self._send_frame(OP_BIN, data)
+
+    def ping(self, payload: bytes) -> None:
+        """Every browser answers with the same bytes, once all that was sent before has arrived."""
+        if not self.closed:
+            self._send_frame(OP_PING, payload)
 
     def close(self, code: int = 1000, reason: str = "") -> None:
         if self.closed:

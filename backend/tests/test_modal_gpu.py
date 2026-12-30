@@ -29,13 +29,15 @@ LIMITS = dict(card_per_s=1 / 3600, cpu_core_per_s=0.025 / 3600, memory_gib_per_s
 
 
 class FakeDriver:
+    parts = {"container": 9.0, "loading": 7.3}
+
     def __init__(self, cloud, clock, boot_s, fails):
         self.cloud, self.clock, self.t0, self.boot_s, self.fails, self.problem, self.code = cloud, clock, clock(), boot_s, fails, "made-up reason" if fails else "", None
 
     @property
     def state(self):
         age = self.clock() - self.t0
-        return "failed" if self.fails and age > 10 else "ready" if age >= self.boot_s else "loading" if age > 5 else "waiting"
+        return "failed" if self.fails and age > 10 else "ready" if age >= self.boot_s else self.cloud.works if age > 5 else "waiting"
 
     def poll(self):
         return self.code
@@ -52,7 +54,7 @@ class FakeDriver:
 class FakeModal:
     def __init__(self, clock, boot_s=60, fails=False, sticks=False, stop_fails=0):
         self.clock, self.boot_s, self.fails, self.sticks, self.stop_fails = clock, boot_s, fails, sticks, stop_fails
-        self.up, self.starts, self.stops, self.most, self.drivers = [], 0, 0, 0, []
+        self.up, self.starts, self.stops, self.most, self.drivers, self.works = [], 0, 0, 0, [], "loading"
         self.before_start = lambda: None
 
     def running(self):
@@ -177,6 +179,70 @@ class Lifecycle(Case):
         self.until(m, 320)
         self.assertEqual(self.modal.up, [])
 
+    def leaves_early(self, m):
+        stop, said = threading.Event(), []
+        with self.assertRaises(GpuError):
+            m.acquire("c1", lambda s, text, eta: (said.append((s, text)), stop.set() if s == "loading" else None), stop)
+        return said
+
+    def test_the_first_compiling_goes_on_without_its_caller(self):
+        for keep, ends in ((True, 480 + 180), (False, 180)):
+            with self.subTest(keep=keep):
+                self.modal = FakeModal(self.clock, boot_s=480)
+                self.modal.works = "compiling"
+                m = self.make(keep_compiled=keep)
+                began = self.clock()
+                said = self.leaves_early(m)
+                self.assertEqual(said[-1][0], "loading")  # a word that the page knows
+                self.assertIn("first time", said[-1][1])
+                self.until(m, ends - 30)
+                self.assertEqual(len(self.modal.up), 1)
+                self.until(m, 60)
+                self.assertEqual(self.modal.up, [])
+                self.assertLess(self.clock() - began, ends + 60)
+
+    def test_who_left_while_it_compiled_comes_back_to_the_same_container(self):
+        self.modal = FakeModal(self.clock, boot_s=520)
+        self.modal.works = "compiling"
+        m = self.make(keep_compiled=True, max_starts_per_day=1)
+        self.leaves_early(m)
+        self.until(m, 580)  # longer than the start and shorter than start and idle time
+        self.call(m, "c2")
+        self.assertEqual((self.modal.starts, len(self.modal.up)), (1, 1))
+        m.release("c2")
+        self.until(m, 185)
+        self.assertEqual((self.modal.starts, self.modal.up, m.ledger.open_ids()), (1, [], []))
+
+    def test_compiling_without_end_is_ended(self):
+        self.modal.boot_s, self.modal.works = 10_000, "compiling"
+        m = self.make(keep_compiled=True)
+        self.leaves_early(m)
+        self.until(m, 600 + 180 + 5)
+        self.assertEqual((self.modal.up, self.modal.starts), ([], 1))
+
+    def test_the_seconds_of_a_start(self):
+        m, etas = self.make(), []
+        m.acquire("c1", lambda s, text, eta: etas.append((s, eta)))
+        line = self.book()[0]
+        self.assertEqual((line["parts"], m.usual_s()), ({"container": 9.0, "loading": 7.3}, line["ready_s"]))
+        self.assertGreater(etas[0][1], 500)  # nothing measured yet: the longest that it may take
+        self.assertTrue(any("loading 7.3" in x for x in self.logs))
+        m.release("c1")
+        self.until(m, 185)
+        etas.clear()
+        m.acquire("c2", lambda s, text, eta: etas.append((s, eta)))
+        self.assertAlmostEqual(etas[0][1], line["ready_s"], delta=1)
+
+    def test_one_try_without_a_call(self):
+        m = self.make()
+        with contextlib.redirect_stdout(io.StringIO()):
+            said = modal_gpu.try_once(m)
+        self.assertEqual((said["parts"]["loading"], self.modal.starts, self.modal.up, m.ledger.open_ids()), (7.3, 1, [], []))
+        m = self.make(FakeModal(self.clock, fails=True))
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(GpuError):
+            modal_gpu.try_once(m)
+        self.assertEqual((self.modal.up, m.ledger.open_ids()), ([], []))
+
     def test_cancelled_start_ends_after_the_idle_time(self):
         m, stop = self.make(), threading.Event()
         with self.assertRaises(GpuError) as e:
@@ -185,6 +251,43 @@ class Lifecycle(Case):
         self.until(m, 185)
         self.assertEqual(self.modal.up, [])
 
+    def test_it_ends_with_the_call(self):
+        """LIVE_GPU_IDLE_SECONDS=0, the owner's word: the GPU starts with a call and ends in the moment the caller hangs up."""
+        m = self.make(idle_seconds=0)
+        self.call(m)
+        self.until(m, 100, "c1")
+        self.assertEqual(len(self.modal.up), 1)  # it stays through the call
+        hung_up = self.clock()
+        m.release("c1")  # no reaper ran
+        self.assertEqual((self.modal.up, m.pod, m.terminating, m.ledger.open_ids()), ([], None, None, []))
+        self.assertLess(self.book()[0]["end"] - hung_up, 1)
+        self.assertEqual(self.book()[0]["reason"], "call c1 ended")
+        self.call(m, "c2")  # the next caller gets one of his own
+        m.release("c1")  # an old word about a call that is over
+        self.assertEqual((self.modal.starts, len(self.modal.up)), (2, 1))
+        m.release("c2")
+        self.assertEqual((self.modal.up, self.modal.most), ([], 1))
+
+    def test_hung_up_while_it_starts(self):
+        for state in ("loading", "compiling"):
+            with self.subTest(state=state):
+                m, stop = self.make(FakeModal(self.clock), idle_seconds=0, keep_compiled=True), threading.Event()
+                self.modal.works = state
+                with self.assertRaises(GpuError) as e:
+                    m.acquire("c1", lambda s, *_: stop.set() if s == "loading" else None, stop)
+                self.assertEqual((e.exception.code, self.modal.up, m.pod, m.ledger.open_ids()), ("cancelled", [], None, []))
+
+    def test_a_caller_who_vanished(self):
+        m = self.make(idle_seconds=0)
+        self.call(m)
+        self.until(m, 47)  # nobody says that he is there: after 45 s his place is over, and with it the container
+        self.assertEqual((self.modal.up, m.pod, m.ledger.open_ids(), self.modal.stops), ([], None, [], 0))
+
+    def test_whose_call_may_start_it(self):
+        def c(**env):
+            return ModalConfig.from_env(lambda k, d: env.get(k, d)).faces()
+        self.assertEqual((c(LIVE_GPU_PORTRAIT="eitan"), c(LIVE_GPU_PORTRAIT="eitan", LIVE_GPU_AVATARS="eitan, nancy")), (["eitan"], ["eitan", "nancy"]))
+
 
 class Refusals(Case):
     def test_every_missing_limit(self):
@@ -192,6 +295,8 @@ class Refusals(Case):
             for value in (0, float("nan")):
                 with self.subTest(name=name, value=value):
                     self.assertIn(name, self.refused(self.make(**{name: value}), "limits"))
+        for value in (-1, float("nan")):
+            self.assertIn("idle_seconds", self.refused(self.make(idle_seconds=value), "limits"))
         self.refused(self.make(approved_until=""), "limits")
         self.refused(self.make(portrait=""), "limits")
         self.assertEqual(self.modal.starts, 0)
@@ -201,11 +306,74 @@ class Refusals(Case):
         for name in ("card_per_s", "day_cap_usd", "month_cap_usd", "max_starts_per_day", "max_calls_per_day", "max_pod_minutes", "approved_until"):
             self.assertIn(name, miss)
 
+    def test_the_settings_of_the_face(self):
+        def c(**env):
+            return ModalConfig.from_env(lambda k, d: env.get(k, d))
+        self.assertEqual((c().face_way, c().keep_compiled, c().boot_timeout_s), ("", False, 900))
+        self.assertEqual((c().wire, c(LIVE_GPU_WIRE="JPEG ").wire), ("h264", "jpeg"))
+        new = c(LIVE_GPU_FACE_WAY="no-fp8", LIVE_GPU_KEEP_COMPILED="1", LIVE_GPU_BOOT_TIMEOUT_S="700")
+        self.assertEqual((new.face_way, new.keep_compiled, new.boot_timeout_s), ("no-fp8", True, 700))
+        self.assertEqual(c(LIVE_GPU_MAX_POD_MINUTES="16").max_pod_minutes, 16)
+        for wrong in ({"LIVE_GPU_FACE_WAY": "fast"}, {"LIVE_GPU_WIRE": "mp4"}, {"LIVE_GPU_MAX_POD_MINUTES": "15"}):  # a life shorter than a start
+            with self.assertRaises(ValueError):
+                c(**wrong)
+
     def test_day_month_and_date(self):
         self.assertIn("daily", self.refused(self.make(day_cap_usd=0.69), "budget"))
         self.assertIn("monthly", self.refused(self.make(month_cap_usd=0.69), "budget"))
         self.assertIn("expired", self.refused(self.make(approved_until="2020-01-01"), "budget"))
         self.assertEqual((self.modal.starts, (self.dir / "ledger.json").exists()), (0, False))
+
+    def test_the_last_day_is_a_real_day(self):
+        for text in ("2099-1-1", "31-12-2099", "31/12/2099", "2099/12/31", "20991231", "2099-02-30", " 2099-12-31", "tomorrow"):
+            with self.subTest(text):
+                self.assertIn("approved_until", self.refused(self.make(approved_until=text), "limits"))
+        today = datetime.fromtimestamp(self.clock(), IST).strftime("%Y-%m-%d")
+        self.assertEqual(self.modal.starts, 0)
+        m = self.make(approved_until=today)
+        self.call(m)  # the day itself still counts
+        m.release("c1")
+        self.until(m, 185)
+        self.clock.sleep(86400)
+        self.assertIn("expired", self.refused(m, "budget"))
+
+    def test_a_warm_container_takes_nobody_new_after_the_last_day(self):
+        today = datetime.fromtimestamp(self.clock(), IST)
+        m = self.make(approved_until=today.strftime("%Y-%m-%d"), max_pod_minutes=2000, day_cap_usd=1000, month_cap_usd=1000, idle_seconds=86400)
+        self.call(m)
+        self.assertEqual(m.refused_now(), "")
+        self.clock.sleep(86400)
+        self.call(m)  # the caller who has it goes on
+        m.release("c1")
+        self.assertEqual((m.refused_now(), m.full_by()), ("budget", "last day of the approval"))
+        self.assertIn("expired", self.refused(m, "budget", "c2"))
+
+    def test_who_has_left_starts_nothing(self):
+        gone = threading.Event()
+        m = self.make()
+        m.terminating = SimpleNamespace(pod_id="before")
+
+        def wait(seconds):  # he hangs up in the last second of waiting for the container before
+            self.clock.sleep(seconds)
+            m.terminating = None
+            gone.set()
+        m.sleep = wait
+        with self.assertRaises(GpuError) as e:
+            self.call(m, cancel=gone)
+        self.assertEqual((e.exception.code, self.modal.starts, m.ledger.starts_today()), ("cancelled", 0, 0))
+        m, late = self.make(), threading.Event()
+        with patch.object(self.modal, "running", lambda: late.set() or []), self.assertRaises(GpuError) as e:  # ... while Modal's list is asked
+            self.call(m, cancel=late)
+        self.assertEqual((e.exception.code, self.modal.starts, m.ledger.starts_today()), ("cancelled", 0, 0))
+
+    def test_a_list_of_calls_that_is_none(self):
+        for text in ("[]", "null", "{}", '{"day": 1, "calls": 3}'):
+            with self.subTest(text):
+                m = self.make()
+                (self.dir / "calls.json").write_text(text)
+                self.assertEqual((m.refused_now(), m.full_by()), ("limits", "calls a day"))
+                self.assertIn("calls.json", self.refused(m, "limits"))
+        self.assertEqual(self.modal.starts, 0)
 
     def test_what_was_spent_counts(self):
         m = self.make(day_cap_usd=0.75)
@@ -249,6 +417,54 @@ class Trouble(Case):
         m = self.make(FakeModal(self.clock, boot_s=10_000))
         self.refused(m, "timeout")
         self.assertEqual((self.modal.up, m.ledger.open_ids()), ([], []))
+
+    def test_two_starts_that_never_got_ready_are_enough_for_a_day(self):
+        m = self.make(FakeModal(self.clock, fails=True))
+        self.refused(m, "boot")
+        self.refused(m, "boot")
+        self.assertIn("never got ready", self.refused(m, "budget"))
+        self.assertEqual((self.modal.starts, m.refused_now(), m.full_by()), (2, "budget", "failed starts"))
+        self.modal.fails = False
+        self.clock.sleep(86400)
+        self.call(m)
+        m.release("c1")
+        self.until(m, 185)
+        self.call(m, "c2")
+
+    def test_a_failed_start_counts_also_when_the_reaper_sees_it_first(self):
+        m = self.make(FakeModal(self.clock, fails=True))
+
+        def wait(seconds):  # as on the server: the reaper looks every second, the waiting caller every two
+            for _ in range(int(seconds)):
+                self.clock.sleep(1)
+                m._reap_once()
+        m.sleep = wait
+        for _ in range(2):
+            self.refused(m, "boot")
+        self.assertEqual([p.get("failed") for p in self.book()], [True, True])
+        self.assertIn("never got ready", self.refused(m, "budget"))
+        self.assertEqual(self.modal.starts, 2)
+
+    def test_a_full_disk_keeps_no_container_alive_and_starts_none(self):
+        m = self.make()
+        self.call(m)
+        with patch.object(Path, "write_text", side_effect=OSError(28, "No space left on device")):
+            m.release("c1")
+            for _ in range(200):
+                with contextlib.suppress(OSError):  # as the loop of the reaper does
+                    m._reap_once()
+                self.clock.sleep(1)
+            self.assertEqual((self.modal.up, m.pod, m.terminating), ([], None, None))
+            with self.assertRaises(OSError):  # its cost cannot be written down first
+                self.call(m, "c2")
+        self.assertEqual(self.modal.starts, 1)
+
+    def test_ready_there_but_the_ports_do_not_answer(self):
+        m, began = self.make(), self.clock()
+        m.ready_probe = lambda *a, **k: False
+        self.refused(m, "timeout")
+        self.assertEqual(self.modal.up, [])
+        self.assertLess(self.clock() - began, 60 + 90 + 10)
 
     def test_it_dies_in_a_call(self):
         m = self.make()
@@ -336,6 +552,27 @@ class Cloud(Case):
         self.assertFalse(said["nothing_runs"])
         self.assertEqual(len(said["apps_running"]), 2)
 
+    def test_stop_and_proof_with_a_setting_that_cannot_be_read(self):
+        made = []
+
+        def cloud(cfg):
+            made.append(self.cloud())
+            made[-1].cfg = cfg
+            return made[-1]
+        for wrong in ({"LIVE_GPU_MAX_POD_MINUTES": "15"}, {"LIVE_GPU_WIRE": "mp4"}, {"LIVE_GPU_DAY_CAP_USD": "3 # a day"}):
+            with self.subTest(wrong), patch.dict(os.environ, {"LIVE_GPU_MODAL_APP": "mine", "LIVE_GPU_KEY_DIR": str(self.dir), **wrong}), patch.object(modal_gpu, "ModalCloud", cloud):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(modal_gpu.main(["stop"]), 1)  # the made-up list still shows them
+                    self.assertEqual([w[-1] for w, _ in self.asked if "stop" in w], ["ap-1", "ta-1"])
+                    self.assertEqual(modal_gpu.main(["proof"]), 1)
+                self.assertIn("nothing_runs", out.getvalue())
+                self.assertIn("ALERT", err.getvalue())
+                n = len(made)
+                with self.assertRaises(ValueError):  # what could cost money does not go on
+                    modal_gpu.main(["try", "--yes"])
+                self.assertEqual(len(made), n)
+
     def test_proof_without_a_key_is_polite(self):
         out = io.StringIO()
         with patch.dict(os.environ, {k: "" for k in KEYS}), contextlib.redirect_stdout(out):
@@ -349,8 +586,9 @@ class Cloud(Case):
         def popen(words, env, **kw):
             given.update(words=words, env=env)
             return subprocess.Popen([sys.executable, "-c", code], **kw)
-        c.popen = popen
+        c.popen, c.cfg.face_way, c.cfg.keep_compiled = popen, "all", True
         d = c.start("x", 1.0)
+        self.assertEqual([given["env"][f"UAV_LIVE_{k}"] for k in ("START", "END_AT", "FAST", "KEEP")], ["x", "1.0", "all", "1"])
         for _ in range(100):
             if len(self.logs) == 2:
                 break
@@ -360,6 +598,25 @@ class Cloud(Case):
         self.assertIsNotNone(d.poll())
         d.program.stdout.close()
         self.assertFalse([x for x in self.logs + given["words"] if "madeup" in x])
+
+
+    def test_the_images_and_models_get_the_same_settings(self):
+        c = self.cloud()
+        c.cfg.face_way, given = "no-fp8", []
+        c.run = lambda words, env, **kw: given.append((words, env)) or SimpleNamespace(returncode=0)
+        self.assertEqual(c.app(["build", "--yes"]), 0)
+        words, env = given[0]
+        self.assertEqual((words[1:], env["UAV_LIVE_FAST"], env["UAV_LIVE_APP"], env["UAV_LIVE_END_AT"]), ([str(modal_gpu.APP_FILE), "build", "--yes"], "no-fp8", "mine", "0.0"))
+        self.assertEqual(env["UAV_LIVE_WIRE"], "h264")
+
+    def test_the_parts_come_through(self):
+        lines = ['{"live": "loading", "parts": {"container": 9.0}}', '{"live": "ready", "parts": {"container": 9.0, "loading": 7.3}}']
+        d = modal_gpu.Driver(SimpleNamespace(stdout=iter(lines)), self.logs.append)
+        for _ in range(100):
+            if d.state == "ready" and "loading" in d.parts:
+                break
+            threading.Event().wait(0.02)
+        self.assertEqual((d.state, d.parts), ("ready", {"container": 9.0, "loading": 7.3}))
 
 
 class Provider(Case):
@@ -380,6 +637,20 @@ class Provider(Case):
         self.assertFalse([x for x in self.logs if "madeup" in x])
 
 
+    def test_a_wrong_day_or_a_damaged_ledger_is_no_video_and_the_log_says_why(self):
+        from uav_backend.config import Settings
+        from uav_backend.live_provider import DisabledLiveProvider, make_live_provider
+        for place in ("modal", "runpod"):
+            for day, ledger, why in (("2099-1-1", None, "YYYY-MM-DD"), ("tomorrow", None, "YYYY-MM-DD"), ("2099-12-31", "", "ledger.json"), ("2099-12-31", "{}", "ledger.json")):
+                with self.subTest((place, day, ledger)), patch.dict(os.environ, {**KEYS, "RUNPOD_API_KEY": "madeup", "LIVE_GPU_KEY_DIR": str(self.dir), "LIVE_GPU_APPROVED_UNTIL": day}):
+                    (self.dir / "ledger.json").unlink(missing_ok=True)
+                    if ledger is not None:
+                        (self.dir / "ledger.json").write_text(ledger)
+                    self.logs.clear()
+                    self.assertIsInstance(make_live_provider(Settings(live_gpu=place), self.logs.append), DisabledLiveProvider)
+                    self.assertIn(why, self.logs[-1])
+
+
 class Watchdog(Case):
     @classmethod
     def setUpClass(cls):
@@ -390,8 +661,8 @@ class Watchdog(Case):
         cls.dog = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.dog)
 
-    def look(self, *flags):
-        (self.dir / "env").write_text("LIVE_GPU_MAX_POD_MINUTES=30\n" + "".join(f"{k}={v}\n" for k, v in KEYS.items()))
+    def look(self, *flags, more=""):
+        (self.dir / "env").write_text("LIVE_GPU_MAX_POD_MINUTES=30\n" + more + "".join(f"{k}={v}\n" for k, v in KEYS.items()))
         with contextlib.redirect_stdout(io.StringIO()):
             return self.dog.main([str(self.dir / "env"), str(self.dir), *flags], make=lambda cfg, env: self.modal, clock=self.clock, sleep=self.clock.sleep)
 
@@ -423,6 +694,33 @@ class Watchdog(Case):
             self.assertEqual(self.look(), 1)
         self.assertIn("NOT PROVEN", (logs / "alerts.log").read_text())
         self.assertNotIn("madeup", (logs / "watchdog.log").read_text())
+
+    def test_a_setting_that_cannot_be_read_does_not_blind_it(self):
+        logs = self.dir / "logs"
+        logs.mkdir()
+        for wrong in ("LIVE_GPU_MAX_POD_MINUTES=15\n", "LIVE_GPU_WIRE=mp4\n", "LIVE_GPU_DAY_CAP_USD=three\n"):
+            with self.subTest(wrong), patch.dict(os.environ, LOGS_DIRECTORY=str(logs)):
+                (logs / "alerts.log").unlink(missing_ok=True)
+                self.modal.up = ["ap-lost"]
+                self.assertEqual((self.look(more=wrong), self.modal.up), (0, []))
+                self.assertIn("cannot be read", (logs / "alerts.log").read_text())
+        m = self.make()
+        self.call(m)
+        self.until(m, 300, "c1")
+        self.assertEqual((self.look(more=wrong), len(self.modal.up)), (0, 1))  # a call that runs goes on
+        for _ in range(1700):  # older than the life in the ledger, and the server says "alive" all the time
+            m._say_alive()
+            self.clock.sleep(1)
+        self.assertEqual((self.look(more=wrong), len(self.modal.up)), (0, 1))
+        self.clock.sleep(200)
+        m._say_alive()
+        self.assertEqual((self.look(more=wrong), self.modal.up), (0, []))
+
+    def test_a_remark_behind_a_setting_is_no_part_of_it(self):
+        (self.dir / "env").write_text("A=2 # a day\nB=\"x # y\" # z\nC='q'\nD=a#b\nE= # nothing\n#F=1\n G = h \n")
+        self.assertEqual(self.dog.env(str(self.dir / "env")), {"A": "2", "B": "x # y", "C": "q", "D": "a#b", "E": "", "G": "h"})
+        self.modal.up = ["ap-lost"]
+        self.assertEqual((self.look(more="LIVE_GPU_DAY_CAP_USD=3 # a day\n"), self.modal.up), (0, []))
 
     def test_the_service_is_not_root(self):
         text = (Path(__file__).resolve().parents[2] / "deploy/hostinger/systemd/uavatar-staging-modal-watchdog.service").read_text("utf-8")
@@ -488,12 +786,135 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as d, patch.object(self.app, "BIG", Path(d)):
             (Path(d) / "portraits/nancy").mkdir(parents=True)
             (Path(d) / "portraits/nancy/portrait.png").write_bytes(b"x")
-            with patch.dict(os.environ, {"UAV_LIVE_PORTRAIT": "nancy", "UAV_LIVE_EAR": "large-v3-turbo"}):
+            with patch.dict(os.environ, {"UAV_LIVE_PORTRAIT": "nancy", "UAV_LIVE_EAR": "large-v3-turbo", "UAV_LIVE_KEEP": "", "UAV_LIVE_WIRE": ""}):
                 said = self.app.programs()
+                with patch.dict(os.environ, {"UAV_LIVE_KEEP": "1", "UAV_LIVE_WIRE": "h264"}), patch.object(self.app, "FAST", "no-fp8"):
+                    new = self.app.programs()["face"][0]
         face, speech = said["face"][0], said["speech"][0]
+        self.assertFalse({"--fast", "--compiled", "--wire"} & set(face))
+        self.assertEqual(new[new.index("--wire") + 1], "h264")
+        self.assertEqual((new[new.index("--fast") + 1], new[new.index("--compiled") + 1]), ("no-fp8", str(Path(d) / "compiled")))
         self.assertEqual(face[face.index("--avatars") + 1], str(Path(d) / "portraits"))
         self.assertEqual(speech[speech.index("--ear") + 1], "large-v3-turbo")
         self.assertEqual({Path(n).name for n in self.app.SPEECH if "turbo" in n}, {"config.json", "model.bin", "preprocessor_config.json", "tokenizer.json", "vocabulary.json"})
+
+    def test_the_parts_of_a_start(self):
+        state, clock, kept = self.app.State(), Clock(), []
+
+        class Log:
+            def __iter__(self):
+                for wait, line in ((2, "10:00:00 STEP unpacking"), (3, "10:00:03 STEP loading"), (7, "10:00:10 STEP compiling"), (0, "?"), (400, "10:07:00 STEP packing"),
+                                   (9, "10:07:09 STEP clips"), (4, "10:07:13 READY port 8790"), (50, "10:08:00 session 1 connected")):
+                    if line == "?":
+                        seen.append(state.said()["live"])
+                    clock.sleep(wait)
+                    yield line + "\n"
+        seen = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.app.follow("face", SimpleNamespace(stdout=Log(), wait=lambda: 1), "READY port", state, lambda: kept.append(1), clock)
+        self.assertEqual((seen, kept), (["compiling"], [1]))
+        self.assertEqual(state.parts, {"loading": 9.0, "unpacking": 3.0, "compiling": 400.0, "packing": 9.0, "clips": 4.0})
+        self.assertEqual(state.ready, {"face"})
+        self.assertIn("face ended (1)", state.said()["problem"])
+
+    def test_ready_needs_both(self):
+        state = self.app.State()
+        for name, line in (("speech", "SPEECH READY port 8792"), ("face", "READY port 8790")):
+            self.assertEqual(state.said()["live"], "loading")
+            program = SimpleNamespace(stdout=iter([line]), wait=lambda: seen.append(state.said()) or 0)
+            seen = []
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.app.follow(name, program, line, state)
+            state.problem = ""
+        self.assertEqual((seen[0]["live"], set(seen[0]["parts"])), ("ready", {"speech", "loading"}))
+
+    def test_a_second_container_of_the_same_start_loads_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            book = Path(d) / "starts/app"
+            self.assertEqual([self.app.first_time(s, book) for s in ("g1", "g1", "g2")], [True, False, True])
+            state, begun = self.app.State(), []
+            live = self.app.Live()
+            with patch.object(self.app, "BIG", Path(d)), patch.object(self.app, "NAME", "app"), patch.object(self.app, "STATE", state), \
+                    patch.object(self.app.threading, "Thread", lambda **k: SimpleNamespace(start=lambda: None)), \
+                    patch.object(self.app, "programs", lambda: begun.append(1) or {}), patch.dict(os.environ, {"UAV_LIVE_START": "g2"}):
+                live.begin()
+        self.assertEqual((begun, state.said()["live"]), ([], "failed"))
+
+    def test_the_two_images(self):
+        def words(fast):
+            image = self.app.modal.Image.debian_slim.return_value = MagicMock()
+            for name in ("apt_install", "run_commands", "add_local_file"):
+                getattr(image, name).return_value = image
+            self.app._image(fast)
+            return " ".join(str(c) for c in image.mock_calls)
+        new, before = words("no-fp8"), words("")
+        self.assertIn("requirements-face-fast.txt", new)
+        self.assertNotIn("flash_attn", new)
+        self.assertTrue("av==19.0.2" in new and "av==19.0.2" in before)
+        self.assertTrue("flash_attn" in before and "requirements-face-fast" not in before)
+        self.assertTrue((Path(__file__).resolve().parents[2] / "trainer/requirements-face-fast.txt").is_file())
+
+    def test_the_container_ends_before_its_owner(self):
+        """The line that waits for the server's word is still there when everything else is over: no traceback in the log."""
+        gate, broke, begun = threading.Event(), [], []
+
+        async def over(*a):
+            pass
+        real = threading.Thread
+        with patch.object(self.app, "tunnel", over), patch.object(self.app.sys, "stdin", SimpleNamespace(read=gate.wait)), \
+                patch.object(self.app.threading, "Thread", lambda **k: begun.append(real(**k)) or begun[-1]), patch.object(threading, "excepthook", broke.append):
+            asyncio.run(self.app._live("", {"ports": {}, "end_at": 0}, {}))
+            gate.set()
+            begun[0].join(5)
+        self.assertEqual((broke, begun[0].is_alive()), ([], False))
+
+    async def test_the_tunnel_starts_one_container_only(self):
+        try:
+            from aiohttp import web
+        except ModuleNotFoundError:
+            self.skipTest("no aiohttp here")
+        came, said, breaks = [], [], []
+
+        async def door(request):
+            came.append(request.path)
+            if breaks:
+                return web.Response(status=500)
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            if request.path == "/tcp/hold":
+                await ws.send_str('{"live": "ready", "parts": {"loading": 7.3}}')
+                await asyncio.sleep(0.3)
+            else:
+                await ws.send_bytes(b"hello")
+            await ws.close()
+            return ws
+        site = web.Application()
+        site.router.add_get("/tcp/{name}", door)
+        runner = web.AppRunner(site)
+        await runner.setup()
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        self.addAsyncCleanup(runner.cleanup)
+        url = f"http://127.0.0.1:{runner.addresses[0][1]}"
+        with contextlib.closing(__import__("socket").create_server(("127.0.0.1", 0))) as s:
+            port = s.getsockname()[1]
+
+        async def use(wait):
+            await asyncio.sleep(wait)
+            r, w = await asyncio.open_connection("127.0.0.1", port)
+            got = await r.read(10)
+            w.close()
+            return got
+        with patch.dict(os.environ, KEYS), patch.object(self.app, "say", lambda **k: said.append(k)):
+            _, got = await asyncio.gather(self.app.tunnel(url, {"face": port}, 20, asyncio.Event(), {"app": 1.0}), use(0.2))
+            self.assertEqual((got, came), (b"hello", ["/tcp/hold", "/tcp/face"]))
+            self.assertEqual(said[0]["parts"].keys(), {"app", "container", "loading"})
+            self.assertEqual(said[-1]["live"], "failed")  # the container went away: nobody asks for another one
+            came.clear(), said.clear(), breaks.append(1)
+            real = asyncio.wait
+            with patch.object(self.app.asyncio, "wait", lambda what, timeout=None, **k: real(what, timeout=min(timeout or 9, 0.5), **k)):
+                _, got = await asyncio.gather(self.app.tunnel(url, {"face": port}, 20, asyncio.Event()), use(0.2))
+        self.assertEqual((got, came), (b"", ["/tcp/hold"] * 3))
+        self.assertIn("3 times", said[-1]["problem"])
 
     def test_the_watch_in_the_container(self):
         clock, ended = Clock(), []

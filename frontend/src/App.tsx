@@ -11,7 +11,7 @@ import type { SofiaPage } from "./sofia/engine";
 import { Sofia } from "./sofia/Sofia";
 import type { StudioPage } from "./studio/ui";
 
-import { askAccess, type PublicCalls } from "./visit/visit";
+import { askAccess, byVideo, type PublicCalls } from "./visit/visit";
 import { VisitSheet } from "./visit/VisitParts";
 import { VisitRoom } from "./visit/VisitRoom";
 
@@ -83,8 +83,9 @@ export function App() {
   const [sheet, setSheet] = useState<string | null>(null);
   const calls = access.public_calls;
   const visitors = calls ? visitAvatars(calls.avatars) : [];
-  /** The sentences about calls, for every page: they follow what the server says. */
-  const texts = callTexts(calls && { avatars: visitors, video: !!access.live_video, callS: calls.call_s, rented: !!calls.rented_gpu });
+  const video = (id: string) => byVideo(access.live_video, calls, id);
+  /** The sentences about calls, for every page: they follow what the server says. They speak of video only when every avatar has it. */
+  const texts = callTexts(calls && { avatars: visitors, video: visitors.every((a) => video(a.id)), callS: calls.call_s, rented: !!calls.rented_gpu });
   const mainFocus = useRef<HTMLDivElement>(null);
   const part = useRef(window.location.hash.slice(1));
   const top = useRef(0);
@@ -153,9 +154,9 @@ export function App() {
   let content: React.ReactNode;
   const visited = route.screen === "visit" ? visitors.find((a) => a.id === route.avatarId) : undefined;
   if (route.screen === "visit" && visited && calls) {
-    content = <VisitRoom key={route.key} avatar={visited} others={visitors.filter((a) => a !== visited)} calls={calls} video={!!access.live_video} onCall={openCall} onLeave={leaveVisit} />;
+    content = <VisitRoom key={route.key} avatar={visited} others={visitors.filter((a) => a !== visited)} calls={calls} video={video(visited.id)} onCall={openCall} onLeave={leaveVisit} />;
   } else if (route.screen === "home" || route.screen === "visit") {
-    content = <Home visit={calls && { avatars: visitors, video: !!access.live_video, callS: calls.call_s, onCall: openCall }} onHome={openHome} onPart={openHome} onStart={openAvatars} onCall={() => openCall(AVATARS[0].id)} onCreate={openCreate} />;
+    content = <Home visit={calls && { avatars: visitors, video, callS: calls.call_s, onCall: openCall }} onHome={openHome} onPart={openHome} onStart={openAvatars} onCall={() => openCall(AVATARS[0].id)} onCreate={openCreate} />;
   } else if (route.screen === "create") {
     content = (
       <Suspense fallback={<div className="uav-page" aria-busy="true" />}>

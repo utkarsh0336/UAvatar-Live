@@ -11,9 +11,15 @@ A restart of the server ends that program too, so a container is not taken over 
 
   python -m uav_backend.modal_gpu proof    Modal's own lists: does anything run? It changes nothing.
   python -m uav_backend.modal_gpu stop     ends every app of this server at Modal, then the proof.
+  python -m uav_backend.modal_gpu build --yes                       live_app.py with the settings of this server: the images (no GPU)
+  python -m uav_backend.modal_gpu fill --yes                        ... the images and the models into the Volume (no GPU)
+  python -m uav_backend.modal_gpu portrait <folder> <name> --yes    ... an avatar (its picture, its clips for listening) into the Volume (no container)
+  python -m uav_backend.modal_gpu try --yes      ONE START WITH THE GPU, without a call: every cap counts. It says the seconds of each part, ends it, then the proof.
+                                                 Only while the server of this LIVE_GPU_KEY_DIR does not run. The first one compiles and writes the pack.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -27,11 +33,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from .gpu_manager import IST, GpuConfig, GpuError, LivePodManager, PodState, SpendLedger
+from .gpu_manager import IST, GpuConfig, GpuError, LivePodManager, PodState, SpendLedger, is_day
 
 SECRETS = ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "UAV_MODAL_PROXY_KEY", "UAV_MODAL_PROXY_SECRET")
 APP_FILE = Path(os.environ.get("LIVE_GPU_APP_FILE") or Path(__file__).resolve().parents[1] / "modal_live" / "live_app.py")  # the Docker image sets its own place
 FACES = ("flashhead-pro",)  # the faces that live_app.py can run
+FACE_WAYS = ("", "no-fp8", "all")  # how it runs: as before, or the makers' faster way without or with 8 bit (benchmark/flashhead/pod/fh_stream_server.py --fast)
+WIRES = ("h264", "jpeg")
 EARS = ("large-v3-turbo", "base.en", "cpu")  # the Whisper on the card; "cpu": the ear of the server's processor (live_provider.py)
 START = "uav-live-modal-"
 
@@ -57,7 +65,12 @@ class ModalConfig(GpuConfig):
     modal_gpu: str = "RTX-PRO-6000"
     modal_app: str = "uavatar-live-gpu"   # one name for each server: whatever has this name belongs to this server
     face: str = "flashhead-pro"
+    face_way: str = ""               # one of FACE_WAYS. Another way is another image: `build` first
+    wire: str = "h264"               # how the pictures come from the container to this server: one of WIRES. h264 is about 1 Mbit/s, jpeg 6.5
+    keep_compiled: bool = False      # what PyTorch compiled stays in the Volume, so that only the first start compiles (427 and 557 s in the trainer's runs of 29 December 2026)
+    max_failed_starts: int = 2       # so many starts of a day in a row that never got ready, and no other one begins that day
     portrait: str = ""               # the folder of the starting picture in the Volume
+    avatars: str = ""                # "eitan,nancy": whose call may start the GPU (each has a folder in the Volume); empty: only `portrait`. The others are called by voice
     ear: str = "large-v3-turbo"
     warm_hours: str = ""             # "10:00-12:30,15:00-16:00" (IST): in them an idle container stays until the end of the window
 
@@ -65,16 +78,38 @@ class ModalConfig(GpuConfig):
     def from_env(get: Callable[[str, str], str]) -> "ModalConfig":
         c = ModalConfig(**vars(GpuConfig.from_env(get)))
         for f, typ in (("card_per_s", float), ("cpu_core_per_s", float), ("memory_gib_per_s", float), ("cpu_cores", float), ("memory_gib", float),
-                       ("max_calls_per_day", int), ("modal_gpu", str), ("modal_app", str), ("face", str), ("portrait", str), ("ear", str), ("warm_hours", str)):
+                       ("max_calls_per_day", int), ("modal_gpu", str), ("modal_app", str), ("face", str), ("face_way", str), ("wire", str), ("keep_compiled", lambda v: v == "1"),
+                       ("max_failed_starts", int), ("portrait", str), ("avatars", str), ("ear", str), ("warm_hours", str)):
             v = get("LIVE_GPU_" + f.upper(), "")
             if v != "":
                 setattr(c, f, typ(v))
         c.ear = c.ear.strip().lower()
         if c.ear not in EARS:
             raise ValueError(f"LIVE_GPU_EAR is not one of: {', '.join(EARS)}")
+        c.face_way = c.face_way.strip().lower()
+        if c.face_way not in FACE_WAYS:
+            raise ValueError(f"LIVE_GPU_FACE_WAY is not one of: {', '.join(FACE_WAYS[1:])}, or empty")
+        c.wire = c.wire.strip().lower()
+        if c.wire not in WIRES:
+            raise ValueError(f"LIVE_GPU_WIRE is not one of: {', '.join(WIRES)}")
+        if get("LIVE_GPU_BOOT_TIMEOUT_S", "") == "":
+            c.boot_timeout_s = 900  # the first start compiles for 7 to 10 minutes, beside the start of the container
         if get("LIVE_GPU_MAX_POD_MINUTES", "") == "":
             c.max_pod_minutes = 0  # the longest life is a limit too: without it nothing starts
+        if 0 < c.max_pod_minutes * 60 <= c.boot_timeout_s:
+            raise ValueError("LIVE_GPU_MAX_POD_MINUTES must be longer than LIVE_GPU_BOOT_TIMEOUT_S (900 s if not set), else a slow start is paid and ends before the call")
         return c.priced()
+
+    @staticmethod
+    def to_end(get: Callable[[str, str], str]) -> tuple["ModalConfig", str]:
+        """For all that only looks and ends (stop, proof, the watchdog): a setting that cannot be read never keeps a container alive. Then the name of the app
+        and the folder are enough, and the second value says what is wrong."""
+        try:
+            return ModalConfig.from_env(get), ""
+        except ValueError as e:
+            c = ModalConfig()
+            c.modal_app, c.key_dir = get("LIVE_GPU_MODAL_APP", "") or c.modal_app, get("LIVE_GPU_KEY_DIR", "") or c.key_dir
+            return c, f"ALERT a setting LIVE_GPU_... cannot be read ({e}): the server starts nothing with it. What runs is ended all the same"
 
     def priced(self) -> "ModalConfig":
         self.price_per_hr = 3600 * (self.card_per_s + self.cpu_cores * self.cpu_core_per_s + self.memory_gib * self.memory_gib_per_s)
@@ -83,11 +118,14 @@ class ModalConfig(GpuConfig):
 
     def limits_missing(self) -> list[str]:
         names = ("card_per_s", "cpu_core_per_s", "memory_gib_per_s", "cpu_cores", "memory_gib", "day_cap_usd", "month_cap_usd", "max_starts_per_day",
-                 "max_calls_per_day", "max_pod_minutes", "idle_seconds")
+                 "max_calls_per_day", "max_pod_minutes")
         miss = [n for n in names if not (math.isfinite(getattr(self, n)) and getattr(self, n) > 0)]  # NaN would let everything through
-        if not (math.isfinite(self.cleanup_margin_min) and self.cleanup_margin_min >= 0):
-            miss.append("cleanup_margin_min")
-        return miss + [n for n in ("approved_until", "portrait") if not getattr(self, n)]
+        miss += [n for n in ("idle_seconds", "cleanup_margin_min") if not (math.isfinite(getattr(self, n)) and getattr(self, n) >= 0)]  # idle 0: it ends with the call
+        return miss + ([] if is_day(self.approved_until) else ["approved_until"]) + ([] if self.portrait else ["portrait"])
+
+    def faces(self) -> list[str]:
+        """The avatars (ids of their profiles) whose call may start the GPU."""
+        return [a for a in (p.strip() for p in (self.avatars or self.portrait).split(",")) if a]
 
     def most_seconds(self) -> float:
         return (self.max_pod_minutes + self.cleanup_margin_min) * 60
@@ -106,6 +144,11 @@ class ModalConfig(GpuConfig):
 # --------------------------------------------------------------------------------------------------------------
 class ModalLedger(SpendLedger):
     """An open line counts with its whole reservation; a settled one with its seconds."""
+
+    def mark(self, pod_id: str, **kv) -> None:
+        """A full disk never keeps a container alive: this server knows it all the same, and a line that is still open in the file counts in full. (`reserve` must be written.)"""
+        with contextlib.suppress(OSError):
+            super().mark(pod_id, **kv)
 
     def reserve(self, name: str, price: float, seconds: float, gen: int) -> None:
         with self.lock:
@@ -138,6 +181,7 @@ class Driver:
 
     def __init__(self, program: subprocess.Popen, log: Callable[[str], None]):
         self.program, self.log, self.state, self.problem = program, log, "starting", ""
+        self.parts: dict[str, float] = {}  # the seconds of every part of the start that is over
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self) -> None:
@@ -149,6 +193,8 @@ class Driver:
                 said = {}
             if said.get("live") and said["live"] != self.state:
                 self.state, self.problem = str(said["live"]), hide(str(said.get("problem") or ""))
+            if isinstance(said.get("parts"), dict):
+                self.parts = said["parts"]
             if line:
                 self.log(f"live gpu: modal | {hide(line)[:300]}")
 
@@ -216,16 +262,24 @@ class ModalCloud:
         for ident in self.running():
             self._cli("app" if ident.startswith("ap-") else "container", "stop", "--yes", ident)
 
+    def _settings(self, name: str = "", end_at: float = 0.0) -> dict[str, str]:
+        """What live_app.py reads: the same for the images, the models and the container."""
+        c = self.cfg
+        return self._env(UAV_LIVE_APP=c.modal_app, UAV_LIVE_CARD=c.modal_gpu, UAV_LIVE_CPU=str(c.cpu_cores), UAV_LIVE_MEMORY_GIB=str(c.memory_gib),
+                         UAV_LIVE_SECONDS=str(int(c.max_pod_minutes * 60)), UAV_LIVE_START=name, UAV_LIVE_END_AT=str(end_at), UAV_LIVE_FACE=c.face, UAV_LIVE_FAST=c.face_way, UAV_LIVE_WIRE=c.wire,
+                         UAV_LIVE_KEEP="1" if c.keep_compiled else "", UAV_LIVE_PORTRAIT=c.portrait, UAV_LIVE_EAR="base.en" if c.ear == "cpu" else c.ear)
+
+    def app(self, words: list[str]) -> int:
+        """build, fill or portrait of live_app.py. None of them takes a GPU."""
+        return self.run([self.python, str(APP_FILE), *words], env=self._settings(), stdin=subprocess.DEVNULL).returncode
+
     def start(self, name: str, end_at: float) -> Driver:
         if missing := [n for n in SECRETS[2:] if not self.env.get(n)]:
             raise GpuError(f"{' and '.join(missing)} not set in the private env file", "disabled")
         c = self.cfg
         order = {"start": name, "end_at": end_at, "ports": {"face": c.local_port, "speech": c.local_speech_port}}
-        env = self._env(UAV_LIVE_APP=c.modal_app, UAV_LIVE_CARD=c.modal_gpu, UAV_LIVE_CPU=str(c.cpu_cores), UAV_LIVE_MEMORY_GIB=str(c.memory_gib),
-                        UAV_LIVE_SECONDS=str(int(c.max_pod_minutes * 60)), UAV_LIVE_END_AT=str(end_at), UAV_LIVE_FACE=c.face, UAV_LIVE_PORTRAIT=c.portrait,
-                        UAV_LIVE_EAR="base.en" if c.ear == "cpu" else c.ear)
         try:
-            program = self.popen([self.python, str(APP_FILE), "live", json.dumps(order)], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            program = self.popen([self.python, str(APP_FILE), "live", json.dumps(order)], env=self._settings(name, end_at), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
         except OSError as e:
             raise GpuError(f"the program for Modal did not start: {type(e).__name__}", "provider") from None
@@ -254,6 +308,11 @@ class ModalManager(LivePodManager):
         self._save()
         self._say_alive()
 
+    def _save(self, creating: dict | None = None) -> None:
+        """Nothing at Modal is taken over from state.json, so a full disk does not stop the end of a container here either."""
+        with contextlib.suppress(OSError):
+            super()._save(creating)
+
     def _say_alive(self) -> None:
         """For the watchdog: this server is there and looks after its container."""
         if self.clock() - self._alive >= 15:
@@ -268,7 +327,14 @@ class ModalManager(LivePodManager):
             book = json.loads((self.dir / "calls.json").read_text())
         except (OSError, ValueError):
             return []
+        if not isinstance(book, dict) or not isinstance(book.get("calls"), list):
+            raise GpuError("calls.json is not the list of the calls of today: no video until it is taken away", "limits", "calls a day")
         return book["calls"] if book.get("day") == self._day() else []
+
+    def _check_calls(self, call_id: str = "") -> None:
+        calls = self._calls_today()
+        if call_id not in calls and len(calls) >= self.cfg.max_calls_per_day:
+            raise GpuError(f"call cap: {len(calls)} video calls today", "budget", "calls a day")
 
     def _day(self) -> str:
         return datetime.fromtimestamp(self.clock(), IST).strftime("%Y-%m-%d")
@@ -276,10 +342,8 @@ class ModalManager(LivePodManager):
     def acquire(self, call_id: str, on_status, cancel=None) -> int:
         with self._locked():
             if missing := self.cfg.limits_missing():
-                raise GpuError(f"spending limits not configured: {', '.join(missing)}", "limits")
-            calls = self._calls_today()
-            if call_id not in calls and len(calls) >= self.cfg.max_calls_per_day:
-                raise GpuError(f"call cap: {len(calls)} video calls today", "budget")
+                raise GpuError(f"spending limits not configured: {', '.join(missing)}", "limits", "a limit is not set")
+            self._check_calls(call_id)
         port = super().acquire(call_id, on_status, cancel)
         with self._locked():  # only a call that got its video counts
             if call_id not in (calls := self._calls_today()):
@@ -292,14 +356,19 @@ class ModalManager(LivePodManager):
         if left := self.ledger.open_ids():
             raise GpuError(f"the last container is not proven ended yet ({', '.join(left)})", "provider")
         super()._check_caps()
+        today = [p for p in self.ledger.pods if p["start"] >= self.ledger._bounds()[0]][-self.cfg.max_failed_starts:]
+        if len(today) >= max(1, self.cfg.max_failed_starts) and all(p.get("failed") for p in today):
+            raise GpuError(f"the last {len(today)} starts of today never got ready: look at the log before another one is paid (LIVE_GPU_MAX_FAILED_STARTS)", "budget", "failed starts")
 
     # ---- lifecycle ----
-    def _create(self) -> PodState:
+    def _create(self, cancel: threading.Event | None = None) -> PodState:
         """Called under the lock. Modal's own list is asked first; then the whole cost is written down; then the start."""
         if self.cfg.face not in FACES:
             raise GpuError(f"LIVE_GPU_FACE is not one of: {', '.join(FACES)}", "disabled")
         if there := self.api.running():
             raise GpuError(f"something of this server still runs at Modal and is not in the ledger ({', '.join(there)}): nothing starts. The watchdog ends it", "provider")
+        if cancel is not None and cancel.is_set():  # the list takes seconds
+            raise GpuError("cancelled before the start", "cancelled")
         self.gen += 1
         now = self.clock()
         name = f"{START}g{self.gen}-{int(now)}"
@@ -316,9 +385,14 @@ class ModalManager(LivePodManager):
         self.log(f"live gpu: started {name} at Modal ({self.cfg.modal_gpu}); its whole possible cost is in the ledger")
         return p
 
+    def usual_s(self) -> float | None:
+        """The seconds from the start to the picture, as measured in the last start that got ready."""
+        return next((p["ready_s"] for p in reversed(self.ledger.pods) if p.get("ready_s")), None)
+
     def _wait_ready(self, p: PodState, on_status, cancel: threading.Event) -> None:
-        said = {"allocating": "Allocating a GPU for the video.", "loading": "Loading the video models on the GPU.", "connecting": "Connecting the video."}
-        until, last = p.created + self.cfg.boot_timeout_s if p.phase != "ready" else self.clock() + 60, None
+        said = {"allocating": "Allocating a GPU for the video.", "loading": "Loading the video models on the GPU.", "connecting": "Connecting the video.",
+                "compiling": "Preparing the video models on this GPU for the first time. This takes some minutes, only once."}
+        until, last, usual = p.created + self.cfg.boot_timeout_s if p.phase != "ready" else self.clock() + 60, None, self.usual_s()
         while True:
             if cancel.is_set():
                 raise GpuError("cancelled by the caller", "cancelled")
@@ -327,20 +401,26 @@ class ModalManager(LivePodManager):
             d = p.tunnel
             if d.poll() is not None or d.state == "failed":
                 why = d.problem or "the program for Modal ended"
-                self._end_now(p, f"it did not come up: {why}")
+                self._end_now(p, f"it did not come up: {why}", failed=True)
                 raise GpuError(f"{p.pod_id} did not come up: {why}", "boot")
             if self.clock() > until:
-                self._end_now(p, f"not ready in time (at Modal: {d.state})")
+                self._end_now(p, f"not ready in time (at Modal: {d.state})", failed=True)
                 raise GpuError(f"{p.pod_id} not ready after {self.clock() - p.created:.0f}s (at Modal: {d.state})", "timeout")
             if p.phase != "ready":
-                p.phase = {"loading": "loading", "ready": "connecting"}.get(d.state, "allocating")
+                if d.state == "ready" and p.phase != "connecting":
+                    until = min(until, self.clock() + 90)  # all is ready there: when the two ports do not answer now, waiting only costs
+                p.phase = {"loading": "loading", "compiling": "loading", "ready": "connecting"}.get(d.state, "allocating")
             shown = "connecting" if p.phase == "ready" else p.phase
-            if shown != last:
-                on_status(shown, said[shown], max(0.0, until - self.clock()) if shown != "connecting" else None)
-                last = shown
+            text = said["compiling" if d.state == "compiling" else shown]
+            if text != last:
+                left = until - self.clock() if usual is None or d.state == "compiling" else p.created + usual - self.clock()
+                on_status(shown, text, max(0.0, left) if shown != "connecting" else None)
+                last = text
             if d.state == "ready" and self.ready_probe(self.cfg.local_port) and self.ready_probe(self.cfg.local_speech_port, speech=True):
                 if p.phase != "ready":
-                    self.log(f"live gpu: {p.pod_id} ready after {self.clock() - p.created:.0f}s")
+                    seconds, parts = round(self.clock() - p.created, 1), dict(getattr(d, "parts", {}))
+                    self.ledger.mark(p.pod_id, ready_s=seconds, parts=parts)
+                    self.log(f"live gpu: {p.pod_id} ready after {seconds:.0f}s ({', '.join(f'{k} {v}' for k, v in parts.items()) or 'its parts are not known'})")
                 p.phase = "ready"
                 return
             self.sleep(2.0)
@@ -353,6 +433,15 @@ class ModalManager(LivePodManager):
             self.ledger.mark(p.pod_id, deadline=warm)
             self._save()
 
+    def release(self, call_id: str) -> None:
+        """LIVE_GPU_IDLE_SECONDS=0: the container is ended in the moment the caller hangs up, also when he leaves while it still starts."""
+        super().release(call_id)
+        with self._locked():
+            p = self.pod
+            over = p is not None and not p.calls and p.deadline is not None and self.clock() >= p.deadline
+        if over:
+            self._end_now(p, f"call {call_id} ended", unless_called=True)
+
     def report_lost(self, call_id: str) -> None:
         """The video broke in a call: the call goes on as voice, and the container is ended at once, not after the idle time."""
         with self._locked():
@@ -360,10 +449,13 @@ class ModalManager(LivePodManager):
         if p and call_id in p.calls:
             self._end_now(p, f"the video was lost in call {call_id}")
 
-    def _end_now(self, p: PodState, why: str) -> None:
+    def _end_now(self, p: PodState, why: str, unless_called: bool = False, failed: bool = False) -> None:
+        """`failed`: it never got ready, which counts for LIVE_GPU_MAX_FAILED_STARTS."""
         with self._locked():
-            if self.pod is not p:
+            if self.pod is not p or (unless_called and p.calls):  # a next caller was quicker
                 return
+            if failed:
+                self.ledger.mark(p.pod_id, failed=True)
             self.pod, self.terminating = None, p  # from here on no call reaches it, and a new one waits
             self._save()
 
@@ -403,9 +495,22 @@ class ModalManager(LivePodManager):
         self._say_alive()
         p = self.pod
         if p is not None and p.tunnel is not None and (p.tunnel.poll() is not None or p.tunnel.state == "failed"):
-            self._end_now(p, f"the container or its connection ended by itself: {p.tunnel.problem or 'no reason given'}")
+            self._end_now(p, f"the container or its connection ended by itself: {p.tunnel.problem or 'no reason given'}", failed=p.phase != "ready")
             return
+        if p is not None:
+            self._let_it_compile(p)
         super()._reap_once()
+
+    def _let_it_compile(self, p: PodState) -> None:
+        """Its caller left while it compiles for the first time: the idle time begins when that is over. Ended before, it would leave no pack, and every
+        next caller would pay the same minutes again. Never longer than a start may take. With an idle time of 0 it ends all the same: `try` makes the pack before."""
+        with self._locked():
+            now, idle = self.clock(), self.cfg.idle_seconds
+            if (self.cfg.keep_compiled and p.deadline and not p.calls and p.tunnel is not None and p.tunnel.state == "compiling"
+                    and now - p.created < self.cfg.boot_timeout_s and p.deadline - now < max(idle - 15, idle / 2)):
+                p.deadline = now + idle
+                self.ledger.mark(p.pod_id, deadline=p.deadline)
+                self._save()
 
     def shutdown(self) -> None:
         """Nothing keeps running without this server. The ledger is settled at the next start."""
@@ -423,14 +528,35 @@ def proof(cloud) -> dict:
             "containers": [str(c.get("container_id")) for c in found["containers"]]}
 
 
+def try_once(m: ModalManager) -> dict:
+    """One start without a call, and its end. `m` needs no reaper and ends in the same thread, so that nothing is left when this returns."""
+    try:
+        m.acquire("try", lambda state, text, eta: print(f"{state}: {text}", flush=True))
+    finally:
+        if m.pod:
+            m._end_now(m.pod, "the try is over")
+    line = m.ledger.pods[-1]
+    return {k: line.get(k) for k in ("ready_s", "parts", "usd")}
+
+
 def main(argv: list[str]) -> int:
-    if argv not in (["proof"], ["stop"]):
+    if argv not in (["proof"], ["stop"], ["build", "--yes"], ["fill", "--yes"], ["try", "--yes"]) and not (len(argv) == 4 and argv[0] == "portrait" and argv[3] == "--yes"):
         print(__doc__)
         return 2
     try:
-        cloud = ModalCloud(ModalConfig.from_env(lambda k, d: os.environ.get(k, d)))
+        cfg, wrong = ModalConfig.to_end(os.environ.get) if argv in (["stop"], ["proof"]) else (ModalConfig.from_env(os.environ.get), "")
+        if wrong:
+            print(hide(wrong), file=sys.stderr, flush=True)
+        cloud = ModalCloud(cfg)
+        if argv[0] in ("build", "fill", "portrait"):
+            return cloud.app(argv)
         if argv == ["stop"]:
             cloud.stop()
+        if argv[0] == "try":
+            try:
+                print(json.dumps(try_once(ModalManager(cfg, cloud, ModalLedger(Path(cfg.key_dir) / "ledger.json"), background=lambda f: f(), start_reaper=False))), flush=True)
+            except GpuError as e:
+                print(f"It did not get ready: {hide(str(e))}", flush=True)
         said = proof(cloud)
     except GpuError as e:
         print(f"No proof: {hide(str(e))}. Nothing was asked for or changed at Modal." if e.code == "disabled" else f"No proof: {hide(str(e))}. Look at Modal's own page.")

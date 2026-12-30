@@ -60,6 +60,7 @@ COPY --from=models /models /models
 COPY trainer/requirements-modal.txt /tmp/requirements-modal.txt
 RUN python -m venv /opt/modal && /opt/modal/bin/pip install --no-cache-dir --disable-pip-version-check -r /tmp/requirements-modal.txt
 COPY backend/modal_live/live_app.py /opt/live/backend/modal_live/
+COPY trainer/requirements-face-fast.txt /opt/live/trainer/
 COPY backend/uav_backend/__init__.py backend/uav_backend/speech.py /opt/live/backend/uav_backend/
 COPY benchmark/flashhead/pod/fh_stream_server.py benchmark/flashhead/pod/detail_hd.py /opt/live/benchmark/flashhead/pod/
 COPY benchmark/musetalk/pod/speech_worker.py benchmark/musetalk/pod/requirements-speech.txt /opt/live/benchmark/musetalk/pod/

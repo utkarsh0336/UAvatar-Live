@@ -11,7 +11,7 @@ import numpy as np
 from .speech import clean_for_speech
 
 KEPT = 300  # sentences of cards, about a quarter of a megabyte each
-LAID = 120  # so many of them are laid ready in idle time
+LAID = 200  # so many of them are laid ready in idle time
 LONGEST_S = 2.5  # about the time to make one sentence on the processor
 _HOLDS: dict[int, float] = {}  # call: from when on its caller may speak. All voices share one processor, so one call stops it for all
 
@@ -39,8 +39,8 @@ class Voiced:
         else:
             _HOLDS[id(call)] = time.monotonic() + max(0.0, seconds - LONGEST_S)
 
-    def lay_ready(self, lines) -> None:
-        """Beside the call, once: until a sentence is ready it is made when it is needed."""
+    def lay_ready(self, lines, likely=tuple) -> None:
+        """Beside the call, once: until a sentence is ready it is made when it is needed. `likely`: gives the sentences of cards that are asked for most, the first ones first (called in the idle time, it takes a moment)."""
         if self._begun:
             return
         self._begun = True
@@ -57,7 +57,8 @@ class Voiced:
                         return
                     pcm.setflags(write=False)
                     self.ready[key] = pcm
-            for key in sorted(self.cards, key=lambda t: (t.startswith("The code of"), len(t)))[:LAID]:  # single codes are asked for least
+            place = {key: i for i, key in reversed(list(enumerate(clean_for_speech(spoken(x)) for x in likely())))}
+            for key in sorted(self.cards, key=lambda t: (place.get(t, len(place)), t.startswith("The code of"), len(t)))[:LAID]:  # single codes are asked for least
                 _wait_until_idle()
                 with self.lock:
                     if key in self.kept:

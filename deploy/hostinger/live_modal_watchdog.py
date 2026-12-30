@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -27,8 +28,9 @@ GRACE_S = 120
 
 
 def env(path: str) -> dict[str, str]:
+    """As Docker Compose reads it: what stands behind a blank and # is a remark, but not in quotes."""
     lines = (line.partition("=") for line in Path(path).read_text().splitlines() if "=" in line and not line.lstrip().startswith("#"))
-    return {k.strip(): v.strip().strip("\"'") for k, _, v in lines}
+    return {k.strip(): m[2] if (m := re.match(r"""\s*(["'])(.*?)\1""", v)) else re.sub(r"(^|\s)#.*", "", v).strip().strip("\"'") for k, _, v in lines}
 
 
 def _read(file: Path, empty):
@@ -43,7 +45,7 @@ def why_end(folder: Path, cfg: ModalConfig, now: float, all_idle: bool = False) 
     line = next((p for p in reversed(_read(folder / "ledger.json", [])) if p.get("end") is None), None)
     if line is None:
         return "the ledger knows of nothing that should run"
-    if now - line["start"] > cfg.most_seconds():
+    if now - line["start"] > min(cfg.most_seconds(), line.get("most_s") or cfg.most_seconds()):  # the ledger knows it also when the settings cannot be read
         return "older than its longest life"
     if now - float(_read(folder / "alive", 0) or 0) > GRACE_S:
         return "the server is silent"
@@ -57,7 +59,7 @@ def main(argv: list[str], make=ModalCloud, clock=time.time, sleep=time.sleep) ->
         print(__doc__)
         return 2
     settings, folder = env(argv[0]), Path(argv[1])
-    cfg = ModalConfig.from_env(lambda k, d: settings.get(k, d))
+    cfg, wrong = ModalConfig.to_end(lambda k, d: settings.get(k, d))
     cfg.key_dir = str(folder)
     try:
         cloud = make(cfg, env={**os.environ, **settings, "LIVE_GPU_MODAL_PYTHON": os.environ.get("LIVE_GPU_MODAL_PYTHON", "")})
@@ -73,6 +75,8 @@ def main(argv: list[str], make=ModalCloud, clock=time.time, sleep=time.sleep) ->
             with open(Path(logs) / name, "a") as f:
                 f.write(text + "\n")
 
+    if wrong:
+        note(wrong, alert=True)
     try:
         there = cloud.running()
     except GpuError as e:

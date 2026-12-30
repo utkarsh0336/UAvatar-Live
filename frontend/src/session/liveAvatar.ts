@@ -2,14 +2,35 @@
  * Live avatar player (benchmark wiring, off unless the backend announces {"type":"avatar","live":true}).
  *
  * Frames arrive as binary WebSocket messages: <u32 MAGIC><u8 kind><u32 turn><u32 k><u32 base> JPEG.
- * - kind 0 (idle base loop) is drawn on arrival while no reply is playing.
- * - kind 1 is frame k of a reply turn. The turn's audio is held until frame 0 exists, then audio and video start
- *   together; frame k is drawn when the audible audio position reaches k/25 s (audio clock, output latency included).
+ * - kind 0 (idle base loop) is drawn on arrival while no lips are shown.
+ * - kind 1 is frame k of a reply turn. The turn's audio is held until its first frames exist, then audio and video start
+ *   together, and the audio never goes further than the frames that are there (voiceSession.ts, pump); frame k is drawn when
+ *   the audible audio position reaches k/25 s (audio clock, output latency included).
+ *   Only when the pictures are given up the audio goes alone. A frame that comes too late for it is not drawn (lips.ts): the resting picture stays, and the lips join in where the voice is.
  * Per turn it measures what the browser actually delivered: drawn frames and FPS, late or missing frames, the frame
  * vs audio offset at draw time, the hold (added avatar delay), and how fast video stops on an interruption.
+ *
+ * With LIVE_PICTURES=small on the server the pictures are one H.264 stream, if this browser can play it (playsH264).
  */
+import { FPS, Lips, Sound } from "./lips.ts";
+
 export const FRAME_MAGIC = 0xaf00af00;
-const FPS = 25;
+/** So many first frames of a reply the face server mixes with its own listening picture (fh_stream_server.py, _speak). */
+export const MIXED_FRAMES = 6;
+const STAYS_MS = 130;
+/** While the sound itself is stopped (a phone call), no more pictures of an answer are kept than this. */
+const STOPPED_KEEPS = 50;
+
+/** Chrome, Edge, Safari from 16.4. The others get small JPEGs from the server. */
+export async function playsH264(): Promise<boolean> {
+  try {
+    return typeof VideoDecoder !== "undefined" && (await VideoDecoder.isConfigSupported({ codec: "avc1.42c01f", optimizeForLatency: true })).supported === true;
+  } catch {
+    return false;
+  }
+}
+
+type Place = { kind: number; turn: number; k: number };
 
 export interface AvatarTurnStats {
   turn_id: number;
@@ -18,7 +39,7 @@ export interface AvatarTurnStats {
   frames_received: number;
   frames_drawn: number;
   expected_frames: number | null;
-  late_draws: number;                // draws where the needed frame had not arrived (older frame shown)
+  late_draws: number;                // screen pictures for which the needed frame had not arrived
   fps_delivered: number | null;      // unique turn frames drawn per second of playback
   offset_ms_mean_abs: number | null; // |frame time - audible audio time| at draw
   offset_ms_p95_abs: number | null;
@@ -34,13 +55,13 @@ interface TurnState {
   firstFramePerf: number | null;
   releasePerf: number | null;
   releasedBy: "frame" | "timeout" | null;
-  start: number | null;          // AudioContext time of the first audio sample
+  sound: Sound;                  // when which second of the answer is heard
   audioS: number;
   drawn: Set<number>;
   drawPerf: number[];
   offsets: number[];
-  late: number;
-  lastK: number;
+  lips: Lips;
+  newest: number;
   interruptPerf: number | null;
   stopPerf: number | null;
 }
@@ -51,21 +72,40 @@ export class LiveAvatarPlayer {
   label = "";
   private g: CanvasRenderingContext2D | null;
   private turns = new Map<number, TurnState>();
-  private cut = new Set<number>();
+  /** Interrupted or heard to the end: nobody will see a picture of these turns any more. */
+  private over = new Set<number>();
   private playing: number | null = null;
+  /** The last listening picture: what is seen again when the lips are lost. */
+  private rest: ImageBitmap | null = null;
+  private restFrom = 0;
+  /** "soon": a reply is on its way. "on": the canvas shows lips that belong to the voice. The canvas carries it as data-lips, set together with the drawing. */
+  private face: "off" | "soon" | "on" = "off";
+  onFace: ((face: "off" | "soon" | "on") => void) | null = null;
+  /** The first frame of a reply that is shown. MIXED_FRAMES where the page has its own resting picture: there the mixed ones would be two faces over each other. */
+  from = 0;
   private raf = 0;
   private idleShown = 0;
   /** Called once per enable() when the first live frame has been painted (browser media delivery confirmed). */
   onPainted: (() => void) | null = null;
   private paintedSinceEnable = false;
+  /** H.264 was asked for but cannot be played after all. */
+  onNoH264: (() => void) | null = null;
+  private decoder: VideoDecoder | null = null;
+  private fed = 0;
+  private places = new Map<number, Place>();
+  private readonly audio: () => AudioContext | null;
+  private readonly onPicture: (turn: number) => void;
 
-  constructor(private readonly audio: () => AudioContext | null, private readonly onFrameZero: (turn: number) => void) {
+  constructor(audio: () => AudioContext | null, onPicture: (turn: number) => void) {
+    this.audio = audio;
+    this.onPicture = onPicture;
     this.canvas = document.createElement("canvas");
     this.canvas.width = 896;
     this.canvas.height = 448;
     this.canvas.className = "uav-room__live-canvas";
     this.canvas.setAttribute("aria-label", "Live avatar");
     this.canvas.dataset.testid = "live-avatar-canvas";
+    this.canvas.dataset.lips = "off";
     this.g = this.canvas.getContext("2d");
   }
 
@@ -125,28 +165,57 @@ export class LiveAvatarPlayer {
     this.enabled = false;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
+    this.playing = null;
+    this.closeDecoder();
+    for (const s of this.turns.values()) this.empty(s);
+    this.show("off");
+  }
+
+  private show(face: "off" | "soon" | "on"): void {
+    if (face === this.face) return;
+    const lost = this.face === "on";
+    this.face = face;
+    this.canvas.dataset.lips = face === "on" ? "on" : "off";
+    this.onFace?.(face);
+    if (!lost) return;
+    // The page takes the canvas away behind his closed eyelids (visit.css): until then the last picture of the answer stays, else there would be two changes.
+    const wait = this.from ? STAYS_MS : 0;
+    this.restFrom = performance.now() + wait;
+    const back = () => {
+      if (this.face !== "on" && this.rest) this.draw(this.rest);
+    };
+    if (wait) setTimeout(back, wait);
+    else back();
   }
 
   private st(turn: number): TurnState {
     let s = this.turns.get(turn);
     if (!s) {
       s = {
-        frames: new Map(), received: 0, firstAudioPerf: null, firstFramePerf: null, releasePerf: null, releasedBy: null, start: null,
-        audioS: 0, drawn: new Set(), drawPerf: [], offsets: [], late: 0, lastK: -1, interruptPerf: null, stopPerf: null,
+        frames: new Map(), received: 0, firstAudioPerf: null, firstFramePerf: null, releasePerf: null, releasedBy: null, sound: new Sound(),
+        audioS: 0, drawn: new Set(), drawPerf: [], offsets: [], lips: new Lips(this.from), newest: -1, interruptPerf: null, stopPerf: null,
       };
       this.turns.set(turn, s);
     }
     return s;
   }
 
-  /** True once the turn's audio may play (frame 0 arrived or the fallback timer fired). */
+  /** So many seconds of the answer have their pictures. */
+  covered(turn: number): number {
+    return ((this.turns.get(turn)?.newest ?? -1) + 1) / FPS;
+  }
+
+  /** True once the turn's audio may play (its first frames arrived, or they were given up). */
   released(turn: number): boolean {
     return this.turns.get(turn)?.releasePerf != null;
   }
 
   noteAudioArrival(turn: number, seconds: number): void {
     const s = this.st(turn);
-    if (s.firstAudioPerf === null) s.firstAudioPerf = performance.now();
+    if (s.firstAudioPerf === null) {
+      s.firstAudioPerf = performance.now();
+      if (this.face === "off") this.show("soon");
+    }
     s.audioS += seconds;
   }
 
@@ -157,11 +226,17 @@ export class LiveAvatarPlayer {
     s.releasedBy = by;
   }
 
-  audioStarted(turn: number, startAt: number): void {
-    const s = this.st(turn);
-    s.start = startAt;
+  /** A piece of the turn's sound will be heard from `at` (audio clock) on. The first one starts the lips. */
+  sounds(turn: number, at: number, seconds: number, first: boolean): void {
+    if (!first && this.playing !== turn) return; // the video came in the middle of this answer: it has no pictures
+    this.st(turn).sound.add(at, seconds);
     this.playing = turn;
     if (!this.raf) this.raf = requestAnimationFrame(this.tick);
+  }
+
+  /** The pieces from `at` on are left out: no lips for them. */
+  silent(turn: number, at: number): void {
+    this.turns.get(turn)?.sound.cut(at);
   }
 
   onFrame(buf: ArrayBuffer): void {
@@ -170,84 +245,138 @@ export class LiveAvatarPlayer {
     const kind = v.getUint8(4);
     const turn = v.getUint32(5, true);
     const k = v.getUint32(9, true);
-    if (kind === 1 && this.cut.has(turn)) return;
     const img = new Uint8Array(buf, 17);
+    if (img[0] === 0 && img[1] === 0 && img[2] === 0 && img[3] === 1) return this.decode({ kind, turn, k }, img);
+    if (kind === 1 && this.over.has(turn)) return;
     const webp = img.length > 12 && img[0] === 0x52 && img[1] === 0x49 && img[8] === 0x57 && img[9] === 0x45; // RIFF....WEBP
     const blob = new Blob([img], { type: webp ? "image/webp" : "image/jpeg" });
-    void createImageBitmap(blob).then((bmp) => {
-      if (!this.enabled) { bmp.close(); return; }
-      if (kind === 0) {
-        if (this.playing === null && this.g) {
-          this.painted(bmp);
-          this.draw(bmp);
-          this.idleShown++;
-        }
-        bmp.close();
-        return;
-      }
-      if (this.cut.has(turn)) {
-        bmp.close();
-        return;
-      }
-      const s = this.st(turn);
-      s.frames.set(k, bmp);
-      s.received++;
-      if (k === 0) {
-        s.firstFramePerf ??= performance.now();
-        this.onFrameZero(turn);
-      }
-    }).catch(() => { /* a broken frame does not terminate the speech stream */ });
+    void createImageBitmap(blob).then((bmp) => this.take({ kind, turn, k }, bmp)).catch(() => { /* a broken frame does not terminate the speech stream */ });
   }
 
-  private audiblePos(ctx: AudioContext, start: number): number {
+  /** Every picture builds on the one before: all are decoded in their order, also those that are not shown. */
+  private decode(place: Place, data: Uint8Array): void {
+    const whole = (data[4] & 31) === 7; // a whole picture comes with its settings in front
+    try {
+      if (whole) {
+        this.decoder ??= new VideoDecoder({ output: this.decoded, error: () => this.noH264() });
+        const codec = "avc1." + [data[5], data[6], data[7]].map((b) => b.toString(16).padStart(2, "0")).join("");
+        this.decoder.configure({ codec, optimizeForLatency: true });
+      }
+      if (!this.decoder) return;
+      this.places.set(this.fed, place);
+      this.decoder.decode(new EncodedVideoChunk({ type: whole ? "key" : "delta", timestamp: this.fed++, data }));
+    } catch {
+      this.noH264();
+    }
+  }
+
+  private decoded = (frame: VideoFrame): void => {
+    const place = this.places.get(frame.timestamp);
+    this.places.delete(frame.timestamp);
+    if (!place || (place.kind === 1 ? this.over.has(place.turn) : this.face === "on")) return frame.close();
+    void createImageBitmap(frame).then((bmp) => this.take(place, bmp), () => this.noH264()).finally(() => frame.close());
+  };
+
+  private noH264(): void {
+    if (!this.decoder) return;
+    this.closeDecoder();
+    this.onNoH264?.();
+  }
+
+  private closeDecoder(): void {
+    const d = this.decoder;
+    this.decoder = null;
+    this.places.clear();
+    if (d && d.state !== "closed") d.close();
+  }
+
+  private take({ kind, turn, k }: Place, bmp: ImageBitmap): void {
+    if (!this.enabled) { bmp.close(); return; }
+    if (kind === 0) {
+      this.rest?.close();
+      this.rest = bmp;
+      if (this.face !== "on" && this.g && performance.now() >= this.restFrom) {
+        this.painted(bmp);
+        this.draw(bmp);
+        this.idleShown++;
+      }
+      return;
+    }
+    if (this.over.has(turn)) {
+      bmp.close();
+      return;
+    }
+    const s = this.st(turn), now = this.playing === turn ? this.heard(s) : null;
+    s.received++;
+    s.newest = Math.max(s.newest, k);
+    if (now?.quiet === Infinity && s.frames.size >= STOPPED_KEEPS) bmp.close();
+    else s.frames.set(k, bmp);
+    if (now) this.sweep(s, now.at); // here too, not only with the drawing: a hidden tab draws nothing
+    if (k === 0) s.firstFramePerf ??= performance.now();
+    this.onPicture(turn);
+  }
+
+  /** What the ear hears of the turn now (output latency included). */
+  private heard(s: TurnState): { at: number; quiet: number } | null {
+    const ctx = this.audio();
+    if (!ctx) return null;
     const ts = ctx.getOutputTimestamp?.();
-    const t = ts && ts.contextTime ? ts.contextTime : ctx.currentTime - (ctx.baseLatency || 0);
-    return t - start;
+    const now = s.sound.heard(ts && ts.contextTime ? ts.contextTime : ctx.currentTime - (ctx.baseLatency || 0));
+    return now && ctx.state !== "running" ? { at: now.at, quiet: Infinity } : now;
+  }
+
+  /** Closes the pictures that no later moment can show. */
+  private sweep(s: TurnState, at: number): void {
+    for (const [k, bmp] of s.frames) {
+      if (!s.lips.over(k, at)) continue;
+      bmp.close();
+      s.frames.delete(k);
+    }
+  }
+
+  private empty(s: TurnState): void {
+    for (const bmp of s.frames.values()) bmp.close();
+    s.frames.clear();
+  }
+
+  /** What still comes of this turn is closed on arrival. */
+  private finish(turn: number): void {
+    this.over.add(turn);
+    if (this.playing === turn) this.playing = null;
+    if (this.playing === null) this.show("off");
+    const s = this.turns.get(turn);
+    if (s) this.empty(s);
   }
 
   private tick = (): void => {
     this.raf = 0;
-    const turn = this.playing;
-    const ctx = this.audio();
-    if (turn === null || !ctx) return;
-    const s = this.turns.get(turn);
-    if (!s || s.start === null) return;
-    const pos = this.audiblePos(ctx, s.start);
-    if (pos >= 0 && this.g) {
-      const need = Math.floor(pos * FPS);
-      let k = need;
-      while (k > s.lastK && !s.frames.has(k)) k--;
-      if (k > s.lastK && s.frames.has(k)) {
-        if (k < need) s.late++;
+    const s = this.playing === null ? undefined : this.turns.get(this.playing);
+    if (!s || !this.audio()) return;
+    const now = this.heard(s);
+    if (now && this.g) {
+      const k = s.lips.step(now.at, (n) => s.frames.has(n), s.newest, now.quiet);
+      if (k !== null) {
         this.draw(s.frames.get(k)!);
         s.drawn.add(k);
         s.drawPerf.push(performance.now());
-        s.offsets.push(Math.abs(k / FPS - pos) * 1000);
-        for (const old of s.frames.keys()) {
-          if (old <= k) {
-            s.frames.get(old)!.close();
-            s.frames.delete(old);
-          }
-        }
-        s.lastK = k;
-      } else if (need > s.lastK && s.lastK >= 0 && !s.frames.size) s.late++;
+        s.offsets.push(Math.abs(k / FPS - now.at) * 1000);
+      }
+      this.sweep(s, now.at);
+      this.show(s.lips.on ? "on" : "soon");
     }
     this.raf = requestAnimationFrame(this.tick);
   };
 
   /** Audio of the turn finished playing: go back to the idle stream. */
   endTurn(turn: number): void {
-    if (this.playing === turn) this.playing = null;
+    this.finish(turn);
   }
 
   /** Interruption: stop drawing the turn at once. */
   stopTurn(turn: number): void {
     const s = this.st(turn);
     s.interruptPerf = performance.now();
-    this.cut.add(turn);
-    if (this.playing === turn) this.playing = null;
-    for (const b of s.frames.values()) b.close();
-    s.frames.clear();
+    this.finish(turn);
     s.stopPerf = performance.now();
   }
 
@@ -263,7 +392,7 @@ export class LiveAvatarPlayer {
       frames_received: s.received,
       frames_drawn: s.drawn.size,
       expected_frames: s.audioS ? Math.floor(s.audioS * FPS) : null,
-      late_draws: s.late,
+      late_draws: s.lips.late,
       fps_delivered: span > 0 ? r((s.drawn.size - 1) / span) : null,
       offset_ms_mean_abs: off.length ? r(off.reduce((a, b) => a + b, 0) / off.length) : null,
       offset_ms_p95_abs: off.length ? r(off[Math.min(off.length - 1, Math.floor(off.length * 0.95))]) : null,
@@ -279,8 +408,12 @@ export class LiveAvatarPlayer {
   }
 
   dispose(): void {
+    this.enabled = false; // a picture that is still being unpacked is closed when it is ready
+    this.closeDecoder();
     if (this.raf) cancelAnimationFrame(this.raf);
-    for (const s of this.turns.values()) for (const b of s.frames.values()) b.close();
+    for (const s of this.turns.values()) this.empty(s);
     this.turns.clear();
+    this.rest?.close();
+    this.rest = null;
   }
 }

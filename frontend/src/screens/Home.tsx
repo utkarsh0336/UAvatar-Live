@@ -93,7 +93,7 @@ const faq = (t: CallTexts): { id?: string; q: string; a: string; create?: boolea
 
 interface Props {
   /** Calls for every visitor are switched on. */
-  visit?: { avatars: AvatarProfile[]; video: boolean; callS: number; onCall: (id: string) => void };
+  visit?: { avatars: AvatarProfile[]; video: (id: string) => boolean; callS: number; onCall: (id: string) => void };
   onHome: () => void;
   onPart: (part: string) => void;
   /** Opens the page with all avatars. */
@@ -125,8 +125,6 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
     actionLabel: `Ask Sofia about ${a.name}`,
     onAction: () => talk(`Who is ${a.name}?`),
   });
-  // Who can be called now is not "in the making" any more.
-  const taken = new Set(visit?.avatars.map((a) => a.id));
   const cards: CarouselCard[] = [
     { id: "sofia", name: "Sofia", about: "AI avatar, live right here", chip: "Live", live: true, picture: <SofiaSlot />, icon: "mic", action: talkLabel, onAction: talking ? end : () => talk() },
     { id: "nancy", name: "Nancy", about: "AI avatar, talks about products", chip: t.kind, live: true, picture: <Portrait avatar={NANCY} className="hm-photo" alt="Nancy, an AI avatar" />, icon: "phone", action: "Call Nancy", onAction: onCall },
@@ -136,12 +134,17 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
     { id: "own", name: "You", about: "Your own avatar, from photos", chip: "Preview", picture: <OwnArt />, icon: "plus", action: "Create yours", actionLabel: "Create your own avatar", onAction: onCreate },
     laterCard(MEERA),
     laterCard(KABIR),
-    ...(taken.has(EITAN.id) ? [] : [laterCard(EITAN)]),
+    laterCard(EITAN),
   ];
   const callable = visit?.avatars.length ? visit.avatars.map((a) => ({ name: a.name, call: () => visit.onCall(a.id) })) : [{ name: "Nancy", call: onCall }];
   if (visit) {
     const calls = visit.avatars.map((a): CarouselCard => ({ id: a.id, name: a.name, about: a.role, chip: "Live call", live: true, picture: <Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar`} />, icon: "phone", action: `Talk to ${a.name}`, onAction: () => visit.onCall(a.id) }));
-    cards.splice(1, 1, ...calls);
+    // Who can be called now is not "in the making" any more. The card keeps its place: the visitor may be looking at it already.
+    for (const c of calls) {
+      const i = cards.findIndex((x) => x.id === c.id);
+      cards.splice(i < 0 ? 1 : i, i < 0 ? 0 : 1, c);
+    }
+    if (!calls.some((c) => c.id === NANCY.id)) cards.splice(cards.findIndex((c) => c.id === NANCY.id), 1); // her sales call is another one
   }
 
   return (
@@ -261,7 +264,7 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
               <Person key={a.id} name={a.name} about={a.role} chip={t.kind} picture={<Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar`} />} action="Start a call" actionLabel={`Start a call with ${a.name}`} live onAction={() => visit.onCall(a.id)} />
             ))}
             <Person name="Nancy" about="Product and sales presenter" chip={t.kind} picture={<Portrait avatar={NANCY} className="hm-photo" alt="Nancy, an AI avatar" />} pill="Who is she?" onPill={() => talk("Who is Nancy?")} action="Start a call" actionLabel="Start a call with Nancy" live onAction={onCall} />
-            {TEACHERS.filter((a) => !taken.has(a.id)).map((a) => (
+            {TEACHERS.filter((a) => !visit?.avatars.some((v) => v.id === a.id)).map((a) => (
               <Person key={a.id} board name={a.name} about={a.role} chip="In the making" picture={<Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar, at a smart board`} />} pill={`Who is ${a.name}?`} onPill={() => talk(`Who is ${a.name}?`)} action="About the AI teachers" onAction={() => talk("Tell me about the AI teachers")} />
             ))}
             {PLANNED.map((a) => (

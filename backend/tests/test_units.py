@@ -6,9 +6,10 @@ import json
 import threading
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 from uav_backend.config import load_settings
-from uav_backend.llm import Cancelled, GroqLLM, LLMError, StreamStats, parse_sse_lines
+from uav_backend.llm import Cancelled, GroqLLM, LLMError, StreamStats, make_llm, parse_sse_lines
 from uav_backend.speech import SentenceChunker, Transcript, clean_for_speech, fix_terms
 
 FAKE_KEY = "gsk_test_not_a_real_key_0000"
@@ -62,6 +63,9 @@ def test_groq_offline() -> None:
     check(body.get("reasoning_effort") == "low", "reasoning_effort passed when configured")
     check(FAKE_KEY not in json.dumps(body), "key is not in the request body")
     check(FAKE_KEY not in repr(g), "key is not in repr()")
+    settings = lambda knowledge: SimpleNamespace(llm_provider="groq", groq_api_key=FAKE_KEY, groq_model="m", groq_base_url="https://api.groq.com/openai/v1", groq_reasoning_effort="low",  # noqa: E731
+                                                 groq_max_completion_tokens=400, knowledge=knowledge)
+    check([make_llm(settings(k)).build_body([])["temperature"] for k in ("one", "")] == [0.1, 0.6], "with cards the model hardly varies its choice")
     g2 = GroqLLM("", "m", "https://api.groq.com/openai/v1")
     try:
         list(g2.stream([], threading.Event(), StreamStats()))

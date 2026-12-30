@@ -59,11 +59,11 @@ Steps 1, 2 and 5 run on your PC. Steps 3, 4, 6 and 7 run on the VPS. `SSH` below
 **1. Make the code bundle (PC, Git Bash, from the repo root).** It contains code only: no `.env`, media, weights or outputs.
 ```bash
 cd ~/Desktop/UAvatar-Live
-tar --exclude=node_modules --exclude=__pycache__ --exclude='*.pyc' --exclude='.env' --exclude='frontend/dist' \
+tar --exclude=node_modules --exclude=.venv --exclude=__pycache__ --exclude='*.pyc' --exclude='.env' --exclude='frontend/dist' \
     --exclude='frontend/public/local-media' --exclude='frontend/verify-out' --exclude='frontend/test-results' \
     --exclude='*.log' --exclude='*.wav' --exclude='*.mp4' --exclude='*.png' \
     -czf ~/Documents/UAvatar-private/deploy/uavatar-live-src.tgz AGENTS.md .dockerignore backend frontend deploy \
-    trainer/requirements-modal.txt benchmark/flashhead/pod benchmark/musetalk/pod
+    trainer/requirements-modal.txt trainer/requirements-face-fast.txt benchmark/flashhead/pod benchmark/musetalk/pod
 sha256sum ~/Documents/UAvatar-private/deploy/uavatar-live-src.tgz
 ```
 
@@ -176,22 +176,114 @@ Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Productio
 
 ## The 2-minute call for every visitor (`PUBLIC_CALLS`, off by default)
 
-- Private env file: `PUBLIC_CALLS=1`, `ACCESS_OPEN=1`, `KNOWLEDGE`, `KNOWLEDGE_DIR`, `TRUST_PROXY=1` (behind the edge proxy), `PUBLIC_CALL_S`, `MAX_CALLS`, `VISITORS_FILE` (private, in a mounted folder).
+- Private env file: `PUBLIC_CALLS=1`, `ACCESS_OPEN=1`, `KNOWLEDGE`, `PUBLIC_CALL_S`, `MAX_CALLS`. `compose.yml` sets the places (`KNOWLEDGE_DIR`, `VISITORS_FILE`, `COSTS_FILE`, `LIVE_GPU_KEY_DIR`), mounts their folders, and sets `TRUST_PROXY=1`.
+- Staging: `compose.staging-calls.yml` on top of `compose.staging.yml`, with the same folders under `/srv/uavatar-live-staging/private/`.
+- For the 20 test calls on staging: `PUBLIC_CALLS_A_DAY=20` (calls of one browser and one address; without it 3, as the page says). Not on the live site.
 - **`COSTS_FILE`:** the private cost log, one line a day. Without it: `costs.jsonl` beside `VISITORS_FILE`, or in `LIVE_GPU_KEY_DIR`. Keep it in a mounted folder that is not served.
 - Read it: `python -m uav_backend.costs` in the container, with the same settings. Fill in Modal's bill: `python -m uav_backend.costs bill YYYY-MM-DD DOLLARS`.
+- Every morning a private report of the day before (counts and dollars, no words): `docker compose -p uavatar-live exec -T web python -m uav_backend.costs morning` from a timer of the host, once a day after midnight IST. It lies in the folder `reports` beside the log. No timer is installed.
 
-## Live video with a GPU at Modal (`LIVE_GPU=modal`): code only, never run at Modal, not deployed
+## The way there and back, for the calls of visitors
 
-The Dockerfile puts what it needs into the image (the build itself was not tried, see `docs/STATUS.md`); it lies unused until `LIVE_GPU=modal` is set. `compose.staging.yml` still says `runpod`.
+Blocks 1 to 3 were run on the live server on 30 December 2026 (name of the swap `20261230-0422`); the rest was not. Checked on the laptop only: `docker compose config` of all four combinations of files, and the watchdog units under systemd 259 (Ubuntu 26.04, as the VPS) with a stand-in for Modal. 
+**Every block here changes something on the server: only with the owner's yes.** Run all of them in one shell as root; `S` is the name of this swap, note it.
+
+**1. Once: the user, the folders, the watchdog.** Only with the owner's yes.
+```bash
+# The app is uid 10001. Without this user on the host systemd refuses the watchdog ("status=217/USER"), on staging too.
+getent passwd 10001 || { groupadd --gid 10001 uavatar-app && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin uavatar-app; }
+install -d -m 755 /srv/uavatar-live/private/knowledge /srv/uavatar-live/private/knowledge/spm      # then copy cards.json into spm/, mode 644
+install -d -o 10001 -g 10001 -m 700 /srv/uavatar-live/private/calls /srv/uavatar-live/private/live-gpu
+```
+The picture of Jarvis goes to `private/media/jarvis.jpg`, mode 644, beside Nancy's.
+
+**2. Build beside the live site.** Only with the owner's yes. The bundle of step 1 above lies in `/srv/uavatar-live/`.
+```bash
+S=$(date +%Y%m%d-%H%M); echo "S=$S"; cd /srv/uavatar-live
+mkdir app.new-$S && tar -xzf uavatar-live-src.tgz -C app.new-$S --no-same-owner
+[ -f app/deploy/hostinger/.env ] && cp -p app/deploy/hostinger/.env app.new-$S/deploy/hostinger/     # UAV_BIND_IP
+cd app.new-$S && docker build -f deploy/hostinger/Dockerfile -t uavatar-live:candidate .
+cd deploy/hostinger && docker compose -p uavatar-live-trial -f compose.yml -f compose.trial.yml up -d --no-build
+sleep 60; curl -s 127.0.0.1:8799/api/health                    # {"ok": true, "active_calls": 0}
+docker compose -p uavatar-live-trial -f compose.yml -f compose.trial.yml down
+```
+
+**3. The new image, every switch as it was.** Only with the owner's yes. The site is away for some seconds.
+```bash
+cd /srv/uavatar-live
+cp -p private/uavatar.env private/uavatar.env.before-$S         # "all switches off" is this file
+docker tag uavatar-live:local uavatar-live:backup-$S
+docker create --name uavatar-live-backup-$S uavatar-live:backup-$S   # never started; without it the clean-up at night would take the image away
+docker tag uavatar-live:candidate uavatar-live:local
+mv app app.prev-$S && mv app.new-$S app
+cd app/deploy/hostinger && docker compose -p uavatar-live up -d
+```
+Check, after this and after every block below:
+```bash
+cd /srv/uavatar-live/app/deploy/hostinger; A=$(docker compose -p uavatar-live port web 8787)
+docker inspect -f '{{.State.Health.Status}} {{.Image}}' uavatar-live-web-1; docker image inspect -f '{{.Id}}' uavatar-live:local     # healthy, and twice the same id
+curl -s $A/api/health; echo; curl -s $A/api/access; echo        # "public_calls" is there only when the calls of visitors are on; "live_video" says whether video is
+docker compose -p uavatar-live logs --since 5m web | grep -E "knowledge:|public calls:|access:|costs:|live gpu"
+```
+Then one call by hand, as the visitors of today make it.
+
+**4. The watchdog, before `LIVE_GPU=modal`.** Only with the owner's yes. It lies beside the app folder, so that it stays when the site goes back.
+```bash
+python3 -m venv /srv/uavatar-live/modal-env && /srv/uavatar-live/modal-env/bin/pip install -r /srv/uavatar-live/app/trainer/requirements-modal.txt
+cd /srv/uavatar-live/app && mkdir -p ../watchdog && cp --parents deploy/hostinger/live_modal_watchdog.py backend/uav_backend/{__init__,gpu_manager,modal_gpu}.py ../watchdog/ && chmod -R a+rX ../watchdog ../modal-env
+for u in service timer; do tr -d '\r' < deploy/hostinger/systemd/uavatar-live-modal-watchdog.$u > /etc/systemd/system/uavatar-live-modal-watchdog.$u; done
+systemctl daemon-reload && systemctl start uavatar-live-modal-watchdog.service; systemctl show -p Result,ExecMainStatus uavatar-live-modal-watchdog.service   # success, 0
+systemctl enable --now uavatar-live-modal-watchdog.timer
+```
+- This server has no `ensurepip`, so `python3 -m venv` stops. Without a package of the system: `python3 -m venv --without-pip modal-env`, then `pip install --target modal-env/lib/python3.14/site-packages --python-version 3.14 --platform manylinux2014_x86_64 --only-binary=:all: --no-deps -r requirements-modal.txt` with the pip of the app's image. Done on 30 December 2026.
+- `LIVE_GPU_MODAL_APP`, the token and `LIVE_GPU_MAX_POD_MINUTES` must stand in `uavatar.env`: the watchdog reads only this file, not `compose.yml`. Without a token it ends with status 2.
+- The name must differ from the one of staging. With the same name each server ends the container of the other in the middle of a call.
+- `/srv/uavatar-live` and `/srv` must let this user through (`chmod a+x`, not more); `private` stays 700, systemd hands over what is needed.
+
+**5. The switches on:** in `private/uavatar.env`, in the order of [GO_LIVE.md](../../docs/GO_LIVE.md); then `docker compose -p uavatar-live up -d` and the check. Only with the owner's yes.
+
+### Back
+
+**All switches off, the new image stays.** Only with the owner's yes. A restart, no build.
+```bash
+touch /srv/uavatar-live/private/live-gpu/disabled               # no new video from this moment on
+cd /srv/uavatar-live/app/deploy/hostinger
+docker compose -p uavatar-live exec web python -m uav_backend.modal_gpu stop     # ends the GPU of this server, then shows what runs in the whole account
+cp -p /srv/uavatar-live/private/uavatar.env /srv/uavatar-live/private/uavatar.env.on-$S
+cp -p /srv/uavatar-live/private/uavatar.env.before-$S /srv/uavatar-live/private/uavatar.env
+docker compose -p uavatar-live up -d
+```
+Check as above: no `public_calls` in `/api/access`. On again: `uavatar.env.on-$S` back to `uavatar.env`, delete `disabled`, `up -d`, check.
+
+**The old image.** Only with the owner's yes. **First all switches off, always:** the old image knows `ACCESS_OPEN` but not `PUBLIC_CALLS`, so it would open calls to everybody without the 2 minutes and without the limit of a day; and it cannot end a GPU at Modal.
+```bash
+cd /srv/uavatar-live && docker tag uavatar-live:local uavatar-live:candidate
+docker create --name uavatar-live-new-$S uavatar-live:candidate      # keeps the new image for the way there
+docker tag uavatar-live:backup-$S uavatar-live:local
+mv app app.new-$S && mv app.prev-$S app
+cd app/deploy/hostinger && docker compose -p uavatar-live up -d --no-build
+```
+Check as above; the id is the one of `uavatar-live:backup-$S`. The timer of the watchdog goes on running and finds nothing.
+
+**The new image again.** Only with the owner's yes: `docker rm uavatar-live-new-$S`, then block 3 from `docker tag uavatar-live:candidate` on, and the check.
+
+**Clean up** after some good days, only with the owner's yes: `docker rm uavatar-live-backup-$S && docker image rm uavatar-live:backup-$S`, and the folder `app.prev-$S`.
+
+## Live video with a GPU at Modal (`LIVE_GPU=modal`): it ran from the owner's laptop, never from a server
+
+Run on 29 and 30 December 2026 from the laptop: seven starts, calls with both avatars, each ended by itself. The Dockerfile puts what it needs into the image (the build itself was not tried, see `docs/STATUS.md`); it lies unused until `LIVE_GPU=modal` is set. `compose.staging.yml` still says `runpod`; with `compose.staging-calls.yml` on top the env file decides.
 
 - **Python for Modal:** a separate environment with `trainer/requirements-modal.txt` (`modal` 1.7.1, Apache 2.0). `LIVE_GPU_MODAL_PYTHON` is the path to it, `LIVE_GPU_APP_FILE` the path to `live_app.py`; the image sets both. The server itself never loads the package.
 - **Keys, only in the private env file:** `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, and the proxy token of the tunnel `UAV_MODAL_PROXY_KEY`, `UAV_MODAL_PROXY_SECRET`. A file `.modal.toml` is not read.
 - **Limits, all needed, else every start is refused:** `LIVE_GPU_DAY_CAP_USD`, `LIVE_GPU_MONTH_CAP_USD`, `LIVE_GPU_MAX_STARTS_PER_DAY`, `LIVE_GPU_MAX_CALLS_PER_DAY`, `LIVE_GPU_MAX_POD_MINUTES`, `LIVE_GPU_APPROVED_UNTIL`; and the price in dollars a second: `LIVE_GPU_CARD_PER_S`, `LIVE_GPU_CPU_CORE_PER_S`, `LIVE_GPU_MEMORY_GIB_PER_S`.
-- **The container:** `LIVE_GPU_PORTRAIT` (needed: the folder in the Volume of the picture that the container starts with), `LIVE_GPU_FACE`, `LIVE_GPU_MODAL_GPU`, `LIVE_GPU_CPU_CORES`, `LIVE_GPU_MEMORY_GIB`, `LIVE_GPU_IDLE_SECONDS`, `LIVE_GPU_BOOT_TIMEOUT_S`, `LIVE_GPU_WARM_HOURS` (hours in IST in which an idle container stays), `LIVE_GPU_KEY_DIR` (ledger, state, kill switch).
-- **Whose face:** with `KNOWLEDGE` on, a call takes the folder with the id of its avatar's profile (`nancy`; `eitan` is Jarvis). Each needs its own folder in the Volume, else that avatar's video is refused; it never gets another face. With `KNOWLEDGE` off it is the folder of `LIVE_GPU_PORTRAIT`.
+- `LIVE_GPU_APPROVED_UNTIL` is a real day as `YYYY-MM-DD`, and that day still counts. Written in another way the video is off, and the log says so. Empty: every start is refused.
+- **The container:** `LIVE_GPU_PORTRAIT` (needed: the folder in the Volume of the picture that the container starts with), `LIVE_GPU_FACE`, `LIVE_GPU_MODAL_GPU`, `LIVE_GPU_CPU_CORES`, `LIVE_GPU_MEMORY_GIB`, `LIVE_GPU_IDLE_SECONDS` (0, the default with public calls: it ends with the call), `LIVE_GPU_BOOT_TIMEOUT_S`, `LIVE_GPU_WARM_HOURS` (hours in IST in which an idle container stays), `LIVE_GPU_KEY_DIR` (ledger, state, kill switch).
+- **The faster face:** `LIVE_GPU_FACE_WAY=all` (the makers' faster way with 8 bit) and `LIVE_GPU_KEEP_COMPILED=1`: what PyTorch compiled stays in the Volume. Measured with both: ready after 185, 262, 192, 224 and 235 s (five starts); the first start of all, which compiles, took 726 s. Another way, card or version compiles anew once: let `LIVE_GPU_BOOT_TIMEOUT_S` be longer for that one start.
+- **Whose face:** with `KNOWLEDGE` on, a call takes the folder with the id of its avatar's profile (`nancy`; `eitan` is Jarvis). Each needs its own folder in the Volume, else that avatar's video is refused; it never gets another face. With `KNOWLEDGE` off it is the folder of `LIVE_GPU_PORTRAIT`. `LIVE_GPU_AVATARS` (for example `eitan,nancy`) names whose call may start the GPU; empty means only `LIVE_GPU_PORTRAIT`. The others are called by voice, and nothing starts for them.
 - **Ear and voice:** `LIVE_GPU_EAR` is `large-v3-turbo` (the default at Modal), `base.en` or `cpu`; `LIVE_GPU_VOICE=cpu` keeps the voice on the server. `cpu` works for every `LIVE_GPU`. The versions on the processor always stay the spare.
+- **The pictures on their way:** `LIVE_GPU_WIRE=h264` (the default at Modal): the container sends its pictures as one H.264 stream, about 1 Mbit/s instead of 6.5, and this server opens it. `jpeg` is as before. It needs PyAV in the container: after an update once `build`, without a GPU. If H.264 is missing there, the pictures go as JPEG and the log says so. From here to the browser `LIVE_PICTURES=small` does the same (off by default). The first ran at Modal (25 pictures a second in the owner's browser), the second with stand-ins only.
 - **`LIVE_GPU_MODAL_APP`:** another name for each server. Whatever has this name at Modal belongs to this server and may be ended by it.
 - **Kill switch:** the file `disabled` in `LIVE_GPU_KEY_DIR`, as with RunPod. It stops new calls, not a call that runs.
-- **Proof from Modal's own lists:** `python -m uav_backend.modal_gpu proof`; end everything of this server: `python -m uav_backend.modal_gpu stop`.
-- **Watchdog**, from a timer on the host, also after `docker compose down`: `python3 deploy/hostinger/live_modal_watchdog.py ENV_FILE LIVE_GPU_DIR [--all-idle] [--dry-run]`. The timer: `systemd/uavatar-staging-modal-watchdog.timer` and `.service` (every 2 minutes, as for RunPod; not installed anywhere, not tried on Linux yet). The service is not root: it runs as uid 10001, the user of the app in the container, sees `private/live-gpu` read-only and logs to `/var/log/uavatar-staging-modal-watchdog/`; it needs systemd 247 or newer and an app folder that this user may read. The host needs its own Python for Modal: `python3 -m venv /srv/uavatar-live-staging/modal-env`, then its `pip install -r trainer/requirements-modal.txt`.
+- **Proof from Modal's own lists:** `python -m uav_backend.modal_gpu proof`; end everything of this server: `python -m uav_backend.modal_gpu stop`. Both, and the watchdog, need only the token and `LIVE_GPU_MODAL_APP`: when another setting cannot be read, they say so and go on.
+- **Watchdog**, from a timer on the host, also after `docker compose down`: `python3 deploy/hostinger/live_modal_watchdog.py ENV_FILE LIVE_GPU_DIR [--all-idle] [--dry-run]`. The timer: `systemd/uavatar-staging-modal-watchdog.timer` and `.service` (every 2 minutes, as for RunPod; not installed anywhere); for the live site `systemd/uavatar-live-modal-watchdog.*`. Tried on Ubuntu 26.04 with a stand-in for Modal: it needs a user with uid 10001 on the host ("The way there and back", block 1). The service is not root: it runs as uid 10001, the user of the app in the container, sees `private/live-gpu` read-only and logs to `/var/log/uavatar-staging-modal-watchdog/`; it needs systemd 247 or newer and an app folder that this user may read. The host needs its own Python for Modal: `python3 -m venv /srv/uavatar-live-staging/modal-env`, then its `pip install -r trainer/requirements-modal.txt`.
 - **Models (costs money, only with the owner's yes):** `live_app.py fill --yes`, then `live_app.py portrait <folder> <name> --yes`, with the Python for Modal and the token in the environment.

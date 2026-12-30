@@ -2,17 +2,22 @@
 import hashlib
 import hmac
 import json
+import os
 import queue
 import secrets
 import select
+import sys
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
+from pathlib import Path
 
 from .sofia_answers import Answers, Cancelled, Request, Speaker
+from .sofia_company import names
 from .sofia_policy import FACTS
 
 _ready = threading.Lock()
+KEPT = 48  # spoken sentences of the cards, about 0.4 MB each
 WRITE_S = 10  # so long a visitor may take to read one sentence of the answer
 
 
@@ -20,10 +25,76 @@ class Service:
     def __init__(self, settings=None):
         self.answers = Answers.of(settings) if settings else Answers()
         self.speaker = None
+        self.per_minute = settings.sofia_per_minute if settings else 6
+        self.folder = Path(settings.sofia_spoken_dir) if settings and settings.sofia_spoken_dir else None
         self.worker = threading.Lock()
         self.lock = threading.Lock()
         self.times = {}  # by a keyed hash: no address in clear
         self.key, self.swept = secrets.token_bytes(32), 0.0
+        self.known = self.answers.own_sentences()  # only these are kept once spoken, never a word that came from a visitor
+        self.spoken, self.readied = OrderedDict(), False
+
+    def say(self, settings, request, sentence):
+        """The spoken sentence. The caller holds `worker`."""
+        if sentence in self.spoken:
+            self.spoken.move_to_end(sentence)
+            return self.spoken[sentence]
+        made = self.laid(sentence)
+        if not made:
+            if not self.speaker:
+                self.speaker = Speaker(settings.sofia_voice_dir)
+            made = self.speaker.render(request, sentence, company=bool(self.answers.packs))
+        if sentence in self.known:
+            self.spoken[sentence] = made
+            while len(self.spoken) > KEPT:
+                self.spoken.popitem(last=False)
+        return made
+
+    def file(self, sentence):
+        return self.folder / (hashlib.sha256(sentence.encode()).hexdigest()[:32] + ".json")
+
+    def laid(self, sentence):
+        """The same sentence, spoken before and kept in the folder. Another voice needs another folder."""
+        if self.folder and sentence in self.known:
+            try:
+                made = json.loads(self.file(sentence).read_text("utf-8"))
+                return made if made["text"] == sentence else None
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return None
+
+    def lay(self, settings):
+        """Speak what is asked most about every product into the folder. A sentence that is there already is left alone."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        todo = [s for s in dict.fromkeys(self.answers.first_sentences(products=True)) if s in self.known and not self.laid(s)]
+        for i, sentence in enumerate(todo, 1):
+            try:
+                made = json.dumps(self.say(settings, Request(""), sentence), allow_nan=False, default=float, separators=(",", ":"))
+            except ValueError:  # the times of its words cannot be found: it is made when somebody asks
+                continue
+            half = self.file(sentence).with_suffix(".part")
+            half.write_text(made, "utf-8")
+            os.replace(half, self.file(sentence))
+            if i % 20 == 0 or i == len(todo):
+                print(f"{i} of {len(todo)} sentences", flush=True)
+
+    def ready(self, app):
+        """Once, when the first page asks whether she is live: her voice and the first sentences about each company. A question goes before, a call ends it."""
+        with self.lock:
+            if self.readied or not self.answers.packs:
+                return
+            self.readied = True
+
+        def work():
+            request = Request("", lambda: bool(app.active))
+            try:
+                for sentence in self.answers.first_sentences():
+                    with self.worker:
+                        self.say(app.settings, request, sentence)
+                    time.sleep(.2)
+            except Exception:  # a call came, or her voice is missing: then it is made when somebody asks
+                pass
+        threading.Thread(target=work, daemon=True, name="sofia-ready").start()
 
     def admit(self, client, now):
         with self.lock:
@@ -36,7 +107,7 @@ class Service:
             q = self.times.setdefault(client, deque())
             while q and q[0] <= now - 60:
                 q.popleft()
-            if len(q) >= 6:
+            if len(q) >= self.per_minute:
                 return False
             q.append(now)
             return True
@@ -45,8 +116,9 @@ class Service:
         with self.worker:
             self.speaker = Speaker(settings.sofia_voice_dir)
             request = Request(settings.sofia_ollama)
-            self.answers.reference = request.embed(list(FACTS.values()))
-            next(request.generate("Say hello.", []), None)
+            if request.model:
+                self.answers.reference = request.embed(list(FACTS.values()))
+                next(request.generate("Say hello.", []), None)
             # Warm the voice without depending on a particular phonetic alignment.
             self.speaker.voice.render("Hello, how can I help you?")
 
@@ -109,9 +181,7 @@ class Service:
                 if sentence in FACTS or sentence.endswith("_live"):
                     write({"id": sentence})
                 else:
-                    if not self.speaker:
-                        self.speaker = Speaker(app.settings.sofia_voice_dir)
-                    write(self.speaker.render(req, sentence, company=bool(self.answers.packs)))
+                    write(self.say(app.settings, req, sentence))
         except (Cancelled, ConnectionError):
             pass
         except Exception:
@@ -144,6 +214,13 @@ def validate(body):
     return question.strip(), history
 
 
+def service_of(app):
+    with _ready:
+        if not hasattr(app, "sofia_service"):
+            app.sofia_service = Service(app.settings)
+    return app.sofia_service
+
+
 def handle(handler, app, origins):
     handler.close_connection = True
 
@@ -163,14 +240,14 @@ def handle(handler, app, origins):
             return reject(413)
         body = json.loads(handler.rfile.read(length))
         if body == {"probe": True}:
-            return handler._json(200, {"live": True, **({"cards": True} if app.settings.knowledge else {})})
+            if app.settings.knowledge:
+                service_of(app).ready(app)
+                return handler._json(200, {"live": True, "cards": True, "names": names(service_of(app).answers.packs)})
+            return handler._json(200, {"live": True})
         question, history = validate(body)
     except (ValueError, RecursionError):
         return reject(400)
-    with _ready:
-        if not hasattr(app, "sofia_service"):
-            app.sofia_service = Service(app.settings)
-    service = app.sofia_service
+    service = service_of(app)
     if app.active:
         return reject(503)
     if not service.admit(handler._client(), time.monotonic()):
@@ -183,7 +260,11 @@ def main():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from types import SimpleNamespace
     from .config import load_settings
-    from pathlib import Path
+    if sys.argv[1:] == ["speak"]:
+        settings = load_settings()
+        if not (settings.knowledge and settings.sofia_spoken_dir):
+            raise SystemExit("Set KNOWLEDGE and SOFIA_SPOKEN_DIR.")
+        return Service(settings).lay(settings)
     settings = load_settings(Path(__file__).with_suffix(".local.env"))
     if not settings.sofia_live:
         raise SystemExit("Set SOFIA_LIVE=1 to enable local answers.")

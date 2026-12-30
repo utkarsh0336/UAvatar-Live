@@ -6,7 +6,9 @@ save memory on a small card. This runs in an environment of its own (trainer/req
 """
 from __future__ import annotations
 
+import contextlib
 import functools
+import json
 import os
 import sys
 import time
@@ -43,6 +45,27 @@ class Drawn:
         for picture, part in zip(out, sound.reshape(self.many, STEP)):
             picture[SIDE - 1 - int(400 * min(1.0, float(np.sqrt((part**2).mean())) * 3)):, :20] = 255
         return out
+
+
+def _setting_of_vllm(on: bool = True, device: str = "auto"):
+    """The 8 bit is a part of vLLM, and its parts are only made while a setting of vLLM is there, as in vLLM's own tests of single parts (default_vllm_config).
+    Without it the first run on a card, 29 December 2026, ended while the network was loaded. `device`: "cpu" where there is no card."""
+    if not on:
+        return contextlib.nullcontext()
+    from vllm.config import DeviceConfig, VllmConfig, set_current_vllm_config
+
+    return set_current_vllm_config(VllmConfig(device_config=DeviceConfig(device=device)))
+
+
+def try_8_bit(model: Path) -> dict:
+    """For practice without a card: makes one multiplication of the makers' 8 bit, as the loading does. Nothing is multiplied in 8 bit here: that needs the card."""
+    sys.path.insert(0, str(model / "code"))
+    import torch
+    from flash_head.fp8_gemm import FP8Linear
+
+    with _setting_of_vllm(device="cpu"):
+        one = FP8Linear(torch.nn.Linear(8, 8))
+    return {"made": type(one).__name__, "way": one._fp8_linear_op.preferred_backend}
 
 
 def _not_needed() -> None:
@@ -82,7 +105,8 @@ class FlashHead:
         from flash_head.utils.utils import resize_and_centercrop
 
         self.torch, self.inference, self._fit, self.seed, self.live = torch, inference, resize_and_centercrop, seed, live
-        self.pipe = inference.get_pipeline(world_size=1, ckpt_dir=str(model), model_type="pro", wav2vec_dir=str(ear))
+        with _setting_of_vllm(fast == "all"):
+            self.pipe = inference.get_pipeline(world_size=1, ckpt_dir=str(model), model_type="pro", wav2vec_dir=str(ear))
         encode = self.pipe.vae.encode
         self.pipe.vae.encode = lambda pictures: encode(pictures.to(self.pipe.param_dtype))
         p = inference.get_infer_params()
@@ -156,3 +180,7 @@ class FlashHead:
         self.heard.extend(sound.tolist())
         words = self.inference.get_audio_embedding(self.pipe, np.array(self.heard, dtype=np.float32), self.begin, self.end)
         return self.inference.run_pipeline(self.pipe, words)[self.motion:].round().cpu().numpy().astype(np.uint8)
+
+
+if __name__ == "__main__":  # python engine.py <folder of live-face>: only practice of the 8 bit (trainer/gpu/fast.py)
+    print(json.dumps(try_8_bit(Path(sys.argv[1]).resolve())), flush=True)

@@ -31,9 +31,10 @@ def context(question, history):
 
 
 class Request:
+    """The way to her small local model. `base` empty: there is none, and she has her prepared lines and the approved cards."""
     def __init__(self, base, stopped=lambda: False):
-        url = urlsplit(base)
-        if url.scheme != "http" or url.hostname not in ("localhost", "127.0.0.1", "ollama", "sofia-ollama"):
+        url, self.model = urlsplit(base), bool(base)
+        if base and (url.scheme != "http" or url.hostname not in ("localhost", "127.0.0.1", "ollama", "sofia-ollama")):
             raise ValueError("Local Ollama only")
         self.host, self.port, self.stopped = url.hostname, url.port or 11634, stopped
         self.socket = None
@@ -120,6 +121,35 @@ class Answers:
         profile, packs = load(kind="guide")["sofia"], {p.name: p for p in packs_from(settings)}
         return cls(profile, [packs[n] for n in profile.knowledge if n in packs])
 
+    def own_sentences(self):
+        """What the cards and the fixed answers say, word for word."""
+        if not self.packs:
+            return frozenset()
+        from .brain import FIXED
+        names = {p.company_title() or self.profile.company for p in self.packs} | {self.profile.company}
+        phones = [c.say for p in self.packs for c in p.cards if c.product == "company" and c.field == "contact"]
+        unknown = {"I do not have a confirmed answer to that."} | {f"The {n} team can tell you{end}" for n in names for end in (".", *(f": {x}" for x in phones))}
+        return frozenset(c.say for p in self.packs for c in p.cards) | {line.format(company=n) for line in FIXED.values() for n in names} | unknown
+
+    def first_sentences(self, products=False):
+        """Her answers to what is asked first about each company, by the same way as a visitor's question."""
+        from .sofia_company import Company
+        for p in self.packs:
+            name = p.company_title() or self.profile.company
+            for q in (f"What does {name} make?", f"How can I contact {name}?", f"Which certificates does {name} have?", f"What is the price of a product of {name}?"):
+                said = Company(self.profile, self.packs, []).answer(q)
+                yield from said.sentences if said else ()
+        for p in self.packs if products else ():
+            from .knowledge import Pack
+            name = p.company_title() or self.profile.company
+            for ask in ("Which modules does {} have?", "Which countries does {} serve?", "Is there a demo of {}?", "Is there a trial of {}?", "What does {} stand for?", "Who runs {}?", "Where is {}?", "Who owns {}?"):
+                said = Company(self.profile, self.packs, []).answer(ask.format(name))
+                yield from said.sentences if said else ()
+            for product in (x for x in p.by if x != "company"):
+                for ask in ("What is the shelf life of the {}?", "What is the {}?", "What sizes does the {} come in?", "How do I store the {}?", "Is the {} sterile?", "How is the {} packed?", "What is the {} made of?", "Is there a trial of the {}?", "Is there a demo of the {}?"):
+                    said = Company(self.profile, self.packs, []).answer(ask.format(Pack.title(product)))
+                    yield from said.sentences if said else ()
+
     def stream(self, request, question, history):
         company = None
         if self.packs:
@@ -136,6 +166,10 @@ class Answers:
         exact = direct(question, history)
         if exact and not (company and exact == "unsure_live"):
             yield exact  # Authored facts and checked arithmetic, never generated prose.
+            return
+        if not getattr(request, "model", True):
+            said = company and company.answer(question)
+            yield from said.sentences if said else ("unsure_live",)
             return
         if self.reference is None:
             self.reference = request.embed(list(FACTS.values()))

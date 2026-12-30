@@ -8,12 +8,14 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
-from .gpu_manager import GpuError
+from .gpu_manager import GpuError, is_day
 
 StatusFn = Callable[[str, str, "float | None"], None]   # (state, message, eta_s)
+PUBLIC_IDLE_S = 0  # with PUBLIC_CALLS the container ends with the call (the owner's word, 30 December 2026), unless LIVE_GPU_IDLE_SECONDS says otherwise
 
 
 @dataclass
@@ -94,6 +96,16 @@ class ModalLiveProvider(RunPodLiveProvider):
     """The same four calls; the manager behind them is ModalManager."""
     name = "modal"
 
+    def faces(self) -> list[str]:
+        """Only these avatars have video here. A provider without this word shows whom its face server knows."""
+        return self.m.cfg.faces()
+
+
+def video_for(provider, avatars: list[str]) -> list[str]:
+    """Those of the avatars that are called by video. For the others no GPU starts, which would find out minutes later that it has no picture of them."""
+    faces = getattr(provider, "faces", None)
+    return [a for a in avatars if provider is not None and (faces is None or a in faces())]
+
 
 class DisabledLiveProvider:
     """Live video offered in the UI but refused with a specific reason (no key, kill switch): never allocates."""
@@ -113,6 +125,20 @@ class DisabledLiveProvider:
 
     def lost(self, call_id: str) -> None:
         pass
+
+
+def check_hours(text: str) -> None:
+    """LIVE_GPU_WARM_HOURS (IST): a window that cannot be read must show at the start of the server, not at the end of a call."""
+    for part in filter(None, (p.strip() for p in text.split(","))):
+        m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)\s*-\s*([01]?\d|2[0-3]):([0-5]\d)", part)
+        if not m or (int(m[1]), int(m[2])) >= (int(m[3]), int(m[4])):
+            raise ValueError("LIVE_GPU_WARM_HOURS is not of the form 10:00-12:30,15:00-16:00, each window within one day and to 23:59 at the latest")
+
+
+def check_last_day(text: str) -> None:
+    """LIVE_GPU_APPROVED_UNTIL. Empty is a limit that is missing: every start is refused."""
+    if text and not is_day(text):
+        raise ValueError("LIVE_GPU_APPROVED_UNTIL is not a real day of the form YYYY-MM-DD")
 
 
 def make_live_provider(settings, log=print) -> LiveProvider | None:
@@ -139,11 +165,13 @@ def make_live_provider(settings, log=print) -> LiveProvider | None:
         cfg = GpuConfig.from_env(lambda k, d: os.environ.get(k, d))
         from pathlib import Path
         try:
+            check_last_day(cfg.approved_until)
             api = RunPodApi(os.environ.get("RUNPOD_API_KEY", ""))
-        except GpuError as e:
+            ledger = SpendLedger(Path(cfg.key_dir) / "ledger.json")
+        except (GpuError, ValueError) as e:
             log(f"live gpu: disabled ({e})")
             return DisabledLiveProvider("disabled")
-        mgr = LivePodManager(cfg, api, SpendLedger(Path(cfg.key_dir) / "ledger.json"), log=log)
+        mgr = LivePodManager(cfg, api, ledger, log=log)
         if cfg.limits_missing():
             log(f"live gpu: spending limits missing ({', '.join(cfg.limits_missing())}); every start is refused")
         return RunPodLiveProvider(mgr)
@@ -154,19 +182,24 @@ def make_live_provider(settings, log=print) -> LiveProvider | None:
         from .modal_gpu import ModalCloud, ModalConfig, ModalLedger, ModalManager, hide
         try:
             modal_cfg = ModalConfig.from_env(lambda k, d: os.environ.get(k, d))
+            check_hours(modal_cfg.warm_hours)
+            check_last_day(modal_cfg.approved_until)
+            if settings.public_calls and not os.environ.get("LIVE_GPU_IDLE_SECONDS"):
+                modal_cfg.idle_seconds = PUBLIC_IDLE_S
             cloud = ModalCloud(modal_cfg, log=log)
-        except (GpuError, ValueError) as e:  # ValueError: a setting that is not a number
+            ledger = ModalLedger(Path(modal_cfg.key_dir) / "ledger.json")
+        except (GpuError, ValueError) as e:  # ValueError: a setting or the ledger cannot be read
             log(f"live gpu: disabled ({hide(str(e))})")
             return DisabledLiveProvider("disabled")
         if modal_cfg.limits_missing():
             log(f"live gpu: limits missing ({', '.join(modal_cfg.limits_missing())}); every start is refused")
-        return ModalLiveProvider(ModalManager(modal_cfg, cloud, ModalLedger(Path(modal_cfg.key_dir) / "ledger.json"), log=log))
+        return ModalLiveProvider(ModalManager(modal_cfg, cloud, ledger, log=log))
     if settings.live_avatar == "musetalk":
         return StaticLiveProvider(settings.live_avatar_port, settings.live_speech_port or None,
                                   label=settings.live_label)
     return None
 
 
-__all__ = ["GpuError", "LiveEndpoints", "LiveProvider", "StaticLiveProvider", "RunPodLiveProvider", "ModalLiveProvider",
+__all__ = ["GpuError", "LiveEndpoints", "LiveProvider", "StaticLiveProvider", "RunPodLiveProvider", "ModalLiveProvider", "video_for",
            "DisabledLiveProvider",
            "make_live_provider"]

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import type { AvatarProfile } from "../avatars";
 import { Brand, Portrait } from "../components/Brand";
 import { Icon } from "../components/Icon";
@@ -8,8 +8,11 @@ import { captionTail, TablePanel } from "../screens/CallRoom";
 import { ProblemAlert } from "../screens/PreCall";
 import type { AnswerTable } from "../session/answerTable";
 import { createSession } from "../session/createSession";
+import { MIXED_FRAMES } from "../session/liveAvatar";
 import type { AvatarSession, CallState } from "../session/types";
-import { askAccess, clock, noVideoLine, queueLine, readyLine, refusedText, VOICE_NOW, waitForPlace, type PublicCalls, type Refused } from "./visit";
+import { AlivePicture } from "./AlivePicture";
+import { asLines, device, Measure, measuring } from "./measure";
+import { askAccess, asksAgain, clock, MIC_GONE, noVideoLine, queueLine, readyLine, refusedText, VOICE_NOW, waitForPlace, type PublicCalls, type Refused } from "./visit";
 import { Contact } from "./VisitParts";
 import "./visit.css";
 
@@ -33,6 +36,30 @@ type Phase =
 
 const STATE: Record<CallState, string> = { idle: "Connecting…", connecting: "Connecting…", listening: "Listening", thinking: "Thinking…", speaking: "Speaking", reconnecting: "Connecting…", ended: "Call ended", failed: "Call ended" };
 
+/** The measured calls of this tab, with ?measure in the address; else it stays empty. */
+const measured: Measure[] = [];
+
+/** A phone goes dark when nobody touches it, and its microphone stops: not while a visitor waits or talks. */
+function useAwake(on: boolean): void {
+  useEffect(() => {
+    if (!on) return;
+    let lock: WakeLockSentinel | null = null;
+    let here = true;
+    const keep = () => void navigator.wakeLock?.request("screen").then((l) => {
+      if (here) lock = l;
+      else void l.release();
+    }).catch(() => undefined);
+    const again = () => document.visibilityState === "visible" && keep();
+    keep();
+    document.addEventListener("visibilitychange", again); // the browser lets go when the page is hidden
+    return () => {
+      here = false;
+      document.removeEventListener("visibilitychange", again);
+      void lock?.release();
+    };
+  }, [on]);
+}
+
 /** Seconds until a moment, counted down on the screen. */
 function useCountdown(until: number | null): number | null {
   const [, tick] = useState(0);
@@ -51,23 +78,34 @@ export function VisitRoom({ avatar, others, calls, video, onCall, onLeave }: Pro
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [problem, setProblem] = useState<MediaProblem | null>(null);
   const [heard, setHeard] = useState(false);
+  const [micGone, setMicGone] = useState(false); // it ended by itself, and there is no other
   const mic = useRef<MediaStream | null>(null);
   const leaveQueue = useRef<(() => void) | null>(null);
-  const alive = useRef(true);
+  const asked = useRef(0); // which question for the microphone counts: after the end none does
 
   const askMic = useCallback(async () => {
+    const mine = ++asked.current;
     setProblem(null);
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints() });
-      if (!alive.current) return stopStream(s);
+      const s = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints() }), since = performance.now();
+      if (mine !== asked.current) return stopStream(s);
       stopStream(mic.current);
       mic.current = s;
+      s.getAudioTracks()[0]?.addEventListener("ended", () => { // unplugged, or taken back in the browser: perhaps there is another one
+        if (mic.current !== s) return;
+        if (asksAgain(performance.now() - since)) void askMic();
+        else setMicGone(true);
+      });
       setStream(s);
+      setMicGone(false);
     } catch (err) {
-      if (alive.current) setProblem(describeMediaError(err, "microphone"));
+      if (mine !== asked.current) return;
+      setProblem(describeMediaError(err, "microphone"));
+      setMicGone(!!mic.current);
     }
   }, []);
   const quit = useCallback(() => {
+    asked.current++;
     leaveQueue.current?.();
     leaveQueue.current = null;
     stopStream(mic.current);
@@ -75,12 +113,8 @@ export function VisitRoom({ avatar, others, calls, video, onCall, onLeave }: Pro
     setStream(null);
   }, []);
   useEffect(() => {
-    alive.current = true;
     if (!refused.current) void askMic();
-    return () => {
-      alive.current = false;
-      quit();
-    };
+    return quit;
   }, [askMic, quit]);
 
   const join = () => {
@@ -104,6 +138,7 @@ export function VisitRoom({ avatar, others, calls, video, onCall, onLeave }: Pro
     setPhase({ at: "over", reason });
   }, [quit]);
 
+  useAwake(phase.at === "queue" || phase.at === "turn" || phase.at === "call");
   const left = useCountdown(phase.at === "turn" ? phase.until : null);
   const title = phase.at === "turn" ? "It is your turn" : null;
   useEffect(() => {
@@ -113,7 +148,7 @@ export function VisitRoom({ avatar, others, calls, video, onCall, onLeave }: Pro
     return () => void (document.title = before);
   }, [title]);
 
-  if (phase.at === "call" && stream) return <Call avatar={avatar} video={video} stream={stream} callS={calls.call_s} onConnected={connected} onOver={over} />;
+  if (phase.at === "call" && stream) return <Call avatar={avatar} video={video} stream={stream} micGone={micGone} onMic={() => void askMic()} callS={calls.call_s} onConnected={connected} onOver={over} />;
   if (phase.at === "over" || phase.at === "refused") {
     return <After key={phase.at} avatar={avatar} others={others} calls={calls} why={phase.at === "refused" ? phase.why : null} reason={phase.at === "over" ? phase.reason : ""} onCall={onCall} onLeave={onLeave} />;
   }
@@ -151,7 +186,7 @@ export function VisitRoom({ avatar, others, calls, video, onCall, onLeave }: Pro
   );
 }
 
-function Call({ avatar, video, stream, callS, onConnected, onOver }: { avatar: AvatarProfile; video: boolean; stream: MediaStream; callS: number; onConnected: () => void; onOver: (reason: string) => void }) {
+function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOver }: { avatar: AvatarProfile; video: boolean; stream: MediaStream; micGone: boolean; onMic: () => void; callS: number; onConnected: () => void; onOver: (reason: string) => void }) {
   const [state, setState] = useState<CallState>("idle");
   const [until, setUntil] = useState<number | null>(null);
   const [bye, setBye] = useState(false);
@@ -163,6 +198,9 @@ function Call({ avatar, video, stream, callS, onConnected, onOver }: { avatar: A
   const [micOn, setMicOn] = useState(true);
   const [table, setTable] = useState<AnswerTable | null>(null);
   const [notice, setNotice] = useState("");
+  const [stopped, setStopped] = useState(""); // a line that stays until it is no longer true
+  const [deaf, setDeaf] = useState(false); // this browser cannot take another microphone into the call
+  const [face, setFace] = useState<"off" | "soon" | "on">("off"); // of the live picture: "soon" while his answer waits for it
   const session = useRef<AvatarSession | null>(null);
   const slot = useRef<HTMLDivElement>(null);
   const left = useCountdown(until) ?? callS;
@@ -171,8 +209,15 @@ function Call({ avatar, video, stream, callS, onConnected, onOver }: { avatar: A
   useEffect(() => {
     const s = createSession(video ? "live" : "voice");
     session.current = s;
-    if (s.live) slot.current?.appendChild(s.live.canvas);
+    if (s.live) {
+      slot.current?.appendChild(s.live.canvas);
+      if (avatar.alive) s.live.from = MIXED_FRAMES;
+      s.live.onFace = setFace;
+    }
+    const times = measuring() ? new Measure(avatar.name, device(navigator.userAgent), new Date().toLocaleString("en-GB")) : null;
+    if (times) measured.push(times);
     const off = s.subscribe((e) => {
+      times?.on(e);
       if (e.type === "state") {
         setState(e.state);
         if (e.state !== "connecting") onConnected();
@@ -180,7 +225,7 @@ function Call({ avatar, video, stream, callS, onConnected, onOver }: { avatar: A
       } else if (e.type === "clock") setUntil(Date.now() + e.leftS * 1000);
       else if (e.type === "goodbye") setBye(true);
       else if (e.type === "table") setTable(e);
-      else if (e.type === "notice") setNotice(e.text);
+      else if (e.type === "notice") (e.stays || !e.text ? setStopped : setNotice)(e.text);
       else if (e.type === "caption") setLines((l) => (e.speaker === "user" ? { you: e.text, avatar: "" } : { ...l, avatar: e.text }));
       else if (e.type === "live-avatar" && !e.on) setPicture(false);
       else if (e.type === "live-status") {
@@ -208,51 +253,135 @@ function Call({ avatar, video, stream, callS, onConnected, onOver }: { avatar: A
     return () => clearTimeout(id);
   }, [notice]);
 
+  const from = useRef(stream);
+  useEffect(() => { // another microphone in the same call; whoever is muted stays muted
+    const track = stream.getAudioTracks()[0];
+    if (from.current === stream || !track) return;
+    from.current = stream;
+    track.enabled = micOn;
+    setDeaf(session.current?.setMicrophone?.(track) === false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stream]);
+  const noMic = micGone || deaf, hears = micOn && !noMic, line = stopped || (noMic ? MIC_GONE : notice);
+
   const mute = () => {
+    if (noMic) {
+      session.current?.setMicrophoneEnabled(true);
+      setMicOn(true);
+      return onMic();
+    }
     const track = stream.getAudioTracks()[0];
     if (!track) return;
     track.enabled = !micOn;
     session.current?.setMicrophoneEnabled(!micOn);
     setMicOn(!micOn);
   };
+  const camera = useCamera((text) => setNotice(text));
   const waiting = preparing || failed;
   return (
-    <main className="vs vs-call" aria-label={`Call with ${avatar.name}`} data-state={state} data-picture={picture ? "live" : "still"}>
-      <div className="vs-call__picture">
-        <Portrait avatar={avatar} className="vs-call__still" eager alt={`${avatar.name}, an AI avatar`} />
-        <div className="vs-call__live" ref={slot} hidden={!picture} />
-        <div className="vs-call__top">
-          <span className="vs-label">AI avatar</span>
-          <span className="vs-clock" role="timer" aria-label="Time left">{clock(left)}</span>
-        </div>
-        {waiting ? (
-          <div className="vs-call__wait" role="status">
-            <p>{failed ? noVideoLine(avatar.name, failed.code) : readyLine(avatar.name, ready ?? undefined)}</p>
-            <button type="button" className="vs-btn vs-btn--main" onClick={() => session.current?.voiceOnly?.()}>Talk by voice now</button>
+    <main className="vs vs-call" aria-label={`Call with ${avatar.name}`} data-state={state} data-picture={picture ? "live" : "still"} data-words={captions || line ? "on" : "off"} data-hands={avatar.alive ? "on" : "off"}
+      style={{ "--photo": avatar.ratio ?? 1, "--shape": Math.max(avatar.ratio ?? 1, 4 / 3), "--from-top": parseFloat(avatar.portraitPosition.split(" ")[1]) / 100 } as CSSProperties}>
+      <div className="vs-call__stage">
+        <div className="vs-call__frame">
+          <div className="vs-call__picture">
+            <div className="vs-call__scene">
+              <Portrait avatar={avatar} className="vs-call__still" eager alt={`${avatar.name}, an AI avatar`} />
+              {avatar.alive && <AlivePicture url={avatar.portraitUrl} map={avatar.alive} now={{ speaking: state === "speaking", covered: picture && face !== "off" }} />}
+              <div className={`vs-call__live${avatar.live ? " vs-call__live--part" : ""}`} ref={slot} hidden={!picture}
+                style={avatar.live && { left: `${avatar.live.x * 100}%`, top: `${avatar.live.y * 100}%`, width: `${avatar.live.width * 100}%` }} />
+            </div>
+            <span className="vs-label vs-call__label">AI avatar</span>
+            {waiting && (
+              <div className="vs-call__wait" role="status">
+                <p>{failed ? noVideoLine(avatar.name, failed.code) : readyLine(avatar.name, ready ?? undefined)}</p>
+                <button type="button" className="vs-btn vs-btn--main" onClick={() => session.current?.voiceOnly?.()}>Talk by voice now</button>
+              </div>
+            )}
           </div>
-        ) : (
-          <p className="vs-call__state" role="status">{avatar.name} · {bye ? "Goodbye" : STATE[state]}</p>
-        )}
-        {table && <TablePanel key={table.turnId} table={table} onClose={() => setTable(null)} />}
+          {table && <TablePanel key={table.turnId} table={table} onClose={() => setTable(null)} />}
+          <div className="vs-call__you" data-camera={camera.stream ? "on" : "off"}>
+            {camera.stream ? <SelfPicture stream={camera.stream} /> : <Icon name="user" size={32} />}
+            <p className="vs-call__me">{!hears && <Icon name="micOff" size={14} />}<b>You</b>{camera.stream && <small>Only you see this</small>}</p>
+          </div>
+        </div>
       </div>
       <div className="vs-call__words" aria-live="polite">
-        {notice && <p className="vs-caption">{notice}</p>}
+        {line && <p className="vs-caption vs-caption--notice">{line}</p>}
         {captions && lines.you && <p className="vs-caption vs-caption--you"><b>You</b> {captionTail(lines.you)}</p>}
         {captions && lines.avatar && <p className="vs-caption"><b>{avatar.name}</b> {captionTail(lines.avatar)}</p>}
       </div>
-      <nav className="vs-call__buttons" aria-label="Call controls">
-        <button type="button" className="vs-btn" aria-pressed={!micOn} onClick={mute}>
-          <Icon name={micOn ? "mic" : "micOff"} size={20} /> {micOn ? "Mute" : "Unmute"}
-        </button>
-        <button type="button" className="vs-btn" aria-pressed={captions} onClick={() => setCaptions((c) => !c)}>
-          <Icon name="captions" size={20} /> Captions
-        </button>
-        <button type="button" className="vs-btn vs-btn--end" onClick={() => session.current?.end("You ended the call")}>
-          <Icon name="phoneEnd" size={20} /> End
-        </button>
-      </nav>
+      <footer className="vs-call__bar">
+        <p className="vs-call__info">
+          <span><span className="vs-clock" role="timer" aria-label="Time left">{clock(left)}</span> left</span>
+          <span role="status"><b>{avatar.name}</b>{!waiting && <> · {bye ? "Goodbye" : STATE[state]}</>}</span>
+          <span className="vs-call__voice" aria-hidden="true"><i /><i /><i /></span>
+        </p>
+        <nav className="vs-call__buttons" aria-label="Call controls">
+          <RoundButton name={hears ? "Mute" : "Unmute"} icon={hears ? "mic" : "micOff"} pressed={!hears} look={hears ? "" : "off"} onClick={mute} />
+          <RoundButton name={camera.stream ? "Turn camera off" : "Turn camera on"} icon={camera.stream ? "camera" : "cameraOff"} pressed={!!camera.stream} look={camera.stream ? "" : "off"} onClick={camera.toggle} />
+          <RoundButton name="End" icon="phoneEnd" look="end" onClick={() => session.current?.end("You ended the call")} />
+        </nav>
+        <div className="vs-call__more">
+          <RoundButton name="Captions" icon="captions" pressed={captions} look={captions ? "plain-on" : "plain"} onClick={() => setCaptions((c) => !c)} />
+        </div>
+      </footer>
     </main>
   );
+}
+
+function RoundButton({ name, icon, pressed, look = "", onClick }: { name: string; icon: ComponentProps<typeof Icon>["name"]; pressed?: boolean; look?: "" | "off" | "end" | "plain" | "plain-on"; onClick: () => void }) {
+  return (
+    <button type="button" className={`vs-round${look && ` vs-round--${look}`}`} aria-label={name} title={name} aria-pressed={pressed} onClick={onClick}>
+      <Icon name={icon} size={24} />
+    </button>
+  );
+}
+
+/** The caller's own camera, off until they turn it on. Its picture stays in this page: no line of the call gets it. */
+function useCamera(onProblem: (text: string) => void) {
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const now = useRef<MediaStream | null>(null);
+  const asking = useRef(false);
+  const here = useRef(true);
+  const stop = () => {
+    stopStream(now.current);
+    now.current = null;
+  };
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+      stop();
+    };
+  }, []);
+  const toggle = async () => {
+    if (asking.current) return;
+    if (now.current) {
+      stop();
+      return setStream(null);
+    }
+    asking.current = true;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: "user" } });
+      if (!here.current) return stopStream(s);
+      now.current = s;
+      s.getVideoTracks()[0]?.addEventListener("ended", () => now.current === s && (stop(), setStream(null))); // unplugged, or taken back in the browser
+      setStream(s);
+    } catch (err) {
+      if (here.current) onProblem(describeMediaError(err, "camera").title);
+    } finally {
+      asking.current = false;
+    }
+  };
+  return { stream, toggle: () => void toggle() };
+}
+
+function SelfPicture({ stream }: { stream: MediaStream }) {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (video.current) video.current.srcObject = stream;
+  }, [stream]);
+  return <video ref={video} autoPlay muted playsInline aria-label="Your camera" />;
 }
 
 /** After a call, and when a call cannot start: why, the way to the next one, and the contact. */
@@ -299,8 +428,29 @@ function After({ avatar, others, calls, why, reason, onCall, onLeave }: { avatar
           </div>
         )}
         <Contact lines={calls.contact} />
+        {!why && measured.length > 0 && <Times />}
         <button type="button" className="vs-btn" onClick={onLeave}>Back to the first page</button>
       </section>
     </main>
+  );
+}
+
+/** For the testers, with ?measure in the address: the times of the last call to read, and those of all calls of this tab to copy. */
+function Times() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <section className="vs-times" aria-label="Test times">
+      <dl>
+        {measured[measured.length - 1].rows().map(([what, value]) => (
+          <div key={what}>
+            <dt>{what}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <button type="button" className="vs-btn" onClick={() => void navigator.clipboard.writeText(asLines(measured)).then(() => setCopied(true), () => setCopied(false))}>
+        {copied ? "Copied" : measured.length > 1 ? `Copy the times of ${measured.length} calls` : "Copy the times"}
+      </button>
+    </section>
   );
 }

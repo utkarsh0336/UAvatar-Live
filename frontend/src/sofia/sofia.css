@@ -405,13 +405,14 @@ html:has(.sofia-window[open]) {
   flex: none;
   border-radius: 50%;
 }
+/* Her head stands from 14 to 85 percent of the picture's height: all of it is seen, from the hair to the chin. */
 .sofia-round img {
   position: absolute;
   left: 50%;
-  top: -20%;
+  top: -7%;
   width: auto;
   max-width: none;
-  height: 176%;
+  height: 118%;
   transform: translateX(-50%);
 }
 

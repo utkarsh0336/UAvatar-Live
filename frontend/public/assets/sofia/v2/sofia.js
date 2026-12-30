@@ -34,7 +34,7 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
   let ctx = null, live = null, loading = null, state = 'off', turn = 0, playing = null, justSaid = { text: '', until: 0 }, plain = null, softer = false, typed = false, said = '', pause = 0, blind = 0, gone = false;
   let taken = null, asking = '', trusting = true, hinted = false;   // taken: a guess of the speech recognition that she has already answered; trusting: a voice without words stops her
   const clips = {}, mind = createMind(), call = { on: false, begin: 0, heard: 0, asked: false, words: false, open: 0 };
-  let enabled = false, cards = false, pending = null, cycle = 0, cue = 0, recent = [], activeQuestion = '';
+  let enabled = false, cards = false, names = new Set(), pending = null, cycle = 0, cue = 0, recent = [], activeQuestion = '';
   const generated = [];
   function cancelRequest() {
     pending?.abort();
@@ -155,7 +155,7 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     if (call.on) { if (first) ask(first); return; }
     const session = ++cycle;
     enabled = cards = false;
-    const ready = available().then(value => { if (cycle === session) ({ live: enabled, cards } = value); });
+    const ready = available().then(value => { if (cycle === session) ({ live: enabled, cards, names } = value); });
     ctx ||= audio(); ctx.resume(); call.on = true; call.words = false; call.begin = call.open = performance.now(); heard(); said = ''; taken = null; typed = !!first; set('connecting'); caption('', 'One moment, please.');
     if (first) ears.mute(true); else { ears.mute(false); await ears.open(ctx); if (!call.on) return; ears.start(); }     // a typed question needs no microphone
     set(state); await Promise.race([load(), sleep(9000)]); if (!call.on) return;
@@ -174,7 +174,7 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     const guard = protect(t);
     let plan = guard ? { play: [guard] } : mind.reply(t);
     activeQuestion = t;
-    if (enabled && cards && asksCompany(t, guard, guard ? { play: [guard] } : plan, generated.includes(mind.last))) return openAnswer(t);
+    if (enabled && cards && asksCompany(t, guard, guard ? { play: [guard] } : plan, generated.includes(mind.last), names)) return openAnswer(t);
     if (enabled && !guard && needsAnswer(t, plan, generated.includes(mind.last))) {
       return openAnswer(t);
     }

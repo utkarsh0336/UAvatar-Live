@@ -1,0 +1,18 @@
+# STAGING with the calls of visitors and the GPU at Modal, on top of compose.staging.yml. Left out, staging is as before.
+#   docker compose -p uavatar-live-staging -f compose.staging.yml -f compose.staging-calls.yml up -d
+# Every switch, limit and key stands in private/staging.env, as on the live site (docs/GO_LIVE.md). LIVE_GPU_MODAL_APP must stand there too,
+# with another name than on the live site: each server, and its watchdog, ends whatever has its own name at Modal.
+services:
+  web:
+    environment:
+      LIVE_GPU: !reset null               # from staging.env: modal, or left out for calls by voice
+      LIVE_GPU_IDLE_SECONDS: !reset null
+      MAX_CALLS: !reset null
+      KNOWLEDGE_DIR: /data/knowledge
+      VISITORS_FILE: /data/calls/visitors.json
+      COSTS_FILE: /data/calls/costs.jsonl
+    volumes:
+      - /srv/uavatar-live-staging/private/knowledge:/data/knowledge:ro
+      - /srv/uavatar-live-staging/private/calls:/data/calls:rw
+    cpus: "4"                             # as the live site: the server took 1.8 GB after ten calls, and the client of Modal comes on top
+    mem_limit: 3g

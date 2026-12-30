@@ -1,0 +1,15 @@
+# A new image beside the live site, only for this server itself (127.0.0.1:8799), before the swap (DEPLOY.md, "The way there and back").
+#   docker compose -p uavatar-live-trial -f compose.yml -f compose.trial.yml up -d --no-build
+# It must never count visitors or look after the GPU: with the live site's ledger it would end the container of a call that runs there.
+services:
+  web:
+    image: uavatar-live:candidate
+    restart: "no"
+    environment:
+      LIVE_GPU: none
+      PUBLIC_CALLS: "0"
+    ports: !override
+      - "127.0.0.1:8799:8787"
+    volumes: !override
+      - /srv/uavatar-live/private/media:/data/media:ro
+      - /srv/uavatar-live/private/knowledge:/data/knowledge:ro

@@ -1,3 +1,5 @@
+import type { AliveMap } from "./visit/alive";
+
 /**
  * Avatar registry. The avatars that can be called come from the profiles in ./profiles, the same files that the server
  * reads. A new file there with "listed": true (and its own consented portrait) appears in the selection grid by itself.
@@ -17,6 +19,12 @@ export interface AvatarProfile {
   portraitPosition: string;
   /** The middle of the face in the portrait (0 to 1 from the left and from the top) and how much larger the portrait is drawn for a round picture. */
   face: { x: number; y: number; zoom: number };
+  /** Width of the portrait divided by its height. Without it: a square. */
+  ratio?: number;
+  /** The square of a wide portrait that the live face is made from and shown in: its left, top and width as parts of the portrait's width, height and width. Without it: all of the portrait. */
+  live?: { x: number; y: number; width: number };
+  /** Where eyes, head, shoulders and hands are in the portrait: with it the still picture breathes and blinks in a call. Only for made-up people. */
+  alive?: AliveMap;
 }
 
 /** The part of a profile file that the website shows. The rest is for the server. */
@@ -27,7 +35,7 @@ interface ProfileFile {
   role: string;
   description: string;
   languages: string[];
-  portrait: { url: string; position: string; face: AvatarProfile["face"] };
+  portrait: { url: string; position: string } & Pick<AvatarProfile, "face" | "ratio" | "live" | "alive">;
 }
 
 const FILES = import.meta.glob<ProfileFile>("./profiles/*.json", { eager: true, import: "default" });
@@ -43,6 +51,9 @@ const show = (files: ProfileFile[]): AvatarProfile[] => files
     portraitUrl: portrait.url,
     portraitPosition: portrait.position,
     face: portrait.face,
+    ratio: portrait.ratio,
+    live: portrait.live,
+    alive: portrait.alive,
   }))
   .sort((a, b) => Number(b.id === "nancy") - Number(a.id === "nancy"));
 export const AVATARS: AvatarProfile[] = show(Object.values(FILES).filter((p) => p.listed === true));

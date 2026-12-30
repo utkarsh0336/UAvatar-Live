@@ -47,6 +47,7 @@ class Place:
     claimed: bool               # False: kept for the first of the queue
     since: float
     began: float | None = None  # the first picture, or the welcome of a voice call
+    waited: float = 0.0         # seconds in the queue
 
 
 class Visitors:
@@ -63,7 +64,10 @@ class Visitors:
         self.addresses: dict[str, int] = {}
         self.ended: dict[str, float] = {}        # when the last call of a browser or an address ended
         self.unused: dict[str, float] = {}       # until when a browser or an address pauses that did not use its place; not on the disk
-        self.starts: list[float] = []            # measured seconds from the wish for video to the first picture
+        self.starts: dict[str, list[float]] = {}  # measured seconds from the wish for video to the first picture: "cold" and "warm", the last five of each
+        self.joined: dict[str, float] = {}       # since when a browser waits
+        self.told: set[tuple[str, str]] = set()  # (address, limit) of today: each visitor counts once for a limit; not on the disk
+        self.count = lambda field, what: None    # the cost log (costs.py)
         self._load()
 
     # ---- the browser's cookie: a random number, signed
@@ -85,7 +89,9 @@ class Visitors:
         return f"{COOKIE}={payload}.{self._sign(payload)}; Path=/; Max-Age={COOKIE_S}; HttpOnly; SameSite=Strict" + ("; Secure" if self.secure else "")
 
     def address(self, client: str) -> str:
-        """The hash of a network address. Of IPv6 the first half: one home has all of the second half for itself."""
+        """The hash of a network address. Of IPv6 the first half: one home has all of the second half for itself. "" stays "": an address that nobody knows counts for nobody."""
+        if not client:
+            return ""
         try:
             ip = ipaddress.ip_address(client.strip().split("%")[0])
             ip = getattr(ip, "ipv4_mapped", None) or ip
@@ -101,7 +107,7 @@ class Visitors:
         day = time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
         if day != self.day:
             self.day, self.salt = day, secrets.token_hex(16)
-            self.browsers, self.addresses = {}, {}
+            self.browsers, self.addresses, self.told = {}, {}, set()
             self.ended = {k: t for k, t in self.ended.items() if k.startswith("b:") and self.clock() - t < self.gap_s}
             self._save()
 
@@ -111,7 +117,7 @@ class Visitors:
                 kept = json.loads(Path(self.file).read_text("utf-8")) if self.file else {}
                 self.day, self.salt = str(kept.get("day", "")), str(kept.get("salt", ""))
                 self.browsers, self.addresses = dict(kept.get("browsers", {})), dict(kept.get("addresses", {}))
-                self.ended, self.starts = dict(kept.get("ended", {})), list(kept.get("starts", []))
+                self.ended, self.starts = dict(kept.get("ended", {})), dict(kept.get("starts", {}))
             except (OSError, ValueError, AttributeError, TypeError):
                 pass
             self._today()
@@ -143,13 +149,26 @@ class Visitors:
             pause = max(self.unused.get(f"b:{browser}", 0), self.unused.get(f"a:{address}", 0)) - now
             return Refusal("unused", int(pause) + 1) if pause > 0 else None
 
+    def refused(self, address: str, no: Refusal) -> None:
+        """A visitor hears that he may not call: for the morning report."""
+        with self.lock:
+            if (address, no.code) not in self.told:
+                self.told.add((address, no.code))
+                self.count("refused", no.code)
+
     def _resting(self, browser: str, address: str) -> bool:
         """Is it still the minute after a call from here? Then a place would be kept for nobody."""
         return self.clock() - max(self.ended.get(f"b:{browser}", 0), self.ended.get(f"a:{address}", 0)) < self.gap_s
 
+    @staticmethod
+    def _mark(table: dict[str, float], place: Place, t: float) -> None:
+        table[f"b:{place.browser}"] = t
+        if place.address:
+            table[f"a:{place.address}"] = t
+
     def _not_used(self, place: Place) -> None:
         self.places.remove(place)
-        self.unused[f"b:{place.browser}"] = self.unused[f"a:{place.address}"] = self.clock() + PAUSE_S
+        self._mark(self.unused, place, self.clock() + PAUSE_S)
 
     # ---- places and queue
     def tick(self) -> None:
@@ -162,7 +181,7 @@ class Visitors:
             self.unused = {k: t for k, t in self.unused.items() if t > now}
             while len(self.places) < self.places_n and (first := next((q for q in self.queue if not self._resting(*q)), None)):
                 self.queue.remove(first)
-                self.places.append(Place(*first, False, now))
+                self.places.append(Place(*first, False, now, waited=now - self.joined.pop(first[0], now)))
 
     def join(self, browser: str | None, address: str) -> Refusal | None:
         """Takes a place, or the end of the queue: `status` says which."""
@@ -171,11 +190,12 @@ class Visitors:
                 return refused
             if self.status(browser)["type"] != "lost":
                 return Refusal("busy")  # another tab of this browser waits already
-            if any(a == address for _, a in self.queue) or any(p.address == address and not p.claimed for p in self.places):
+            if address and (any(a == address for _, a in self.queue) or any(p.address == address and not p.claimed for p in self.places)):
                 return Refusal("near", self._waits()[-1])  # one for each address, else one person could take all places
             if len(self.queue) >= WAITING:
                 return Refusal("full", self._waits()[-1])
             self.queue.append((browser, address))
+            self.joined[browser] = self.clock()
             self.tick()
             return None
 
@@ -206,6 +226,7 @@ class Visitors:
         """The tab was closed: out of the queue, and a place that was kept for it is free. A call that runs is not touched."""
         with self.lock:
             self.queue = [q for q in self.queue if q[0] != browser]
+            self.joined.pop(browser, None)
             for p in [p for p in self.places if not p.claimed and p.browser == browser]:
                 self._not_used(p)
             self.tick()
@@ -223,27 +244,31 @@ class Visitors:
                 self.places.append(place)
             place.claimed, place.since, place.address = True, self.clock(), address
             self.browsers[browser] = self.browsers.get(browser, 0) + 1
-            self.addresses[address] = self.addresses.get(address, 0) + 1
+            if address:
+                self.addresses[address] = self.addresses.get(address, 0) + 1
             self._save()
+            self.count("queue_s", place.waited)
             return place
 
     def done(self, place: Place) -> None:
         with self.lock:
             if place in self.places:
                 self.places.remove(place)
-                self.ended[f"b:{place.browser}"] = self.ended[f"a:{place.address}"] = self.clock()
+                self._mark(self.ended, place, self.clock())
                 self.tick()
                 self._save()
 
-    def started(self, seconds: float) -> None:
+    def started(self, seconds: float, cold: bool = True) -> None:
         with self.lock:
-            self.starts = [*self.starts, round(seconds, 1)][-5:]
+            kind = "cold" if cold else "warm"
+            self.starts[kind] = [*self.starts.get(kind, []), round(seconds, 1)][-5:]
             self._save()
 
-    def about_s(self) -> int | None:
-        """The seconds until the picture is there, as measured in the last calls (the middle one)."""
+    def about_s(self, cold: bool = True) -> int | None:
+        """The seconds until the picture is there, as measured in the last calls of this kind (the middle one). `cold`: the GPU had to start first."""
         with self.lock:
-            return max(1, round(sorted(self.starts)[len(self.starts) // 2])) if self.starts else None
+            s = sorted(self.starts.get("cold" if cold else "warm", []))
+            return max(1, round(s[len(s) // 2])) if s else None
 
 
 class Visit:
@@ -255,17 +280,17 @@ class Visit:
         self.said = self.over = False
         self.bye_ended: float | None = None
 
-    def begin(self, conv, video_after_s: float | None = None) -> None:
+    def begin(self, conv, video_after_s: float | None = None, cold: bool = True) -> None:
         with self.v.lock:
             if self.place.began is not None:
                 return
             self.place.began = self.v.clock()
         if video_after_s is not None:
-            self.v.started(video_after_s)
+            self.v.started(video_after_s, cold)
         conv.send({"type": "clock", "left_s": self.call_s})
 
-    def about_s(self) -> int | None:
-        return self.v.about_s()
+    def about_s(self, cold: bool) -> int | None:
+        return self.v.about_s(cold)
 
     def step(self, conv) -> None:
         if self.over:
@@ -303,6 +328,7 @@ class Visit:
 def wait_in_queue(visitors: Visitors, ws, conn, browser: str | None, address: str) -> None:
     """The line of a waiting page (/ws/wait): it hears its number, and that it is its turn. When the line ends, the visitor is out of the queue."""
     if refused := visitors.join(browser, address):
+        visitors.refused(address, refused)
         ws.send_text(json.dumps({"type": "refused", **refused.told()}))
         ws.close(REFUSED)
         return
@@ -341,6 +367,12 @@ def video_full(provider) -> bool:
     """A cap or the kill switch refuses video now: the page offers the voice call."""
     ask = getattr(getattr(provider, "m", None), "refused_now", None)
     return getattr(provider, "name", "") == "disabled" or bool(ask and ask())
+
+
+def full_by(provider) -> str:
+    """Which limit that is, for the morning report; "" while video is there."""
+    ask = getattr(getattr(provider, "m", None), "full_by", None)
+    return ask() if ask else "video is switched off" if getattr(provider, "name", "") == "disabled" else ""
 
 
 def contact_lines(packs, limit: int = 4) -> list[str]:

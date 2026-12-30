@@ -397,6 +397,17 @@ class Storage(unittest.TestCase):
         self.assertGreater(late["to_come"], gone["to_come"] + 117.5 * 0.09 / cloud.A_MONTH_DAYS * 0.99)
         self.assertLess(gone["so_far"], late["so_far"])
 
+    def test_storage_that_the_bill_gives_back_costs_nothing(self) -> None:
+        said = {"metered_cost": "19.5", "metered_cost_breakdown": {"volumes": "3.2"}, "adjustments": {"free_storage": "-3.2"}}
+        rates = {"storage": 0.09}
+        with mock.patch.object(cloud, "_json", return_value=said):
+            parts = cloud.bill_parts()
+        self.assertEqual(parts, {"all": 19.5, "volumes": 3.2, "volumes_given_back": 3.2})
+        self.assertEqual(cloud.stored_dollars(self.book(), rates, parts), 0.0)
+        for less in ({"volumes_given_back": 3.0}, {"volumes_given_back": 0.0}):  # only a part of it, or nothing: all of it counts
+            self.assertGreaterEqual(cloud.stored_dollars(self.book(), rates, parts | less), 3.2)
+        self.assertGreater(cloud.stored_dollars(self.book(), rates, {"all": 0.0, "volumes": 0.0}), 0.0)  # a bill that says nothing of it yet
+
     def test_the_month_keeps_the_volumes(self) -> None:
         book = self.book()
         self.assertEqual(cloud.wall("e", 37.0, book), 1.0)

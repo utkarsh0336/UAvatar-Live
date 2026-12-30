@@ -328,8 +328,14 @@ class Image(unittest.TestCase):
                     if source.startswith("benchmark/"):
                         self.assertIn("!" + source, ignored)
         app = (REPO / "backend/modal_live/live_app.py").read_text("utf-8")
-        needed = {Path(n).name for n in re.findall(r'"(benchmark/[^"]+)"', app)} | {"__init__.py", "speech.py", "live_app.py"}
+        needed = {Path(n).name for n in re.findall(r'"((?:benchmark|trainer)/[^"]+)"', app)} | {"__init__.py", "speech.py", "live_app.py"}
         self.assertEqual(copied, needed)
+        guide = (REPO / "deploy/hostinger/DEPLOY.md").read_text("utf-8").replace("\\\n", " ")
+        packed = next(line for line in guide.splitlines() if line.startswith("tar ") and " -czf " in line).split(" -czf ")[1].split()[1:]
+        for line in text.splitlines():
+            if line.startswith("COPY ") and "--from" not in line:
+                for source in line.split()[1:-1]:
+                    self.assertTrue(any(source == p or source.startswith(p + "/") for p in packed), f"{source} is not in the bundle of DEPLOY.md, so the image cannot be built")
 
 
 if __name__ == "__main__":
