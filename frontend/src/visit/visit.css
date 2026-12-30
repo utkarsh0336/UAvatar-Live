@@ -222,12 +222,10 @@
   visibility: visible;
   transition-delay: 0s;
 }
-/* Its edge melts into the still room around it: slowly at both ends of the way, for the eye finds the corner of a straight ramp. */
+/* Its edge melts into the still room around it: slowly at both ends of the way (smoothstep over 11 % left and right, 14 % below, 1.5 % on top), for the eye finds the corner of a
+   straight ramp. A small picture and no gradient: with so many steps the graphics card first had to build a gradient, 0.3 s without a picture just when he begins to speak. */
 .vs-call__live--part {
-  mask-image:
-    linear-gradient(to right, transparent, rgb(0 0 0 / 0.16) 2.5%, rgb(0 0 0 / 0.5) 5.5%, rgb(0 0 0 / 0.84) 8.5%, #000 11%, #000 89%, rgb(0 0 0 / 0.84) 91.5%, rgb(0 0 0 / 0.5) 94.5%, rgb(0 0 0 / 0.16) 97.5%, transparent),
-    linear-gradient(to bottom, transparent, #000 1.5%, #000 86%, rgb(0 0 0 / 0.84) 89.5%, rgb(0 0 0 / 0.5) 93%, rgb(0 0 0 / 0.16) 97%, transparent);
-  mask-composite: intersect;
+  mask: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAQAAABIkb+zAAABoklEQVR42u3czW7UMBiF4ddJJsO0rFiwQUgI9f6vqEJIiE0lymSSOLHjHxZxR9NyAwYde+Esv8dHsrP5bDB0vOOO92We6Gmpc0Q8C1OZlpXQYTjxkc985YEHvvCJDxwrBTie+cl3HnnkGz94Ymr4x4cAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAII8P8CuutXJpOIBEK1LemBQCSRybeAl8I9KysLlkitLekLKyv+CqErO7/hWJi5cAcV99QPXJhZcGx7EnsCkY2ViYF7Ojx9pQDPhd8MTKxsxD0ByAQclpEzPQnLoVLAxsgzZ0YsjvACSAQcMwN9UdYLsJz5xcCMI5BuE5jpaYhYThU/jLEwcb4C3iTQkHCMHKu9HRIOy8R4m0AuCTRkAgtHDhUDNhwrlqUkkPcEIr68XHLgQIupFLCflxsejyeSwACGhpaWlo6Gturfi0QkEYjE/Srb99pgMDRlNRUDcpmprK+KrbnwvyFl/AHEnsM1SSwxNwAAAABJRU5ErkJggg==") 0 0 / 100% 100% no-repeat;
 }
 .vs-call__live[hidden] {
   display: none;
