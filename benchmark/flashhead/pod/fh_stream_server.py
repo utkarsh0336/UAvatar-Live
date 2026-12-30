@@ -344,6 +344,34 @@ class Detail:
         return list(self.pool.map(self.one, frames))
 
 
+class Clear:
+    """For FlashHead Pro in place of Detail. Pro's pictures are nearly as sharp as the portrait before they are packed, and the portrait's texture, moved
+    pixel by pixel, makes laugh lines, jaw and collar jagged. So: the same light sharpening everywhere. And the model now and then paints green teeth (they
+    are in its picture before any colour step, in 32 bit too): no pixel may be greener than both its red and its blue, except where the portrait itself is
+    green, such as a tie. CPU, about 3 ms a picture."""
+
+    def __init__(self, ref: np.ndarray, sharpen=0.25, reach=25):
+        b, g, r = cv2.split(ref)
+        green = (cv2.subtract(g, cv2.max(r, b)) > 3).astype(np.uint8)
+        green = cv2.morphologyEx(green, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))  # single pixels are no tie
+        self.sh, self.free = sharpen, cv2.dilate(green, np.ones((2 * reach + 1, 2 * reach + 1), np.uint8)) > 0  # he moves
+        self.pool = ThreadPoolExecutor(6)
+
+    def one(self, f: np.ndarray) -> np.ndarray:
+        if f.shape[:2] != self.free.shape:
+            return f
+        b, g, r = cv2.split(f)
+        y = cv2.cvtColor(cv2.merge((b, np.where(self.free, g, cv2.min(g, cv2.max(r, b))), r)), cv2.COLOR_BGR2YCrCb)
+        y[..., 0] = cv2.addWeighted(y[..., 0], 1 + self.sh, cv2.GaussianBlur(y[..., 0], (0, 0), 1.0), -self.sh, 0)
+        return cv2.cvtColor(y, cv2.COLOR_YCrCb2BGR)
+
+    def __call__(self, frames: np.ndarray) -> list:
+        return list(self.pool.map(self.one, frames))
+
+
+LOOK = {"lite": Detail, "pro": Clear}  # what every picture of the model gets before it is sent
+
+
 class IdleLib:
     """Pre-rendered living idle (LivePortrait clips of the same portrait: blinks, breathing, small head motion).
     FlashHead's own silent output is nearly still; these clips play while Nancy listens. Each clip plays forward
@@ -935,7 +963,7 @@ def main():
     ap.add_argument("--jpeg-q", type=int, default=92)
     ap.add_argument("--wire", choices=("jpeg", "h264"), default="jpeg", help="how the pictures travel to the server of the website: each one as a JPEG (WebP with HD), "
                     "or all as one H.264 stream, which needs PyAV with x264; without it they go as JPEG")
-    ap.add_argument("--no-detail", action="store_true", help="send FlashHead frames without texture re-injection")
+    ap.add_argument("--no-detail", action="store_true", help="send FlashHead's pictures as they are: without Detail (lite) or Clear (pro)")
     ap.add_argument("--hd-ref", type=Path, default=None, help="high-res portrait crop (same framing) -> HD output")
     ap.add_argument("--hd-size", type=int, default=1024)
     ap.add_argument("--webp-q", type=int, default=80)
@@ -973,7 +1001,7 @@ def main():
 
     def dress(image: Path, hd_ref: Path | None, clips: Path | None) -> tuple:
         """Everything of one person beside the model: (detail, hd, lib, idle_source). The model already shows `image`."""
-        detail, hd = None if args.no_detail else Detail(cv2.imread(str(image))), None
+        detail, hd = None if args.no_detail else LOOK[args.model_type](cv2.imread(str(image))), None
         if hd_ref and hd_ref.exists():
             from detail_hd import DetailHD
             hd = DetailHD(cv2.imread(str(hd_ref)), args.hd_size, threads=args.threads or max(4, (os.cpu_count() or 8) - 4))
