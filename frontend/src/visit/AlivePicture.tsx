@@ -13,7 +13,7 @@ export function AlivePicture({ url, map, now, cues, onAlive }: { url: string; ma
   const state = useRef(now);
   state.current = now;
   const [on, setOn] = useState(false);
-  useEffect(() => onAlive?.(on), [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => void onAlive?.(on), [on]); // eslint-disable-line react-hooks/exhaustive-deps -- void: React takes what an effect returns for its clean-up
   const [again, setAgain] = useState(0); // the graphics card was taken away and is back
 
   useEffect(() => {

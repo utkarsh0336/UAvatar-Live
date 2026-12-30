@@ -283,7 +283,10 @@ export class Life {
     if (near !== this.lean.to) this.lean.go(near, t, near ? between(1.1, 1.7) : between(1.8, 2.8));
 
     const thinks = now.state === "thinking" && !now.covered && !talks;
-    if (thinks && !this.thinks) this.think(t);
+    if (thinks && !this.thinks) {
+      this.hearing = false; // also when the pause was never told
+      this.think(t);
+    }
     this.thinks = thinks;
 
     // Breath: in for two fifths, out, a short rest. No two are equally long or deep.
