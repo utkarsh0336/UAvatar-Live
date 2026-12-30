@@ -154,13 +154,22 @@ class Lead(unittest.TestCase):
         return out
 
     def test_no_lead_in_a_video_call_only_in_a_voice_call(self):
+        """And in a voice call only when the answer is late."""
         *_, conv = in_video(SimpleNamespace(close=lambda *_: None, heartbeat=lambda *_: None))
         conv.brain.lead = lambda text: "One moment."
+        free, late = conv.brain.free, [1.3]
+
+        def slowly(*a):
+            time.sleep(late[0])
+            yield from free(*a)
+        conv.brain.free = slowly
         video = self.said(conv)
         self.assertTrue(video)
         self.assertNotIn("One moment.", video)
         conv.live_avatar = None
         self.assertEqual(self.said(conv), ["One moment.", *video])
+        late[0] = 0
+        self.assertEqual(self.said(conv), video)
 
     def test_the_metric_says_when_the_voice_did_not_wait_any_longer(self):
         *_, conv = in_video(SimpleNamespace(close=lambda *_: None, heartbeat=lambda *_: None))
