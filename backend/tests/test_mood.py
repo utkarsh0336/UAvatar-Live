@@ -42,6 +42,12 @@ Perfect.
 Sounds good.
 No pain at all, thank you.""".split("\n")
 SERIOUS = """I have a problem.
+We had a problem last week. A glove was torn, and one of our nurses is really upset.
+The last delivery was late again.
+And nobody called me back.
+The software keeps crashing.
+A nurse pricked herself with the needle.
+The needle broke.
 We have a big problem with the last order.
 There is an issue with your syringes.
 The needle is broken.
@@ -84,6 +90,12 @@ Something went wrong with my payment.
 Good morning. My wife is very ill.
 It's not funny.""".split("\n")
 NEUTRAL = """No problem.
+Is the pain less with the safety cannula?
+What happens if the needle breaks?
+How do you handle complaints?
+Is it too late to call the office?
+How is the order packed?
+Can the needle be cut?
 No problem at all.
 Do you have a pain relief patch?
 Is it painless?

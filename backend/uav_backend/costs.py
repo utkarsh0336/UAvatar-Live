@@ -27,7 +27,7 @@ EMPTY = {"calls": 0, "video_min": 0.0, "gpu_min": 0.0, "ledger_usd": 0.0, "usd_p
 DAYS = 30
 MOST_TIMES = 1000  # measured times of one kind that a day keeps
 # What an avatar does not answer: the `why` of brain.py and safety.py
-NOT_ANSWERED = {"price", "stock", "delivery", "approval", "comparison", "patient", "no_card", "care", "urgent", "not_this", "advice"}
+NOT_ANSWERED = {"price", "stock", "delivery", "approval", "comparison", "patient", "no_card", "report", "care", "urgent", "not_this", "advice"}
 LIMITS = {"day": "calls of the day used up", "gap": "less than a minute after a call", "busy": "already in a call or in the queue", "full": "queue full", "taken": "place not free",
           "near": "one waits already at this connection", "unused": "place not used before", "cookie": "no cookie"}  # the codes of visitors.py
 

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from uav_backend.brain import AGAIN_FIXED, Brain, FIXED, LEADS, MOST_WORDS, ONCE_MORE, SAID_BEFORE, TROUBLE, WAYS, spoken
+from uav_backend.brain import AGAIN_FIXED, Brain, FIXED, LEADS, MOST_WORDS, ONCE_MORE, REGRET, SAID_BEFORE, TELL_THEM, WAYS, spoken
 from uav_backend.knowledge import Pack, plain as plain_words
 from uav_backend.profiles import FOLDER, load
 from uav_backend.voices import Voiced
@@ -390,11 +390,47 @@ class TestBrain(unittest.TestCase):
         self.assertEqual([c.id for c in both.cards], ["drennel.shelf_life"])
 
     def test_trouble_is_met_like_by_a_person(self):
-        said = self.brain().decide("The box of Corvane arrived damaged.")
-        self.assertEqual((said.lane, said.sentences[0]), ("fixed", TROUBLE))
-        self.assertIn("+00-1234567890", said.text)
-        self.assertTrue(self.brain().decide("My father has a fever, how much should I give him?").text.endswith(FIXED["patient"]))
-        self.assertEqual(self.brain().decide("I have a problem.").why, "trouble")
+        for topics in (False, True):  # also when the language model may name the topic: this does not wait for it
+            for text in ("We had a problem last week. A box was torn, and one of our nurses is really upset.", "The box of Corvane arrived damaged.", "I want to complain about your service.", "The Corvane does not work.", "We got the wrong product.",
+                         "Your last delivery was late again.", "Nobody answers my emails, I am very angry.", "The Drennel is leaking, what should I do?", "Your service is terrible.", "The Corvane is broken. Can you help me?"):
+                said = self.brain(topics=topics).decide(text)
+                self.assertEqual((said.lane, said.why, len(said.sentences)), ("fixed", "report", 2), text)
+                self.assertIn(said.sentences[0], REGRET, text)
+                self.assertRegex(said.text, r"Please tell the .* team directly: .*\+00-1234567890", text)
+        for text in ("I have a problem.", "We had a problem last week.", "I have a complaint."):
+            self.assertEqual(self.brain().decide(text).why, "trouble", text)
+        for text in ("My father died last month.", "I am very sad today."):
+            self.assertIn(self.brain().decide(text).text, WAYS["sad"], text)
+
+    def test_the_regret_claims_nothing(self):
+        for way in (*REGRET, *TELL_THEM, *WAYS["sad"], *WAYS["trouble"]):
+            self.assertFalse(re.search(r"\b(?:our|we|will|promise|fault|mistake|replace|refund|soon|solve|fix)\b", way, re.I), way)
+
+    def test_a_complaint_that_goes_on(self):
+        brain = self.brain()
+        said = [brain.decide(x) for x in ("The box of Corvane was torn.", "And nobody called me back.", "The delivery was late too.", "It is really terrible.")]
+        self.assertTrue(all(x.why == "report" for x in said), said)
+        self.assertEqual(len({x.sentences[0] for x in said}), len(said))  # each time in other words
+        self.assertEqual([("+00-1234567890" in x.text) for x in said], [True, False, False, False])  # the number once
+        self.assertTrue(all(brain.company in x.text for x in said))
+        self.assertEqual(brain.decide("What is the shelf life of the Corvane?").cards[0].id, "corvane.shelf_life")
+
+    def test_an_injury_keeps_the_safe_answer(self):
+        for text in ("Somebody was hurt by your needle.", "A nurse pricked herself with the Corvane.", "There was an accident with the Corvane.", "My father has a fever, how much should I give him?"):
+            said = self.brain().decide(text)
+            self.assertEqual((said.why, said.sentences), ("patient", (REGRET[0], FIXED["patient"])), text)
+        said = self.brain().decide("The needle broke inside the patient, he is bleeding a lot.")
+        self.assertEqual(said.why, "urgent")  # the number for emergencies comes first, with nothing before it
+        self.assertNotIn(said.sentences[0], REGRET)
+
+    def test_a_question_that_only_sounds_sad(self):
+        """No regret for a question about the products, and the same answer as without this rule."""
+        for text in ("Is the pain less with the Corvane?", "What happens if the needle breaks?", "Is the Drennel for sick children?", "How do you handle complaints?", "Is a torn box still sterile?", "Does the Corvane hurt?", "Do you have something for pain relief?",
+                     "What is the problem with other makers?", "What do I do if the Corvane is leaking?", "Is the shelf life over when the box is damaged?", "I was upset with my old supplier, what do you make?", "My old supplier is terrible, do you have the Corvane?",
+                     "Can the Corvane be used after an accident?", "I need the Drennel, the old one is broken.", "No problem, what is the shelf life of the Corvane?", "Is it a wrong size for children?"):
+            said, plain_one = self.brain().decide(text), self.brain(varied=False).decide(text)
+            self.assertFalse({*said.sentences} & {*REGRET, *WAYS["sad"], *WAYS["trouble"]}, text)
+            self.assertEqual((said.lane, said.why, said.sentences), (plain_one.lane, plain_one.why, plain_one.sentences), text)
 
     def test_a_goodbye_gets_a_goodbye(self):
         for text in ("Bye.", "Okay, thank you, goodbye.", "That is all, thank you.", "See you.", "Have a nice day!", "I have to go."):
