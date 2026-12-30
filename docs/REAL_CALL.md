@@ -1,0 +1,56 @@
+# A call as if a person sat there
+
+Work of 30 December 2026 on the desktop, local branch `real-call`. Order of the owner: Jarvis and Nancy shall look, hear, think and talk like a person. **Nothing of this is on GitHub, the server or the website.** That happens only after the owner writes "real lag raha hai, live karo".
+
+No rented GPU ran for this. Where the live face is needed, two stand-ins take its place: a made-up face server (coloured pictures, right times) and recorded pictures that the real model FlashHead Pro drew slowly on this PC's RTX 3050 (right pictures, only for the sentences that were recorded, only Jarvis).
+
+## What changed
+
+| | Before | Now | How it was measured |
+|---|---|---|---|
+| Nod after the caller's pause | by itself every 8 to 16 s, Jarvis only | 0.07 to 0.17 s after the pause is noticed, all 8 pauses answered, Jarvis and Nancy | page check with made-up speech |
+| Face for the mood of his words | none | glad after thanks and hello, serious after a trouble, by rules | 1,688 private card questions and lists in the tests |
+| Blinks | even | 12 to 14 a minute, uneven gaps | 10 simulated minutes |
+| Speaks into a pause for thought | 14 of 24 new lines, 11 of 32 with real pauses | 4 of 24, 2 of 32 | the real ear, computer voices |
+| Stops at "stop", "wait", "no" | median 0.44 s, 28 of 96 within 0.3 s | 0.25 s, 64 of 96; no false stop | the real ear, computer voices |
+| Card answer in a video call, line 100 ms | 2.1 s | 1.8 s; 0.95 s with kept first pictures (off, never tried with the real model) | made-up face server |
+| Card answer said for the first time, line 100 ms | 3.2 s | 2.5 s | the same |
+| Open answer, line 100 ms | 4.1 s | 3.4 s | the same, stand-in for the language model |
+| Picture of the live face | jagged folds and jaw, green in the teeth | smooth, green nearly gone, sharper (655 to 719 against 584 to 593; the photo has 759) | 3 recorded sentences |
+
+**The targets of 1.5 s (card) and 2.5 s (open question) are not reached.** The largest part is the face itself: the first 28 pictures need about 1.01 s on the rented card; the ear needs about 0.35 s, and the line comes on top.
+
+## How it works
+
+- `frontend/src/visit/cues.ts`: the page hears the caller itself and tells the face: he speaks, he pauses, he is loud, what mood his words have.
+- `alive.ts` decides what the face does, `facePainter.ts` draws it: a private file per avatar holds a few poses (made with LivePortrait from the photo), WebGL moves the photo between them. No file, no such face: then the photo moves as before. Tool: `benchmark/liveportrait/face_keys.py`.
+- `patience.py`: by the words of a line, how long the caller may think. A whole question gets nothing extra, a line that stops in the air up to 2.4 s in all. In a line with several parts the last question decides.
+- `mood.py`: glad, serious or neutral. `brain.py`: complaint first heard, then the right team; small talk in changing words; the caller's name only for this call.
+- `conversation.py`: after 0.13 s of silence the answer is prepared, and the live face begins to draw; it is thrown away when he goes on. The language model, whose requests are counted, is asked only after 0.3 s.
+- `benchmark/flashhead/pod/fh_stream_server.py` and `speech_worker.py`: the server's side on the rented card. **Both files must go into the container together with the backend.**
+- `Clear` instead of `Detail` for the model Pro: an even light sharpening and a limit for green.
+
+## Private files (never in git)
+
+`Documents/UAvatar-private/live-avatars/faces/<avatar>/`: `jarvis-face.bin`, `nancy-face.bin`. The page looks for them in `frontend/public/local-media/`. A build of the site copies that folder, so **take `nancy-face.bin` out before any build for a server** until the owner has her signed consent for her portrait.
+
+## Tools
+
+- `node frontend/scripts/film-call.mjs <out.mp4> [Jarvis|Nancy]`: a whole call with a made-up caller, picture and sound, with the times in a table.
+- `python -m tests.film_face_server <port> <folder>`: recorded pictures as a stand-in for the live face.
+- `node frontend/scripts/measure-answer.mjs`: where the wait for an answer goes. `verify-listening.mjs`: the listening face.
+- `benchmark/voices`: the same lines by several voices, on one page without names.
+
+## Not tried
+
+- Any of this with the real live face on a rented card: the start before the caller has finished, `Clear`, the seams, Nancy's live face.
+- A real person, microphone, room or phone; other browsers than Chrome.
+- The language model at Groq (tests use a stand-in, because the free key has about 100 requests a day and the live site shares it).
+
+## Known weak points
+
+- After a statement (not a question) he waits up to 1.4 s, because people often go on.
+- No short word such as "let me see" before a late answer in a video call: it would need its own pictures and cost as much time as it saves.
+- "Jarvis, stop" takes about 1.1 s: the name comes first.
+- A slight bend of the background beside Jarvis' hair when he turns; tiny specks in Nancy's lashes when her eyes are closed.
+- The hands lie still. The live model draws only the face; false hands would look worse than still ones.
