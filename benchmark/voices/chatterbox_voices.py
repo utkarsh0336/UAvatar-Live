@@ -19,7 +19,7 @@ import torch  # noqa: E402
 
 from .lines import AVATARS, FOLDER, said, tell  # noqa: E402
 
-MODEL = Path(os.environ.get("VOICES_MODELS") or Path.home() / "Documents/UAvatar-private/live-avatars/voice-models") / "chatterbox-turbo"
+MODEL = Path(os.environ.get("VOICES_MODELS") or "voices-models-is-not-set") / "chatterbox-turbo"
 TRIES = 3
 CARD = torch.cuda.is_available()  # without one (CUDA_VISIBLE_DEVICES=-1) it runs on the processor, only to try this program
 

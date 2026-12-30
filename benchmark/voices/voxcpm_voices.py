@@ -25,7 +25,7 @@ from .hear import compare
 from .lines import AVATARS, FEELING, FOLDER, lines, note, said
 from .sound import manner, save, trimmed
 
-TRAINER = Path(os.environ.get("TRAINER_DATA") or Path.home() / "Documents/UAvatar-private/avatar-trainer")
+TRAINER = Path(os.environ.get("TRAINER_DATA") or "trainer-data-is-not-set")
 REPO = Path(__file__).resolve().parents[2]
 PYTHON, MODEL = TRAINER / "envs/voxcpm/Scripts/python.exe", TRAINER / "models/VoxCPM2"
 ABOUT = {

@@ -20,7 +20,7 @@ import torch  # noqa: E402
 
 from .lines import FEELING, tell  # noqa: E402
 
-MODEL = Path(os.environ.get("VOICES_MODELS") or Path.home() / "Documents/UAvatar-private/live-avatars/voice-models") / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
+MODEL = Path(os.environ.get("VOICES_MODELS") or "voices-models-is-not-set") / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
 WHO = {"aiden": "eitan", "ryan": "eitan", "serena": "nancy", "vivian": "nancy"}
 TRIES, STEP, BACK = 3, 4, 25  # codes of 0.08 s
 CARD = torch.cuda.is_available()  # without one (CUDA_VISIBLE_DEVICES=-1) it runs on the processor, only to try this program
@@ -93,10 +93,12 @@ def main(args: list[str]) -> int:
     def speaker(name: str):
         def speak(text: str, line: dict, seed: int):
             say = lambda: tts.generate_custom_voice(text=text, language="English", speaker=name, instruct=FEELING[line["feeling"]], max_new_tokens=400)  # noqa: E731
-            torch.manual_seed(seed)
-            pieces.begin()  # once piece by piece, for the clock
-            say()
-            m = pieces.finish(24000)
+            m = {}
+            if seed == 1:  # once for each line piece by piece, for the clock
+                torch.manual_seed(seed)
+                pieces.begin()
+                say()
+                m = pieces.finish(24000)
             torch.manual_seed(seed)
             wait()
             began = time.perf_counter()

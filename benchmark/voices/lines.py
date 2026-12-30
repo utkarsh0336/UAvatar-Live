@@ -1,5 +1,5 @@
 """What is spoken, by whom and how, for every model of the listening page. The sentences lie in the private folder, because some are from the cards:
-VOICES_FOLDER (a folder with sentences.json); all sound goes there too.
+VOICES_FOLDER (a folder with sentences.json); all sound goes there too. VOICES_MODELS holds the models that were loaded for this, TRAINER_DATA is the folder of the trainer.
 
     <folder>/raw/<voice>/<avatar>/<line>-<try>.wav   as the model made it          <folder>/raw/<voice>/made.json   how long it took
 """
@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-FOLDER = Path(os.environ.get("VOICES_FOLDER") or Path.home() / "Documents/UAvatar-private/live-avatars/films/voices")
+FOLDER = Path(os.environ.get("VOICES_FOLDER") or "voices-folder-is-not-set")
 AVATARS = {"eitan": "Jarvis", "nancy": "Nancy"}  # the ids of the profiles
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
