@@ -1,3 +1,4 @@
+import { Cues } from "./cues";
 import type { AvatarSession, CallState, ConnectOptions, SessionEvent } from "./types";
 
 /**
@@ -15,6 +16,7 @@ const DEFAULT_TIMINGS: PreviewTimings = { connectMs: 1800, listenMs: 5200, speak
 
 export class PreviewSession implements AvatarSession {
   readonly capabilities = { liveCaptions: false, remoteVideo: false, simulated: true, label: "Preview" };
+  readonly cues = new Cues(); // nobody is listened to here
   private state: CallState = "idle";
   private listeners = new Set<(e: SessionEvent) => void>();
   private timer: ReturnType<typeof setTimeout> | null = null;

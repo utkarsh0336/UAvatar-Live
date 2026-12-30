@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import type { Cues } from "../session/cues";
+import type { CallState } from "../session/types";
 import { Life, type AliveMap, type Now } from "./alive";
 
 const VERTEX = `#version 300 es
@@ -72,7 +74,7 @@ const lids = (ms: number) => (ms < 0 || ms > 290 ? 0 : ms < 80 ? ms / 80 : ms < 
 const COMES_MS = 200; // from the first sound to that: the first pictures of an answer are not shown (MIXED_FRAMES), and the sound needs a moment to the ear
 
 /** Lies over the still portrait and moves it. Where it cannot run (no WebGL 2, another picture, less motion wished), the portrait below stays as it is. */
-export function AlivePicture({ url, map, now }: { url: string; map: AliveMap; now: Now }) {
+export function AlivePicture({ url, map, now }: { url: string; map: AliveMap; now: Now & { state?: CallState }; cues?: Cues | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef(now);
   state.current = now;

@@ -1,6 +1,9 @@
 import { readTable } from "./answerTable.ts";
+import { Cues, type Mood } from "./cues.ts";
+import { Ear } from "./ear.ts";
 import { FPS, HUNGRY_FIRST_S, HUNGRY_S, LOST_S, NO_PICTURE_S, REFILL_S, RESERVE_S, START_S, drawable, mayPlay } from "./lips.ts";
 import { FRAME_MAGIC, LiveAvatarPlayer, playsH264 } from "./liveAvatar.ts";
+import { ROOM_ENDS_S, RoomSound } from "./roomSound.ts";
 import type { AvatarSession, CallState, ConnectOptions, LiveState, ReplyState, ReplyStatus, SessionEvent, TurnMetrics } from "./types";
 
 /**
@@ -60,6 +63,9 @@ registerProcessor("uav-capture", Capture);
 
 /** So often it is looked whether held sound may go on, besides with every picture and every piece of sound. */
 const LOOK_MS = 100;
+/** So long after his last sound the microphone may still hear him from the loudspeaker. */
+const ECHO_S = 0.3;
+const MOODS: readonly unknown[] = ["neutral", "glad", "serious"] satisfies Mood[];
 /** A page may take a moment to get its sound; after that the caller reads that it has stopped. */
 const SOUND_BACK_MS = 1500;
 export const SOUND_STOPPED = "The sound has stopped. Tap the screen to go on.";
@@ -116,6 +122,14 @@ export class VoiceSession implements AvatarSession {
   private looks: ReturnType<typeof setInterval> | null = null;
   private stopped = false;                    // this answer had to wait in the middle
   private reserve = 0;
+
+  readonly cues = new Cues();
+  private readonly ear = new Ear();
+  private soundedAt = -Infinity;              // audio clock: he himself was heard until then
+  private words: { turn: number; line: SessionEvent & { type: "caption" } } | null = null; // of an answer that is not heard yet
+  private shown: number | null = null;        // the answer whose words stand on the page
+  private room: RoomSound | null = null;
+  private roomOn = false;
 
   private readonly url: string;
   private readonly mode: "voice" | "video" | "live";
@@ -188,7 +202,9 @@ export class VoiceSession implements AvatarSession {
         if (this.ended) return;
         this.node = new AudioWorkletNode(this.ctx, "uav-capture", { numberOfInputs: 1, numberOfOutputs: 0 });
         this.node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-          if (this.micEnabled && this.ws?.readyState === WebSocket.OPEN) this.ws.send(e.data);
+          if (!this.micEnabled || this.ws?.readyState !== WebSocket.OPEN) return this.ear.rest();
+          this.ws.send(e.data);
+          this.overhear(new Int16Array(e.data));
         };
         this.listen();
       }
@@ -230,6 +246,20 @@ export class VoiceSession implements AvatarSession {
       }
       void this.explainRefusal().then((why) => this.fail(why));
     };
+  }
+
+  /** For the face: what the page itself hears of the caller. His own voice from the loudspeaker does not count. */
+  private overhear(pcm: Int16Array): void {
+    if (this.sounding()) return this.ear.rest();
+    for (const cue of this.ear.hear(pcm)) this.cues.give(cue);
+  }
+
+  /** He is heard now, or was a moment ago. */
+  private sounding(): boolean {
+    const ctx = this.ctx;
+    if (!ctx) return false;
+    if (this.playTurn !== null || this.sources.length || this.videoPlaying) this.soundedAt = ctx.currentTime;
+    return ctx.currentTime - this.soundedAt < ECHO_S + (ctx.outputLatency || 0);
   }
 
   /** The microphone's sound goes to the worklet. */
@@ -329,13 +359,13 @@ export class VoiceSession implements AvatarSession {
           : scoped && id === "UBOSS-OVERVIEW-01" ? "UBOSS AI"
           : scoped && id === "UAVATAR-OVERVIEW-01" ? "UAvatar AI"
           : scoped && id === "UBOSS-DEMO-01" ? "UBOSS contact" : undefined;
-        this.emit({
-          type: "caption",
-          speaker: msg.speaker === "user" ? "user" : "avatar",
-          text: String(msg.text ?? ""),
-          final: Boolean(msg.final),
-          salesSource,
-        });
+        const line = { type: "caption", speaker: msg.speaker === "user" ? "user" : "avatar", text: String(msg.text ?? ""), final: Boolean(msg.final), salesSource } as const;
+        const turn = Number(msg.turn_id ?? NaN);
+        if (line.speaker === "user" || this.mode === "video" || Number.isNaN(turn) || this.playTurn === turn) {
+          if (line.speaker === "avatar") this.shown = turn;
+          this.emit(line);
+        } else if (!this.cutTurns.has(turn)) this.words = { turn, line };
+        else if (this.shown === turn) this.emit(line); // the whole text of a short answer that is already over
         break;
       }
       case "table": {
@@ -351,6 +381,12 @@ export class VoiceSession implements AvatarSession {
           this.set("listening");
         } else this.stopTurn(Number(msg.turn_id));
         break;
+      case "vad": // the server's ear knows a voice from an echo: it may say so while he speaks, and for a voice that ours did not notice
+        if (msg.event === "speech_start" && this.micEnabled && (this.sounding() || this.ear.quietS > 1)) this.cues.give({ type: "speech" });
+        break;
+      case "mood":
+        if (MOODS.includes(msg.mood)) this.cues.give({ type: "mood", mood: msg.mood as Mood });
+        break;
       case "clock":
         this.emit({ type: "clock", leftS: Number(msg.left_s) || 0 });
         break;
@@ -363,6 +399,7 @@ export class VoiceSession implements AvatarSession {
       case "turn_audio_done": {
         const turn = Number(msg.turn_id);
         if (this.cutTurns.has(turn)) break;
+        if (msg.chunks === 0) this.showWords(turn); // there is no voice: then the words alone
         this.audioDoneTurns.add(turn);
         this.pump(turn);
         this.maybeEnded();
@@ -516,6 +553,14 @@ export class VoiceSession implements AvatarSession {
     for (const b of q) this.playAudio(b);
   }
 
+  /** His words come with his voice, like the subtitles of a film. An answer that is dropped before it was heard never shows a word. */
+  private showWords(turn: number): void {
+    if (this.words?.turn !== turn) return;
+    this.shown = turn;
+    this.emit(this.words.line);
+    this.words = null;
+  }
+
   private playAudio(buf: ArrayBuffer): void {
     const ctx = this.ctx;
     if (!ctx || this.ended) return;
@@ -554,6 +599,7 @@ export class VoiceSession implements AvatarSession {
     if (first) {
       this.playStartAt = startAt;
       this.set("speaking");
+      this.showWords(turn);
       this.send({
         type: "playback",
         event: "started",
@@ -617,7 +663,8 @@ export class VoiceSession implements AvatarSession {
     const now = this.ctx?.currentTime ?? 0;
     const wasPlaying = this.playTurn === turn;
     // A line cut off before it was really heard must not stay on screen as if the avatar had said it.
-    if (!wasPlaying || now - this.playStartAt < 0.4) {
+    if (this.words?.turn === turn) this.words = null;
+    if (this.shown === turn && (!wasPlaying || now - this.playStartAt < 0.4)) {
       this.emit({ type: "caption", speaker: "avatar", text: "", final: true });
     }
     let discarded = 0;
@@ -642,6 +689,7 @@ export class VoiceSession implements AvatarSession {
       this.send({ type: "avatar_stats", ...this.live.stats(turn) });
     }
     if (wasPlaying) this.playTurn = null;
+    if (this.shown === turn) this.shown = null;
     this.audioDoneTurns.delete(turn);
     this.send({ type: "playback", event: "stopped", turn_id: turn, discarded_chunks: discarded, stop_ms: performance.now() - t0 });
     if (wasPlaying || this.playTurn === null) this.set("listening");
@@ -709,6 +757,12 @@ export class VoiceSession implements AvatarSession {
   setMicrophoneEnabled(enabled: boolean): void {
     this.micEnabled = enabled;
     this.send({ type: "mic", enabled });
+  }
+
+  setRoomSound(on: boolean): void {
+    this.roomOn = on;
+    if (on && this.ctx && !this.ended) this.room ??= new RoomSound(this.ctx);
+    this.room?.set(on);
   }
 
   /** Live video failed or was lost: try again on the same call. */
@@ -789,8 +843,12 @@ export class VoiceSession implements AvatarSession {
     this.src = null;
     this.node = null;
     this.mic = null;
-    void this.ctx?.close().catch(() => undefined);
-    this.ctx = null;
+    const ctx = this.ctx, close = () => void ctx?.close().catch(() => undefined);
+    if (this.room && this.roomOn) {
+      this.room.set(false); // it ends softly, and only then the sound of the page
+      setTimeout(close, 1000 * ROOM_ENDS_S);
+    } else close();
+    this.ctx = this.room = null;
   }
 
   private send(obj: unknown): void {

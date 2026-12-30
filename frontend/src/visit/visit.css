@@ -376,6 +376,8 @@
   gap: 1.25rem;
 }
 .vs-call__more {
+  display: flex;
+  gap: 0.25rem;
   justify-self: end;
 }
 .vs-round {
