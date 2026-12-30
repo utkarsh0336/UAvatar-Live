@@ -526,6 +526,9 @@
   max-width: min(22rem, var(--wide) / 2 - 3.5rem);
   max-height: calc(100% - 12rem);
 }
+.vs-call .uav-room__table-close {
+  min-height: 36px;
+}
 @media (max-width: 720px) {
   .vs-call .uav-room__table {
     top: 3.5rem;
@@ -533,5 +536,17 @@
     width: calc(100% - 1.25rem);
     max-width: none;
     max-height: max(calc(100% - 13rem), 110px);
+  }
+}
+/* On its side there is room beside the picture, up to the edge of the screen. */
+@media (max-height: 480px) and (min-width: 721px) {
+  .vs-call .uav-room__table {
+    top: 0;
+    right: calc((var(--wide) - 100vw) / 2 + 0.5rem);
+    bottom: auto;
+    left: auto;
+    width: max-content;
+    max-width: min(22rem, 50vw - 4rem);
+    max-height: calc(100% - var(--you) * 0.75 - 0.5rem);
   }
 }
