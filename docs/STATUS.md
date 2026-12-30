@@ -4,6 +4,14 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
+## 2026-12-30, afternoon — "As if a person sat there": listening face, faster and calmer talk (local branch `real-call`, desktop; not on GitHub, not live)
+
+- **The owner's order:** make the calls with Jarvis and Nancy as real as possible, on the local page only. Live only after the owner writes "real lag raha hai, live karo". No rented GPU on this desktop without a written yes for one call.
+- **Done, with numbers, limits and what was not tried:** [REAL_CALL.md](REAL_CALL.md).
+- **Three judges who were not told which film is older** (whole call, made-up caller, recorded face as a stand-in): all three took the new one. What they found is repaired or listed there.
+- **Tests:** 43 backend modules, website 256, visitor check 33 of 33, automatic GPU with a made-up Modal 15 of 15, 60 of 60 private questions.
+- **Not tried:** the real live face with any of it, a real person or phone, the language model at Groq.
+
 ## 2026-12-30, 10:12 — The calls are on the live website, and video is switched on
 
 This and the entries below that name the local branch `live-call` came into `main` together, as one commit, on 30 December 2026.

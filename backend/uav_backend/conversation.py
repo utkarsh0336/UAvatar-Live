@@ -88,6 +88,7 @@ BARGE_CONFIRM_S = 0.6  # while Nancy is audible, the caller must keep talking th
 GLANCE_AFTER = 3  # a word over the answer is over since so many windows of 32 ms: a quick look whether it was "stop"
 GLANCE_MOST_S = 1.4  # ...if it was no longer than this
 GLANCE_LOGPROB = -1.1  # ...and the quick ear is this sure of it
+GLANCE_STOP_LOGPROB = -1.5  # "stop", "wait", "hold on" sound like nothing else: of 284 short words and noises only "weight" was heard as one of them
 LEAD_AFTER_S = 1.0  # a short word ("Let me see.") only when the answer is not there so long after the caller's last word...
 LEAD_ASKED_S = 0.5  # ...and the language model has had this long
 UNFINISHED_HOLD_S = 0.8  # "I want to know about..." : wait this much longer after the endpoint before answering
@@ -108,6 +109,7 @@ _NOT_SAID = re.compile(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|\u266a+")  # "[music]", 
 # Said over an answer of Jarvis or Nancy, these stop it at once. Other words wait until the sentence is said (owner, 2026-12-30).
 _STOP_NOW = re.compile(r"^\W*(?:(?:ok(?:ay)?|hey|please|oh|jarvis|nancy)\W+)*(?:stop(?!\s*cock)|wait|hold on|pause|enough|no|nope|sorry|excuse me|"
                        r"listen|one (?:moment|second|minute)|just a (?:moment|second|minute))\b", re.I)
+_STOP_CLEAR = re.compile(r"^\W*(?:(?:ok(?:ay)?|hey|please|oh|jarvis|nancy)\W+)*(?:stop(?!\s*cock)|wait|hold on)\b", re.I)
 SURE_LOGPROB = -0.8  # words count only when the ear is this sure of them (real lines of calls: -0.02 to -0.54; a noise: -1.34)
 FAR_DB = 9.0  # a line so much quieter than the caller's own voice comes from somebody else in the room...
 FAR_AGAIN_S = 12.0  # ...but said again so soon it is the caller, who has moved away from the microphone
@@ -160,6 +162,7 @@ class Turn:
     # endpoint confirms it (commit); if the caller speaks again first it is dropped without a trace.
     committed: threading.Event = field(default_factory=_set_event)
     spec_sample: int | None = None
+    more: bool = False  # his words say that he may go on: he is listened to at the endpoint too
     carry: object = None  # carried audio this turn consumed (restored if a speculative turn is dropped)
     wrap: threading.Event = field(default_factory=threading.Event)  # end after the sentence that is being said (public calls)
     held: list = field(default_factory=list)  # messages for the caller held until commit
@@ -1068,7 +1071,7 @@ class Conversation:
         except Exception as e:  # noqa: BLE001 - a check must never break the call
             self.log(f"turn {turn.turn_id} glance failed: {type(e).__name__}")
             return False
-        if sure < GLANCE_LOGPROB or not _STOP_NOW.match(text) or self.repeats(text) or self.is_echo(text):
+        if sure < (GLANCE_STOP_LOGPROB if _STOP_CLEAR.match(text) else GLANCE_LOGPROB) or not _STOP_NOW.match(text) or self.repeats(text) or self.is_echo(text):
             return False
         with self.lock:
             if self.turn is not turn or turn.cancel.is_set():
@@ -1266,7 +1269,7 @@ class Conversation:
             turn.m["endpointed"] = now()
             turn.m["spec_lead_ms"] = round((turn.m["endpointed"] - turn.m["spec_started"]) * 1000, 1)
             held, turn.held = turn.held, []
-            if self.state == "listening":
+            if self.state == "listening" and not turn.more:  # else the page would show thinking, listening, thinking
                 self.set_state("thinking")
             for obj in held:
                 self.send(obj)
@@ -1382,10 +1385,12 @@ class Conversation:
         """Lets the caller think until he has been silent for so many seconds in all, listening as before. True: he went on, and his next line begins with this audio."""
         if not seconds or "speech_end" not in turn.m:  # nothing to wait for, or a line that was not spoken
             return False
+        turn.more = True
         if not self.await_commit(turn):
             return True
         until = turn.m["speech_end"] + seconds
         if (left := until - now()) <= 0:
+            self.set_state("thinking")
             return False
         turn.m["unfinished_hold_s"] = round(turn.m.get("unfinished_hold_s", 0) + left, 2)
         self.set_state("listening")
