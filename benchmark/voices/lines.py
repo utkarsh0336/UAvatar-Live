@@ -28,10 +28,8 @@ FEELING = {
 }
 
 
-REPAIRS = [(r"\bSPM\b", "S P M"),  # as one word the P follows the S and sounds like a B: "SBM Medicare"
-           (r"\b([Pp])refilled\b", r"\1re-filled"),  # "profiled syringes"
-           (r"\bVein\b", "Vane"),  # sounds the same; with "Vein" VoxCPM2 said "Easy Vine" in 7 of 8 tries and Qwen in 3 of 3, with "Vane" VoxCPM2 in none of 7
-           (r"\bWIN\b", "Win")]  # in capitals they spell it, "double-u I N"
+# "SBM", "profiled", the letters of WIN: brain.spoken takes care of these now. This one is only for the voices that were tried here:
+REPAIRS = [(r"\bVein\b", "Vane")]  # sounds the same; with "Vein" VoxCPM2 said "Easy Vine" in 7 of 8 tries and Qwen in 3 of 3, with "Vane" VoxCPM2 in none of 7
 
 
 def lines(folder: Path = FOLDER) -> list[dict]:
