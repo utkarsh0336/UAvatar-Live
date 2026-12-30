@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Cue } from "../session/cues.ts";
 import type { CallState } from "../session/types.ts";
-import { COMES_S, Life, type Now, type Pose } from "./alive.ts";
+import { COMES_S, Life, Pace, type Now, type Pose } from "./alive.ts";
 import { looks, shares } from "./facePainter.ts";
 
 const RATE = 30, seeded = (s: number) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
@@ -172,4 +172,22 @@ test("a pose is made of the keys beside it", () => {
   assert.deepEqual(looks(net, 0.5, 0), [[1, 0.5]]);
   assert.deepEqual(looks(net, 2, 1), [[4, 1]]);
   assert.equal(looks(net, 0.5, 0.5).reduce((a, [, w]) => a + w, 0), 0.75);
+});
+
+test("a slow computer: the face takes fewer points, then the photo has to do; a hidden tab or one long task changes nothing", () => {
+  const run = (pace: Pace, from: number, gap: number, s: number) => { let t = from; for (; t < from + s * 1000; t += gap) pace.screen(t); return t; };
+  const fast = new Pace(), t = run(fast, 1000, 17, 20);
+  run(fast, t + 60000, 17, 20); // a minute away
+  fast.screen(t + 100000);
+  assert.equal(fast.fine, 2);
+  assert.equal(fast.every(true), 30);
+  const half = new Pace();
+  run(half, 1000, 36, 20); // 28 pictures a second: only under the live face it does less
+  assert.deepEqual([half.fine, half.every(false), half.every(true)], [2, 30, 80]);
+  const slow = new Pace(), then = run(slow, 1000, 90, 4);
+  assert.equal(slow.fine, 1);
+  run(slow, then, 17, 20); // enough: it stays so
+  assert.equal(slow.fine, 1);
+  run(slow, 100000, 200, 60);
+  assert.equal(slow.fine, 0);
 });
