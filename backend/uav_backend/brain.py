@@ -546,6 +546,8 @@ class Brain:
         """He tells of a trouble, a complaint or something sad, and asks for nothing that a card could answer."""
         if not self.varied or mood(text) != "serious" or _ASKS_FOR.search(_HELPLESS.sub(" ", plain(text))):
             return False
+        if (safe := safe_answer(text, True)) and safe[0] == "not_this" and not _HURT.search(plain(text)):
+            return False  # an insult, or somebody who plays with the rules
         lines = [x for x in re.split(r"(?<=[.!?,;])\s+", text) if not _HELPLESS.search(plain(x))]
         return not any(x.rstrip().endswith("?") or re.match(rf"(?:(?:and|so|ok|okay|but|well|then|hello|hi|yes|no|sorry|please) )*{_ASKING}", plain(x)) for x in lines)
 

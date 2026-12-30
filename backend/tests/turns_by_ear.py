@@ -391,7 +391,7 @@ def whole(lab, packs, line: str, i: int) -> dict:
     t0 = stream(conv, pad + room(len(pad) / 16000 + 1, np.random.default_rng(i))[: len(pad)])
     over, sounds = t0 + 0.8 + len(x) / 16000, [t for t, m in page.log if m["type"] == "_audio"]
     conv.closed = True
-    held = max((m.get("unfinished_hold_s", 0) for m in page.turns), default=0)  # by the rules alone: the other times depend on how busy the machine is
+    held = max((m.get("unfinished_hold_s", 0) for m in (*page.turns, conv.turn.m if conv.turn else {})), default=0)  # by the rules alone: the other times depend on how busy the machine is
     return {"line": line, "wait": round(sounds[0] - over, 2) if sounds else None, "held": held, "heard": [x for _, x in heard(page)]}
 
 
