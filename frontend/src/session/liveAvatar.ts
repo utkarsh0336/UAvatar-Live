@@ -140,7 +140,7 @@ export class LiveAvatarPlayer {
   private draw(raw: ImageBitmap, look = false): void {
     const g = this.g;
     if (!g) return;
-    let bmp = this.match?.dress(raw, look) ?? raw;
+    let bmp = this.match?.dress(raw, !look, Math.abs(this.canvas.width - this.canvas.height) < 3 ? this.canvas.height : undefined) ?? raw;
     const u = this.comes && !look ? (performance.now() - this.comes.at) / MELTS_MS : 1;
     if (u < 1) bmp = this.match!.between(bmp, this.comes!.way, u * u * (3 - 2 * u)) as ImageBitmap;
     else this.comes = null;
@@ -169,7 +169,7 @@ export class LiveAvatarPlayer {
   private painted(bmp: ImageBitmap): void {
     // canvas takes the call window's shape (CSS size), at the frame's resolution in height
     const cw = this.canvas.clientWidth, ch = this.canvas.clientHeight;
-    const h = bmp.height;
+    const h = this.match && ch > 0 ? Math.round(ch * Math.min(2, devicePixelRatio)) : bmp.height; // with the photo beside it: drawn for the points of the screen, not made larger or smaller later
     const w = cw > 0 && ch > 0 ? Math.max(1, Math.min(Math.round((h * cw) / ch), 4 * h)) : bmp.width;
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
@@ -390,6 +390,7 @@ export class LiveAvatarPlayer {
     }
     const s = this.st(turn), now = this.playing === turn ? this.heard(s) : null;
     if (k === 0) this.awaits(turn);
+    if (k >= MIXED_FRAMES) this.match?.learn(bmp, true);
     if (this.from && k === 0) s.near = this.near(bmp, NEAR.first) ? "first" : "";
     if (this.from && k === this.from && s.near && this.near(bmp, NEAR.begins)) s.near = "all";
     s.received++;

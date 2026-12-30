@@ -98,7 +98,7 @@ test("the page has a resting picture of its own: his face comes out of it and go
     const p = player(), told: string[] = [], bent: number[] = [];
     p.from = MIXED_FRAMES;
     p.onFace = (face) => told.push(face);
-    p.match = { dress: (b: Picture) => b, away: (b: Picture) => ({ x: b.k === 0 ? first : begins, y: 0 }), way: () => (way ? new Float32Array(2) : null), dispose() {},
+    p.match = { dress: (b: Picture) => b, away: (b: Picture) => ({ x: b.k === 0 ? first : begins, y: 0 }), way: () => (way ? new Float32Array(2) : null), learn() {}, dispose() {},
       between: (b: Picture, _: unknown, much: number) => (bent.push(much), b) } as unknown as Match;
     const a = await answer(p, 1, [[wait, 2]], (k) => wait + batches(k)), atEnd = { begins: a.shown[0].k, comes: bent[0] === 0, goes: "melts" in p.canvas.dataset, told: told.join() };
     bent.length = 0;

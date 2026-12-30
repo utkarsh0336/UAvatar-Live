@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { colours, detail, headAway, MOST, PLAIN, sharpness, toward } from "./match.ts";
+import { colours, fine, headAway, MOST, sharpness, toward } from "./match.ts";
 
 const N = 64;
 /** A made-up photo: a light wall, a dark jacket, a face. */
@@ -36,20 +36,21 @@ test("no more than a little: a dark room is not made day, and another picture is
   for (const at of [() => [30, 180, 60], () => [20, 60, 200], (x: number, y: number) => ((x >> 3) + (y >> 3)) % 2 ? [240, 240, 240] : [10, 10, 10]]) assert.equal(colours(picture(at), PHOTO), null);
 });
 
-test("detail: soft pictures get some of it back, sharp ones nothing, noise is not taken for detail", () => {
-  const S = 64, grey = (at: (x: number, y: number) => number) => Uint8ClampedArray.from({ length: 4 * S * S }, (_, i) => (i % 4 === 3 ? 255 : at((i >> 2) % S, Math.floor((i >> 2) / S))));
-  const sharp = detail(grey((x, y) => 120 + 30 * Math.sin(x * 1.9) * Math.sin(y * 1.7)), S), soft = detail(grey((x, y) => 120 + 18 * Math.sin(x * 1.9) * Math.sin(y * 1.7)), S), noise = detail(grey((x, y) => 120 + ((x * 7 + y * 13) % 3) - 1), S);
-  assert.ok(sharp.all > soft.all && soft.clear > 0 && noise.clear < 0.05, JSON.stringify({ sharp, soft, noise }));
-  assert.ok(sharpness(soft, sharp) > 0.3 && sharpness(soft, sharp) <= MOST.sharp);
-  assert.equal(sharpness(sharp, soft), 0);
-  assert.equal(sharpness(noise, { all: noise.all }), 0);
+test("fine detail: a soft picture gets as much as the photo has, one that is too hard loses some, and there are limits", () => {
+  const S = 64, light = (much: number) => Float32Array.from({ length: S * S }, (_, i) => 120 + much * 30 * Math.sin((i % S) * 1.9) * Math.sin(Math.floor(i / S) * 1.7)), more = light(0.5).map((v) => 0.8 * (v - 120));
+  const goal = fine(light(1), S, S), soft = light(0.5), s = sharpness(soft, more, S, S, goal);
+  assert.ok(Math.abs(fine(soft.map((v, i) => v + s * more[i]), S, S) / goal - 1) < 0.01, String(s));
+  assert.ok(sharpness(light(1), more, S, S, fine(light(0.9), S, S)) < 0);
+  assert.equal(sharpness(light(1), more, S, S, 0), MOST.soft);
+  assert.ok(Math.abs(sharpness(soft, more, S, S, fine(soft, S, S))) < 1e-6);
+  assert.equal(sharpness(soft, more, S, S, 1e6), MOST.sharp);
+  assert.equal(sharpness(soft, new Float32Array(S * S), S, S, goal), 0); // only noise: nothing to add
 });
 
 test("it goes there slowly", () => {
-  const goal = { gain: [1.1, 1, 0.9], offset: [10, 0, -10], sharp: 1 };
-  assert.deepEqual(toward(PLAIN, goal, 0), PLAIN);
-  assert.deepEqual(toward(PLAIN, goal, 1), goal);
-  assert.ok(Math.abs(toward(PLAIN, goal, 0.01).gain[0] - 1.001) < 1e-9);
+  assert.deepEqual(toward([1, 0], [1.1, 10], 0), [1, 0]);
+  assert.deepEqual(toward([1, 0], [2, 10], 1), [2, 10]);
+  assert.ok(Math.abs(toward([1], [1.1], 0.01)[0] - 1.001) < 1e-9);
 });
 
 test("where the head is: a small way is found, whatever eyes, mouth and light do", () => {
