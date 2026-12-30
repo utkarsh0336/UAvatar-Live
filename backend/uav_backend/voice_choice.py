@@ -11,6 +11,7 @@ import json
 import re
 import threading
 import time
+from functools import lru_cache
 from itertools import islice
 from pathlib import Path
 
@@ -36,11 +37,14 @@ def kind_of(sentence: str) -> str:
 
 # ---------- sound, the same as in benchmark/voices/sound.py (the image of the server has no benchmark folder)
 def _filtered(sound: np.ndarray, answer) -> np.ndarray:
-    size = 1 << (len(sound) + 4800 - 1).bit_length()  # a power of two is quick for any length
-    return np.fft.irfft(np.fft.rfft(sound, size) * answer(np.fft.rfftfreq(size)), size)[:len(sound)]
+    """`answer`: what a filter does with each frequency, for a size. Powers of two only: quick, and there are few of them to keep."""
+    size = 1 << (len(sound) + 4800 - 1).bit_length()
+    return np.fft.irfft(np.fft.rfft(sound, size) * answer(size), size)[:len(sound)]
 
 
-def _weight(f: np.ndarray, rate: int) -> np.ndarray:
+@lru_cache(8)
+def _weight(size: int) -> np.ndarray:
+    f, rate = np.fft.rfftfreq(size), RATE
     z, out = np.exp(-2j * np.pi * f), 1
     for high, hertz, q, db in ((True, 1681.974450955533, 0.7071752369554196, 3.999843853973347), (False, 38.13547087602444, 0.5003270373238773, 0.0)):
         k, vh = np.tan(np.pi * hertz / rate), 10 ** (db / 20)
@@ -50,9 +54,16 @@ def _weight(f: np.ndarray, rate: int) -> np.ndarray:
     return out
 
 
-def loudness(sound: np.ndarray, rate: int = RATE) -> float:
+@lru_cache(8)
+def _warmth(size: int) -> np.ndarray:
+    """A little more of the chest (below about 250 Hz) and a little less of the hard part around 3.5 kHz."""
+    hertz = np.maximum(np.fft.rfftfreq(size) * RATE, 1.0)
+    return 10 ** ((2.0 / (1 + (hertz / 250) ** 2) - 1.5 * np.exp(-.5 * (np.log2(hertz / 3500) / .6) ** 2)) / 20)
+
+
+def loudness(sound: np.ndarray) -> float:
     """LUFS (ITU-R BS.1770), pauses left out."""
-    x, size, step = _filtered(np.asarray(sound, np.float64), lambda f: _weight(f, rate)) ** 2, int(.4 * rate), rate // 10
+    x, size, step = _filtered(np.asarray(sound, np.float64), _weight) ** 2, int(.4 * RATE), RATE // 10
     x = np.pad(x, (0, max(0, size - len(x))))
     power = np.array([x[a:a + size].mean() for a in range(0, len(x) - size + 1, step)])
     lufs = lambda p: -0.691 + 10 * np.log10(np.maximum(p, 1e-12))  # noqa: E731
@@ -72,11 +83,8 @@ def trimmed(sound: np.ndarray, before: float = .03, after: float = .09) -> np.nd
     return sound[max(0, int((speech[0] / 100 - before) * RATE)):int(((speech[-1] + 1) / 100 + after) * RATE)] if len(speech) else sound
 
 
-def warmer(sound: np.ndarray, low: float = 2.0, sharp: float = -1.5) -> np.ndarray:
-    def answer(f):
-        hertz = np.maximum(f * RATE, 1.0)
-        return 10 ** ((low / (1 + (hertz / 250) ** 2) + sharp * np.exp(-.5 * (np.log2(hertz / 3500) / .6) ** 2)) / 20)
-    return _filtered(np.asarray(sound, np.float64), answer).astype(np.float32)
+def warmer(sound: np.ndarray) -> np.ndarray:
+    return _filtered(np.asarray(sound, np.float64), _warmth).astype(np.float32)
 
 
 def read(file: Path) -> np.ndarray:
