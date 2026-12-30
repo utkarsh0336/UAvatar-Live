@@ -40,6 +40,8 @@ export interface Now {
   speaking: boolean;
   /** The live face lies over the head: the head below it waits in the pose of the portrait, so that one goes over into the other without a jump. */
   covered: boolean;
+  /** The live face comes and goes at once, so his eyelids hide it (AlivePicture.tsx). Else it bends from this picture and back into it (session/bend.ts). */
+  cut?: boolean;
   state: CallState;
 }
 
@@ -251,7 +253,7 @@ export class Life {
     // Whose turn is it? The live face needs the pose of the portrait in time; after it the first second is calm.
     if (was && (now.covered !== was.covered || talks !== talked)) {
       if (now.covered || talks) {
-        this.free.go(0, t, talks && !talked ? COMES_S : Math.min(0.35, Math.max(COMES_S, 0.35 * this.free.at)));
+        this.free.go(0, t, talks && !talked ? COMES_S : Math.max(COMES_S, 0.26 * this.free.at));
         this.calm = Infinity;
         this.dips = [];
       } else {

@@ -91,29 +91,29 @@ test("a normal answer: every picture is shown with its sound, and none is left o
   assert.equal(open, 0);
 });
 
-test("the page has a resting picture of its own: the mixed pictures are shown, and the end melts, only where his head lies on it", async () => {
-  /** The head lies so far from the resting one (parts of the width): in the first picture, in the first one that is not mixed, in the last one. */
-  const call = async (first: number | null, begins: number, ends: number) => {
-    const p = player();
+test("the page has a resting picture of its own: his face comes out of it and goes back into it, and the page hears of it when he is there", async (t) => {
+  t.mock.method(performance, "now", () => clock * 1000);
+  /** `first`, `begins`: so far lies his head from the resting one in the first picture and in the first one that is not mixed. `way`: he may be bent. `wait`: his first picture comes after so many seconds. */
+  const call = async (first: number, begins: number, way: boolean, wait = 0.4) => {
+    const p = player(), told: string[] = [], bent: number[] = [];
     p.from = MIXED_FRAMES;
-    const way = (x: number | null) => (x === null ? null : { x, y: 0 });
-    p.match = { dress: (b: Picture) => b, away: (b: Picture) => way(b instanceof Picture ? (b.k === 0 ? first : begins) : ends), dispose() {} } as unknown as Match;
-    const a = await answer(p, 1, [[0, 2]], batches);
-    return { begins: a.shown[0].k, melts: "melts" in p.canvas.dataset, p };
+    p.onFace = (face) => told.push(face);
+    p.match = { dress: (b: Picture) => b, away: (b: Picture) => ({ x: b.k === 0 ? first : begins, y: 0 }), way: () => (way ? new Float32Array(2) : null), dispose() {},
+      between: (b: Picture, _: unknown, much: number) => (bent.push(much), b) } as unknown as Match;
+    const a = await answer(p, 1, [[wait, 2]], (k) => wait + batches(k)), atEnd = { begins: a.shown[0].k, comes: bent[0] === 0, goes: "melts" in p.canvas.dataset, told: told.join() };
+    bent.length = 0;
+    for (; "melts" in p.canvas.dataset && clock < 9; clock += 1 / 60) {
+      const now = waiting;
+      waiting = [];
+      now.forEach((f) => f());
+    }
+    assert.ok(bent.every((m, i) => i === 0 || m <= bent[i - 1]) && (!way || bent.at(-1) === 0), "all the way to the photo");
+    return { ...atEnd, told: `${atEnd.told}|${told.join()}` };
   };
-  const { p, ...near } = await call(0.001, 0.006, 0.01);
-  assert.deepEqual(near, { begins: 0, melts: true });
-  for (let i = 0; i < 100 && "melts" in p.canvas.dataset; i++) { // it comes to an end by the clock of the page
-    await new Promise((r) => setTimeout(r, 10));
-    const now = waiting;
-    waiting = [];
-    now.forEach((f) => f());
-  }
-  assert.ok(!("melts" in p.canvas.dataset));
-  for (const [first, begins, ends, begin, melts] of [[0.006, 0.006, 0.01, 6, true], [0.001, 0.02, 0.01, 6, true], [0.001, 0.006, 0.03, 0, false], [null, 0, 0.03, 6, false]] as const) {
-    const { p: _, ...is } = await call(first, begins, ends);
-    assert.deepEqual(is, { begins: begin, melts }, `${first}, ${begins}, ${ends}`);
-  }
+  assert.deepEqual(await call(0.001, 0.006, true), { begins: 0, comes: false, goes: true, told: "soon,on|soon,on,off" }); // he begins where the photo is
+  assert.deepEqual(await call(0.02, 0.02, true), { begins: 6, comes: true, goes: true, told: "soon,on|soon,on,off" });    // he begins elsewhere
+  assert.deepEqual(await call(0.001, 0.006, true, 0.1), { begins: 6, comes: true, goes: true, told: "soon,on|soon,on,off" }); // so soon that the listening face is not back yet
+  assert.deepEqual(await call(0.02, 0.02, false), { begins: 6, comes: false, goes: false, told: "soon,on,off|soon,on,off" }); // another picture: at once, as before
 });
 
 test("after a pause in the sound the lips are neither early nor late", async () => {
