@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from uav_backend.brain import Brain, FIXED, LEADS, MOST_WORDS, spoken
+from uav_backend.brain import AGAIN_FIXED, Brain, FIXED, LEADS, MOST_WORDS, ONCE_MORE, SAID_BEFORE, TROUBLE, WAYS, spoken
 from uav_backend.knowledge import Pack, plain as plain_words
 from uav_backend.profiles import FOLDER, load
 from uav_backend.voices import Voiced
@@ -107,7 +107,9 @@ class TestBrain(unittest.TestCase):
         return Brain(self.profiles[who], [self.pack], **kw)
 
     def check_said(self, brain, said, question=""):
-        """No number, code or sentence that is not on an approved card; short enough."""
+        """No number, code or sentence that is not on an approved card; short enough. "Once more:" before an answer that was given already does not count."""
+        if said.sentences and said.sentences[0] in SAID_BEFORE:
+            said = replace(said, sentences=said.sentences[1:])
         text = said.text
         find = lambda x: {n.rstrip(".") for n in re.findall(r"[\w@+./-]*\d[\w@+./-]*", x)}  # noqa: E731
         self.assertLessEqual(find(text), find(" ".join(f"{c['say']} {c['value']} {c['variant']}" for c in self.approved)), (question, text))
@@ -323,9 +325,86 @@ class TestBrain(unittest.TestCase):
         """The free plan of the model has few requests a day: what is always asked is answered at once and by the rules."""
         for question, part in (("How are you today?", "doing well"), ("Hello Jarvis, how are you?", "doing well"), ("Nice to meet you", "nice to talk"), ("Can I ask you a question?", "please ask"), ("Very good.", "Thank you")):
             said = self.brain().decide(question)
-            self.assertEqual((said.lane, said.why), ("talk", "chat"), question)
-            self.assertIn(part, said.text)
+            self.assertEqual(said.lane, "talk", question)
+            self.assertIn(said.text, WAYS[said.why], question)
+            self.assertTrue(any(part.lower() in way.lower() for way in WAYS[said.why]), question)
         self.assertIn("I am Jarvis", self.brain("eitan").decide("What is your name?").text)
+
+    def test_nothing_twice_in_the_same_words(self):
+        brain = self.brain()
+        for ask in (("Hello.", "Hi there."), ("How are you?", "And how are you today?", "How are you doing?"), ("Thank you.", "Thanks a lot.", "Thank you very much."), ("Okay.", "All right.", "Got it."), ("Can you hear me?", "Hello, can you hear me?"),
+                    ("Goodbye.", "Bye.", "Okay, bye."), ("One minute please.", "Just a second."), ("No, thank you.", "No."), ("How much is the Corvane?", "And what does it cost?", "What is the price?"),
+                    ("How many employees do you have?", "What is your turnover?", "Do you have a warranty?", "Do you have a job for me?"), ("Is it in stock?", "Do you have it in stock?")):
+            said = [brain.decide(x) for x in ask]
+            self.assertEqual(len({x.text for x in said}), len(ask), ask)
+            for x in said:
+                self.assertTrue(x.sentences and x.lane in ("talk", "fixed"), (ask, x))
+
+    def test_a_refusal_in_other_words_says_no_more(self):
+        for why, ways in AGAIN_FIXED.items():
+            for way in ways:
+                self.assertRegex(way, r"\b(?:cannot|do not|would rather not|not on my cards|only|question for the medical staff)\b", way)
+                self.assertFalse(re.search(r"\d|\b(?:tomorrow|soon|today|will|promise|guarantee)\b", way), way)
+        brain = self.brain()
+        texts = [brain.decide(q).text for q in ("How many employees do you have?", "What is your turnover?", "Do you have a warranty?", "Do you do franchise?")]
+        self.assertTrue(all(brain.company in t for t in texts))  # each time the right team
+        self.assertIn("+00-1234567890", texts[0])
+
+    def test_an_answer_that_was_given_already(self):
+        brain, card = self.brain(), "The shelf life of Corvane is 5 years."
+        self.assertEqual(brain.decide("What is the shelf life of Corvane?").sentences, (card,))
+        again = brain.decide("Can you repeat that please?")
+        self.assertEqual((again.why, again.sentences[1:]), ("again", (card,)))
+        self.assertIn(again.sentences[0], ONCE_MORE)
+        second = brain.decide("What is the shelf life of the Corvane?")
+        self.assertEqual((second.lane, second.sentences[1:], second.cards[0].id), ("card", (card,), "corvane.shelf_life"))
+        self.assertIn(second.sentences[0], SAID_BEFORE)
+        self.assertEqual(brain.decide("Sorry?").sentences[1:], (card,))
+        self.assertIn("I am Jarvis", self.brain().decide("What did you say?").text)  # nothing but the welcome was said so far
+
+    def test_small_words_change_nothing_of_the_talk(self):
+        for aside in ("Okay.", "Thank you.", "Hmm.", "One minute please.", "Can you hear me?", "Sorry.", "Very good."):
+            brain = self.brain()
+            brain.decide("What is the Corvane for?")
+            self.assertEqual(brain.decide(aside).lane, "talk", aside)
+            self.assertEqual([c.id for c in brain.decide("and how do I store it?").cards], ["corvane.storage"], aside)
+            brain = self.brain()
+            self.assertEqual(brain.decide("What is the shelf life?").why, "which")
+            brain.decide(aside)
+            self.assertEqual([c.id for c in brain.decide("the Drennel").cards], ["drennel.shelf_life"], aside)
+
+    def test_his_name(self):
+        for text, name in (("My name is Rahul.", "Rahul"), ("Hello, I am Meera.", "Meera"), ("Hi, this is Dr. Rao speaking.", "Dr. Rao"), ("you can call me Tom", ""), ("Call me Tom.", "Tom"), ("my name is asha", "Asha"),
+                           ("I am fine.", ""), ("I am Indian.", ""), ("Call me back.", ""), ("My name is not important.", ""), ("This is great.", ""), ("Are you Jarvis?", ""), ("Hello, I am from Delhi.", "")):
+            brain = self.brain()
+            brain.decide(text)
+            self.assertEqual(brain.memory.caller, name if name else ("Tom" if "Tom" in text else ""), text)
+        brain = self.brain()
+        self.assertIn("Rahul", brain.decide("My name is Rahul.").text)
+        self.assertNotIn("Rahul", json.dumps(brain.messages("My name is Rahul and I like the rain, do you?")))  # never to the language model
+        self.assertNotIn("Rahul", brain.decide("What is the Corvane for?").text)  # rarely used
+        self.assertIn("Rahul", brain.decide("What is my name?").text)
+        self.assertIn("Rahul", brain.decide("Okay, goodbye.").text)
+        self.assertNotIn("Rahul", brain.decide("Bye.").text)
+        both = self.brain().decide("My name is Rahul, what is the shelf life of the Drennel?")
+        self.assertEqual([c.id for c in both.cards], ["drennel.shelf_life"])
+
+    def test_trouble_is_met_like_by_a_person(self):
+        said = self.brain().decide("The box of Corvane arrived damaged.")
+        self.assertEqual((said.lane, said.sentences[0]), ("fixed", TROUBLE))
+        self.assertIn("+00-1234567890", said.text)
+        self.assertTrue(self.brain().decide("My father has a fever, how much should I give him?").text.endswith(FIXED["patient"]))
+        self.assertEqual(self.brain().decide("I have a problem.").why, "trouble")
+
+    def test_a_goodbye_gets_a_goodbye(self):
+        for text in ("Bye.", "Okay, thank you, goodbye.", "That is all, thank you.", "See you.", "Have a nice day!", "I have to go."):
+            self.assertEqual(self.brain().decide(text).text, self.profiles["eitan"].goodbye, text)
+
+    def test_sofia_keeps_her_words(self):
+        brain = self.brain(varied=False)
+        for _ in range(2):
+            self.assertEqual(brain.decide("What is the shelf life of Corvane?").sentences, ("The shelf life of Corvane is 5 years.",))
+            self.assertEqual(brain.decide("How much is it?").text, FIXED["price"].format(company=brain.company))
 
     def test_how_it_helps_is_what_it_is_for(self):
         for question, card in (("How can the Drennel help my team?", "drennel.use"), ("How will the Morra gloves help us?", "morra.use")):
@@ -436,15 +515,22 @@ class TestBrain(unittest.TestCase):
         self.assertFalse(brain.guard("They have many customers.", "Cats sleep for most of the day."))
 
     def test_listening_words(self):
-        brain, before, heard = self.brain(), "", set()
-        for i in range(200):
-            word = brain.lead(("why is the sky so blue", "can you tell me a joke")[i % 3 == 0])
-            self.assertTrue(word)
-            self.assertNotEqual(word, before)
-            before = word
-            heard.add(word)
-        self.assertEqual(heard, {x for words in LEADS.values() for x in words})
-        self.assertEqual(brain.lead("yes"), "")
+        """Each avatar in its own way, never the same twice in a row, and nothing that promises an answer."""
+        for who in ("eitan", "nancy"):
+            brain, before, heard = self.brain(who), "", set()
+            for i in range(200):
+                word = brain.lead(("Why is the sky so blue?", "can you tell me a joke", "Okay, tell me about the moon")[i % 3])
+                self.assertTrue(word)
+                self.assertNotEqual(word, before)
+                before = word
+                heard.add(word)
+            self.assertEqual(heard, set(self.profiles[who].leads))
+            self.assertFalse(re.search(r"\b(?:sure|of course|yes|certainly|gladly)\b", " ".join(heard), re.I))
+            self.assertLessEqual(heard, set(brain.fixed_lines()))
+            for none in ("yes", "What is it?", "I went to the market yesterday.", "We already have a supplier."):
+                self.assertEqual(brain.lead(none), "", none)
+        self.assertNotEqual(*(set(self.profiles[who].leads) for who in ("eitan", "nancy")))
+        self.assertTrue(LEADS)
 
     def test_the_model_fails(self):
         def broken():
