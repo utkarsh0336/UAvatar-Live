@@ -76,7 +76,7 @@ def build(folder: Path = FOLDER) -> dict:
                 results[f"{avatar}/{voice}"] = {
                     "right_lines": sum(o["right"] for o in own), "of": len(own), "understood": round(statistics.mean(o["understood"] for o in own), 3), "names_wrong": [n for o in own for n in o["names_wrong"]],
                     "hertz": statistics.median(o["hertz"] for o in own), "moves": round(statistics.mean(o["moves"] for o in own), 1), "words_a_second": round(statistics.mean(o["words_a_second"] for o in own), 2),
-                    "work_for_a_second": round(sum(o["took"] for o in own) / sum(o["seconds"] for o in own), 3) if all("took" in o for o in own) else None,
+                    "work_for_a_second": round(sum(o["took"] for o in own) / sum(o["seconds"] for o in own), 3) if all("took" in o for o in own) else made.get("first", {}).get("middle", {}).get("share"),
                     "about": made.get("about"), "first": made.get("first", {}).get("middle") or (round(statistics.median(firsts), 3) if firsts else None)}
     mark = hashlib.sha256(json.dumps([taken, rows], sort_keys=True).encode()).hexdigest()
     dice = random.Random(mark)
