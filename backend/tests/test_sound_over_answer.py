@@ -96,6 +96,18 @@ class SoundOverAnswer(unittest.TestCase):
         self.assertTrue(self.until(self.turn.cancel.is_set, 2.0))  # while the caller still speaks
         self.assertIn("interrupt", self.kinds())
 
+    def test_a_glance_never_cuts_the_welcome(self):
+        """The welcome says that he is an AI avatar: "sorry?" or "no" over it does not end it."""
+        class Quick(Ear):
+            def glance(self, pcm):
+                return "Stop.", 0.0
+        self.conv.stt, self.turn.fallback = Quick(), "local_greeting"
+        self.begins("Stop.")
+        self.assertFalse(self.conv._glance(self.turn))
+        self.assertIs(self.conv.turn, self.turn)
+        self.turn.fallback = None
+        self.assertTrue(self.conv._glance(self.turn))
+
     def test_words_before_he_is_heard_belong_to_the_question(self):
         del self.turn.m["playback_started"]
         self.begins("and the ten millilitre one")

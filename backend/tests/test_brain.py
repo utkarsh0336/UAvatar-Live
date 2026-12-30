@@ -627,6 +627,32 @@ class TestBrain(unittest.TestCase):
             self.assertEqual(spoken(written), said)
         self.assertIn(spoken("It holds 10 ml."), ("It holds 10 ml.", "It holds 10 millilitres."))  # the unit may be read out, the number stays whole
 
+    def test_somebody_who_is_ill_is_not_sent_to_the_company(self):
+        for text in ("I have trouble breathing.", "My father can't breathe!", "I have a pain in my chest.", "I have a problem, I took too many tablets."):
+            said = self.brain("eitan").decide(text)
+            self.assertEqual(said.why, "urgent", (text, said.text))
+        for text in ("I have a problem with my chest.", "Something is wrong with me, it is a problem.", "My son has a problem with his leg."):
+            said = self.brain("eitan").decide(text)
+            self.assertNotEqual(said.why, "report", (text, said.text))
+            self.assertNotIn("team", said.text)
+        for text in ("Thank you, bye, my wife is bleeding.", "Take care, my wife is bleeding."):
+            self.assertNotEqual(self.brain("eitan").decide(text).why, "bye", text)
+        said = self.brain("eitan").decide("We had a problem last week. A glove was torn, and one of our nurses is really upset.")
+        self.assertEqual(said.why, "report", said.text)
+
+    def test_are_you_human_is_never_passed_over(self):
+        for text in ("Pardon, are you a human?", "Bye, are you a real person?", "Sorry, are you a real human?"):
+            brain = self.brain("eitan")
+            brain.decide("Is the Corvane sterile?")
+            self.assertIn("AI avatar", brain.decide(text).text, text)
+
+    def test_the_name_of_the_caller_stays_here(self):
+        brain = self.brain("nancy")
+        text = "My name is Rahul, why is the sky blue?"
+        self.assertEqual(brain.decide(text).lane, "free")
+        list(brain.free(text, iter([HARMLESS[1]])))
+        self.assertNotIn("Rahul", json.dumps(brain.messages("And why is it red in the evening?")))
+
     def test_what_the_language_model_sees(self):
         brain = self.brain("nancy")
         self.assertIn("Zebulon", brain.profile.welcome("Zebulon"))

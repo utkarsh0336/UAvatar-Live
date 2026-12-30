@@ -37,6 +37,21 @@ The same call was filmed before and after: made-up caller, real ear, real voice,
 | His face is sharper while he speaks than while he listens | smaller than before, not gone |
 | The mouth begins about 0.2 s after the sound (0.35 s before) | the first six pictures are mixed with the listening face; not mixed where both lie the same |
 
+## A second look at the code
+
+A separate reviewer read the whole branch before it goes anywhere. Nothing in it starts or keeps a rented GPU, no key, number or private file is in it. Six faults were found, all repaired with tests:
+
+| Fault | Now |
+|---|---|
+| "I have trouble breathing" was sent to the company's telephone number | the emergency sentence; for other troubles of the body: the medical staff |
+| "Bye, my wife is bleeding" got a goodbye | the medical staff |
+| "Pardon, are you a human?" repeated the last answer | "I am an AI avatar" |
+| An answer that he spoke over before its first sound counted as given | it is given again in full, with the telephone number |
+| The name of the caller stood in the history for the language model | taken out |
+| "Sorry?" over the welcome could cut it before the words "AI avatar" | the welcome is never cut by the quick ear |
+
+Also: a line said just before the caller hangs up starts no answer any more, and three threads cannot end a call by reading the same field.
+
 ## How it works
 
 - `frontend/src/visit/cues.ts`: the page hears the caller itself and tells the face: he speaks, he pauses, he is loud, what mood his words have.

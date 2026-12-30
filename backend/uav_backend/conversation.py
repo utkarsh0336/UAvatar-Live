@@ -699,7 +699,7 @@ class Conversation:
         """One turn by the core: a card, a fixed sentence, or at most two guarded sentences of the language model."""
         from .brain import spoken
         from .costs import answered
-        if self.brain_before and self.brain_before[0].chunks_sent == 0:
+        if self.brain_before and (self.brain_before[0].chunks_sent == 0 or self.brain_before[0].m.get("outcome") == "merged_into_next"):
             self.brain.memory = self.brain_before[1]  # he went on speaking: that answer was never heard
         self.brain_before = (turn, self.brain.memory)
         self.brain.memory = replace(self.brain.memory, free=list(self.brain.memory.free))
@@ -999,10 +999,11 @@ class Conversation:
                 self.on_speech_pause(ev.sample, ev.voiced_ms, ev.level_db)
             elif ev.kind == "speech_resume":
                 self.drop_speculative()
-        if self.barge_hold and self.brain and self.vad.silent_run >= GLANCE_AFTER and self.glanced != self.vad.last_voiced_end:
+        hold = self.barge_hold  # once: other threads put it back to None
+        if hold and self.brain and self.vad.silent_run >= GLANCE_AFTER and self.glanced != self.vad.last_voiced_end:
             self.glanced = self.vad.last_voiced_end
-            if self.glanced - self.barge_hold[1] < GLANCE_MOST_S * 16000:
-                threading.Thread(target=self._glance, args=(self.barge_hold[0],), daemon=True).start()
+            if self.glanced - hold[1] < GLANCE_MOST_S * 16000:
+                threading.Thread(target=self._glance, args=(hold[0],), daemon=True).start()
         self.hear_ahead()
 
     def hear_ahead(self) -> None:
@@ -1063,7 +1064,7 @@ class Conversation:
     def _glance(self, turn: Turn) -> bool:
         """A quick look at the sound so far, only for "stop", "wait" and "no": they stop him without waiting for the end of the line. Everything else is decided as before."""
         look, start = getattr(self.stt, "glance", None), self.utter_start_sample
-        if look is None or start is None or "playback_started" not in turn.m:
+        if look is None or start is None or turn.fallback == "local_greeting" or "playback_started" not in turn.m:
             return False
         try:
             text, sure = look(self.utterance(start, self.samples_in))
@@ -1309,7 +1310,7 @@ class Conversation:
     def start_turn(self, utter: np.ndarray, t_speech_end: float, voiced_ms: int = 0,
                    spec_sample: int | None = None, level_db: float | None = None) -> None:
         with self.lock:
-            if self.leaving:
+            if self.leaving or self.closed:  # nobody is there any more
                 return
             self.turn_seq += 1
             turn = Turn(self.turn_seq)

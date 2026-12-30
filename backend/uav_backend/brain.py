@@ -79,6 +79,7 @@ TELL_THEM = ("Please tell the {company} team directly.", "The {company} team sho
 _HELPLESS = re.compile(r"\b(?:what|how) (?:should|shall|can|do|could|must) (?:i|we) do(?: now| about it| about this| then)?\b|\bwhat now\b|\b(?:can|could|will) (?:you|somebody|anybody) (?:please )?(?:help|do something)(?: me| us| about it| about this)?\b|\bdo something\b")
 _ASKS_FOR = re.compile(r"\b(?:do|does|did|can|could|will|would|have|are|is) (?:you|it|they|there|the|this|that|these|your)\b|\b(?:what|which|whose|whom|how|why|where)\b|\b(?:tell|show|give|send|explain|recommend|suggest)\b|\b(?:need|looking for|searching for|interested in|want|would like)\b(?! to (?:complain|make a complaint|report))")
 _HURT = re.compile(r"\b(?:pricked|stabbed|injur\w+|hurt|accident|bleeding|cut (?:himself|herself|myself|(?:his|her|my) \w+))\b")
+_BODY = re.compile(r"\b(?:breath\w*|(?:my|his|her) (?:\w+ )?(?:chest|heart|lungs?|kidneys?|stomach|throat|blood|skin|eyes?|arms?|hands?|legs?|foot|feet|head|back|neck)|dizzy|faint\w*|swollen|infect\w*|tablets?|pills?|wrong with me)\b")
 _DEATH = re.compile(r"\b(?:died|passed away|funeral|is dead)\b")
 _GRIEF = re.compile(r"\b(?:died|dead|dying|passed away|funeral|sad|lonely|alone|depressed|ill|sick|unwell|hospital|cancer|lost (?:my|our)|bad news|heart ?broken|tired|exhausted|stressed|worried|scared|afraid)\b")
 _COMPLAINT = re.compile(r"\b(?:problems?|issues?|trouble|complain\w*|nobody|no one|wrong|late|delayed|broken?|damaged|defective|leak\w*|faulty|expired|missing|torn|dirty|cracked|crash\w*|work(?:s|ing|ed)?|arrived?|deliver\w*|order(?:s|ed)?|service|support|quality|emails?|calls?|called|bills?|invoices?|payments?|money|staff|team|company|you|your)\b")
@@ -519,14 +520,16 @@ class Brain:
     def _small(self, text: str) -> Said | None:
         """Small talk by the caller's whole line: `bare` takes the words around a question away, and here there is no question."""
         m, t = self.memory, plain(english(text))
-        if m.offer and (_YES.match(t) or _NO.match(t)):
-            return None
+        if m.offer and (_YES.match(t) or _NO.match(t)) or _IDENTITY.search(t):
+            return None  # "pardon, are you a human?" is answered, never passed over
         if _AGAIN.search(t) and len(t.split()) <= 10 or re.fullmatch(r"(?:sorry|what|pardon|huh|excuse me)", t) and "?" in text:
             return Said("talk", (self._way(ONCE_MORE), *(m.parts or (m.last or self.profile.welcome(),))), why="again")
         if re.fullmatch(r"(?:(?:and|so|ok|please|well) )*(?:what is|whats|what s|(?:do you )?(?:know|remember)|tell me|say) my name(?: again)?", t):
             return Said("talk", (f"You told me that your name is {m.caller}." if m.caller else "You have not told me your name yet.",), why="your_name")
         if _HELLO.match(t) and m.last and not _DAYTIME.search(t):
             return Said("talk", (), why="here")  # a "hello?" in the middle of a call: is somebody there
+        if _HURT.search(t) or _PERSON.search(t) and mood(text) == "serious":
+            return None  # "bye, my wife is bleeding"
         for why, asks in _CHAT:
             if asks.search(t):
                 return Said("talk", (), why=why)
@@ -554,7 +557,7 @@ class Brain:
     def _regret(self, text: str, said: Said) -> Said | None:
         """What a person says to that: first that he heard it, then where it can be put right. None: the language model may talk about it."""
         t, who = plain(text), self.company
-        if _HURT.search(t):
+        if _HURT.search(t) or not self.about_us(t) and (_BODY.search(t) or _PERSON.search(t)):
             return Said("fixed", (FIXED["patient"],), why="patient")  # the regret comes before it in _in_other_words
         if said.lane == "free" and _GRIEF.search(t) and not re.search(r"\byou\w*\b", t):
             return Said("talk", (self._way(WAYS["sad"]),), why="heard")
@@ -642,7 +645,7 @@ class Brain:
             return Said("fixed", (p.identity.replace("I am an ", f"I am {p.name}, an ", 1),), why="identity")
         if is_identity_question(text) or _IDENTITY.search(t):
             return Said("fixed", (p.identity,), why="identity")
-        if _BYE.search(t) and len(t.split()) <= 9:
+        if _BYE.search(t) and len(t.split()) <= 9 and not _HURT.search(t):
             return Said("talk", (p.goodbye,), why="bye")
         if _THANKS.match(t):
             return Said("talk", why="thanks")
@@ -1824,7 +1827,7 @@ class Brain:
             given.append(out)
             yield out
         else:
-            self.memory.free += [{"role": "user", "content": text[:500]}, {"role": "assistant", "content": " ".join(given)}]
+            self.memory.free += [{"role": "user", "content": (self._his_name(text)[1] or text)[:500]}, {"role": "assistant", "content": " ".join(given)}]
         self.memory.last, self.memory.parts = " ".join(given), tuple(given)
 
     def without_model(self) -> str:
