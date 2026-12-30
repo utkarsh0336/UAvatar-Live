@@ -189,8 +189,8 @@ class Speech(socketserver.StreamRequestHandler):
                 if typ == b"P":
                     tx(b"P", json.dumps({"device": "stand-in"}).encode())
                 elif typ == b"H":
-                    tx(b"H", p[:4] + json.dumps({"voice": json.loads(p[4:]).get("voice")}).encode())
-                elif typ == b"S":
+                    tx(b"H", p[:4] + json.dumps({"voice": json.loads(p[4:]).get("voice"), "ahead": True}).encode())
+                elif typ in (b"S", b"R"):
                     time.sleep(self.EAR_S)
                     said = Ear().transcribe(p[4:], 16000)
                     tx(b"T", p[:4] + json.dumps({"text": said.text, "avg_logprob": said.avg_logprob, "compression_ratio": said.compression_ratio, "no_speech_prob": said.no_speech_prob}).encode())

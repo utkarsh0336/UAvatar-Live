@@ -8,6 +8,7 @@ Failure recovery: any error or timeout on the pod falls back to the local CPU mo
 from __future__ import annotations
 
 import json
+import select
 import socket
 import struct
 import threading
@@ -48,6 +49,7 @@ class _Conn:
         self.addr, self.timeout = (host, port), timeout
         self.sock: socket.socket | None = None
         self.lock = threading.Lock()
+        self.sending = threading.Lock()  # one message at a time; `lock` is held until an answer is there
         self.over = False  # the call ended while something was under way
         self.rid = 0
 
@@ -92,11 +94,14 @@ class _Conn:
             self.close_locked()
             raise
 
+    def tell(self, typ: bytes, body: bytes) -> None:
+        with self.sending:
+            self.sock.sendall(struct.pack("<I", len(body) + 1) + typ + body)
+
     def _head(self, typ: bytes, payload: bytes) -> tuple[bytes, int]:
         """A request, until its answer begins. -> the type of the answer, and how many bytes of it follow"""
         self.rid += 1
-        body = struct.pack("<I", self.rid) + payload
-        self.sock.sendall(struct.pack("<I", len(body) + 1) + typ + body)
+        self.tell(typ, struct.pack("<I", self.rid) + payload)
         while True:
             n, rtyp = struct.unpack("<Ic", self._rx(5))
             if rtyp == b"P":
@@ -205,11 +210,51 @@ class _Remote:
 class RemoteSTT(_Remote):
     def __init__(self, port: int, fallback, log=print, max_failures: int = 2, timeout: float = 6.0, hints: str = ""):
         super().__init__(port, fallback, log, max_failures, timeout, {"hints": hints} if hints else None)
+        self.there = (-1, bytearray(), None)  # the caller's present line, what the worker has of it, and over which connection it went
+
+    @property
+    def takes_ahead(self) -> bool:
+        return self.enabled and self.conn.sock is not None and bool((self.conn.first_said or {}).get("ahead"))
+
+    def ahead(self, line: int, pcm16: bytes) -> bool:
+        """The caller's sound while he still speaks: when he pauses, only its last moment is still to be sent, and not a line of some seconds.
+        Called from the thread that receives his sound, so it never waits. False: not now, the same bytes come again with the next ones."""
+        c, (at, sent, over) = self.conn, self.there
+        sock = c.sock
+        if sock is None or (line == at and over is not sock):
+            return True  # a new connection in the middle of a line: this line is sent whole
+        try:
+            if not c.sending.acquire(blocking=False):
+                return False
+            try:
+                if not select.select([], [sock], [], 0)[1]:
+                    return False  # a slow line: his sound must not wait for it
+                body = struct.pack("<I", line & 0xFFFFFFFF) + pcm16
+                sock.sendall(struct.pack("<I", len(body) + 1) + b"U" + body)
+            finally:
+                c.sending.release()
+        except (OSError, ValueError):  # closed in this moment; half a message may be under way, so the next request opens the line anew
+            c.close(over=c.over)
+            return True
+        if line != at:
+            self.there = (line, bytearray(pcm16), sock)
+        else:
+            sent += pcm16
+        return True
+
+    def _ask(self, pcm16: bytes) -> tuple[bytes, bytes]:
+        line, sent, sock = self.there
+        k = min(len(sent), len(pcm16))
+        if k and sock is self.conn.sock and sent[:k] == pcm16[:k]:
+            typ, p = self.conn.call(b"R", struct.pack("<II", line & 0xFFFFFFFF, k) + pcm16[k:])
+            if typ == b"T":
+                return typ, p  # else the worker has begun another line, or the connection is a new one
+        return self.conn.call(b"S", pcm16)
 
     def transcribe(self, pcm16: bytes, sample_rate: int) -> Transcript:
         if self.enabled and sample_rate == 16000:
             try:
-                typ, p = self.conn.call(b"S", pcm16)
+                typ, p = self._ask(pcm16)
                 if typ == b"T":
                     d = json.loads(p)
                     self.last_ms, self.used_remote, self.failures = d.get("ms"), True, 0
@@ -272,7 +317,9 @@ class RemoteTTS(_Remote):
                     return
                 self._failed("TTS", e)
         self.used_remote = False
-        yield self.fallback.synthesize(text)[sum(map(len, done)):]  # the same voice: from where the line broke
+        rest = self.fallback.synthesize(text)[sum(map(len, done)):]  # the same voice: from where the line broke
+        if len(rest):
+            yield rest
 
 
 def probe(port: int, timeout: float = 3.0) -> bool:

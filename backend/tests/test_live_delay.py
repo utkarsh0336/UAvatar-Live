@@ -16,6 +16,7 @@ from uav_backend.avatar import resample_24k_to_16k
 from uav_backend.conversation import Turn
 from uav_backend.live_avatar import StreamingAvatarClient
 from uav_backend.remote_speech import RemoteSTT, RemoteTTS
+from uav_backend.speech import Transcript
 from uav_backend.voices import Voiced
 
 from .live_net_server import Slow
@@ -117,9 +118,101 @@ class Laid(unittest.TestCase):
         end = time.time() + 5
         while s.conn.first_said is None and time.time() < end:
             time.sleep(0.01)
-        self.assertEqual((len(self.opened), s.conn.first_said), (1, {"voice": "af_heart"}))
+        self.assertEqual((len(self.opened), s.conn.first_said), (1, {"voice": "af_heart", "ahead": True}))
         self.assertEqual(s.transcribe(b"\0\0" * 160, 16000).text, "hello")
         self.assertEqual((len(self.opened), self.ear.heard), (1, ["Suction Catheter."]))
+
+    def test_the_ear_has_his_words_before_he_pauses(self):
+        heard = []
+        self.ear.transcribe = lambda pcm, rate, hints="": heard.append(pcm) or Transcript("hello")
+        s = RemoteSTT(self.port, Ear(), self.fail, hints="A name.")
+        self.addCleanup(s.close)
+        s.conn.begin()
+        self.assertTrue(s.takes_ahead)
+        line = np.random.default_rng(1).integers(-9000, 9000, 16000 * 3, "<i2").tobytes()
+        asked, call = [], s.conn.call
+        s.conn.call = lambda typ, p: asked.append((typ, len(p))) or call(typ, p)
+        for at in range(0, 64000, 3200):
+            self.assertTrue(s.ahead(100, line[at:at + 3200]))
+        s.transcribe(line[:70000], 16000)     # a pause: the rest comes with the question
+        s.transcribe(line[:60000], 16000)     # fewer than were sent
+        self.assertTrue(s.ahead(100, line[64000:67200]))  # he goes on
+        s.transcribe(line, 16000)
+        s.ahead(200, line[:3200])             # another line of his
+        s.transcribe(line[:9600], 16000)
+        s.transcribe(line[2:9602], 16000)     # not that sound
+        s.there = (300, *s.there[1:])         # the worker does not have what we think: it is sent whole
+        s.transcribe(line[:9600], 16000)
+        self.assertEqual(heard, [line[:70000], line[:60000], line, line[:9600], line[2:9602], line[:9600]])
+        self.assertEqual(asked, [(b"R", 6008), (b"R", 8), (b"R", 96000 - 67200 + 8), (b"R", 6408), (b"S", 9600), (b"R", 6408), (b"S", 9600)])
+
+    def test_his_sound_never_waits_for_the_line(self):
+        def stuck(c):  # says hello and takes nothing more
+            self.addCleanup(c.close)
+            n = struct.unpack("<I", c.recv(4))[0]
+            body = c.recv(n)
+            out = b"H" + body[1:5] + b'{"ahead": true}'
+            c.sendall(struct.pack("<I", len(out)) + out)
+        s = RemoteSTT(accept(self, stuck), Ear(), self.fail, hints="A name.")
+        self.addCleanup(s.close)
+        s.conn.begin()
+        slowest, took = 0.0, []
+        for _ in range(3000):
+            began = time.perf_counter()
+            took.append(s.ahead(1, bytes(3200)))
+            slowest = max(slowest, time.perf_counter() - began)
+        self.assertFalse(took[-1])
+        self.assertLess(slowest, 0.5)
+        self.assertEqual(len(s.there[1]), 3200 * sum(took))
+
+    def test_an_older_worker_gets_the_question_whole(self):
+        s = RemoteSTT(self.port, Ear(), self.fail)  # no hello: nothing is known of it
+        self.addCleanup(s.close)
+        s.conn.begin()
+        self.assertFalse(s.takes_ahead)
+        self.assertEqual(s.transcribe(b"\0\0" * 160, 16000).text, "hello")
+
+    def test_a_sentence_in_pieces(self):
+        wave = (0.4 * np.sin(np.arange(24000 * 6) * 0.03) * (np.arange(24000 * 6) % 24000 > 2400)).astype(np.float32)
+        self.far.synthesize_styled = lambda text, voice="": (wave[:{"long": None, "short": 24000}.get(text)], 0.0)
+        here = Voiced(self.near, "am_michael", frozenset({"long"}))
+        t = self.tts("am_michael", here)
+        pieces = list(t.pieces("long"))
+        sizes = [len(p) for p in pieces]
+        self.assertGreater(len(sizes), 2)
+        self.assertGreaterEqual(sizes[0], 28 * 960)  # the face begins with 28 pictures
+        self.assertLess(sizes[0], 1.36 * 24000)
+        np.testing.assert_allclose(np.concatenate(pieces), wave, atol=1e-3)
+        self.assertLess(max(abs(p[-1]) for p in pieces[:-1]), 0.05)  # cut where it is quiet
+        self.assertIn("long", here.kept)  # a card: the second time it lies ready here
+        self.assertEqual([len(p) for p in t.pieces("short")], [24000])
+        self.assertNotIn("short", here.kept)
+        here.kept.clear()
+        left = t.pieces("long")
+        next(left)
+        left.close()  # the caller went on: the next sentence comes over the same line
+        self.assertEqual((len(t.synthesize("short")), len(self.opened), t.failures), (24000, 1, 0))
+
+    def test_the_line_breaks_in_the_middle_of_a_sentence(self):
+        wave = np.arange(24000 * 6, dtype=np.float32) / (24000 * 6)
+
+        def half(c):
+            def run():
+                for _ in range(2):
+                    n = struct.unpack("<I", self.w.rx(c, 4))[0]
+                    body = self.w.rx(c, n)
+                    if body[:1] == b"H":
+                        out = b"H" + body[1:5] + b'{"voice": "am_michael"}'
+                        c.sendall(struct.pack("<I", len(out)) + out)
+                sound = (wave * 32767).astype("<i2").tobytes()
+                c.sendall(struct.pack("<I", 13 + len(sound)) + b"W" + body[1:5] + struct.pack("<If", 24000, 1.0) + sound[:120000])
+                c.close()
+            threading.Thread(target=run, daemon=True).start()
+        self.near.synthesize = lambda text: wave
+        t = RemoteTTS(accept(self, half), self.near, lambda *a: None, voice="am_michael")
+        self.addCleanup(t.close)
+        np.testing.assert_allclose(t.synthesize("long"), wave, atol=1e-3)  # nothing twice, nothing left out
+        self.assertEqual(t.failures, 1)
 
     def test_the_end_of_a_call_waits_for_nothing(self):
         """The GPU ends after these lines are closed, so an answer that is still being made must not hold it."""
@@ -144,6 +237,51 @@ class Laid(unittest.TestCase):
         s.open_early()
         time.sleep(0.1)
         self.assertEqual((s.failures, s.enabled), (0, True))
+
+
+class Early(unittest.TestCase):
+    """The face draws before it is sure that the caller has finished, and nobody hears or sees it before that."""
+
+    def begin(self, can_hold=True):
+        did = []
+        *_, conv = in_video(SimpleNamespace(close=lambda *_: None, heartbeat=lambda *_: None))
+        note = lambda name: lambda *a, **k: did.append((name, a[0], *(["hold"] if k.get("hold") else [])))  # noqa: E731
+        conv.avatar = conv.live_avatar = SimpleNamespace(hello={"fake": True}, name="fake", can_hold=can_hold, close=lambda: None,
+                                                         **{n: note(n) for n in ("begin_turn", "push_audio", "go", "end_turn", "cancel")})
+        sent, send = [], conv.ws.send_bytes
+        conv.ws.send_bytes = lambda b: (did.append(("sound", 0)), sent.append(b), send(b))
+        with conv.lock:
+            conv.turn_seq += 1
+            turn = conv.turn = Turn(conv.turn_seq)
+        turn.committed.clear()
+        turn.m["spec_started"] = time.perf_counter()
+        t = threading.Thread(target=conv.speak_stream, args=(turn, None), kwargs={"sentences": iter(["One.", "Two."])}, daemon=True)
+        t.start()
+        time.sleep(0.3)
+        return conv, turn, t, did
+
+    def test_held_until_the_end_of_his_words(self):
+        conv, turn, t, did = self.begin()
+        n = turn.turn_id
+        self.assertEqual(did, [("begin_turn", n, "hold"), ("push_audio", n)])
+        conv.commit(turn)
+        t.join(5)
+        self.assertEqual([d for d in did if d[0] != "sound"], [("begin_turn", n, "hold"), ("push_audio", n), ("go", n), ("push_audio", n), ("end_turn", n)])
+        self.assertEqual(sum(d[0] == "sound" for d in did), 2)
+
+    def test_dropped_when_he_goes_on(self):
+        conv, turn, t, did = self.begin()
+        conv.drop_speculative()
+        t.join(5)
+        self.assertEqual({d[0] for d in did}, {"begin_turn", "push_audio", "cancel"})
+        self.assertEqual(did[-1], ("cancel", turn.turn_id))
+
+    def test_an_older_face_server_as_before(self):
+        conv, turn, t, did = self.begin(can_hold=False)
+        self.assertEqual(did, [])
+        conv.commit(turn)
+        t.join(5)
+        self.assertEqual([d for d in did if d[0] != "sound"][:2], [("begin_turn", turn.turn_id), ("push_audio", turn.turn_id)])
 
 
 class Lead(unittest.TestCase):

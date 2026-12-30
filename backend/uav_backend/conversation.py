@@ -239,6 +239,7 @@ class Conversation:
         # Caller audio of a turn cancelled before Nancy said anything (the caller kept talking after a
         # pause): it is transcribed again together with the next utterance, so no words are lost.
         self.carry_audio: tuple[np.ndarray, int] | None = None
+        self.sent_ahead = 0  # up to this sample the ear at the GPU has the line that he is saying
         self.spec_dropped = 0  # speculative turns dropped because the caller kept talking
         self.presence_sent: str | None = None
         self.closed = False
@@ -957,6 +958,18 @@ class Conversation:
                 self.on_speech_pause(ev.sample, ev.voiced_ms, ev.level_db)
             elif ev.kind == "speech_resume":
                 self.drop_speculative()
+        self.hear_ahead()
+
+    def hear_ahead(self) -> None:
+        """The ear at the GPU gets his words while he still says them (remote_speech.py)."""
+        start = self.utter_start_sample
+        if start is None or not getattr(self.stt, "takes_ahead", False):
+            return
+        begun = max(self.sent_ahead, start)
+        if self.samples_in - begun >= 1600:  # a tenth of a second
+            sound = np.concatenate(list(self.audio))[begun - self.audio_start_sample:]
+            if self.stt.ahead(start, (np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes()):
+                self.sent_ahead = begun + len(sound)
 
     def voice_idle(self, seconds: float) -> None:
         """Sentences are laid ready beside the call (voices.py) only while the avatar speaks, so that they never slow down an answer."""
@@ -1719,6 +1732,8 @@ class Conversation:
                 early.begin_turn(turn.turn_id, turn.emotion, hold=True)
                 early.push_audio(turn.turn_id, seq, audio, pts)
             if first and not self.await_commit(turn):
+                if early:
+                    early.cancel(turn.turn_id)  # once more: the first may have come before begin_turn
                 break  # speculative turn dropped: the caller kept talking
             if early:
                 early.go(turn.turn_id)
