@@ -75,7 +75,11 @@ class Settle {
 class Wander {
   private v: number[];
   private at = 0;
-  constructor(private random: () => number, private every: number) {
+  private readonly random: () => number;
+  private readonly every: number; // seconds from place to place
+  constructor(random: () => number, every: number) {
+    this.random = random;
+    this.every = every;
     this.v = [0, 0, 0, 0].map(() => random() * 2 - 1);
     this.at = random();
   }
@@ -127,10 +131,10 @@ export class Life {
   private away = false;
   private nextLook = 0;
   private tiny = { x: 0, y: 0, next: 0 };
-  private thought = -1;
+  private thoughts: number[] = [];
   private thinks = false;
 
-  private blink = { start: Infinity, close: 0.08, shut: 0.04, open: 0.2, size: 1 };
+  private blink = { start: -1e9, close: 0.08, shut: 0.04, open: 0.2, size: 1 };
   private nextBlink = 0;
   private hands = [0, 1].map(() => ({ roll: new Settle(), x: new Settle(), y: new Settle(), next: 0 }));
   private readonly random: () => number;
@@ -154,7 +158,7 @@ export class Life {
   private lidsDown(t: number, slow = 1): void {
     if (t < this.blink.start + this.blink.close + this.blink.shut + this.blink.open) return;
     this.blink = { start: t, close: this.between(0.07, 0.1) * slow, shut: this.between(0.025, 0.05) * slow, open: this.between(0.16, 0.26) * slow, size: this.random() < 0.15 ? this.between(0.75, 0.9) : 1 };
-    this.nextBlink = t + this.gap(4.5, 0.45, 1.3, 11);
+    this.nextBlink = t + this.gap(8.4, 0.45, 1.4, 16);
   }
 
   private lookTo(x: number, y: number, t: number): void {
@@ -218,9 +222,8 @@ export class Life {
   private think(t: number): void {
     const { between } = this;
     const ways: [number, number][] = [[0.62, 0.42], [-0.62, 0.42], [0.55, -0.6], [-0.55, -0.6], [0.12, -0.85], [-0.85, 0.05]];
-    let i = Math.floor(this.random() * ways.length);
-    if (i === this.thought) i = (i + 1 + Math.floor(this.random() * (ways.length - 1))) % ways.length;
-    this.thought = i;
+    const open = ways.map((_, i) => i).filter((i) => !this.thoughts.includes(i)), i = open[Math.floor(this.random() * open.length)];
+    this.thoughts = [...this.thoughts, i].slice(-3);
     const [x, y] = ways[i], hold = between(0.6, 1.2), k = between(0.8, 1.15);
     this.lookTo(clamp(x * k, -1, 1), clamp(y * k, -1, 1), t);
     this.away = true;
