@@ -106,6 +106,13 @@ class TestBrain(unittest.TestCase):
     def brain(self, who="eitan", **kw):
         return Brain(self.profiles[who], [self.pack], **kw)
 
+    def test_thanks_need_no_language_model(self):
+        for line in ("Thank you, that is very helpful.", "Thank you, that's very helpful.", "Thank you. That was helpful!", "Thanks, Jarvis, that is great.", "Thanks a lot, that helps.", "Thank you, you have been very kind."):
+            with self.subTest(line):
+                self.assertEqual(("talk", "thanks"), ((said := self.brain(topics=True).decide(line)).lane, said.why))
+        self.assertNotEqual("thanks", self.brain(topics=True).decide("Thank you, that is not helpful.").why)
+        self.assertNotEqual("thanks", self.brain(topics=True).decide("Thank you, what is the shelf life of the stopcock?").why)
+
     def check_said(self, brain, said, question=""):
         """No number, code or sentence that is not on an approved card; short enough. "Once more:" before an answer that was given already does not count."""
         if said.sentences and said.sentences[0] in SAID_BEFORE:

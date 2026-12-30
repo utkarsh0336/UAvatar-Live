@@ -136,7 +136,7 @@ _USED = re.compile(r"\b(?:does|can|will|could|would) it (?:also )?(?:work|run|se
 _TOLD = re.compile(r"\btry\b|\btrial\b|\bdemo\b|\bpilot\b|\breturn\b|\bexchange\b")
 _IDENTITY = re.compile(r"\b(?:are you|am i (?:talking|speaking) (?:to|with)|is this|is that|(?:is|are) your (?:avatar|face|voice|picture))\b.*\b(?:real|human|person|machine|robot|bot|ai|computer|recording)\b|\bare you (?:\w+ ){0,3}(?:avatar|chat ?gpt|gpt|gemini|siri|alexa|claude|copilot|openai|google|doctor|nurse|teacher|girl|boy|man|woman|lady|employee)\b|^who are you$|\bwho am i (?:talking|speaking) (?:to|with)\b|^who is (?:this|speaking|there)$|^what are you$|^tell me about (?:you|yourself)$|^introduce yourself$|\bwhat is your name\b|\bwhats your name\b|\bwho (?:made|created|built|developed|programmed) you\b|\bis it (?:an? )?(?:real )?(?:human|person|robot|bot|man|woman)$|\bwhich company are you (?:from|with|in|of)\b|\b(?:from|of|in) which company are you\b")
 _BYE = re.compile(r"^(?:ok(?:ay)? |no |and |so |thanks? (?:you )?(?:for \w+(?: \w+)? )?|thank you (?:very much |so much )?(?:for \w+(?: \w+)? )?|well |alright |all right )*(?:good ?bye|bye(?: bye)?|see you(?: later)?|have a (?:nice|good|great|lovely) (?:day|evening|weekend)|that(?:s| is| was) (?:all|it)(?: for (?:now|today))?|take care|i (?:have to|must) (?:go|leave)(?: now)?)\b")
-_THANKS = re.compile(r"^(?:ok(?:ay)? |great |perfect )*(?:thanks|thank you)(?: very much| so much| a lot)?(?: \w+|(?: jarvis| nancy)?(?: (?:that|this|it)(?: is|'s| was| has been)| that helps| you (?:are|have been|were))(?: (?:very|really|so|quite|most|all|a|great|big|much))*(?: (?:helpful|useful|kind|nice|good|great|perfect|clear|help|i needed|i wanted))?)?$")
+_THANKS = re.compile(r"^(?:ok(?:ay)? |great |perfect )*(?:thanks|thank you)(?: very much| so much| a lot)?(?: \w+|(?: jarvis| nancy)?(?: (?:thats|its|(?:that|this|it)(?: is|'s| was| has been))| that helps| you (?:are|have been|were))(?: (?:very|really|so|quite|most|all|a|great|big|much))*(?: (?:helpful|useful|kind|nice|good|great|perfect|clear|help|i needed|i wanted))?)?$")
 _HELLO = re.compile(r"^(?:hi|hello|hey|good (?:morning|afternoon|evening))(?: there| \w+)?$")
 _AGAIN = re.compile(r"\b(?:say|repeat) (?:that|it)(?: again| once more)?\b|^(?:please )?repeat\b|^(?:sorry )?(?:once more|again|pardon|what did you say)\b|^come again$|\b(?:say|repeat) (?:the|your|that) (?:last |same )?(?:answer|sentence|thing|part)\b|\bi (?:did not|didnt|could not|couldnt|cannot|cant) (?:hear|catch|get|understand)(?: (?:you|that|it|what you said))?(?: properly| clearly)?$")
 _YES = re.compile(r"^(?:yes|yeah|yep|sure|please|ok(?:ay)?|go ahead|of course|yes please|please do|name them|tell me)(?: \w+){0,3}$")
@@ -728,6 +728,8 @@ class Brain:
 
     def bare(self, text: str) -> str:
         """The question without what was said around it: "But I asked you, what is a stopcock? Tell me please" -> "what is a stopcock?"."""
+        if _THANKS.match(plain(text)):
+            return text
         text = re.sub(r"\s+dot\s+(ai|com|in)\b", r".\1", text, flags=re.I)
         if (called := re.match(r"[\s]*([A-Za-z]+)[,.!]\s+(?=\w)", text)) and re.match(_ASKING, text[called.end():], re.I) and not any(p.names_company(plain(called[1])) or p.products(plain(called[1])) for p in self.packs):
             text = text[called.end():]  # "Travis, what is ...": a name, whatever the ear made of it
