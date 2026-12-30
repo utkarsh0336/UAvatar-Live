@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from .hear import compare
-from .lines import AVATARS, FEELING, FOLDER, lines, note, said
+from .lines import AVATARS, FEELING, FOLDER, lines, note, room, said
 from .sound import manner, save, trimmed
 
 TRAINER = Path(os.environ.get("TRAINER_DATA") or "trainer-data-is-not-set")
@@ -44,6 +44,7 @@ class Program:
     """voice_program.py in its own Python, one line in and one line out."""
 
     def __init__(self) -> None:
+        room(7)
         env = os.environ | {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "HF_HUB_OFFLINE": "1"}  # nothing is written into the folder of the trainer
         self.run = subprocess.Popen([str(PYTHON), str(REPO / "trainer/steps/voice_program.py"), str(MODEL)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", env=env)
         self.hello = self._read()
@@ -107,6 +108,7 @@ def make(p: Program) -> None:
 
 
 def first() -> int:
+    room(7)
     env = os.environ | {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "HF_HUB_OFFLINE": "1"}
     texts = {f"{a}/{line['id']}": {"say": said(line["says"][0]), "about": FEELING[line["feeling"]], "like": str(FOLDER / f"raw/reference-{a}.wav")} for a in AVATARS for line in lines()}
     out = subprocess.run([str(PYTHON), str(Path(__file__).with_name("voxcpm_first.py")), str(MODEL)], input=json.dumps(texts), stdout=subprocess.PIPE, encoding="utf-8", env=env)

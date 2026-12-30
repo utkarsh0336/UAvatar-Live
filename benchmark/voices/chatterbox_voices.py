@@ -17,7 +17,7 @@ os.environ |= {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
 
 import torch  # noqa: E402
 
-from .lines import AVATARS, FOLDER, said, tell  # noqa: E402
+from .lines import AVATARS, FOLDER, room, said, tell  # noqa: E402
 
 MODEL = Path(os.environ.get("VOICES_MODELS") or "voices-models-is-not-set") / "chatterbox-turbo"
 TRIES = 3
@@ -25,6 +25,7 @@ CARD = torch.cuda.is_available()  # without one (CUDA_VISIBLE_DEVICES=-1) it run
 
 
 def main(args: list[str]) -> int:
+    room(6)
     if CARD and (free := torch.cuda.mem_get_info()[0] / 2**30) < 4.5:
         raise SystemExit(f"Only {free:.1f} GB of the card are free: it is started when the card is free")
     from chatterbox.tts_turbo import ChatterboxTurboTTS

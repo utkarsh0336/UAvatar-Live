@@ -57,6 +57,20 @@ def note(voice: str, made: dict, folder: Path = FOLDER) -> None:
     file.write_text(json.dumps(old | made, indent=1, ensure_ascii=False), "utf-8")
 
 
+def room(gb: float) -> None:
+    """Loading a large model takes main memory too, and a PC without any left goes down with everything on it. So it is not even begun."""
+    if os.name != "nt":
+        return
+    import ctypes
+    names = ("length", "load", "whole", "free", "page_whole", "page_free", "own_whole", "own_free", "more")
+    state = type("State", (ctypes.Structure,), {"_fields_": [(n, ctypes.c_ulong if n in names[:2] else ctypes.c_ulonglong) for n in names]})()
+    state.length = ctypes.sizeof(state)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(state))
+    free = min(state.free, state.page_free) / 2**30
+    if free < gb:
+        raise SystemExit(f"Only {free:.1f} GB of the main memory are free, {gb} are wanted: not started")
+
+
 def tell(voice: str, avatar: str, speak, tries: int, about: dict) -> None:
     """Every line some times, because these models never say it twice in the same way; page.py takes the best one. `speak(text, line, seed)` -> sound, rate, {"took", "first", ...}"""
     from .sound import save

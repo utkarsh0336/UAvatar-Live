@@ -18,7 +18,7 @@ os.environ |= {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from .lines import FEELING, tell  # noqa: E402
+from .lines import FEELING, room, tell  # noqa: E402
 
 MODEL = Path(os.environ.get("VOICES_MODELS") or "voices-models-is-not-set") / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
 WHO = {"aiden": "eitan", "ryan": "eitan", "serena": "nancy", "vivian": "nancy"}
@@ -84,6 +84,7 @@ class Pieces:
 
 
 def main(args: list[str]) -> int:
+    room(7)
     if CARD and (free := torch.cuda.mem_get_info()[0] / 2**30) < 5.5:
         raise SystemExit(f"Only {free:.1f} GB of the card are free: it is started when the card is free")
     from qwen_tts import Qwen3TTSModel
