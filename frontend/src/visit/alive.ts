@@ -158,7 +158,7 @@ export class Life {
   private lidsDown(t: number, slow = 1, apart = 0): void {
     if (t < this.blink.start + Math.max(apart, this.blink.close + this.blink.shut + this.blink.open)) return;
     this.blink = { start: t, close: this.between(0.07, 0.1) * slow, shut: this.between(0.025, 0.05) * slow, open: this.between(0.16, 0.26) * slow, size: this.random() < 0.15 ? this.between(0.75, 0.9) : 1 };
-    this.nextBlink = t + this.gap(6.6, 0.45, 1.4, 14);
+    this.nextBlink = t + this.gap(6.0, 0.45, 1.4, 14);
   }
 
   private lookTo(x: number, y: number, t: number): void {
