@@ -158,7 +158,7 @@ export class Life {
   private lidsDown(t: number, slow = 1, apart = 0): void {
     if (t < this.blink.start + Math.max(apart, this.blink.close + this.blink.shut + this.blink.open)) return;
     this.blink = { start: t, close: this.between(0.07, 0.1) * slow, shut: this.between(0.025, 0.05) * slow, open: this.between(0.16, 0.26) * slow, size: this.random() < 0.15 ? this.between(0.75, 0.9) : 1 };
-    this.nextBlink = t + this.gap(6.6, 0.45, 1.4, 14);
+    this.nextBlink = t + this.gap(6.0, 0.45, 1.4, 14);
   }
 
   private lookTo(x: number, y: number, t: number): void {
@@ -283,7 +283,10 @@ export class Life {
     if (near !== this.lean.to) this.lean.go(near, t, near ? between(1.1, 1.7) : between(1.8, 2.8));
 
     const thinks = now.state === "thinking" && !now.covered && !talks;
-    if (thinks && !this.thinks) this.think(t);
+    if (thinks && !this.thinks) {
+      this.hearing = false; // also when the pause was never told
+      this.think(t);
+    }
     this.thinks = thinks;
 
     // Breath: in for two fifths, out, a short rest. No two are equally long or deep.

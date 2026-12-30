@@ -31,7 +31,7 @@ async function mount(who, { noKeys = false, still = false } = {}) {
     window.show = (now) => root.render(react.default.createElement(AlivePicture, { url: avatar.portraitUrl, map: avatar.alive, cues, now, onAlive: (on) => told.push(on) }));
     show({ speaking: false, covered: false, state: "listening" });
   }, who);
-  const on = () => page.evaluate(() => document.querySelector("canvas").dataset.on === "true");
+  const on = () => page.evaluate(() => document.querySelector("canvas")?.dataset.on === "true");
   const comes = async (ms = 6000) => { for (const t = Date.now(); Date.now() - t < ms; await wait(40)) if (await on()) return Date.now() - t; return 0; };
   return { page, on, comes, errors };
 }

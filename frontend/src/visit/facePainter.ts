@@ -19,7 +19,7 @@ uniform vec2 headOn[8], faceOn[8], gazeOn[4]; uniform int headN, faceN, gazeN, l
 uniform vec4 trunk;                                                 // middle, top, where the chest ends, where it stands still
 uniform vec4 hand[2]; uniform vec2 wrist[2]; uniform vec3 hands[2];
 uniform float breath, sway, lean, lids;
-const float ZERO = 128. / 255., FULL = 255. / 0.8;
+const float ZERO = 128. / 255., FULL = 255. / 0.5; // so is the rest kept: from white to black and back
 ${SPIN}
 void main() {
   vec2 p = uv * size, q = p; vec3 rest = vec3(0.);

@@ -5,7 +5,10 @@
 Made up: the face (a plain green square with its number as black and white fields, blue while he listens), ear and voice (a tone as long as Kokoro speaks) and the language model.
 The face server keeps the times of the real one (benchmark/flashhead/pod/fh_stream_server.py): it needs the sound of 28 pictures, draws them in 1.01 s, sends them at once, and mixes
 the first six with the last listening picture. Between it and this server lies a line of LATE_LINE (kbit/s, ms there and back). LATE: "3:2.6,4:0:0.9" = in answer 3 the first
-pictures come 2.6 s later, in answer 4 the second batch 0.9 s later. No network, no GPU. The company is the made-up one of fixtures/brain_cards.json.
+pictures come 2.6 s later, in answer 4 the second batch 0.9 s later. LATE_EAR: seconds of the ear's work. No network, no GPU. The company is the made-up one of fixtures/brain_cards.json.
+
+For frontend/scripts/measure-answer.mjs: the ear hears the last line of the standard input; the line "!new" forgets every sentence of a card that lies ready, "!lay" lays them ready again.
+REAL_SPEECH=1: a call by voice with the real ear and voice of this computer (WHISPER_DEVICE, KOKORO_DEVICE as in the server), no face.
 """
 from __future__ import annotations
 
@@ -18,17 +21,20 @@ import sys
 import tempfile
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
-from uav_backend.config import Settings
+from uav_backend.config import load_settings
+from uav_backend.live_avatar import StreamingAvatarClient
 from uav_backend.live_provider import StaticLiveProvider
 from uav_backend.llm import FixtureLLM
 from uav_backend.server import App, serve
+from uav_backend.speech import Transcript
 
 from .live_net_server import Slow
-from .visitors_server import HEARD, Ear, visitor
+from .visitors_server import HEARD, visitor
 
 BATCH, DRAWS_S, SIZE = 28, 1.01, 256
 GREEN, BLUE = (30, 180, 60), (20, 60, 200)
@@ -56,8 +62,22 @@ def late(text: str) -> dict[int, list[float]]:
     return {int(t): [float(x) for x in rest] for t, *rest in (part.split(":") for part in text.split(",") if part)}
 
 
+class Ear:
+    """It hears the line that was written last. Not one line for each time it listens: it is also asked at a short pause after which the caller goes on."""
+
+    def warm(self):
+        pass
+
+    def transcribe(self, pcm, rate):
+        while len(HEARD) > 1:
+            HEARD.popleft()
+        return Transcript(HEARD[0] if HEARD else "")
+
+
 class Face(socketserver.StreamRequestHandler):
     LATE = late(os.environ.get("LATE", ""))
+    KEEP = os.environ.get("LATE_KEEP") == "1"  # like fh_stream_server.py --keep: the first pictures of a card are there at once, if Y named it before
+    kept: set[str] = set()
 
     def send(self, typ: bytes, body: bytes) -> None:
         with self.gate:
@@ -67,8 +87,8 @@ class Face(socketserver.StreamRequestHandler):
         self.send(b"F", struct.pack("<BIIId", kind, turn, k, 0, time.time()) + data)
 
     def handle(self) -> None:
-        self.gate, self.turn, self.alive, self.seen = threading.Lock(), None, True, False
-        self.send(b"M", json.dumps({"type": "hello", "renderer": "made up", "can_change": True}).encode())
+        self.gate, self.turn, self.alive, self.seen, self.answers, cancelled = threading.Lock(), None, True, False, 0, set()
+        self.send(b"M", json.dumps({"type": "hello", "renderer": "made up", "can_change": True, "can_hold": True, **({"can_keep": True} if self.KEEP else {})}).encode())
         for f in (self.listening, self.speaking):
             threading.Thread(target=f, daemon=True).start()
         try:
@@ -79,14 +99,21 @@ class Face(socketserver.StreamRequestHandler):
                     self.send(b"P", p)
                 elif typ == b"V":
                     self.send(b"M", json.dumps({"type": "avatar", "ok": True}).encode())
-                elif typ == b"B":
-                    self.turn = {"turn": json.loads(p)["turn"], "sound": 0, "end": False}
-                elif typ == b"A" and self.turn:
+                elif typ == b"B" and (msg := json.loads(p))["turn"] not in cancelled:
+                    self.turn = {"turn": msg["turn"], "sound": 0, "end": False, "came": None, "hold": msg.get("hold", False), "kept": msg.get("begin") in self.kept}
+                elif typ == b"Y":
+                    self.kept.add(p[:20].hex())
+                elif typ == b"G" and self.turn and self.turn["turn"] == json.loads(p)["turn"]:
+                    self.turn["hold"] = False
+                elif typ == b"A" and self.turn and self.turn["turn"] == struct.unpack("<I", p[:4])[0]:
+                    self.turn["came"] = self.turn["came"] or time.time()
                     self.turn["sound"] += (len(p) - 8) // 2 / 640
                 elif typ == b"E" and self.turn:
                     self.turn["end"] = True
-                elif typ == b"C" and self.turn and self.turn["turn"] == json.loads(p)["turn"]:
-                    self.turn = None
+                elif typ == b"C":
+                    cancelled.add(json.loads(p)["turn"])
+                    if self.turn and self.turn["turn"] in cancelled:
+                        self.turn = None
         except OSError:
             pass
         self.alive = False
@@ -109,7 +136,7 @@ class Face(socketserver.StreamRequestHandler):
                 if t is None or not (t["end"] or t["sound"] >= BATCH):
                     time.sleep(0.005)
                     continue
-                k, batch, way = 0, 0, self.LATE.get(t["turn"], [])
+                k, batch, way, held = 0, 0, self.LATE.get(self.answers + 1, []), 0.0
                 due = time.perf_counter()  # when the picture is there: a delay on the line does not slow down the drawing after it
                 while self.turn is t:
                     if not (t["end"] or t["sound"] - k >= BATCH):
@@ -118,13 +145,21 @@ class Face(socketserver.StreamRequestHandler):
                         continue
                     if k >= t["sound"]:
                         break
-                    due += DRAWS_S + (way[0] if way and batch == 0 else 0)
+                    due += (0 if t["kept"] and batch == 0 else DRAWS_S) + (way[0] if way and batch == 0 else 0)
                     time.sleep(max(0, due + (way[batch] if batch and batch < len(way) else 0) - time.perf_counter()))
+                    if batch == 0:
+                        ready = time.perf_counter()
+                        while t["hold"] and self.turn is t and self.alive:
+                            time.sleep(0.002)
+                        held = time.perf_counter() - ready
+                        self.answers += self.turn is t
                     batch += 1
                     for _ in range(BATCH):
                         if self.turn is t and k < t["sound"]:
                             self.seen = True
                             self.picture(1, t["turn"], k, SPEAKS[k])
+                            if k == 0:
+                                self.send(b"M", json.dumps({"type": "first_frame", "turn": t["turn"], "audio_rx_to_first_frame_ms": round((time.time() - t["came"]) * 1000, 1), "held_ms": round(held * 1000, 1)}).encode())
                             k += 1
                 if self.turn is t:
                     self.turn = None
@@ -147,6 +182,7 @@ class Voice:
 
 class Speech(socketserver.StreamRequestHandler):
     """In the place of benchmark/musetalk/pod/speech_worker.py: ear 0.35 s, voice 0.45 s."""
+    EAR_S = float(os.environ.get("LATE_EAR", "0.35"))
 
     def handle(self) -> None:
         def tx(typ: bytes, body: bytes) -> None:
@@ -158,9 +194,9 @@ class Speech(socketserver.StreamRequestHandler):
                 if typ == b"P":
                     tx(b"P", json.dumps({"device": "stand-in"}).encode())
                 elif typ == b"H":
-                    tx(b"H", p[:4] + json.dumps({"voice": json.loads(p[4:]).get("voice")}).encode())
-                elif typ == b"S":
-                    time.sleep(0.35)
+                    tx(b"H", p[:4] + json.dumps({"voice": json.loads(p[4:]).get("voice"), "ahead": True}).encode())
+                elif typ in (b"S", b"R"):
+                    time.sleep(self.EAR_S)
                     said = Ear().transcribe(p[4:], 16000)
                     tx(b"T", p[:4] + json.dumps({"text": said.text, "avg_logprob": said.avg_logprob, "compression_ratio": said.compression_ratio, "no_speech_prob": said.no_speech_prob}).encode())
                 elif typ == b"K":
@@ -185,17 +221,25 @@ def main() -> None:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         (Path(d) / "spm").mkdir()
         (Path(d) / "spm" / "cards.json").write_text((Path(__file__).parent / "fixtures" / "brain_cards.json").read_text("utf-8"), "utf-8")
-        app = App(Settings(port=port, knowledge="spm", knowledge_dir=d, static_dir=dist, media_dir="", trust_proxy=True, public_calls=True, public_call_s=seconds,
-                           visitors_file=str(Path(d) / "visitors.json")), Ear(), Voice(), FixtureLLM(0.9, 0, "It is a nice and sunny day in most of the places that I know."))
+        real = os.environ.get("REAL_SPEECH") == "1"
+        app = App(replace(load_settings(Path("none")), port=port, knowledge="spm", knowledge_dir=d, static_dir=dist, media_dir="", trust_proxy=True, public_calls=True, public_call_s=seconds,
+                          visitors_file=str(Path(d) / "visitors.json"), llm_provider="fixture", sales_nancy=False), *(() if real else (Ear(), Voice())),
+                  llm=FixtureLLM(0.9, 0, "It is a nice and sunny day in most of the places that I know."))
         app.visitors.gap_s = 0
-        app.live_provider = StaticLiveProvider(face, speech, label="rehearsal")
+        if not real:
+            app.live_provider = StaticLiveProvider(face, speech, label="rehearsal")
         srv = serve(app.settings, app, {f"http://127.0.0.1:{port + n}" for n in range(3)})
         for n in (1, 2):
             visitor(port + n, port, f"203.0.113.{n}")
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         print("ready", flush=True)
         for line in io.TextIOWrapper(sys.stdin.buffer, "utf-8"):
-            HEARD.append(line.strip())
+            if line.strip() not in ("!new", "!lay"):
+                HEARD.append(line.strip())
+            for voice in app.voices.values() if line.startswith("!") else ():
+                voice.kept.clear()
+                for card in voice.cards if line.startswith("!lay") else ():
+                    Face.kept.add(StreamingAvatarClient.name_of(voice.voice, card, voice.synthesize(card)))  # as if they were drawn in an earlier call
         srv.shutdown()
 
 

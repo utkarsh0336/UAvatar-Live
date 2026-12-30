@@ -7,6 +7,7 @@ id voice.wav (24 kHz, what the model heard) and 00000.jpg ... (what it made of i
 sentences that the voice made one by one, in samples at 16 kHz; [] = one.
 A sentence is known by its sound: the voice says the same words the same way every time. For a sound that is not in the folder the portrait stands still, and the log says so.
 The times are those of tests/late_face_server.py: 28 pictures at once after 1.01 s, the first six of an answer mixed with the last listening picture, 25 a second while he listens.
+As in the real one (fh_stream_server.py) an answer that was not stopped fades back into listening over six pictures: his head is not where it was in the portrait.
 Only the avatar in the folder is shown: for another one the answer is no, so nobody gets his face.
 """
 from __future__ import annotations
@@ -125,7 +126,7 @@ class Face(socketserver.StreamRequestHandler):
     def handle(self) -> None:
         self.films = Films(self.folder)  # anew for each call: films that were finished since then are in it
         print(f"call: {len(self.films.about)} films", flush=True)
-        self.gate, self.turn, self.alive, self.seen = threading.Lock(), None, True, False
+        self.gate, self.turn, self.alive, self.seen, self.fade = threading.Lock(), None, True, False, []
         self.event(type="hello", renderer="recorded FlashHead (stand-in)", can_change=True)
         for f in (self.listening, self.speaking):
             threading.Thread(target=f, daemon=True).start()
@@ -157,7 +158,7 @@ class Face(socketserver.StreamRequestHandler):
             while self.alive:
                 at += 1 / 25
                 if not self.seen:
-                    self.show(0, 0, 0, self.films.portrait)
+                    self.show(0, 0, 0, self.fade.pop(0) if self.fade else self.films.portrait)
                 time.sleep(max(0, at - time.perf_counter()))
         except OSError:
             pass
@@ -197,6 +198,7 @@ class Face(socketserver.StreamRequestHandler):
                         self.show(1, t.number, k, data)
                         k += 1
                 if self.turn is t:
+                    self.fade = [self.films.mixed(shown, self.films.portrait, 1 - (i + 1) / (MIX + 1)) for i in range(MIX)] if shown is not self.films.portrait else []
                     self.turn = None
                 self.seen = False
         except OSError:
