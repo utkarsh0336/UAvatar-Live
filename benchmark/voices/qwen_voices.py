@@ -93,10 +93,12 @@ def main(args: list[str]) -> int:
     def speaker(name: str):
         def speak(text: str, line: dict, seed: int):
             say = lambda: tts.generate_custom_voice(text=text, language="English", speaker=name, instruct=FEELING[line["feeling"]], max_new_tokens=400)  # noqa: E731
-            torch.manual_seed(seed)
-            pieces.begin()  # once piece by piece, for the clock
-            say()
-            m = pieces.finish(24000)
+            m = {}
+            if seed == 1:  # once for each line piece by piece, for the clock
+                torch.manual_seed(seed)
+                pieces.begin()
+                say()
+                m = pieces.finish(24000)
             torch.manual_seed(seed)
             wait()
             began = time.perf_counter()
