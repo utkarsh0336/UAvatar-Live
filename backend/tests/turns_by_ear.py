@@ -1,10 +1,10 @@
 """Taking turns, with the real ear: made-up lines in other voices of Kokoro go through the real call path at the speed of a call. Nothing is sent anywhere.
 
-    KNOWLEDGE=<packs> KNOWLEDGE_DIR=<folder> python -X utf8 -m tests.turns_by_ear pauses|complete|held|stops [--part 1/3] [--out file.jsonl]
+    KNOWLEDGE=<packs> KNOWLEDGE_DIR=<folder> python -X utf8 -m tests.turns_by_ear pauses|held|fresh|complete|fresh_whole|stops [--part 1/3] [--out file.jsonl]
 
-pauses, held  lines with 0.5 to 2 s of thinking inside: does the avatar speak into them, and are all words in the question that is answered? (`held`: lines that no rule was made from)
-complete      whole questions: how long until the answer begins
-stops         words, noises and small sounds over an answer: what stops it, and how soon after the word
+pauses, held, fresh    lines with 0.5 to 2 s of thinking inside: does the avatar speak into them, and are all words in the question that is answered? (`fresh`: lines that no rule was made from)
+complete, fresh_whole  whole questions: how long until the answer begins
+stops                  words, noises and small sounds over an answer: what stops it, and how soon after the word
 The avatar's voice is a stand-in that takes no time, so the numbers are those of the turn-taking and the ear alone. To compare two versions, set PYTHONPATH to the other backend and run this file by its path.
 """
 from __future__ import annotations
@@ -113,6 +113,47 @@ What is the biggest | size that you have?
 Tell me the | shelf life of the gloves.
 ~It is about | the invoice.
 Where can I | see all the products?""".split("\n")
+# Written when the rules were done, and never used for them (the ear's lines of HELD had been read before the last rule).
+FRESH = """~Good morning, I am looking for | a syringe for my father.
+Which material is the | needle made of?
+~Is that | the only size?
+~Oh, and one other thing, | do you have a catalogue?
+What should I do if | the box is open?
+~We have about | two hundred beds.
+Do I need a | doctor for that?
+~I read on your website that | you make feeding tubes.
+How many syringes are | in one box?
+~No, not that one, | the bigger one.
+Can your software | send messages to parents?
+~Hi, so, | who am I talking to?
+When was | the company founded?
+~I would say | it is urgent.
+Are there any | side effects?
+~The reason I am calling is | that we need a new supplier.
+What are the storage | conditions of the gloves?
+~Hmm, okay, and | how long does it keep?
+Could you explain the | difference between the two?
+~First of all | thank you for your time.
+Does it come with a | needle or without?
+~My colleague told me to | ask for Jarvis.
+Why do I | need a flush syringe?
+~Maybe a catheter, | or a feeding tube.""".split("\n")
+FRESH_WHOLE = """What are the storage conditions?
+Do you have a catalogue?
+Can I get a sample?
+What does the company do?
+Is there a warranty?
+Which one is better?
+How do I use it?
+Who made you?
+Where can I buy it?
+When was the company founded?
+Does it work without internet?
+Okay, and what is the address?
+Nice to meet you.
+No, thanks.
+Tell me about your products.
+I have to go now, bye.""".split("\n")
 COMPLETE = """What is the shelf life of the insulin syringe?
 Who is the managing director?
 What do you make?
@@ -250,7 +291,7 @@ class Page:
     """The browser: notes when everything came, and says when the voice began and ended."""
 
     def __init__(self):
-        self.log, self.conv, self.ends = [], None, {}
+        self.log, self.conv, self.ends, self.turns = [], None, {}, []
 
     def send_text(self, s):
         m = json.loads(s)
@@ -293,7 +334,8 @@ def call(lab: Lab, packs):
     conv = Conversation(page, lab.ear, Mouth(), FixtureLLM(0, 0, "That is a good thing to talk about."), lab.s, log=lambda *_: None,
                         brain_for=lambda a: (Brain(load()["eitan"], packs), Mouth()))
     conv.greeting_started = True
-    page.conv = conv
+    page.conv, report = conv, conv.finish_metrics
+    conv.finish_metrics = lambda turn: (page.turns.append(dict(turn.m)), report(turn))
     conv.on_message({"type": "hello", "avatar": "eitan"})
     return conv, page
 
@@ -349,7 +391,8 @@ def whole(lab, packs, line: str, i: int) -> dict:
     t0 = stream(conv, pad + room(len(pad) / 16000 + 1, np.random.default_rng(i))[: len(pad)])
     over, sounds = t0 + 0.8 + len(x) / 16000, [t for t, m in page.log if m["type"] == "_audio"]
     conv.closed = True
-    return {"line": line, "wait": round(sounds[0] - over, 2) if sounds else None, "heard": [x for _, x in heard(page)]}
+    held = max((m.get("unfinished_hold_s", 0) for m in page.turns), default=0)  # by the rules alone: the other times depend on how busy the machine is
+    return {"line": line, "wait": round(sounds[0] - over, 2) if sounds else None, "held": held, "heard": [x for _, x in heard(page)]}
 
 
 def over_answer(lab, packs, kind: str, what: str, i: int, noisy: bool) -> dict:
@@ -375,7 +418,7 @@ def over_answer(lab, packs, kind: str, what: str, i: int, noisy: bool) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("pauses", "held", "complete", "stops"))
+    ap.add_argument("what", choices=("pauses", "held", "fresh", "complete", "fresh_whole", "stops"))
     ap.add_argument("--part", default="1/1"), ap.add_argument("--out", type=Path), ap.add_argument("--voices", type=Path, default=Path("turns-voices"))
     a = ap.parse_args()
     from uav_backend.brain import packs_from
@@ -387,8 +430,8 @@ def main() -> int:
         todo = [(("stop", w), v, noisy) for v in range(4) for noisy in (False, True) for w in STOPS] + [((kind, w), v, noisy) for v in range(2) for noisy in (False, True) for kind, ws in (("small", SMALL), ("words", WORDS), ("noise", NOISES)) for w in ws]
         run = lambda i: over_answer(lab, packs, *todo[i][0], todo[i][1], todo[i][2])  # noqa: E731
     else:
-        todo = {"pauses": THINKS, "held": HELD, "complete": COMPLETE}[a.what]
-        run = (lambda i: whole(lab, packs, todo[i], i)) if a.what == "complete" else (lambda i: thinking(lab, packs, todo[i], i))
+        todo = {"pauses": THINKS, "held": HELD, "fresh": FRESH, "complete": COMPLETE, "fresh_whole": FRESH_WHOLE}[a.what]
+        run = (lambda i: whole(lab, packs, todo[i], i)) if a.what in ("complete", "fresh_whole") else (lambda i: thinking(lab, packs, todo[i], i))
     rows = []
     for i in range(k - 1, len(todo), n):
         rows.append(run(i))
@@ -411,6 +454,8 @@ def told(rows: list[dict]) -> str:
         return "\n".join(out)
     waits = sorted(r["wait"] for r in rows if r["wait"] is not None)
     out = f"{len(rows)} lines; wait median {statistics.median(waits):.2f} s, longest {waits[-1]:.2f}, over 1 s: {sum(w > 1 for w in waits)}" if waits else f"{len(rows)} lines"
+    if "held" in rows[0]:
+        out += f", {sum(r['held'] > 0 for r in rows)} waited on purpose"
     if "into" in rows[0]:
         out = f"spoke into the pause {sum(r['into'] for r in rows)} of {len(rows)}; words kept in the last question {statistics.mean(r['words'] for r in rows):.2f}; " + out
     return out

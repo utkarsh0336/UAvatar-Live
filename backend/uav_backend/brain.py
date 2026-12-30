@@ -19,6 +19,7 @@ from . import topics
 from .caller import display_name
 from .knowledge import _COLOR, _NUMBERS, _SAME, _TENS, GENERIC, Card, Pack, alike, plain
 from .mood import mood
+from .patience import MAYBE, patience
 from .profiles import Profile
 from .safety import answer as safe_answer, unsafe
 from .sales import is_identity_question
@@ -456,6 +457,7 @@ class Brain:
         self.instead = False  # of the turn that is open: it corrects what was asked before, "no, I mean ..."
         self.memory = Memory()
         self.pick = pick or random.choice
+        self._names = None  # all names of the cards as one pattern, made when first needed
         self.varied = varied  # in a call: other words the second time. Sofia finds her last answer again by its words, so hers stay as they are
 
     # ---------- the lane
@@ -1588,6 +1590,19 @@ class Brain:
 
     def about_us(self, t: str) -> bool:
         return bool(_OURS.search(t) or _FIRM.search(t) or _DEVICE.search(t) or any(p.names_company(t) or p.products(t) for p in self.packs))
+
+    def patience(self, text: str) -> float:
+        """How many seconds he may be silent in all before he is answered: longer when his line stops in the air (patience.py). 0: no longer than usual."""
+        if self._names is None:
+            words = sorted({x for p in self.packs for x in p.phrases if len(x) > 3}, key=len, reverse=True)
+            self._names = re.compile(rf"\b(?:{'|'.join(map(re.escape, words))})s?\b" if words else r"(?!)")
+        more = patience(text, lambda t: self._names.sub("it now", t))
+        return 0.0 if more == MAYBE and self.memory.open and text.rstrip().endswith(".") else more  # "Which product do you mean?" - "The syringe.": that is an answer
+
+    @staticmethod
+    def may_go_on(said: Said) -> float:
+        """The same for an answer that only asks back: "What is the shelf life?" - "of the flush syringe", he may add."""
+        return MAYBE if said.why == "which" else 0.0
 
     # ---------- open talk
     def lead(self, text: str) -> str:
