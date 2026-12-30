@@ -7,7 +7,7 @@ export type Mood = "neutral" | "glad" | "serious";
 export type Cue =
   | { type: "speech" } //  the caller has begun to speak, or goes on after a pause
   | { type: "pause"; spokeS: number } // the caller is quiet for a moment (about a quarter of a second) after speaking for so long: here a listener nods
-  | { type: "loud"; level: number } // now and then while the caller speaks: how loud, 0 to 1
+  | { type: "loud"; level: number } // five times a second while the caller speaks: 0.5 is how he usually speaks, 1 is 12 dB louder, 0 is 12 dB softer
   | { type: "mood"; mood: Mood }; // what the words were about, as soon as the server knows it
 
 export class Cues {

@@ -199,9 +199,11 @@
   display: block;
   width: 100%;
   height: 100%;
+  background: none; /* while it melts away, what is under it is seen through it */
 }
 /* The still picture, breathing and blinking (AlivePicture.tsx). While he listens it is all that is seen. The live face comes over it only with lips that belong to the voice, and
-   at once: for the time of a fade there would be two faces over each other. His eyelids hide the change, so the live face stays until they are down. */
+   at once: for the time of a fade there would be two faces over each other. His eyelids hide the change, so the live face stays until they are down. Only a live face that lies
+   where the still one is melts into it (data-melts, liveAvatar.ts). */
 .vs-call__alive {
   position: absolute;
   inset: 0;
@@ -216,17 +218,28 @@
   visibility: hidden;
   transition: visibility 0s 0.09s;
 }
-.vs-call__alive[data-on="true"] ~ .vs-call__live canvas[data-lips="on"] {
+.vs-call__alive[data-on="true"] ~ .vs-call__live canvas:is([data-lips="on"], [data-melts]) {
   visibility: visible;
   transition-delay: 0s;
 }
-/* Its edge melts into the still room around it. */
+/* Its edge melts into the still room around it: slowly at both ends of the way, for the eye finds the corner of a straight ramp. */
 .vs-call__live--part {
-  mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent), linear-gradient(to bottom, #000 90%, transparent);
+  mask-image:
+    linear-gradient(to right, transparent, rgb(0 0 0 / 0.16) 2.5%, rgb(0 0 0 / 0.5) 5.5%, rgb(0 0 0 / 0.84) 8.5%, #000 11%, #000 89%, rgb(0 0 0 / 0.84) 91.5%, rgb(0 0 0 / 0.5) 94.5%, rgb(0 0 0 / 0.16) 97.5%, transparent),
+    linear-gradient(to bottom, transparent, #000 1.5%, #000 86%, rgb(0 0 0 / 0.84) 89.5%, rgb(0 0 0 / 0.5) 93%, rgb(0 0 0 / 0.16) 97%, transparent);
   mask-composite: intersect;
 }
 .vs-call__live[hidden] {
   display: none;
+}
+/* An avatar without a moving still picture: her live pictures come softly over the photo. */
+.vs-call[data-hands="off"] .vs-call__live {
+  transition: opacity 0.35s;
+}
+@starting-style {
+  .vs-call[data-hands="off"] .vs-call__live {
+    opacity: 0;
+  }
 }
 .vs-label,
 .vs-call__me {
@@ -376,6 +389,8 @@
   gap: 1.25rem;
 }
 .vs-call__more {
+  display: flex;
+  gap: 0.25rem;
   justify-self: end;
 }
 .vs-round {
@@ -500,12 +515,17 @@
 .vs .uav-portrait__hint {
   display: none;
 }
+.vs-call .uav-room__table :is(th, td) {
+  padding-inline: 0.625rem;
+}
 /* The table of an answer hangs at the picture's side, like the caller's own tile, and leaves the face free. */
 .vs-call .uav-room__table {
   top: 0.75rem;
   right: -3.5rem;
   left: auto;
-  width: 17rem;
+  width: max-content; /* as wide as its columns need, as long as the face stays free */
+  min-width: 14rem;
+  max-width: min(22rem, var(--wide) / 2 - 3.5rem);
   max-height: calc(100% - 12rem);
 }
 @media (max-width: 720px) {
@@ -513,6 +533,7 @@
     top: 3.5rem;
     right: 0.625rem;
     width: calc(100% - 1.25rem);
+    max-width: none;
     max-height: max(calc(100% - 13rem), 110px);
   }
 }

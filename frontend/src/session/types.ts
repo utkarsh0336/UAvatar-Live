@@ -1,4 +1,6 @@
 import type { AnswerTable } from "./answerTable";
+import type { Cues } from "./cues";
+import type { Match } from "./match";
 
 /**
  * Avatar call session interface. The UI talks only to this interface, so the
@@ -110,7 +112,9 @@ export interface AvatarSession {
   /** Video replies mode only: the element that plays reply clips (the call room mounts it). */
   readonly videoElement?: HTMLVideoElement | null;
   /** Live avatar canvas (benchmark wiring); shown only after the backend announces a live avatar. */
-  readonly live?: { canvas: HTMLCanvasElement; enabled: boolean; from: number; onFace: ((face: "off" | "soon" | "on") => void) | null } | null;
+  readonly live?: { canvas: HTMLCanvasElement; enabled: boolean; from: number; match: Match | null; onFace: ((face: "off" | "soon" | "on") => void) | null } | null;
+  /** What the face may react to while the caller speaks. */
+  readonly cues: Cues;
   getState(): CallState;
   /** Starts connecting and returns immediately; progress arrives as events. */
   connect(options: ConnectOptions): void;
@@ -118,6 +122,8 @@ export interface AvatarSession {
   setMicrophoneEnabled(enabled: boolean): void;
   /** Another microphone in the same call, because the one before is gone. False: it cannot be used. */
   setMicrophone?(track: MediaStreamTrack): boolean;
+  /** The very quiet sound of a room around the voice (roomSound.ts). */
+  setRoomSound?(on: boolean): void;
   /** Must never block or throw; idempotent. */
   end(reason?: string): void;
   /** Live video call only: retry the video, or continue by voice (explicit caller choice). */

@@ -129,6 +129,8 @@ class NancyLP:
             exp[0, 2, 0] += b * 0.001
             exp[0, 1, 1] += b * 0.0003
             exp[0, 2, 1] += b * -0.0003
+        for (k, axis), v in p.extra.items():  # single keypoints, for what the controls above do not reach (face_keys.py)
+            exp[0, k, axis] += v
         t = i["t"].clone()
         t[0, 0] += p.tx
         t[0, 1] += p.ty
