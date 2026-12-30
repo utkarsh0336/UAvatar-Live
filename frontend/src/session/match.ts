@@ -1,24 +1,25 @@
 /**
  * The live face lies over a part of the still photo. The model and the line change it a little: the colours, the light, the fine detail. Here it is brought back to the photo:
- * what stands still around the head (wall, jacket) shows how much is missing, and only that much, within narrow limits, is given back to the whole picture.
+ * what stands still around the head (wall, jacket) shows which colours are missing, and only that much, within narrow limits, is given back to the whole picture. The fine detail is
+ * compared at the size at which the screen shows both, in the pictures of the voice too, and without waiting for the graphics card.
  * The numbers come first (tested), then the drawing.
  */
 import { FLOW, flow } from "./bend.ts";
+import { CRISP, spread } from "./crisp.ts";
 
 export interface Look {
   /** Red, green, blue: value * gain + offset, of 255. */
   gain: number[];
   offset: number[];
-  /** So much of the fine detail is added once more. */
-  sharp: number;
 }
-export const PLAIN: Look = { gain: [1, 1, 1], offset: [0, 0, 0], sharp: 0 };
-export const MOST = { gain: 0.14, offset: 14, sharp: 1.6 };
+export const PLAIN: Look = { gain: [1, 1, 1], offset: [0, 0, 0] };
+export const MOST = { gain: 0.14, offset: 14, sharp: 4, soft: -0.8 };
 
-const N = 64;          // the colours are compared on so small a picture,
-const FACE = 256;      // the detail on a piece of the face in its full size, beginning here (of 512):
-const FACE_AT = [128, 96];
+const N = 64;          // the colours are compared on so small a picture
 const SIZE = 512;
+/** The fine detail is compared in the hair (left, top, right, bottom as parts of the square): it always looks the same. Eyes and mouth have half or twice as much with every blink and
+ *  every tooth, and the model and the line make all of the picture equally soft. */
+const HAIR = [0.37, 0.04, 0.63, 0.15];
 const CORE = 1.2;      // detail smaller than this (of 255) is noise and is left as it is
 const FAR = 9;         // still so different after the best fit: that is another picture, not this photo (a test picture)
 
@@ -81,71 +82,78 @@ export function headAway(live: ArrayLike<number>, photo: ArrayLike<number>): { x
   return { x: m[0][5] / m[0][0] / N, y: m[1][5] / m[1][1] / N };
 }
 
-/** How much fine detail a square picture (RGBA) has, and how much of it is more than noise. */
-export function detail(rgba: ArrayLike<number>, size: number): { all: number; clear: number } {
-  const y = new Float32Array(size * size), h = new Float32Array(size * size);
-  for (let i = 0; i < y.length; i++) y[i] = 0.299 * rgba[4 * i] + 0.587 * rgba[4 * i + 1] + 0.114 * rgba[4 * i + 2];
-  for (let i = 2; i < y.length - 2; i++) h[i] = (6 * y[i] + 4 * (y[i - 1] + y[i + 1]) + y[i - 2] + y[i + 2]) / 16;
-  let all = 0, clear = 0, n = 0;
-  for (let r = 2; r < size - 2; r++) for (let i = r * size + 2; i < (r + 1) * size - 2; i++) {
-    const d = Math.abs(y[i] - (6 * h[i] + 4 * (h[i - size] + h[i + size]) + h[i - 2 * size] + h[i + 2 * size]) / 16);
-    all += d;
-    clear += Math.max(0, d - CORE);
-    n++;
+/** How much fine detail there is: the variance of the difference to the four neighbours. `b` (of the same size): what they have in common. */
+export function fine(a: ArrayLike<number>, w: number, h: number, b: ArrayLike<number> = a): number {
+  let n = 0, x = 0, y = 0, xy = 0;
+  for (let r = 1; r < h - 1; r++) for (let i = r * w + 1; i < (r + 1) * w - 1; i++) {
+    const p = 4 * a[i] - a[i - 1] - a[i + 1] - a[i - w] - a[i + w], q = 4 * b[i] - b[i - 1] - b[i + 1] - b[i - w] - b[i + w];
+    n++, x += p, y += q, xy += p * q;
   }
-  return { all: all / n, clear: clear / n };
+  return xy / n - (x / n) * (y / n);
 }
 
-/** How much of its own detail the live picture needs once more to look as sharp as the photo. Never less than it has. */
-export const sharpness = (live: { all: number; clear: number }, photo: { all: number }): number => Math.min(MOST.sharp, Math.max(0, (photo.all - live.all) / Math.max(0.05, live.clear)));
+/** How many times the detail `more` is to be added to the picture `light`, so that it is as fine as the photo (`goal`). Below 0: taken away, for a picture that was made smaller is too hard. */
+export function sharpness(light: ArrayLike<number>, more: ArrayLike<number>, w: number, h: number, goal: number): number {
+  const has = fine(light, w, h), both = fine(light, w, h, more), extra = fine(more, w, h);
+  if (extra < 1e-3) return 0;
+  return Math.min(MOST.sharp, Math.max(MOST.soft, (Math.sqrt(Math.max(0, both * both + extra * (goal - has))) - both) / extra)); // has + 2 both s + extra s s = goal
+}
 
 /** Slowly, so that nobody sees it: `much` 0 to 1 of the way. */
-export function toward(from: Look, to: Look, much: number): Look {
-  const go = (a: number, b: number) => a + (b - a) * much;
-  return { gain: from.gain.map((x, c) => go(x, to.gain[c])), offset: from.offset.map((x, c) => go(x, to.offset[c])), sharp: go(from.sharp, to.sharp) };
-}
+export const toward = (from: number[], to: number[], much: number): number[] => from.map((x, i) => x + (to[i] - x) * much);
 
-// Between two pictures (bend.ts): each goes its part of the way, so that there is one outline at every moment. The colours change over in the middle of the way.
+// Between two pictures (bend.ts): each goes its part of the way, so that there is one outline at every moment. The colours change over quickly in the middle of the way: open eyes and closed lids are not seen together for long.
 const BEND = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 color;
 uniform sampler2D picture, photo, way; uniform float much; // 0 the photo, 1 the picture
+${CRISP}
 void main() {
   vec2 w = texture(way, uv).xy;
-  color = vec4(mix(texture(photo, uv - much * w).rgb, texture(picture, uv + (1. - much) * w).rgb, smoothstep(.15, .85, much)), 1.);
+  color = vec4(mix(look(photo, uv - much * w), look(picture, uv + (1. - much) * w), smoothstep(.3, .7, much)), 1.);
 }`;
 const VERTEX = `#version 300 es
 in vec2 at; out vec2 uv;
 void main() { uv = vec2(at.x * .5 + .5, .5 - at.y * .5); gl_Position = vec4(at, 0., 1.); }`;
-// The blur is the one of detail(): 1 4 6 4 1, with nine looks between the points. Only the light is sharpened: no coloured edges.
+// The blur is 1 4 6 4 1, with nine looks between the points. Only the light is sharpened: no coloured edges.
 const FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 color;
-uniform sampler2D picture; uniform vec2 size; uniform vec3 gain, offset; uniform float sharp;
+uniform sampler2D picture; uniform float side; uniform vec3 gain, offset; uniform float sharp; uniform vec2 spread; uniform bool tell; // tell: the light and its detail, to be measured
+${CRISP}
 void main() {
-  vec3 c = texture(picture, uv).rgb, soft = vec3(0.);
+  vec3 c = crisp(picture, uv, spread), soft = vec3(0.), light = vec3(.299, .587, .114);
+  float step = 1.2 / min(side, float(textureSize(picture, 0).x));
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
-    soft += texture(picture, uv + 1.2 * vec2(x, y) / size).rgb * (x == 0 ? .375 : .3125) * (y == 0 ? .375 : .3125);
-  float d = dot(c - soft, vec3(.299, .587, .114));
-  d = clamp(sign(d) * max(abs(d) - ${CORE} / 255., 0.) * sharp, -.09, .09);
-  color = vec4((c + d) * gain + offset / 255., 1.);
+    soft += texture(picture, uv + step * vec2(x, y)).rgb * (x == 0 ? .375 : .3125) * (y == 0 ? .375 : .3125);
+  float d = dot(c - soft, light);
+  d = clamp(sign(d) * max(abs(d) - ${CORE} / 255., 0.), -.06, .06);
+  color = tell ? vec4(dot(c, light), d * 5. + .5, 0., 1.) : vec4((c + clamp(sharp * d, -.13, .13)) * gain + offset / 255., 1.);
 }`;
 
 type Picture = CanvasImageSource & { width: number; height: number };
 const EVERY_MS = 2000;  // it is measured so often,
 const FIRST = 5;        // the first times with every picture: before they are seen
 const SLOW_MS = 2500;
+/** What is known of the listening pictures, or of the speaking ones: the face server may send them differently. */
+const unknown = () => ({ now: 0, goal: 0, needs: [] as number[], times: 0, next: 0 });
 
 export class Match {
   look = PLAIN;
-  private goal: Look = PLAIN;
-  private photo: { colours: Uint8ClampedArray; detail: { all: number; clear: number } } | null = null;
+  private goal: Look | null = null;
+  private image: { from: HTMLImageElement; x: number; y: number; side: number } | null = null;
+  private photo: Uint8ClampedArray | null = null;
   private times = 0;
   private next = 0;
   private before = 0;
+  private side = 0;                 // of the square on the screen, in its points,
+  private fine = 0;                 // and the photo's detail there
+  private sharp = { rest: unknown(), lips: unknown() };
+  private asked = false;
   private readonly board = document.createElement("canvas");
-  private gl: Drawing | null | undefined;
+  private gl: Drawing | null = null;
   private bend: Drawing | null = null;
+  private still: Float32Array | null = null;
 
   /** `part`: the square of the photo that the live picture shows, as parts of its width, height and width. `bends`: his picture may be bent (between), never that of a real person. */
   constructor(url: string, part: { x: number; y: number; width: number } = { x: 0, y: 0, width: 1 }, bends = false) {
@@ -153,20 +161,38 @@ export class Match {
     const image = new Image();
     image.src = url;
     image.decode().then(() => { // unpacked beside the page: else the first look at it stops everything for a third of a second
-      const w = image.naturalWidth, side = part.width * w;
-      this.photo = this.see(image, part.x * w, part.y * image.naturalHeight, side);
-      if (bends) this.prepare(image, part.x * w, part.y * image.naturalHeight, side);
+      const w = image.naturalWidth, g = this.board.getContext("2d", { willReadFrequently: true });
+      if (!g) return;
+      this.image = { from: image, x: part.x * w, y: part.y * image.naturalHeight, side: part.width * w };
+      this.gl = start(FRAGMENT);
+      if (bends) this.prepare();
+      this.fit(SIZE);
+      this.photo = this.tiny(g, image, this.image.x, this.image.y, this.image.side);
     }, () => undefined);
   }
 
-  private see(from: CanvasImageSource, x: number, y: number, side: number): Match["photo"] {
-    const g = this.board.getContext("2d", { willReadFrequently: true });
-    if (!g) return null;
+  /** The square is so large on the screen: the photo as it looks there. */
+  private fit(side: number): void {
+    const { from, x, y, side: of } = this.image!, still = Object.assign(document.createElement("canvas"), { width: side, height: side }), g = still.getContext("2d"); // no willReadFrequently: such a canvas leaves out points when it makes a picture smaller, the page does not
+    this.side = side;
+    if (!g) return;
     g.imageSmoothingQuality = "high";
-    g.drawImage(from, x, y, side, side, 0, 0, SIZE, SIZE);
-    const face = detail(g.getImageData(FACE_AT[0], FACE_AT[1], FACE, FACE).data, FACE);
-    return { colours: this.tiny(g, from, x, y, side), detail: face };
+    g.drawImage(from, x, y, of, of, 0, 0, side, side);
+    const seen = g.getImageData(0, 0, side, side).data;
+    const [l, t, w, h] = this.hair(), at = (i: number) => 4 * ((t + Math.floor(i / w)) * side + l + (i % w));
+    this.fine = fine(Float32Array.from({ length: w * h }, (_, i) => 0.299 * seen[at(i)] + 0.587 * seen[at(i) + 1] + 0.114 * seen[at(i) + 2]), w, h);
+    this.sharp = { rest: unknown(), lips: unknown() };
+    if (!this.bend) return;
+    const b = this.bend.g;
+    this.still ??= this.light(still, 0, 0, side);
+    b.canvas.width = b.canvas.height = side;
+    b.viewport(0, 0, side, side);
+    b.activeTexture(b.TEXTURE1);
+    b.texImage2D(b.TEXTURE_2D, 0, b.RGBA, b.RGBA, b.UNSIGNED_BYTE, still);
+    this.between(still, new Float32Array(2 * FLOW * FLOW), 1); // the first use of a program stops the page for a moment: here, before it is needed
   }
+
+  private hair = () => [HAIR[0], HAIR[1], HAIR[2] - HAIR[0], HAIR[3] - HAIR[1]].map((v) => Math.round(v * this.side));
 
   private tiny(g: CanvasRenderingContext2D, from: CanvasImageSource, x: number, y: number, side: number): Uint8ClampedArray {
     g.imageSmoothingQuality = "high";
@@ -179,7 +205,7 @@ export class Match {
     const g = this.photo && picture.width === picture.height ? this.board.getContext("2d", { willReadFrequently: true }) : null;
     if (!g || !this.photo) return null;
     const live = this.tiny(g, picture, 0, 0, picture.width);
-    return colours(live, this.photo.colours) && headAway(live, this.photo.colours);
+    return colours(live, this.photo) && headAway(live, this.photo);
   }
 
   /** How far the heads of two live pictures lie from each other. */
@@ -198,27 +224,16 @@ export class Match {
     return Float32Array.from({ length: FLOW * FLOW }, (_, i) => 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2]);
   }
 
-  /** Everything for between(), before it is needed: the first use of a new program stops the page for a moment. */
-  private prepare(image: CanvasImageSource, x: number, y: number, side: number): void {
-    const bend = (this.bend = start(BEND));
-    if (!bend) return;
-    const { g, at } = bend, el = g.canvas as HTMLCanvasElement, still = Object.assign(document.createElement("canvas"), { width: SIZE, height: SIZE }), to = still.getContext("2d");
-    if (!to) return void (this.bend = null);
-    to.imageSmoothingQuality = "high";
-    to.drawImage(image, x, y, side, side, 0, 0, SIZE, SIZE);
-    this.still = this.light(still, 0, 0, SIZE);
-    el.width = el.height = SIZE;
-    g.viewport(0, 0, SIZE, SIZE);
+  private prepare(): void {
+    this.bend = start(BEND);
+    if (!this.bend) return;
+    const { g, at } = this.bend;
     ["picture", "photo", "way"].forEach((name, unit) => {
       g.activeTexture(g.TEXTURE0 + unit);
-      if (unit) g.bindTexture(g.TEXTURE_2D, texture(g));
+      if (unit) texture(g);
       g.uniform1i(at(name), unit);
     });
-    g.activeTexture(g.TEXTURE1);
-    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, still);
-    this.between(still, new Float32Array(2 * FLOW * FLOW), 1);
   }
-  private still: Float32Array | null = null;
 
   /** His picture can be bent: then no change needs a blink. */
   get bends(): boolean {
@@ -243,37 +258,81 @@ export class Match {
     return g.canvas as HTMLCanvasElement;
   }
 
-  /** The picture as it is to be drawn. `look`: compare it with the photo, if it is time. That may wait for the graphics card, so not while he speaks. */
-  dress(picture: Picture, look = false): Picture {
-    const now = performance.now();
-    if (look && this.photo && picture.width === picture.height && (this.times < FIRST || now >= this.next)) {
+  /** The picture as it is to be drawn, for a square of so many points of the screen. The colours are compared only while he listens: that may wait for the graphics card. */
+  dress(picture: Picture, speaks = false, side = picture.width): Picture {
+    const now = performance.now(), sharp = speaks ? this.sharp.lips : this.sharp.rest;
+    if (!this.photo || picture.width !== picture.height) return picture;
+    if (side !== this.side) this.fit(side);
+    if (!speaks && (this.times < FIRST || now >= this.next)) {
       this.next = now + EVERY_MS;
-      const live = this.see(picture, 0, 0, picture.width), c = live && colours(live.colours, this.photo.colours);
-      this.goal = c ? { ...c, sharp: sharpness(live.detail, this.photo.detail) } : PLAIN;
-      if (this.times++ < FIRST) this.look = this.goal;
+      this.goal = colours(this.tiny(this.board.getContext("2d", { willReadFrequently: true })!, picture, 0, 0, picture.width), this.photo);
+      if (this.times++ < FIRST) this.look = this.goal ?? PLAIN;
     }
-    this.look = toward(this.look, this.goal, 1 - Math.exp((this.before - now) / SLOW_MS));
+    if (!speaks) this.learn(picture, false);
+    const much = 1 - Math.exp((this.before - now) / SLOW_MS), { gain, offset } = this.goal ?? PLAIN;
+    this.look = { gain: toward(this.look.gain, gain, much), offset: toward(this.look.offset, offset, much) };
+    sharp.now += (sharp.goal - sharp.now) * much;
     this.before = now;
-    return this.goal === PLAIN && this.look.sharp < 0.02 ? picture : this.paint(picture);
+    return this.goal && this.load(picture) ? this.paint(sharp.now) : picture; // no goal: it is another picture, not this photo
   }
 
-  private paint(picture: Picture): Picture {
-    if (this.gl === undefined) this.gl = start(FRAGMENT);
-    const gl = this.gl;
-    if (!gl || gl.g.isContextLost()) return picture;
-    const { g, at } = gl, el = g.canvas as HTMLCanvasElement, { gain, offset, sharp } = this.look;
-    if (el.width !== picture.width || el.height !== picture.height) {
-      el.width = picture.width;
-      el.height = picture.height;
-      g.viewport(0, 0, el.width, el.height);
+  private load(picture: Picture): boolean {
+    if (!this.gl || this.gl.g.isContextLost()) return false;
+    const { g, at } = this.gl, el = g.canvas;
+    if (el.width !== this.side) {
+      el.width = el.height = this.side;
+      g.viewport(0, 0, this.side, this.side);
+      g.uniform1f(at("side"), this.side);
+      g.uniform2fv(at("spread"), [0, 1].flatMap(() => spread(this.side, picture.width)));
     }
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, picture as TexImageSource);
-    g.uniform2f(at("size"), el.width, el.height);
+    return true;
+  }
+
+  private paint(sharp: number): Picture {
+    const { g, at } = this.gl!, { gain, offset } = this.look;
     g.uniform3fv(at("gain"), gain);
     g.uniform3fv(at("offset"), offset);
     g.uniform1f(at("sharp"), sharp);
     g.drawArrays(g.TRIANGLES, 0, 3);
-    return el;
+    return g.canvas as HTMLCanvasElement;
+  }
+
+  /** How much detail does this picture need to look like the photo? Of the voice's pictures it is asked when they come, before they are seen. The answer comes a moment later, by itself. */
+  learn(picture: Picture, speaks: boolean): void {
+    const now = performance.now(), sharp = speaks ? this.sharp.lips : this.sharp.rest;
+    if (this.asked || !this.goal || (sharp.times >= FIRST && now < sharp.next) || picture.width !== picture.height || !this.load(picture)) return;
+    const { g, at } = this.gl!, side = this.side, [l, t, w, h] = this.hair(), buffer = g.createBuffer();
+    this.asked = true;
+    sharp.next = now + EVERY_MS;
+    g.uniform1i(at("tell"), 1);
+    g.drawArrays(g.TRIANGLES, 0, 3);
+    g.uniform1i(at("tell"), 0);
+    g.bindBuffer(g.PIXEL_PACK_BUFFER, buffer);
+    g.bufferData(g.PIXEL_PACK_BUFFER, 4 * w * h, g.STREAM_READ);
+    g.readPixels(l, side - t - h, w, h, g.RGBA, g.UNSIGNED_BYTE, 0);
+    g.bindBuffer(g.PIXEL_PACK_BUFFER, null);
+    const done = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    g.flush();
+    const look = () => {
+      if (!this.gl || !done || g.isContextLost()) return;
+      if (g.clientWaitSync(done, 0, 0) === g.TIMEOUT_EXPIRED) return void setTimeout(look, 8);
+      const all = new Uint8Array(4 * w * h);
+      g.bindBuffer(g.PIXEL_PACK_BUFFER, buffer);
+      g.getBufferSubData(g.PIXEL_PACK_BUFFER, 0, all);
+      g.bindBuffer(g.PIXEL_PACK_BUFFER, null);
+      g.deleteBuffer(buffer);
+      g.deleteSync(done);
+      this.asked = false;
+      if (side !== this.side) return;
+      const light = new Float32Array(w * h), more = new Float32Array(w * h);
+      for (let i = 0; i < light.length; i++) light[i] = all[4 * i], more[i] = (all[4 * i + 1] - 127.5) / 5;
+      sharp.times++;
+      sharp.needs = [...sharp.needs.slice(-8), sharpness(light, more, w, h, this.fine)];
+      sharp.goal = [...sharp.needs].sort((a, b) => a - b)[sharp.needs.length >> 1];
+      if (sharp.times <= FIRST) sharp.now = sharp.goal;
+    };
+    setTimeout(look, 4);
   }
 
   dispose(): void {

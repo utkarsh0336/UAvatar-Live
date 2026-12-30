@@ -1,4 +1,5 @@
 /** Draws a still portrait in the pose that alive.ts gives: with the private keys of its face (benchmark/liveportrait/face_keys.py), or, where they are missing, by warping it. */
+import { CRISP, spread } from "../session/crisp.ts";
 import type { AliveMap, Pose } from "./alive";
 
 const VERTEX = `#version 300 es
@@ -21,6 +22,8 @@ uniform vec4 hand[2]; uniform vec2 wrist[2]; uniform vec3 hands[2];
 uniform float breath, sway, lean, lids;
 const float ZERO = 128. / 255., FULL = 255. / 0.5; // so is the rest kept: from white to black and back
 ${SPIN}
+uniform vec2 spread;
+${CRISP}
 void main() {
   vec2 p = uv * size, q = p; vec3 rest = vec3(0.);
   for (int i = 0; i < 2; i++) {
@@ -56,7 +59,7 @@ void main() {
   q += move;
   a = (q - faceArea.xy) / faceArea.zw;
   if (a == clamp(a, 0., 1.)) rest += (textureLod(faceRest, vec3(a, clean), 0.).rgb - ZERO) * FULL; // the hard pixels at the outline of the face, taken away once
-  color = vec4(texture(photo, q / size).rgb + rest / 255., 1.);
+  color = vec4(crisp(photo, q / size, spread) + rest / 255., 1.);
 }`;
 
 // Without keys, for each point of the canvas: from where in the picture its colour comes. The moves are small and fade out softly, so the room behind him stays still.
@@ -75,6 +78,8 @@ vec3 lids(int i, float x) {                      // a smooth line through the se
   vec3 a = lid[o + max(k - 1, 0)], b = lid[o + k], c = lid[o + k + 1], d = lid[o + min(k + 2, 6)];
   return b + .5 * t * (c - a + t * (2. * a - 5. * b + 4. * c - d + t * (3. * (b - c) + d - a)));
 }
+uniform vec2 spread;
+${CRISP}
 void main() {
   vec2 p = uv * size, q = p;
   for (int i = 0; i < 2; i++) {
@@ -103,7 +108,7 @@ void main() {
     skin.a = blink * smoothstep(0., .25, part);
     q.y = mix(l.x, l.y - hair, part);
   }
-  color = vec4(mix(texture(photo, q / size).rgb, skin.rgb, skin.a), 1.);
+  color = vec4(mix(crisp(photo, q / size, spread), skin.rgb, skin.a), 1.);
 }`;
 
 function program(g: WebGL2RenderingContext, fragment: string): WebGLProgram | null {
@@ -201,9 +206,8 @@ export function createPainter(canvas: HTMLCanvasElement, map: AliveMap, image: H
     g.texParameteri(kind, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
     g.uniform1i(u(name), unit++);
   };
-  texture("photo", g.TEXTURE_2D, g.LINEAR_MIPMAP_LINEAR);
+  texture("photo", g.TEXTURE_2D);
   g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, image);
-  g.generateMipmap(g.TEXTURE_2D);
   g.uniform2f(u("size"), wide, high);
   const { body } = map, hands = map.hands ?? [];
   g.uniform4fv(u("hand"), [0, 1].flatMap((i) => (hands[i] ? [hands[i].x, hands[i].y, hands[i].rx, hands[i].ry] : [-9999, -9999, 1, 1])));
@@ -243,10 +247,17 @@ export function createPainter(canvas: HTMLCanvasElement, map: AliveMap, image: H
   return {
     keyed: !!keys,
     draw(x) {
-      const w = Math.min(wide, Math.round(canvas.clientWidth * Math.min(2, devicePixelRatio))) || canvas.width, h = Math.round((w * high) / wide);
+      const w = Math.round(canvas.clientWidth * Math.min(2, devicePixelRatio)) || canvas.width, h = Math.round((w * high) / wide);
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
+        // more points on the screen than in the photo: made larger once, as well as the page itself does it
+        const large = Object.assign(document.createElement("canvas"), { width: w, height: h }), to = w > wide ? large.getContext("2d") : null;
+        if (to) to.imageSmoothingQuality = "high";
+        to?.drawImage(image, 0, 0, w, h);
+        g.activeTexture(g.TEXTURE0); // the first one: the photo
+        g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, to ? large : image);
+        g.uniform2fv(u("spread"), spread(w, wide).concat(spread(h, high)));
       }
       g.viewport(0, 0, w, h);
       g.uniform1f(to.breath, 3.6 * scale * x.breath);

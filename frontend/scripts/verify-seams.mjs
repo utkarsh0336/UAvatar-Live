@@ -86,6 +86,21 @@ const COMPARE = async ({ url, part }) => {
   return { edge: mean(live, photo, edge), whole: mean(live, photo, () => true), sharp: [fine(live, 160, 100, 192), fine(photo, 160, 100, 192)], wall: [fine(live, 12, 150, 80), fine(photo, 12, 150, 80)] };
 };
 
+/** In the page: how much fine detail its own pixels have (variance of the Laplacian) in the hair, at eyes and nose, at cheeks and mouth. `part`: the live square in the picture `png` of the scene. */
+const FINE = async ({ png, part }) => {
+  const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob()), W = image.width, H = image.height, side = part.width * W;
+  const g = Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d", { willReadFrequently: true });
+  g.drawImage(image, 0, 0);
+  const fine = ([x0, y0, x1, y1]) => {
+    const w = Math.round((x1 - x0) * side), h = Math.round((y1 - y0) * side), d = g.getImageData(Math.round(part.x * W + x0 * side), Math.round(part.y * H + y0 * side), w, h).data;
+    const l = Float32Array.from({ length: w * h }, (_, i) => 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2]);
+    let n = 0, s = 0, ss = 0;
+    for (let y = 1; y < h - 1; y++) for (let i = y * w + 1; i < (y + 1) * w - 1; i++) { const v = 4 * l[i] - l[i - 1] - l[i + 1] - l[i - w] - l[i + w]; n++, s += v, ss += v * v; }
+    return ss / n - (s / n) ** 2;
+  };
+  return { side: Math.round(side), fine: [[0.37, 0.04, 0.63, 0.15], [0.35, 0.26, 0.65, 0.42], [0.36, 0.42, 0.64, 0.56]].map(fine) };
+};
+
 const server = spawn(process.env.PYTHON ?? "python", ["-m", "tests.seam_face_server", String(PORT), resolve(dist), "120"], { cwd: resolve("../backend"), stdio: ["pipe", "pipe", "pipe"],
   env: { ...process.env, FACE: resolve(portrait), FACE_MOVES: made ? "1" : "0", LIVE_PICTURES: "small", LATE_LINE: "100000,60" } });
 let said = "", browser;
@@ -115,11 +130,19 @@ try {
   const part = await page.locator(".vs-call__live").evaluate((e) => ({ x: parseFloat(e.style.left) / 100, y: parseFloat(e.style.top) / 100, width: parseFloat(e.style.width) / 100 }));
   await until(() => lips.count(), "the first lips");
   await sleep(900);
+  const scene = page.locator(".vs-call__scene"), fine = async () => page.evaluate(FINE, { png: (await scene.screenshot()).toString("base64"), part });
+  const clear = [];
+  for (let i = 0; i < 6; i++, await sleep(80)) clear.push(await fine()); // done before he stops: for each one the recorded pictures have another size for a moment
   const speaks = await page.evaluate(COMPARE, { url: file, part });
   await page.locator(".vs-call__scene").screenshot({ path: `${OUT}/${name}${PLAIN ? "-plain" : ""}-speaks.png` });
   await state("listening");
   await sleep(1200);
   await page.locator(".vs-call__scene").screenshot({ path: `${OUT}/${name}${PLAIN ? "-plain" : ""}-listens.png` });
+  const quiet = [];
+  for (let i = 0; i < 9; i++, await sleep(200)) quiet.push(await fine());
+  await page.addStyleTag({ content: ".vs-call__alive { display: none } .vs-call__alive ~ .vs-call__live canvas { visibility: hidden !important }" }).then((e) => e.evaluate((s) => (s.id = "plain")));
+  const bare = await fine();
+  await page.evaluate(() => document.getElementById("plain").remove());
   // an answer, and one that the caller interrupts
   for (const cut of [false, true]) {
     server.stdin.write("What sizes does the Brisk Flow come in?\n");
@@ -137,6 +160,9 @@ try {
   const worked = await spent();
   await cdp.send("Page.stopScreencast");
   const { log, origin } = await page.evaluate(() => ({ log: window.__log, origin: performance.timeOrigin }));
+  const middle = (list) => bare.fine.map((_, k) => list.map((x) => x.fine[k]).sort((a, b) => a - b)[list.length >> 1]), sharp = { photo: bare.fine, listening: middle(quiet), speaking: middle(clear) }; // a blink or an open mouth is no reason
+  console.table(["hair", "eyes and nose", "cheeks and mouth"].map((where, k) => ({ [`fine detail, ${bare.side} points of the screen`]: where, ...Object.fromEntries(Object.entries(sharp).map(([who, v]) => [who, Math.round(v[k])])),
+    "speaking / listening": +(sharp.speaking[k] / sharp.listening[k]).toFixed(2) })));
   console.table([{ what: "at the border", "red, green, blue": speaks.edge.rgb.join(", "), "each point": speaks.edge.far }, { what: "whole square", "red, green, blue": speaks.whole.rgb.join(", "), "each point": speaks.whole.far }]);
   console.log(`${name}${PLAIN ? ", without the corrections" : ""}: detail of the face ${speaks.sharp[0]} (photo ${speaks.sharp[1]}), noise on the wall ${speaks.wall[0]} (photo ${speaks.wall[1]}); ${shots.length} pictures of the screen; scripts ${((100 * (worked.ScriptDuration - work.ScriptDuration)) / (worked.Timestamp - work.Timestamp)).toFixed(1)} % of the time`);
   for (const [t, what] of log) console.log(Math.round(t), what);
@@ -177,7 +203,10 @@ try {
   check("the colours at the border are those of the photo (3 of 255)", speaks.edge.rgb.every((x) => Math.abs(x) <= 3), speaks.edge.rgb.join(", "));
   check("the colours of the whole square too (4 of 255)", speaks.whole.rgb.every((x) => Math.abs(x) <= 4), speaks.whole.rgb.join(", "));
   // what the blur and the line took away does not come back; a face that moves loses more of it than one that stands still
-  check("the face is nearly as sharp as the photo and never sharper", speaks.sharp[0] / speaks.sharp[1] > (made ? 0.55 : 0.75) && speaks.sharp[0] / speaks.sharp[1] < 1.1, `${speaks.sharp[0]} and ${speaks.sharp[1]}`);
+  // only the hair looks the same in every picture; eyes and mouth change with every blink and every tooth, so they are for the reader
+  const alike = (a, b) => a[0] / b[0] < 1.2 && a[0] / b[0] > 0.8, parts = (a, b) => a.map((v, k) => (v / b[k]).toFixed(2)).join(", ");
+  check("on the screen the listening face is as fine as the photo (hair, a fifth at most)", !made || alike(sharp.listening, sharp.photo), parts(sharp.listening, sharp.photo));
+  check("and the speaking face too", alike(sharp.speaking, sharp.photo), parts(sharp.speaking, sharp.photo));
   check("no more noise on the wall than in the photo", speaks.wall[0] <= speaks.wall[1] * 1.25 + 0.3, `${speaks.wall[0]} and ${speaks.wall[1]}`);
   check("the light of the face stays the same at every change", jumps.length > 3 && jumps.every((j) => { const [a, b] = j.light.split(" to ").map(Number); return b - a < 6; }), jumps.map((j) => j.light).join(", "));
   check("no error on the page", errors.length === 0, errors.join(" | "));
