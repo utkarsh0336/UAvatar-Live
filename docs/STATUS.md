@@ -6,7 +6,7 @@ The module Avatar Trainer (photos in, a teacher at a smart board out) has its ow
 
 ## 2026-12-31, 14:58 — The owner's papers for all three avatars (Jarvis and Nancy live, Sofia on the laptop)
 - Jarvis, Nancy and Sofia know the three papers about UCXO, UAvatar and UBOSS and the SPM package: 574 whole answers, each in three wordings and with steps that go deeper, and 836 single facts that are found by whole questions; a small classifier of our own finds them in milliseconds. How: [KNOWLEDGE.md](KNOWLEDGE.md). Numbers, faults and what was not tried: [log](../worklog/2026-12-31.md).
-- On uavatar-live.ubossai.com since 14:58 IST for Jarvis and Nancy, on the owner's word (swap `20261231-1456`); sooner answers since 16:47 (swap `20261231-1642`).
+- On uavatar-live.ubossai.com since 14:58 IST for Jarvis and Nancy, on the owner's word (swap `20261231-1456`); sooner answers since 16:47 (swap `20261231-1642`). Sofia since 18:30 (swap `20261231-1825`), with recorded answers only.
 - Open: the owner's first live call with it, the owner's list of contradictions in the papers, and Sofia on the live site (she needs her voice or prepared sound there).
 
 ## 2026-12-31 — "As if a person sat there" is live (uavatar-live.ubossai.com, 10:40 IST, the owner's word)
@@ -36,7 +36,7 @@ This and the entries below that name the local branch `live-call` came into `mai
 - **Noise and words over an answer (Jarvis and Nancy):** the ear now looks for words first. Noise, "mm-hmm" and the avatar's own echo do not stop it; at other words it says its sentence to the end and then answers; "stop", "wait" and "no" stop it at once. While it listens, unsure noise and voices 9 dB quieter than the caller are left alone. Measured on the laptop with the real small ear and 12 made sounds over an answer: 12 of 12 as wanted, before 7 of 12; while it listens 11 of 12. Limits set by 26 lines of real calls. **Not tried:** with the large ear at the GPU and real people in a room. A second person near the microphone, almost as loud as the caller, is still taken for the caller.
 - **Call with the new rules on the live site, 10:59 to 11:02** (owner: "it seems fine now"): ready after 171 s; a sound over the greeting (1.3 s, the large ear unsure at -0.66) did not stop the avatar; greeting 170 of 177 pictures, one answer 100 of 107, no gap, 3.3 s after the question; the GPU was off 6 s after the call, about 0.22 $. A question over an answer did not come up in this call.
 - **Not tried yet:** the time on the live page as a visitor sees it, a real phone, many visitors at once, Nancy on the live site.
-- **Sofia** on the live site speaks her recorded sentences only; her live voice and her answers from the cards are not in the image.
+- **Sofia** on the live site speaks recorded sentences only, since 31 December also the answers from the cards; her live voice is not in the image.
 
 ## 2026-12-30, morning — On a slow line the voice waits for the face (local branch `live-call`; the owner's page on the laptop only)
 
