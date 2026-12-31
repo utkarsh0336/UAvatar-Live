@@ -203,6 +203,8 @@ install -d -o 10001 -g 10001 -m 755 /srv/uavatar-live/private/voices-kept
 ```
 In `uavatar.env`: `VOICE_EITAN=kokoro-best`, `VOICE_NANCY=kokoro-best` ([REAL_CALL.md](../../docs/REAL_CALL.md)) and `LIVE_GPU_ROUTE=ap-south`, for this server stands in Mumbai (6 ms to the door there, 250 ms to Virginia). **After every swap copy the watchdog's files too** (block 4, second line) and start it once: it must say `success`. On 31 December 2026 one file was missing there and it did not run for a minute.
 
+New knowledge (`cards.json`, `talks.json` of each pack and `learned.npz`, which belong together) goes into a folder of its own, `private/knowledge.new-$S`; the trial reads that one, and in the swap it takes the place of `private/knowledge`, while the old one stays as `knowledge.prev-$S`. The container has to be made anew then (`up -d --no-build --force-recreate`). Done on 31 December 2026.
+
 Before the swap, look whether the package for the card lies ready at Modal (no GPU; about 10 s). Longer than a minute means that Modal builds it anew, and the first caller would wait for that:
 ```bash
 docker run --rm --env-file /srv/uavatar-live/private/uavatar.env -e LIVE_GPU_KEY_DIR=/tmp/k -e LIVE_GPU_MODAL_APP=uavatar-live-check --tmpfs /tmp:rw,exec,mode=1777 uavatar-live:candidate python -m uav_backend.modal_gpu build --yes
