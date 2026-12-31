@@ -364,6 +364,56 @@
 .hm-header__talk {
   display: none;
 }
+/* "Sign In for Education Module": two short lines, round ends, and a note below it when the module is not open on this PC */
+.hm-edu {
+  position: relative;
+  display: inline-flex;
+}
+.hm-edu__button {
+  min-height: 2.5rem;
+  padding: 0.25rem 1.125rem;
+  font-size: 0.75rem;
+  line-height: 0.9375rem;
+  white-space: nowrap;
+}
+.hm-edu__button > span > span {
+  display: block;
+}
+.hm-edu__note > span {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 0.625rem);
+  right: 0;
+  width: 17rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--uav-surface);
+  box-shadow: var(--shadow-s);
+  color: var(--uav-ink);
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+}
+.hm-edu__note code {
+  font-weight: var(--uav-fw-semibold);
+}
+.hm-header__edu {
+  display: none;
+}
+.hm-mobile__edu {
+  grid-column: 1 / -1;
+}
+.hm-mobile__edu .hm-edu__button {
+  flex: 1;
+  min-height: 2.75rem;
+}
+.hm-mobile__edu .hm-edu__note > span {
+  top: auto;
+  right: 0;
+  bottom: calc(100% + 0.625rem);
+  left: 0;
+  width: auto;
+}
 .hm-header .hm-btn--main {
   box-shadow: 0 4px 6px -1px rgba(109, 40, 217, 0.3), 0 2px 4px -2px rgba(109, 40, 217, 0.3);
 }
@@ -1880,8 +1930,15 @@ html:has(.hm-mobile[data-open="true"]) {
   .hm-use {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .hm-header__talk {
+  .hm-header__talk,
+  .hm-header__edu {
     display: inline-flex;
+  }
+}
+/* Just wide enough for the menu: Sofia's button is on the page itself too */
+@media (min-width: 1024px) and (max-width: 1099.98px) {
+  .hm-header__talk {
+    display: none;
   }
 }
 @media (min-width: 1024px) {

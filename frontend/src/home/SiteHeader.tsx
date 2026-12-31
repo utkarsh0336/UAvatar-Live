@@ -2,6 +2,7 @@ import { use, useEffect, useId, useRef, useState, type MouseEvent } from "react"
 import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { Calls, type CallTexts } from "./calls";
+import { EducationSignIn } from "./EducationSignIn";
 
 /** The parts of the home page (their ids), and "create", the custom module. Sofia scrolls to some of them: see SECTIONS in public/assets/sofia/v3/brain.js. */
 interface Item {
@@ -107,6 +108,7 @@ export function SiteHeader({ home, onHome, onPart, onStart, onTalk }: Props) {
           </ul>
         </nav>
         <div className="hm-header__right">
+          <EducationSignIn className="hm-header__edu" />
           <button type="button" className="hm-btn hm-btn--small hm-btn--soft hm-header__talk" onClick={onTalk}>
             Talk to Sofia
           </button>
@@ -148,6 +150,7 @@ export function SiteHeader({ home, onHome, onPart, onStart, onTalk }: Props) {
           ))}
         </nav>
         <div className="hm-mobile__foot">
+          <EducationSignIn className="hm-mobile__edu" />
           <button
             type="button"
             className="hm-btn hm-btn--line"
