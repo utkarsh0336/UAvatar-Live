@@ -34,7 +34,7 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
   let ctx = null, live = null, loading = null, state = 'off', turn = 0, playing = null, justSaid = { text: '', until: 0 }, plain = null, softer = false, typed = false, said = '', pause = 0, blind = 0, gone = false;
   let taken = null, asking = '', trusting = true, hinted = false;   // taken: a guess of the speech recognition that she has already answered; trusting: a voice without words stops her
   const clips = {}, mind = createMind(), call = { on: false, begin: 0, heard: 0, asked: false, words: false, open: 0 };
-  let enabled = false, cards = false, names = new Set(), pending = null, cycle = 0, cue = 0, recent = [], activeQuestion = '';
+  let enabled = false, cards = false, soon = false, names = new Set(), pending = null, cycle = 0, cue = 0, recent = [], activeQuestion = '';
   const generated = [];
   function cancelRequest() {
     pending?.abort();
@@ -154,8 +154,8 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
   async function start(first) {
     if (call.on) { if (first) ask(first); return; }
     const session = ++cycle;
-    enabled = cards = false;
-    const ready = available().then(value => { if (cycle === session) ({ live: enabled, cards, names } = value); });
+    enabled = cards = soon = false;
+    const ready = available().then(value => { if (cycle === session) ({ live: enabled, cards, soon, names } = value); });
     ctx ||= audio(); ctx.resume(); call.on = true; call.words = false; call.begin = call.open = performance.now(); heard(); said = ''; taken = null; typed = !!first; set('connecting'); caption('', 'One moment, please.');
     if (first) ears.mute(true); else { ears.mute(false); await ears.open(ctx); if (!call.on) return; ears.start(); }     // a typed question needs no microphone
     set(state); await Promise.race([load(), sleep(9000)]); if (!call.on) return;
@@ -214,8 +214,9 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     receive(question, recent, job.signal, add)
       .catch(error => { limited = error.status === 429; })
       .finally(() => { finished = true; clearTimeout(timer); });
-    // Give an immediate semantic match a chance to arrive before the filler.
-    await sleep(185);
+    // Give an immediate semantic match a chance to arrive before the filler. A server with recorded answers sends the
+    // first within half a second: then the answer itself comes sooner than after a filler.
+    for (let waited = 0; alive() && !finished && !queue.length && waited < (soon ? 700 : 185); waited += 20) await sleep(20);
     if (!alive()) return;
     if (!queue.length && !finished) {
       const id = LIVE_CUES.thinking[cue++ % LIVE_CUES.thinking.length];
@@ -240,7 +241,7 @@ export function create({ canvas, page = () => 'home', can = () => true, go = () 
     if (!ids.length) {
       if (await say('busy_live')) {
         waitForWords();
-        if (limited) caption('', 'Six new questions per minute. Try again shortly, or ask about this page.');
+        if (limited) caption('', 'Too many new questions in one minute. Try again shortly, or ask about this page.');
       }
       return;
     }

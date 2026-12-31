@@ -1,7 +1,7 @@
 // Runs against a file checkout. No dev server, network, model or microphone.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { LINES } from "../public/assets/sofia/v2/lines.js";
+import { LINES } from "../public/assets/sofia/v3/lines.js";
 
 const browser = await chromium.launch({
   channel: process.env.BROWSER ?? "chrome",

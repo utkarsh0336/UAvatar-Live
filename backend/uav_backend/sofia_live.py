@@ -9,7 +9,7 @@ import select
 import sys
 import threading
 import time
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 from pathlib import Path
 
 from .sofia_answers import Answers, Cancelled, Request, Speaker
@@ -29,10 +29,20 @@ class Service:
         self.folder = Path(settings.sofia_spoken_dir) if settings and settings.sofia_spoken_dir else None
         self.worker = threading.Lock()
         self.lock = threading.Lock()
+        self.missing = Counter()
         self.times = {}  # by a keyed hash: no address in clear
         self.key, self.swept = secrets.token_bytes(32), 0.0
         self.known = self.answers.own_sentences()  # only these are kept once spoken, never a word that came from a visitor
         self.spoken, self.readied = OrderedDict(), False
+        self.recorded = bool(self.folder and not settings.sofia_voice_dir)  # a server without her voice: only what lies in the folder
+        if self.recorded:
+            self.answers.can = self.lies
+
+    def begin(self):
+        """At the start of the server: the first question finds everything loaded."""
+        for sentence in self.answers.first_sentences():
+            self.laid(sentence)
+        return "answers from the cards, " + (f"{sum(self.file(s).is_file() for s in self.known)} of {len(self.known)} sentences recorded, no voice of her own" if self.recorded else "her voice says what is not recorded")
 
     def say(self, settings, request, sentence):
         """The spoken sentence. The caller holds `worker`."""
@@ -40,6 +50,8 @@ class Service:
             self.spoken.move_to_end(sentence)
             return self.spoken[sentence]
         made = self.laid(sentence)
+        if not made and self.recorded:
+            raise ValueError("Not recorded")
         if not made:
             if not self.speaker:
                 self.speaker = Speaker(settings.sofia_voice_dir)
@@ -52,6 +64,15 @@ class Service:
 
     def file(self, sentence):
         return self.folder / (hashlib.sha256(sentence.encode()).hexdigest()[:32] + ".json")
+
+    def lies(self, sentences):
+        """Are all of them recorded? What is missing is noted by the name of its file: never a word."""
+        missing = [self.file(s).stem if s in self.known else "made up" for s in sentences if s not in self.known or not self.file(s).is_file()]
+        for name in missing:
+            if not self.missing[name]:
+                print("sofia: not recorded", name, flush=True)
+            self.missing[name] += 1
+        return not missing
 
     def laid(self, sentence):
         """The same sentence, spoken before and kept in the folder. Another voice needs another folder."""
@@ -81,7 +102,7 @@ class Service:
     def ready(self, app):
         """Once, when the first page asks whether she is live: her voice and the first sentences about each company. A question goes before, a call ends it."""
         with self.lock:
-            if self.readied or not self.answers.packs:
+            if self.readied or self.recorded or not self.answers.packs:
                 return
             self.readied = True
 
@@ -125,12 +146,13 @@ class Service:
     def send(self, handler, app, question, history):
         done = threading.Event()
         cancelled = threading.Event()
-        req = Request(app.settings.sofia_ollama, cancelled.is_set)
+        req = Request("" if self.recorded else app.settings.sofia_ollama, cancelled.is_set)
+        in_call = (lambda: False) if self.recorded else (lambda: bool(app.active))  # recordings take nothing from a call
 
         def watch():
             while not done.wait(.06):
                 try:
-                    if not app.active and not select.select([handler.connection], [], [], 0)[0]:
+                    if not in_call() and not select.select([handler.connection], [], [], 0)[0]:
                         continue
                 except (ValueError, OSError):
                     pass
@@ -174,7 +196,7 @@ class Service:
                 if remaining <= 0:
                     return write({"id": "busy_live"})
                 acquired = self.worker.acquire(timeout=min(.1, remaining))
-            if app.active:
+            if in_call():
                 return write({"id": "busy_live"})
             for sentence in self.answers.stream(req, question, history):
                 req.check()
@@ -242,13 +264,13 @@ def handle(handler, app, origins):
         if body == {"probe": True}:
             if app.settings.knowledge:
                 service_of(app).ready(app)
-                return handler._json(200, {"live": True, "cards": True, "names": names(service_of(app).answers.packs), "asks": asks(service_of(app).answers.packs)})
+                return handler._json(200, {"live": True, "cards": True, "soon": service_of(app).recorded, "names": names(service_of(app).answers.packs), "asks": asks(service_of(app).answers.packs)})
             return handler._json(200, {"live": True})
         question, history = validate(body)
     except (ValueError, RecursionError):
         return reject(400)
     service = service_of(app)
-    if app.active:
+    if app.active and not service.recorded:
         return reject(503)
     if not service.admit(handler._client(), time.monotonic()):
         return reject(429)

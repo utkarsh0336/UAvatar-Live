@@ -535,6 +535,7 @@ class Brain:
         self._kinds_of: dict[tuple[str, str], set[str]] = {}
         self.pick = pick or random.choice
         self._names = None  # all names of the cards as one pattern, made when first needed
+        self.can = None  # a voice that only has recordings: which sentences lie there. Then the wording and the steps are chosen that can be said
         self.varied = varied  # in a call: other words the second time. Sofia finds her last answer again by its words, so hers stay as they are
 
     # ---------- the lane
@@ -1158,12 +1159,25 @@ class Brain:
             way = next((w for k in range(1, len(ways)) if not _YES_NO.match(w := ways[(mine + n + k) % len(ways)])), way)
             if self.varied and (bare := _YES_NO.sub("", way, count=1)) != way:
                 way = bare[0].upper() + bare[1:]
+        way = self._sayable(ways, mine + n, way)
         out = [*sentences(way)]
-        step = next((i for i in range(len(talk.more)) if f"{talk.id}:{i}" not in m.deep), None)
+        heard = self.can and " ".join(out) in m.said and (deeper or re.search(r"\b(?:more|further|else|details?|deeper)\b", self.whole_line, re.I))  # one recording, he has just heard it, and he asks for more
+        step = next((i for i in range(len(talk.more)) if f"{talk.id}:{i}" not in m.deep and self._sayable(talk.more[i], mine + n)), None)
         if (deeper or n and m.talked[-1] == talk.id) and step is not None and not self.halves:  # of two answers in one only the beginnings are said
-            out += sentences(talk.more[step][(mine + n) % len(talk.more[step])])
+            if heard:
+                out = []  # only what is new
+            out += sentences(self._sayable(talk.more[step], mine + n))
             m.deep += (f"{talk.id}:{step}",)
+        elif heard and (on := self._deeper()) and on.lane == "card":
+            return on  # nothing deeper lies there: what fits after it
         return self._told(pack, talk, out, "talk")
+
+    def _sayable(self, ways: tuple[str, ...], at: int, first: str = "") -> str:
+        """The wording whose turn it is, or `first`. With recordings only (`can`) the next one that lies there; none: `first`."""
+        now = first or ways[at % len(ways)]
+        if not self.can or self.can(sentences(now)):
+            return now
+        return next((w for k in range(len(ways)) if not (_YES_NO.match(w := ways[(at + k) % len(ways)]) and not _YES_NO.match(now)) and self.can(sentences(w))), first)
 
     def _told(self, pack: Pack, talk: Talk, out: list[str], why: str) -> Said:
         m = self.memory
@@ -1186,9 +1200,9 @@ class Brain:
         mine, now = sum(map(ord, self.profile.id)), pack.talks.ids.get(m.talked[-1]) if m.talked and not m.told else None
         if now:
             for i, ways in enumerate(now.more):
-                if f"{now.id}:{i}" not in m.deep:
+                if f"{now.id}:{i}" not in m.deep and (way := self._sayable(ways, mine)):
                     m.deep += (f"{now.id}:{i}",)
-                    return self._told(pack, now, [*sentences(ways[mine % len(ways)])], "deeper")
+                    return self._told(pack, now, [*sentences(way)], "deeper")
         about = m.about or (now.about[0] if now else "")
         following = [t for i in (now.next if now else ()) if (t := pack.talks.ids.get(i)) and t.id not in m.talked]
         if talk := next(iter(following), None) or pack.talks.first(about, m.talked):

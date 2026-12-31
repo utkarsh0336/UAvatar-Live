@@ -680,6 +680,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     log("loading models: " + json.dumps(settings.describe()))
     srv = serve(settings)
+    if settings.sofia_live and settings.knowledge:  # before the first page asks: it waits 2.5 s, and without an answer she has no cards in that talk
+        from .sofia_live import service_of
+        log("sofia: " + service_of(srv.app).begin())
     log(f"ready on http://{settings.host}:{settings.port} (models loaded in {srv.app.load_s:.1f}s)")
     try:
         srv.serve_forever()

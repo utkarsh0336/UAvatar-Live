@@ -9,7 +9,7 @@ const OUT = resolve(process.argv[2] ?? "verify-out/visitors");
 const MEDIA = process.argv[3] ?? "-";
 const PORT = Number(process.env.PORT ?? 8931);
 mkdirSync(OUT, { recursive: true });
-const voiceFile = readdirSync("public/assets/sofia/v2", { recursive: true }).map((f) => String(f).replaceAll("\\", "/")).find((f) => /\.(mp3|m4a|ogg|opus|wav)$/.test(f));
+const voiceFile = readdirSync("public/assets/sofia/v3", { recursive: true }).map((f) => String(f).replaceAll("\\", "/")).find((f) => /\.(mp3|m4a|ogg|opus|wav)$/.test(f));
 let passed = 0;
 const failures = [];
 const check = (what, ok, extra = "") => {
@@ -127,7 +127,7 @@ try {
   await d.close();
 
   srv.stdin.write("What are the codes of the Brisk Flow?\n");
-  await a.evaluate((u) => window.__speak(u), `/assets/sofia/v2/${voiceFile}`);
+  await a.evaluate((u) => window.__speak(u), `/assets/sofia/v3/${voiceFile}`);
   await a.locator('[data-testid="answer-table"]').waitFor({ timeout: 9000 }).catch(() => undefined);
   check("a question about the codes: the table is on the page", (await a.locator('[data-testid="answer-table"]').innerText().catch(() => "")).includes("BF-0310"));
   await a.screenshot({ path: `${OUT}/4-call.png` });
@@ -222,7 +222,7 @@ try {
   check("the lease is given back", (await leases()) === 0);
   await x.locator('.vs-call[data-state="listening"]').waitFor({ timeout: 9000 });
   video.stdin.write("What sizes does the Brisk Flow come in?\n");
-  await x.evaluate((u) => window.__speak(u), `/assets/sofia/v2/${voiceFile}`);
+  await x.evaluate((u) => window.__speak(u), `/assets/sofia/v3/${voiceFile}`);
   check("he answers the next question by voice", await until(async () => (await x.locator(".vs-call__words").innerText()).includes("3 ml, 5 ml"), "the answer by voice", 9000));
   check("the clock went on", (await left(x)) < before, `${before} s, then ${await left(x)} s`);
   await button(x, "End").click();

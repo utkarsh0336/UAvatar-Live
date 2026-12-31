@@ -2,7 +2,7 @@
 //   node scripts/sofia/lips.mjs        (from the frontend folder)
 // Reads lines.json beside it. A line with a new recording needs wav/<id>.wav (record.py writes it) or ffmpeg; unchanged lines keep their old timings.
 import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process'; import { fileURLToPath, pathToFileURL } from 'node:url';
-const HERE = path.dirname(fileURLToPath(import.meta.url)), OUT = path.resolve(process.argv[2] || path.join(HERE, '../../public/assets/sofia/v2')), use = (f) => import(pathToFileURL(f).href);
+const HERE = path.dirname(fileURLToPath(import.meta.url)), OUT = path.resolve(process.argv[2] || path.join(HERE, '../../public/assets/sofia/v3')), use = (f) => import(pathToFileURL(f).href);
 const { OpenAvatarViewer: V } = await use(path.join(OUT, 'openavatar-viewer.js')), { parseTags } = await use(path.join(OUT, 'openavatar-behaviour.js')), { alignText } = await use(path.join(HERE, 'openavatar-align.js'));
 const lines = JSON.parse(fs.readFileSync(path.join(HERE, 'lines.json'), 'utf8')), dict = fs.readFileSync(path.join(HERE, 'lexicon/cmudict.txt'), 'utf8'); V.setLexicon(dict);
 const old = fs.existsSync(path.join(OUT, 'lips.js')) ? (await use(path.join(OUT, 'lips.js'))).LIPS : {}, spoken = (t) => t.replaceAll('UAvatar', 'You Avatar').replaceAll('Eitan', 'Aitahn');

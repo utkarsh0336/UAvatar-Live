@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 // @ts-expect-error a plain script of the page
-import { asksCompany, available, protect } from "../../public/assets/sofia/v2/live.js";
+import { asksCompany, available, protect } from "../../public/assets/sofia/v3/live.js";
 
 const profiles = new URL("../profiles/", import.meta.url);
 
@@ -34,7 +34,8 @@ test("what the server has a prepared answer for goes there, also about UAvatar i
   const saved = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({ live: true, cards: true, names: ["planobix"], asks: ["how does uavatar turn speech into text", "what is the lip sync of uavatar"] }))) as typeof fetch;
   try {
-    const { names } = await available();
+    const { names, soon } = await available();
+    assert.equal(soon, false); // this server makes the voice when somebody asks: a filler comes before the answer
     const goes = (t: string, play: string[]) => asksCompany(t, protect(t), { play }, false, names);
     assert.equal(goes("How does U avatar turn the speech into text?", ["tech"]), true);
     assert.equal(goes("What is the lip sync of UAvatar", ["about_1"]), true);

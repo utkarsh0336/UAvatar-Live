@@ -13,6 +13,8 @@ from .sofia_policy import FACTS, PROMPT, SITE, checked, direct, guard, norm
 OPTIONS = {"num_gpu": 0, "num_thread": 2, "num_ctx": 2048}
 LEXICON = Path(__file__).resolve().parents[2] / "frontend/scripts/sofia/lexicon/cmudict.txt"
 
+WHICH = "Which product do you mean?"
+
 
 class Cancelled(Exception):
     pass
@@ -110,6 +112,7 @@ class Answers:
     def __init__(self, profile=None, packs=(), learned=None):
         self.reference = None
         self.profile, self.packs, self.learned = profile, list(packs), learned
+        self.can = None  # her voice is recordings only: which sentences lie there
 
     @classmethod
     def of(cls, settings):
@@ -130,6 +133,7 @@ class Answers:
         names = {p.company_title() or self.profile.company for p in self.packs} | {self.profile.company}
         phones = [c.say for p in self.packs for c in p.cards if c.product == "company" and c.field == "contact"]
         unknown = {"I do not have a confirmed answer to that."} | {f"The {n} team can tell you{end}" for n in names for end in (".", *(f": {x}" for x in phones))}
+        unknown.add(WHICH)
         return frozenset(s for p in self.packs for s in p.lines()) | {line.format(company=n) for line in FIXED.values() for n in names} | unknown
 
     def first_sentences(self, products=False):
@@ -158,15 +162,23 @@ class Answers:
                         ways = t.ways(self.profile.id)
                         yield from sentences(ways[sum(map(ord, self.profile.id)) % len(ways)])
 
+    def sayable(self, said):
+        """An answer is said whole or not at all: the sentence that is missing could be the one that limits the others."""
+        if not self.can or self.can(said.sentences):
+            return said.sentences
+        if len(said.sentences) == 1 and said.sentences[0].startswith("Do you mean ") and self.can((WHICH,)):  # put together of two names: no recording can have that
+            return (WHICH,)
+        return ("busy_live",)
+
     def stream(self, request, question, history):
         company = None
         if self.packs:
             from .sofia_company import UNSURE, Company
             if not Company.final(question):
-                company = Company(self.profile, self.packs, history, self.learned)
+                company = Company(self.profile, self.packs, history, self.learned, self.can)
         block = guard(question)
         if company and company.asked(question) and (said := company.answer(question)):
-            yield from said.sentences
+            yield from self.sayable(said)
             return
         if block:
             yield block
@@ -176,8 +188,8 @@ class Answers:
             yield exact  # Authored facts and checked arithmetic, never generated prose.
             return
         if not getattr(request, "model", True):
-            said = company and company.answer(question)
-            yield from said.sentences if said else ("unsure_live",)
+            said = company and (company.answer(question) or company.rest(question))
+            yield from self.sayable(said) if said else ("unsure_live",)
             return
         if self.reference is None:
             self.reference = request.embed(list(FACTS.values()))
@@ -189,7 +201,7 @@ class Answers:
             yield key
             return
         if company and (said := company.answer(question)):
-            yield from said.sentences
+            yield from self.sayable(said)
             return
         if SITE.search(norm(question)) or (company and (exact or UNSURE.search(norm(question)))):
             yield "unsure_live"

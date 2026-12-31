@@ -26,6 +26,8 @@ Jarvis, Nancy and Sofia share the same knowledge. The code is here; the knowledg
 
 Asked once more, the avatar uses another wording and goes one step deeper; what was told is not told again as new. "Say it in other words" brings the same answer in the wording that was not used yet. Answers are always in English.
 
+**Sofia** asks the same core. Her prepared lines about the website come first, then the answers about the companies. Before she says that she does not know something she looks once more in the prepared answers, also when nobody named a company (`Company.rest`, only from 0.56 on). On a server without her voice (`SOFIA_VOICE_DIR` empty) she says recorded sentences only: an answer whole or not at all, because the missing sentence could be the one that limits the others.
+
 ## Making it anew
 
 ```

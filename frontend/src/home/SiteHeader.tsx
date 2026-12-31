@@ -3,7 +3,7 @@ import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { Calls, type CallTexts } from "./calls";
 
-/** The parts of the home page (their ids), and "create", the custom module. Sofia scrolls to some of them: see SECTIONS in public/assets/sofia/v2/brain.js. */
+/** The parts of the home page (their ids), and "create", the custom module. Sofia scrolls to some of them: see SECTIONS in public/assets/sofia/v3/brain.js. */
 interface Item {
   title: string;
   text: string;

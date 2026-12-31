@@ -120,7 +120,7 @@ class TestSofia(unittest.TestCase):
         from uav_backend.profiles import load
         cards = json.loads((Path(__file__).parent / "fixtures" / "brain_cards.json").read_text("utf-8"))
         with tempfile.TemporaryDirectory() as folder:
-            settings = Settings(sofia_spoken_dir=str(Path(folder) / "spoken"), sofia_per_minute=9)
+            settings = Settings(sofia_spoken_dir=str(Path(folder) / "spoken"), sofia_voice_dir="voice", sofia_per_minute=9)
 
             def service(made):
                 s = Service(settings)
@@ -146,6 +146,65 @@ class TestSofia(unittest.TestCase):
             self.assertEqual(again, ["Tilia is packed in cartons of 200 pieces.", "My name is Asha."])
             self.assertFalse(second.file("My name is Asha.").exists())
             self.assertEqual([second.admit("tab", 0) for _ in range(10)], [True] * 9 + [False])
+
+    def test_a_server_with_recordings_and_no_voice(self):
+        """What lies in the folder is said, whole answers only; the wording and the step are chosen that lie there; nothing is made, and a video call takes nothing away."""
+        import tempfile
+        from dataclasses import replace
+        from tests.test_talks import CARDS, TALKS
+        from uav_backend.knowledge import Pack
+        from uav_backend.profiles import load
+        from uav_backend.sofia_answers import WHICH
+        with tempfile.TemporaryDirectory() as folder, patch("builtins.print") as printed:
+            settings = Settings(sofia_spoken_dir=folder, sofia_live=True, sofia_ollama="http://127.0.0.1:1")
+            s = Service(settings)
+            s.answers = Answers(replace(load(kind="guide")["sofia"], company="Velmora Works", knowledge=("velmora",)), [Pack("velmora", CARDS, TALKS)])
+            s.answers.can, s.known = s.lies, s.answers.own_sentences()
+            self.assertTrue(s.recorded)
+
+            def record(*lines):
+                for line in lines:
+                    self.assertIn(line, s.known)
+                    s.file(line).write_text(json.dumps({"text": line, "audio": "x"}), "utf-8")
+
+            def ask(question, history=()):
+                return list(s.answers.stream(Request(""), question, list(history)))
+            self.assertEqual(ask("What is OrbiPlan?"), ["busy_live"])
+            self.assertNotIn("OrbiPlan", str(printed.call_args_list))  # the name of the file, never a word
+            ways = TALKS[0]["say"]
+            record("OrbiPlan is a planner for workshops.")  # half of an answer is no answer
+            self.assertEqual(ask("What is OrbiPlan?"), ["busy_live"])
+            for way in ways[1:]:
+                with self.subTest(way):
+                    record(way)
+                    self.assertEqual(ask("What is OrbiPlan?"), [way])
+                    s.file(way).unlink()
+            record(ways[1])
+            record("When a machine stops, OrbiPlan shows which jobs wait.")  # the second step: the first has no recording
+            self.assertEqual(ask("Tell me more", [["What is OrbiPlan?", ways[1]]]), ["When a machine stops, OrbiPlan shows which jobs wait."])
+            asked = [["What is OrbiPlan?", ways[1]]]
+            self.assertEqual(ask("Tell me more about OrbiPlan", asked), ["When a machine stops, OrbiPlan shows which jobs wait."])  # not the same words once more: there is only one recording of them
+            self.assertEqual(ask("What is OrbiPlan?", asked)[0], ways[1])  # he asks it again: he did not hear it
+            two = SimpleNamespace(sentences=("Do you mean Signalo or OrbiPlan?",))
+            self.assertEqual(s.answers.sayable(two), ("busy_live",))
+            record(WHICH)
+            self.assertEqual(s.answers.sayable(two), (WHICH,))
+            with self.assertRaises(ValueError):
+                s.say(settings, Request(""), "She felt brave as she stepped onto the stage.")
+            self.assertIsNone(s.speaker)
+            self.assertRegex(s.begin(), r"^answers from the cards, 4 of \d+ sentences recorded")
+            for question, said in (("What is OrbiPlan?", [ways[1]]), ("Use brave in a sentence", ["busy_live"]), ("How tall is the tower in Paris?", ["unsure_live"])):
+                here, there = socket.socketpair()
+                with here, there:
+                    there.settimeout(5)
+                    handler = SimpleNamespace(connection=here, wfile=here.makefile("wb"), send_response=lambda code: None, send_header=lambda *a: None, end_headers=lambda: None)
+                    s.send(handler, SimpleNamespace(settings=settings, active=1), question, [])  # somebody is in a video call
+                    handler.wfile.close()
+                    here.shutdown(socket.SHUT_WR)
+                    lines = [json.loads(x) for x in there.makefile("rb")]
+                self.assertEqual([x.get("text") or x["id"] for x in lines], said)
+            s.ready(SimpleNamespace(settings=settings, active=0))
+            self.assertFalse(s.readied)
 
     def test_ready_once_and_never_beside_a_call(self):
         said = []

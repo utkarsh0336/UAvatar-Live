@@ -16,6 +16,7 @@ from .talks import DEEPER, STRONG
 OWN = re.compile(r"\b(?:u ?avatar\w*|you avatar\w*|so[fp]h?ia|nancy|noa|eitan|jarvis|this (?:page|site|website|app)|your (?:site|website|voice)|(?:talk|talking|chat|chatting|speak|speaking) (?:to|with) you)\b")
 # The page declines these by itself while there are no cards; with cards they come here, and what the core cannot answer is declined as before.
 UNSURE = re.compile(r"\b(?:founders?|founded|ceo|valuation|owners?|refund|trial period|employees|publicly listed|office|phone number|revenue|funding|headquarters|date of birth|salary|net worth|discounts?|street address|email address|medication)\b")
+REST = 0.56  # learned.py: so sure of an answer when nothing in the words names a company. 31 December 2026: below it 3 of 10 were wrong, above it 2 of 52
 _ON = re.compile(r"^(?:and|what about|how about)\b")
 
 
@@ -33,8 +34,9 @@ def asks(packs: list[Pack]) -> list[str]:
 class Company:
     """One for each request."""
 
-    def __init__(self, profile, packs: list[Pack], history, learned=None):
+    def __init__(self, profile, packs: list[Pack], history, learned=None, can=None):
         self.brain = Brain(profile, packs, screen=False, varied=False, learned=learned)  # her window shows no table
+        self.brain.can = can
         self.last = False  # the last turn was an answer of the core
         for question, answer in history:
             before, said = self.brain.memory, None
@@ -89,6 +91,20 @@ class Company:
             self.brain.memory = before
             return None
         return said
+
+
+    def rest(self, question: str) -> Said | None:
+        """Nobody named a company, and she would say that she does not know it: is there a prepared answer to just this after all? "Before real use, can I run the workflow like a dummy"."""
+        before = self.brain.memory
+        self.brain.memory = type(before)(**vars(before))
+        said = self.brain.decide(question)
+        if said.lane == "card" and said.talk and self.brain.learned:
+            t, around, pack = plain(self.brain.meant(english(question))), before.about or before.product, next(p for p in self.brain.packs if p.talks.ids.get(said.talk.id) is said.talk)
+            where = f"{before.pack}:{around}" if around and before.pack else ""
+            if dict(self.brain.learned.ask(t, where, 8)).get(f"{pack.name}/{said.talk.id}", 0) >= REST:
+                return said
+        self.brain.memory = before
+        return None
 
 
 def parts(text: str) -> list[tuple[str, str]]:

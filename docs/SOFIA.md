@@ -1,13 +1,19 @@
 # Sofia
 
+## 31 December 2026 - Server par company ke jawab, sirf recording se
+
+- Server par uski awaaz ka program nahi hai. `SOFIA_VOICE_DIR` khaali aur `SOFIA_SPOKEN_DIR` bhara ho to wo sirf recorded jawab bolti hai: poora jawab ya bilkul nahi. GPU, language model aur Ollama nahi lagte. Chalu karne ka tareeka: `deploy/hostinger/DEPLOY.md`.
+- Panna aise server par jawab ka 0.7 second tak intezaar karta hai, "let me think" jaisi line baad mein. Laptop par jawab 0.16 se 0.33 second mein shuru hua, pehle 1.5 se 2.8.
+- "Tell me more" par ek hi recording ho to wahi shabd dobara nahi, sirf nayi baat.
+
 ## 29 December 2026 - Release se pehle
 
-- Files ab `assets/sofia/v2` mein hain (`git mv`). Browser `/assets/` ko ek saal rakhta hai, isliye kisi file ke badalne par release se pehle naya folder: v3. `index.html` har baar naya aata hai aur sab kuch ek hi folder se leta hai, to purana aur naya panna milte nahi. Release ke waqt khula purana panna naye folder ki file nahi leta: use phir se kholna hoga.
+- Files ab `assets/sofia/v3` mein hain (`git mv`). Browser `/assets/` ko ek saal rakhta hai, isliye kisi file ke badalne par release se pehle naya folder: v4. `index.html` har baar naya aata hai aur sab kuch ek hi folder se leta hai, to purana aur naya panna milte nahi. Release ke waqt khula purana panna naye folder ki file nahi leta: use phir se kholna hoga.
 - Chehra: `deploy/hostinger/Dockerfile` khud `iris.mjs` chalata hai (curl ke bina, checksum ke saath). Download na ho to build ek saaf vaakya ke saath rukta hai. Docker yahan nahi hai: image khud nahi bani, wahi kadam saaf folder mein node 26 se chale.
 - `MEDIA_DIR` set ho (image mein hai) to server chehre ko niji folder mein dhoondhta tha aur 404 deta tha. Ab `/local-media/sofia/` bani hui website se aata hai.
 - Panna kabhi product ke daam ka sawaal server ko nahi bhejta tha: jab jawab se pehle chhoti shuruaat (`o_4`, `m_1`) aati thi. `live.js` mein theek kiya.
 - Poori jaanch: `node scripts/verify-sofia-whole.mjs` (`frontend` mein, pehle `iris.mjs` aur build; `SOFIA_VOICE_DIR`, `PYTHON`, chalta Ollama 11634). Do banawati company, das sawaal, asli server, awaaz B aur asli model. Is PC par pehli awaaz 202 se 245 ms (sochne ki pankti ya taiyar jawab). Server ka jawab beech mein 2.4 s, 1.5 se 10.1 s. 10.1 s model ka pehla sawaal tha: asli server use pehle se garam nahi karta. Band (`OFF=1`) par wahi panktiyan jo company wale kaam se pehle.
-- **Baaki:** server ki image mein Sofia ki live awaaz nahi chal sakti: `requirements.lock` mein sherpa-onnx, pocketsphinx aur callable-lipsync nahi, awaaz B ki files aur `cmudict.txt` bhi nahi, aur Ollama alag chahiye. Tab tak `SOFIA_LIVE=0`.
+- **Baaki:** server ki image mein Sofia ki live awaaz nahi chal sakti: `requirements.lock` mein sherpa-onnx, pocketsphinx aur callable-lipsync nahi, awaaz B ki files aur `cmudict.txt` bhi nahi, aur Ollama alag chahiye. 31 December se recordings se kaam chalta hai (upar).
 
 ## 29 December 2026 - Company ke sawaal, wahi dimaag
 

@@ -171,7 +171,11 @@ Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Productio
 - `KNOWLEDGE=spm` and `KNOWLEDGE_DIR=/data/knowledge` in the private env file; mount the private folder read only, with `spm/cards.json` in it. The cards are never in the image or in git.
 - The server does not start when the pack is missing. Only cards with the status "approved" are loaded; its log says how many.
 - Sofia's face: the Dockerfile downloads it by itself (48 MB, checksum-pinned) and the build stops with a clear sentence when that fails. A build without Docker: `node scripts/sofia/iris.mjs` in `frontend` first.
-- Leave `SOFIA_LIVE` off: her live voice is not in the image yet (`docs/SOFIA.md`). When a file in `frontend/public/assets/sofia/v2` changes after a release, rename the folder.
+- **Sofia with the cards** needs three things: `SOFIA_LIVE=1` in the `.env` beside `compose.yml`, her recordings in `/srv/uavatar-live/private/sofia-spoken` (folder 755, files 644), and `KNOWLEDGE`. Her voice is not in the image, so she says only what is recorded: whole answers, in the wording that lies there; for the rest "Sorry, I can't answer that right now". It takes no GPU, no language model and nothing from a video call.
+  - What was missing stands in the log of the container as `sofia: not recorded <name of the file>`, never a word. The laptop finds the sentence by that name.
+  - New recordings: copy them into the folder. They are found without a new start.
+  - Off again: `SOFIA_LIVE=0` in that `.env`, then `docker compose -p uavatar-live up -d --no-build`. She has her prepared lines about the page then, as before.
+- When a file in `frontend/public/assets/sofia/v3` changes after a release, rename the folder.
 - `BRAIN_TOPICS=0` switches off that the language model names the topic of an open question (on by default with `KNOWLEDGE`).
 
 ## The 2-minute call for every visitor (`PUBLIC_CALLS`, off by default)

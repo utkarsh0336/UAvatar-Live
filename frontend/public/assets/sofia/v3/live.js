@@ -12,8 +12,8 @@ export async function available() {
     const cards = says?.live === true && says.cards === true;
     const names = new Set(cards && Array.isArray(says.names) ? says.names : []);
     names.asks = (cards && Array.isArray(says.asks) ? says.asks : []).map(telling);
-    return { live: says?.live === true, cards, names };
-  } catch { return { live: false, cards: false, names: new Set() }; }
+    return { live: says?.live === true, cards, soon: cards && says.soon === true, names };
+  } catch { return { live: false, cards: false, soon: false, names: new Set() }; }
 }
 
 export async function receive(question, history, signal, append) {

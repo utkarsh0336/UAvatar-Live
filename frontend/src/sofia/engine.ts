@@ -1,7 +1,7 @@
-/** Loads Sofia's talk engine (public/assets/sofia/v2/sofia.js) and describes it for TypeScript. */
+/** Loads Sofia's talk engine (public/assets/sofia/v3/sofia.js) and describes it for TypeScript. */
 
 /** Everything in this folder is served with "immutable" caching: rename the folder (v3, v4 ...) here whenever a file in it changes after a release. */
-export const SOFIA_BASE = `${import.meta.env.BASE_URL}assets/sofia/v2/`;
+export const SOFIA_BASE = `${import.meta.env.BASE_URL}assets/sofia/v3/`;
 
 export type SofiaPage = "home" | "select" | "create" | "call";
 export type SofiaState = "off" | "connecting" | "listening" | "thinking" | "speaking";

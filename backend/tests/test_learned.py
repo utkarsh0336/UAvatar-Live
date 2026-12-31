@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 from dataclasses import replace
 from pathlib import Path
 
@@ -49,6 +50,21 @@ class LearnedTest(unittest.TestCase):
             self.assertEqual(self.learned.ask(line)[0][0], f"velmora/{id}", line)
             self.assertEqual(self.brain().decide(line).talk.id, id, line)
             self.assertIsNone(self.brain(learned=False).decide(line).talk, line)
+
+    def test_sofia_looks_here_before_she_says_that_she_does_not_know(self):
+        """Nobody named a company, and no rule turns to one. An answer she is not sure of is not given."""
+        from uav_backend import sofia_company
+        from uav_backend.sofia_answers import Answers, Request
+        sofia = Answers(replace(load(kind="guide")["sofia"], company="Brightline", knowledge=("brightline", "velmora")), self.packs, self.learned)
+        ask = lambda line: list(sofia.stream(Request(""), line, []))  # noqa: E731
+        line = "My people fill sheets every day, where do they go?"
+        id = "orbiplan-forms-what"
+        with unittest.mock.patch.object(sofia_company, "REST", 0.3):
+            self.assertIn(" ".join(ask(line)), [" ".join(sentences(w)) for w in self.packs[1].talks.ids[id].ways("sofia")])
+            for other in ("how tall is the tower in paris", "play me a song please"):
+                self.assertEqual(ask(other), ["unsure_live"], other)
+        with unittest.mock.patch.object(sofia_company, "REST", 1.1):
+            self.assertEqual(ask(line), ["unsure_live"])
 
     def test_what_the_talk_is_about_counts(self):
         self.assertEqual(self.learned.ask("what is it", "velmora:orbiplan")[0][0], "velmora/orbiplan-what")

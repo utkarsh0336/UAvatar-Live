@@ -1,4 +1,4 @@
-// Puts the movement from face_motion.py on Sofia: head, face, and the whole upper body. For the viewer of frontend/public/assets/sofia/v2, with the patch in lips/.
+// Puts the movement from face_motion.py on Sofia: head, face, and the whole upper body. For the viewer of frontend/public/assets/sofia/v3, with the patch in lips/.
 //
 //   quietViewer(v);                                   v = the viewer (face.v): its own swaying, glances, blinks and nods go off, otherwise two movements fight each other
 //   const body = new MotionPlayer(v, idle, img);      idle = face.silence(60) from face_motion.py, made once and stored as a file; img = the picture sofia_body.png over the face

@@ -5,7 +5,7 @@
 // Viterbi with a duration prior finds the best placement of the phone sequence (optional pauses between words, required at punctuation). A pause, and
 // the clip's edges, may hold silence OR non-speech (a sigh, a breath: flat, noise-like sound that is not in the text), so the words are not pulled onto it.
 // Output: [{char, start, end}] for every character of the text, the same shape as the speech service's timings.
-import { OpenAvatarViewer } from "../../public/assets/sofia/v2/openavatar-viewer.js";   // changed for UAvatar-Live: the path of the viewer
+import { OpenAvatarViewer } from "../../public/assets/sofia/v3/openavatar-viewer.js";   // changed for UAvatar-Live: the path of the viewer
 const { wordToPhones } = OpenAvatarViewer;
 
 const HOP = 0.01, WIN = 0.025;

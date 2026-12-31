@@ -27,7 +27,7 @@ def timing(meta):
         return meta["phones"]
     phones = []
     for part in meta["said"]:
-        clip = ROOT / "assets/sofia/v2/v" / (part["line"] + ".json")
+        clip = ROOT / "assets/sofia/v3/v" / (part["line"] + ".json")
         track = json.loads(clip.read_text())["track"]
         for phone in track["phones"]:
             off = part["t"] / 1000 - part.get("from", 0)

@@ -113,7 +113,7 @@ try {
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.addInitScript(PAGE, PLAIN);
   await page.goto(`http://127.0.0.1:${PORT + 1}/`);
-  const spoken = `/assets/sofia/v2/${readdirSync("public/assets/sofia/v2", { recursive: true }).map((f) => String(f).replaceAll("\\", "/")).find((f) => /\.(mp3|m4a|ogg|opus|wav)$/.test(f))}`;
+  const spoken = `/assets/sofia/v3/${readdirSync("public/assets/sofia/v3", { recursive: true }).map((f) => String(f).replaceAll("\\", "/")).find((f) => /\.(mp3|m4a|ogg|opus|wav)$/.test(f))}`;
   await page.locator(".vs-card").getByRole("button", { name: `Talk to ${name}` }).click();
   await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click();
   const join = page.getByRole("button", { name: "Join the call", exact: true });

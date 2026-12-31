@@ -3,18 +3,18 @@ import { chromium } from "playwright-core";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const site = process.env.BASE_URL ?? "http://127.0.0.1:5290";
-const folder = new URL("../../public/assets/sofia/v2/", import.meta.url);
+const folder = new URL("../../public/assets/sofia/v3/", import.meta.url);
 const zoom = Number(readFileSync(new URL("sofia.js", folder), "utf8").match(/zoom: ([\d.]+)/)[1]);
 const browser = await chromium.launch({ channel: "chrome", args: ["--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
-await page.goto(`${site}/assets/sofia/v2/credits.html`);
+await page.goto(`${site}/assets/sofia/v3/credits.html`);
 
 const save = (name, url) => writeFileSync(new URL(`img/${name}`, folder), Buffer.from(url.split(",")[1], "base64"));
 
 // Her still picture is the first moment of the live face, so nothing jumps when the face takes over.
 await page.evaluate(async (zoom) => {
   document.body.innerHTML = '<canvas style="position:fixed;inset:0;width:1600px;height:900px"></canvas>'; document.body.style.cssText = "margin:0;max-width:none;padding:0";
-  const { createFace } = await import("/assets/sofia/v2/face.js"), base = "/assets/sofia/v2/";
+  const { createFace } = await import("/assets/sofia/v3/face.js"), base = "/assets/sofia/v3/";
   const face = (window.face = await createFace(document.querySelector("canvas"), { model: `/local-media/sofia/iris-26.bin`, room: `${base}img/room.jpg?${Date.now()}`, zoom, seed: 3 }));
   face.show(false);
 }, zoom);

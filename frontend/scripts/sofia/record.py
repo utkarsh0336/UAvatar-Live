@@ -7,7 +7,7 @@ import sys
 import soundfile as sf
 
 HERE = Path(__file__).resolve().parent
-SITE = HERE.parents[1] / "public/assets/sofia/v2"
+SITE = HERE.parents[1] / "public/assets/sofia/v3"
 
 
 sys.path.insert(0, str(HERE.parents[2] / "backend"))

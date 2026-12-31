@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { spoken, letters } from "../public/assets/sofia/v2/face.js";
-import { LINES } from "../public/assets/sofia/v2/lines.js";
-import { MotionPlayer } from "../public/assets/sofia/v2/apply_motion.js";
-const read = file => JSON.parse(readFileSync(new URL("../public/assets/sofia/v2/" + file, import.meta.url)));
+import { spoken, letters } from "../public/assets/sofia/v3/face.js";
+import { LINES } from "../public/assets/sofia/v3/lines.js";
+import { MotionPlayer } from "../public/assets/sofia/v3/apply_motion.js";
+const read = file => JSON.parse(readFileSync(new URL("../public/assets/sofia/v3/" + file, import.meta.url)));
 const idle = read("idle.json");
 assert.equal(idle.yaw.length, idle.fps * 60);
 let now = 0;
@@ -16,7 +16,7 @@ player.frame();
 assert.deepEqual(Object.values(player.figure).map(Math.abs), [0, .135, 1, 0]);
 for (const id of Object.keys(LINES)) {
   const { track, motion, seconds, audioSha256 } = read("v/" + id + ".json");
-  const clip = readFileSync(new URL("../public/assets/sofia/v2/v/" + id + ".mp3", import.meta.url));
+  const clip = readFileSync(new URL("../public/assets/sofia/v3/v/" + id + ".mp3", import.meta.url));
   assert.equal(audioSha256, createHash("sha256").update(clip).digest("hex"), id + ": regenerate the timing file");
   assert.ok(seconds > 0 && track.words.at(-1).end <= seconds + .04, id + ": speech outside clip");
   assert.ok(Math.abs(motion.yaw.length / motion.fps - seconds) < .12, id + ": motion length");

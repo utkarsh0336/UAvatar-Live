@@ -142,8 +142,8 @@ try {
   const loads = [];
   page.on("requestfinished", async (r) => loads.push([Date.now(), r.url().split("/").pop(), (await r.sizes().catch(() => null))?.responseBodySize]));
   await page.goto(`http://127.0.0.1:${PORT + 2}/`, { timeout: 120000, waitUntil: "networkidle" });
-  const voice = readdirSync("public/assets/sofia/v2", { recursive: true }).map((f) => String(f).replaceAll("\\", "/")).find((f) => /\.(mp3|m4a|ogg|opus|wav)$/.test(f));
-  await page.evaluate(async (u) => (await fetch(u)).arrayBuffer(), `/assets/sofia/v2/${voice}`); // in the cache before the line is measured
+  const voice = readdirSync("public/assets/sofia/v3", { recursive: true }).map((f) => String(f).replaceAll("\\", "/")).find((f) => /\.(mp3|m4a|ogg|opus|wav)$/.test(f));
+  await page.evaluate(async (u) => (await fetch(u)).arrayBuffer(), `/assets/sofia/v3/${voice}`); // in the cache before the line is measured
   await page.locator(".vs-card").getByRole("button", { name: "Talk to Nancy" }).click();
   await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click();
   const join = page.getByRole("button", { name: "Join the call", exact: true });
@@ -164,7 +164,7 @@ try {
   });
   await until(async () => (await state()) !== "preparing", "the video", 60000);
   const from = tenth(), cpu0 = await cpu(), face0 = await face(), t0 = Date.now(), w0 = await page.evaluate(() => performance.now());
-  const say = () => page.evaluate((u) => window.__speak(u), `/assets/sofia/v2/${voice}`);
+  const say = () => page.evaluate((u) => window.__speak(u), `/assets/sofia/v3/${voice}`);
   const asked = [], cuts = [];
   let gaveUp = "";
   for (let n = 1; Date.now() - t0 < Number(seconds) * 1000 - 25000; n++) {
