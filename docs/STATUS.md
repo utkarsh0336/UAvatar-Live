@@ -4,6 +4,10 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
+## 2026-12-31, 13:10 — The owner's papers for all three avatars (on the laptop, not live)
+- Jarvis, Nancy and Sofia know the three papers about UCXO, UAvatar and UBOSS and the SPM package: 574 whole answers, each in three wordings and with steps that go deeper, and 836 single facts that are found by whole questions; a small classifier of our own finds them in milliseconds. How: [KNOWLEDGE.md](KNOWLEDGE.md). Numbers, faults and what was not tried: [log](../worklog/2026-12-31.md).
+- Open: the owner's first call with it, the owner's list of contradictions in the papers, and the word for the live site (there Sofia needs her voice or prepared sound).
+
 ## 2026-12-31 — "As if a person sat there" is live (uavatar-live.ubossai.com, 10:40 IST, the owner's word)
 - The work of the branch `real-call` is in `main` and on the live server; what was checked, found and repaired: [log](../worklog/2026-12-31.md). Measured in one local call of the owner: 2.1, 2.8 and 3.5 s from the end of a question to the answer.
 - Not tried: a video call on the live site with this version; Jarvis on the real card with the voice made there. Open: Nancy's signed consent, the first second of the face, how fast the avatar stops when somebody speaks over it.

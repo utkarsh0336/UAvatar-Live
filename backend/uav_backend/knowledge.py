@@ -15,7 +15,7 @@ from pathlib import Path
 FIELDS = ("company", "contact", "certificate", "shelf_life", "storage", "sterile", "packing", "codes", "sizes", "intended_use", "feature")
 _ASKS = [(f, re.compile(p)) for f, p in (
     ("shelf_life", r"\bshelf ?life\b|\bhow long (?:it|they|this|that) (?:will |can )?(?:remain|stay|last|be good)|\bexpir\w*|\bbest before\b|\bhow long\b.*\b(?:keep|last|lasts|good|usable|shelf)\b|\bhow old\b.*\bget\b|(?<!since )(?<!last )\bhow many (?:years|months)\b(?!.*\b(?:business|company|working|experience|market)\b)|\bhow long\b.*\bvalid\b|\b(?:last|lasts|good|keep|keeps|valid|usable|stay|stays) (?:for |up to |about |more than |only )?\d+ (?:years?|months?)\b"),
-    ("storage", r"\bstor(?:e|ed|age|ing)\b(?! data)|\b(?:where|how) (?:(?:to|do i|do we|should i|should we|can i) )?keep (?:it|them|this|these|the)\b|\bhow (?:to )?keep(?: in)?$|\b(?:cool|cold|dry) place\b|\btemperature\b|\bhumidity\b|\bfridge\b|\brefrigerat\w*|\bfreez\w*|\bfrozen\b"),
+    ("storage", r"(?<!medical )(?<!drug )\bstor(?:e|ed|age|ing)\b(?! data)|\b(?:where|how) (?:(?:to|do i|do we|should i|should we|can i) )?keep (?:it|them|this|these|the)\b|\bhow (?:to )?keep(?: in)?$|\b(?:cool|cold|dry) place\b|\btemperature\b|\bhumidity\b|\bfridge\b|\brefrigerat\w*|\bfreez\w*|\bfrozen\b"),
     ("sterile", r"\bsteril\w*|\bgamma\b|\bethylene\b|\beto\b"),
     ("certificate", r"\bcertif\w*|\bapprov\w*|\bregistered\b|\bfda\b|\bce\b|\biso\b|\btga\b|\bmdr\b|\bclearance\b|\blicen[cs]ed\b"),
     ("contact", r"\bon the (?:internet|web|net)\b|\b(?:phone|telephone|toll free|customer care|e ?mail|mail address)\b|\b(?:web ?site|web page|whatsapp)\b|\b(?:reach|contact|call) (?:you|spm|the (?:company|team))\b|\bhow (?:(?:do|can|should|to) )?(?:(?:i|we) )?contact\b|\b(?:call|contact) how\b|\bnumber of the company\b|\bwhom? (?:should|do|can|must|to) (?:(?:i|we) )?(?:contact|call|ask|talk|speak|write)\b"),
@@ -26,7 +26,7 @@ _ASKS = [(f, re.compile(p)) for f, p in (
     ("intended_use", r"\b(?:used?|good|meant|intended|need(?:ed)?|do you use \w+|is it|are they) for\b|\bwhat for\b|\bpurpose\b|\bindicat\w*|\bintended\b|\b(?:the|its|main|what) use\b(?! by)|\bused (?:in|by)\b"),
 )]
 _COMPANY = re.compile(r"\bhow many (?:products|items|categories)\b|\b(?:product )?categories\b|\bwho are you as\b|\bwhat (?:kind of |sort of )?(?:products?|things) (?:do|does)\b|\bwhat (?:do|does) (?:you|your company|the company|\w+ \w+|\w+) (?:make|do|produce|sell|manufacture|offer)\b|\bmanufactur\w*|\bfound(?:ed|er)\b|"
-                      r"\bfactory\b|\bmade in\b|\bowners?\b|\bceo\b|\bmd\b|\bsituated\b|\bplants?\b|\bheadquarters?\b|\boffices?\b|\blocated\b|\baddress\b|\bdirector\b|\bcountries\b|\bexport\w*|\bclean ?rooms?\b|\babout (?:your|the) company\b|\bwho (?:runs?|heads?|leads?|is (?:in charge|behind|the (?:head|boss)))\b|\bnations\b|\babroad\b|\boverseas\b|\bwhere\b.*\b(?:produced|manufactured|made)\b|\bstands? for\b|\bfull form\b|\b(?:core values|your values|vision|mission|motto)\b|\bproduct range\b|\bwhich products\b")
+                      r"\bwhere (?:are|is) (?:\w+ ){1,3}based\b|\bfactory\b|\bmade in\b|\bowners?\b|\bceo\b|\bmd\b|\bsituated\b|\bplants?\b|\bheadquarters?\b|\boffices?\b|\blocated\b|\baddress\b|\bdirector\b|\bcountries\b|\bexport\w*|\bclean ?rooms?\b|\babout (?:your|the) company\b|\bwho (?:runs?|heads?|leads?|is (?:in charge|behind|the (?:head|boss)))\b|\bnations\b|\babroad\b|\boverseas\b|\bwhere\b.*\b(?:produced|manufactured|made)\b|\bstands? for\b|\bfull form\b|\b(?:core values|your values|vision|mission|motto)\b|\bproduct range\b|\bwhich products\b")
 _WHAT = re.compile(r"\bwhat(?: is| are|s)\b|\btell me (?:\w+ ){0,2}about\b|\bwhat$|\bexplain\b|\bdescribe\b|\b(?:do )?you (?:people )?(?:have|make|sell|offer|keep|are having|are making)\b|\bis there\b|\bthere (?:is|are|also)\b|\binformation (?:on|about)\b|\b(?:looking for|interested in|i need|we need)\b")
 _MARKS = {"fda": "fda", "usa": "fda", "america": "fda", "us": "fda", "ce": "ce", "europe": "ce", "eu": "ce", "mdr": "mdr", "iso": "iso", "13485": "iso", "tga": "tga", "australia": "tga", "sedex": "sedex", "gmp": "gmp", "whogmp": "whogmp", "who": "whogmp", "cdsco": "cdsco", "bis": "bis", "isi": "isi", "nabl": "nabl"}
 _LANDS = set("japan china brazil canada mexico korea russia uk britain germany france israel dubai uae saudi arabia egypt nigeria kenya africa turkey vietnam indonesia thailand anvisa pmda health".split())
@@ -58,7 +58,7 @@ _NUMBERS = {w: str(n) for n, w in enumerate("zero one two three four five six se
 _TENS = {w: n for n, w in zip(range(20, 100, 10), "twenty thirty forty fifty sixty seventy eighty ninety".split())}
 _UNITS = [(r"(?:ml|mls|mil|mils|milli ?lit(?:re|er)s?|cc)", "ml"), (r"(?:mm|milli ?met(?:re|er)s?)", "mm"), (r"(?:cm|centi ?met(?:re|er)s?)", "cm"), (r"(?:g|gauge)", "g"), (r"(?:fg|fr|french)", "fg")]
 _COLOR = re.compile(r"\b(?:red|blue|green|yellow|orange|violet|purple|lavender|pink|gr[ae]y|white|black)\b")
-_ORDINARY = set("safe safety flow soft easy quick light clear smart plus care pure fine long short volume blood adult pressure line custom solution solutions collector".split())  # part of a name, but alone just a word: "is it safe to say"
+_ORDINARY = set("safe safety flow soft easy quick light clear smart plus care pure fine long short volume blood adult pressure line custom solution solutions collector work machine engine agent forms document control delegation settings master planner builder boards mart hr measured wound volume support supports".split())  # part of a name, but alone just a word: "is it safe to say"
 GENERIC = set("syringe syringes catheter tube set needle cap kit prefilled pre filled device product products sterile iv medical new free line n a na".split())
 
 
@@ -141,6 +141,9 @@ def _key(code: str) -> str:
     return re.sub(r"[^a-z0-9]", "", re.sub(r"^fg/(?:u1/)?", "", code.strip().lower()))
 
 
+# A word of a title that alone means other things too: "in how much water", "surgical scissors"
+_NO_NAME = frozenset("infant adult patient water surgical examination finger central venous ultra rapid oral feeding aids".split())
+
 @dataclass(frozen=True)
 class Card:
     id: str
@@ -151,6 +154,8 @@ class Card:
     source: str
     variant: str = ""
     names: tuple[str, ...] = ()
+    only_by_name: str = ""  # set: not to be found by what it does ("something for the bed"), its prepared questions (talks.py) do that better
+    also: str = ""  # the same fact in other words: for the second time it is asked
 
     @property
     def code(self) -> str:
@@ -160,7 +165,8 @@ class Card:
 class Pack:
     """The approved cards of one company."""
 
-    def __init__(self, name: str, cards: list[dict]):
+    def __init__(self, name: str, cards: list[dict], talks: list[dict] = ()):
+        from .talks import Talks
         self.name = name
         self.cards = [Card(**{k: tuple(c["names"]) if k == "names" else str(c.get(k, "") or "") for k in Card.__dataclass_fields__})
                       for c in cards if str(c.get("status", "")).lower() == "approved"]
@@ -192,7 +198,7 @@ class Pack:
                 heads[w].append(p)
         for w, on in heads.items():  # one word of the title: "insulin"; "cannula" is the plain one of three
             short = min(len(p.split("-")) for p in on)
-            if w not in self.phrases and w not in _ORDINARY and w not in _STOP and w not in ("infant", "adult", "patient"):  # for whom it is, is no name: "diapers for babies"
+            if w not in self.phrases and w not in _ORDINARY and w not in _STOP and w not in _NO_NAME:  # for whom it is, is no name: "diapers for babies"
                 self.phrases[w] = {p for p in on if len(p.split("-")) == short}
         for name, p in titles.items():  # its last word with one of the others: "blood tube", "safety cannula"
             *first, last = name.split()
@@ -208,10 +214,11 @@ class Pack:
         self.said = {c.id: alike(plain(c.say).split()) for c in self.cards}  # only what the caller will hear
         self.tells = {p: set().union(*(self.said[c.id] for f in ("intended_use", "feature", "sizes") for c in fields.get(f, ()))) for p, fields in self.by.items() if p != "company"}
         self.known = set().union(*self.stems.values()) if self.stems else set()
-        self.told = Counter(c.product for c in self.cards if c.field in ("intended_use", "feature"))
+        self.quiet = {p for p, fields in self.by.items() if all(c.only_by_name for cards in fields.values() for c in cards)}
+        self.told = Counter(c.product for c in self.cards if c.field in ("intended_use", "feature") and not c.only_by_name)
         self.on_products: dict[str, Counter] = defaultdict(Counter)  # word of the cards that tell what a product is or does -> products
         for c in self.cards:
-            if c.product != "company" and c.field in ("intended_use", "feature"):
+            if c.product != "company" and c.field in ("intended_use", "feature") and not c.only_by_name:
                 for w in self.stems[c.id]:
                     self.on_products[w][c.product] += 1
         self.words = {p: {w for w in p.split() if w not in GENERIC and w not in _STOP} for p in self.phrases}
@@ -229,6 +236,7 @@ class Pack:
         self.written = self.naming.union(*self.text.values())
         # "DHP" for DEHP: a short form of the cards without its only vowel
         self.shorts = {s: a.lower() for c in self.cards for a in re.findall(r"\b[A-Z]{4,5}\b", c.say) if len(s := re.sub(r"[AEIOU]", "", a).lower()) == len(a) - 1}
+        self.talks = Talks(list(talks), {p: {n for n in self.called[p] if p in self.phrases.get(n, {p})} | {f for f, on in self.phrases.items() if on == {p} and f not in _ORDINARY} for p in self.called}, self.company)  # prepared answers to whole questions
         # "medical" says nothing among medical devices; among other goods it does.
         self.common = GENERIC if any(set(p.split()) & GENERIC for p in titles) else frozenset("a na n product products new".split())
 
@@ -245,7 +253,12 @@ class Pack:
         file = Path(folder) / name / "cards.json"
         if not file.is_file():
             raise ValueError(f"The knowledge pack '{name}' has no cards.json in the private folder (KNOWLEDGE_DIR)")
-        return cls(name, json.loads(file.read_text("utf-8")))
+        talks = file.with_name("talks.json")
+        return cls(name, json.loads(file.read_text("utf-8")), json.loads(talks.read_text("utf-8")) if talks.is_file() else [])
+
+    def lines(self) -> set[str]:
+        """Every sentence of the pack that may be spoken: only these are kept in a voice."""
+        return {s for c in self.cards for s in (c.say, c.also) if s} | set(self.talks.lines())
 
     @staticmethod
     def title(product: str) -> str:
@@ -384,7 +397,7 @@ class Pack:
         sister = lambda c: field == "contact" and bool(re.search(r"\bits (?:\w+ ){1,2}office\b", c.say)) or field == "intended_use" and bool(re.search(r"\btypes? [A-Z]", c.say))  # noqa: E731  the office of a sister company, one kind among many
         # "for trained staff", "for use in hospitals" tells who and where, not what it is for
         aside = lambda c: field == "intended_use" and bool(_WHO_WHERE.search(c.say)) and not _ASKS_WHO_WHERE.search(plain(text))  # noqa: E731
-        score = lambda c: (bool(mine and self.branded(c.say)), fits(c), not sister(c), not aside(c), bool(re.search(plainly, c.say)), c.source.count(";"), -len(c.say))  # noqa: E731
+        score = lambda c: (bool(mine and self.branded(c.say)), fits(c), not c.only_by_name, not sister(c), not aside(c), bool(re.search(plainly, c.say)), c.source.count(";"), -len(c.say))  # noqa: E731
         return sorted(cards, key=score, reverse=True)
 
     def branded(self, text: str) -> set[str]:
@@ -464,13 +477,13 @@ class Pack:
         for fields in (("company",), ("contact",)) if product == "company" else (("feature", "intended_use"), ("sizes", "sterile", "storage")):
             cards = [c for f in fields for c in self.by.get(product, {}).get(f, []) if 2 * fit(c) > len(asked) and self.answers(text, c) and all(self.on(c, n) for n in numbers)]
             if asked and cards:
-                return sorted(cards, key=lambda c: (-fit(c), -pairs(c), len(c.say)))
+                return sorted(cards, key=lambda c: (-fit(c), bool(c.only_by_name), -pairs(c), len(c.say)))
         return []
 
     def itself(self, product: str) -> list[Card]:
         """What says that the product is there, when no card tells what it is for."""
         cards = [c for f in ("intended_use", "feature", "sizes", "packing", "sterile") for c in self.by.get(product, {}).get(f, []) if any(n in plain(c.say) for n in self.names(product))]
-        return sorted(cards, key=lambda c: (c.field not in ("intended_use", "feature"), not re.search(r"\b(?:is|are) (?:an? |for )|\b(?:protects?|prevents?|helps?|allows?)\b", c.say), len(c.say)))
+        return sorted(cards, key=lambda c: (bool(c.only_by_name), c.field not in ("intended_use", "feature"), not re.search(r"\b(?:is|are) (?:an? |for )|\b(?:protects?|prevents?|helps?|allows?)\b", c.say), len(c.say)))
 
     @staticmethod
     def answers(text: str, card: Card) -> bool:

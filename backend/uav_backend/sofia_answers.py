@@ -107,9 +107,9 @@ class Request:
 
 class Answers:
     """Only the reference questions, never visitor queries, are cached."""
-    def __init__(self, profile=None, packs=()):
+    def __init__(self, profile=None, packs=(), learned=None):
         self.reference = None
-        self.profile, self.packs = profile, list(packs)
+        self.profile, self.packs, self.learned = profile, list(packs), learned
 
     @classmethod
     def of(cls, settings):
@@ -119,7 +119,8 @@ class Answers:
         from .brain import packs_from
         from .profiles import load
         profile, packs = load(kind="guide")["sofia"], {p.name: p for p in packs_from(settings)}
-        return cls(profile, [packs[n] for n in profile.knowledge if n in packs])
+        from .learned import Learned
+        return cls(profile, [packs[n] for n in profile.knowledge if n in packs], Learned.load(settings.knowledge_dir, list(packs.values())))
 
     def own_sentences(self):
         """What the cards and the fixed answers say, word for word."""
@@ -129,7 +130,7 @@ class Answers:
         names = {p.company_title() or self.profile.company for p in self.packs} | {self.profile.company}
         phones = [c.say for p in self.packs for c in p.cards if c.product == "company" and c.field == "contact"]
         unknown = {"I do not have a confirmed answer to that."} | {f"The {n} team can tell you{end}" for n in names for end in (".", *(f": {x}" for x in phones))}
-        return frozenset(c.say for p in self.packs for c in p.cards) | {line.format(company=n) for line in FIXED.values() for n in names} | unknown
+        return frozenset(s for p in self.packs for s in p.lines()) | {line.format(company=n) for line in FIXED.values() for n in names} | unknown
 
     def first_sentences(self, products=False):
         """Her answers to what is asked first about each company, by the same way as a visitor's question."""
@@ -137,25 +138,32 @@ class Answers:
         for p in self.packs:
             name = p.company_title() or self.profile.company
             for q in (f"What does {name} make?", f"How can I contact {name}?", f"Which certificates does {name} have?", f"What is the price of a product of {name}?"):
-                said = Company(self.profile, self.packs, []).answer(q)
+                said = Company(self.profile, self.packs, [], self.learned).answer(q)
                 yield from said.sentences if said else ()
         for p in self.packs if products else ():
             from .knowledge import Pack
             name = p.company_title() or self.profile.company
             for ask in ("Which modules does {} have?", "Which countries does {} serve?", "Is there a demo of {}?", "Is there a trial of {}?", "What does {} stand for?", "Who runs {}?", "Where is {}?", "Who owns {}?"):
-                said = Company(self.profile, self.packs, []).answer(ask.format(name))
+                said = Company(self.profile, self.packs, [], self.learned).answer(ask.format(name))
                 yield from said.sentences if said else ()
             for product in (x for x in p.by if x != "company"):
                 for ask in ("What is the shelf life of the {}?", "What is the {}?", "What sizes does the {} come in?", "How do I store the {}?", "Is the {} sterile?", "How is the {} packed?", "What is the {} made of?", "Is there a trial of the {}?", "Is there a demo of the {}?"):
-                    said = Company(self.profile, self.packs, []).answer(ask.format(Pack.title(product)))
+                    said = Company(self.profile, self.packs, [], self.learned).answer(ask.format(Pack.title(product)))
                     yield from said.sentences if said else ()
+        from .talks import sentences
+        for single in (False, True) if products else ():  # what the papers explain, in the wording that she says first; single facts last
+            for p in self.packs[::-1]:
+                for t in p.talks.all:
+                    if t.id.startswith("fact-") == single:
+                        ways = t.ways(self.profile.id)
+                        yield from sentences(ways[sum(map(ord, self.profile.id)) % len(ways)])
 
     def stream(self, request, question, history):
         company = None
         if self.packs:
             from .sofia_company import UNSURE, Company
             if not Company.final(question):
-                company = Company(self.profile, self.packs, history)
+                company = Company(self.profile, self.packs, history, self.learned)
         block = guard(question)
         if company and company.asked(question) and (said := company.answer(question)):
             yield from said.sentences

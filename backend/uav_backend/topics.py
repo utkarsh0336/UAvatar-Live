@@ -55,23 +55,32 @@ def _loose(line: str, products) -> Topic | None:
 
 
 def opened(stream: Iterator[str]) -> tuple[str, str]:
-    """("talk", what was read of it) as soon as the word TALK is there, ("topic", the line), or ("", what was read) when it is neither."""
+    """("talk", what was read of it) as soon as the word TALK is there, ("topic", the line), ("answer", the line), or ("", what was read) when it is none of them."""
     text = ""
     for delta in stream:
         text = (text + delta).lstrip()
         if re.match(r"TALK[\s:]", text):
             return "talk", text[5:].lstrip()
-        if text.startswith("TOPIC"):
-            if "\n" in text:
-                return "topic", text.split("\n", 1)[0]
-        elif not "TALK ".startswith(text[:5]) and not "TOPIC".startswith(text[:5]):
+        if text.startswith(("TOPIC", "ANSWER")):
+            if "\n" in text or re.match(r"ANSWER \d+\D", text):
+                return "topic" if text[0] == "T" else "answer", text.split("\n", 1)[0]
+        elif not any(x.startswith(text[:len(x)]) for x in ("TALK ", "TOPIC", "ANSWER")):
             return "", text
-    return ("topic", text) if text.startswith("TOPIC") else ("", "" if text.strip() == "TALK" else text)
+    return ("topic", text) if text.startswith("TOPIC") else ("answer", text) if text.startswith("ANSWER") else ("", "" if text.strip() == "TALK" else text)
 
 
-def form(company: str, products: list[str], about: str) -> str:
-    """The part of the instruction that asks for the label."""
-    return (f"First decide what the caller's last words are about, then reply in exactly one of two forms.\n"
+def chosen(line: str, many: int) -> int | None:
+    """The number of the prepared question that is meant, from 0; None when it is not one of them."""
+    m = re.match(r"ANSWER\W*(\d{1,2})\b", line)
+    return int(m[1]) - 1 if m and 1 <= int(m[1]) <= many else None
+
+
+def form(company: str, products: list[str], about: str, prepared: tuple[str, ...] = ()) -> str:
+    """The part of the instruction that asks for the label. `prepared`: questions that have an answer of their own and are near to his (learned.py)."""
+    first = ("First look whether the caller's last words ask the same as one of these questions, in other words, with mistakes, or for a part of it. Then reply with one line and nothing else: ANSWER <number>\n"
+             + "".join(f"{n}. {q}\n" for n, q in enumerate(prepared, 1))
+             + "When none of them is meant, d" if prepared else "First d")
+    return (f"{first}ecide what the caller's last words are about, then reply in exactly one of two forms.\n"
             f"FORM 1, one line and nothing else, when they are about {company} (its people, places, history, values, customers, quality, jobs, terms, safety of data), about what it sells, "
             f"or tell a need that one of its products may meet. In a question about business, \"you\", \"your people\", \"there\" mean {company}:\n"
             "TOPIC <product> <field> <one or two search words>\n"

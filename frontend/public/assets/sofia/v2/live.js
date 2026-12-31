@@ -10,7 +10,9 @@ export async function available() {
     const response = await post({ probe: true }, AbortSignal.timeout(2500));
     const says = response.ok && await response.json();
     const cards = says?.live === true && says.cards === true;
-    return { live: says?.live === true, cards, names: new Set(cards && Array.isArray(says.names) ? says.names : []) };
+    const names = new Set(cards && Array.isArray(says.names) ? says.names : []);
+    names.asks = (cards && Array.isArray(says.asks) ? says.asks : []).map(telling);
+    return { live: says?.live === true, cards, names };
   } catch { return { live: false, cards: false, names: new Set() }; }
 }
 
@@ -50,6 +52,14 @@ export function needsAnswer(t, plan, previousLive) {
   return broad && !aboutSite && t.trim().split(/\s+/).length >= 4;
 }
 
+// The server has prepared answers about UAvatar itself, deeper than the lines of this page. It sends the questions; near to one of them is near enough.
+const LITTLE = new Set('a an the of to in on for with and or is are was be do does did can could will would i you we me us my your it its this that please tell about explain so ok well just really what which how'.split(' '));
+const telling = (s) => new Set(s.toLowerCase().replace(/u avatar/g, 'uavatar').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter((w) => !LITTLE.has(w)).map((w) => w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, '') : w));
+function prepared(s, asks = []) {
+  const said = telling(s);
+  return said.size > 1 && asks.some((a) => { const both = [...said].filter((w) => a.has(w)).length; return both > 1 && 2 * both / (said.size + a.size) >= 0.75; });
+}
+
 // Does the visitor name a product or a company of the cards?
 function namesOne(s, names) {
   const words = s.replace(/[^a-z0-9]+/g, ' ').trim().split(' ');
@@ -67,6 +77,7 @@ const GOODS = /\b(syringes?|needles?|cannulas?|catheters?|gloves?|gowns?|drapes?
 export function asksCompany(t, guard, plan, previousLive, names = new Set()) {
   if (guard === 'crisis_live' || guard === 'safe_live' || t.length > 300) return false;
   const s = t.toLowerCase(), own = OWN.test(s);
+  if (prepared(s, names.asks)) return true;
   if (!own && namesOne(s, names)) return true; // before her commands: "is the syringe for home use" does not open the home page
   if (!own && previousLive && plan.open && /\b(it|they|them)\b/.test(s) && !/\b(you|open|show|go)\b/.test(s)) return true;
   if (plan.open || plan.resume || plan.end || plan.move || plan.listen) return false;

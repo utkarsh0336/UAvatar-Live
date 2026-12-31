@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import re
 
-from .brain import _HOUSE, _ALL, _IT, _NO, _OURS, _REFUSE, _TEAM, _TOLD, _TOOL, _WANTED, _YES, Brain, Said, english, spoken
+from .brain import _HOUSE, _ALL, _IT, _NO, _OURS, _REFUSE, _REWORD, _TEAM, _TOLD, _TOOL, _WANTED, _YES, Brain, Said, english, spoken
 from .knowledge import _ORDINARY, Pack, plain
 from .sofia_math import number
 from .sofia_policy import ACCIDENT, BLOCK, DANGER, norm
+from .talks import DEEPER, STRONG
 
 # This website, its avatars and Sofia herself: her prepared answers come first.
 OWN = re.compile(r"\b(?:u ?avatar\w*|you avatar\w*|so[fp]h?ia|nancy|noa|eitan|jarvis|this (?:page|site|website|app)|your (?:site|website|voice)|(?:talk|talking|chat|chatting|speak|speaking) (?:to|with) you)\b")
@@ -24,18 +25,23 @@ def names(packs: list[Pack]) -> list[str]:
     return sorted(n for n in said if 2 < len(n) <= 40 and len(n.split()) <= 4 and n not in _ORDINARY and n not in ("water", "closed", "education", "examination", "measured", "oral", "extension") and not OWN.search(n))
 
 
+def asks(packs: list[Pack]) -> list[str]:
+    """The questions about UAvatar for which a prepared answer lies here (talks.py): deeper than what the page has recorded. The page sends what is near to one of them."""
+    return sorted({" ".join(re.findall(r"[a-z0-9]+", a.lower())) for p in packs for t in p.talks.all if "uavatar" in t.about for a in t.asks})
+
+
 class Company:
     """One for each request."""
 
-    def __init__(self, profile, packs: list[Pack], history):
-        self.brain = Brain(profile, packs, screen=False, varied=False)  # her window shows no table
+    def __init__(self, profile, packs: list[Pack], history, learned=None):
+        self.brain = Brain(profile, packs, screen=False, varied=False, learned=learned)  # her window shows no table
         self.last = False  # the last turn was an answer of the core
         for question, answer in history:
             before, said = self.brain.memory, None
             self.brain.memory = type(before)(**vars(before))
             if self.asked(question) or not OWN.search(norm(question)):
                 said = self.brain.decide(question)
-            self.last = bool(said and said.lane in ("card", "fixed") and answer.startswith(said.sentences[0][:400]))
+            self.last = bool(said and said.sentences and said.lane in ("card", "fixed") and answer.startswith(said.sentences[0][:400]))
             if not self.last:
                 self.brain.memory = before  # another part of her answered: the core knows nothing of it
 
@@ -45,9 +51,18 @@ class Company:
         s = re.sub(r"\bhackathons?\b", "", norm(question))  # an event, no break-in
         return bool(DANGER.search(s) or ACCIDENT.search(s) or BLOCK.search(s))
 
+    def prepared(self, question: str) -> bool:
+        """Is there an answer to just this question (talks.py)? Then it is hers, also when it is about UAvatar."""
+        t, m = plain(self.brain.meant(english(question))), self.brain.memory
+        return any(p.talks.best(t, m.about if p is self.brain.pack else "", least=STRONG) for p in self.brain.packs)
+
     def asked(self, question: str) -> bool:
         """Is this clearly a question about a company, so that no prepared line about the website may answer it?"""
         t, m = plain(english(question)), self.brain.memory
+        if self.prepared(question) or self.last and m.about and DEEPER.fullmatch(t):
+            return True
+        if self.last and _REWORD.search(t):
+            return True  # "can you say that in other words"
         if OWN.search(norm(question)):
             return False
         if self.last and m.offer and (_YES.match(t) or _NO.match(t)):

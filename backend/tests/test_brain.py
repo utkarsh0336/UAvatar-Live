@@ -315,6 +315,12 @@ class TestBrain(unittest.TestCase):
                 self.assertEqual(said.cards[0].id if said.lane == "card" else said.why or said.lane, want, text)
 
     def test_what_is_asked_most_is_laid_ready_first(self):
+        from unittest import mock
+
+        from uav_backend import voices
+        free = mock.patch.dict(voices._HOLDS, clear=True)  # a call that another test left open would hold the voice back
+        free.start()
+        self.addCleanup(free.stop)
         likely = self.brain().likely()
         self.assertEqual(likely[0], "Norvelo Devices is a manufacturer of single-use medical devices for hospitals.")
         self.assertLessEqual(set(likely), self.says)

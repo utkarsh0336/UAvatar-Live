@@ -467,7 +467,7 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [x] 0: repository, questions to the owner, what runs and lies at Modal.
 - [ ] 1: cards of SPM: made and checked by Claude; no person has approved them yet.
 - [x] 2: speed of the face on a rented card.
-- [ ] 3: answers from cards, refusals, open talk: built; the owner has still to judge the sheet of 60 answers.
+- [ ] 3: answers from cards, refusals, open talk: built; since 31 December 2026 also 574 whole prepared answers from the owner's papers for all three avatars (on the laptop). The owner has still to judge the sheet of 60 answers.
 - [x] 4: the GPU at Modal: start, end, limits, proof.
 - [ ] 5: video call on staging with a code, 4 minutes for each avatar.
 - [ ] 6: the 2-minute call for visitors: built and tested with stand-ins; not on a phone, not on staging.

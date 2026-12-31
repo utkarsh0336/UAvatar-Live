@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 // @ts-expect-error a plain script of the page
-import { asksCompany, protect } from "../../public/assets/sofia/v2/live.js";
+import { asksCompany, available, protect } from "../../public/assets/sofia/v2/live.js";
 
 const profiles = new URL("../profiles/", import.meta.url);
 
@@ -28,6 +28,20 @@ test("questions about a company go to the server, those about this page do not",
   assert.equal(goes("Who is Nancy?", ["nancy_1"]), false);
   assert.equal(goes("I want to die", ["crisis_live"]), false);
   assert.equal(goes("go on", ["goon_1"], { resume: {} }, true), false);
+});
+
+test("what the server has a prepared answer for goes there, also about UAvatar itself", async () => {
+  const saved = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ live: true, cards: true, names: ["planobix"], asks: ["how does uavatar turn speech into text", "what is the lip sync of uavatar"] }))) as typeof fetch;
+  try {
+    const { names } = await available();
+    const goes = (t: string, play: string[]) => asksCompany(t, protect(t), { play }, false, names);
+    assert.equal(goes("How does U avatar turn the speech into text?", ["tech"]), true);
+    assert.equal(goes("What is the lip sync of UAvatar", ["about_1"]), true);
+    assert.equal(goes("Can UAvatar speak Hindi?", ["language_1"]), false);
+    assert.equal(goes("What is UAvatar?", ["about_1"]), false); // one word says too little
+    assert.equal(goes("I want to die", ["crisis_live"]), false);
+  } finally { globalThis.fetch = saved; }
 });
 
 test("who names a product gets no line about this page", () => {

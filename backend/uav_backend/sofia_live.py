@@ -13,7 +13,7 @@ from collections import OrderedDict, deque
 from pathlib import Path
 
 from .sofia_answers import Answers, Cancelled, Request, Speaker
-from .sofia_company import names
+from .sofia_company import asks, names
 from .sofia_policy import FACTS
 
 _ready = threading.Lock()
@@ -242,7 +242,7 @@ def handle(handler, app, origins):
         if body == {"probe": True}:
             if app.settings.knowledge:
                 service_of(app).ready(app)
-                return handler._json(200, {"live": True, "cards": True, "names": names(service_of(app).answers.packs)})
+                return handler._json(200, {"live": True, "cards": True, "names": names(service_of(app).answers.packs), "asks": asks(service_of(app).answers.packs)})
             return handler._json(200, {"live": True})
         question, history = validate(body)
     except (ValueError, RecursionError):
