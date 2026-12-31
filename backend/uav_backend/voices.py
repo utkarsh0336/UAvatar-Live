@@ -1,10 +1,15 @@
 """One voice for each avatar on the one Kokoro of the server. Sentences that every call needs are laid ready; the sentence of a card
-is kept after it was said once (`cards`), and in idle time the sentences of the cards are laid ready too. Nothing that a caller said or that was made for one caller is kept."""
+is kept after it was said once (`cards`), and in idle time the sentences of the cards are laid ready too. Nothing that a caller said or that was made for one caller is kept.
+With VOICE_KEPT_DIR these sentences also lie on the disk: a new start makes none of them again (400 of them took a laptop more than half an hour, with all its cores)."""
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import os
 import threading
 import time
 from collections import OrderedDict
+from pathlib import Path
 
 import numpy as np
 
@@ -21,12 +26,58 @@ def _wait_until_idle() -> None:
         time.sleep(0.05)
 
 
+def _small(pcm: np.ndarray) -> np.ndarray:
+    return (np.clip(pcm, -1, 1) * 32767).astype(np.int16)
+
+
 class Voiced:
     def __init__(self, tts, voice: str, cards: frozenset[str] = frozenset()):
         self.cards, self.kept, self.lock = cards, OrderedDict(), threading.Lock()
         self.tts, self.voice, self.sample_rate = tts, voice, tts.sample_rate
         self.ready: dict = {}
+        self.folder: Path | None = None  # VOICE_KEPT_DIR, see voice_choice.choose
         self._begun = False
+
+    def _file(self, text: str) -> Path | None:
+        """`made_as`: everything that changes the sound of a sentence."""
+        said = getattr(self, "as_said", lambda t: t)(text)
+        return self.folder and self.folder / (hashlib.sha1(f"{getattr(self, 'made_as', self.voice)}|{said}".encode()).hexdigest() + ".npy")
+
+    def _read(self, text: str) -> np.ndarray | None:
+        try:
+            pcm = np.load(f, allow_pickle=False) if (f := self._file(text)) and f.is_file() else None
+            return pcm if pcm is not None and pcm.dtype == np.int16 and pcm.ndim == 1 and len(pcm) else None
+        except (OSError, ValueError, EOFError):  # half a file: it is made again
+            return None
+
+    def _write(self, text: str, small: np.ndarray) -> None:
+        if (f := self._file(text)) and not f.is_file():
+            part = f.with_name(f"{f.stem}.{threading.get_ident()}.part")
+            try:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                with open(part, "wb") as out:
+                    np.save(out, small, allow_pickle=False)
+                os.replace(part, f)
+            except OSError:  # a full disk ends no call, nor a folder that may only be read (there even the clean-up is refused)
+                with contextlib.suppress(OSError):
+                    part.unlink()
+
+    def laid(self, text: str) -> np.ndarray | None:
+        """This sentence, if it was made before: no work, and no way to a card and back."""
+        if (pcm := self.ready.get(text)) is not None:
+            return pcm
+        with self.lock:
+            if (small := self.kept.get(text)) is not None:
+                self.kept.move_to_end(text)
+        if small is None and text in self.cards and (small := self._read(text)) is not None:
+            self._remember(text, small)
+        return None if small is None else small.astype(np.float32) / 32767
+
+    def _remember(self, text: str, small: np.ndarray) -> None:
+        with self.lock:
+            self.kept[text] = small
+            while len(self.kept) > KEPT:
+                self.kept.popitem(last=False)
 
     def hold(self, call) -> None:
         """This caller may speak, or waits for an answer: ear and voice need the processor."""
@@ -39,8 +90,8 @@ class Voiced:
         else:
             _HOLDS[id(call)] = time.monotonic() + max(0.0, seconds - LONGEST_S)
 
-    def lay_ready(self, lines, likely=tuple) -> None:
-        """Beside the call, once: until a sentence is ready it is made when it is needed. `likely`: gives the sentences of cards that are asked for most, the first ones first (called in the idle time, it takes a moment)."""
+    def lay_ready(self, lines, likely=tuple, skip=frozenset()) -> None:
+        """Beside the call, once: until a sentence is ready it is made when it is needed. `likely`: gives the sentences of cards that are asked for most, the first ones first (called in the idle time, it takes a moment). `skip`: cards that somebody else has."""
         if self._begun:
             return
         self._begun = True
@@ -50,19 +101,22 @@ class Voiced:
             for line in lines:
                 key = clean_for_speech(spoken(line))
                 if key not in self.ready:
-                    _wait_until_idle()
-                    try:
-                        pcm = self._say(key)[0].copy()
-                    except Exception:  # noqa: BLE001 - only a head start
-                        return
+                    if (small := self._read(key)) is not None:
+                        pcm = small.astype(np.float32) / 32767
+                    else:
+                        _wait_until_idle()
+                        try:
+                            pcm = self._say(key)[0].copy()
+                        except Exception:  # noqa: BLE001 - only a head start
+                            return
+                        self._write(key, _small(pcm))
                     pcm.setflags(write=False)
                     self.ready[key] = pcm
             place = {key: i for i, key in reversed(list(enumerate(clean_for_speech(spoken(x)) for x in likely())))}
-            for key in sorted(self.cards, key=lambda t: (place.get(t, len(place)), t.startswith("The code of"), len(t)))[:LAID]:  # single codes are asked for least
+            for key in sorted(self.cards - skip, key=lambda t: (place.get(t, len(place)), t.startswith("The code of"), len(t)))[:LAID]:  # single codes are asked for least
+                if self.laid(key) is not None:
+                    continue
                 _wait_until_idle()
-                with self.lock:
-                    if key in self.kept:
-                        continue
                 try:
                     self.synthesize_styled(key)
                 except Exception:  # noqa: BLE001 - only a head start
@@ -76,22 +130,21 @@ class Voiced:
         return styled(text, cancel, rate_scale=rate_scale, voice=self.voice)
 
     def synthesize_styled(self, text: str, cancel=None, *, rate_scale: float = 1.0):
-        if rate_scale == 1.0 and (pcm := self.ready.get(text)) is not None:
+        if rate_scale == 1.0 and (pcm := self.laid(text)) is not None:
             return pcm, 0.0
         if rate_scale != 1.0 or text not in self.cards:
             return self._say(text, cancel, rate_scale)
-        with self.lock:
-            if (small := self.kept.get(text)) is not None:
-                self.kept.move_to_end(text)
-        if small is not None:
-            return small.astype(np.float32) / 32767, 0.0
         pcm, waited = self._say(text, cancel)
         if len(pcm) and not (cancel is not None and cancel.is_set()):
-            with self.lock:
-                self.kept[text] = (np.clip(pcm, -1, 1) * 32767).astype(np.int16)
-                while len(self.kept) > KEPT:
-                    self.kept.popitem(last=False)
+            self.keep(text, pcm)
         return pcm, waited
+
+    def keep(self, text: str, pcm: np.ndarray) -> None:
+        """Only the sentence of a card. Also one that was made at the GPU with the same voice (remote_speech.py)."""
+        if text not in self.cards:
+            return
+        self._remember(text, small := _small(pcm))
+        self._write(text, small)
 
     def synthesize_cancelable(self, text: str, cancel=None):
         return self.synthesize_styled(text, cancel)

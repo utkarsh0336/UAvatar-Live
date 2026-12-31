@@ -347,7 +347,7 @@ def answer(text: str, previous: str = "", *, stage: str = "open", next_stage: st
 
 
 _HOLD_CUE = (r"(?:(?:please )?wait(?: (?:a second|a sec|a minute|a moment))?|hold on(?: a second)?|"
-             r"one (?:second|sec|moment)|just a (?:second|sec|moment)|give me a (?:second|sec|moment))")
+             r"(?:just )?one (?:second|sec|moment|minute)|just a (?:second|sec|moment|minute)|give me a (?:second|sec|moment|minute))(?: please)?")
 # One or two hold cues ("One second, hold on."), optionally "not yet / not now".
 _HOLD = re.compile(rf"^{_HOLD_CUE}(?:,? {_HOLD_CUE})?(?:,? (?:not (?:yet|now)|not just yet|not right now))?$", re.I)
 _ACK = re.compile(r"^(?:m{1,4}|m{1,4}[ -]?hm{1,4}|hmm+|uh[ -]?huh|mhm)$", re.I)

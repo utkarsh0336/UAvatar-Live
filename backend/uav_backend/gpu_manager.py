@@ -17,7 +17,6 @@ ambiguous create is adopted only by its unique generation name.
 from __future__ import annotations
 
 import json
-import os
 import secrets
 import socket
 import subprocess
@@ -30,6 +29,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
+
+from .private_file import write_whole
 
 try:  # Linux (the VPS container): real cross-process lock. Windows dev runs: in-process lock only.
     import fcntl
@@ -190,9 +191,7 @@ class SpendLedger:
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.pods, indent=1))
-        os.replace(tmp, self.path)
+        write_whole(self.path, json.dumps(self.pods, indent=1))
 
     def add(self, pod_id: str, price: float, name: str = "", gen: int = 0) -> None:
         with self.lock:
@@ -311,9 +310,7 @@ class LivePodManager:
     def _save(self, creating: dict | None = None) -> None:
         st = {"gen": self.gen, "pod": self.pod.persist() if self.pod else None, "creating": creating,
               "terminating": self.terminating.pod_id if self.terminating else None, "saved": self.clock()}
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(st, indent=1))
-        os.replace(tmp, self.state_path)
+        write_whole(self.state_path, json.dumps(st, indent=1))
 
     def _recover(self) -> None:
         """Backend (re)start: adopt the persisted pod if the provider still has it, keep its idle deadline, and

@@ -6,7 +6,7 @@ The nets and the bridge are those of trainer/gpu/modal_app.py.
                                       It ends when its input closes; with it Modal ends the app and the container (not detached)
     live_app.py build --yes           only the images, so that the first start does not wait for them. No GPU. `fill` builds them too
     live_app.py fill --yes            the models into the Volume, by a function without a GPU. It costs processor time and storage
-    live_app.py portrait <folder> <name> --yes    <name>: the id of the avatar's profile (nancy, eitan). portrait.png, and if there are any portrait_hd.png and idle-lib/, into the Volume. Never into the image or git
+    live_app.py portrait <folder> <name> --yes    <name>: the id of the avatar's profile (nancy, eitan). portrait.png, and if there are any portrait_serious.png, portrait_hd.png and idle-lib/, into the Volume. Never into the image or git
 
 The settings are in the environment (UAV_LIVE_...); `python -m uav_backend.modal_gpu build|fill|portrait` gives this program those of the server, so that both mean the same image.
 
@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -62,6 +63,21 @@ SPEECH = {  # the files and checksums of deploy/hostinger/Dockerfile
 app = modal.App(NAME)
 volume = modal.Volume.from_name("uavatar-live-models", create_if_missing=True, version=2)
 NETS = dict(max_containers=1, scaledown_window=2, retries=0)
+ROUTE = {"routing_region": r} if (r := os.environ.get("UAV_LIVE_ROUTE", "")) not in ("", "us-east") else {}  # each start is an app of its own, so it may change from start to start
+
+
+def _same(file: Path) -> Path:
+    """The same bytes from every checkout. Modal knows an image by the bytes of its files: when only the line ends of one were others (LF, not CRLF), it built everything anew,
+    and on 31 December 2026 a caller waited 3.5 minutes for nothing. CRLF, because the images that lie at Modal were built with it; pip reads both."""
+    if not file.is_file():  # in the container, which reads this file too
+        return file
+    there = file.read_bytes()
+    want = there.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    if there == want:
+        return file
+    to = Path(tempfile.mkdtemp(prefix="uav-live-")) / file.name
+    to.write_bytes(want)
+    return to
 
 
 def _image(fast: str = FAST) -> modal.Image:
@@ -74,7 +90,7 @@ def _image(fast: str = FAST) -> modal.Image:
     image = (modal.Image.debian_slim(python_version="3.12").apt_install("git", "curl", "libgl1", "libglib2.0-0", "libgomp1")
              .run_commands(f"git clone --quiet {CODE[0]} /opt/face && git -C /opt/face checkout --quiet {CODE[1]}", "python -m venv /opt/face-env"))
     if fast:
-        image = (image.add_local_file(REPO / "trainer/requirements-face-fast.txt", "/opt/requirements-face-fast.txt", copy=True)
+        image = (image.add_local_file(_same(REPO / "trainer/requirements-face-fast.txt"), "/opt/requirements-face-fast.txt", copy=True)
                  .run_commands(f"/opt/face-env/{pip} -r /opt/requirements-face-fast.txt"))
     else:
         image = image.run_commands(f"/opt/face-env/{pip} torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128",
@@ -82,7 +98,7 @@ def _image(fast: str = FAST) -> modal.Image:
                                    "sed -e /mediapipe/d -e /gradio/d -e /nvidia-nccl/d -e /xfuser/d /opt/face/requirements.txt > /opt/face-requirements.txt",
                                    f"/opt/face-env/{pip} -r /opt/face-requirements.txt xfuser==0.4.3 attrs",
                                    f"/opt/face-env/{pip} --no-deps mediapipe==0.10.21 && /opt/face-env/{pip} absl-py flatbuffers sounddevice 'protobuf<5' matplotlib")
-    image = (image.add_local_file(REPO / "benchmark/musetalk/pod/requirements-speech.txt", "/opt/requirements-speech.txt", copy=True)
+    image = (image.add_local_file(_same(REPO / "benchmark/musetalk/pod/requirements-speech.txt"), "/opt/requirements-speech.txt", copy=True)
              .run_commands("python -m venv /opt/speech-env", f"/opt/speech-env/{pip} torch==2.7.1 --index-url https://download.pytorch.org/whl/cu128",
                            f"/opt/speech-env/{pip} -r /opt/requirements-speech.txt", "/opt/speech-env/bin/python -m pip uninstall --quiet -y onnxruntime || true",
                            f"/opt/speech-env/{pip} --force-reinstall --no-deps onnxruntime-gpu==1.23.2"))
@@ -90,7 +106,7 @@ def _image(fast: str = FAST) -> modal.Image:
     image = image.run_commands(f"/opt/face-env/{pip} av==19.0.2", "/opt/face-env/bin/python -c \"import av; av.CodecContext.create('libx264', 'w')\"")
     for name in ("benchmark/flashhead/pod/fh_stream_server.py", "benchmark/flashhead/pod/detail_hd.py", "benchmark/musetalk/pod/speech_worker.py"):
         image = image.add_local_file(REPO / name, f"/repo/live/{Path(name).name}")
-    for name in ("__init__.py", "speech.py"):
+    for name in ("__init__.py", "speech.py", "voices.py", "voice_choice.py"):
         image = image.add_local_file(REPO / "backend/uav_backend" / name, f"/repo/backend/uav_backend/{name}")
     return image
 
@@ -170,7 +186,8 @@ class State:
     def said(self) -> dict:
         if self.problem:
             return {"live": "failed", "problem": self.problem}
-        return {"live": "ready" if self.ready >= set(PORTS) else "compiling" if self.now == "compiling" else "loading", "parts": dict(self.parts)}
+        return {"live": "ready" if self.ready >= set(PORTS) else "compiling" if self.now == "compiling" else "loading", "parts": dict(self.parts),
+                "at": f"{os.environ.get('MODAL_CLOUD_PROVIDER', '')} {os.environ.get('MODAL_REGION', '')}".strip()}  # where Modal put the container: the way there is a part of every answer
 
 
 STATE = State()
@@ -225,7 +242,7 @@ def watch(end_at: float, stop, clock=time.time, sleep=time.sleep) -> None:
 
 @app.cls(image=_image(), gpu=CARD, cpu=(CORES, CORES), memory=(min(32768, MEMORY), MEMORY), timeout=SECONDS, startup_timeout=min(600, SECONDS), volumes={str(BIG): volume},
          env={k: os.environ.get(k, "") for k in ("UAV_LIVE_START", "UAV_LIVE_END_AT", "UAV_LIVE_FACE", "UAV_LIVE_FAST", "UAV_LIVE_WIRE", "UAV_LIVE_KEEP", "UAV_LIVE_PORTRAIT", "UAV_LIVE_EAR",
-                                                 "UAV_LIVE_APP")} | {"UAV_LIVE_CPU": str(CORES)}, **NETS)
+                                                 "UAV_LIVE_APP")} | {"UAV_LIVE_CPU": str(CORES)}, **NETS, **ROUTE)
 @modal.concurrent(max_inputs=32)  # every TCP connection of the tunnel is one input
 class Live:
     @modal.enter()
@@ -439,7 +456,7 @@ def main(words: list[str]) -> int:
     if words[0] == "portrait" and len(words) == 4:
         folder, to = Path(words[1]), f"portraits/{words[2]}"
         with volume.batch_upload(force=True) as batch:
-            for file in ("portrait.png", "portrait_hd.png"):
+            for file in ("portrait.png", "portrait_serious.png", "portrait_hd.png"):
                 if file == "portrait.png" or (folder / file).is_file():
                     batch.put_file(folder / file, f"{to}/{file}")
             if (folder / "idle-lib").is_dir():

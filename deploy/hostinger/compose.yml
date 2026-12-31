@@ -26,6 +26,7 @@ services:
       VISITORS_FILE: /data/calls/visitors.json
       COSTS_FILE: /data/calls/costs.jsonl
       LIVE_GPU_KEY_DIR: /data/live-gpu
+      VOICE_KEPT_DIR: /data/voices-kept            # sentences of the cards, made once: a new start does not make 400 of them again
     ports:
       - "${UAV_BIND_IP:-127.0.0.1}:8795:8787"
     volumes:
@@ -34,6 +35,7 @@ services:
       - /srv/uavatar-live/private/knowledge:/data/knowledge:ro   # spm/cards.json
       - /srv/uavatar-live/private/calls:/data/calls:rw           # counts of visitors and the cost log: no word, no address
       - /srv/uavatar-live/private/live-gpu:/data/live-gpu:rw     # ledger and state of the GPU, and the stop file "disabled"
+      - /srv/uavatar-live/private/voices-kept:/data/voices-kept:rw   # the avatar's voice saying the cards; nothing of a caller
       # Hosted Video replies (OFF). Only for a separately approved GPU test, with a pod that is already running:
       #   1. put that pod's SSH key in /srv/uavatar-live/private/it-pod/ (id_it_pod, known_hosts; owner uid 10001, mode 600)
       #   2. uncomment the two lines below, and in uavatar.env set VIDEO_RENDERER=infinitetalk, IT_SSH_HOST, IT_SSH_PORT,

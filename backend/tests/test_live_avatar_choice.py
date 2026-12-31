@@ -22,6 +22,7 @@ from uav_backend.live_provider import StaticLiveProvider
 from uav_backend.modal_gpu import ModalConfig
 from uav_backend.remote_speech import RemoteSTT, RemoteTTS, hint_line, pack_names, worker_device
 from uav_backend.speech import STT_PROMPT, Transcript, WhisperSTT
+from uav_backend.voice_choice import SPEED, Mixed
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -262,6 +263,38 @@ class Speech(unittest.TestCase):
             return SimpleNamespace(device="cuda")
         self.assertEqual(self.w.gpu_ear(missing, Path("w"), "large-v3-turbo")[1], "base.en")
 
+    def test_the_chosen_voice_is_made_on_the_card(self):
+        """kokoro-best: two voices as one, with its pace and its loudness, and the same class as on this computer."""
+        made = []
+
+        def create(text, voice, speed, lang):
+            made.append((text, float(voice[0]), speed))
+            return np.sin(np.arange(24000) * 2 * np.pi * 180 / 24000).astype(np.float32), 24000
+        styles = {"am_michael": 1.0, "am_fenrir": 2.0}
+
+        def kokoro():
+            return SimpleNamespace(sample_rate=24000, voice="af_heart", lock=threading.Lock(), synthesize=lambda text: self.fail("the plain voice"),
+                                   k=SimpleNamespace(get_voices=lambda: list(styles), get_voice_style=lambda n: np.full(4, styles[n], np.float32), create=create))
+        here = Mixed(kokoro(), {"am_michael": .7, "am_fenrir": .3}, frozenset({"It is for SPM."}))
+        port = accept(self, lambda c: threading.Thread(target=self.w.serve, args=(c, self.ear, kokoro()), daemon=True).start())
+        far = RemoteTTS(port, here, self.logs.append, voice=here.far)
+        self.addCleanup(far.close)
+        sound = far.synthesize("It is for SPM.")
+        self.assertTrue(far.used_remote)
+        self.assertEqual(made, [("It is for S P M.", made[0][1], SPEED["names"])])
+        self.assertAlmostEqual(made[0][1], 1.3, 5)
+        np.testing.assert_allclose(sound, here.make("It is for S P M.")[0], atol=1e-3)
+        self.assertEqual(far.rest("It is for SPM."), here.rest("It is for SPM."))
+        many = len(made)
+        far.synthesize("It is for SPM.")  # a card: now it lies ready here
+        self.assertEqual((len(made), far.used_remote), (many, False))
+        for wrong in ("mix:am_michael=0.7,nobody=0.3", "mix:am_michael=0.7", "mix:", "mix:am_michael=x"):
+            self.assertRaises(ValueError, self.w.speaker, kokoro(), wrong)
+        old = RemoteTTS(self.port, here, self.logs.append, voice=here.far)  # a worker without this voice: this computer makes it
+        self.addCleanup(old.close)
+        self.assertGreater(len(old.synthesize("Another one.")), 0)
+        self.assertFalse(old.used_remote)
+
     def test_hints_reach_the_prompt(self):
         asked = []
         stt = WhisperSTT.__new__(WhisperSTT)
@@ -292,7 +325,7 @@ class Settings(unittest.TestCase):
 
     def test_the_call_asks_for_its_own_avatar(self):
         from uav_backend import conversation
-        for part, ear, voice in ((None, True, True), ("jarvis", True, True), ("jarvis", False, True), ("jarvis", False, False)):
+        for part, ear, voice, own in ((None, True, True, "voice"), ("jarvis", True, True, "voice"), ("jarvis", False, True, "voice"), ("jarvis", False, False, "voice"), ("jarvis", True, True, SimpleNamespace(here_only=True))):
             made = {}
             pack = SimpleNamespace(company_title=lambda: "One", title=lambda p: p, by=["catheter"])
             brain = SimpleNamespace(profile=SimpleNamespace(id="eitan", voice="am_michael"), packs=[pack]) if part else None
@@ -302,13 +335,16 @@ class Settings(unittest.TestCase):
                 made["avatar"] = k["avatar"]
                 return SimpleNamespace(hello={}, close=lambda: None)
             conv = SimpleNamespace(live_provider=SimpleNamespace(open=lambda *a: ep), session_tag="s", closed=False, live_request_id="r", ws=SimpleNamespace(send_bytes=None),
-                                   on_avatar_event=None, log=lambda *a: None, brain=brain, local_stt="ear", local_tts="voice", live_started_at=0.0, lock=threading.RLock(),
+                                   on_avatar_event=None, log=lambda *a: None, brain=brain, local_stt="ear", local_tts=own, live_started_at=0.0, lock=threading.RLock(),
                                    turn=None, _live_status=lambda *a, **k: None, _live_fail=lambda *a: self.fail(a), _apply_pending_live=lambda: None)
             with patch.object(conversation, "StreamingAvatarClient", client), patch("uav_backend.remote_speech.worker_device", lambda p: "cuda"):
                 conversation.Conversation._live_worker(conv, "r", threading.Event())
             _, stt, tts, _ = conv.pending_live
             self.assertEqual(made["avatar"], "eitan" if part else "")
             self.assertEqual(stt.conn.first if ear else stt, ({"hints": "One, catheter."} if part else None) if ear else "ear")
+            if own != "voice":  # chosen by the owner (voice_choice.py): the worker of the card does not have it
+                self.assertIs(tts, own)
+                continue
             self.assertEqual(tts.conn.first if voice else tts, ({"voice": "am_michael"} if part else None) if voice else "voice")
 
 
@@ -328,7 +364,7 @@ class Image(unittest.TestCase):
                     if source.startswith("benchmark/"):
                         self.assertIn("!" + source, ignored)
         app = (REPO / "backend/modal_live/live_app.py").read_text("utf-8")
-        needed = {Path(n).name for n in re.findall(r'"((?:benchmark|trainer)/[^"]+)"', app)} | {"__init__.py", "speech.py", "live_app.py"}
+        needed = {Path(n).name for n in re.findall(r'"((?:benchmark|trainer)/[^"]+)"', app)} | {"__init__.py", "speech.py", "voices.py", "voice_choice.py", "live_app.py"}
         self.assertEqual(copied, needed)
         guide = (REPO / "deploy/hostinger/DEPLOY.md").read_text("utf-8").replace("\\\n", " ")
         packed = next(line for line in guide.splitlines() if line.startswith("tar ") and " -czf " in line).split(" -czf ")[1].split()[1:]

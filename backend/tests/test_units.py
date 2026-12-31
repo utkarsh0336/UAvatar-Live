@@ -229,6 +229,10 @@ def test_second_pass():
     tr = stt(base, None).transcribe(pcm, 16000)
     check(tr.second_pass == "" and "temperature" not in base.calls[0],
           "no second model (local PC): unchanged single pass with Whisper's temperature fallback")
+    ear, base = stt(base, None), FakeModel(" Hello.", -1.2)
+    ear.model, ear.one_try = base, True
+    ear.transcribe(pcm, 16000)
+    check(base.calls[0]["temperature"] == 0.0, "Jarvis and Nancy: one pass and no temperature fallback; they ask again when they are unsure")
 
 
 class _FakeWS:

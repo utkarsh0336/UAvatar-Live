@@ -8,11 +8,13 @@ import { captionTail, TablePanel } from "../screens/CallRoom";
 import { ProblemAlert } from "../screens/PreCall";
 import type { AnswerTable } from "../session/answerTable";
 import { createSession } from "../session/createSession";
+import type { Cues } from "../session/cues";
 import { MIXED_FRAMES } from "../session/liveAvatar";
+import { Match } from "../session/match";
 import type { AvatarSession, CallState } from "../session/types";
 import { AlivePicture } from "./AlivePicture";
 import { asLines, device, Measure, measuring } from "./measure";
-import { askAccess, asksAgain, clock, MIC_GONE, noVideoLine, queueLine, readyLine, refusedText, VOICE_NOW, waitForPlace, type PublicCalls, type Refused } from "./visit";
+import { askAccess, asksAgain, clock, joinsLine, MIC_GONE, noVideoLine, queueLine, readyLine, refusedText, VOICE_NOW, waitForPlace, type PublicCalls, type Refused } from "./visit";
 import { Contact } from "./VisitParts";
 import "./visit.css";
 
@@ -35,6 +37,23 @@ type Phase =
   | { at: "refused"; why: Refused };
 
 const STATE: Record<CallState, string> = { idle: "Connecting…", connecting: "Connecting…", listening: "Listening", thinking: "Thinking…", speaking: "Speaking", reconnecting: "Connecting…", ended: "Call ended", failed: "Call ended" };
+
+/** The caller's choice for the room sound, kept in this browser: on until he turns it off. */
+const ROOM_KEY = "uav-room-sound";
+function roomSoundWanted(): boolean {
+  try {
+    return localStorage.getItem(ROOM_KEY) !== "off";
+  } catch {
+    return true; // this browser keeps nothing
+  }
+}
+function keepRoomSound(on: boolean): void {
+  try {
+    localStorage.setItem(ROOM_KEY, on ? "on" : "off");
+  } catch {
+    /* then for this call only */
+  }
+}
 
 /** The measured calls of this tab, with ?measure in the address; else it stays empty. */
 const measured: Measure[] = [];
@@ -191,11 +210,13 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
   const [until, setUntil] = useState<number | null>(null);
   const [bye, setBye] = useState(false);
   const [picture, setPicture] = useState(false);
-  const [preparing, setPreparing] = useState<{ until: number | null } | null>(video ? { until: null } : null);
+  const [preparing, setPreparing] = useState<{ until: number | null; cold?: boolean; joins?: boolean } | null>(video ? { until: null } : null);
   const [failed, setFailed] = useState<{ code?: string } | null>(null);
   const [lines, setLines] = useState({ you: "", avatar: "" });
   const [captions, setCaptions] = useState(true);
   const [micOn, setMicOn] = useState(true);
+  const [room, setRoom] = useState(roomSoundWanted);
+  const [cues, setCues] = useState<Cues | null>(null);
   const [table, setTable] = useState<AnswerTable | null>(null);
   const [notice, setNotice] = useState("");
   const [stopped, setStopped] = useState(""); // a line that stays until it is no longer true
@@ -209,9 +230,10 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
   useEffect(() => {
     const s = createSession(video ? "live" : "voice");
     session.current = s;
+    setCues(s.cues);
     if (s.live) {
       slot.current?.appendChild(s.live.canvas);
-      if (avatar.alive) s.live.from = MIXED_FRAMES;
+      s.live.match = new Match(avatar.portraitUrl, avatar.live, !!avatar.alive?.head); // `head` is measured for made-up people only: no picture of a real person is bent
       s.live.onFace = setFace;
     }
     const times = measuring() ? new Measure(avatar.name, device(navigator.userAgent), new Date().toLocaleString("en-GB")) : null;
@@ -233,7 +255,11 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
         if (e.state === "voice" && e.code === "lost") setNotice(VOICE_NOW);
         setPicture(e.state === "ready");
         if (e.state === "ready" || e.state === "voice" || e.state === "failed") setPreparing(null);
-        else setPreparing((p) => ({ until: p?.until ?? (e.aboutS ?? e.etaS ? Date.now() + (e.aboutS ?? e.etaS ?? 0) * 1000 : null) }));
+        else setPreparing((p) => ({
+          until: p?.until ?? (e.aboutS ?? e.etaS ? Date.now() + (e.aboutS ?? e.etaS ?? 0) * 1000 : null),
+          cold: p?.cold || e.state !== "connecting",
+          joins: !!p?.cold && e.state === "connecting", // the GPU has started and is ready: only seconds are missing
+        }));
       }
     });
     s.connect({ avatarId: avatar.id, avatarName: avatar.name, microphone: stream.getAudioTracks()[0] ?? null });
@@ -278,22 +304,30 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
   };
   const camera = useCamera((text) => setNotice(text));
   const waiting = preparing || failed;
+  const together = !waiting && (state === "listening" || state === "thinking" || state === "speaking");
+  useEffect(() => session.current?.setRoomSound?.(room && together), [room, together]);
+  const toggleRoom = () => {
+    keepRoomSound(!room);
+    setRoom(!room);
+  };
   return (
-    <main className="vs vs-call" aria-label={`Call with ${avatar.name}`} data-state={state} data-picture={picture ? "live" : "still"} data-words={captions || line ? "on" : "off"} data-hands={avatar.alive ? "on" : "off"}
+    <main className="vs vs-call" aria-label={`Call with ${avatar.name}`} data-state={state} data-picture={picture ? "live" : "still"} data-words={captions || line ? "on" : "off"} data-hands={avatar.alive?.hands ? "on" : "off"}
       style={{ "--photo": avatar.ratio ?? 1, "--shape": Math.max(avatar.ratio ?? 1, 4 / 3), "--from-top": parseFloat(avatar.portraitPosition.split(" ")[1]) / 100 } as CSSProperties}>
       <div className="vs-call__stage">
         <div className="vs-call__frame">
           <div className="vs-call__picture">
             <div className="vs-call__scene">
               <Portrait avatar={avatar} className="vs-call__still" eager alt={`${avatar.name}, an AI avatar`} />
-              {avatar.alive && <AlivePicture url={avatar.portraitUrl} map={avatar.alive} now={{ speaking: state === "speaking", covered: picture && face !== "off" }} />}
+              {avatar.alive && cues && <AlivePicture url={avatar.portraitUrl} map={avatar.alive} now={{ speaking: state === "speaking", covered: picture && face !== "off", state, waits: !!preparing, cut: !session.current?.live?.match?.bends }} cues={cues}
+                onAlive={(on) => void (session.current?.live && (session.current.live.from = on ? MIXED_FRAMES : 0))} />}
               <div className={`vs-call__live${avatar.live ? " vs-call__live--part" : ""}`} ref={slot} hidden={!picture}
                 style={avatar.live && { left: `${avatar.live.x * 100}%`, top: `${avatar.live.y * 100}%`, width: `${avatar.live.width * 100}%` }} />
             </div>
             <span className="vs-label vs-call__label">AI avatar</span>
             {waiting && (
               <div className="vs-call__wait" role="status">
-                <p>{failed ? noVideoLine(avatar.name, failed.code) : readyLine(avatar.name, ready ?? undefined)}</p>
+                <p>{failed ? noVideoLine(avatar.name, failed.code) : preparing?.joins ? joinsLine(avatar.name) : readyLine(avatar.name, ready ?? undefined)}</p>
+                {!failed && <small>{avatar.name} cannot hear you yet, and will greet you first.</small>}
                 <button type="button" className="vs-btn vs-btn--main" onClick={() => session.current?.voiceOnly?.()}>Talk by voice now</button>
               </div>
             )}
@@ -322,6 +356,7 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
           <RoundButton name="End" icon="phoneEnd" look="end" onClick={() => session.current?.end("You ended the call")} />
         </nav>
         <div className="vs-call__more">
+          <RoundButton name="Room sound" icon="room" pressed={room} look={room ? "plain-on" : "plain"} onClick={toggleRoom} />
           <RoundButton name="Captions" icon="captions" pressed={captions} look={captions ? "plain-on" : "plain"} onClick={() => setCaptions((c) => !c)} />
         </div>
       </footer>

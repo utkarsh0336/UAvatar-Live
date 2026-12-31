@@ -13,3 +13,4 @@ services:
     volumes: !override
       - /srv/uavatar-live/private/media:/data/media:ro
       - /srv/uavatar-live/private/knowledge:/data/knowledge:ro
+      - /srv/uavatar-live/private/voices-kept:/data/voices-kept:ro

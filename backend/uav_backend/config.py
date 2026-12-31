@@ -86,6 +86,9 @@ class Settings:
     sales_router: bool = True            # groq-sales-local: model labels the turn, cards speak (rollback: SALES_ROUTER=0)
     knowledge: str = ""                  # KNOWLEDGE=spm: every avatar answers by profile and approved cards (brain.py); "": as before
     knowledge_dir: str = field(default="", repr=False)  # private folder, one folder for each pack with its cards.json
+    voices: dict = field(default_factory=dict)  # VOICE_<ID OF THE AVATAR>: which voice he has (voice_choice.py); none: as before
+    voice_ready_dir: str = field(default="", repr=False)  # private folder, one folder for each avatar with index.json and its sentences as sound
+    voice_kept_dir: str = field(default="", repr=False)   # private folder for the sentences of the cards once they are made (voices.py); "": only in memory
     brain_topics: bool = True            # with KNOWLEDGE: the language model names the topic of an open turn, a card speaks (topics.py; rollback: BRAIN_TOPICS=0)
     public_calls: bool = False           # PUBLIC_CALLS=1: 2-minute calls for visitors without an account (visitors.py); needs KNOWLEDGE
     public_call_s: int = 120
@@ -199,6 +202,9 @@ def load_settings(env_path: Path | None = None) -> Settings:
         knowledge="" if get("KNOWLEDGE", "").strip().lower() in ("", "0", "off", "none") else get("KNOWLEDGE", "").strip().lower(),
         brain_topics=get("BRAIN_TOPICS", "1").strip().lower() not in ("0", "off", "false", "no"),
         knowledge_dir=get("KNOWLEDGE_DIR", str(PRIVATE / "live-avatars")),
+        voices={k[6:].lower(): x for k, x in v.items() if k.startswith("VOICE_") and k not in ("VOICE_READY_DIR", "VOICE_KEPT_DIR") and x.strip()},
+        voice_ready_dir=get("VOICE_READY_DIR", str(PRIVATE / "live-avatars/voices-ready")),
+        voice_kept_dir=get("VOICE_KEPT_DIR", ""),
         public_calls=get("PUBLIC_CALLS", "0").strip().lower() in ("1", "true", "yes", "on"),
         public_call_s=max(30, int(get("PUBLIC_CALL_S", "120"))),
         public_calls_a_day=max(1, int(get("PUBLIC_CALLS_A_DAY", "3"))),

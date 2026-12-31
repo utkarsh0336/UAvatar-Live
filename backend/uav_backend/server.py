@@ -92,6 +92,7 @@ class App:
         self.sales_store = SalesSessionStore()  # in memory only: reconnect of the same call (SALES_NANCY=1)
         self.profiles, self.packs, self.voices = {}, {}, {}
         if settings.knowledge:
+            self.stt.one_try = True  # an unsure line is asked again, never tried several times
             from .brain import packs_from
             from .profiles import load
             self.profiles, self.packs = load(), {p.name: p for p in packs_from(settings)}
@@ -130,13 +131,14 @@ class App:
             return None
         from .brain import Brain, spoken
         from .speech import clean_for_speech
-        from .voices import Voiced
+        from .voice_choice import choose
         profile = self.profiles.get(avatar if isinstance(avatar, str) else "") or self.profiles.get("nancy") or next(iter(self.profiles.values()))
         brain = Brain(profile, [self.packs[n] for n in profile.knowledge if n in self.packs], topics=self.settings.brain_topics)
         with self.lock:
-            voice = self.voices.get(profile.voice)
+            of = profile.id if profile.id in self.settings.voices else profile.voice
+            voice = self.voices.get(of)
             if voice is None:
-                voice = self.voices[profile.voice] = Voiced(getattr(self.tts, "tts", self.tts), profile.voice, frozenset(clean_for_speech(spoken(c.say)) for p in self.packs.values() for c in p.cards))
+                voice = self.voices[of] = choose(self.settings, profile, getattr(self.tts, "tts", self.tts), frozenset(clean_for_speech(spoken(c.say)) for p in self.packs.values() for c in p.cards), log)
         voice.lay_ready(brain.fixed_lines(), brain.likely)
         return brain, voice
 

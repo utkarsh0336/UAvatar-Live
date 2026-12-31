@@ -195,7 +195,13 @@ getent passwd 10001 || { groupadd --gid 10001 uavatar-app && useradd --uid 10001
 install -d -m 755 /srv/uavatar-live/private/knowledge /srv/uavatar-live/private/knowledge/spm      # then copy cards.json into spm/, mode 644
 install -d -o 10001 -g 10001 -m 700 /srv/uavatar-live/private/calls /srv/uavatar-live/private/live-gpu
 ```
-The picture of Jarvis goes to `private/media/jarvis.jpg`, mode 644, beside Nancy's.
+The picture of Jarvis goes to `private/media/jarvis.jpg`, mode 644, beside Nancy's; his moving face to `private/media/jarvis-face.bin`. **`nancy-face.bin` does not go there** without her signed consent; without it the page shows her photo until the live picture comes.
+
+Since 31 December 2026 also the folder of the kept voice, before the trial (compose.yml names it; the sentences of the cards from another computer with the same `cards.json` may be copied in, then the server makes none of them):
+```bash
+install -d -o 10001 -g 10001 -m 755 /srv/uavatar-live/private/voices-kept
+```
+In `uavatar.env`: `VOICE_EITAN=kokoro-best`, `VOICE_NANCY=kokoro-best` ([REAL_CALL.md](../../docs/REAL_CALL.md)) and `LIVE_GPU_ROUTE=ap-south`, for this server stands in Mumbai (6 ms to the door there, 250 ms to Virginia). **When `modal_gpu.py` changed, copy it into `watchdog/` too** (block 4, second line).
 
 **2. Build beside the live site.** Only with the owner's yes. The bundle of step 1 above lies in `/srv/uavatar-live/`.
 ```bash

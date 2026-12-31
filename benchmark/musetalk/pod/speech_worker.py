@@ -7,13 +7,16 @@ path exactly; only the device changes (CUDA float16 for Whisper, CUDAExecutionPr
 
 Framing (both directions): <u32 len><u8 type> payload
   client -> worker   S <u32 id> PCM16 LE mono 16 kHz          transcribe
+                     U <u32 line> PCM16                         the caller's sound while he still speaks (when H said "ahead"); no answer.
+                                                                Another number begins a new line of his
+                     R <u32 id> <u32 line> <u32 bytes> PCM16    transcribe the first bytes of that line and the sound that comes with this
                      K <u32 id> JSON {"text": ...}              synthesize
                      H <u32 id> JSON {"hints","voice"}          optional, first on a connection: names that may be said, and the
                                                                 voice, for every later request on it. Never logged
                      P <json>                                   ping (echoed, plus "device": cuda|cpu and "ear")
   worker -> client   T <u32 id> JSON {"text","avg_logprob","compression_ratio","no_speech_prob","ms"}
                      W <u32 id> <u32 sample_rate> <f32 ms> PCM16 LE mono
-                     H <u32 id> JSON {"voice"}                  the voice that is used now
+                     H <u32 id> JSON {"voice","ahead":true}     the voice that is used now
                      X <u32 id> JSON {"error": ...}
 One connection per use (the backend opens one for STT and one for TTS); requests on a connection are served in order.
 
@@ -37,6 +40,7 @@ import numpy as np
 DEVICE = "unknown"  # set in main(); reported in ping replies
 EAR = "base.en"
 MOST_HINTS = 400  # characters
+MOST_SOUND = 32000 * 60  # bytes: a minute
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
@@ -57,9 +61,22 @@ def tx(c: socket.socket, lock: threading.Lock, typ: bytes, payload: bytes) -> No
         c.sendall(struct.pack("<I", len(payload) + 1) + typ + payload)
 
 
+def speaker(tts, voice: str):
+    """voice -> what says a sentence with it. "mix:am_michael=0.7,am_fenrir=0.3" is the voice kokoro-best of uav_backend/voice_choice.py."""
+    if voice.startswith("mix:"):
+        from uav_backend.voice_choice import Mixed, parts_of
+        parts = parts_of(voice)
+        if not set(parts) <= set(tts.k.get_voices()):
+            raise ValueError("no such voice")
+        return Mixed(tts, parts).make
+    if voice and voice not in tts.k.get_voices():
+        raise ValueError("no such voice")
+    return (lambda text: tts.synthesize_styled(text, voice=voice)) if voice else (lambda text: (tts.synthesize(text),))
+
+
 def serve(c: socket.socket, stt, tts) -> None:
     lock = threading.Lock()
-    hints, voice = "", ""  # of this connection
+    hints, voice, say, line, sound = "", "", speaker(tts, ""), None, bytearray()  # of this connection
     try:
         while True:
             n = struct.unpack("<I", rx(c, 4))[0]
@@ -74,26 +91,37 @@ def serve(c: socket.socket, stt, tts) -> None:
                 tx(c, lock, b"P", json.dumps(body).encode())
                 continue
             rid = struct.unpack("<I", p[:4])[0]
+            if typ == b"U":
+                if rid != line:
+                    line, sound = rid, bytearray()
+                if len(sound) < MOST_SOUND:
+                    sound += p[4:]
+                continue
             try:
                 t0 = time.perf_counter()
-                if typ == b"S":
-                    tr = stt.transcribe(p[4:], 16000, **({"hints": hints} if hints else {}))
+                if typ in (b"S", b"R"):
+                    said = p[4:]
+                    if typ == b"R":
+                        of, n = struct.unpack("<II", said[:8])
+                        if of != line or len(sound) < n:
+                            raise ValueError("this sound is not here")
+                        said = bytes(sound[:n]) + said[8:]
+                    tr = stt.transcribe(said, 16000, **({"hints": hints} if hints else {}))
                     out = {"text": tr.text, "avg_logprob": tr.avg_logprob, "compression_ratio": tr.compression_ratio,
                            "no_speech_prob": tr.no_speech_prob, "ms": round((time.perf_counter() - t0) * 1000, 1)}
                     tx(c, lock, b"T", struct.pack("<I", rid) + json.dumps(out).encode())
                 elif typ == b"K":
                     text = json.loads(p[4:])["text"]
-                    audio = tts.synthesize_styled(text, voice=voice)[0] if voice else tts.synthesize(text)
+                    audio = say(text)[0]
                     ms = (time.perf_counter() - t0) * 1000
                     pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
                     tx(c, lock, b"W", struct.pack("<IIf", rid, int(tts.sample_rate), ms) + pcm)
                 elif typ == b"H":
                     said = json.loads(p[4:])
                     want = str(said.get("voice") or "")
-                    if want and want not in tts.k.get_voices():
-                        raise ValueError("no such voice")
+                    say = speaker(tts, want)
                     hints, voice = str(said.get("hints") or "")[:MOST_HINTS], want
-                    tx(c, lock, b"H", struct.pack("<I", rid) + json.dumps({"voice": voice or tts.voice}).encode())
+                    tx(c, lock, b"H", struct.pack("<I", rid) + json.dumps({"voice": voice or tts.voice, "ahead": True}).encode())
                 else:
                     raise ValueError(f"unknown request type {typ!r}")
             except Exception as e:  # noqa: BLE001  report, keep serving

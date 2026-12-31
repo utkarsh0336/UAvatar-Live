@@ -34,12 +34,14 @@ from pathlib import Path
 from typing import Callable
 
 from .gpu_manager import IST, GpuConfig, GpuError, LivePodManager, PodState, SpendLedger, is_day
+from .private_file import write_whole
 
 SECRETS = ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "UAV_MODAL_PROXY_KEY", "UAV_MODAL_PROXY_SECRET")
 APP_FILE = Path(os.environ.get("LIVE_GPU_APP_FILE") or Path(__file__).resolve().parents[1] / "modal_live" / "live_app.py")  # the Docker image sets its own place
 FACES = ("flashhead-pro",)  # the faces that live_app.py can run
 FACE_WAYS = ("", "no-fp8", "all")  # how it runs: as before, or the makers' faster way without or with 8 bit (benchmark/flashhead/pod/fh_stream_server.py --fast)
 WIRES = ("h264", "jpeg")
+ROUTES = ("us-east", "us-west", "eu-west", "ap-south")  # modal.com/docs/guide/region-selection, 31 December 2026: without a choice every byte goes over Virginia. No extra price
 EARS = ("large-v3-turbo", "base.en", "cpu")  # the Whisper on the card; "cpu": the ear of the server's processor (live_provider.py)
 START = "uav-live-modal-"
 
@@ -66,6 +68,7 @@ class ModalConfig(GpuConfig):
     modal_app: str = "uavatar-live-gpu"   # one name for each server: whatever has this name belongs to this server
     face: str = "flashhead-pro"
     face_way: str = ""               # one of FACE_WAYS. Another way is another image: `build` first
+    route: str = "us-east"           # over which of Modal's places the bytes go: one of ROUTES, the one nearest to this server
     wire: str = "h264"               # how the pictures come from the container to this server: one of WIRES. h264 is about 1 Mbit/s, jpeg 6.5
     keep_compiled: bool = False      # what PyTorch compiled stays in the Volume, so that only the first start compiles (427 and 557 s in the trainer's runs of 29 December 2026)
     max_failed_starts: int = 2       # so many starts of a day in a row that never got ready, and no other one begins that day
@@ -78,7 +81,7 @@ class ModalConfig(GpuConfig):
     def from_env(get: Callable[[str, str], str]) -> "ModalConfig":
         c = ModalConfig(**vars(GpuConfig.from_env(get)))
         for f, typ in (("card_per_s", float), ("cpu_core_per_s", float), ("memory_gib_per_s", float), ("cpu_cores", float), ("memory_gib", float),
-                       ("max_calls_per_day", int), ("modal_gpu", str), ("modal_app", str), ("face", str), ("face_way", str), ("wire", str), ("keep_compiled", lambda v: v == "1"),
+                       ("max_calls_per_day", int), ("modal_gpu", str), ("modal_app", str), ("face", str), ("face_way", str), ("wire", str), ("route", str), ("keep_compiled", lambda v: v == "1"),
                        ("max_failed_starts", int), ("portrait", str), ("avatars", str), ("ear", str), ("warm_hours", str)):
             v = get("LIVE_GPU_" + f.upper(), "")
             if v != "":
@@ -90,6 +93,9 @@ class ModalConfig(GpuConfig):
         if c.face_way not in FACE_WAYS:
             raise ValueError(f"LIVE_GPU_FACE_WAY is not one of: {', '.join(FACE_WAYS[1:])}, or empty")
         c.wire = c.wire.strip().lower()
+        c.route = c.route.strip().lower()
+        if c.route not in ROUTES:
+            raise ValueError(f"LIVE_GPU_ROUTE is not one of: {', '.join(ROUTES)}")
         if c.wire not in WIRES:
             raise ValueError(f"LIVE_GPU_WIRE is not one of: {', '.join(WIRES)}")
         if get("LIVE_GPU_BOOT_TIMEOUT_S", "") == "":
@@ -266,7 +272,7 @@ class ModalCloud:
         """What live_app.py reads: the same for the images, the models and the container."""
         c = self.cfg
         return self._env(UAV_LIVE_APP=c.modal_app, UAV_LIVE_CARD=c.modal_gpu, UAV_LIVE_CPU=str(c.cpu_cores), UAV_LIVE_MEMORY_GIB=str(c.memory_gib),
-                         UAV_LIVE_SECONDS=str(int(c.max_pod_minutes * 60)), UAV_LIVE_START=name, UAV_LIVE_END_AT=str(end_at), UAV_LIVE_FACE=c.face, UAV_LIVE_FAST=c.face_way, UAV_LIVE_WIRE=c.wire,
+                         UAV_LIVE_SECONDS=str(int(c.max_pod_minutes * 60)), UAV_LIVE_START=name, UAV_LIVE_END_AT=str(end_at), UAV_LIVE_FACE=c.face, UAV_LIVE_FAST=c.face_way, UAV_LIVE_WIRE=c.wire, UAV_LIVE_ROUTE=c.route,
                          UAV_LIVE_KEEP="1" if c.keep_compiled else "", UAV_LIVE_PORTRAIT=c.portrait, UAV_LIVE_EAR="base.en" if c.ear == "cpu" else c.ear)
 
     def app(self, words: list[str]) -> int:
@@ -317,9 +323,7 @@ class ModalManager(LivePodManager):
         """For the watchdog: this server is there and looks after its container."""
         if self.clock() - self._alive >= 15:
             self._alive = self.clock()
-            new = self.dir / "alive.new"  # the watchdog must never read half a file
-            new.write_text(str(self._alive))
-            os.replace(new, self.dir / "alive")
+            write_whole(self.dir / "alive", str(self._alive))  # the watchdog must never read half a file
 
     # ---- caps ----
     def _calls_today(self) -> list[str]:
@@ -347,9 +351,7 @@ class ModalManager(LivePodManager):
         port = super().acquire(call_id, on_status, cancel)
         with self._locked():  # only a call that got its video counts
             if call_id not in (calls := self._calls_today()):
-                tmp = self.dir / "calls.tmp"
-                tmp.write_text(json.dumps({"day": self._day(), "calls": [*calls, call_id]}))
-                os.replace(tmp, self.dir / "calls.json")
+                write_whole(self.dir / "calls.json", json.dumps({"day": self._day(), "calls": [*calls, call_id]}))
         return port
 
     def _check_caps(self) -> None:
@@ -386,13 +388,15 @@ class ModalManager(LivePodManager):
         return p
 
     def usual_s(self) -> float | None:
-        """The seconds from the start to the picture, as measured in the last start that got ready."""
-        return next((p["ready_s"] for p in reversed(self.ledger.pods) if p.get("ready_s")), None)
+        """The seconds from the start until all is ready, as measured in the last five starts that got ready (the middle one)."""
+        s = sorted([p["ready_s"] for p in self.ledger.pods if p.get("ready_s")][-5:])
+        return s[len(s) // 2] if s else None
 
     def _wait_ready(self, p: PodState, on_status, cancel: threading.Event) -> None:
         said = {"allocating": "Allocating a GPU for the video.", "loading": "Loading the video models on the GPU.", "connecting": "Connecting the video.",
                 "compiling": "Preparing the video models on this GPU for the first time. This takes some minutes, only once."}
         until, last, usual = p.created + self.cfg.boot_timeout_s if p.phase != "ready" else self.clock() + 60, None, self.usual_s()
+        building = False
         while True:
             if cancel.is_set():
                 raise GpuError("cancelled by the caller", "cancelled")
@@ -403,6 +407,9 @@ class ModalManager(LivePodManager):
                 why = d.problem or "the program for Modal ended"
                 self._end_now(p, f"it did not come up: {why}", failed=True)
                 raise GpuError(f"{p.pod_id} did not come up: {why}", "boot")
+            if d.state == "starting" and not building and self.clock() - p.created > 60:  # 11 to 15 s in all calls before
+                building = True
+                self.log(f"live gpu: ALERT {p.pod_id} has no container after 60 s: Modal seems to build the image anew (`python -m uav_backend.modal_gpu build --yes` does it before a call)")
             if self.clock() > until:
                 self._end_now(p, f"not ready in time (at Modal: {d.state})", failed=True)
                 raise GpuError(f"{p.pod_id} not ready after {self.clock() - p.created:.0f}s (at Modal: {d.state})", "timeout")

@@ -25,6 +25,7 @@ class Profile:
     role: str = ""
     knowledge: tuple[str, ...] = ()
     asks_back: tuple[str, ...] = ()
+    leads: tuple[str, ...] = ()  # short words while an answer is late; none of them promises one
     rules: tuple[str, ...] = field(default=())
 
     def welcome(self, caller: str = "") -> str:

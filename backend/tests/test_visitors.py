@@ -15,13 +15,14 @@ import numpy as np
 
 from tests.sales_eval import FakeSTT, FakeTTS, FakeWS, say
 from uav_backend import server as server_mod
-from uav_backend.brain import Brain
+from uav_backend.brain import Brain, spoken
 from uav_backend.config import Settings, load_settings
-from uav_backend.conversation import Conversation, Turn
+from uav_backend.conversation import Conversation, Turn, now
 from uav_backend.knowledge import Pack
 from uav_backend.llm import FixtureLLM
 from uav_backend.profiles import load
 from uav_backend.server import App, serve
+from uav_backend.speech import Transcript, clean_for_speech
 from uav_backend.visitors import Refusal, Visit, Visitors
 from uav_backend.voices import Voiced
 from uav_backend.ws import WebSocket, client_connect
@@ -521,8 +522,39 @@ def over_the_wire() -> None:
         server_mod.log = old
 
 
+def unheard() -> None:
+    """He speaks on before the first sound: that answer was never given, so the next one is whole, with the telephone number."""
+    c, v, visit, conv, stt = talk()
+    conv.on_message({"type": "hello", "avatar": "eitan"})
+    until(lambda: conv.turn is not None and conv.turn.audio_done, "the welcome is spoken")
+    for ev in ("started", "ended"):
+        conv.on_playback({"event": ev, "turn_id": conv.turn.turn_id})
+    stt.transcribe = lambda *a, **k: Transcript("The box of Corvane arrived damaged.", avg_logprob=-0.1)
+    said = []
+    for _ in range(2):
+        conv.vad.utt_voiced = 0
+        conv.start_turn(np.full(32000, 0.1, np.float32), now(), 1500)
+        turn = conv.turn
+        until(lambda: turn.audio_done, "the answer to the complaint is made")
+        said.append(" ".join(turn.spoken_text))
+        conv.cancel_turn(notify=True, reason="barge_in")
+    check(turn.m.get("outcome") == "merged_into_next" and all("one two three" in x and "directly" in x for x in said), "an answer that nobody heard is given again in full")
+
+
+def the_welcome_letter_by_letter() -> None:
+    """The welcome is said in the words of the clip that was made beside the call; the caption keeps them as they are written."""
+    for avatar in ("eitan", "nancy"):
+        c, v, visit, conv, stt = talk(avatar=avatar)
+        conv.on_message({"type": "hello", "avatar": avatar})
+        until(lambda: conv.turn is not None and conv.turn.audio_done, "the welcome is spoken")
+        said = [m["text"] for m in kinds(conv, "caption") if m["speaker"] == "avatar"][-1]
+        check("SPM" in said and "S P M" not in said, f"{avatar}: the caption says SPM")
+        check("S P M" in " ".join(conv.turn.spoken_text), f"{avatar}: the voice says S P M, letter by letter")
+        check(" ".join(conv.turn.spoken_text) == clean_for_speech(spoken(said)), f"{avatar}: in the words of the clip that lies ready (voices.Voiced.lay_ready)")
+
+
 def main() -> int:
-    for part in (limits, midnight, cookies, queue, nobody_knows_the_address, one_address, unused_places, private_files, kept, the_clock, page_numbers, not_cut, over_the_wire):
+    for part in (the_welcome_letter_by_letter, unheard, limits, midnight, cookies, queue, nobody_knows_the_address, one_address, unused_places, private_files, kept, the_clock, page_numbers, not_cut, over_the_wire):
         part()
     print(f"\n{PASSED} checks passed")
     return 0

@@ -14,6 +14,7 @@ test("the texts of a public call", () => {
   assert.equal(noVideoLine("Jarvis", "full"), "Video calls are full for today");
   assert.equal(noVideoLine("Jarvis", "boot"), "Jarvis's video can't start right now");
   assert.equal(readyLine("Jarvis"), "Jarvis is getting ready");
+  assert.equal(readyLine("Nancy", 0), "Nancy needs a little longer today. Please stay, the video is still coming");
 });
 
 test("the sheet: the three sentences, where the voice goes, and what counts the calls", () => {

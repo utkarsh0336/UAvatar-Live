@@ -31,8 +31,9 @@ export const SHEET_COUNT = "A cookie and a scrambled form of your address count 
 export const sheetLines = (rented?: boolean) => [SHEET, ...(rented ? [SHEET_RENTED] : []), SHEET_COUNT];
 export const callLine = (video: boolean, s: number) => `Live ${video ? "video" : "voice"} call with an AI avatar, ${s < 60 ? some(s, "second") : minutes(s)}`;
 export const queueLine = (number: number, s: number) => `You are number ${number}, about ${minutes(s)}`;
-/** Without a measured time, or when it has passed, no number is named. */
-export const readyLine = (name: string, s?: number) => (s && s > 0 ? `${name} is getting ready, about ${s < 90 ? some(s, "second") : minutes(s)}` : `${name} is getting ready`);
+/** Without a measured time no number is named. When it has passed, that is said: a caller who only sees "getting ready" thinks that nothing comes any more. */
+export const readyLine = (name: string, s?: number) => (s === 0 ? `${name} needs a little longer today. Please stay, the video is still coming` : s && s > 0 ? `${name} is getting ready, about ${s < 90 ? some(s, "second") : minutes(s)}` : `${name} is getting ready`);
+export const joinsLine = (name: string) => `${name} is joining now`;
 
 /** Why the picture does not come. "full": a cap of the server or its switch. */
 export const noVideoLine = (name: string, code?: string) => (code === "full" ? "Video calls are full for today" : `${name}'s video can't start right now`);

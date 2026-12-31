@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { beforeEach, mock, test } from "node:test";
+import type { Cue } from "./cues.ts";
 import type { SessionEvent } from "./types.ts";
 import { FPS, LOST_S, NO_PICTURE_S } from "./lips.ts";
 import { FRAME_MAGIC } from "./liveAvatar.ts";
 import { SOUND_STOPPED, VoiceSession } from "./voiceSession.ts";
 
 /** The parts of a browser that a call touches. No microphone, no sound, no network. */
-let line: Line, sound: Sound, sent: Record<string, unknown>[] = [], heard: unknown[] = [];
+let line: Line, sound: Sound, ear: { port: { onmessage?: (e: { data: ArrayBuffer }) => void } }, sent: Record<string, unknown>[] = [], heard: unknown[] = [];
 class Line {
   static OPEN = 1;
   readyState = 0;
@@ -14,7 +15,7 @@ class Line {
   onmessage: ((e: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
   constructor() { line = this; }
-  send(x: string) { sent.push(JSON.parse(x)); }
+  send(x: string) { if (typeof x === "string") sent.push(JSON.parse(x)); }
   close() { this.readyState = 3; }
   opens() { this.readyState = 1; this.onopen!(); }
   says(m: object) { this.onmessage!({ data: JSON.stringify(m) }); }
@@ -52,7 +53,7 @@ const page = new EventTarget() as EventTarget & Record<string, unknown>;
 page.createElement = () => ({ dataset: {}, setAttribute() {}, getContext: () => null });
 Object.assign(globalThis, {
   document: page, WebSocket: Line, AudioContext: Sound,
-  AudioWorkletNode: class { port = {}; disconnect() {} },
+  AudioWorkletNode: class { port = {}; constructor() { ear = this; } disconnect() {} },
   MediaStream: class { tracks: unknown[]; constructor(tracks: unknown[]) { this.tracks = tracks; } },
   requestAnimationFrame: () => 1, cancelAnimationFrame: () => undefined, createImageBitmap: async () => ({ width: 8, height: 8, close() {} }),
 });
@@ -132,6 +133,75 @@ test("another microphone in the same call", async () => {
   assert.deepEqual(heard.map((x) => (x as { name: string }).name), ["one", "two"]);
   call.end();
   assert.equal(call.setMicrophone(track("three")), false);
+});
+
+/** The microphone: `seconds` of a buzz like a voice, or of nothing. */
+function mic(seconds: number, voice: boolean) {
+  for (let i = 0; i < seconds * 50; i++) {
+    sound.currentTime += 0.02;
+    ear.port.onmessage!({ data: Int16Array.from({ length: 320 }, (_, k) => (voice ? 2500 * ((((i * 320 + k) % 128) / 128) * 2 - 1) : 0)).buffer });
+  }
+}
+
+test("what the face reacts to: the caller speaks and stops; while the avatar is heard only the server's word counts; a muted microphone gives nothing", async () => {
+  await start("voice");
+  line.opens();
+  const cues: Cue[] = [], kinds = () => cues.splice(0).map((c) => c.type).filter((x) => x !== "loud");
+  call.cues.on((c) => cues.push(c));
+  mic(0.5, false), mic(1.2, true), mic(0.5, false);
+  assert.deepEqual(kinds(), ["speech", "pause"]);
+  line.says({ type: "vad", event: "speech_start" }); // the server says it a little later
+  line.says({ type: "mood", mood: "serious", turn_id: 6 });
+  line.says({ type: "mood", mood: "furious", turn_id: 6 });
+  assert.deepEqual(cues.splice(0), [{ type: "mood", mood: "serious" }]);
+  line.says({ type: "mood", mood: "serious", turn_id: 6, keeps: true });
+  assert.deepEqual(cues.splice(0), [{ type: "mood", mood: "serious", keeps: true }]);
+  mic(1.5, false);
+  line.says({ type: "vad", event: "speech_start" }); // somebody whispers
+  assert.deepEqual(kinds(), ["speech"]);
+  mic(1, true);
+  line.says({ type: "vad", event: "speech_start" });
+  assert.deepEqual(kinds(), ["speech"], "said once");
+  mic(0.5, false);
+  kinds();
+  line.onmessage!({ data: piece(1, 2) });
+  mic(1.5, true); // his own voice from the loudspeaker
+  assert.deepEqual(kinds(), []);
+  line.says({ type: "vad", event: "speech_start" });
+  assert.deepEqual(kinds(), ["speech"]);
+  line.says({ type: "interrupt", turn_id: 7 });
+  mic(0.2, true); // the room still sounds of him
+  assert.deepEqual(kinds(), []);
+  mic(1.2, true), mic(0.4, false);
+  assert.deepEqual(kinds(), ["speech", "pause"]);
+  call.setMicrophoneEnabled(false);
+  mic(1.2, true), mic(0.4, false);
+  line.says({ type: "vad", event: "speech_start" });
+  assert.deepEqual(kinds(), []);
+  call.end();
+});
+
+test("his words come with his voice; an answer that is dropped before it is heard shows none, and leaves alone what stands there", async () => {
+  await start("voice");
+  line.opens();
+  const captions = () => events.splice(0).flatMap((e) => (e.type === "caption" ? [`${e.speaker}: ${e.text}`] : []));
+  line.says({ type: "caption", speaker: "user", text: "Hello", final: true, turn_id: 6 });
+  line.says({ type: "caption", speaker: "avatar", text: "Good", final: false, turn_id: 6 });
+  assert.deepEqual(captions(), ["user: Hello"]);
+  line.says({ type: "interrupt", turn_id: 6 });
+  assert.deepEqual(captions(), []);
+  line.says({ type: "caption", speaker: "avatar", text: "Good", final: false, turn_id: 7 });
+  line.says({ type: "caption", speaker: "avatar", text: "Good morning.", final: false, turn_id: 7 });
+  line.onmessage!({ data: piece(1, 1) });
+  line.says({ type: "caption", speaker: "avatar", text: "Good morning. How are you?", final: true, turn_id: 7 });
+  assert.deepEqual(captions(), ["avatar: Good morning.", "avatar: Good morning. How are you?"]);
+  sound.currentTime = 0.2;
+  line.says({ type: "interrupt", turn_id: 7 }); // cut off before it was really heard
+  assert.deepEqual(captions(), ["avatar: "]);
+  line.says({ type: "caption", speaker: "avatar", text: "No voice today.", final: true, turn_id: 8 });
+  line.says({ type: "turn_audio_done", turn_id: 8, chunks: 0 });
+  assert.deepEqual(captions(), ["avatar: No voice today."]);
+  call.end();
 });
 
 test("the end of a call: the sentence that sounds is finished, and those after it have neither voice nor lips", async () => {

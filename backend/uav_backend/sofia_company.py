@@ -28,7 +28,7 @@ class Company:
     """One for each request."""
 
     def __init__(self, profile, packs: list[Pack], history):
-        self.brain = Brain(profile, packs, screen=False)  # her window shows no table
+        self.brain = Brain(profile, packs, screen=False, varied=False)  # her window shows no table
         self.last = False  # the last turn was an answer of the core
         for question, answer in history:
             before, said = self.brain.memory, None

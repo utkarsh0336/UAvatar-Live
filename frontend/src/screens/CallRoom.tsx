@@ -828,6 +828,9 @@ function saveTimings(samples: QASample[], avatarId: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** A short cell, a product code above all, stays in one line; a long one breaks between its words. */
+const whole = (cell: string) => (cell.length <= 18 ? "uav-room__table-whole" : undefined);
+
 /** The table beside a spoken answer. It lies over the picture only: captions and controls stay free. */
 export function TablePanel({ table, onClose }: { table: AnswerTable; onClose: () => void }) {
   return (
@@ -841,14 +844,14 @@ export function TablePanel({ table, onClose }: { table: AnswerTable; onClose: ()
           <thead>
             <tr>
               {table.head.map((h, i) => (
-                <th key={i} scope="col">{h}</th>
+                <th key={i} scope="col" className={whole(h)}>{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {table.rows.map((row, i) => (
               <tr key={i}>
-                {row.map((cell, j) => (j === 0 ? <th key={j} scope="row">{cell}</th> : <td key={j}>{cell}</td>))}
+                {row.map((cell, j) => (j === 0 ? <th key={j} scope="row" className={whole(cell)}>{cell}</th> : <td key={j} className={whole(cell)}>{cell}</td>))}
               </tr>
             ))}
           </tbody>

@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import pickle
 import socket
 import struct
 import sys
@@ -112,7 +113,7 @@ class Pack(Case):
 class Load(Case):
     """FlashHead with made-up modules in the place of torch and the makers' code."""
 
-    def load(self, fast, packs=None):
+    def load(self, fast, packs=None, image=Path("a/portrait.png")):
         did = self.did = []
         torch = types.ModuleType("torch")
         torch.bfloat16, torch.cuda = "bf16", SimpleNamespace(synchronize=lambda: None)
@@ -120,7 +121,7 @@ class Load(Case):
         made.USE_FP8_GEMM = made.COMPILE_MODEL = made.COMPILE_VAE = True
         made.match_and_blend_colors_torch = lambda pictures, start, much: (pictures, start, much)
         made.WanModelAudioProject = type("Net", (), {"from_pretrained": staticmethod(lambda *a, **k: k)})
-        pipe = SimpleNamespace(param_dtype="bf16", vae=SimpleNamespace(encode=lambda x: x))
+        pipe = SimpleNamespace(param_dtype="bf16", vae=SimpleNamespace(encode=lambda x: x), reset_person_name=lambda who: did.append(("face", who)))
         inference = types.ModuleType("flash_head.inference")
 
         def get_pipeline(**k):
@@ -134,7 +135,11 @@ class Load(Case):
             def numpy(self):
                 return np.asarray(self)
         inference.get_pipeline = get_pipeline
-        inference.get_base_data = lambda p, **k: did.append(("picture", Path(k["cond_image_path_or_dir"]).name))
+
+        def get_base_data(p, cond_image_path_or_dir, **k):
+            what = Path(cond_image_path_or_dir)
+            did.append(("picture", sorted(f.name for f in what.glob("*.png")) if what.is_dir() else what.name))
+        inference.get_base_data = get_base_data
         inference.get_infer_params = lambda: {"sample_rate": 16000, "tgt_fps": 25, "motion_frames_num": 5, "frame_num": 33, "cached_audio_duration": 8}
         inference.get_audio_embedding = lambda *a: None
         inference.run_pipeline = lambda *a: np.full((33, 2, 2, 3), 9.7, np.float32).view(Video)
@@ -150,7 +155,7 @@ class Load(Case):
         compiled = self.fh.Compiled
         with patch.dict(sys.modules, parts), setting, about, patch.object(self.fh, "Compiled", lambda p, what: compiled(p, what, self.dir / "here")):
             try:
-                model = self.fh.FlashHead(self.dir, self.dir, self.dir, Path("a/portrait.png"), "pro", 42, fast, packs)
+                model = self.fh.FlashHead(self.dir, self.dir, self.dir, image, "pro", 42, fast, packs)
             finally:
                 os.chdir(here)
                 sys.path[:] = path
@@ -166,6 +171,34 @@ class Load(Case):
         self.assertEqual(self.did[:2], [("vllm", False), ("pipeline", "STEP loading", None, True)])
         self.assertEqual(self.steps(), ["loading", "compiling"])
         self.assertEqual((model.sample.dtype, int(model.sample[0, 0, 0])), (np.uint8, 9))
+
+    def test_a_second_picture_with_a_serious_face(self):
+        person = self.dir / "eitan"
+        person.mkdir()
+        draw = lambda name, side: (person / name).write_bytes(self.fh.cv2.imencode(".png", np.full((side, side, 3), len(name), np.uint8))[1].tobytes())  # noqa: E731
+        draw("portrait.png", 8)
+        faces = lambda: [d[1] for d in self.did if d[0] == "face"]  # noqa: E731
+        model = self.load("", image=person / "portrait.png")
+        model.feel("serious")
+        self.assertEqual((self.did[2], faces()), (("picture", "portrait.png"), []))  # there is none: as it was
+        draw("portrait_serious.png", 6)
+        self.assertEqual(self.load("", image=person / "portrait.png").moods, {})  # another size
+        draw("portrait_serious.png", 8)
+        model = self.load("", image=person / "portrait.png")
+        self.assertEqual(self.did[2], ("picture", ["plain.png", "serious.png"]))  # both are ready before the first call, the plain one first
+        plain = model.mark()
+        for mood in ("", "glad", "serious", "serious", "neutral", ""):
+            model.feel(mood)
+        self.assertEqual(faces(), ["serious", "plain"])  # only a change begins anew
+        model.pipe.latent_motion_frames = SimpleNamespace(clone=lambda: model.pipe.latent_motion_frames)
+        before = model.state()
+        model.feel("serious")
+        self.assertNotEqual(model.mark(), plain)  # its beginnings are kept under another name
+        model.back(before)
+        self.assertEqual((model.mood, model.mark(), faces()[-1]), ("", plain, "plain"))
+        model.feel("serious")
+        model.set_image(person / "portrait.png")  # the next caller
+        self.assertEqual(model.mood, "")
 
     def test_the_faster_ways_and_their_repairs(self):
         for fast in ("no-fp8", "all"):
@@ -328,8 +361,8 @@ class Line(Case):
     def tx(self, kind, body):
         self.ours.sendall(struct.pack("<I", len(body) + 1) + kind + body)
 
-    def say(self, turn, pictures):
-        self.tx(b"B", b'{"turn": %d}' % turn)
+    def say(self, turn, pictures, hold=False, **more):
+        self.tx(b"B", json.dumps({"turn": turn, **({"hold": True} if hold else {}), **more}).encode())
         self.tx(b"A", struct.pack("<II", turn, 0) + b"\1\0" * (640 * pictures))
         self.tx(b"E", b'{"turn": %d}' % turn)
 
@@ -387,6 +420,85 @@ class Listening(Line):
         self.say(2, 4)
         self.until(lambda: self.done(2), "the next turn")
         self.assertEqual({g[2] for g in self.got if g[1] == 1}, {2})
+
+    def test_an_answer_that_is_held(self):
+        """Drawn while the caller may still go on: he listens until G. After C the model stands where it stood before, and nobody saw a picture."""
+        for overlap in (False, True):
+            model = self.model(0.2)
+            model.now, model.steps, step = 0, [], model.step
+
+            def draw(audio):
+                model.steps.append(model.now)
+                model.now += 1
+                return step(audio)
+            model.step, model.state, model.back = draw, lambda: model.now, lambda s: setattr(model, "now", s)
+            self.open(model, overlap=overlap)
+            self.until(lambda: any(e["type"] == "hello" for e in self.events), "hello")
+            self.assertTrue(next(e for e in self.events if e["type"] == "hello")["can_hold"])
+            self.say(1, 4, hold=True)
+            time.sleep(0.6)
+            self.assertEqual((model.steps, {g[1] for g in self.got}), ([0], {0}))
+            self.tx(b"C", b'{"turn": 1}')
+            self.until(lambda: self.done(1), "the end of the dropped turn")
+            self.say(2, 4, hold=True)
+            time.sleep(0.6)
+            self.assertEqual((model.steps, {g[1] for g in self.got}), ([0, 0], {0}))
+            went = time.perf_counter()
+            self.tx(b"G", b'{"turn": 2}')
+            self.until(lambda: self.done(2), "the turn")
+            shown = [g for g in self.got if g[1] == 1]
+            self.assertLess(shown[0][0] - went, 0.15)  # not the time of drawing again
+            self.assertEqual([g[2:4] for g in shown], [(2, k) for k in range(4)])
+            self.assertGreater(next(e for e in self.events if e["type"] == "first_frame")["held_ms"], 200)
+            idle = [g[4][0] for g in self.got[:self.got.index(shown[0])]]
+            self.assertEqual(idle, list(range(1, len(idle) + 1)))  # he listened on, no picture left out
+
+    def test_the_face_of_a_turn(self):
+        """Told before the first picture of the turn is drawn; a turn without a mood goes back to the portrait."""
+        model, did = self.model(0.05), []
+        step = model.step
+        model.step, model.feel = lambda audio: did.append("draw") or step(audio), lambda mood: did.append(mood)
+        self.open(model, overlap=True)
+        self.until(lambda: self.events, "hello")
+        self.assertTrue(self.events[0]["can_feel"])
+        for turn, mood in ((1, "serious"), (2, "")):
+            self.say(turn, 8, **({"mood": mood} if mood else {}))
+            self.until(lambda: self.done(turn), "the turn")
+        self.assertEqual(did, ["serious", "draw", "draw", "", "draw", "draw"])
+
+    def test_beginnings_that_are_kept(self):
+        """--keep. The model's state is a number here: how many times it has drawn."""
+        model, folder, name = self.model(0.3), self.dir / "begins", "ab" * 20
+        model.now, model.mark, steps, step = 0, lambda: "m", [], model.step
+
+        def draw(audio):
+            steps.append(model.now)
+            model.now += 1
+            return step(audio)
+        model.step, model.state, model.back = draw, lambda: model.now, lambda s: setattr(model, "now", s)
+        model.begins = self.fh.Beginnings(model, folder, lambda got, f: f.write_bytes(pickle.dumps(got)), lambda f: pickle.loads(f.read_bytes()))
+        self.open(model, overlap=True)
+        self.until(lambda: self.events, "hello")
+        self.assertTrue(self.events[0]["can_keep"])
+        self.tx(b"Y", bytes.fromhex(name) + b"\1\0" * (640 * 4))
+        self.until(lambda: list(folder.glob("*.pt")), "the file")
+        self.assertEqual((steps, model.now, {g[1] for g in self.got}), ([0], 0, {0}))  # nobody saw it, and the model stands where it stood
+        for turn, begin, want in ((1, name, [0, 1]), (2, "cd" * 20, [0, 1, 2, 3])):  # the first pictures of turn 1 are there, those of turn 2 are drawn
+            asked = time.perf_counter()
+            self.tx(b"B", json.dumps({"turn": turn, "begin": begin}).encode())
+            self.tx(b"A", struct.pack("<II", turn, 0) + b"\1\0" * (640 * 8))
+            self.tx(b"E", b'{"turn": %d}' % turn)
+            self.until(lambda: self.done(turn), "the turn")
+            shown = [g for g in self.got if g[2] == turn and g[1] == 1]
+            self.assertEqual([g[3] for g in shown], list(range(8)))
+            self.assertEqual(shown[0][0] - asked < 0.2, begin == name)
+            self.assertEqual(steps, want)  # the next pictures go on from the state after the kept ones
+        again = self.fh.Beginnings(model, folder, None, lambda f: pickle.loads(f.read_bytes()))  # the next start of the server
+        again.reading.join(5)
+        self.assertEqual(list(again.kept), [f"m-{name}"])
+        model.mark = lambda: "other"  # another person or model: not these pictures
+        again.take(name, np.zeros(4 * 640, np.float32))
+        self.assertEqual(len(steps), 5)
 
     def test_an_interruption_while_he_speaks(self):
         """The model still works on pictures that nobody will see: he listens again at once."""

@@ -69,7 +69,11 @@ try {
   await until(async () => (await book()).on === 1, "the start");
   check("the call starts the GPU by itself", true, `${((Date.now() - asked) / 1000).toFixed(1)} s after "Join the call"`);
   await a.screenshot({ path: `${OUT}/waiting.png` });
+  let joins = false;
+  const look = until(async () => (joins ||= /is joining now/.test(await a.locator(".vs-call__wait").innerText())), "the word that he joins").catch(() => false);
   await live(a);
+  await look;
+  check("when the GPU is ready the page says that he joins now", joins);
   await sleep(1500);
   check("it stays on during the call", (await book()).up);
   await a.screenshot({ path: `${OUT}/live.png` });

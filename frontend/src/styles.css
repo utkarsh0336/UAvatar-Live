@@ -2195,7 +2195,9 @@ select {
   text-align: left;
   vertical-align: top;
   border-top: 1px solid #393a3d;
-  overflow-wrap: anywhere;
+}
+.uav-room__table .uav-room__table-whole {
+  white-space: nowrap;
 }
 .uav-room__table thead th {
   position: sticky;

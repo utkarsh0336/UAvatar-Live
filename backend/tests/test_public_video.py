@@ -23,9 +23,9 @@ import numpy as np
 from tests.test_gpu_manager import Clock as GpuClock
 from tests.test_modal_gpu import LIMITS, FakeModal
 from tests.test_visitors import SlowTTS, kinds, talk, until, welcome
-from uav_backend import costs, llm
+from uav_backend import costs, llm, private_file
 from uav_backend.config import Settings
-from uav_backend.conversation import Turn
+from uav_backend.conversation import TOLD_LONGER, Turn
 from uav_backend.gpu_manager import IST, REASONS, GpuError
 from uav_backend.live_provider import DisabledLiveProvider, ModalLiveProvider, StaticLiveProvider, video_for
 from uav_backend.modal_gpu import ModalConfig, ModalLedger, ModalManager
@@ -118,7 +118,7 @@ class Full(Folder):
         c, v, visit, conv, stt = talk()
         conv.live_provider = ModalLiveProvider(m)
         conv._live_status("allocating", "x", 500)
-        self.assertEqual(kinds(conv, "live_status")[-1].get("about_s"), round(m.usual_s()))  # from the ledger: no visitor was here before
+        self.assertEqual(kinds(conv, "live_status")[-1].get("about_s"), round(m.usual_s() * TOLD_LONGER))  # from the ledger: no visitor was here before
 
     def test_a_new_server_says_what_was_measured_elsewhere(self):
         for told, said in ((0, None), (225, 225)):
@@ -136,7 +136,7 @@ class Dies(Folder):
         m.acquire(conv.session_tag, lambda *_: None)
         began, turn = visit.place.began, conv.turn
         conv.on_avatar_event({"type": "lost", "error": "gone"})
-        until(lambda: m.pod is None and not m.api.up, "the lease")
+        until(lambda: m.pod is None and not m.api.up and not m.terminating, "the lease")  # the next manager reads the same ledger
         said = kinds(conv, "live_status")[-1]
         self.assertEqual((said["state"], said["code"]), ("voice", "lost"))
         self.assertFalse(conv.awaiting_live or conv.live_requested or conv.closed)
@@ -228,9 +228,30 @@ class Dies(Folder):
                     conv.enable_live_mode()
                     until(lambda: any(m["state"] == "failed" for m in kinds(conv, "live_status")), "the word for the caller")
                 self.assertEqual(kinds(conv, "live_status")[-1]["message"], REASONS["provider"])
-                until(lambda: m.pod is None and not m.api.up, "the lease")
+                until(lambda: m.pod is None and not m.api.up and not m.terminating, "the lease")  # the next manager reads the same ledger
                 self.assertEqual(m.api.starts, 1)
                 conv.closed = True
+
+    def test_a_file_that_another_program_looks_at_stops_no_start(self):
+        """Windows refuses to change it for a moment; everywhere else such a refusal is a real one."""
+        real, file = os.replace, self.dir / "state.json"
+        file.write_text("old")
+        for windows, busy, new in ((True, 3, "new"), (True, 10 ** 6, "old"), (False, 1, "old")):
+            with self.subTest(windows=windows, busy=busy):
+                left = [busy]
+
+                def replace(a, b):
+                    left[0] -= 1
+                    if left[0] >= 0:
+                        raise PermissionError(13, "in use")
+                    real(a, b)
+
+                file.write_text("old")
+                with patch.object(private_file, "WINDOWS", windows), patch.object(os, "replace", replace), contextlib.suppress(PermissionError):
+                    private_file.write_whole(file, "new", wait=0.3)
+                self.assertEqual(file.read_text(), new)
+                if not windows:
+                    self.assertEqual(left[0], 0)  # one try
 
     def test_a_call_that_is_not_public_keeps_its_choice(self):
         c, v, visit, conv = in_video(StaticLiveProvider(1))

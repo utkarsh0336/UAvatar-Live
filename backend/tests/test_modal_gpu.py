@@ -232,6 +232,8 @@ class Lifecycle(Case):
         etas.clear()
         m.acquire("c2", lambda s, text, eta: etas.append((s, eta)))
         self.assertAlmostEqual(etas[0][1], line["ready_s"], delta=1)
+        m.ledger.pods[:] = [{"ready_s": s} for s in (725.8, 184.8, 262.1, None, 191.9, 224.4, 234.8, 187.9, 178.5, None, 186.7)]
+        self.assertEqual(m.usual_s(), 187.9)  # the middle one of the last five that got ready
 
     def test_one_try_without_a_call(self):
         m = self.make()
@@ -311,10 +313,11 @@ class Refusals(Case):
             return ModalConfig.from_env(lambda k, d: env.get(k, d))
         self.assertEqual((c().face_way, c().keep_compiled, c().boot_timeout_s), ("", False, 900))
         self.assertEqual((c().wire, c(LIVE_GPU_WIRE="JPEG ").wire), ("h264", "jpeg"))
+        self.assertEqual((c().route, c(LIVE_GPU_ROUTE="AP-South ").route), ("us-east", "ap-south"))
         new = c(LIVE_GPU_FACE_WAY="no-fp8", LIVE_GPU_KEEP_COMPILED="1", LIVE_GPU_BOOT_TIMEOUT_S="700")
         self.assertEqual((new.face_way, new.keep_compiled, new.boot_timeout_s), ("no-fp8", True, 700))
         self.assertEqual(c(LIVE_GPU_MAX_POD_MINUTES="16").max_pod_minutes, 16)
-        for wrong in ({"LIVE_GPU_FACE_WAY": "fast"}, {"LIVE_GPU_WIRE": "mp4"}, {"LIVE_GPU_MAX_POD_MINUTES": "15"}):  # a life shorter than a start
+        for wrong in ({"LIVE_GPU_FACE_WAY": "fast"}, {"LIVE_GPU_WIRE": "mp4"}, {"LIVE_GPU_ROUTE": "india"}, {"LIVE_GPU_MAX_POD_MINUTES": "15"}):  # a life shorter than a start
             with self.assertRaises(ValueError):
                 c(**wrong)
 
@@ -607,7 +610,7 @@ class Cloud(Case):
         self.assertEqual(c.app(["build", "--yes"]), 0)
         words, env = given[0]
         self.assertEqual((words[1:], env["UAV_LIVE_FAST"], env["UAV_LIVE_APP"], env["UAV_LIVE_END_AT"]), ([str(modal_gpu.APP_FILE), "build", "--yes"], "no-fp8", "mine", "0.0"))
-        self.assertEqual(env["UAV_LIVE_WIRE"], "h264")
+        self.assertEqual((env["UAV_LIVE_WIRE"], env["UAV_LIVE_ROUTE"]), ("h264", "us-east"))
 
     def test_the_parts_come_through(self):
         lines = ['{"live": "loading", "parts": {"container": 9.0}}', '{"live": "ready", "parts": {"container": 9.0, "loading": 7.3}}']
@@ -853,6 +856,18 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         self.assertTrue("av==19.0.2" in new and "av==19.0.2" in before)
         self.assertTrue("flash_attn" in before and "requirements-face-fast" not in before)
         self.assertTrue((Path(__file__).resolve().parents[2] / "trainer/requirements-face-fast.txt").is_file())
+
+    def test_other_line_ends_are_no_other_image(self):
+        """31 December 2026: one file had LF in one folder and CRLF in the other, and Modal built everything anew while a caller waited."""
+        with tempfile.TemporaryDirectory() as d:
+            unix, windows = Path(d) / "a/r.txt", Path(d) / "b/r.txt"
+            for f, text in ((unix, b"torch==1\npillow\n"), (windows, b"torch==1\r\npillow\r\n")):
+                f.parent.mkdir()
+                f.write_bytes(text)
+            self.assertEqual(self.app._same(unix).read_bytes(), self.app._same(windows).read_bytes())
+            self.assertEqual((self.app._same(windows), self.app._same(unix).name, unix.read_bytes()), (windows, "r.txt", b"torch==1\npillow\n"))
+            gone = Path(d) / "gone.txt"  # in the container
+            self.assertEqual(self.app._same(gone), gone)
 
     def test_the_container_ends_before_its_owner(self):
         """The line that waits for the server's word is still there when everything else is over: no traceback in the log."""

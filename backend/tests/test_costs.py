@@ -14,6 +14,7 @@ import json
 import os
 import socket
 import threading
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -139,7 +140,7 @@ class Start(Folder):
         self.assertIsNone(first("connecting"))
         for s in (4, 5, 6):
             v.started(s, cold=False)
-        self.assertEqual((first("allocating"), first("loading"), first("connecting")), (95, 95, 5))
+        self.assertEqual((first("allocating"), first("loading"), first("connecting")), (round(95 * 1.25), round(95 * 1.25), round(5 * 1.25)))  # a little more than the usual time
         conv.visit = None
         conv._live_status("loading", "x", 600.0)
         self.assertEqual(kinds(conv, "live_status")[-1]["eta_s"], 600.0)  # other calls as before

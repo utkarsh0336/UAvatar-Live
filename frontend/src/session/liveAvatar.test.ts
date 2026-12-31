@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { FPS } from "./lips.ts";
-import { FRAME_MAGIC, LiveAvatarPlayer } from "./liveAvatar.ts";
+import { FRAME_MAGIC, LiveAvatarPlayer, MIXED_FRAMES } from "./liveAvatar.ts";
+import type { Match } from "./match.ts";
 
 /** A page in numbers: a clock, pictures that can be counted, and a screen that draws only while it is seen. */
 let clock = 0, open = 0, most = 0, waiting: (() => void)[] = [], state = "running";
 const page = {
-  document: { createElement: () => ({ dataset: {}, setAttribute() {}, getContext: () => ({ drawImage: (b: Picture) => { drawn = b; }, fillRect() {} }), clientWidth: 100, clientHeight: 100 }) },
+  document: { createElement: () => ({ dataset: {}, setAttribute() {}, getContext: () => ({ drawImage: (b: Picture) => { drawn = b; }, fillRect() {}, clearRect() {} }), clientWidth: 100, clientHeight: 100 }) },
   requestAnimationFrame: (f: () => void) => waiting.push(f),
   cancelAnimationFrame: () => { waiting = []; },
   createImageBitmap: async (b: Blob) => new Picture(new Uint8Array(await b.arrayBuffer())[1]),
@@ -88,6 +89,31 @@ test("a normal answer: every picture is shown with its sound, and none is left o
   assert.deepEqual(a.shown.map((x) => x.k), Array.from({ length: a.total }, (_, k) => k));
   assert.ok(off(a.shown).every((ms) => ms > -1 && ms < 60));
   assert.equal(open, 0);
+});
+
+test("the page has a resting picture of its own: his face comes out of it and goes back into it, and the page hears of it when he is there", async (t) => {
+  t.mock.method(performance, "now", () => clock * 1000);
+  /** `first`, `begins`: so far lies his head from the resting one in the first picture and in the first one that is not mixed. `way`: he may be bent. `wait`: his first picture comes after so many seconds. */
+  const call = async (first: number, begins: number, way: boolean, wait = 0.4) => {
+    const p = player(), told: string[] = [], bent: number[] = [];
+    p.from = MIXED_FRAMES;
+    p.onFace = (face) => told.push(face);
+    p.match = { dress: (b: Picture) => b, away: (b: Picture) => ({ x: b.k === 0 ? first : begins, y: 0 }), way: () => (way ? new Float32Array(2) : null), learn() {}, dispose() {},
+      between: (b: Picture, _: unknown, much: number) => (bent.push(much), b) } as unknown as Match;
+    const a = await answer(p, 1, [[wait, 2]], (k) => wait + batches(k)), atEnd = { begins: a.shown[0].k, comes: bent[0] === 0, goes: "melts" in p.canvas.dataset, told: told.join() };
+    bent.length = 0;
+    for (; "melts" in p.canvas.dataset && clock < 9; clock += 1 / 60) {
+      const now = waiting;
+      waiting = [];
+      now.forEach((f) => f());
+    }
+    assert.ok(bent.every((m, i) => i === 0 || m <= bent[i - 1]) && (!way || bent.at(-1) === 0), "all the way to the photo");
+    return { ...atEnd, told: `${atEnd.told}|${told.join()}` };
+  };
+  assert.deepEqual(await call(0.001, 0.006, true), { begins: 0, comes: false, goes: true, told: "soon,on|soon,on,off" }); // he begins where the photo is
+  assert.deepEqual(await call(0.02, 0.02, true), { begins: 6, comes: true, goes: true, told: "soon,on|soon,on,off" });    // he begins elsewhere
+  assert.deepEqual(await call(0.001, 0.006, true, 0.1), { begins: 3, comes: false, goes: true, told: "soon,on|soon,on,off" }); // so soon that the listening face is not back yet: as soon as it is
+  assert.deepEqual(await call(0.02, 0.02, false), { begins: 6, comes: false, goes: false, told: "soon,on,off|soon,on,off" }); // another picture: at once, as before
 });
 
 test("after a pause in the sound the lips are neither early nor late", async () => {

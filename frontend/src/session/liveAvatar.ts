@@ -13,11 +13,21 @@
  * With LIVE_PICTURES=small on the server the pictures are one H.264 stream, if this browser can play it (playsH264).
  */
 import { FPS, Lips, Sound } from "./lips.ts";
+import type { Match } from "./match.ts";
 
 export const FRAME_MAGIC = 0xaf00af00;
 /** So many first frames of a reply the face server mixes with its own listening picture (fh_stream_server.py, _speak). */
 export const MIXED_FRAMES = 6;
 const STAYS_MS = 130;
+/** So long takes the way between the live face and the listening one. */
+const MELTS_MS = 260;
+/** So near (parts of the width) must his head be to the one of the page's own resting picture: the first picture of an answer, and the first one that is not mixed. Then the mixed
+ *  pictures are no two faces. FlashHead begins at the portrait (measured: 0.001, 0.006). `same`: two live pictures of one pose, which may be laid over each other. */
+const NEAR = { first: 0.004, begins: 0.01, same: 0.003 };
+/** The listening face needs this long back to the pose of the portrait. It is told so late, for until then he listens and thinks: a face that waits for its picture looks frozen. */
+const LEAD_MS = 320, POSED_MS = 240; // the second: it is there
+/** So long the first pictures of an answer took, before one was measured. */
+const HOLD_MS = 950;
 /** While the sound itself is stopped (a phone call), no more pictures of an answer are kept than this. */
 const STOPPED_KEEPS = 50;
 
@@ -61,6 +71,7 @@ interface TurnState {
   drawPerf: number[];
   offsets: number[];
   lips: Lips;
+  near: "" | "first" | "all";    // its first picture lies where the resting picture of the page is; so does the first one that is not mixed
   newest: number;
   interruptPerf: number | null;
   stopPerf: number | null;
@@ -81,8 +92,14 @@ export class LiveAvatarPlayer {
   /** "soon": a reply is on its way. "on": the canvas shows lips that belong to the voice. The canvas carries it as data-lips, set together with the drawing. */
   private face: "off" | "soon" | "on" = "off";
   onFace: ((face: "off" | "soon" | "on") => void) | null = null;
-  /** The first frame of a reply that is shown. MIXED_FRAMES where the page has its own resting picture: there the mixed ones would be two faces over each other. */
+  /** The first frame of a reply that is shown. MIXED_FRAMES where the page has its own resting picture: there the mixed ones would be two faces over each other, unless they are NEAR. */
   from = 0;
+  /** Brings the pictures back to the colours and the sharpness of the photo around them. */
+  match: Match | null = null;
+  private holds = HOLD_MS;
+  private soonAt = 0;
+  /** The live face comes out of the photo: the way, and since when. */
+  private comes: { way: Float32Array; at: number } | null = null;
   private raf = 0;
   private idleShown = 0;
   /** Called once per enable() when the first live frame has been painted (browser media delivery confirmed). */
@@ -120,9 +137,13 @@ export class LiveAvatarPlayer {
   /** Whole frame, never cropped: the frame is fitted inside the call window and the rest of the window is filled
    *  with a soft, blurred, darkened copy of the same frame (like a phone video call of a portrait video). The
    *  blur comes from drawing through a tiny canvas, so it works in every browser and costs almost nothing. */
-  private draw(bmp: ImageBitmap): void {
+  private draw(raw: ImageBitmap, look = false): void {
     const g = this.g;
     if (!g) return;
+    let bmp = this.match?.dress(raw, !look, Math.abs(this.canvas.width - this.canvas.height) < 3 ? this.canvas.height : undefined) ?? raw;
+    const u = this.comes && !look ? (performance.now() - this.comes.at) / MELTS_MS : 1;
+    if (u < 1) bmp = this.match!.between(bmp, this.comes!.way, u * u * (3 - 2 * u)) as ImageBitmap;
+    else this.comes = null;
     const W = this.canvas.width, H = this.canvas.height;
     const fit = Math.min(W / bmp.width, H / bmp.height);
     const fw = Math.round(bmp.width * fit), fh = Math.round(bmp.height * fit);
@@ -148,7 +169,7 @@ export class LiveAvatarPlayer {
   private painted(bmp: ImageBitmap): void {
     // canvas takes the call window's shape (CSS size), at the frame's resolution in height
     const cw = this.canvas.clientWidth, ch = this.canvas.clientHeight;
-    const h = bmp.height;
+    const h = this.match && ch > 0 ? Math.round(ch * Math.min(2, devicePixelRatio)) : bmp.height; // with the photo beside it: drawn for the points of the screen, not made larger or smaller later
     const w = cw > 0 && ch > 0 ? Math.max(1, Math.min(Math.round((h * cw) / ch), 4 * h)) : bmp.width;
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
@@ -176,16 +197,67 @@ export class LiveAvatarPlayer {
     const lost = this.face === "on";
     this.face = face;
     this.canvas.dataset.lips = face === "on" ? "on" : "off";
+    if (face === "soon") this.soonAt = performance.now();
+    const way = lost && this.from && this.enabled ? this.match?.way(this.canvas) : null;
+    if (way) return this.bend(way); // the page hears of it when he is there
     this.onFace?.(face);
     if (!lost) return;
+    if (!this.from && this.rest && this.match && this.match.apart(this.canvas, this.rest) < NEAR.same) return this.melt();
     // The page takes the canvas away behind his closed eyelids (visit.css): until then the last picture of the answer stays, else there would be two changes.
     const wait = this.from ? STAYS_MS : 0;
     this.restFrom = performance.now() + wait;
-    const back = () => {
-      if (this.face !== "on" && this.rest) this.draw(this.rest);
+    if (wait) setTimeout(this.back, wait);
+    else this.back();
+  }
+
+  private back = (): void => {
+    if (this.face !== "on" && this.rest && performance.now() >= this.restFrom - 5) this.draw(this.rest);
+  };
+
+  private near(picture: ImageBitmap, most: number): boolean {
+    const away = this.match?.away(picture);
+    return !!away && Math.hypot(away.x, away.y) <= most;
+  }
+
+  /** What is on the canvas now, and a step for every picture of the screen, `u` from 0 to 1, until the lips are back. */
+  private leave(step: (last: HTMLCanvasElement, u: number) => void, then: () => void): void {
+    const last = Object.assign(document.createElement("canvas"), { width: this.canvas.width, height: this.canvas.height }), begins = performance.now();
+    last.getContext("2d")?.drawImage(this.canvas, 0, 0);
+    const go = () => {
+      const u = Math.min(1, (performance.now() - begins) / MELTS_MS);
+      if (this.face === "on" || !this.enabled) return void delete this.canvas.dataset.melts;
+      step(last, u * u * (3 - 2 * u));
+      if (u < 1) requestAnimationFrame(go);
+      else then();
     };
-    if (wait) setTimeout(back, wait);
-    else back();
+    this.restFrom = begins + MELTS_MS + (this.from ? STAYS_MS : 0);
+    go();
+  }
+
+  /** Two live pictures of the same pose: the mouth closes softly instead of with a jump. */
+  private melt(): void {
+    this.leave((last, u) => {
+      if (this.rest) this.draw(this.rest);
+      this.g!.globalAlpha = 1 - u;
+      this.g!.drawImage(last, 0, 0);
+      this.g!.globalAlpha = 1;
+    }, () => undefined);
+  }
+
+  /** From where he is, mouth open or in the middle of a word, back into the pose of the photo, where the page's own picture waits for him (visit.css, data-melts). One face all the way. */
+  private bend(way: Float32Array): void {
+    this.canvas.dataset.melts = "";
+    this.leave((last, u) => this.g?.drawImage(this.match!.between(last, way, 1 - u) as CanvasImageSource, 0, 0, this.canvas.width, this.canvas.height), () => {
+      delete this.canvas.dataset.melts;
+      this.onFace?.(this.face);
+      setTimeout(this.back, STAYS_MS);
+    });
+  }
+
+  /** The lips begin or are back. Where the photo is not already in their pose, his face comes out of it. */
+  private begin(picture: ImageBitmap, k: number): void {
+    const way = this.from && k >= this.from ? this.match?.way(picture) : null;
+    this.comes = way ? { way, at: performance.now() } : null;
   }
 
   private st(turn: number): TurnState {
@@ -193,7 +265,7 @@ export class LiveAvatarPlayer {
     if (!s) {
       s = {
         frames: new Map(), received: 0, firstAudioPerf: null, firstFramePerf: null, releasePerf: null, releasedBy: null, sound: new Sound(),
-        audioS: 0, drawn: new Set(), drawPerf: [], offsets: [], lips: new Lips(this.from), newest: -1, interruptPerf: null, stopPerf: null,
+        audioS: 0, drawn: new Set(), drawPerf: [], offsets: [], lips: new Lips(this.from), near: "", newest: -1, interruptPerf: null, stopPerf: null,
       };
       this.turns.set(turn, s);
     }
@@ -214,9 +286,17 @@ export class LiveAvatarPlayer {
     const s = this.st(turn);
     if (s.firstAudioPerf === null) {
       s.firstAudioPerf = performance.now();
-      if (this.face === "off") this.show("soon");
+      if (this.face === "off") {
+        if (this.from) setTimeout(() => this.awaits(turn), Math.max(0, this.holds - LEAD_MS));
+        else this.show("soon");
+      }
     }
     s.audioS += seconds;
+  }
+
+  /** The first picture of this answer is there or will be in a moment. */
+  private awaits(turn: number): void {
+    if (this.enabled && this.face === "off" && !this.over.has(turn)) this.show("soon");
   }
 
   release(turn: number, by: "frame" | "timeout"): void {
@@ -224,6 +304,8 @@ export class LiveAvatarPlayer {
     if (s.releasePerf !== null) return;
     s.releasePerf = performance.now();
     s.releasedBy = by;
+    if (by === "frame" && s.firstAudioPerf !== null) this.holds = Math.min(s.releasePerf - s.firstAudioPerf, (this.holds + s.releasePerf - s.firstAudioPerf) / 2, 2500); // told too late costs more than too early
+    this.awaits(turn);
   }
 
   /** A piece of the turn's sound will be heard from `at` (audio clock) on. The first one starts the lips. */
@@ -297,7 +379,7 @@ export class LiveAvatarPlayer {
       this.rest = bmp;
       if (this.face !== "on" && this.g && performance.now() >= this.restFrom) {
         this.painted(bmp);
-        this.draw(bmp);
+        this.draw(bmp, true);
         this.idleShown++;
       }
       return;
@@ -307,6 +389,10 @@ export class LiveAvatarPlayer {
       return;
     }
     const s = this.st(turn), now = this.playing === turn ? this.heard(s) : null;
+    if (k === 0) this.awaits(turn);
+    if (k >= MIXED_FRAMES) this.match?.learn(bmp, true);
+    if (this.from && k === 0) s.near = this.near(bmp, NEAR.first) ? "first" : "";
+    if (this.from && k === this.from && s.near && this.near(bmp, NEAR.begins)) s.near = "all";
     s.received++;
     s.newest = Math.max(s.newest, k);
     if (now?.quiet === Infinity && s.frames.size >= STOPPED_KEEPS) bmp.close();
@@ -354,8 +440,10 @@ export class LiveAvatarPlayer {
     if (!s || !this.audio()) return;
     const now = this.heard(s);
     if (now && this.g) {
+      if (s.near === "all" && performance.now() - this.soonAt >= POSED_MS) s.lips.from = 0; // else the answer came sooner than expected, and the listening face is still on its way
       const k = s.lips.step(now.at, (n) => s.frames.has(n), s.newest, now.quiet);
       if (k !== null) {
+        if (this.face !== "on") this.begin(s.frames.get(k)!, k);
         this.draw(s.frames.get(k)!);
         s.drawn.add(k);
         s.drawPerf.push(performance.now());
@@ -410,6 +498,7 @@ export class LiveAvatarPlayer {
   dispose(): void {
     this.enabled = false; // a picture that is still being unpacked is closed when it is ready
     this.closeDecoder();
+    this.match?.dispose();
     if (this.raf) cancelAnimationFrame(this.raf);
     for (const s of this.turns.values()) this.empty(s);
     this.turns.clear();
