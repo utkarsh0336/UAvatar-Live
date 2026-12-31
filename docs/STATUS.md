@@ -6,7 +6,7 @@ The module Avatar Trainer (photos in, a teacher at a smart board out) has its ow
 
 ## 2026-12-31, 14:58 — The owner's papers for all three avatars (Jarvis and Nancy live, Sofia on the laptop)
 - Jarvis, Nancy and Sofia know the three papers about UCXO, UAvatar and UBOSS and the SPM package: 574 whole answers, each in three wordings and with steps that go deeper, and 836 single facts that are found by whole questions; a small classifier of our own finds them in milliseconds. How: [KNOWLEDGE.md](KNOWLEDGE.md). Numbers, faults and what was not tried: [log](../worklog/2026-12-31.md).
-- On uavatar-live.ubossai.com since 14:58 IST for Jarvis and Nancy, on the owner's word (swap `20261231-1456`).
+- On uavatar-live.ubossai.com since 14:58 IST for Jarvis and Nancy, on the owner's word (swap `20261231-1456`); sooner answers since 16:47 (swap `20261231-1642`).
 - Open: the owner's first live call with it, the owner's list of contradictions in the papers, and Sofia on the live site (she needs her voice or prepared sound there).
 
 ## 2026-12-31 — "As if a person sat there" is live (uavatar-live.ubossai.com, 10:40 IST, the owner's word)
