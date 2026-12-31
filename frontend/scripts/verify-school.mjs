@@ -70,6 +70,7 @@ for (const [screen, viewport] of Object.entries(SCREENS)) {
     const context = await browser.newContext({ viewport, reducedMotion: "reduce", isMobile: screen === "phone", hasTouch: screen === "phone" });
     await context.addInitScript((l) => localStorage.setItem("uav-school-language", l), language);
     const page = await context.newPage(), seen = [];
+    await page.route("**/nobody", (r) => r.fulfill({ contentType: "text/html", body: '<title>nobody</title><link rel="icon" href="data:,">' })); // an empty page of the same address
     page.on("pageerror", (e) => seen.push(e.message));
     page.on("console", (m) => m.type() === "error" && !/401/.test(m.text()) && seen.push([m.text(), m.location()?.url].filter(Boolean).join("  "))); // with the address: which call was refused
     await page.goto(BASE);
@@ -79,6 +80,7 @@ for (const [screen, viewport] of Object.entries(SCREENS)) {
     for (const [role, name] of Object.entries(STAND_INS)) {
       const own = pages.filter((p) => p.roles.includes(role) && (!only || p.path.startsWith(`/${only}`)));
       if (only && !own.length) continue;
+      await page.goto(new URL("/nobody", BASE).href); // away from the page of the person before: else it asks once more, with the name of the next one
       await page.evaluate((n) => sessionStorage.setItem("uav-school-stand-in", n), name);
       for (const path of [...(only ? [] : ["/"]), ...own.map((p) => EXAMPLES[p.path] ?? p.path)]) {
         if (path.includes("/:")) {

@@ -1,7 +1,7 @@
 # Start here: one log for both devices
 
 This folder is the common memory of the desktop and the laptop. Claude reads this file first in every session, on both devices, and goes on by itself with "Next step".
-What was done on which day stands in one file for each day: [2026-12-31.md](2026-12-31.md) is the newest, [2026-12-30.md](2026-12-30.md) the day before, [before-2026-12-25.md](before-2026-12-25.md) holds everything before it.
+What was done on which day stands in one file for each day: [2027-01-01.md](2027-01-01.md) is the newest, [2026-12-31.md](2026-12-31.md) the day before, [before-2026-12-25.md](before-2026-12-25.md) holds everything before it.
 **Does the name of this folder begin with M and two digits (`.claude/worktrees/M05-quizzes`)?** Then stop here: the session works for one module of the school platform, and [docs/school/START.md](../docs/school/START.md) is its start.
 The owner's plan for the work of now is the PDF [Avatar_Trainer_backend_prompts_English.pdf](Avatar_Trainer_backend_prompts_English.pdf). The same 18 prompts as text, one file each: [prompts](../docs/avatar-trainer/prompts/README.md).
 
