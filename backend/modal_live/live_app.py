@@ -68,15 +68,17 @@ ROUTE = {"routing_region": r} if (r := os.environ.get("UAV_LIVE_ROUTE", "")) not
 
 def _same(file: Path) -> Path:
     """The same bytes from every checkout. Modal knows an image by the bytes of its files: when only the line ends of one were others (LF, not CRLF), it built everything anew,
-    and on 31 December 2026 a caller waited 3.5 minutes for nothing. CRLF, because the images that lie at Modal were built with it; pip reads both."""
+    and on 31 December 2026 a caller waited 3.5 minutes for nothing. CRLF, because the images that lie at Modal were built with it; pip reads both.
+    The permissions count too: with 664 (a bundle made by `git archive`) the server built everything anew, with 644 it is there after 9 s. Windows always says 644."""
     if not file.is_file():  # in the container, which reads this file too
         return file
     there = file.read_bytes()
     want = there.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-    if there == want:
+    if there == want and (os.name == "nt" or file.stat().st_mode & 0o7777 == 0o644):
         return file
     to = Path(tempfile.mkdtemp(prefix="uav-live-")) / file.name
     to.write_bytes(want)
+    to.chmod(0o644)
     return to
 
 

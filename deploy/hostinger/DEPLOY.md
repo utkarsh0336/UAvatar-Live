@@ -203,6 +203,11 @@ install -d -o 10001 -g 10001 -m 755 /srv/uavatar-live/private/voices-kept
 ```
 In `uavatar.env`: `VOICE_EITAN=kokoro-best`, `VOICE_NANCY=kokoro-best` ([REAL_CALL.md](../../docs/REAL_CALL.md)) and `LIVE_GPU_ROUTE=ap-south`, for this server stands in Mumbai (6 ms to the door there, 250 ms to Virginia). **When `modal_gpu.py` changed, copy it into `watchdog/` too** (block 4, second line).
 
+Before the swap, look whether the package for the card lies ready at Modal (no GPU; about 10 s). Longer than a minute means that Modal builds it anew, and the first caller would wait for that:
+```bash
+docker run --rm --env-file /srv/uavatar-live/private/uavatar.env -e LIVE_GPU_KEY_DIR=/tmp/k -e LIVE_GPU_MODAL_APP=uavatar-live-check --tmpfs /tmp:rw,exec,mode=1777 uavatar-live:candidate python -m uav_backend.modal_gpu build --yes
+```
+
 **2. Build beside the live site.** Only with the owner's yes. The bundle of step 1 above lies in `/srv/uavatar-live/`.
 ```bash
 S=$(date +%Y%m%d-%H%M); echo "S=$S"; cd /srv/uavatar-live

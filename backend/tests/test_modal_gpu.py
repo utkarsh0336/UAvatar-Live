@@ -868,6 +868,10 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((self.app._same(windows), self.app._same(unix).name, unix.read_bytes()), (windows, "r.txt", b"torch==1\npillow\n"))
             gone = Path(d) / "gone.txt"  # in the container
             self.assertEqual(self.app._same(gone), gone)
+            windows.chmod(0o664)  # as `git archive` writes it: for Modal another file (on Windows there is no 664, and Modal reads 644)
+            self.assertEqual((self.app._same(windows).read_bytes(), self.app._same(windows) == windows), (windows.read_bytes(), os.name == "nt"))
+            if os.name != "nt":
+                self.assertEqual({self.app._same(x).stat().st_mode & 0o7777 for x in (unix, windows)}, {0o644})
 
     def test_the_container_ends_before_its_owner(self):
         """The line that waits for the server's word is still there when everything else is over: no traceback in the log."""
