@@ -201,7 +201,7 @@ Since 31 December 2026 also the folder of the kept voice, before the trial (comp
 ```bash
 install -d -o 10001 -g 10001 -m 755 /srv/uavatar-live/private/voices-kept
 ```
-In `uavatar.env`: `VOICE_EITAN=kokoro-best`, `VOICE_NANCY=kokoro-best` ([REAL_CALL.md](../../docs/REAL_CALL.md)) and `LIVE_GPU_ROUTE=ap-south`, for this server stands in Mumbai (6 ms to the door there, 250 ms to Virginia). **When `modal_gpu.py` changed, copy it into `watchdog/` too** (block 4, second line).
+In `uavatar.env`: `VOICE_EITAN=kokoro-best`, `VOICE_NANCY=kokoro-best` ([REAL_CALL.md](../../docs/REAL_CALL.md)) and `LIVE_GPU_ROUTE=ap-south`, for this server stands in Mumbai (6 ms to the door there, 250 ms to Virginia). **After every swap copy the watchdog's files too** (block 4, second line) and start it once: it must say `success`. On 31 December 2026 one file was missing there and it did not run for a minute.
 
 Before the swap, look whether the package for the card lies ready at Modal (no GPU; about 10 s). Longer than a minute means that Modal builds it anew, and the first caller would wait for that:
 ```bash
@@ -241,7 +241,7 @@ Then one call by hand, as the visitors of today make it.
 **4. The watchdog, before `LIVE_GPU=modal`.** Only with the owner's yes. It lies beside the app folder, so that it stays when the site goes back.
 ```bash
 python3 -m venv /srv/uavatar-live/modal-env && /srv/uavatar-live/modal-env/bin/pip install -r /srv/uavatar-live/app/trainer/requirements-modal.txt
-cd /srv/uavatar-live/app && mkdir -p ../watchdog && cp --parents deploy/hostinger/live_modal_watchdog.py backend/uav_backend/{__init__,gpu_manager,modal_gpu}.py ../watchdog/ && chmod -R a+rX ../watchdog ../modal-env
+cd /srv/uavatar-live/app && mkdir -p ../watchdog && cp --parents deploy/hostinger/live_modal_watchdog.py backend/uav_backend/{__init__,private_file,gpu_manager,modal_gpu}.py ../watchdog/ && chmod -R a+rX ../watchdog ../modal-env
 for u in service timer; do tr -d '\r' < deploy/hostinger/systemd/uavatar-live-modal-watchdog.$u > /etc/systemd/system/uavatar-live-modal-watchdog.$u; done
 systemctl daemon-reload && systemctl start uavatar-live-modal-watchdog.service; systemctl show -p Result,ExecMainStatus uavatar-live-modal-watchdog.service   # success, 0
 systemctl enable --now uavatar-live-modal-watchdog.timer

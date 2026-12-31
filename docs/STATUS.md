@@ -4,6 +4,10 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
+## 2026-12-31 — "As if a person sat there" is live (uavatar-live.ubossai.com, 10:40 IST, the owner's word)
+- The work of the branch `real-call` is in `main` and on the live server; what was checked, found and repaired: [log](../worklog/2026-12-31.md). Measured in one local call of the owner: 2.1, 2.8 and 3.5 s from the end of a question to the answer.
+- Not tried: a video call on the live site with this version; Jarvis on the real card with the voice made there. Open: Nancy's signed consent, the first second of the face, how fast the avatar stops when somebody speaks over it.
+
 ## 2026-12-30, afternoon — "As if a person sat there": listening face, faster and calmer talk (branch `real-call`; in `main` and to go live since 31 December, on the owner's word)
 
 - **The owner's order:** make the calls with Jarvis and Nancy as real as possible, on the local page only. Live only after the owner writes "real lag raha hai, live karo". No rented GPU on this desktop without a written yes for one call.

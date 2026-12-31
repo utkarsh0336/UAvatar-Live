@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -668,6 +669,19 @@ class Watchdog(Case):
         (self.dir / "env").write_text("LIVE_GPU_MAX_POD_MINUTES=30\n" + more + "".join(f"{k}={v}\n" for k, v in KEYS.items()))
         with contextlib.redirect_stdout(io.StringIO()):
             return self.dog.main([str(self.dir / "env"), str(self.dir), *flags], make=lambda cfg, env: self.modal, clock=self.clock, sleep=self.clock.sleep)
+
+    def test_the_files_that_the_guide_copies_are_enough(self):
+        """31 December 2026: the code had got one file more, the guide did not name it, and the watchdog of the live server stood still for a minute."""
+        repo = Path(__file__).resolve().parents[2]
+        line = next(x for x in (repo / "deploy/hostinger/DEPLOY.md").read_text("utf-8").splitlines() if "cp --parents deploy/hostinger/live_modal_watchdog.py" in x)
+        names = re.search(r"uav_backend/\{([a-z_,]+)\}\.py", line)[1].split(",")
+        for name in ("deploy/hostinger/live_modal_watchdog.py", *(f"backend/uav_backend/{n}.py" for n in names)):
+            (self.dir / "dog" / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.dir / "dog" / name).write_bytes((repo / name).read_bytes())
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        got = subprocess.run([sys.executable, str(self.dir / "dog/deploy/hostinger/live_modal_watchdog.py")], env=env, capture_output=True, text=True, timeout=60)
+        self.assertNotIn("Traceback", got.stderr)
+        self.assertEqual(got.returncode, 2)  # nothing was named: it prints how it is used
 
     def test_it_leaves_a_call_alone_and_ends_what_a_dead_server_left(self):
         m = self.make()
