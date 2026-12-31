@@ -65,36 +65,39 @@ async function look(page, where, seen, width) {
   if (OUT) await page.screenshot({ path: join(OUT, `${where.replace(/[^\w]+/g, "_")}.png`), fullPage: true });
 }
 
-for (const [screen, viewport] of Object.entries(SCREENS)) {
-  for (const language of ["en", "he", "ar"]) {
-    const context = await browser.newContext({ viewport, reducedMotion: "reduce", isMobile: screen === "phone", hasTouch: screen === "phone" });
-    await context.addInitScript((l) => localStorage.setItem("uav-school-language", l), language);
-    const page = await context.newPage(), seen = [];
-    await page.route("**/nobody", (r) => r.fulfill({ contentType: "text/html", body: '<title>nobody</title><link rel="icon" href="data:,">' })); // an empty page of the same address
-    page.on("pageerror", (e) => seen.push(e.message));
-    page.on("console", (m) => m.type() === "error" && !/401/.test(m.text()) && seen.push([m.text(), m.location()?.url].filter(Boolean).join("  "))); // with the address: which call was refused
-    await page.goto(BASE);
-    if (!only) await look(page, `sign in, ${language}, ${screen}`, seen, viewport.width);
-    seen.length = 0;
-    const pages = await page.evaluate(() => window.schoolPages);
-    for (const [role, name] of Object.entries(STAND_INS)) {
-      const own = pages.filter((p) => p.roles.includes(role) && (!only || p.path.startsWith(`/${only}`)));
-      if (only && !own.length) continue;
-      await page.goto(new URL("/nobody", BASE).href); // away from the page of the person before: else it asks once more, with the name of the next one
-      await page.evaluate((n) => sessionStorage.setItem("uav-school-stand-in", n), name);
-      for (const path of [...(only ? [] : ["/"]), ...own.map((p) => EXAMPLES[p.path] ?? p.path)]) {
-        if (path.includes("/:")) {
-          if (screen === "computer" && language === "en") console.log(`note  ${path} was not opened: it needs an example`);
-          continue;
-        }
-        await page.goto(`${BASE}#${path}`);
-        await page.reload();
-        await look(page, `${path}, ${role}, ${language}, ${screen}`, seen, viewport.width);
+async function walk(screen, viewport, language) {
+  const context = await browser.newContext({ viewport, reducedMotion: "reduce", isMobile: screen === "phone", hasTouch: screen === "phone" });
+  await context.addInitScript((l) => localStorage.setItem("uav-school-language", l), language);
+  const page = await context.newPage(), seen = [];
+  await page.route("**/nobody", (r) => r.fulfill({ contentType: "text/html", body: '<title>nobody</title><link rel="icon" href="data:,">' })); // an empty page of the same address
+  page.on("pageerror", (e) => seen.push(e.message));
+  page.on("console", (m) => m.type() === "error" && !/401/.test(m.text()) && seen.push([m.text(), m.location()?.url].filter(Boolean).join("  "))); // with the address: which call was refused
+  await page.goto(BASE);
+  if (!only) await look(page, `sign in, ${language}, ${screen}`, seen, viewport.width);
+  seen.length = 0;
+  const pages = await page.evaluate(() => window.schoolPages);
+  for (const [role, name] of Object.entries(STAND_INS)) {
+    const own = pages.filter((p) => p.roles.includes(role) && (!only || p.path.startsWith(`/${only}`)));
+    if (only && !own.length) continue;
+    await page.goto(new URL("/nobody", BASE).href); // away from the page of the person before: else it asks once more, with the name of the next one
+    await page.evaluate((n) => sessionStorage.setItem("uav-school-stand-in", n), name);
+    for (const path of [...(only ? [] : ["/"]), ...own.map((p) => EXAMPLES[p.path] ?? p.path)]) {
+      if (path.includes("/:")) {
+        if (screen === "computer" && language === "en") console.log(`note  ${path} was not opened: it needs an example`);
+        continue;
       }
+      await page.goto(`${BASE}#${path}`);
+      await page.reload();
+      await look(page, `${path}, ${role}, ${language}, ${screen}`, seen, viewport.width);
     }
-    await context.close();
   }
+  await context.close();
 }
+// Six walks: a computer and a phone, in three languages. At GitHub two side by side, on a PC one after the other because of the memory (SIDE=2 for two there).
+const walks = Object.entries(SCREENS).flatMap(([screen, viewport]) => ["en", "he", "ar"].map((language) => () => walk(screen, viewport, language)));
+await Promise.all(Array.from({ length: Number(process.env.SIDE ?? (process.env.CI ? 2 : 1)) }, async () => {
+  for (let next = walks.shift(); next; next = walks.shift()) await next();
+}));
 await browser.close();
 console.log(failed ? `${failed} faults on ${looked} pages` : `PASS  ${looked} pages: no mistake in the console, every text is there, nothing too wide, no fault of WCAG 2.2 AA that a program can find`);
 process.exit(failed ? 1 : 0);
