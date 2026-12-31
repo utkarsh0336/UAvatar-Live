@@ -12,8 +12,12 @@ export async function helpButton(page) {
   return page.locator(".sf-drop--me .ac-button, .ks-header .ac-button, .si .ac-button").first();
 }
 export async function signOut(page, name = /Sign out/) {
-  await openMe(page);
-  await page.locator(".sf-drop--me").getByRole("button", { name }).click();
+  const button = page.locator(".sf-drop--me").getByRole("button", { name });
+  for (let i = 0; i < 4; i++) { // the panel may just be closing by itself, after a dialog of it
+    await openMe(page);
+    if (await button.click({ timeout: 3000 }).then(() => true, () => false)) return;
+  }
+  throw new Error("the button to sign out cannot be pressed");
 }
 /** Goes to a page by its address, as a link does. */
 export const goTo = (page, path) => page.evaluate((p) => { location.hash = p; }, path);

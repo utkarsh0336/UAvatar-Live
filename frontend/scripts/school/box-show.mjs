@@ -254,7 +254,7 @@ for (const language of SPEAK) {
         await Promise.all([s.waitForEvent("load"), s.getByRole("button", { name: t["box.leave.go"] }).click()]);
         check(await seen(s.getByText(says("box.left", { n: 1 }))), `${name}: the sign-in page says: ${says("box.left", { n: 1 })}`);
         check(await rounds() === had, `${name}: nothing was sent in his name in the moment of signing out`);
-        const left = await s.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("uav-mine-") || k.includes("stand-in")));
+        const left = await s.evaluate(() => Object.keys(sessionStorage).filter((k) => (k.startsWith("uav-mine-") && k !== "uav-mine-out") || k.includes("stand-in"))); // "out" is only the mark of the last sign-out (kit/leave.ts)
         check(!left.length, `${name}: nothing of the person stays in the tab ${left}`);
         await picture(s, `${file}-5-left`);
         const as = async (who) => { // another person at the same PC
