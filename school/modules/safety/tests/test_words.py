@@ -17,7 +17,7 @@ from school.settings import REPO
 EVENT = re.compile(r"[a-z]+\.[a-z_]+")
 WRITERS = {"audit", "_audit", "logged", "note", "_platform_note", "_state"}  # the functions with which modules write a line; the word stands in one of their arguments, or in a constant of the file
 OTHER_CALLS = {"ask", "there", "record", "getLogger", "execute"}  # what stands in their arguments looks like an event and is none
-NO_EVENT = re.compile(r"(core\..*|.*\.(json|csv|xlsx|zip|jpg|png|read)|ask\.class)")  # tables of the core, names of files, the rights of a key, a text of module 21
+NO_EVENT = re.compile(r"(core\..*|.*\.(json|csv|xlsx|zip|jpg|png|read)|ask\.class|.*_id)")  # tables of the core, names of files, the rights of a key, a text of module 21, columns in SQL
 NEVER_SHOWN = {"text", "licence", "allowed_by", "say", "tenant", "call", "answer", "lesson", "fields", "scopes", "alarms", "source", "remark"}  # logbook.SHOWN does not let them out
 VALUES = {"uavatar", "office", "in_address", "key", "excel", "oneroster", "student", "class", "subject", "school", "day", "trustee", "teacher", "guardian", "school_admin", "principal", "class_in_charge",
           "password", "factor", "start", "down", "memory", "disk", "gpu_long", "may_run", "ledger", "money", "modal", "lesson_over", "other_place", "gone", "alone", "no_yes"}

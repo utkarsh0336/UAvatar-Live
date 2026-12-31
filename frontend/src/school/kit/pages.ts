@@ -8,6 +8,10 @@ export interface Me {
   roles: Role[];
   positions: string[];
   language: string;
+  /** The name of the school, "" for the people of UAvatar. */
+  school?: string;
+  /** true: a PC with invented schools; every page says so. */
+  practice?: boolean;
 }
 export interface Page {
   /** "/quizzes/:id". It begins with the name of the module. */

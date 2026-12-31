@@ -61,7 +61,8 @@ def current_year(c: psycopg.Connection) -> str:
     return row["name"] if row else ""
 
 
-def read_school(c: psycopg.Connection) -> Roster:
+def read_school(c: psycopg.Connection, outside: bool = False) -> Roster:
+    """outside: for another program, without the students whose parents have not said yes to that."""
     m = _maps(c)
     school = c.execute("select uid, name from core.school").fetchone()
     r = Roster(org_sid=m["school"].get("school", school["uid"]), org_name=school["name"])
@@ -77,6 +78,8 @@ def read_school(c: psycopg.Connection) -> Roster:
     for j in c.execute("select s.person_id, s.class_id from core.class_student s join core.person p on p.id = s.person_id where p.left_on is null").fetchall():
         joined.setdefault(str(j["person_id"]), []).append(class_sid[str(j["class_id"])])
     for p in c.execute("select id, uid, given_name, family_name, coalesce(email, '') as email from core.person where kind = 'student' and left_on is null").fetchall():
+        if outside and not ask("people.agreed", c, p["id"], "outside", stand_in=True):
+            continue
         r.students.append(Student(m["person"].get(str(p["id"]), p["uid"]), p["given_name"], p["family_name"], p["email"].lower(), sorted(joined.get(str(p["id"]), []))))
     return r
 

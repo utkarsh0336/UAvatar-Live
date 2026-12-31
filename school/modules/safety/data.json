@@ -1,0 +1,19 @@
+{
+  "tables": {
+    "safety.may": {
+      "what": {"en": "What the school lets the AI do", "he": "מה בית הספר מרשה ל-AI לעשות", "ar": "ما تسمح به المدرسة للذكاء الاصطناعي"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "what": "setting", "is_on": "setting", "by_name": "name", "at": "time", "changed_at": "time"}
+    },
+    "safety.request": {
+      "what": {"en": "What parents asked for about their data", "he": "מה הורים ביקשו לגבי המידע שלהם", "ar": "ما طلبه الأهل بشأن بياناتهم"},
+      "group": "log", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "uid": "key", "kind": "setting", "state": "setting", "asked_on": "time", "by_name": "name", "agreed_by": "name", "agreed_at": "time", "closed_by": "name", "closed_at": "time", "practice": "setting", "changed_at": "time"}
+    },
+    "safety.incident": {
+      "what": {"en": "What went wrong, written down by UAvatar", "he": "מה השתבש, כפי ש-UAvatar רשמה", "ar": "ما حدث من خلل، كما دوّنته UAvatar"},
+      "group": "log", "where": "this_pc", "keep": "technical",
+      "columns": {"id": "key", "kind": "setting", "school_id": "key", "words": "content", "found_at": "time", "by_name": "name", "stopped_at": "time", "told_at": "time", "closed_at": "time", "lesson": "content", "practice": "setting"}
+    }
+  }
+}

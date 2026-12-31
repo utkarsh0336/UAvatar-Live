@@ -86,6 +86,9 @@ def service() -> set[tuple[str, str]]:
     return calls | lines | {("", path) for _, path in calls}
 
 
+ROLES = {"um", "sm", "te", "st"}  # the pages of the four roles (frontend/src/school/kit/menu.ts)
+
+
 def modules() -> set[str]:
     return {f.parent.name for f in MODULES.glob("*/api.py")}
 
@@ -101,7 +104,9 @@ def dead(code: str, service: set[tuple[str, str]], pages: list[str], beside: str
 
 
 def test_every_module_has_a_service_and_pages():
-    assert modules() == {f.parent.name for f in PAGES.glob("modules/*/pages.tsx")}
+    """A role (um, sm, te, st) has pages of its own that ask the services of the other modules; it has a service only where something of its own is needed."""
+    pages = {f.parent.name for f in PAGES.glob("modules/*/pages.tsx")}
+    assert modules() <= pages and pages - modules() <= ROLES
 
 
 def test_what_the_pages_ask_for_is_there(service):
@@ -110,8 +115,8 @@ def test_what_the_pages_ask_for_is_there(service):
     pages = [text.replace(HOLE, ":any") for c in code.values() for place, text in texts(c) if re.search(r"\bpath: $", c[max(0, place - 20):place])]
     wrong = {name: no for name, c in code.items() if (no := dead(c, service, pages, beside(name)))}
     assert not wrong, "a page asks for what is not in the service, or leads to a page that is not there"
-    for module in modules():  # it really has read them: every module asks its own service
-        assert any(where == "service" for name, c in code.items() if name.startswith(f"modules/{module}/") for _, _, where in asked(c, {module}, beside(name))), f"{module} asks nothing"
+    for module in modules() | ROLES:  # it really has read them: every module asks its own service
+        assert any(where == "service" for name, c in code.items() if name.startswith(f"modules/{module}/") for _, _, where in asked(c, modules() if module in ROLES else {module}, beside(name))), f"{module} asks nothing"
 
 
 def test_it_sees_a_dead_button(service):

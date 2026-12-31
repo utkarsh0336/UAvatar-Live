@@ -148,7 +148,7 @@ def read(data: bytes) -> tuple[dict[str, list[tuple[int, dict]]], list[dict]]:
             key = _known("sheets").get(_plain(sheet.title))
             if key not in SHEETS:
                 if _plain(sheet.title) not in readme:
-                    faults.append(_fault("", 1, None, "unknown_sheet", f"UMaster does not know the sheet {sheet.title}.", title=sheet.title))
+                    faults.append(_fault("", 1, None, "unknown_sheet", f"UAvatar does not know the sheet {sheet.title}.", title=sheet.title))
                 continue
             if key in found:
                 faults.append(_fault(key, 1, None, "two_sheets", f"Two sheets hold the same list: {sheet.title}.", title=sheet.title))
@@ -182,7 +182,7 @@ def read(data: bytes) -> tuple[dict[str, list[tuple[int, dict]]], list[dict]]:
     finally:
         book.close()
     if not found and all(f["code"] == "unknown_sheet" for f in faults):
-        raise Refused(422, "The file has no sheet that UMaster knows.", "Download the template and fill it in.", code="no_sheets")
+        raise Refused(422, "The file has no sheet that UAvatar knows.", "Download the template and fill it in.", code="no_sheets")
     return found, faults
 
 

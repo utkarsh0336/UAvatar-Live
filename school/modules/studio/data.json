@@ -11,6 +11,22 @@
       "group": "teacher_media", "where": "this_pc", "keep": "with_avatar",
       "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."},
       "columns": {"id": "key", "school_id": "key", "studio_id": "key", "asked_by": "key", "place": "setting", "state": "setting", "asked_at": "time", "answered_at": "time", "changed_at": "time", "answer": "content"}
+    },
+    "studio.ours": {
+      "what": {"en": "Avatars made by UAvatar's own people", "he": "אווטרים שיצרו אנשי UAvatar", "ar": "أفاتارات صنعها فريق UAvatar"},
+      "group": "teacher_media",
+      "where": "this_pc",
+      "keep": "with_avatar",
+      "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."},
+      "columns": {"id": "key", "maker_id": "key", "trainer_id": "key", "name": "name", "language": "setting", "speed": "setting", "person": "setting", "adult": "setting", "rented": "setting", "state": "setting", "percent": "setting", "consent_at": "time", "created_at": "time", "changed_at": "time"}
+    },
+    "studio.ours_request": {
+      "what": {"en": "Requests for a training by UAvatar's own people", "he": "בקשות לאימון של אנשי UAvatar", "ar": "طلبات تدريب من فريق UAvatar"},
+      "group": "teacher_media",
+      "where": "this_pc",
+      "keep": "with_avatar",
+      "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."},
+      "columns": {"id": "key", "studio_id": "key", "asked_by": "key", "place": "setting", "state": "setting", "asked_at": "time", "answered_at": "time", "changed_at": "time", "answer": "content"}
     }
   },
   "files": {

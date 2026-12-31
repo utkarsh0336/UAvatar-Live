@@ -57,8 +57,9 @@ def test_the_one_switch_gives_the_office_its_own_school_only(database, monkeypat
     assert not rights.may_manage_knowledge(principal) and not rights.may_manage_knowledge(teacher)
 
 
-def test_every_adult_may_make_an_avatar_but_no_student(database):
-    for who in ("admin@haifa", "principal@haifa", "trustee@haifa", "teacher@haifa", "parent@haifa"):
+def test_only_uavatar_and_teachers_make_avatars(database):
+    """The owner's decision of 31 December 2026: not the school's office, not a parent, and never a student."""
+    for who in ("platform@uavatar", "teacher@haifa", "teacher@bergen"):
         assert rights.may_make_avatar(by_email(f"{who}.example")), who
-    assert rights.may_make_avatar(by_email("platform@uavatar.example"))
-    assert not rights.may_make_avatar(by_email("student1@haifa.example"))
+    for who in ("admin@haifa", "principal@haifa", "trustee@haifa", "parent@haifa", "student1@haifa"):
+        assert not rights.may_make_avatar(by_email(f"{who}.example")), who

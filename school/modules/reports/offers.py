@@ -3,6 +3,8 @@
     ask("reports.levels", c, student_id, stand_in={})       the level of each topic, for quizzes (module 5) and the knowledge of the teacher (module 4)
     ask("reports.pdf", html, landscape=False, stand_in=None)  a PDF, A4, through the Chrome or Edge of this PC; None: the browser prints
     ask("reports.trustee_classes", c, since, until=None, stand_in={})  the trustee's counts per class, from the days as first kept (the start page, module 17)
+    ask("reports.export_person", c, person_id, stand_in={})  the notes of teachers about a student, for the copy a family asks for (module 14)
+    ask("reports.ideas", c, me, stand_in=0)                 how many ideas wait for this teacher (the bell and the start page, module 17)
 """
 from __future__ import annotations
 
@@ -14,7 +16,10 @@ from pathlib import Path
 
 import psycopg
 
+from school.people import Person
+
 from . import build, count
+from . import ideas as found
 
 
 def trustee_classes(c: psycopg.Connection, since: object, until: object = None) -> dict:
@@ -23,6 +28,19 @@ def trustee_classes(c: psycopg.Connection, since: object, until: object = None) 
     answered), as module 6 kept each day the first time it was asked for: a late mark or a late answer never changes them. Sums of these over whole classes
     never stand for fewer than ten students. `c` is the trustee's or the school's connection."""
     return build.trustee_classes(c, since, until)
+
+
+def ideas(c: psycopg.Connection, me: Person) -> int:
+    """How many ideas of the page "AI Recommendations" this teacher has not decided about yet. `c` is his connection."""
+    return len(found.ideas(c, me)["ideas"])
+
+
+def export_person(c: psycopg.Connection, person_id: object) -> dict:
+    """What teachers wrote down about this student. Only the office gets it, for the copy a family has asked for; the report itself is counted each time and kept nowhere."""
+    c.execute("select set_config('app.family_copy', %s, true)", (str(person_id),))  # opens the wall of reports.note for this one student, to read (migrations/2026-12-31_2310)
+    rows = c.execute("select text, at from reports.note where person_id = %s and author_id <> core.this_person() order by at", (str(person_id),)).fetchall()
+    c.execute("select set_config('app.family_copy', '', true)")
+    return {"notes": [{"text": r["text"], "at": str(r["at"])} for r in rows]} if rows else {}
 
 
 def levels(c: psycopg.Connection, student_id: object) -> dict:

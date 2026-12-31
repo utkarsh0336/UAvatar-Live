@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Refused } from "../../kit/api";
+import { Btn } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
 import { Button, TextInput } from "../../kit/ui";
 import { qrPath } from "./qr";
@@ -32,7 +33,7 @@ export function Password({ label, name, hint, autoComplete, error }: { label: st
   return (
     <div className="pp-password">
       <TextInput label={label} name={name} type={shown ? "text" : "password"} autoComplete={autoComplete} hint={hint} error={error} maxLength={200} spellCheck={false} dir="auto" />
-      <Button kind="ghost" small className="pp-password__show" aria-pressed={shown} onClick={() => setShown((s) => !s)}>{shown ? t("people.hide") : t("people.show")}</Button>
+      <Btn kind="ghost" icon={shown ? "eyeoff" : "eye"} className="pp-password__show" label={shown ? t("people.hide") : t("people.show")} onClick={() => setShown((s) => !s)} />
     </div>
   );
 }

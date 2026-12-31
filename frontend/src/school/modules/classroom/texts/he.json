@@ -239,5 +239,8 @@
   "classroom.mark_here": "סימון כנוכח/ת",
   "classroom.mark_here_named": "סימון כנוכח/ת: {name}",
   "classroom.status.at_end": "השיעור הסתיים · ממתין למורה",
-  "classroom.status.quiz": "שאלה לכיתה"
+  "classroom.status.quiz": "שאלה לכיתה",
+  "problem.wrong_time": "בוחרים זמן מעכשיו ועד 60 יום קדימה.",
+  "problem.time_taken": "לכיתה כבר מתוכנן שיעור בזמן הזה. קודם מבטלים אותו, או בוחרים זמן אחר.",
+  "problem.no_voice_yes": "ההורים שלך לא אישרו שימוש בקול שלך. אפשר להקליד את השאלה."
 }

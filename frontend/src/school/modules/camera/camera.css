@@ -35,5 +35,5 @@
 
 /* The sheet on paper: only the sheet. */
 @media print {
-  body:has(.cam-questions) :is(.ks-header, .ks-menu, .ks-head__do, .ks-skip) { display: none; }
+  body:has(.cam-questions) :is(.ks-head__do, .ks-skip) { display: none; }
 }

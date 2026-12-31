@@ -150,6 +150,20 @@ def test_a_student_without_a_yes_keeps_it_off(client, as_, licensed, group, less
     assert client.get("/camera/log", headers=as_(OFFICE)).json()[0]["why"] == "no_yes"
 
 
+def test_who_has_left_the_school_is_not_asked_for_a_yes(client, as_, licensed, group, monkeypatch):
+    gone, asked = by_email("student3@haifa.example").id, api.ask
+    monkeypatch.setattr(api, "ask", lambda what, *a, **k: str(a[1]) != str(gone) if what == "people.agreed" else asked(what, *a, **k))
+    here = lambda: next(g for g in state(client, as_)["classes"] if g["id"] == group)["without_yes"]
+    assert here() == 1
+    with db.school(by_email("admin@haifa.example")) as c:
+        c.execute("update core.person set left_on = current_date where id = %s", (gone,))
+    try:
+        assert here() == 0
+    finally:
+        with db.school(by_email("admin@haifa.example")) as c:
+            c.execute("update core.person set left_on = null where id = %s", (gone,))
+
+
 def test_without_the_models_it_does_not_start(client, as_, licensed, group, monkeypatch):
     switch(client, as_, group)
     monkeypatch.setattr(models, "ready", lambda: False)
@@ -209,7 +223,8 @@ def test_the_numbers_are_in_no_table_and_go_after_twenty_seconds(client, as_, co
         tables = c.execute("select format('%I.%I', schemaname, tablename) as t from pg_tables where schemaname in ('camera', 'classroom', 'core')").fetchall()
         for t in tables:
             for row in c.execute(f"select to_jsonb(x) as r from {t['t']} x where to_jsonb(x)::text ~ '\\m(147|113)\\M'").fetchall():
-                assert not {147, 113} & set(leaves(row["r"])), f"{t['t']} keeps a number of the camera"
+                kept = {k: v for k, v in row["r"].items() if k != "n"}  # the log counts its own rows: in a long run one of them is the 113th
+                assert not {147, 113} & set(leaves(kept)), f"{t['t']} keeps a number of the camera"
     monkeypatch.setattr(api, "FORGET", 1)
     monkeypatch.setattr(api, "GONE", 1)
     until = time.monotonic() + 6

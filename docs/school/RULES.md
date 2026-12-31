@@ -39,7 +39,9 @@ They hold together with AGENTS.md. Where the two differ for the school platform,
 - A voice never leaves our own computers: the browser's own speech recognition and voices send the sound or the text to the maker of the browser, so a page uses them only where they work on the device (`processLocally`, `localService`) and has no such button otherwise. No test opens the real microphone or camera of a PC.
 
 ## Look and language
-- The look is that of uavatar-live.ubossai.com. Use the parts of the kit; a new part belongs into the kit. No new colours.
+- The look is the owner's simple design of 31 December 2026: the frame and the parts of `frontend/src/school/kit/simple.tsx` (all at work on `/languages/simple`), one colour for each role. A new page uses these parts; the older parts of `kit/ui.tsx` stay for fields, tables and the older pages, and follow the colours by themselves. A new part belongs into the kit. No new colours.
+- One page answers one question: four to eight large things, each with a name and at most one short line, about 110 words at first sight, one main button, no table with more than three columns. Explanations, history and technical facts stand one press deeper, in a window or a fold.
+- The menu of a role stands in `frontend/src/school/kit/menu.ts`: its own pages (`um` UMaster, `sm` School Master, `te` Teacher, `st` Student). They call the services of the modules 1 to 24; the older pages stay where they are, reached from there.
 - Every text in English, Hebrew and Arabic, through `t("...")`. Short, warm, plain words. Say what happened and what to do next.
 - Every page works with the keyboard, with a screen reader, from right to left, on a phone.
 

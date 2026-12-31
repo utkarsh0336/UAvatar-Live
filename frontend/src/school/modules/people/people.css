@@ -1,18 +1,9 @@
 /* The sign-in and the pages of module 3, in the look of the website. Only inline-start and inline-end: every page also works from right to left. */
 .pp-head { display: grid; gap: var(--uav-s-1); }
 .pp-head .uav-page-lead { margin-top: var(--uav-s-1); }
-.pp-tabs { display: flex; flex-wrap: wrap; gap: var(--uav-s-2); padding: var(--uav-s-1); background: var(--uav-violet-50); border: 1px solid var(--uav-violet-100); border-radius: var(--uav-r-pill); width: fit-content; max-width: 100%; }
-.pp-tab { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--uav-s-5); border-radius: var(--uav-r-pill); font-weight: var(--uav-fw-semibold); color: var(--uav-violet-900); cursor: pointer; transition: background var(--uav-dur) var(--uav-ease), box-shadow var(--uav-dur) var(--uav-ease); }
-.pp-tab input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-.pp-tab.is-on { background: var(--uav-surface); box-shadow: var(--uav-shadow-card); color: var(--uav-violet-800); }
 /* the kit's ring: --uav-focus-ring is a list of shadows, not a colour */
-.pp-tab:has(input:focus-visible) { box-shadow: var(--uav-focus-ring); }
-.pp-card { padding: var(--uav-s-8); box-shadow: var(--uav-shadow-card); border-radius: var(--uav-r-xl); }
-.pp-card .ks-form { max-width: none; }
 .pp-wide { width: 100%; justify-content: center; }
 .pp-way { justify-self: start; }
-.pp-password { display: grid; }
-.pp-password__show { justify-self: end; margin-top: calc(-1 * var(--uav-s-2)); }
 .pp-step { display: grid; gap: var(--uav-s-5); }
 .pp-step h2 { font-size: var(--uav-fs-xl); }
 .pp-steps { display: grid; gap: var(--uav-s-5); padding: 0; margin: 0; list-style: none; counter-reset: step; }
@@ -25,11 +16,17 @@
 .pp-spare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--uav-s-2) var(--uav-s-6); padding: 0; margin: 0; list-style: none; font-family: var(--uav-mono); font-size: var(--uav-fs-lg); }
 .pp-spare li { display: flex; align-items: baseline; gap: var(--uav-s-2); }
 .pp-spare__n { min-width: 3ch; text-align: end; color: var(--uav-muted); font-size: var(--uav-fs-md); }
-.pp-practice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--uav-s-4); margin-top: var(--uav-s-6); padding-top: var(--uav-s-6); border-top: 1px solid var(--uav-border); }
-.pp-practice h2 { font-size: var(--uav-fs-lg); }
-.pp-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--uav-s-4); }
-.pp-fact { display: grid; gap: var(--uav-s-1); align-content: start; padding: var(--uav-s-4) var(--uav-s-5); background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); }
-.pp-fact b { font-weight: var(--uav-fw-semibold); overflow-wrap: anywhere; }
+/* my account: the person at the start, one line for each thing beside it (canvas SmMe, UmMe, TeMe, StMe) */
+.pp-mine { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px; flex: 1 1 auto; }
+.pp-who.pp-who { align-items: center; justify-content: center; text-align: center; }
+.pp-who > b { font-size: 1.625rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; overflow-wrap: anywhere; }
+.pp-who > .sf-quiet { font-size: 1rem; }
+.pp-lines.pp-lines { padding-block: 8px; }
+.pp-in { display: grid; gap: 14px; padding-block: 4px 18px; }
+.pp-in .ks-form { max-inline-size: 460px; }
+.pp-out .uav-btn { border: 1px solid var(--sf-line); background: var(--uav-surface); }
+[data-compact] .pp-mine { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+[data-compact] .pp-who > b { font-size: 1.3125rem; }
 .pp-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--uav-s-4); align-items: end; }
 .pp-mono { font-family: var(--uav-mono); font-size: var(--uav-fs-sm); overflow-wrap: break-word; }
 .pp-as .uav-btn { gap: var(--uav-s-2); }
@@ -43,9 +40,6 @@
 .pp-startcard code { font-family: var(--uav-mono); font-size: var(--uav-fs-lg); margin-bottom: var(--uav-s-2); }
 .pp-startcard .pp-startcard__code { font-size: var(--uav-fs-xl); font-weight: var(--uav-fw-bold); letter-spacing: 0.08em; color: var(--uav-violet-800); }
 @media (max-width: 560px) {
-  .pp-card { padding: var(--uav-s-5); }
-  .pp-tabs { border-radius: var(--uav-r-lg); width: 100%; }
-  .pp-tab { flex: 1 1 auto; justify-content: center; padding-inline: var(--uav-s-3); }
   .pp-spare { grid-template-columns: 1fr; }
   .pp-filters { grid-template-columns: 1fr; }
   .pp-steps > li { padding-inline-start: var(--uav-s-5); padding-top: calc(var(--uav-s-5) + 40px); }
@@ -61,3 +55,56 @@
   .pp-paper .uav-muted, .pp-paper .pp-spare__n { color: #333; }
   .pp-paper .pp-spare { gap: 3mm 12mm; }
 }
+
+/* ---------- The way in (canvas CoSign): the AI teacher at the board, beside him one white field ---------- */
+.si { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(480px, 0.88fr); min-height: 100dvh; background: var(--uav-surface); color: var(--sf-ink); }
+.si-pic { position: sticky; top: 0; height: 100dvh; min-width: 0; overflow: hidden; }
+.si-pic .sf-stage { height: 100%; }
+.si-pic .sf-stage img { object-position: 10% 30%; }
+.si-pic .sf-stage__tags { inset-block: auto 20px; inset-inline: 20px; }
+.si-pic .sf-stage__board { white-space: nowrap; }
+.si-pic > .sf-practice { position: absolute; inset-block-start: 22px; inset-inline-start: 22px; }
+.si-main { display: flex; flex-direction: column; min-width: 0; padding: 0 56px 32px; outline: none; }
+.si-main > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; min-height: 84px; }
+.si-logo { display: inline-flex; align-items: center; gap: 11px; min-height: 48px; color: var(--sf-ink); font-size: 1.1875rem; text-decoration: none; }
+.si-do { display: flex; flex-direction: column; justify-content: center; gap: 18px; flex: 1 1 auto; width: 100%; max-width: 480px; margin-inline: auto; padding-block: 12px; }
+.si-form { display: grid; gap: 18px; }
+.si-form > .uav-btn--ghost { justify-self: center; }
+.si-title h1 { margin: 0; font-size: 2.375rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; text-wrap: balance; }
+.si-title p { margin: 8px 0 0; color: var(--sf-mut); font-size: 1.0625rem; line-height: 1.4; }
+.si-other { display: grid; gap: 10px; padding-block-start: 20px; border-block-start: 1px solid var(--sf-line); }
+.si-other > p { margin: 0; color: var(--sf-mut); font-size: 0.9375rem; }
+.si-other > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.si-other > .uav-btn--ghost { justify-self: center; }
+.si-mod { --c: #6d28d9; --w: #f3eefe; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 16px; border: 1px solid var(--sf-line2); border-radius: 14px; background: var(--uav-surface); color: var(--sf-ink); font: 600 1rem / 1.2 var(--uav-font); text-align: start; cursor: pointer; }
+.si-mod svg { color: var(--c); }
+.si-mod:hover { border-color: var(--c); background: var(--w); }
+.si-mod[data-mod="sm"] { --c: #1d5bd6; --w: #ebf2fe; } .si-mod[data-mod="te"] { --c: #0b7355; --w: #e5f4ee; } .si-mod[data-mod="st"] { --c: #9a2fa8; --w: #faedfc; }
+.si-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.si-line:has(.box-sign--online:not(.box-sign--practice)) { display: none; }
+.si-qr { justify-self: center; padding: 14px; border: 1px solid var(--sf-line); border-radius: 20px; background: var(--sf-soft); }
+.si-qr svg { display: block; }
+.si-key { color: var(--sf-ink2); font-size: 0.9375rem; }
+.si-key summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.si-way { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.si-way span { height: 6px; border-radius: 3px; background: var(--sf-line); }
+.si-way span[data-on] { background: var(--sf-acc); }
+html[data-compact] .si { display: flex; flex-direction: column; }
+html[data-compact] .si-pic { position: relative; direction: ltr; flex: 1 1 214px; min-height: 214px; max-height: 360px; height: auto; }
+html[data-compact] .si-pic .sf-stage { position: absolute; inset: 0; }
+html[data-compact] .si-pic .sf-stage img { object-position: 20% 22%; }
+html[data-compact] .si-pic .sf-stage__board { inset-block-start: 30%; font-size: min(1.375rem, 6cqw); }
+html[data-compact] .si-other > div { grid-template-columns: 1fr 1fr; gap: 10px; }
+html[data-compact] .si-other .uav-btn, html[data-compact] .si-mod { padding-inline: 12px; font-size: 0.9375rem; }
+html[data-compact] .si-pic > .sf-practice { inset-block-start: 12px; inset-inline: auto 12px; }
+html[data-compact] .si-pic .sf-stage__tags { inset-block: 12px auto; inset-inline: 12px; }
+html[data-compact] .si-main { position: relative; flex: 1 0 auto; margin-block-start: -22px; padding: 6px 18px 22px; border-radius: 22px 22px 0 0; background: var(--uav-surface); }
+html[data-compact] .si-main > header { flex-wrap: wrap; min-height: 60px; }
+html[data-compact] .si-main > header .sf-chip { min-height: 44px; padding-inline: 10px; font-size: 0.875rem; }
+html[data-compact] .si-do { justify-content: flex-start; gap: 18px; }
+html[data-compact] .si-title h1 { font-size: 1.75rem; }
+@media print { .si-pic, .si-main > header { display: none; } .si { display: block; } }
+.pp-password { position: relative; }
+.pp-password input { padding-inline-end: 54px; }
+.pp-password .pp-password__show { position: absolute; inset-block-start: calc(1.5em + 9px); inset-inline-end: 3px; }
+.pp-lines .sf-line__t > b { inline-size: fit-content; } /* a name in Latin letters begins where the page begins, also from right to left */

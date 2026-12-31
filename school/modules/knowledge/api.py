@@ -293,6 +293,8 @@ def book_file(id: UUID, me: Person = rights.knowledge_admin()):
         row = c.execute("select kind, file_hash, file_name from knowledge.book where id = %s", (str(id),)).fetchone()
     if not row:
         raise Refused(404, "There is no such book.", code="no_book")
+    if not row["file_hash"]:  # its owner deleted the document for good (offers.erase)
+        raise Refused(404, "The file of this book was deleted.", code="no_file")
     content = read.kept(row["file_hash"])
     if row["kind"] == "picture":
         head = content[:12]

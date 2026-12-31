@@ -8,7 +8,7 @@ import pytest
 from school import db
 
 # In this order: what points to a row goes before it.
-TABLES = ["core.slot", "core.teaches", "core.class_student", "core.guardian_of", "masters.staff", "masters.topic", "core.role", "core.class", "core.person",
+TABLES = ["masters.room", "core.slot", "core.teaches", "core.class_student", "core.guardian_of", "masters.staff", "masters.topic", "core.role", "core.class", "core.person",
           "core.year", "core.subject", "core.device", "core.avatar"]
 
 

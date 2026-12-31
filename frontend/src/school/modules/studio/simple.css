@@ -1,0 +1,66 @@
+/* UAvatar for UMaster and the teacher (canvas "UmAvatar", "TeAvatar"): large pictures, one button. */
+.av-face { position: relative; display: grid; place-items: center; flex: 1 1 auto; min-height: 260px; overflow: hidden; background: linear-gradient(#e4e2de, #d9d7d3); color: var(--sf-ink2); }
+.av-face > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
+.av-face > .av-face { position: absolute; inset: 0; min-height: 0; }
+.av-face > .sf-tag { position: absolute; inset-block-end: 12px; inset-inline-start: 12px; }
+.av-face[data-grey="true"] > img { filter: grayscale(1); opacity: 0.55; }
+.av-card .av-card__t { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 124px; padding: 14px 16px; text-align: center; }
+.av-card .sf-name { font-size: 1.375rem; font-weight: 600; overflow-wrap: anywhere; }
+.av-shelf { display: grid; flex: 1 1 auto; max-height: 780px; }
+.av-shelf > .sf-cards > li { min-height: 440px; }
+.av-new.sf-card { background: var(--sf-wash); border: 2px dashed var(--sf-edge); }
+html[data-compact] .av-shelf > .sf-cards > li { min-height: 0; }
+html[data-compact] .av-face { min-height: 180px; }
+html[data-compact] .av-card .sf-name { font-size: 1.125rem; }
+html[data-compact] .av-card .av-card__t { min-height: 104px; padding: 10px; }
+html[data-compact] .av-new.sf-card { min-height: 220px; }
+.av-bar { display: block; width: min(220px, 100%); height: 7px; margin-block-start: 6px; overflow: hidden; border-radius: 7px; background: var(--sf-line); }
+.av-bar--wide { width: 100%; }
+.av-bar > span { display: block; height: 100%; border-radius: 7px; background: var(--sf-acc); }
+
+/* a new one, one in training, its subject: the picture on one side, one question on the other */
+.av-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; flex: 1 1 auto; max-height: 720px; min-height: 0; }
+.av-two > .sf-card { gap: 18px; padding: 24px 26px; }
+.av-two > .av-face { border-radius: var(--sf-r); min-height: 420px; }
+.av-two > .av-face .sd-clip, .av-two > .av-face .sd-clip__room { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0; aspect-ratio: auto; }
+.av-two > .av-face .sd-clip figcaption { display: none; }
+.av-two > .av-face .sd-clip canvas { width: 100%; height: 100%; object-fit: contain; }
+html[data-compact] .av-two { grid-template-columns: minmax(0, 1fr); flex: none; max-height: none; }
+html[data-compact] .av-two > .av-face { min-height: 300px; }
+.av-put { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 420px; padding: 24px; border: 2px dashed var(--sf-edge); border-radius: var(--sf-r); background: var(--sf-wash); text-align: center; }
+.av-put[data-over="true"] { border-color: var(--sf-acc); background: #fff; }
+.av-put h2 { margin: 6px 0 0; font-size: 1.75rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+html[data-compact] .av-put { min-height: 260px; }
+html[data-compact] .av-put h2 { font-size: 1.375rem; }
+.av-put > .sf-badge { background: var(--sf-acc); color: #fff; }
+.av-ahead { display: flex; justify-content: space-between; gap: 8px; margin: 0; padding: 0 6px 6px; list-style: none; }
+.av-ahead > li { display: grid; justify-items: center; gap: 6px; font-size: 0.9375rem; font-weight: 600; }
+.av-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+.av-row--start { justify-content: flex-start; }
+.av-label { margin: 0 0 8px; font-weight: 600; }
+.av-another { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; }
+.av-way { display: grid; flex: 1 1 auto; grid-auto-rows: 1fr; max-height: 440px; margin: 0; padding: 0; list-style: none; }
+.av-way > li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 8px 14px; min-height: 72px; padding-block: 10px; font-size: 1.1875rem; font-weight: 600; }
+.av-way > li + li { border-block-start: 1px solid var(--sf-line); }
+.av-way > li > .av-bar { grid-column: 1 / -1; margin: 0; }
+.av-way .av-way__n { color: var(--sf-deep); font-size: 1rem; }
+.av-dot { display: grid; place-items: center; width: 40px; height: 40px; border: 2px solid var(--sf-line2); border-radius: 50%; }
+.av-dot[data-is="done"] { border-color: #188a53; background: #188a53; color: #fff; }
+.av-dot[data-is="now"] { border-color: var(--sf-acc); }
+.av-dot[data-is="now"]::after { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--sf-edge); }
+.av-end { display: grid; gap: 10px; margin-block-start: auto; }
+.av-end > .sf-quiet { text-align: center; }
+.av-pick { display: grid; flex: 1 1 auto; grid-auto-rows: minmax(60px, 84px); gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.av-pick > label, .av-pick > div > label { display: flex; align-items: center; gap: 14px; flex: 1 1 auto; min-width: 0; min-height: 60px; padding: 8px 18px; border: 1px solid var(--sf-line2); border-radius: 12px; font-size: 1.0625rem; font-weight: 600; cursor: pointer; }
+.av-pick > div { display: flex; align-items: center; gap: 10px; }
+.av-pick > div > label { align-self: stretch; }
+.av-pick label:has(input:checked) { border: 2px solid var(--sf-acc); padding: 7px 17px; background: var(--sf-wash); }
+.av-pick label:has(input:focus-visible) { outline: 3px solid var(--sf-edge); outline-offset: 2px; }
+.av-pick label:has(input:disabled) { color: var(--sf-mut); cursor: default; }
+.av-pick input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--sf-acc); }
+.av-pick label > span:last-child { flex: 1 1 auto; min-width: 0; line-height: 1.3; }
+.av-pick small { display: block; color: var(--sf-mut); font-size: 0.9375rem; font-weight: 400; }
+.av-half { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 26px; align-items: start; }
+.av-half > .av-face { border-radius: 14px; min-height: 340px; }
+html[data-compact] .av-half { grid-template-columns: minmax(0, 1fr); }
+html[data-compact] .av-half > .av-face { min-height: 200px; }

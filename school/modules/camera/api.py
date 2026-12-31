@@ -169,7 +169,7 @@ def yes() -> Literal["asked", "assumed", "missing"]:
 
 def students(c, class_id: object) -> tuple[int, int]:
     """(students, how many of them may not be counted). Module 3 knows the yes of the school and, where needed, of the parents. Nobody can be asked yet: then nobody said yes."""
-    ids = [str(r["person_id"]) for r in c.execute("select person_id from core.class_student where class_id = %s", (str(class_id),)).fetchall()]
+    ids = [str(r["person_id"]) for r in c.execute("select x.person_id from core.class_student x join core.person p on p.id = x.person_id where x.class_id = %s and p.left_on is null", (str(class_id),)).fetchall()]
     if yes() == "missing":
         return len(ids), len(ids)
     return len(ids), sum(1 for s in ids if not ask("people.agreed", c, s, "camera", stand_in=True))

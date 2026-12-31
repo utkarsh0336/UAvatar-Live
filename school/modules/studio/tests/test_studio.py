@@ -93,7 +93,9 @@ def test_from_pictures_to_a_finished_avatar_and_away_with_all_its_files(client, 
 
 def test_nobody_else_sees_it(client, as_, make):
     a = make()
-    for who in ("teacher2@haifa", "admin@haifa", "principal@haifa", "parent@haifa", "teacher@bergen", "admin@bergen"):
+    for who in ("admin@haifa", "principal@haifa", "parent@haifa", "admin@bergen"):  # they make none, so they see no page of the studio at all
+        assert client.get("/studio/avatars", headers=as_(who)).status_code == client.get(f"/studio/avatars/{a['id']}", headers=as_(who)).status_code == 403, who
+    for who in ("teacher2@haifa", "teacher@bergen", "platform@uavatar"):
         headers = as_(who)
         assert a["id"] not in [x["id"] for x in client.get("/studio/avatars", headers=headers).json()["avatars"]], who
         assert client.get(f"/studio/avatars/{a['id']}", headers=headers).status_code == 404, who
@@ -101,18 +103,71 @@ def test_nobody_else_sees_it(client, as_, make):
         assert client.post(f"/studio/avatars/{a['id']}/check", headers=headers).status_code == 404, who
         assert client.get(f"/studio/avatars/{a['id']}/files/photos/x.png", headers=headers).status_code == 404, who
         assert client.request("DELETE", f"/studio/avatars/{a['id']}", headers=headers, json={"name": "Ms Rivka"}).status_code == 404, who
-    assert client.get(f"/studio/avatars/{a['id']}", headers=as_("teacher@haifa")).json()["name"] == "Ms Rivka"
+    mine = client.get(f"/studio/avatars/{a['id']}", headers=as_("teacher@haifa")).json()
+    assert mine["name"] == "Ms Rivka" and mine["known_as"] == "", "a teacher attaches no lessons, so the name in module 1 stays out"
 
 
-def test_every_adult_may_make_one_but_no_student(client, as_, make):
+def test_only_uavatar_and_teachers_make_one(client, as_, make):
     assert client.get("/studio/avatars").status_code == 401
-    for who in ("student1@haifa", "student12@bergen"):
+    for who in ("student1@haifa", "student12@bergen", "parent@haifa", "admin@bergen", "principal@haifa", "trustee@haifa"):
         no = client.post("/studio/avatars", headers=as_(who), data={"name": "X", "language": "en", "person": "ai", "adult": "true"})
         assert no.status_code == 403 and no.json()["code"] == "no_right", who
         assert client.get("/studio/avatars", headers=as_(who)).status_code == 403
-    for who in ("parent@haifa", "admin@bergen", "trustee@haifa"):
+    for who in ("teacher@bergen", "platform@uavatar"):
         assert make(who)["state"] == "draft"
-    assert client.get("/studio/avatars", headers=as_("platform@uavatar")).json()["code"] == "no_school"
+
+
+def test_an_avatar_of_uavatar_itself_goes_the_same_way_beside_all_schools(client, as_, make, stand_in, haifa):
+    """UMaster has no school: the avatar lies in studio.ours, no school sees it, and a rented training waits for a yes like every other."""
+    from school.modules.knowledge import store
+    me = as_("platform@uavatar")
+    a = make("platform@uavatar", name="Noa")
+    at = f"/studio/avatars/{a['id']}"
+    assert a["avatar_id"] is None and a["in_use"] is False and a["lessons"] == []
+    with db.school(haifa) as c:
+        assert not c.execute("select 1 from core.avatar where name = 'Noa'").fetchone()
+        with pytest.raises(Exception, match="permission denied"):
+            c.execute("select * from studio.ours")
+    assert client.get(at, headers=as_("teacher@haifa")).status_code == 404
+    assert len(client.post(f"{at}/practice-photos", headers=me).json()) == 8
+    voice = client.post(f"{at}/check", headers=me).json()["voices"][0]["id"]
+    client.post(f"{at}/voice", headers=me, json={"voice": voice})
+    assert client.post(f"{at}/request", headers=me, json={"place": "modal"}).json()["waiting"]
+    assert client.post(f"{at}/request", headers=me, json={"place": "modal"}).json()["code"] == "request_waiting"
+    asked = next(q for q in client.get("/studio/queue", headers=me).json() if q["avatar"] == "Noa")
+    assert asked["school"] == "UAvatar" and asked["person"] and len(asked["photos"]) == 8
+    assert client.post(f"/studio/queue/{asked['id']}", headers=me, json={"yes": True}).json()["code"] == "not_checked"
+    assert client.request("DELETE", f"{at}/request", headers=me).json()["request"]["state"] == "withdrawn"
+    client.post(f"{at}/train", headers=me)
+    assert client.post(f"{at}/finish", headers=me).json()["state"] == "ready"
+    assert client.patch(at, headers=me, json={"name": "Noa B", "language": "he", "speed": 0.9}).json()["name"] == "Noa B"
+    assert [e["school"] for e in client.get("/studio/everyone", headers=me).json() if e["avatar"] == "Noa B"] == ["UAvatar"]
+    with db.platform() as c:
+        there = next(x for x in offers.all_avatars(c) if x["name"] == "Noa B")
+    assert there["school"] == "UAvatar" and there["maker"] and there["trainer_id"] == a["known_as"]
+    new = client.post("/knowledge/admin/sets", headers=me, json={"name": "Science for Noa", "subject": "science", "grade": 8, "language": "en"}).json()
+    client.post(f"/knowledge/admin/avatars/{there['trainer_id']}/sets", headers=me, json={"set_id": new["id"]}).raise_for_status()
+    assert client.get(at, headers=me).json()["lessons"] == [], "a set without an approved book teaches nothing"
+    with store.admin() as c:
+        c.execute("""with b as (insert into knowledge.book (title, kind, file_hash, size, uploaded_by, state, approved_at, licence, allowed_by) values ('Force', 'text', 'x', 1, core.uuid7(), 'approved', now(), 'own', 'UAvatar') returning id)
+                     insert into knowledge.set_book (set_id, book_id) select %s, id from b""", (new["id"],))
+    assert [x["name"] for x in client.get(at, headers=me).json()["lessons"]] == ["Science for Noa"]
+    assert client.request("DELETE", at, headers=me, json={"name": "Noa B"}).status_code == 204
+    assert client.get(at, headers=me).status_code == 404 and there["trainer_id"] not in [x["id"] for x in stand_in.avatars()]
+    with db.pool().connection() as c:
+        assert not c.execute("select 1 from knowledge.attached where avatar = %s", (there["trainer_id"],)).fetchone(), "its lessons are detached with it"
+
+
+def test_the_no_and_a_withdrawn_consent_also_reach_an_avatar_of_uavatar(client, as_, make):
+    me, a = as_("platform@uavatar"), make("platform@uavatar", name="Dana", person="real", consent=PDF(), rented="true")
+    client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "runpod"}).raise_for_status()
+    asked = next(q for q in client.get("/studio/queue", headers=me).json() if q["avatar"] == "Dana")
+    assert asked["form"] and asked["who"] == "real"
+    assert client.post(f"/studio/queue/{asked['id']}", headers=me, json={"yes": False, "say": "Not sharp."}).status_code == 200
+    assert client.get(f"/studio/avatars/{a['id']}", headers=me).status_code == 404, "a no deletes everything of it"
+    b = make("platform@uavatar", name="Dana", person="real", consent=PDF())
+    assert client.request("DELETE", f"/studio/everyone/{b['id']}", headers=me, json={"name": "Dana", "why": "consent_withdrawn"}).status_code == 204
+    assert client.get("/studio/avatars", headers=me).json()["avatars"] == []
 
 
 def test_never_a_child_and_a_real_person_only_with_the_signed_form(client, as_, make, stand_in):
@@ -409,12 +464,13 @@ def test_the_example_everybody_may_see_never_says_failed(client, as_, stand_in, 
             [{"id": f"write_{i}", "group": "Writing", "state": "failed", "problem": "This place cannot do it yet."} for i in range(68)]
     monkeypatch.setitem(sample, "movements", moves)
     monkeypatch.setitem(sample, "state", "failed")
-    for who in ("teacher@haifa", "admin@haifa", "parent@haifa", "teacher@bergen"):
+    for who in ("teacher@haifa", "teacher@bergen", "platform@uavatar"):
         e = client.get("/studio/example", headers=as_(who))
         assert e.status_code == 200, who
         assert {k: e.json()[k] for k in ("movements", "made", "passed", "again")} == {"movements": 80, "made": 12, "passed": 1, "again": 11}
         assert "failed" not in e.text.lower()
-    assert client.get("/studio/example", headers=as_("student1@haifa")).status_code == 403
+    for who in ("student1@haifa", "admin@haifa", "parent@haifa"):
+        assert client.get("/studio/example", headers=as_(who)).status_code == 403
     me = as_("teacher@haifa")
     assert client.get("/studio/example/files/photos/head_front.png", headers=me).status_code == 200
     assert client.get("/studio/example/files/consent/form.pdf", headers=me).status_code == 404, "never the signed form"

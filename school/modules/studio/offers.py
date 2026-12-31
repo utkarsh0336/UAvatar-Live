@@ -42,7 +42,7 @@ def forget_person(c: psycopg.Connection, person_id: str) -> int:
 
 
 def all_avatars(c: psycopg.Connection) -> list[dict]:
-    """For the page "Knowledge admin" only, with db.platform(): every avatar made in the studio, of every school, with its maker and school."""
+    """For the page "Knowledge admin" only, with db.platform(): every avatar made in the studio, of every school and of UAvatar itself, with its maker and school."""
     from school import db
 
     found: list[dict] = []
@@ -51,4 +51,6 @@ def all_avatars(c: psycopg.Connection) -> list[dict]:
             found += [r | {"school": school["name"]} for r in s.execute(
                 """select a.trainer_id, a.name, p.shown_name as maker, a.state, a.created_at as made_at
                    from studio.avatar a join core.person p on p.id = a.maker_id order by a.created_at""").fetchall()]
+    found += [r | {"school": "UAvatar"} for r in c.execute("""select a.trainer_id, a.name, coalesce(p.shown_name, '') as maker, a.state, a.created_at as made_at
+                   from studio.ours a left join core.platform_person p on p.id = a.maker_id order by a.created_at""").fetchall()]
     return found

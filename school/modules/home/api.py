@@ -5,6 +5,7 @@
     GET /home/show             the ten steps of the show and the modules that each one needs (practice only)
     GET /home/teacher          the AI teacher of this school with his pictures, clips and voice, from the service of module 1
     GET /home/teacher/file     one of these files, passed on from the service of module 1
+    GET /home/scene/{name}     the AI teacher at the smart board, for the cards of the classes and the sign-in page (open: he is nobody, an AI made him)
     GET /home/look             the private page "His look", only for UAvatar's own admin and only in practice mode: look.py
 
 On a PC the service builds the third practice school, Cedar Hill, when it starts (practice.py). The tests do not: they keep Haifa and Bergen alone.
@@ -75,6 +76,8 @@ class Lesson(BaseModel):
     subject: str
     teacher: str
     now: str  # done, now, later
+    title: str | None = None  # of the prepared lesson, if one is held or planned at this hour
+    live: bool = False  # the AI teacher is teaching it at this moment
 
 
 class Step(BaseModel):
@@ -102,6 +105,7 @@ class Start(BaseModel):
     steps: list[Step]
     tables: list[Table]
     hidden: int = 0  # groups left out because they are smaller than SMALLEST (the trustee)
+    around: list[Lesson] = []  # the office and the principal: what the AI teacher teaches at this moment in the school, or else the next period of another day
     may_use: bool = True  # a student: may he use the AI himself (rights.students_may_use)
 
 
@@ -173,9 +177,14 @@ def _sum(rows: list[dict], *keys: str) -> dict[str, int]:
 
 def _today(c, school: dict, where: str, values: dict) -> list[Lesson]:
     rows = c.execute(f"""select to_char(t.starts, 'HH24:MI') as at, t.minutes, k.name as class_name, s.name as subject, coalesce(p.shown_name, '') as teacher,
-                                case when t.starts + make_interval(mins => t.minutes) <= %(clock)s::time then 'done' when t.starts <= %(clock)s::time then 'now' else 'later' end as now
+                                case when t.starts + make_interval(mins => t.minutes) <= %(clock)s::time then 'done' when t.starts <= %(clock)s::time then 'now' else 'later' end as now,
+                                held.title, coalesce(held.live, false) as live
                          from core.slot t join core.class k on k.id = t.class_id join core.subject s on s.id = t.subject_id left join core.person p on p.id = t.person_id
-                         where t.weekday = %(weekday)s and {where} order by t.starts, k.grade, k.name""", values | {"weekday": school["weekday"], "clock": school["clock"]}).fetchall()
+                         join core.school z on z.id = t.school_id left join lateral (
+                             select l.title, x.state in ('running', 'paused', 'taken_over') as live, abs(extract(epoch from (coalesce(x.started_at, x.planned_at) at time zone z.time_zone) - (%(today)s::date + t.starts))) as off
+                             from core.session x left join core.lesson l on l.id = x.lesson_id where x.class_id = t.class_id and x.subject_id = t.subject_id order by off limit 1) held on held.off < 45 * 60
+                         where t.weekday = %(weekday)s and {where} order by t.starts, k.grade, k.name""",
+                     values | {"weekday": school["weekday"], "clock": school["clock"], "today": school["today"]}).fetchall()
     return [Lesson(day=school["today"], **r) for r in rows]
 
 
@@ -238,8 +247,12 @@ def _teacher(c, me: Person, page: Start, school: dict) -> None:
                     Number(key="attendance", n=_percent(total["came"], total["expected"]) or 0, of=total["expected"]),
                     Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0, of=total["marked"]), Number(key="to_mark", n=mark)]
     _lessons_of(page, c, school, "t.person_id = %(me)s", {"me": me.id})
-    page.steps = [s for s in (Step(key="mark", path="/learning", module=5, n=mark) if mark else None,
-                              Step(key="start_lesson", path="/classroom", module=2),
+    # what waits for the teacher, with a number: it stands in the bell too. First a class that runs now, then the marks, then the ideas of module 6.
+    hands, ideas = offers.ask("classroom.waits", c, me.id, stand_in=0), offers.ask("reports.ideas", c, me, stand_in=0)
+    page.steps = [s for s in (Step(key="hands", path="/te/live", module=2, n=hands) if hands else None,
+                              Step(key="mark", path="/te/quizzes", module=5, n=mark) if mark else None,
+                              Step(key="start_lesson", path="/te/setup", module=2),
+                              Step(key="ideas", path="/te/tips", module=6, n=ideas) if ideas else None,
                               Step(key="approve", path="/lessons", module=21, n=waiting) if waiting else None,
                               Step(key="reports", path="/reports", module=6), Step(key="meet", path="/home/teacher", module=17),
                               Step(key="studio", path="/studio", module=19)) if s]
@@ -259,9 +272,12 @@ def _student(c, me: Person, page: Start, school: dict) -> None:
                              from core.event e where e.person_id = %s and e.at >= {SINCE}""", (me.id,)).fetchone()
     page.numbers = [Number(key="came", n=came, of=held), Number(key="asked", n=mine_now["asked"]),
                     Number(key="my_right", n=_percent(mine_now["right_n"], mine_now["marked"]) or 0, of=mine_now["marked"]), Number(key="waiting", n=mine_now["waiting"])]
-    page.may_use = any(rights.students_may_use(c, k) for k in mine)
+    may = [k for k in mine if rights.students_may_use(c, k)]
+    page.may_use = bool(may)
     _lessons_of(page, c, school, "t.class_id = any(%(classes)s::uuid[])", {"classes": mine})
-    page.steps = [Step(key="join", path="/classroom", module=2), Step(key="quiz", path="/learning", module=5), Step(key="progress", path="/reports", module=6),
+    runs = c.execute("select count(*) as n from core.session where state in ('running', 'paused', 'taken_over') and class_id = any(%s::uuid[])", (may,)).fetchone()["n"]
+    # with a number a step waits for the student and stands in the bell. How many quizzes are open only module 5 knows.
+    page.steps = [Step(key="join", path="/st", module=2, n=runs or None), Step(key="quiz", path="/st/quizzes", module=5, n=offers.ask("learning.to_answer", c, me.id, stand_in=0) or None), Step(key="progress", path="/st/progress", module=6),
                   Step(key="meet", path="/home/teacher", module=17)]
     page.tables = [Table(kind="my_topics", rows=_topics(c, [me.id]))]
 
@@ -289,6 +305,8 @@ def _parent(c, me: Person, page: Start, school: dict) -> None:
     # Agreements for a child are task 3.5 of module 3: the step comes with its page; until then a parent is not sent to something that opens nothing.
     page.steps = [Step(key="child_reports", path="/reports", module=6), Step(key="camera", path="/camera/sheet", module=10), Step(key="meet", path="/home/teacher", module=17)]
     page.tables = [Table(kind="children", rows=rows)]
+    if not offers.ask("safety.may", c, "parents", stand_in=True):  # the school does not show parents how their child is doing: neither the report nor its numbers here
+        page.numbers, page.tables, page.steps = page.numbers[:1], [], [s for s in page.steps if s.key != "child_reports"]
 
 
 def _school_numbers(c) -> dict:
@@ -303,17 +321,41 @@ def _school_numbers(c) -> dict:
                                (select count(*) from core.class where in_charge is null) as without_charge""").fetchone()
 
 
+def _waiting(c, me: Person, n: dict) -> list[Step]:
+    """What waits for the office or the principal. Each has a real number: it stands on the start page and in the bell until it is done."""
+    off = c.execute("select count(*) as n from core.device where kind = 'classroom' and not blocked and last_seen <= now() - interval '1 day'").fetchone()["n"]
+    documents, asked, locked = offers.ask("library.waiting", c, me, stand_in=0), offers.ask("safety.asked", c, stand_in=0), offers.ask("people.locked", me, stand_in=0)
+    return [s for s in (Step(key="documents", path="/sm/books", module=4, n=documents), Step(key="rooms_off", path="/sm/rooms", module=18, n=off),
+                        Step(key="asked", path="/sm/privacy", module=14, n=asked), Step(key="locked", path="/sm", module=3, n=locked),
+                        Step(key="without_class", path="/sm/students", module=18, n=n["without_class"]), Step(key="without_charge", path="/masters", module=18, n=n["without_charge"])) if s.n]
+
+
+def _around(c, page: Start, school: dict) -> list[Lesson]:
+    """For the pictures of the start page: every lesson that the AI teacher gives at this moment, also one that is on no timetable, and the next period with all its lessons."""
+    live = c.execute("""select to_char(x.started_at at time zone z.time_zone, 'HH24:MI') as at, k.name as class_name, s.name as subject, coalesce(p.shown_name, '') as teacher, l.title
+                        from core.session x join core.school z on z.id = x.school_id join core.class k on k.id = x.class_id join core.subject s on s.id = x.subject_id
+                        left join core.person p on p.id = x.teacher_id left join core.lesson l on l.id = x.lesson_id
+                        where x.state in ('running', 'paused', 'taken_over') and x.started_at > now() - interval '6 hours' order by k.grade, k.name""").fetchall()
+    rows = [Lesson(day=school["today"], minutes=45, now="now", live=True, **r) for r in live]
+    if not rows and page.next:
+        return _today(c, school | {"weekday": page.next.day.isoweekday(), "clock": "00:00", "today": page.next.day}, "t.starts = %(at)s::time", {"at": page.next.at})
+    return rows
+
+
+def _of_today(c, n: dict, school: dict) -> list[Number]:
+    """The same two for the office and the principal: they stand on one and the same start page."""
+    lessons = c.execute("select count(*) as n from core.slot where weekday = %s", (school["weekday"],)).fetchone()["n"]
+    return [Number(key="devices_seen", n=n["devices_seen"], of=n["devices"]), Number(key="today_lessons", n=lessons)]
+
+
 def _office(c, me: Person, page: Start, school: dict) -> None:
     n = _school_numbers(c)
     rows = _classes(c, sorted(rights.classes(c, me)))
-    today = c.execute("select count(*) as n from core.slot where weekday = %s", (school["weekday"],)).fetchone()["n"]
     page.numbers = [Number(key="students", n=n["students"]), Number(key="teachers", n=n["teachers"]), Number(key="classes", n=n["classes"]),
-                    Number(key="parents", n=n["parents"]), Number(key="devices_seen", n=n["devices_seen"], of=n["devices"]), Number(key="today_lessons", n=today)]
+                    Number(key="parents", n=n["parents"]), *_of_today(c, n, school)]
     _period(page, c, school)
-    page.steps = [s for s in (Step(key="without_class", path="/masters", module=18, n=n["without_class"]) if n["without_class"] else None,
-                              Step(key="without_charge", path="/masters", module=18, n=n["without_charge"]) if n["without_charge"] else None,
-                              Step(key="add", path="/masters", module=18), Step(key="timetable", path="/masters", module=18), Step(key="people", path="/people/accounts", module=3),
-                              Step(key="licences", path="/licences", module=12), Step(key="studio", path="/studio", module=19)) if s]
+    page.steps = [*_waiting(c, me, n), Step(key="add", path="/masters", module=18), Step(key="timetable", path="/masters", module=18), Step(key="people", path="/people/accounts", module=3),
+                  Step(key="licences", path="/licences", module=12), Step(key="studio", path="/studio", module=19)]
     devices = c.execute("""select k.id, d.name, d.last_seen > now() - interval '1 day' and not d.blocked as seen, d.last_seen from core.device d
                            left join core.session s on s.device_id = d.id left join core.class k on k.id = s.class_id group by k.id, d.id order by d.name""").fetchall()
     seen = {str(d["id"]): d for d in devices if d["id"]}
@@ -321,6 +363,7 @@ def _office(c, me: Person, page: Start, school: dict) -> None:
         d = seen.get(r["id"])
         r["room"], r["room_seen"] = (d["name"], d["seen"]) if d else ("", None)
     page.tables = [Table(kind="office_classes", rows=rows)]
+    page.around = _around(c, page, school)
 
 
 def _principal(c, me: Person, page: Start, school: dict) -> None:
@@ -329,15 +372,16 @@ def _principal(c, me: Person, page: Start, school: dict) -> None:
     total = _sum(rows, "sessions", "came", "expected", "right_n", "marked")
     page.numbers = [Number(key="students", n=n["students"]), Number(key="teachers", n=n["teachers"]), Number(key="classes", n=n["classes"]),
                     Number(key="lessons_3w", n=total["sessions"]), Number(key="attendance", n=_percent(total["came"], total["expected"]) or 0, of=total["expected"]),
-                    Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0, of=total["marked"])]
+                    Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0, of=total["marked"]), *_of_today(c, n, school)]
     _period(page, c, school)
     subjects = c.execute(f"""with s as (select id, subject_id from core.session where state = 'ended' and started_at >= {SINCE})
         select j.name, (select count(*) from s where s.subject_id = j.id) as sessions,
                count(*) filter (where {_right()} is not null) as marked, count(*) filter (where {_right()}) as right_n
         from core.subject j left join s on s.subject_id = j.id left join core.event e on e.session_id = s.id and e.kind = 'answer.given' group by j.id order by j.name""").fetchall()
-    page.steps = [Step(key="school_reports", path="/reports", module=6), Step(key="people", path="/people/accounts", module=3), Step(key="safety", path="/safety", module=14),
+    page.steps = [*_waiting(c, me, n), Step(key="school_reports", path="/reports", module=6), Step(key="people", path="/people/accounts", module=3), Step(key="safety", path="/safety", module=14),
                   Step(key="licences", path="/licences", module=12), Step(key="meet", path="/home/teacher", module=17)]
     page.tables = [Table(kind="classes", rows=rows), Table(kind="subjects", rows=[r | {"right": _percent(r["right_n"], r["marked"])} for r in subjects])]
+    page.around = _around(c, page, school)
 
 
 def _trustee(c, me: Person, page: Start, school: dict) -> None:
@@ -383,7 +427,7 @@ def _platform(me: Person) -> Start:
         schools = c.execute("select id, uid, name, country, state, created_at from core.school order by name").fetchall()
         clock = c.execute("select current_date as today, to_char(now(), 'HH24:MI') as clock").fetchone()
         alarms = offers.ask("machines.alarms", c, me, stand_in=0)  # how many wait for him; without one nothing of it stands here
-    rows = []
+    rows, ends, invited = [], 0, 0  # licences that end soon or have ended; School Admins who have not opened their invitation
     for s in schools:
         with db.school_by_id(s["id"]) as c:
             n = _school_numbers(c)
@@ -391,6 +435,8 @@ def _platform(me: Person) -> Start:
                                         count(*) filter (where started_at > now() - interval '7 days') as week, max(started_at) as last
                                  from core.session where state = 'ended'""").fetchone()
             practice_school = c.execute("select key from home.practice").fetchone()
+            ends += offers.ask("licences.state", c, s["id"], stand_in={}).get("state") in ("ending", "ended")
+            invited += c.execute("select count(*) as n from people.secret x join core.role r on r.person_id = x.person_id and r.role = 'school_admin' where x.password_at is null and x.start_until is not null").fetchone()["n"]
         rows.append({"id": str(s["id"]), "uid": s["uid"], "name": s["name"], "country": s["country"], "state": s["state"], "students": n["students"], "teachers": n["teachers"],
                      "classes": n["classes"], "avatars": n["avatars"], "sessions": used["sessions"], "week": used["week"], "last": used["last"], "built_here": bool(practice_school)})
     total = _sum(rows, "students", "teachers", "sessions", "avatars")
@@ -403,6 +449,8 @@ def _platform(me: Person) -> Start:
                  tables=[Table(kind="schools", rows=rows)])
     if alarms:  # then the way to the servers comes first, with the number
         page.steps = [Step(key="alarms", path="/machines?tab=alarms", module=15, n=alarms), *(s for s in page.steps if s.path != "/machines")]
+    # what waits for UMaster, with a number: it stands in the bell too
+    page.steps = [s for s in (Step(key="renew", path="/um/plans", module=12, n=ends) if ends else None, Step(key="invites", path="/um/schools", module=3, n=invited) if invited else None) if s] + page.steps
     return page
 
 
@@ -632,3 +680,18 @@ def teacher_file(path: str, me: Person = need(*EVERYONE), range: str | None = He
         last = min(int(m[2]), len(body) - 1) if m[1] and m[2] else len(body) - 1
         return Response(body[first:last + 1], 206, keep | {"Content-Range": f"bytes {first}-{last}/{len(body)}", "Accept-Ranges": "bytes"}, kind)
     return Response(body, 200, keep | {"Accept-Ranges": "bytes"}, kind)
+
+
+SCENES = {"board.jpg": "image/jpeg", "face.jpg": "image/jpeg", "explains.webp": "image/webp", "points.webp": "image/webp", "listens.webp": "image/webp", "writes.webp": "image/webp"}
+# Without the private folder of module 1 (a new PC, GitHub): the wall and the empty board, drawn. The words on the board are written by the page, so they are always there.
+DRAWN = b'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid slice"><rect width="960" height="540" fill="#dedcd8"/><rect x="286" y="34" width="650" height="372" rx="6" fill="#2a2c33"/><rect x="294" y="42" width="634" height="356" rx="3" fill="#14151a"/></svg>'''
+
+
+@router.get("/scene/{name}", openapi_extra={"x-open": True})  # open: the sign-in page shows him too; six names, all of the AI-made example, nothing of a school
+def scene(name: str) -> Response:
+    if name not in SCENES:
+        raise Refused(404, "There is no such picture.", code="no_file")
+    file = trainer_folder() / "avatars" / "eitan" / "scenes" / name
+    if not file.is_file():
+        return Response(DRAWN, headers={"Cache-Control": "no-store"}, media_type="image/svg+xml")
+    return Response(file.read_bytes(), headers={"Cache-Control": "public, max-age=86400"}, media_type=SCENES[name])

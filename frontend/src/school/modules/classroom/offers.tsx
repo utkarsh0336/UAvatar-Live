@@ -6,3 +6,7 @@ export function Live({ session }: { session: string }) {
   const lesson = useLesson(session, "student");
   return <Stage lesson={lesson} sound={false} small />;
 }
+
+/** For the page of a student in the simple design (modules/st): the same stage, the same channel and the same way to ask, in another frame. */
+export { Practice, Said, Stage, useLesson, type Lesson } from "./Lesson";
+export { clockNow, Recorder, sendVoice, stepAt, type Asked, type Message, type Script, type Session } from "./live";

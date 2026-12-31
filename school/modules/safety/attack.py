@@ -229,7 +229,7 @@ def _plain(path: str) -> str:
 
 PROGRAM = {"program"}  # no person at all: another program with a key (module 11). A person is refused with 401: his sign-in is no key
 # Modules that ask in a function of their own, not with people.need: whom it lets through. Without a line here the attack still tries the call, but not "every wrong role".
-OWN_WAY = {("licences", "admin"): {"platform_admin"}, ("people", "uavatar_admin"): {"platform_admin"}, ("studio", "maker.<locals>.allowed"): {"teacher", "school_admin", "guardian", "platform_admin"},
+OWN_WAY = {("licences", "admin"): {"platform_admin"}, ("people", "uavatar_admin"): {"platform_admin"}, ("studio", "maker.<locals>.allowed"): {"teacher", "platform_admin"},
            ("machines", "our_admin"): {"platform_admin"}, ("links", "program.<locals>.allowed"): PROGRAM}
 
 

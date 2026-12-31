@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from school import db
 from school.modules.home import api
 from school.problems import Refused
 from school.settings import REPO, home
@@ -50,6 +51,7 @@ def test_the_numbers_are_real_and_add_up(client, as_):
     assert (eight_a["came"], eight_a["expected"], eight_a["marked"]) == (7, 8, 42)
     assert n["attendance"]["n"] == round(100 * 7 / 8) and n["right"]["of"] == 42
     office, trustee = numbers(start(client, as_, "admin@haifa")), numbers(start(client, as_, "trustee@haifa"))
+    assert {k: office[k] for k in ("today_lessons", "devices_seen")} == {k: n[k] for k in ("today_lessons", "devices_seen")}, "one start page for both, so one number"
     assert office["students"]["n"] == trustee["students"]["n"] == 12
     assert trustee["lessons_3w"]["n"] == n["lessons_3w"]["n"], "a lesson of yesterday: its day is over"
     assert trustee["right"]["of"] == trustee["attendance"]["of"] == 0, "8 students in that lesson: under ten, the trustee sees none of its answers (module 6)"
@@ -73,6 +75,16 @@ def test_parent_and_student_see_only_their_own(client, as_):
     assert student["may_use"] is True  # grade 8 in Israel
     absent = start(client, as_, "student8@haifa")  # the one who was not there yesterday
     assert numbers(absent)["came"]["n"] == 0
+
+
+def test_the_switch_for_parents_counts_on_their_first_page_too(client, as_):
+    client.put("/safety/may/parents", headers=as_("admin@haifa"), json={"on": False})
+    try:
+        page = start(client, as_, "parent@haifa")
+        assert [n["key"] for n in page["numbers"]] == ["children"] and not page["tables"] and "child_reports" not in {s["key"] for s in page["steps"]}
+    finally:
+        client.put("/safety/may/parents", headers=as_("admin@haifa"), json={"on": True})
+    assert start(client, as_, "parent@haifa")["tables"]
 
 
 def test_the_trustee_and_the_platform_see_totals_only(client, as_):
@@ -198,6 +210,35 @@ def test_steps_lead_to_real_pages_or_say_which_module_brings_them(client, as_):
     assert office["people"]["path"] == "/people/accounts", "the sign-in of the people of the school, not my own"
     parent = {s["key"]: s for s in start(client, as_, "parent@haifa")["steps"]}
     assert "agree" not in parent and parent["child_reports"]["path"] == "/reports", "a parent is only sent to pages that are there"
+
+
+def test_what_waits_for_the_office_carries_its_number(client, as_):
+    """A classroom that was on yesterday and is silent today is off; one that was never on waits for its code, that is no fault."""
+    with db.pool().connection() as c:
+        c.execute("update core.device set last_seen = now() - interval '2 days' where id = (select d.id from core.device d join core.school s on s.id = d.school_id where s.name like 'Haifa%' and d.kind = 'classroom' limit 1)")
+        there = c.execute("select count(*) as n from core.device d join core.school s on s.id = d.school_id where s.name like 'Haifa%' and d.kind = 'classroom' and d.last_seen <= now() - interval '1 day'").fetchone()["n"]
+    try:
+        for who in ("admin@haifa", "principal@haifa"):
+            off = [s for s in start(client, as_, who)["steps"] if s["key"] == "rooms_off"]
+            assert there and (off[0]["n"], off[0]["path"]) == (there, "/sm/rooms")
+    finally:
+        with db.pool().connection() as c:
+            c.execute("update core.device set last_seen = null where last_seen <= now() - interval '1 day' and school_id = (select id from core.school where name like 'Haifa%')")
+
+
+def test_a_lesson_that_runs_shows_its_title_and_that_it_is_live(client, as_):
+    with db.pool().connection() as c:
+        mine = c.execute("""select x.id, x.state, x.started_at, l.title, k.name from core.session x join core.lesson l on l.id = x.lesson_id join core.class k on k.id = x.class_id
+                            join core.school s on s.id = x.school_id where s.name like 'Haifa%' limit 1""").fetchone()
+        c.execute("update core.session set state = 'running', started_at = now() where id = %s", (mine["id"],))
+    try:
+        for who in ("admin@haifa", "principal@haifa"):
+            around = start(client, as_, who)["around"]
+            assert [(x["title"], x["class_name"], x["live"], x["now"]) for x in around] == [(mine["title"], mine["name"], True, "now")]
+        assert start(client, as_, "teacher@haifa")["around"] == [], "only for the office and the principal"
+    finally:
+        with db.pool().connection() as c:
+            c.execute("update core.session set state = %s, started_at = %s where id = %s", (mine["state"], mine["started_at"], mine["id"]))
 
 
 def test_the_status_words():

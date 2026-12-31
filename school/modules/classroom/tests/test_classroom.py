@@ -10,7 +10,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from school import db, rights
-from school.modules.classroom import api, live, teacher
+from school.modules.classroom import api, live, offers, teacher
 from school.people import by_email
 
 
@@ -372,7 +372,11 @@ def test_a_raised_hand(client, as_, lesson):
     joined(client, as_, lesson)
     assert client.post(f"/classroom/sessions/{lesson['id']}/hand", headers=as_("student1@haifa"), json={"up": True}).status_code == 200
     people = client.get(f"/classroom/sessions/{lesson['id']}/people", headers=as_("teacher@haifa")).json()
-    assert next(p for p in people if p["name"] == "Noam")["hand_up"]
+    raised = next(p for p in people if p["name"] == "Noam")
+    assert raised["hand_up"] and raised["hand_at"]
+    other = next(p for p in people if not p["hand_up"])
+    kept = client.post(f"/classroom/sessions/{lesson['id']}/hands-down", headers=as_("teacher@haifa"), json={"person_id": other["person_id"]}).json()
+    assert [p["name"] for p in kept if p["hand_up"]] == ["Noam"], "only the hand of the student whom the teacher named goes down"
     after = client.post(f"/classroom/sessions/{lesson['id']}/hands-down", headers=as_("teacher@haifa")).json()
     assert not any(p["hand_up"] for p in after)
     assert client.post(f"/classroom/sessions/{lesson['id']}/hand", headers=as_("student2@haifa"), json={"up": True}).json()["code"] == "join_first"
@@ -671,3 +675,62 @@ def test_a_student_who_holds_ask_never_stops_the_lesson(client, as_, lesson):
         assert client.post(f"/classroom/sessions/{lesson['id']}/listening", headers=as_("teacher@haifa"), json={"on": True}).status_code == 200
         assert until(desk, "listening")["data"]["on"] is True
     api._speaking.clear()
+
+
+# --- a lesson for later (the page Lesson Setup of the teacher) ----------------------------------------------------------------------------------------------------
+
+def test_a_lesson_is_planned_for_a_day_and_an_hour_of_the_school(client, as_):
+    """It stands in the days ahead at the hour of the timetable, a second one does not fit there, the students do not join it yet, and it can be taken back."""
+    data, group = choices(client, as_)
+    who, ahead = as_("teacher@haifa"), lambda: client.get("/classroom/ahead", headers=as_("teacher@haifa")).json()["slots"]
+    slot = ahead()[-1]
+    assert slot["class_name"] == "8A" and slot["session_id"] is None and slot["until"] > slot["at"]
+    new = {"class_id": group["id"], "lesson_id": data["lessons"][0]["id"], "day": slot["day"], "at": slot["at"]}
+    made = client.post("/classroom/sessions", headers=who, json=new)
+    assert made.status_code == 201, made.text
+    try:
+        with db.pool().connection() as c:
+            local = c.execute("""select to_char(s.planned_at at time zone h.time_zone, 'YYYY-MM-DD HH24:MI') as at from core.session s join core.school h on h.id = s.school_id
+                                 where s.id = %s""", (made.json()["id"],)).fetchone()["at"]
+        assert local == f"{slot['day']} {slot['at']}", "the hour on the clock of the school"
+        mine = [s for s in ahead() if s["day"] == slot["day"] and s["at"] == slot["at"]]
+        assert [(s["session_id"], s["lesson_title"]) for s in mine] == [(made.json()["id"], data["lessons"][0]["name"])], "one line for the hour, with its lesson"
+        again = client.post("/classroom/sessions", headers=who, json=new)
+        assert again.status_code == 409 and again.json()["code"] == "time_taken"
+        assert made.json()["id"] not in [s["id"] for s in client.get("/classroom/mine", headers=as_("student1@haifa")).json()], "not days before it begins"
+        assert do(client, as_, made.json(), "end").json()["state"] == "ended"
+        assert all(s["session_id"] is None for s in ahead())
+    finally:
+        with db.pool().connection() as c:
+            c.execute("delete from core.session where id = %s", (made.json()["id"],))
+
+
+def test_the_teacher_sees_what_he_will_write_before_the_lesson(client, as_):
+    data, group = choices(client, as_)
+    got = client.get(f"/classroom/lessons/{data['lessons'][0]['id']}", headers=as_("teacher@haifa")).json()
+    assert got["lines"][0] == "3x + 5 = 20" and got["minutes"] > 1 and got["steps"] > len(got["lines"])
+    faces = client.get("/classroom/ahead", headers=as_("teacher@haifa")).json()["faces"]
+    assert len(next(f for f in faces if f["class_id"] == group["id"])["names"]) == 5
+    assert client.get(f"/classroom/lessons/{group['id']}", headers=as_("teacher@haifa")).status_code == 404
+
+
+@pytest.mark.parametrize("day, at, code", [("2020-01-06", "09:00", "wrong_time"), ("2099-01-06", "09:00", "wrong_time"), ("2099-01-06", "25:00", "wrong_input")])
+def test_a_lesson_is_not_planned_for_a_time_that_makes_no_sense(client, as_, day, at, code):
+    data, group = choices(client, as_)
+    no = client.post("/classroom/sessions", headers=as_("teacher@haifa"), json={"class_id": group["id"], "lesson_id": data["lessons"][0]["id"], "day": day, "at": at})
+    assert no.status_code == 422 and no.json()["code"] == code
+
+
+def test_the_bell_counts_hands_and_questions_of_my_running_lesson(client, as_, lesson):
+    me = by_email("teacher@haifa.example")
+
+    def waits():
+        with db.school(me) as c:
+            return offers.waits(c, me.id)
+    assert waits() == 0
+    running(client, as_, lesson)
+    joined(client, as_, lesson)
+    client.post(f"/classroom/sessions/{lesson['id']}/hand", headers=as_("student1@haifa"), json={"up": True})
+    assert waits() == 1
+    do(client, as_, lesson, "end")
+    assert waits() == 0, "a lesson that is over waits for nobody"

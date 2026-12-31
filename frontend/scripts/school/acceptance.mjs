@@ -13,6 +13,7 @@ import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { MENU } from "./frame.mjs";
 import { fits } from "../../src/school/modules/acceptance/find.ts";
 
 const here = dirname(fileURLToPath(import.meta.url)), repo = join(here, "../../..");
@@ -140,7 +141,7 @@ try {
   for (const who of ["teacher@haifa", "admin@haifa", "student1@haifa", "parent@haifa"]) {
     const { page, context } = await open(who, "en", "/home/start");
     check((await page.evaluate(async (who) => (await fetch("/school-api/acceptance/lines", { headers: { "X-Stand-In": who } })).status, who)) === 403, `${who} is refused by the service`);
-    check(await page.locator(".ks-menu a[href='#/acceptance']").count() === 0, `${who} has no entry "What is done" in the menu`);
+    check(await page.locator(`${MENU}[href="#/acceptance"]`).count() === 0, `${who} has no entry "What is done" in the menu`);
     await context.close();
   }
 
@@ -159,7 +160,7 @@ try {
       check(await page.locator(".acc-guide b").count() === 0, `${who} ${language}: every page it names opens for this person (${await page.locator(".acc-guide b").allInnerTexts()})`);
       if (language === "en") {
         texts[who] = (await ask(page, `/acceptance/guides/${who}?language=en`)).text;
-        const menu = await page.locator(".ks-menu a").evaluateAll((all) => all.map((a) => [a.getAttribute("href"), a.innerText.trim()]));
+        const menu = await page.locator(MENU).evaluateAll((all) => all.map((a) => [a.getAttribute("href"), a.innerText.replace(/\s+\d+$/, "").trim()])); // without the number of what waits there
         const links = await page.locator(".acc-guide a").evaluateAll((all) => all.map((a) => [a.getAttribute("href"), a.innerText.trim()]));
         for (const [href, name] of links) for (const [h, n] of menu) if (h === href) check(n === name, `${who}: "${name}" is the name in the menu`);
         const forgotten = menu.filter(([h]) => !["#/home/start", "#/home/modules", "#/home/show", "#/pattern", "#/acceptance/guides", "#/languages", "#/professions", "#/professions/demo", "#/people/mine", "#/safety/map", "#/access"].includes(h) && !links.some(([l]) => l === h));

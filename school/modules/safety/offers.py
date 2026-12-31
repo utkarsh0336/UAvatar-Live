@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import psycopg
 
-from . import datamap, keeping
+from . import care, datamap, keeping
 
 
 def keep_days(kind: str, c: psycopg.Connection | None = None) -> int | None:
@@ -16,3 +16,13 @@ def keep_days(kind: str, c: psycopg.Connection | None = None) -> int | None:
 def keep_decided(kind: str) -> bool:
     """Whether the number of days is decided ("decided": true in the data map). False: it is still module 14's proposal, until the owner and a lawyer have said yes; the pages say so."""
     return datamap.load()["keep"].get(kind, {}).get("decided") is True
+
+
+def may(c: psycopg.Connection, what: str) -> bool:
+    """Does this school let the AI do this? `teach` in a lesson, `listen` to the questions of students, `marks`: propose them for texts, `parents`: show them the report of their child."""
+    return care.may(c, what)
+
+
+def asked(c: psycopg.Connection) -> int:
+    """How many requests about data (a copy, a correction, a deletion) this school has not answered yet. One that waits for the second yes, UAvatar's, does not count: the school has done its part."""
+    return c.execute("select count(*) as n from safety.request where state = 'open'").fetchone()["n"]

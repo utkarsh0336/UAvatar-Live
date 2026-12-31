@@ -112,9 +112,9 @@ def _marks(text: str) -> list[tuple[str, str | None]]:
 
 
 def _pages() -> dict[str, tuple[str, str]]:
-    """Every page of this app: its address, the key of its title, and the rest of its line in pages.tsx."""
+    """Every page of this app: its address, the key of its title, and the rest of its line in pages.tsx (the four roles list theirs in main, care and shared)."""
     found = {}
-    for file in (REPO / "frontend/src/school/modules").glob("*/pages.tsx"):
+    for file in (f for name in ("pages", "main", "care", "shared") for f in (REPO / "frontend/src/school/modules").glob(f"*/{name}.tsx")):
         found |= {m[1]: (m[2], m[3]) for m in PAGE.finditer(file.read_text(encoding="utf-8"))}
     return found
 
@@ -152,11 +152,12 @@ def test_a_guide_names_only_pages_that_are_there_and_by_their_name_in_the_menu(c
 
 
 def test_every_page_of_the_menu_stands_in_a_guide():
-    """A module that brings a page into the menu of a grown-up brings a line into a guide. The pages of students have no guide yet."""
-    named = {path for who in WHO for _, path in LINK.findall(_guide(who, "en"))}
-    for path, (_, rest) in _pages().items():
-        if "menu: {" in rest and 'roles: ["student"]' not in rest and "import.meta.env.DEV" not in rest and path != "/pattern":
-            assert path in named, f"{path} stands in the menu, but in no guide of docs/school/papers/guides"
+    """What a grown-up finds in the menu (kit/menu.ts) has a line in the guide of this role. Students and parents have no guide yet."""
+    menu = (REPO / "frontend/src/school/kit/menu.ts").read_text(encoding="utf-8")
+    for mod, who in {"um": "admin", "sm": "office", "te": "teacher"}.items():
+        tabs = re.findall(r'path: "([^"]+)"', re.search(rf"^  {mod}: \[\n(.*?)^  \],", menu, re.S | re.M)[1])
+        named = {path for _, path in LINK.findall(_guide(who, "en"))}
+        assert len(tabs) > 5 and not set(tabs) - named, f"in the menu, but not in {who}.en.md: {sorted(set(tabs) - named)}"
 
 
 @pytest.mark.parametrize("code", CODES)

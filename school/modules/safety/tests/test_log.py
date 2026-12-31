@@ -48,6 +48,17 @@ def test_filters(client, as_, lines):
     assert ask(since="2999-01-01")["total"] == 0 and ask(until="2000-01-01")["total"] == 0 and ask(until="9999-12-31")["total"] >= 60
 
 
+def test_the_groups_of_the_simple_pages(client, as_, lines):
+    """What was looked at, sign-ins, and changes share the log between them; rights are a part of the changes."""
+    with db.school(lines) as c:
+        for what in ("report.read", "people.signed_in", "masters.rights_given"):
+            events.audit(c, lines, what, "groups")
+    ask = lambda **p: client.get("/safety/log", headers=as_("admin@haifa"), params={"text": "groups"} | p).json()
+    seen = {g: [l["what"] for l in ask(group=g)["lines"]] for g in ("seen", "signins", "changes", "rights")}
+    assert seen == {"seen": ["report.read"], "signins": ["people.signed_in"], "changes": ["masters.rights_given"], "rights": ["masters.rights_given"]} and ask()["total"] == 3
+    assert client.get("/safety/log?group=other", headers=as_("admin@haifa")).status_code == 422
+
+
 def test_a_day_is_the_day_of_the_school(client, as_, lines):
     """23:30 UTC on 1 March is already 2 March in Haifa."""
     with db.school(lines) as c:

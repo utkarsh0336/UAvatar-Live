@@ -46,6 +46,13 @@ def to_mark(c: psycopg.Connection, person_id: str) -> int:
                      (str(person_id),)).fetchone()["n"]
 
 
+def to_answer(c: psycopg.Connection, person_id: str) -> int:
+    """How many open quizzes of the own classes this student has not handed in, for the start page and the bell (module 1). One whose day is over is not counted."""
+    return c.execute("""select count(*) as n from learning.quiz z join core.class_student s on s.class_id = z.class_id and s.person_id = %(me)s
+                        where z.state = 'open' and (z.due_at is null or z.due_at > now())
+                          and not exists (select from learning.attempt t where t.quiz_id = z.id and t.person_id = %(me)s and t.sent_at is not null)""", {"me": str(person_id)}).fetchone()["n"]
+
+
 QUIZ_ID = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"  # a quiz of this module is named by its id
 
 

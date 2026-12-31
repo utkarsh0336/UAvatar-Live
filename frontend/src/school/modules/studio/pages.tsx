@@ -8,8 +8,8 @@ import { AWAY, fileOf, forget, RUNNING, useAgain, useAvatar, useFile, type Detai
 import { Clip } from "./Clip";
 import "./studio.css";
 
-/** The studio (module 19): every adult makes avatars from pictures and sees only his own. Module 1 makes them; these pages talk only to the school's service. */
-const MAKERS: Role[] = ["teacher", "school_admin", "guardian"];
+/** The studio (module 19): UAvatar's own people and teachers make avatars from pictures and see only the own ones. Module 1 makes them; these pages talk only to the school's service. */
+const MAKERS: Role[] = ["teacher", "platform_admin"];
 const LANGUAGES = ["en", "he", "ar"] as const;
 const PLACES_ALL = ["head_front", "head_neutral", "head_speaking", "head_listening", "head_looking_up", "head_45_left", "head_45_right", "head_90_left", "head_90_right", "head_135_left", "head_135_right", "head_back",
   "body_front", "body_45_left", "body_45_right", "body_90_left", "body_90_right", "body_135_left", "body_135_right", "body_back",

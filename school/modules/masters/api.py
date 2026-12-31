@@ -1,4 +1,4 @@
-"""UMaster: the lists of a school (PDF 2.3, 7 and 15). Years, subjects, curriculum, classes with their teachers and students, the timetable, students, parents,
+"""The lists of a school (PDF 2.3, 7 and 15). Years, subjects, curriculum, classes with their teachers and students, the timetable, students, parents,
 staff, devices and avatars, each with a form, and a whole school from one Excel file (excel.py).
 
 Only the school's administrator (the office, the principal) calls these: a teacher sees no list that he may not change. The rows of other schools are behind
@@ -18,11 +18,12 @@ from school.people import Person, need
 from school.problems import Refused
 from school.settings import practice
 
-from . import excel
+from . import excel, rooms
 from . import store as s
 
 router = APIRouter()
 router.include_router(excel.router)
+router.include_router(rooms.router)
 ADMIN = ("school_admin",)
 
 
@@ -229,6 +230,15 @@ def remove_from_class(id: UUID, person_id: UUID, me: Person = need(*ADMIN)) -> N
         if not c.execute("delete from core.class_student where class_id = %s and person_id = %s", (id, person_id)).rowcount:
             raise Refused(404, "This student is not in this class.", code="no_student")
         events.audit(c, me, "masters.student_unplaced", str(person_id), class_id=str(id))
+
+
+@router.get("/teaching")
+def teaching(me: Person = need(*ADMIN)) -> list[dict]:
+    """Who teaches what in which class, for the whole school: the page of the teachers shows all of them at once."""
+    with s.school(me) as c:
+        return c.execute("""select t.id, t.class_id, k.name as class_name, t.subject_id, b.name as subject, t.person_id, p.shown_name as teacher
+                            from core.teaches t join core.class k on k.id = t.class_id join core.subject b on b.id = t.subject_id join core.person p on p.id = t.person_id
+                            where p.left_on is null order by k.grade, k.name, b.name, p.shown_name""").fetchall()
 
 
 @router.post("/teaching", status_code=201)

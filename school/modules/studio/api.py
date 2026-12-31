@@ -1,4 +1,4 @@
-"""The studio: every adult who can sign in makes avatars from pictures, and sees only his own (the owner's decision of 27 December 2026, CONTRACTS.md section 5).
+"""The studio: a teacher and UAvatar's own people (UMaster) make avatars from pictures, each sees only the own ones (the owner's decision of 31 December 2026, CONTRACTS.md section 5).
 
 The pages talk only to these calls. Each call asks who it is, finds the avatar among the own ones of this person, and only then passes on to module 1 (trainer.py).
 What an avatar knows is not decided here: only UAvatar's knowledge admin attaches lessons (module 4). The studio only shows what is attached.
@@ -42,13 +42,11 @@ MOST_PHOTOS = 27
 
 
 def maker():
-    """Every adult who can sign in (rights.may_make_avatar). A person of UAvatar itself belongs to no school: his avatars are made in module 1's own pages for now."""
+    """A teacher or a person of UAvatar itself (rights.may_make_avatar): nobody else, and never a student."""
 
     def allowed(me: Person = Depends(signed_in)) -> Person:
         if not rights.may_make_avatar(me):
-            raise Refused(403, "You do not have the right for this.", "Only adults make avatars.", code="no_right")
-        if not me.school_id:
-            raise Refused(409, "Avatars of UAvatar's own people are made in the pages of module 1 for now.", code="no_school")
+            raise Refused(403, "You do not have the right for this.", "Only UAvatar and teachers make avatars.", code="no_right")
         return me
 
     return Depends(allowed)
@@ -128,6 +126,8 @@ class Mine(BaseModel):
     practice: bool
     created_at: datetime
     waiting: bool
+    look: str = ""
+    """man or woman. "": module 1 does not answer, and only it knows."""
 
 
 class Shelf(BaseModel):
@@ -140,10 +140,12 @@ class Shelf(BaseModel):
 class Detail(Mine):
     trainer: bool
     """False: module 1 does not answer. Then this holds what the school itself knows: the name, the language, the speed, the state of the last time, the lessons, the request."""
-    avatar_id: UUID
+    avatar_id: UUID | None
+    """Its row in core.avatar. None: an avatar of UAvatar itself, which is in no school."""
     in_use: bool = False
     """Can a class or a lesson choose it (core.avatar.active)? A new one cannot, and the page says why."""
-    look: str
+    known_as: str = ""
+    """Only for an avatar of UAvatar itself: its name in module 1, by which UMaster attaches lessons to it (module 4)."""
     voice_words: str
     voice: str
     """The chosen voice. "": not chosen yet."""
@@ -254,9 +256,18 @@ class Erase(BaseModel):
 
 
 # --- helpers ---
+def _open(me: Person):
+    """A teacher's avatars lie in the school (studio.avatar), those of UAvatar's own people beside all schools (studio.ours): the same columns behind two walls."""
+    return db.school(me) if me.school_id else db.platform()
+
+
+def _tables(school_id: object) -> tuple[str, str]:
+    return ("studio.avatar", "studio.request") if school_id else ("studio.ours", "studio.ours_request")
+
+
 def _row(c: psycopg.Connection, me: Person, id: UUID) -> dict:
     """Only the own avatars. What belongs to another person is answered like what does not exist."""
-    row = c.execute("select * from studio.avatar where id = %s and maker_id = %s", (id, me.id)).fetchone()
+    row = c.execute(f"select * from {_tables(me.school_id)[0]} where id = %s and maker_id = %s", (id, me.id)).fetchone()
     if not row:
         raise Refused(404, "There is no such avatar.", code="no_avatar")
     return row
@@ -277,13 +288,13 @@ def _one_of_each(clips: list[dict]) -> list[dict]:
 
 def _sync(c: psycopg.Connection, row: dict, a: dict | None) -> None:
     if a and (a["state"], a.get("percent", 0)) != (row["state"], row["percent"]):
-        c.execute("update studio.avatar set state = %s, percent = %s where id = %s", (a["state"], a.get("percent", 0), row["id"]))
+        c.execute(f"update {_tables(row.get('school_id'))[0]} set state = %s, percent = %s where id = %s", (a["state"], a.get("percent", 0), row["id"]))
         row["state"], row["percent"] = a["state"], a.get("percent", 0)
 
 
 def _mine(row: dict, a: dict | None, waiting: bool) -> Mine:
     return Mine(id=row["id"], name=row["name"], language=row["language"], speed=float(row["speed"]), person=row["person"], state=row["state"] if a else row["state"], percent=row["percent"],
-                face=(a or {}).get("face", ""), practice=practice() or (a or {}).get("practice", True), created_at=row["created_at"], waiting=waiting)
+                face=(a or {}).get("face", ""), practice=practice() or (a or {}).get("practice", True), created_at=row["created_at"], waiting=waiting, look=(a or {}).get("look", ""))
 
 
 def _look(t: trainer.Trainer, trainer_id: str) -> dict | None:
@@ -299,9 +310,10 @@ def _look(t: trainer.Trainer, trainer_id: str) -> dict | None:
 def _detail(c: psycopg.Connection, row: dict, there: dict | None, t: trainer.Trainer) -> Detail:
     _sync(c, row, there)
     a = there or {}
-    request = c.execute("select id, place, state, asked_at, answer from studio.request where studio_id = %s order by asked_at desc limit 1", (row["id"],)).fetchone()
+    request = c.execute(f"select id, place, state, asked_at, answer from {_tables(row.get('school_id'))[1]} where studio_id = %s order by asked_at desc limit 1", (row["id"],)).fetchone()
     lessons = []
-    for s in ask("knowledge.sets", c, str(row["avatar_id"]), stand_in=[]) or []:
+    core = row.get("avatar_id")  # an avatar of UAvatar itself has no row in core.avatar: its lessons hang on its name in module 1
+    for s in ask("knowledge.sets", c, str(core or row["trainer_id"]), stand_in=[]) or []:
         try:
             lessons.append(Lessons(**s))
         except (ValidationError, TypeError):  # a set that this page cannot show is left out; the page itself stays
@@ -309,8 +321,8 @@ def _detail(c: psycopg.Connection, row: dict, there: dict | None, t: trainer.Tra
     voice = next((v for v in a.get("voices", []) if v["id"] == a.get("voice")), None)
     progress = a.get("progress") or {}
     return Detail(
-        **_mine(row, there, bool(request and request["state"] == "waiting")).model_dump(), trainer=there is not None, avatar_id=row["avatar_id"],
-        in_use=bool((c.execute("select active from core.avatar where id = %s", (row["avatar_id"],)).fetchone() or {}).get("active")), look=a.get("look", "man"), voice_words=a.get("voice_words", ""),
+        **_mine(row, there, bool(request and request["state"] == "waiting")).model_dump(), trainer=there is not None, avatar_id=core,
+        in_use=bool(core and (c.execute("select active from core.avatar where id = %s", (core,)).fetchone() or {}).get("active")), known_as="" if core else row["trainer_id"], voice_words=a.get("voice_words", ""),
         voice=a.get("voice", ""), first_yes=bool((a.get("yes") or {}).get("first")), consent_at=row["consent_at"], rented=row["rented"],
         seconds_left=progress.get("seconds_left"), working=progress.get("now", []), problem=((a.get("problem") or {}).get("say", "")),
         stopped=words.stopped((a.get("problem") or {}).get("say", "")), photos=[_photo(p) for p in a.get("photos", [])],
@@ -335,16 +347,16 @@ def _came(u: dict) -> Upload:
 
 def _show(me: Person, id: UUID, t: trainer.Trainer | None = None) -> Detail:
     t = t or trainer.door()
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
     a = _look(t, row["trainer_id"])
-    with db.school(me) as c:
+    with _open(me) as c:
         return _detail(c, _row(c, me, id), a, t)
 
 
 def _run(me: Person, id: UUID, what: str, body: dict) -> Detail:
     t = trainer.door()
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
     t.run(row["trainer_id"], what, body)
     return _show(me, id, t)
@@ -359,9 +371,10 @@ def avatars(me: Person = maker()) -> Shelf:
         there, online = {a["id"]: a for a in t.avatars()}, True
     except Refused:
         there, online = {}, False
-    with db.school(me) as c:
-        rows = c.execute("""select a.*, exists (select from studio.request r where r.studio_id = a.id and r.state = 'waiting') as waiting
-                            from studio.avatar a where a.maker_id = %s order by a.created_at desc""", (me.id,)).fetchall()
+    shelf, asked = _tables(me.school_id)
+    with _open(me) as c:
+        rows = c.execute(f"""select a.*, exists (select from {asked} r where r.studio_id = a.id and r.state = 'waiting') as waiting
+                            from {shelf} a where a.maker_id = %s order by a.created_at desc""", (me.id,)).fetchall()
         for row in rows:
             _sync(c, row, there.get(row["trainer_id"]))
         return Shelf(avatars=[_mine(row, there.get(row["trainer_id"]), row["waiting"]) for row in rows], trainer=online, practice=practice() or t.practice)
@@ -391,12 +404,14 @@ def create(name: Annotated[str, Form(min_length=1, max_length=20)], language: An
     t = trainer.door()
     made = t.create(name.strip(), person, look, voice_words.strip(), rented and person == "real", (consent.filename, io.BytesIO(form), kept.kind(form)) if form else None)
     try:
-        with db.school(me) as c:
-            core = c.execute("insert into core.avatar (school_id, name, trainer_id, languages, active) values (%s, %s, %s, %s, false) returning id",
-                             (me.school_id, made["name"], made["id"], [language])).fetchone()["id"]
-            row = c.execute("""insert into studio.avatar (school_id, avatar_id, maker_id, trainer_id, name, language, speed, person, adult, consent_at, rented)
-                               values (%s, %s, %s, %s, %s, %s, %s, %s, true, %s, %s) returning id""",
-                            (me.school_id, core, me.id, made["id"], made["name"], language, speed, person, made["consent"]["at"] if made.get("consent") else None, rented and person == "real")).fetchone()
+        with _open(me) as c:
+            values = {"maker_id": me.id, "trainer_id": made["id"], "name": made["name"], "language": language, "speed": speed, "person": person, "adult": True,
+                      "consent_at": made["consent"]["at"] if made.get("consent") else None, "rented": rented and person == "real"}
+            if me.school_id:
+                core = c.execute("insert into core.avatar (school_id, name, trainer_id, languages, active) values (%s, %s, %s, %s, false) returning id",
+                                 (me.school_id, made["name"], made["id"], [language])).fetchone()["id"]
+                values |= {"school_id": me.school_id, "avatar_id": core}
+            row = c.execute(f"insert into {_tables(me.school_id)[0]} ({', '.join(values)}) values ({', '.join('%s' for _ in values)}) returning id", list(values.values())).fetchone()
             events.audit(c, me, "avatar.made", str(row["id"]), person=person)
             if person == "real":
                 events.audit(c, me, "consent.given", str(row["id"]), rented=rented)
@@ -419,7 +434,7 @@ def avatar(id: UUID, me: Person = maker()) -> Detail:
 def change(id: UUID, new: Change, me: Person = maker()) -> Detail:
     """Name, language, speed and the words about the voice: the person corrects what was stored (PDF 9.3)."""
     t = trainer.door()
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
     there = {k: v.strip() for k, v in (("name", new.name), ("voice_words", new.voice_words)) if v is not None}
     if there.get("name") == "":
@@ -430,12 +445,18 @@ def change(id: UUID, new: Change, me: Person = maker()) -> Detail:
         del there["name"]  # as it was: the language and the speed belong to the school, they are kept also while module 1 does not run
     if there:
         t.change(row["trainer_id"], **there)
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
         name, language, speed = there.get("name", row["name"]), new.language or row["language"], new.speed if new.speed is not None else float(row["speed"])
-        c.execute("update studio.avatar set name = %s, language = %s, speed = %s where id = %s", (name, language, speed, id))
-        c.execute("update core.avatar set name = %s, languages = %s where id = %s", (name, [language], row["avatar_id"]))
+        c.execute(f"update {_tables(me.school_id)[0]} set name = %s, language = %s, speed = %s where id = %s", (name, language, speed, id))
+        if me.school_id:
+            c.execute("update core.avatar set name = %s, languages = %s where id = %s", (name, [language], row["avatar_id"]))
     return _show(me, id, t)
+
+
+def _of(school_id: object):
+    """The connection of an avatar's school, or UAvatar's own for an avatar of UAvatar."""
+    return db.school_by_id(school_id) if school_id else db.platform()
 
 
 def _erase(row: dict, t: trainer.Trainer, me: Person) -> None:
@@ -446,11 +467,12 @@ def _erase(row: dict, t: trainer.Trainer, me: Person) -> None:
     except Refused as e:
         if e.status != 404:  # 404: module 1 has nothing of it any more
             raise
-    with db.school_by_id(row["school_id"]) as c:
-        c.execute("delete from studio.avatar where id = %s", (row["id"],))
+    with _of(row.get("school_id")) as c:
+        c.execute(f"delete from {_tables(row.get('school_id'))[0]} where id = %s", (row["id"],))
         try:
             with c.transaction():
-                c.execute("delete from core.avatar where id = %s", (row["avatar_id"],))
+                if row.get("avatar_id"):
+                    c.execute("delete from core.avatar where id = %s", (row["avatar_id"],))
         except psycopg.errors.ForeignKeyViolation:  # another module still points to it: it stays, without a name, and can never be used
             c.execute("update core.avatar set active = false, name = '-' where id = %s", (row["avatar_id"],))
         ask("knowledge.forget_avatar", c, row["trainer_id"], by="UAvatar" if me.is_a("platform_admin") else me.name, person_id=me.id, ref=str(row["id"]), stand_in=0)
@@ -461,12 +483,12 @@ def _erase(row: dict, t: trainer.Trainer, me: Person) -> None:
 def delete(id: UUID, gone: Gone, me: Person = maker()) -> None:
     """Everything of it goes: in module 1 the photos, the signed form, every picture, voice and clip; here its rows. With the name typed by the maker."""
     t = trainer.door()
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
     if gone.name.strip() != row["name"]:
         raise Refused(409, "This is not the name of the avatar. Type it exactly, then everything of it is deleted.", code="wrong_name")
     _erase(row, t, me)
-    with db.school(me) as c:
+    with _open(me) as c:
         events.audit(c, me, "consent.withdrawn" if gone.why == "consent_withdrawn" else "avatar.deleted", str(id), person=row["person"])
 
 
@@ -477,7 +499,7 @@ def photos(id: UUID, files: Annotated[list[UploadFile], File()], me: Person = ma
     if not 1 <= len(files) <= MOST_PHOTOS:
         raise Refused(413, f"Please send 1 to {MOST_PHOTOS} photos at once.", code="too_many_pictures")
     t = trainer.door()
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
     refused: dict[int, Upload] = {}
     for i, f in enumerate(files):
@@ -503,7 +525,7 @@ def practice_photos(id: UUID, me: Person = maker()) -> list[Upload]:
     if not practice():
         raise Refused(404, "There is no such call.", code="no_call")
     t = trainer.door()
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
     sample = next((a for a in t.avatars() if a.get("example")), None)
     if not sample:
@@ -522,7 +544,7 @@ def practice_photos(id: UUID, me: Person = maker()) -> list[Upload]:
 @router.delete("/avatars/{id}/photos/{photo}")
 def delete_photo(id: UUID, photo: Annotated[str, Field(pattern=r"^[\w-]{1,40}$")], me: Person = maker()) -> Detail:
     t = trainer.door()
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
     t.delete_photo(row["trainer_id"], photo)
     return _show(me, id, t)
@@ -536,7 +558,7 @@ class Place(BaseModel):
 def move_photo(id: UUID, photo: Annotated[str, Field(pattern=r"^[\w-]{1,40}$")], to: Place, me: Person = maker()) -> Detail:
     """The maker says what a photo shows, when the program was not sure. Module 1 checks it again for that place."""
     t = trainer.door()
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
     t.move_photo(row["trainer_id"], photo, to.place)
     return _show(me, id, t)
@@ -570,7 +592,7 @@ def again(id: UUID, part: Again, me: Person = maker()) -> Detail:
 def finish(id: UUID, me: Person = maker()) -> Detail:
     """The maker has looked and listened: every part is good, and the avatar is ready."""
     t = trainer.door()
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
     a = t.avatar(row["trainer_id"])
     if a["state"] != "second_yes":
@@ -595,22 +617,26 @@ def go_on(id: UUID, me: Person = maker()) -> Detail:
 @router.post("/avatars/{id}/request")
 def request(id: UUID, wanted: Ask, me: Person = maker()) -> Detail:
     """A real training on a rented GPU. It costs money, so it waits for the yes of UAvatar's admin. Nothing is rented or charged before."""
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
-        if c.execute("select id from studio.request where studio_id = %s and state = 'waiting'", (id,)).fetchone():
+        table = _tables(me.school_id)[1]
+        if c.execute(f"select id from {table} where studio_id = %s and state = 'waiting'", (id,)).fetchone():
             raise Refused(409, "A request for this avatar is waiting already.", code="request_waiting")
         if row["person"] == "real" and not row["rented"]:
             raise Refused(409, "The signed form does not allow rented machines to get the photos.", code="not_rented")
-        c.execute("insert into studio.request (school_id, studio_id, asked_by, place) values (%s, %s, %s, %s)", (me.school_id, id, me.id, wanted.place))
+        if me.school_id:
+            c.execute("insert into studio.request (school_id, studio_id, asked_by, place) values (%s, %s, %s, %s)", (me.school_id, id, me.id, wanted.place))
+        else:
+            c.execute("insert into studio.ours_request (studio_id, asked_by, place) values (%s, %s, %s)", (id, me.id, wanted.place))
         events.audit(c, me, "training.asked", str(id), place=wanted.place)
     return _show(me, id)
 
 
 @router.delete("/avatars/{id}/request")
 def withdraw(id: UUID, me: Person = maker()) -> Detail:
-    with db.school(me) as c:
+    with _open(me) as c:
         _row(c, me, id)
-        if not c.execute("update studio.request set state = 'withdrawn', answered_at = now() where studio_id = %s and state = 'waiting'", (id,)).rowcount:
+        if not c.execute(f"update {_tables(me.school_id)[1]} set state = 'withdrawn', answered_at = now() where studio_id = %s and state = 'waiting'", (id,)).rowcount:
             raise Refused(404, "No request is waiting.", code="no_request")
     return _show(me, id)
 
@@ -620,7 +646,7 @@ def file(id: UUID, path: str, me: Person = maker(), range: Annotated[str, Header
     """A picture, sound or clip of the own avatar, with ranges for a video. Never the signed form."""
     if not FILES.match(path) or ".." in path:
         raise Refused(404, "This file does not exist.", code="no_file")
-    with db.school(me) as c:
+    with _open(me) as c:
         row = _row(c, me, id)
     status, headers, pieces = trainer.door().file(row["trainer_id"], path, range)
     return StreamingResponse(pieces, status_code=status, headers={k: v for k, v in headers.items() if k.lower() != "content-type"} | {"Cache-Control": "private, no-store"},
@@ -686,25 +712,35 @@ def example_file(path: str, me: Person = maker(), range: Annotated[str, Header()
 
 # --- UAvatar's admin: the requests for a rented GPU, and an avatar that must go ---
 def _schools() -> list[dict]:
+    """Every school, and UAvatar itself (id None) for the avatars of its own people."""
     with db.platform() as c:
-        return c.execute("select id, name from core.school order by name").fetchall()
+        return [*c.execute("select id, name from core.school order by name").fetchall(), {"id": None, "name": "UAvatar"}]
 
 
 def _audit(c: psycopg.Connection, school_id: object, me: Person, what: str, target: str, **detail: object) -> None:
-    """The log of that school, written by UAvatar's admin, who belongs to no school."""
+    """The log of that school, written by UAvatar's admin, who belongs to no school; for an avatar of UAvatar itself the log of UAvatar."""
+    if not school_id:
+        events.audit(c, me, what, target, **detail)
+        return
     c.execute("insert into core.audit (school_id, person_id, what, target, detail, n, before_hash, hash) values (%s, %s, %s, %s, %s::jsonb, 0, '', '')",
               (school_id, me.id, what, target, json.dumps(detail)))
 
 
-WAITING = """select r.id, r.school_id, r.studio_id, a.name as avatar, p.shown_name as person, r.place, r.asked_at, a.person as who, a.consent_at, a.rented, a.trainer_id
-             from studio.request r join studio.avatar a on a.id = r.studio_id join core.person p on p.id = r.asked_by where r.state = 'waiting'"""
+WAITING = """select r.id, {school}, r.studio_id, a.name as avatar, coalesce(p.shown_name, '') as person, r.place, r.asked_at, a.person as who, a.consent_at, a.rented, a.trainer_id
+             from {asked} r join {avatar} a on a.id = r.studio_id left join {person} p on p.id = r.asked_by where r.state = 'waiting'"""
+
+
+def _people(school_id: object) -> str:
+    return "core.person" if school_id else "core.platform_person"
 
 
 def _waiting(id: UUID | None = None) -> list[tuple[dict, str]]:
     found = []
     for school in _schools():
-        with db.school_by_id(school["id"]) as c:
-            found += [(r, school["name"]) for r in c.execute(WAITING + (" and r.id = %s" if id else "") + " order by r.asked_at", (id,) if id else ()).fetchall()]
+        avatar, asked = _tables(school["id"])
+        sql = WAITING.format(school="r.school_id as school_id" if school["id"] else "null::uuid as school_id", asked=asked, avatar=avatar, person=_people(school["id"]))
+        with _of(school["id"]) as c:
+            found += [(r, school["name"]) for r in c.execute(sql + (" and r.id = %s" if id else "") + " order by r.asked_at", (id,) if id else ()).fetchall()]
     return found
 
 
@@ -756,20 +792,21 @@ def answer(id: UUID, said: Answer, me: Person = need("platform_admin")) -> Queue
     queued = _queued(r, school, t)
     if not queued.trainer:  # a yes needs the look at the pictures, and a no deletes them in module 1: neither is noted while it cannot be done
         raise Refused(503, "The avatar trainer (module 1) does not answer: the pictures cannot be looked at or deleted now.", "Answer when it runs again.", code="no_trainer")
-    with db.school_by_id(r["school_id"]) as c:
-        c.execute("update studio.request set state = %s, answer = %s, answered_at = now() where id = %s", ("yes" if said.yes else "no", said.say.strip(), id))
-        _audit(c, r["school_id"], me, "training.answered", str(id), yes=said.yes, checked=said.checked)
+    home = r["school_id"]
+    with _of(home) as c:
+        c.execute(f"update {_tables(home)[1]} set state = %s, answer = %s, answered_at = now() where id = %s", ("yes" if said.yes else "no", said.say.strip(), id))
+        _audit(c, home, me, "training.answered", str(id), yes=said.yes, checked=said.checked)
     if not said.yes:
-        row = _by_id(r["school_id"], r["studio_id"])
+        row = _by_id(home, r["studio_id"])
         _erase(row, t, me)
-        with db.school_by_id(r["school_id"]) as c:
-            _audit(c, r["school_id"], me, "avatar.deleted", str(r["studio_id"]), person=r["who"], by="uavatar", why="training refused")
+        with _of(home) as c:
+            _audit(c, home, me, "avatar.deleted", str(r["studio_id"]), person=r["who"], by="uavatar", why="training refused")
     return queued
 
 
 def _by_id(school_id: object, studio_id: object) -> dict:
-    with db.school_by_id(school_id) as c:
-        row = c.execute("select * from studio.avatar where id = %s", (studio_id,)).fetchone()
+    with _of(school_id) as c:
+        row = c.execute(f"select * from {_tables(school_id)[0]} where id = %s", (studio_id,)).fetchone()
     if not row:
         raise Refused(404, "There is no such avatar.", code="no_avatar")
     return row
@@ -780,9 +817,9 @@ def everyone(me: Person = need("platform_admin")) -> list[Everyone]:
     """Every avatar made in the studio, of every school: only its name, its maker and its state. For a person who withdraws the consent and asks UAvatar."""
     found = []
     for school in _schools():
-        with db.school_by_id(school["id"]) as c:
-            found += [Everyone(**r, school=school["name"]) for r in c.execute("""select a.id, a.name as avatar, p.shown_name as maker, a.person as who, a.state, a.created_at as made_at
-                      from studio.avatar a join core.person p on p.id = a.maker_id order by a.created_at""").fetchall()]
+        with _of(school["id"]) as c:
+            found += [Everyone(**r, school=school["name"]) for r in c.execute(f"""select a.id, a.name as avatar, coalesce(p.shown_name, '') as maker, a.person as who, a.state, a.created_at as made_at
+                      from {_tables(school["id"])[0]} a left join {_people(school["id"])} p on p.id = a.maker_id order by a.created_at""").fetchall()]
     return found
 
 
@@ -790,8 +827,8 @@ def everyone(me: Person = need("platform_admin")) -> list[Everyone]:
 def erase(id: UUID, gone: Erase, me: Person = need("platform_admin")) -> None:
     """UAvatar's admin deletes an avatar of any school with all its files, when the person in the pictures withdraws the consent. With the name typed; written into that school's log."""
     for school in _schools():
-        with db.school_by_id(school["id"]) as c:
-            row = c.execute("select * from studio.avatar where id = %s", (id,)).fetchone()
+        with _of(school["id"]) as c:
+            row = c.execute(f"select * from {_tables(school['id'])[0]} where id = %s", (id,)).fetchone()
         if row:
             break
     else:
@@ -799,5 +836,5 @@ def erase(id: UUID, gone: Erase, me: Person = need("platform_admin")) -> None:
     if gone.name.strip() != row["name"]:
         raise Refused(409, "This is not the name of the avatar. Type it exactly, then everything of it is deleted.", code="wrong_name")
     _erase(row, trainer.door(), me)
-    with db.school_by_id(row["school_id"]) as c:
-        _audit(c, row["school_id"], me, "consent.withdrawn" if gone.why == "consent_withdrawn" else "avatar.deleted", str(id), person=row["person"], by="uavatar", say=gone.say.strip())
+    with _of(row.get("school_id")) as c:
+        _audit(c, row.get("school_id"), me, "consent.withdrawn" if gone.why == "consent_withdrawn" else "avatar.deleted", str(id), person=row["person"], by="uavatar", say=gone.say.strip())

@@ -47,9 +47,8 @@
 }
 /* On paper: only the table or the guide, all chosen lines (Done.tsx), no heading alone at the foot of a page, no line of the table torn in two. */
 @media print {
-  .ks-app:has(.acc) :is(.ks-header, .ks-menu, .ks-head__do, .ks-tabs__row, .ks-skip, .acc-find, .ks-pager, .ks-messages, .acc-screen) { display: none !important; }
-  .ks-app:has(.acc), .acc, .acc-guide { display: block; }
-  .ks-app:has(.acc) .ks-main { max-width: none; padding: 0; }
+  body:has(.acc) :is(.ks-header, .ks-head__do, .ks-tabs__row, .ks-skip, .acc-find, .ks-pager, .ks-messages, .acc-screen) { display: none !important; }
+  .acc, .acc-guide { display: block; }
   .acc > * + *, .acc-guide > * + * { margin-block-start: 4mm; }
   .acc { padding-inline: 1px; } /* the line at the edge of the table stays on the paper */
   .acc-facts { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } /* all tiles in one row */

@@ -25,9 +25,10 @@ from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import port, practice
 
-from . import guard
+from . import agreed, guard
 
 router = APIRouter()
+router.include_router(agreed.router)
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
 FACTOR_ROLES = frozenset({"teacher", "school_admin", "platform_admin"})  # PDF 9.1: whoever works for a school or for UAvatar signs in with a second factor
 LIFE = {"in": timedelta(hours=12), "factor": timedelta(minutes=5), "enrol": timedelta(minutes=15)}
@@ -260,6 +261,8 @@ class Ways(BaseModel):
     practice: bool
     shortest: int
     factor_for: list[str]
+    idle_hours: int  # not used for so long: signed out
+    longest_hours: int  # signed out after so long in any case
     people: list[Practising]  # only on a PC
 
 
@@ -284,7 +287,7 @@ def practising() -> list[Practising]:
 @router.get("/ways", openapi_extra=OPEN)
 def ways() -> Ways:
     """For the page of the sign-in: is this a PC with practice people, and what does a password need."""
-    return Ways(practice=practice(), shortest=guard.SHORTEST, factor_for=sorted(FACTOR_ROLES), people=practising())
+    return Ways(practice=practice(), shortest=guard.SHORTEST, factor_for=sorted(FACTOR_ROLES), idle_hours=IDLE // timedelta(hours=1), longest_hours=LIFE["in"] // timedelta(hours=1), people=practising())
 
 
 @router.post("/sign-in", openapi_extra=OPEN)
@@ -519,6 +522,43 @@ def office(me: Person = need("school_admin")) -> list[Row]:
                             from core.person p join core.role r on r.person_id = p.id left join people.secret s on s.person_id = p.id
                             where p.left_on is null group by p.id, s.id order by p.kind desc, p.given_name, p.family_name""").fetchall()
     return [Row(**r, factor_needed=bool(set(r["roles"]) & FACTOR_ROLES) or r["kind"] == "staff") for r in rows]
+
+
+class Locked(BaseModel):
+    id: UUID
+    name: str
+    kind: str
+    wait: int  # seconds until the next try
+
+
+def _keys(a: Account) -> list[str]:
+    """Every name under which the tries of this person are counted: his ID, his e-mail, and the second step."""
+    return [login_key(k) for k in (a.uid, a.email) if k] + [guard.keyed("factor", a.id)]
+
+
+def locked(me: Person) -> list[Locked]:
+    """Who of the school has to wait now after too many wrong tries. Nearly always nobody, and then no list of people is read."""
+    with db.door() as c:
+        tried = {r["login"] for r in c.execute("""select login from people.attempt where not ok and at > now() - interval '15 minutes' group by login""").fetchall()}
+        mine = [a for a in _school(c, "p.school_id = %s", me.school_id) if tried & set(_keys(a))] if tried else []
+        found = [(a, max(wait(c, login_key(a.uid), "", [a]), wait(c, guard.keyed("factor", a.id), ""))) for a in mine]
+    return [Locked(id=a.id, name=a.name, kind=a.kind, wait=seconds) for a, seconds in found if seconds]
+
+
+@router.get("/locked")
+def locked_out(me: Person = need("school_admin")) -> list[Locked]:
+    return locked(me)
+
+
+@router.post("/accounts/{id}/unlock", status_code=204)
+def unlock(id: UUID, me: Person = need("school_admin")) -> None:
+    """The office knows who stands before it: the wrong tries are forgotten and he can try again at once. The password stays as it is."""
+    with db.door() as c:
+        a = account(c, str(id), me.school_id)
+        if not a or a.school_id != me.school_id:
+            raise Refused(404, "There is no such person.", code="no_person")
+        c.execute("delete from people.attempt where not ok and at > now() - interval '15 minutes' and (person_id = %s or login = any(%s))", (a.id, _keys(a)))
+    logged(me, "people.unlocked", a.uid)
 
 
 class Card(BaseModel):

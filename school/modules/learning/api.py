@@ -700,7 +700,10 @@ def answer(id: UUID, new: AnswerIn, me: Person = need("student")) -> Saved:
         if isinstance(found, Saved):
             return found
         quiz, item, _turn, given = found
+        proposes = ask("safety.may", c, "marks", stand_in=True)
     machine = judged(item["kind"], item["body"], item["key"], given, item["marks"], new.language or quiz["language"], who=me.school_id)
+    if machine.how == "rubric" and not proposes:  # the school wants no marks proposed by the AI: the teacher reads the text and gives them
+        machine = mark.Judged(mark.two(0), machine.out_of, None, "nobody", {"found": [], "missing": []})
     with db.school(me) as c:
         found = answerable(c, me, id, new)  # again: what changed while it was calculated (closed, answered on another device) counts
         if isinstance(found, Saved):

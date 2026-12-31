@@ -4,7 +4,7 @@
  * on a second device it is there by itself; with it every main page still passes axe and nothing is wider than the screen; signing out wipes it;
  * the teacher sees it on "Help in my classes"; in a running class the captions come as the student set them, and the big screen has the button in a corner;
  * a slow, a broken and a missing answer of the service lose nothing and promise nothing; what one person chose never reaches the next one;
- * simple mode shows fewer things and simpler words on the start page, in the class and in a quiz; a quiz that runs gets the time chosen a moment ago.
+ * simple mode shows fewer things and simpler words in the class and in a quiz; a quiz that runs gets the time chosen a moment ago.
  *
  *   node scripts/school/access.mjs [folder for pictures] [parts, for example 7,8]
  */
@@ -14,6 +14,7 @@ import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { goTo, helpButton, INSIDE, MENU, OUTSIDE, signOut } from "./frame.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), repo = join(here, "../../..");
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -52,7 +53,7 @@ async function open(who, path, { language = "en", viewport = COMPUTER, before } 
   await before?.(page);
   page.on("pageerror", (e) => check(false, `no mistake in the page: ${e.message}`));
   await page.goto(`${BASE}#${path}`);
-  await page.waitForSelector(".ks-header, main");
+  await page.waitForSelector(`${INSIDE}, main`);
   return { page, context };
 }
 const ask = (page, path, method = "GET", body, who) =>
@@ -83,7 +84,7 @@ async function axe(page, where) {
   check(!violations.length, `${where}: no fault of WCAG 2.2 AA that axe finds${violations.length ? `: ${violations.map((v) => `${v.id} (${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")})`).join("; ")}` : ""}`);
   const wide = await page.evaluate((w) => document.documentElement.scrollWidth - w, page.viewportSize().width); // not innerWidth: a phone zooms out until a page that is too wide fits
   check(wide <= 0, `${where}: nothing wider than the screen (${wide} px)`);
-  const over = await page.evaluate(() => [...document.querySelectorAll(".ks-menu a")].filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent.trim()));
+  const over = await page.evaluate(() => [...document.querySelectorAll(".sf-side nav a, .sf-nav a")].filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent.trim()));
   check(!over.length, `${where}: every entry of the menu fits its place${over.length ? `: ${over.join(", ")}` : ""}`);
 }
 
@@ -94,9 +95,9 @@ if (part(1)) {
   const { page, context } = await open(STUDENT, "/classroom/lessons");
   await ask(page, "/access/mine", "DELETE");
   await page.reload();
-  const button = page.locator(".ks-header .ac-button");
+  const button = await helpButton(page);
   await button.waitFor({ timeout: LONG }).catch(() => undefined);
-  check(await button.isVisible(), "the button is in the header of a class page");
+  check(await button.isVisible(), "the button is in the panel of the person on a class page");
   await button.click();
   const dialog = page.getByRole("dialog", { name: "Accessibility" });
   check(await dialog.isVisible(), "it opens a dialog with its name");
@@ -113,11 +114,13 @@ if (part(1)) {
   await picture(page, "1-dialog-chosen");
   await dialog.getByRole("button", { name: "Done" }).click();
   check(!(await dialog.isVisible()), "Done closes it");
-  check(await page.evaluate(() => document.activeElement?.classList.contains("ac-button")), "the focus is back on the button");
+  check(await until(page, () => document.activeElement?.classList.contains("sf-tool--me")), "the panel is closed too and the focus is back on the button of the person");
   const kept = await ask(page, "/access/mine");
   check(kept.saved && kept.settings.text_size === 2 && kept.settings.contrast && kept.settings.more_time === 2 && kept.settings.simple, "the service keeps it for him");
   await page.keyboard.press("Enter");
-  check(await dialog.isVisible(), "the keyboard alone opens it again (Enter on the button)");
+  await button.focus();
+  await page.keyboard.press("Enter");
+  check(await dialog.isVisible(), "the keyboard alone opens it again (Enter on both buttons)");
   await page.keyboard.press("Escape");
   check(!(await dialog.isVisible()), "Esc closes it");
   await context.close();
@@ -138,8 +141,8 @@ if (part(2)) {
   await page.reload();
   check((await html(page)).textSize === "2", "a reload keeps it");
   // signing out: the next person on this computer starts plain
-  await page.getByRole("button", { name: /Sign out/ }).click();
-  await page.waitForSelector(".ks-app--plain");
+  await signOut(page);
+  await page.waitForSelector(OUTSIDE);
   await page.waitForTimeout(300);
   check(!("textSize" in (await html(page))), "signed out: his help is wiped from this computer");
   check(await page.evaluate(() => ![...Object.entries(localStorage), ...Object.entries(sessionStorage)].some(([k]) => k.startsWith("uav-school-access"))), "and no copy of it is left in the browser");
@@ -152,7 +155,7 @@ if (part(2)) {
   check(await page.evaluate((w) => { const stage = document.querySelector(".ac-stage"); return !!stage && stage.getBoundingClientRect().right <= w; }, PHONE.width), "/access on a phone: the preview stays inside the screen");
   await axe(page, "/access on a phone with 200 % text");
   await picture(page, "3-phone-large");
-  await page.locator(".ks-header .ac-button").click();
+  await (await helpButton(page)).click();
   const box = await page.locator("dialog[open]").boundingBox();
   check(box && box.x >= 0 && box.x + box.width <= PHONE.width, `the dialog on a phone with 200 % text stays inside the screen (${Math.round(box?.x)} to ${Math.round(box?.x + box?.width)} of ${PHONE.width})`);
   check(await page.locator("dialog[open] .ac-kept").isVisible() && await page.locator("dialog[open]").getByRole("button", { name: "Done" }).isVisible(), "whether it is kept, and Done, stand in sight without scrolling");
@@ -177,7 +180,7 @@ if (part(3)) {
 if (part(3)) {
   const { page, context } = await open("admin@haifa", "/access/students");
   check(await page.getByText("You do not have the right for this page.").waitFor({ timeout: LONG }).then(() => true, () => false), "the office gets no right for the page");
-  check(!(await page.locator(".ks-menu").innerText()).includes("Help in my classes"), "and no entry in the menu");
+  check(!(await page.locator(MENU).allInnerTexts()).includes("Help in my classes"), "and no entry in the menu");
   await context.close();
 }
 
@@ -227,7 +230,7 @@ if (part(4)) {
 // 5. Hebrew and Arabic: the dialog from right to left.
 for (const language of part(5) ? ["he", "ar"] : []) {
   const { page, context } = await open("student1@haifa", "/classroom/lessons", { language, viewport: language === "ar" ? PHONE : COMPUTER });
-  await page.locator(".ks-header .ac-button").click();
+  await (await helpButton(page)).click();
   const dialog = page.getByRole("dialog");
   check(await dialog.isVisible(), `${language}: the dialog opens`);
   await axe(page, `${language}: the dialog`);
@@ -235,14 +238,14 @@ for (const language of part(5) ? ["he", "ar"] : []) {
   await context.close();
 }
 
-// 6. The show, in Cedar Hill on a large screen: student1@cedar opens Accessibility in the menu, takes 200 % and high contrast,
+// 6. The show, in Cedar Hill on a large screen: student1@cedar opens the page Accessibility, takes 200 % and high contrast,
 //    and the class of module 2 has it at once: large, in contrast, with his captions. Then /access in Hebrew and Arabic, and what teacher@cedar sees.
 if (part(6)) {
   const BIG = { width: 1920, height: 1080 };
   const { page, context } = await open("student1@cedar", "/", { viewport: BIG });
   await ask(page, "/access/mine", "DELETE");
   await page.reload();
-  await page.locator(".ks-menu a", { hasText: "Accessibility" }).first().click();
+  await goTo(page, "/access");
   const panel = page.locator(".ac-panel");
   await panel.waitFor({ timeout: LONG });
   await panel.getByRole("radio", { name: "200%" }).first().check();
@@ -301,6 +304,7 @@ if (part(7)) {
   });
   await other(page, "student8@haifa", "DELETE");
   await other(page, "student8@haifa", "PATCH", { contrast: true }); // chosen on another device before
+  sent.length = 0; // that one was ours, not the page's
   await page.locator(".ac-panel").getByRole("radio", { name: "150%" }).first().check();
   check((await html(page)).textSize === "1.5", "a choice before the first answer of the service: on the page at once");
   check(!(await status(page)).includes("Kept"), `and it does not say that it is kept: "${await status(page)}"`);
@@ -345,7 +349,7 @@ if (part(8)) {
   const { page, context } = await open("", "/");
   await other(page, "student1@bergen", "DELETE");
   await other(page, "student2@bergen", "DELETE");
-  await page.locator(".ks-header .ac-button").click();
+  await (await helpButton(page)).click();
   const dialog = page.locator("dialog[open]");
   await dialog.getByRole("radio", { name: "150%" }).first().check();
   check((await status(page)).includes("Sign in to keep it"), `the sign-in page says what happens with it: "${await status(page)}"`);
@@ -355,13 +359,13 @@ if (part(8)) {
     await page.evaluate((n) => sessionStorage.setItem("uav-school-stand-in", n), who);
     await page.goto(`${BASE}#/access`);
     await page.reload();
-    await page.locator(".ks-menu").waitFor({ timeout: LONG });
+    await page.locator(INSIDE).waitFor({ timeout: LONG });
   };
   await signIn("student1@bergen");
   check(await until(page, () => document.querySelector(".ac-kept")?.textContent.includes("Kept")), "he signs in: what he chose on the sign-in page is kept with him");
   check((await other(page, "student1@bergen", "GET")).settings.text_size === 1.5, "the service has it");
-  await page.getByRole("button", { name: /Sign out/ }).click();
-  await page.waitForSelector(".ks-app--plain");
+  await signOut(page);
+  await page.waitForSelector(OUTSIDE);
   check(await until(page, () => !("textSize" in document.documentElement.dataset)), "he signs out: the sign-in page is plain");
   await signIn("student2@bergen");
   await page.waitForTimeout(700);
@@ -377,7 +381,7 @@ if (part(8)) {
   await context.close();
 }
 
-// 9. Simple mode where a student is every day: fewer things and simpler words on the start page, in the class and in a quiz, in three languages.
+// 9. Simple mode where a student is every day: fewer things and simpler words in the class and in a quiz, in three languages. The start page is short for everybody.
 if (part(9)) {
   const T = "teacher@haifa", S = "student8@haifa";
   const { page: teacher, context: t } = await open(T, "/classroom");
@@ -387,13 +391,13 @@ if (part(9)) {
   const choices = await ask(teacher, "/learning/choices"), bank = await ask(teacher, "/learning/questions?language=en&state=approved");
   const quiz = await ask(teacher, "/learning/quizzes", "POST", { class_id: choices.classes.find((k) => k.id === group.id).id, title: "Simple mode, tried", place: "home", minutes: 10, question_ids: bank.slice(0, 3).map((q) => q.id) });
   await ask(teacher, `/learning/quizzes/${quiz.id}/do`, "POST", { what: "open" });
-  const words = { en: ["Here is your day.", "Write your question", "I am done"], he: ["זה היום שלכם.", "כותבים שאלה", "סיימתי"], ar: ["هذا يومك.", "اكتب سؤالك", "انتهيت"] };
-  const seen = (page) => page.evaluate(() => ({ words: document.querySelector("#content").innerText.split(/\s+/).length, menu: document.querySelectorAll(".ks-menu a").length }));
+  const words = { en: ["Write your question", "I am done"], he: ["כותבים שאלה", "סיימתי"], ar: ["اكتب سؤالك", "انتهيت"] };
+  const seen = (page) => page.evaluate(() => ({ words: document.querySelector("#content").innerText.split(/\s+/).length }));
   for (const language of ["en", "he", "ar"]) {
     const { page, context } = await open(S, "/", { language });
     await ask(page, `/classroom/sessions/${session.id}/enter`, "POST");
     await ask(page, `/learning/quizzes/${quiz.id}/start`, "POST");
-    for (const [i, path] of ["/", `/classroom/class/${session.id}`, `/learning/play/${quiz.id}`].entries()) {
+    for (const [i, path] of [`/classroom/class/${session.id}`, `/learning/play/${quiz.id}`].entries()) {
       const count = [];
       for (const simple of [false, true]) {
         await other(page, S, "PATCH", { simple });
@@ -405,18 +409,12 @@ if (part(9)) {
         count.push(await seen(page));
         if (simple) {
           const text = await page.locator("#content").innerText();
-          check(text.includes(words[language][i]), `${language} ${["start page", "class", "quiz"][i]}: simpler words ("${words[language][i]}")`);
-          await axe(page, `${language} ${["start page", "class", "quiz"][i]} in simple mode`);
-          await picture(page, `11-simple-${["start", "class", "quiz"][i]}-${language}`);
+          check(text.includes(words[language][i]), `${language} ${["class", "quiz"][i]}: simpler words ("${words[language][i]}")`);
+          await axe(page, `${language} ${["class", "quiz"][i]} in simple mode`);
+          await picture(page, `11-simple-${["class", "quiz"][i]}-${language}`);
         }
       }
-      check(count[1].menu < count[0].menu && count[1].words < count[0].words, `${language} ${["start page", "class", "quiz"][i]}: fewer things: ${count[0].menu} entries and ${count[0].words} words become ${count[1].menu} and ${count[1].words}`);
-    }
-    if (language === "en") {
-      const more = page.locator(".ks-menu__more");
-      await more.focus();
-      await page.keyboard.press("Enter");
-      check((await more.getAttribute("aria-expanded")) === "true" && (await page.locator(".ks-menu a", { hasText: "Languages" }).isVisible()), "the rest of the menu is one click away, also with the keyboard");
+      check(count[1].words < count[0].words, `${language} ${["class", "quiz"][i]}: fewer things: ${count[0].words} words become ${count[1].words}`);
     }
     await other(page, S, "DELETE");
     await context.close();
@@ -434,7 +432,7 @@ if (part(9)) {
   const clock = page.locator(".ln-time");
   await clock.waitFor({ timeout: LONG });
   check(/^(9|10) minutes left/.test(await clock.innerText()), `a quiz of 10 minutes: "${await clock.innerText()}"`);
-  await page.locator(".ks-header .ac-button").click();
+  await (await helpButton(page)).click();
   const dialog = page.locator("dialog[open]");
   await dialog.getByRole("radio", { name: "20 minutes instead of 10" }).check();
   check(await until(page, () => /^(19|20) minutes left/.test(document.querySelector(".ln-time")?.innerText ?? "")), `double time while it runs: "${await clock.innerText()}"`);
@@ -446,7 +444,7 @@ if (part(9)) {
   await page.getByRole("button", { name: "Read aloud" }).click();
   check((await page.evaluate(() => window.said.join())) === "0.7", "slow reading aloud: the question is read at 0.7 of the speed");
   await page.goto(`${BASE}#/learning/mine`);
-  check(await page.locator(".ln-quiz", { hasText: "Simple mode, tried" }).getByText("no time limit for you").waitFor({ timeout: LONG }).then(() => true, () => false), "the list of his quizzes says it too");
+  check(await page.locator(".ln-quiz", { hasText: "Simple mode, tried" }).getByText("no time limit for you").first().waitFor({ timeout: LONG }).then(() => true, () => false), "the list of his quizzes says it too");
   await other(page, S, "DELETE");
   await context.close();
   await ask(teacher, `/learning/quizzes/${quiz.id}/do`, "POST", { what: "close" });

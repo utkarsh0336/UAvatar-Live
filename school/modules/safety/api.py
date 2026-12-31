@@ -10,6 +10,8 @@
     POST /safety/clean-up     the yes to exactly that look: now it is deleted, with an entry in the log
     GET  /safety/map          what we store, for everybody who signs in (PDF 9.3: privacy notices for students and teachers)
 
+What the AI may do in a school, what parents ask for, and incidents: care.py.
+
 Who (PDF 2.3, 2.4, 9.4: the school owns its data and controls access to it): the office of a school its own school; UAvatar's admin, on a server only with his second
 factor, what belongs to UAvatar itself: its own log, the tries to sign in, the sessions. Neither sees the other's. Everybody else is refused, call by call.
 """
@@ -20,7 +22,7 @@ import io
 import re
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta, tzinfo
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Query
@@ -32,9 +34,10 @@ from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import practice
 
-from . import datamap, keeping, logbook, words
+from . import care, datamap, keeping, logbook, words
 
 router = APIRouter()
+router.include_router(care.router)
 people.NO_RIGHT.append(logbook.count_refused)
 
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
@@ -97,10 +100,10 @@ class Log(BaseModel):
 
 
 def filters(module: str = Query("", max_length=40), what: str = Query("", max_length=80), who: str = Query("", max_length=120), text: str = Query("", max_length=200),
-            since: date | None = None, until: date | None = None) -> logbook.Filters:
+            since: date | None = None, until: date | None = None, group: Literal["", "seen", "signins", "rights", "changes"] = "") -> logbook.Filters:
     if "\x00" in module + what + who + text:  # PostgreSQL keeps no NUL byte in a text: say so instead of failing
         raise Refused(422, "A filter holds a sign that cannot be searched for.", code="wrong_input")
-    return logbook.Filters(module, what, who, text, since, min(until, date(9000, 1, 1)) if until else None)
+    return logbook.Filters(module, what, who, text, since, min(until, date(9000, 1, 1)) if until else None, group)
 
 
 def _about(language: str, r: dict) -> str:

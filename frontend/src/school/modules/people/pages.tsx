@@ -1,98 +1,12 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState } from "react";
 import { call, leaving, Refused, standIn, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Dialog, Notice, PageHead, Pill, Select, Table, TextInput, Wrong } from "../../kit/ui";
-import { cardLink, CodeField, fields, isRefused, Login, Password, Printout, Qr, SpareCodes } from "./parts";
+import { MyAccount } from "./Mine";
+import { cardLink, Login, Printout, Qr } from "./parts";
 
-/** Module 3, task 3.2: my own sign-in, and for the office who can sign in, with cards and invitations. */
-interface Mine {
-  login: string;
-  uid: string;
-  factor_needed: boolean;
-  factor_on: boolean;
-  spare_left: number;
-  password_at: string | null;
-  signed_in_at: string | null;
-  stand_in: boolean;
-}
-
-function MySignIn({ me }: { me: Me }) {
-  const { t, date } = useTexts();
-  const { data, error, again } = useCall<Mine>("/people/mine");
-  const [spare, setSpare] = useState<string[]>();
-  const [saved, setSaved] = useState("");
-  const [wrong, setWrong] = useState<{ form: string; error: Refused }>();
-  const when = (at: string | null) => (at ? date(at, { dateStyle: "medium", timeStyle: "short" }) : t("people.never"));
-  const send = (form: string, path: string, body: Record<string, string>, then: (answer: unknown) => void) =>
-    call("POST", path, body).then(
-      (a) => (setWrong(undefined), then(a)),
-      (e) => isRefused(e) && setWrong({ form, error: e }),
-    );
-  const password = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = fields(e.currentTarget), form = e.currentTarget;
-    if (f.new !== f.repeat) return setWrong({ form: "password", error: new Refused(0, { say: t("people.repeat_wrong"), do: "", code: "" }) });
-    void send("password", "/people/password", { old: f.old, new: f.new }, () => (form.reset(), setSaved(t("people.password_saved")), again()));
-  };
-
-  if (!data) return error ? <Wrong error={error} again={again} /> : <Busy />;
-  if (spare) return <SpareCodes codes={spare} done={() => (setSpare(undefined), again())} />;
-  return (
-    <>
-      <PageHead title={t("people.mine_title")} text={t("people.mine_text")} />
-      {data.stand_in && <Notice kind="warning" title={t("people.stand_in", { name: me.name })} />}
-      {saved && <Notice kind="good" title={saved} />}
-      <div className="pp-facts">
-        <Fact label={t("people.login")} value={<Login text={data.login} />} />
-        <Fact label={t("people.your_id")} value={<span dir="ltr">{data.uid}</span>} />
-        <Fact label={t("people.password_since")} value={when(data.password_at)} />
-        <Fact label={t("people.second_factor")} value={data.factor_on ? <Pill kind="good">{t("people.on")}</Pill> : data.factor_needed ? <Pill kind="warning">{t("people.needed")}</Pill> : <Pill>{t("people.not_needed")}</Pill>} />
-        {data.factor_on && <Fact label={t("people.spare_left_label")} value={t("people.spare_left", { n: data.spare_left })} />}
-        <Fact label={t("people.last_sign_in")} value={when(data.signed_in_at)} />
-      </div>
-      {!data.stand_in && data.password_at && (
-        <Card title={t("people.change_password")}>
-          <form className="ks-form" onSubmit={password}>
-            <Password label={t("people.old_password")} name="old" autoComplete="current-password" />
-            <Password label={t("people.new_password")} name="new" autoComplete="new-password" hint={t("people.password_rule", { n: 12 })} />
-            <Password label={t("people.repeat")} name="repeat" autoComplete="new-password" />
-            {wrong?.form === "password" && <Wrong error={wrong.error} />}
-            <div className="ks-row"><Button kind="primary" type="submit">{t("people.save_password")}</Button></div>
-          </form>
-        </Card>
-      )}
-      {!data.stand_in && data.factor_on && (
-        <Card title={t("people.new_spare")}>
-          <p className="uav-muted">{t("people.new_spare_text")}</p>
-          <form className="ks-form" onSubmit={(e) => (e.preventDefault(), void send("spare", "/people/spare-codes", { code: fields(e.currentTarget).code }, (a) => setSpare((a as { spare: string[] }).spare)))}>
-            <CodeField label={t("people.code")} />
-            {wrong?.form === "spare" && <Wrong error={wrong.error} />}
-            <div className="ks-row"><Button type="submit">{t("people.make_spare")}</Button></div>
-          </form>
-        </Card>
-      )}
-      {!data.stand_in && (
-        <Card title={t("people.everywhere")}>
-          <p className="uav-muted">{t("people.everywhere_text")}</p>
-          <div className="ks-row">
-            <Button kind="danger" onClick={() => leaving().then(() => call("POST", "/people/sign-out-everywhere")).then(() => (standIn.set(""), (window.location.href = "school.html")))}>{t("people.everywhere_go")}</Button>
-          </div>
-        </Card>
-      )}
-    </>
-  );
-}
-
-function Fact({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="pp-fact">
-      <span className="uav-muted uav-small">{label}</span>
-      <b>{value}</b>
-    </div>
-  );
-}
-
+/** Module 3, task 3.2: for the office who can sign in, with cards and invitations. The own account is in Mine.tsx. */
 interface Row {
   id: string;
   uid: string;
@@ -275,7 +189,7 @@ function Signed({ me }: { me: Me }) {
 
 const ALL: Page["roles"] = ["student", "teacher", "school_admin", "guardian", "platform_admin"];
 export const pages: Page[] = [
-  { path: "/people/mine", title: "people.mine_title", roles: ALL, menu: { order: 30, icon: "shield", rare: true }, view: MySignIn },
+  { path: "/people/mine", title: "people.mine_title", roles: ALL, menu: { order: 30, icon: "shield", rare: true }, view: MyAccount },
   { path: "/people/accounts", title: "people.accounts_title", roles: ["school_admin"], menu: { order: 31, icon: "user" }, view: Accounts },
   { path: "/people/schools", title: "people.schools_title", roles: ["platform_admin"], menu: { order: 32, icon: "compass" }, view: Schools },
   { path: "/people/start", title: "people.card_here_title", roles: ALL, view: Signed },

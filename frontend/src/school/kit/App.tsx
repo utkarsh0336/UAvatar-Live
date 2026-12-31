@@ -3,13 +3,17 @@ import { Brand } from "../../components/Brand";
 import { Icon } from "../../components/Icon";
 import { call, leaving as lastSaved, Refused, standIn } from "./api";
 import { Leaving, MINE, nextAsk, WISH } from "./leave";
+import { Frame } from "./Frame";
+import { MENU, modsOf, type Mod } from "./menu";
 import { Offered } from "./offers";
 import { allowed, inMenu, PAGES, VISITOR, type Me } from "./pages";
 import { go, link, match, useAddress } from "./router";
+import { watchCompact } from "./simple";
 import { setLanguage, useTexts } from "./texts";
 import { LANGUAGES, type Language } from "./texts-core";
 import { Button, Busy, Card, Empty, Messages, Notice, Wrong } from "./ui";
 import { clean, OUT } from "./leave";
+import "./simple.css";
 
 const leaving = new Leaving(() => localStorage, () => fetch("/school-api/people/sign-out", { method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(5000) }).then((r) => r.status));
 /** A practice stand-in has no session at the service: a sign-out in another tab of this browser is not his. */
@@ -60,14 +64,28 @@ function useMe(turn: number, left: boolean) {
   return state;
 }
 
-/** Finds the page for the address. Header, menu and languages are here; everything else belongs to the modules. */
+const MOD = "uav-school-mod";
+/** Which of the modules of this person is open: the one that the address belongs to, else the one they chose last, else the first of them. */
+function useMod(me: Me | undefined, address: string): [Mod, Mod[], (mod: Mod) => void] {
+  const mods = me ? modsOf(me) : [], [chosen, choose] = useState(() => sessionStorage.getItem(MOD) as Mod | null);
+  const by = mods.find((m) => address === MENU[m][0].path || address.startsWith(`/${m}/`)), mod = by ?? (chosen && mods.includes(chosen) ? chosen : mods[0]) ?? "um";
+  useEffect(() => void (document.documentElement.dataset.mod = mod), [mod]);
+  useEffect(() => void (me && (sessionStorage.setItem(MOD, mod), choose(mod))), [me, mod]);
+  return [mod, mods, choose];
+}
+
+/** Finds the page for the address. The frame, the menu and the languages are here; everything else belongs to the modules. */
 export function SchoolApp() {
   const { t } = useTexts();
-  const address = useAddress();
+  const asked = useAddress();
   const [turn, setTurn] = useState(0);
   const [left, setLeft] = useState(hasLeft);
   const { me, error } = useMe(turn, left);
   const main = useRef<HTMLElement>(null);
+  const [mod, mods, change] = useMod(me, asked);
+  useEffect(watchCompact, []);
+  // "/" is the first page of the person's module
+  const first = MENU[mod][0].path, address = asked === "/" && me && PAGES.some((p) => p.path === first && allowed(p, me)) ? first : asked;
   const found = PAGES.map((page) => ({ page, params: match(page.path, address) })).find((f) => f.params);
   const own = me ? PAGES.filter((p) => allowed(p, me)) : [];
   const title = found ? t(found.page.title) : t("kit.title");
@@ -115,24 +133,17 @@ export function SchoolApp() {
   // The one button of module 8 for captions, text size, contrast, more time and simple mode: in the header of every page, in a corner of the big screen.
   if (found?.page.bare && own.includes(found.page)) return <><main ref={main} tabIndex={-1}>{content}</main><Offered name="access.Button" me={me} floating /><Messages /></>;
 
-  return (
-    <div className="ks-app">
-      <a className="ks-skip" href="#content" onClick={(e) => (e.preventDefault(), main.current?.focus())}>{t("kit.to_content")}</a>
-      <Head me={me} />
-      <Menu pages={own.filter((p) => inMenu(p, me))} address={address} />
-      <main id="content" className="ks-main" ref={main} tabIndex={-1}>{content}</main>
-      <Messages />
-    </div>
-  );
+  return <Frame me={me} mod={mod} mods={mods} change={change} address={address} leave={leave} main={main}>{content}</Frame>;
 }
 
 /** The open pages that lead to each other in the header of a visitor. The first one with a place in the menu is where the logo leads. */
-const OPEN = PAGES.filter((p) => p.open && !p.path.includes(":"));
+const OPEN = PAGES.filter((p) => p.open && !p.bare && !p.path.includes(":"));
 const FIRST = OPEN.filter((p) => p.menu).sort((a, b) => a.menu!.order - b.menu!.order)[0];
 
 /** An open page for a visitor who is not signed in: the header of the website with the other open pages, a way to sign in, and the page in the middle of the screen. */
 function Visitor({ page, params, main }: { page: (typeof PAGES)[number]; params: Record<string, string>; main: RefObject<HTMLElement | null> }) {
   const { t, language } = useTexts();
+  if (page.bare) return <><main ref={main} tabIndex={-1}><page.view params={params} me={{ ...VISITOR, language }} /></main><Offered name="access.Button" floating /><Messages /></>;
   return (
     <div className="ks-app ks-app--plain ks-app--visitor">
       <a className="ks-skip" href="#content" onClick={(e) => (e.preventDefault(), main.current?.focus())}>{t("kit.to_content")}</a>
@@ -143,8 +154,8 @@ function Visitor({ page, params, main }: { page: (typeof PAGES)[number]; params:
   );
 }
 
-/** `visitor`: the open page he is on. `out`: the sign-in page. In both the logo leads to the first open page, as on a website. */
-function Head({ me, visitor, out }: { me?: Me; visitor?: (typeof PAGES)[number]; out?: boolean }) {
+/** `visitor`: the open page they are on. `out`: signed out, or the service is away. In both the logo leads to the first open page, as on a website. */
+function Head({ visitor, out }: { visitor?: (typeof PAGES)[number]; out?: boolean }) {
   const { t, language } = useTexts();
   return (
     <header className="ks-header">
@@ -155,54 +166,14 @@ function Head({ me, visitor, out }: { me?: Me; visitor?: (typeof PAGES)[number];
         </nav>
       )}
       <div className="ks-header__end">
-        <Offered name="box.Line" me={me} />
-        <Offered name="access.Button" me={me} />
+        <Offered name="box.Line" />
+        <Offered name="access.Button" />
         <select className="ks-language" aria-label={t("kit.language")} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
           {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
         </select>
         {visitor && <a className="uav-btn uav-btn--secondary ks-btn--small" href={link("/")}>{t("kit.sign_in")}</a>}
-        {me && <span className="ks-me">{me.name}</span>}
-        {me && <Offered name="box.SignOut" leave={leave} otherwise={<Button kind="ghost" small onClick={leave}>{t("kit.sign_out")}</Button>} />}
       </div>
     </header>
-  );
-}
-
-function Menu({ pages, address }: { pages: typeof PAGES; address: string }) {
-  const { t, simple } = useTexts();
-  const [more, setMore] = useState(false);
-  const shown = pages.filter((p) => p.menu).sort((a, b) => a.menu!.order - b.menu!.order);
-  // only the item with the longest path that the address begins with is current: /reports/day is not also /reports
-  const current = shown.filter((p) => address.startsWith(p.path)).sort((a, b) => b.path.length - a.path.length)[0]?.path;
-  const strip = useRef<HTMLElement>(null);
-  useEffect(() => { // on a phone the menu is a strip that scrolls sideways: bring the current item into it
-    if (strip.current && strip.current.scrollWidth > strip.current.clientWidth) strip.current.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, [current]);
-  // simple mode (module 8): only what is needed every day; the rest is one click away, below it, so that nothing jumps
-  const rare = simple ? shown.filter((p) => p.menu!.rare && p.path !== current) : [];
-  const entry = (p: (typeof PAGES)[number]) => (
-    <li key={p.path}>
-      <a href={link(p.path)} aria-current={p.path === current ? "page" : undefined}>
-        <Icon name={p.menu!.icon} size={20} />
-        {t(p.title)}
-      </a>
-    </li>
-  );
-  return (
-    <nav className="ks-menu" aria-label={t("kit.menu")} ref={strip}>
-      <ul>
-        {shown.filter((p) => !rare.includes(p)).map(entry)}
-        {rare.length > 0 && (
-          <li>
-            <button type="button" className="ks-menu__more" aria-expanded={more} onClick={() => setMore((m) => !m)}>
-              <Icon name={more ? "close" : "layout"} size={20} />
-              {t(more ? "kit.menu_less" : "kit.menu_more")}
-            </button>
-          </li>
-        )}
-        {more && rare.map(entry)}
-      </ul>
-    </nav>
   );
 }
 
@@ -258,8 +229,6 @@ const PRACTICE = ["admin", "principal", "teacher", "teacher2", "student1", "stud
 function SignIn({ done }: { done: () => void }) {
   const { t } = useTexts();
   const as = (name: string) => (standIn.set(name), go("/"), done());
-  // right under the title: who only looks finds the open pages at once, on a phone too
-  const visit = FIRST && <p className="ks-visit">{t("kit.visit")} <a href={link(FIRST.path)}>{t(FIRST.title)}<Icon name="arrowRight" size={16} /></a></p>;
   const practice = (
     <>
       {["haifa", "bergen"].map((school) => (
@@ -271,12 +240,11 @@ function SignIn({ done }: { done: () => void }) {
     </>
   );
   return (
-    <div className="ks-app ks-app--plain">
-      <Head out />
-      <main id="content" className="ks-main ks-main--narrow">
-        <Offered name="box.Left" />
-        <Offered name="people.SignIn" done={done} practice={practice} visit={visit} otherwise={<><div className="ks-head"><h1>{t("kit.sign_in")}</h1></div>{visit}<Notice kind="warning" title={t("kit.practice")} />{practice}</>} />
-      </main>
-    </div>
+    <>
+      <Offered name="people.SignIn" done={done} practice={practice} visit={FIRST?.path} otherwise={
+        <div className="ks-app ks-app--plain"><Head out /><main id="content" className="ks-main ks-main--narrow"><div className="ks-head"><h1>{t("kit.sign_in")}</h1></div><Notice kind="warning" title={t("kit.practice")} />{practice}</main></div>
+      } />
+      <Messages />
+    </>
   );
 }

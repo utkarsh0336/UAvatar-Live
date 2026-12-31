@@ -1,28 +1,19 @@
 /* The school pages in the look of the website. All values come from theme.css; the buttons, fields and dialogs from styles.css.
    Only inline-start and inline-end are used, so every page also works from right to left. */
-.ks-app { display: grid; grid-template: "head head" auto "menu main" 1fr / 248px 1fr; min-height: 100dvh; }
-.ks-app--plain { grid-template: "head" auto "main" 1fr / 1fr; }
+/* the frame of a page without a menu: a visitor, or nobody signed in. Everybody else has kit/Frame.tsx. */
+.ks-app { display: grid; grid-template: "head" auto "main" 1fr / 1fr; min-height: 100dvh; }
 .ks-header { grid-area: head; position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: var(--uav-s-4); padding: var(--uav-s-3) var(--uav-s-6); background: var(--uav-surface); border-block-end: 1px solid var(--uav-border); }
 .ks-header__end { display: flex; align-items: center; gap: var(--uav-s-3); }
 .ks-logo { text-decoration: none; }
-.ks-me { font-weight: var(--uav-fw-medium); }
 .ks-header .uav-btn { white-space: nowrap; }
 [dir="rtl"] h1 { letter-spacing: 0; }
 .ks-language { min-height: 40px; padding-inline: var(--uav-s-3); border: 1px solid var(--uav-border-strong); border-radius: var(--uav-r-pill); background: var(--uav-surface); }
-.ks-menu { grid-area: menu; padding: var(--uav-s-4) var(--uav-s-3); background: var(--uav-surface); border-inline-end: 1px solid var(--uav-border); }
-.ks-menu ul { list-style: none; padding: 0; display: grid; gap: var(--uav-s-1); }
-.ks-menu a { display: flex; align-items: center; gap: var(--uav-s-3); min-height: 44px; padding-inline: var(--uav-s-3); border-radius: var(--uav-r-md); color: var(--uav-ink-2); font-weight: var(--uav-fw-medium); text-decoration: none; }
-.ks-menu a:hover { background: var(--uav-violet-50); }
-.ks-menu__more { display: flex; align-items: center; gap: var(--uav-s-3); width: 100%; min-height: 44px; padding-inline: var(--uav-s-3); border: 0; border-radius: var(--uav-r-md); background: none; color: var(--uav-violet-800);
-  font: inherit; font-weight: var(--uav-fw-medium); text-align: start; white-space: nowrap; cursor: pointer; }
-.ks-menu__more:hover { background: var(--uav-violet-50); }
 .ks-extra { background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); }
 .ks-extra > summary { display: flex; align-items: center; gap: var(--uav-s-3); min-height: 52px; padding: var(--uav-s-3) var(--uav-s-5); border-radius: var(--uav-r-lg); font-weight: var(--uav-fw-semibold); cursor: pointer; }
 .ks-extra > summary::before { content: "+"; flex: none; width: 1em; color: var(--uav-violet-700); font-size: var(--uav-fs-xl); line-height: 1; text-align: center; }
 .ks-extra[open] > summary::before { content: "−"; }
 .ks-extra > summary::-webkit-details-marker { display: none; }
 .ks-extra__in { display: grid; gap: var(--uav-s-4); padding: var(--uav-s-2) var(--uav-s-5) var(--uav-s-5); }
-.ks-menu a[aria-current] { background: var(--uav-violet-100); color: var(--uav-violet-900); }
 .ks-main { grid-area: main; min-width: 0; width: 100%; max-width: 1180px; margin-inline: auto; padding: var(--uav-s-8) var(--uav-s-8) var(--uav-s-16); outline: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--uav-s-5); align-content: start; }
 /* a link in the text of a page: the violet of the app instead of the blue of the browser. Without weight (:where), so every rule of a module wins over it */
 :where(.ks-main) :where(a:not([class])) { color: var(--uav-violet-700); }
@@ -91,15 +82,10 @@ main:focus-visible { box-shadow: none; } /* it gets the focus after every new pa
 [dir="rtl"] .uav-select-input { padding-right: var(--uav-s-4); padding-left: var(--uav-s-10); background-position: left 14px center; }
 [dir="rtl"] .uav-dialog__close { right: auto; left: 12px; }
 @media (max-width: 820px) {
-  .ks-app { grid-template: "head" auto "menu" auto "main" 1fr / 1fr; }
   .ks-header { gap: var(--uav-s-2); padding-inline: var(--uav-s-4); }
   .ks-header__end { flex-wrap: wrap; justify-content: flex-end; gap: var(--uav-s-2); min-width: 0; }
   .ks-header .uav-btn--ghost { padding-inline: var(--uav-s-2); }
-  .ks-me { display: none; }
   .ks-logo .uav-brand__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ks-menu { border-inline-end: 0; border-block-end: 1px solid var(--uav-border); overflow-x: auto; padding-block: var(--uav-s-2); }
-  .ks-menu ul { display: flex; }
-  .ks-menu a { white-space: nowrap; }
   .ks-main { padding: var(--uav-s-5) var(--uav-s-4) var(--uav-s-12); }
   .ks-table, .ks-table tbody, .ks-table tr, .ks-table td { display: block; }
   .ks-table { position: relative; }
@@ -127,7 +113,7 @@ main:focus-visible { box-shadow: none; } /* it gets the focus after every new pa
 .ks-main:focus-visible, main[tabindex="-1"]:focus-visible { outline: none; box-shadow: none; }
 /* Windows high contrast takes the colours away: what is chosen keeps a filled field */
 @media (forced-colors: active) {
-  :is(.ks-tab[aria-selected="true"], .ks-pager button[aria-current], .ks-menu a[aria-current]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :is(.ks-tab[aria-selected="true"], .ks-pager button[aria-current], :is(.sf-side, .sf-nav, .sf-more) a[aria-current]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
 
 /* Tabs, as the pills of the website: white with a line, the chosen one dark. They wrap, so nothing is hidden on a phone. */

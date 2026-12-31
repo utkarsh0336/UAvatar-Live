@@ -698,3 +698,83 @@ def test_the_files_say_what_they_cover_in_the_language_of_the_page(client, as_, 
             break
     else:
         pytest.fail("no day of the practice term needs another explanation")
+
+
+# --- AI Recommendations and the teacher's own note (the pages of the teacher) ---------------------------------------------------------------------------------------
+
+@pytest.fixture
+def undecided():
+    yield
+    with db.pool().connection() as c:
+        c.execute("delete from reports.idea")
+        c.execute("delete from reports.note")
+        c.execute("delete from core.tombstone where of_table in ('reports.idea', 'reports.note')")
+
+
+def test_each_idea_has_the_numbers_of_the_report_behind_it(client, as_, made, undecided):
+    got = client.get("/reports/ideas", headers=as_("teacher@haifa")).json()
+    assert 1 <= len(got["ideas"]) == got["all"] <= 4
+    for i in got["ideas"]:
+        report = client.get(f"/reports/class/{i['class_id']}?since={i['since']}", headers=as_("teacher@haifa")).json()
+        if i["kind"] == "catch_up":
+            assert i["names"] and set(i["names"]) <= {s["name"] for s in report["students"]}
+            continue
+        t = next(t for t in report["topics"] if t["code"] == i["topic"])
+        assert (i["right"], i["of"], i["share"]) == (t["right"], t["right"] + t["wrong"], t["share"])
+        assert {"explain": t["explain_again"], "practise": not t["explain_again"] and len(i["names"]) == t["more_practice"] > 0, "go_on": t["reached"]}[i["kind"]]
+
+
+def test_how_the_last_lesson_went_counts_only_this_lesson(client, as_, made):
+    who = as_("teacher@haifa")
+    for k in client.get("/reports/mine", headers=who).json()["classes"]:
+        got = client.get(f"/reports/class/{k['id']}/last", headers=who).json()
+        if not got["lesson"]:
+            continue
+        assert sum(s["right"] for s in got["students"]) == got["lesson"]["right"] and sum(s["wrong"] for s in got["students"]) == got["lesson"]["wrong"]
+        [row] = [x for x in client.get(f"/reports/class/{k['id']}", headers=who).json()["lessons"] if x["id"] == got["lesson"]["id"]]
+        assert (row["right"], row["wrong"], row["share"], row["day"]) == tuple(got["lesson"][x] for x in ("right", "wrong", "share", "day")), "the same numbers as in the report of the class"
+        for s in got["students"]:
+            assert s["group"] == ("" if s["share"] is None else "got_it" if s["share"] >= 0.8 else "not_yet" if s["share"] < 0.5 else "nearly")
+        break
+    else:
+        pytest.fail("no class with a last lesson")
+    assert client.get(f"/reports/class/{k['id']}/last", headers=as_("teacher@bergen")).status_code == 404
+
+
+def test_the_teacher_decides_and_an_idea_comes_back_only_with_new_answers(client, as_, made, haifa, undecided):
+    who = as_("teacher@haifa")
+    first = client.get("/reports/ideas", headers=who).json()
+    i = next(x for x in first["ideas"] if x["topic"])
+    left = client.post("/reports/ideas", headers=who, json={"kind": i["kind"], "class_id": i["class_id"], "topic": i["topic"], "decided": "away", "reason": "time"}).json()
+    assert len(left["ideas"]) == len(first["ideas"]) - 1 and left["all"] == first["all"]
+    with db.school(haifa) as c:
+        assert offers.ideas(c, by_email("teacher@haifa.example")) == len(left["ideas"])
+    with db.pool().connection() as c:  # as if he had decided before the last answers came
+        c.execute("update reports.idea set at = at - interval '60 days'")
+    assert len(client.get("/reports/ideas", headers=who).json()["ideas"]) == len(first["ideas"])
+    client.post("/reports/ideas", headers=who, json={"kind": i["kind"], "class_id": i["class_id"], "topic": i["topic"], "decided": "do"})
+    assert client.request("DELETE", "/reports/ideas", headers=who).json() == first, "all of them again"
+    strange = client.post("/reports/ideas", headers=as_("teacher@bergen"), json={"kind": i["kind"], "class_id": i["class_id"], "topic": i["topic"], "decided": "do"})
+    assert strange.status_code == 404
+    assert client.get("/reports/ideas", headers=as_("student1@haifa")).status_code == 403
+
+
+def test_a_note_about_a_student_is_read_only_by_who_wrote_it(client, as_, haifa, undecided):
+    student = by_email("student1@haifa.example").id
+    path, who = f"/reports/student/{student}/note", as_("teacher@haifa")
+    assert client.get(path, headers=who).json() == {"text": ""}
+    assert client.put(path, headers=who, json={"text": "  A drawing first. "}).json() == {"text": "A drawing first."}
+    assert client.get(path, headers=who).json() == {"text": "A drawing first."}
+    for other in ("admin@haifa", "principal@haifa", "student1@haifa", "parent@haifa"):
+        assert client.get(path, headers=as_(other)).status_code == 403, other
+    assert client.get(path, headers=as_("teacher@bergen")).status_code == 404
+    with db.school(by_email("admin@haifa.example")) as c:
+        assert c.execute("select count(*) as n from reports.note").fetchone()["n"] == 0, "the wall stands in the database too"
+        assert [n["text"] for n in offers.export_person(c, student)["notes"]] == ["A drawing first."], "a family's copy has it: the office asks for that copy"
+        assert c.execute("select count(*) as n from reports.note").fetchone()["n"] == 0, "and the wall is shut again"
+    for other in ("teacher2@haifa.example", "admin@bergen.example"):
+        with db.school(by_email(other)) as c:
+            assert offers.export_person(c, student) == {}, other
+    assert client.put(path, headers=who, json={"text": " "}).json() == {"text": ""}
+    with db.school(by_email("teacher@haifa.example")) as c:
+        assert c.execute("select count(*) as n from reports.note").fetchone()["n"] == 0

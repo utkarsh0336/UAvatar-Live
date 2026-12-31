@@ -26,9 +26,9 @@ EXPORTS = 5  # by one person on one day
 # Which words of a line belong to which part of the platform. A word that nobody named here stands for itself.
 PARTS: dict[str, tuple[str, ...]] = {
     "people": ("people",), "masters": ("masters",), "classroom": ("session",), "learning": ("quiz", "question", "mark", "marks"), "lessons": ("lesson",),
-    "knowledge": ("knowledge",), "studio": ("avatar", "consent", "training"), "reports": ("report",), "licences": ("licence", "plan", "switch", "invoice"),
+    "knowledge": ("knowledge",), "library": ("library",), "studio": ("avatar", "consent", "training"), "reports": ("report",), "licences": ("licence", "plan", "switch", "invoice"),
     "languages": ("language",), "access": ("access",), "box": ("box",), "camera": ("camera",), "links": ("key", "roster", "account", "school", "year", "class", "student"), "machines": ("machines",),
-    "safety": ("safety",), "pattern": ("notice",)}
+    "safety": ("safety",), "um": ("um",), "pattern": ("notice",)}
 
 # Details that may be read: names of things, fixed words, dates. Never the text of an answer, a question, a remark or a talk.
 SHOWN = {"step", "kind", "language", "languages", "by", "version", "because", "name", "title", "set", "book", "pages", "before", "after", "role", "roles", "school", "plan", "starts_on", "ends_on",
@@ -38,6 +38,10 @@ SHOWN = {"step", "kind", "language", "languages", "by", "version", "because", "n
 NOT_OF = {"mark.corrected": {"before", "after"}}
 CHANGED_KNOWLEDGE = ("knowledge.set_book_added", "knowledge.set_book_removed", "knowledge.attached", "knowledge.taken_away", "knowledge.withdrawn", "knowledge.avatar_deleted")
 CHANGED_RIGHTS = ("masters.rights_changed", "masters.guardian_changed")
+# The four questions of the simple pages (/sm/audit, /um/audit), as patterns of LIKE. "changes" is everything that is neither looked at nor a sign-in.
+SEEN = ("report.%", "access.seen", "%.exported", "safety.copy_made", "safety.log_exported")
+SIGN_INS = ("people.sign%", "people.factor%", "people.password%", "people.start%", "people.spare%", "people.unlocked")
+GROUPS = {"seen": SEEN, "signins": SIGN_INS, "rights": ("%.rights%", "key.%", "switch.%", "um.%", "camera.switched", "safety.may_changed")}
 NOBODY = "00000000-0000-0000-0000-000000000000"  # the clean-up from the command line, a test
 
 
@@ -49,11 +53,13 @@ class Filters:
     text: str = ""
     since: date | None = None
     until: date | None = None
+    group: str = ""  # a word of GROUPS, or "changes"
 
     def values(self) -> dict[str, Any]:
         like = lambda s: "%" + s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         return {"module": self.module, "parts": list(PARTS.get(self.module, (self.module,))), "what": self.what, "who": self.who.strip(), "who_like": like(self.who.strip()),
-                "text": self.text.strip(), "text_like": like(self.text.strip()), "since": self.since, "until": self.until, "shown": sorted(SHOWN)}
+                "text": self.text.strip(), "text_like": like(self.text.strip()), "since": self.since, "until": self.until, "shown": sorted(SHOWN),
+                "group": self.group, "of_group": list(GROUPS.get(self.group, ())), "no_change": [*SEEN, *SIGN_INS]}
 
 
 @dataclass
@@ -81,6 +87,7 @@ def _from(uavatar: bool) -> str:
     log, people = ("core.platform_audit", "core.platform_person") if uavatar else ("core.audit", "core.person")
     return f"""from {log} a left join {people} p on p.id = a.person_id
                where (%(module)s = '' or split_part(a.what, '.', 1) = any(%(parts)s)) and (%(what)s = '' or a.what = %(what)s)
+                 and (%(group)s = '' or (%(group)s = 'changes' and not a.what like any(%(no_change)s)) or a.what like any(%(of_group)s))
                  and (%(since)s::date is null or a.at >= %(since)s::date::timestamp at time zone %(zone)s)
                  and (%(until)s::date is null or a.at < (%(until)s::date + 1)::timestamp at time zone %(zone)s)
                  and (%(who)s = '' or p.shown_name ilike %(who_like)s or p.uid = upper(%(who)s))

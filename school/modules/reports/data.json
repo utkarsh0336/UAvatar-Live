@@ -1,5 +1,23 @@
 {
+  "groups": {
+    "teacher_notes": {
+      "title": {"en": "A teacher's own notes", "he": "הערות אישיות של מורה", "ar": "ملاحظات المعلّم الخاصة"},
+      "whose": {"en": "The student it is about, and the teacher who wrote it.", "he": "התלמיד שעליו נכתבה ההערה והמורה שכתב אותה.", "ar": "الطالب الذي كُتبت عنه والمعلّم الذي كتبها."},
+      "why": {"en": "So that a teacher remembers what helps a student in class.", "he": "כדי שמורה יזכור מה עוזר לתלמיד בשיעור.", "ar": "ليتذكّر المعلّم ما يساعد الطالب في الصف."},
+      "who": {"en": "Only the teacher who wrote it, and the office and the family when a copy is asked for.", "he": "רק המורה שכתב אותה, והמזכירות והמשפחה כשמבקשים עותק.", "ar": "المعلّم الذي كتبها فقط، والسكرتارية والعائلة عند طلب نسخة."}
+    }
+  },
   "tables": {
+    "reports.idea": {
+      "what": {"en": "What a teacher decided about an idea of the AI", "he": "מה מורה החליט לגבי הצעה של ה-AI", "ar": "ما قرّره المعلّم بشأن اقتراح الذكاء الاصطناعي"},
+      "group": "lessons", "where": "this_pc", "keep": "learning_record", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "class_id": "key", "kind": "setting", "topic": "learning", "decided": "setting", "reason": "setting", "note": "content", "at": "time", "changed_at": "time"}
+    },
+    "reports.note": {
+      "what": {"en": "A teacher's note about a student", "he": "הערה של מורה על תלמיד", "ar": "ملاحظة معلّم عن طالب"},
+      "group": "teacher_notes", "where": "this_pc", "keep": "learning_record", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "author_id": "key", "text": "content", "at": "time", "changed_at": "time"}
+    },
     "reports.sent": {
       "what": {"en": "Reports that were sent on", "he": "דוחות שנשלחו הלאה", "ar": "تقارير أُرسلت"},
       "group": "lessons", "where": "this_pc", "keep": "learning_record", "clock": "at",

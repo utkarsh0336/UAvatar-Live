@@ -1,0 +1,9 @@
+{
+  "tables": {
+    "classroom.manner": {
+      "what": {"en": "Which AI teacher a grade has and how much he explains", "he": "איזה מורה AI יש לכל שכבה וכמה הוא מסביר", "ar": "أي معلّم ذكاء اصطناعي لكل صف وكم يشرح"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "grade": "setting", "avatar_id": "key", "explains": "setting", "changed_at": "time"}
+    }
+  }
+}

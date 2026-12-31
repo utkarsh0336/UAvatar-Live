@@ -26,14 +26,16 @@ from pydantic import BaseModel, Field, field_validator
 
 from school import db, events
 from school.limits import takes_files
+from school.offers import ask
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import port, practice
 
-from . import excel, files, roster
+from . import excel, files, roster, wishes
 from .keys import SCOPES, interface, make, program, revoke_seen, state, written
 
 router = APIRouter()
+router.include_router(wishes.router)
 
 
 class Utf8(JSONResponse):
@@ -256,9 +258,10 @@ def v1_class(uid: str, me: Person = Depends(program("classes.read"))) -> V1Class
 @router.get("/v1/classes/{uid}/students", response_class=Utf8)
 def v1_students(uid: str, me: Person = Depends(program("students.read"))) -> list[V1Student]:
     with db.school(me) as c:
-        return c.execute("""select p.uid as id, coalesce(o.sourced_id, p.uid) as outside_id, p.given_name, p.family_name, s.seat
+        rows = c.execute("""select p.id as person, p.uid as id, coalesce(o.sourced_id, p.uid) as outside_id, p.given_name, p.family_name, s.seat
                             from core.class_student s join core.person p on p.id = s.person_id left join links.outside o on o.person_id = p.id
                             where s.class_id = %s and p.left_on is null order by p.family_name, p.given_name, p.uid limit 1000""", (_class(c, uid)["id"],)).fetchall()
+        return [r for r in rows if ask("people.agreed", c, r["person"], "outside", stand_in=True)]  # only whose parents said yes to another program
 
 
 @router.get("/v1/classes/{uid}/teachers", response_class=Utf8)
@@ -279,7 +282,7 @@ ZIP, XLSX = "application/zip", "application/vnd.openxmlformats-officedocument.sp
 @router.get("/v1/oneroster", response_class=Response, responses={200: {"content": {ZIP: {}}}})
 def v1_oneroster(me: Person = Depends(program("oneroster.read"))) -> Response:
     with db.school(me) as c:
-        data = files.write_oneroster(roster.read_school(c))
+        data = files.write_oneroster(roster.read_school(c, outside=True))
         events.audit(c, me, "roster.exported", me.school_id, format="oneroster", by="key")
     return _file(data, "oneroster.zip", ZIP)
 

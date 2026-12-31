@@ -245,6 +245,7 @@ class Asked:
     avatar_id: str = ""
     picture: str = ""
     sound: bytes = b""
+    level: float = 0.5  # how much he explains: the office of the school chooses it (manner.py)
 
 
 @dataclass
@@ -348,7 +349,7 @@ class Practice:
             return None
         if own := from_the_lesson(lesson, question.text):
             return own
-        known = ask("knowledge.answer", c, question.text, lesson_id=question.lesson_id or None, language=question.language, level=0.5, before=[],
+        known = ask("knowledge.answer", c, question.text, lesson_id=question.lesson_id or None, language=question.language, level=question.level, before=[],
                     avatar_id=question.avatar_id or None, stand_in=STAND_IN)
         if known is STAND_IN:
             return Reply([], False, practice="no_knowledge")  # a code: the pages say it in every language

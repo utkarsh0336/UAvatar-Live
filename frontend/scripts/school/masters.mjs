@@ -1,5 +1,5 @@
 /**
- * What the pages of UMaster (module 18) DO, tried in Chrome while `python -m school` runs in this folder:
+ * What the lists of a school (module 18) DO, tried in Chrome while `python -m school` runs in this folder:
  * the office adds a class with a class teacher and three students, assigns a teacher, puts a lesson into the week,
  * brings an invented school of 20 classes from Excel with its preview, and a teacher finds no list.
  *
@@ -111,15 +111,15 @@ if (!there) {
 // 5. A teacher sees no list
 await as("teacher@haifa");
 await open("/masters");
-check(await page.getByText("You do not have the right for this page.").isVisible(), "a teacher who opens UMaster is told that he has no right");
-check(!(await page.locator("nav a", { hasText: "UMaster" }).count()), "a teacher has no UMaster in the menu");
+check(await page.getByText("You do not have the right for this page.").isVisible(), "a teacher who opens the lists of the school is told that he has no right");
+check(!(await page.locator('nav a[href="#/masters"]').count()), "a teacher has no way to them in the menu");
 
 // 6. Hebrew on a phone
 await as("admin@haifa", "he");
 await page.setViewportSize({ width: 390, height: 844 });
 await open("/masters");
 await picture("5-umaster-hebrew-phone");
-check((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390, "UMaster fits a phone in Hebrew");
+check((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390, "the lists fit a phone in Hebrew");
 
 // 7. An empty form marks every missing field in Hebrew, and a wrong e-mail is said in words (not the bubble of the browser, not a pattern)
 const words = (part) => JSON.parse(readFileSync(join(repo, `frontend/src/school/${part}/texts/he.json`), "utf8"));
@@ -144,5 +144,5 @@ await dialog().getByRole("button", { name: he["kit.cancel"] }).click();
 
 check(!errors.length, `no mistake in the page${errors.length ? `: ${errors.join(" | ")}` : ""}`);
 await browser.close();
-console.log(failed ? `${failed} checks failed` : "PASS  UMaster does what it says");
+console.log(failed ? `${failed} checks failed` : "PASS  the lists of the school do what they say");
 process.exit(failed ? 1 : 0);

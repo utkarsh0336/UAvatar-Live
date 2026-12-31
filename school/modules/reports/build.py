@@ -27,6 +27,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from school import rights
+from school.offers import ask
 from school.people import Person
 from school.problems import Refused
 from school.settings import practice
@@ -93,6 +94,8 @@ def mine(c: psycopg.Connection, me: Person) -> dict:
 def student(c: psycopg.Connection, me: Person, student_id: str, since: date | None = None, until: date | None = None) -> dict:
     """One student: his topics with their level, the lessons of his classes with his results, taking part, homework, and the weeks."""
     rights.sees_student(c, me, student_id)
+    if me.is_a("guardian") and not ask("safety.may", c, "parents", stand_in=True):
+        raise Refused(403, "Your school does not show this page to parents.", "Ask the teacher of your child.", code="school_off")
     row = c.execute("""select p.id::text as id, p.uid, p.given_name, p.family_name, p.shown_name, p.left_on from core.person p where p.id = %s and p.kind = 'student'""",
                     (student_id,)).fetchone()
     if not row:

@@ -1,4 +1,4 @@
-"""UMaster: the school's office manages every list, and nobody else sees one. The other school stays behind its wall."""
+"""The lists of a school: its office manages every list, and nobody else sees one. The other school stays behind its wall."""
 from __future__ import annotations
 
 from datetime import date

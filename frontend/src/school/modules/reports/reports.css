@@ -36,10 +36,10 @@
    is kept whole, never a whole card, so that no page is left half empty. */
 @media print {
   @page { size: A4; margin: 12mm; }
-  .ks-header, .ks-menu, .ks-skip, .ks-messages, .rp-no-print, .ks-chart__switch, .ks-tabs__row { display: none !important; }
+  .ks-skip, .ks-messages, .rp-no-print, .ks-chart__switch, .ks-tabs__row { display: none !important; }
   .rp-time { display: none; } /* the line under the title already says the times are the school's */
-  .ks-app { display: block; }
-  .ks-main { max-width: none; padding: 0; gap: 4mm; }
+  html[data-mod] .sf-app .ks-main { display: block; }
+  .ks-main > * + * { margin-block-start: 4mm; }
   .rp-made { display: block; margin: 0; font-size: 10pt; color: #000; }
   html, body, .ks-card, .rp-stat { background: #fff !important; box-shadow: none !important; }
   .ks-card, .rp-stat { border-color: #999; }

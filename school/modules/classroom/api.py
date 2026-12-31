@@ -8,7 +8,7 @@ from __future__ import annotations
 import secrets
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -24,10 +24,11 @@ from school.offers import ask
 from school.people import Person, need
 from school.problems import Refused
 
-from . import live, teacher
+from . import live, manner, teacher
 from .teacher import Asked, Media, Reply
 
 router = APIRouter()
+router.include_router(manner.router)
 
 State = Literal["planned", "running", "paused", "taken_over", "ended"]
 # Which change of state is possible. The human teacher may make all of them; the avatar and the line only stop a running lesson.
@@ -101,6 +102,50 @@ class LessonChoice(Choice):
     language: str
 
 
+class Slot(BaseModel):
+    """One lesson of my timetable in the next days. With a session: what is planned for it."""
+    day: date
+    at: str
+    until: str
+    class_id: UUID
+    class_name: str
+    subject: str
+    session_id: UUID | None = None
+    lesson_title: str = ""
+
+
+class Taught(BaseModel):
+    lesson_id: UUID
+    class_id: UUID
+    day: date
+
+
+class Faces(BaseModel):
+    class_id: UUID
+    names: list[str]
+
+
+class LessonOut(BaseModel):
+    id: UUID
+    title: str
+    language: str
+    subject: str
+    minutes: float
+    steps: int
+    lines: list[str]
+    """What he writes on the board, line by line."""
+    questions: int
+    """How many questions of students he has an answer ready for."""
+
+
+class Ahead(BaseModel):
+    slots: list[Slot]
+    faces: list[Faces]
+    """The first students of each of my classes, for their initials on the page."""
+    taught: list[Taught]
+    """When each lesson was held last in each of my classes."""
+
+
 class Today(BaseModel):
     classes: list[ClassChoice]
     lessons: list[LessonChoice]
@@ -111,11 +156,13 @@ class Today(BaseModel):
 class Member(BaseModel):
     person_id: UUID
     name: str
+    family: str = ""
     seat: str
     here: bool
     way: str
     named: bool
     hand_up: bool
+    hand_at: datetime | None = None
     asked: int
     answers: int
 
@@ -145,6 +192,13 @@ class New(BaseModel):
     class_id: UUID
     lesson_id: UUID
     avatar_id: UUID | None = None
+    day: date | None = None
+    """For later: the day and the hour at the school. Without them: now."""
+    at: str = Field("", pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$")
+
+
+class HandOf(BaseModel):
+    person_id: UUID
 
 
 class Do(BaseModel):
@@ -325,6 +379,63 @@ def today(me: Person = need("teacher")) -> Today:
                      sessions=[view(c, me, r) for r in rows])
 
 
+AHEAD = 60  # days: a lesson is not planned for later than that
+
+
+@router.get("/ahead")
+def ahead(days: int = Query(7, ge=1, le=14), me: Person = need("teacher")) -> Ahead:
+    """My lessons of the next days from the timetable, first the next one, each with the lesson that is planned for it; and what is planned for an hour that is not in the timetable."""
+    with db.school(me) as c:
+        zone = c.execute("select time_zone from core.school").fetchone()["time_zone"]
+        slots = c.execute("""select d::date as day, to_char(t.starts, 'HH24:MI') as at, to_char(t.starts + t.minutes * interval '1 minute', 'HH24:MI') as until,
+                                    k.id as class_id, k.name as class_name, j.name as subject
+                             from generate_series((now() at time zone %(zone)s)::date, (now() at time zone %(zone)s)::date + %(days)s, interval '1 day') d
+                             join core.slot t on t.weekday = extract(isodow from d) join core.class k on k.id = t.class_id join core.subject j on j.id = t.subject_id
+                             where t.person_id = %(me)s and d::date + t.starts > now() at time zone %(zone)s order by 1, 2, k.name""", {"zone": zone, "days": days, "me": me.id}).fetchall()
+        planned = c.execute("""select s.id as session_id, (s.planned_at at time zone %(zone)s)::date as day, to_char(s.planned_at at time zone %(zone)s, 'HH24:MI') as at,
+                                      s.class_id, k.name as class_name, j.name as subject, coalesce(l.title, '') as lesson_title
+                               from core.session s join core.class k on k.id = s.class_id join core.subject j on j.id = s.subject_id left join core.lesson l on l.id = s.lesson_id
+                               where s.teacher_id = %(me)s and s.state = 'planned' and s.planned_at > now()
+                                 and (s.planned_at at time zone %(zone)s)::date <= (now() at time zone %(zone)s)::date + %(days)s""", {"zone": zone, "days": days, "me": me.id}).fetchall()
+        by = {(s["day"], s["at"], s["class_id"]): s for s in slots}
+        for p in planned:
+            by[p["day"], p["at"], p["class_id"]] = {"until": ""} | by.get((p["day"], p["at"], p["class_id"]), {}) | p
+        taught = c.execute("""select lesson_id, class_id, max((started_at at time zone %s)::date) as day from core.session
+                              where teacher_id = %s and state = 'ended' and started_at is not null and lesson_id is not null group by 1, 2""", (zone, me.id)).fetchall()
+        faces = c.execute("""select k.id as class_id, array(select p.shown_name || ' ' || p.family_name from core.class_student x join core.person p on p.id = x.person_id
+                                                            where x.class_id = k.id and p.left_on is null order by nullif(x.seat, ''), p.shown_name limit 5) as names
+                             from core.class k where k.in_charge = %(me)s or exists (select from core.teaches t where t.class_id = k.id and t.person_id = %(me)s)""", {"me": me.id}).fetchall()
+        return Ahead(slots=[Slot(**by[k]) for k in sorted(by, key=lambda k: (k[0], k[1], by[k]["class_name"]))], faces=faces, taught=taught)
+
+
+@router.get("/lessons/{id}")
+def approved_lesson(id: UUID, me: Person = need("teacher")) -> LessonOut:
+    """An approved lesson before it is given: how long it is and what he writes. Its text, facts and book are on the pages of module 21."""
+    with db.school(me) as c:
+        row = c.execute("""select l.id, l.title, l.language, s.name as subject, l.body from core.lesson l join core.subject s on s.id = l.subject_id
+                           where l.id = %s and l.state = 'approved'""", (id,)).fetchone()
+    if not row:
+        raise Refused(404, "There is no such approved lesson.", "Choose a lesson that is approved.", code="no_lesson")
+    body = row.pop("body") or {}
+    made = teacher.script(body, {"clips": {}, "poses": {}, "lesson": ""}, None, [])
+    lines = ["".join(p["write"] for p in s["parts"]).strip() for s in made["steps"]]
+    return LessonOut(**row, minutes=round(made["length"] / 60, 1), steps=len(made["steps"]), lines=[x for x in lines if x], questions=len(body.get("questions", [])))
+
+
+def _when(c, new: New) -> datetime:
+    """The moment for which a lesson is planned: now, or a day and an hour at the school."""
+    if not new.day or not new.at:
+        return datetime.now(UTC)
+    row = c.execute("""select at, at < now() as past, at > now() + %s * interval '1 day' as far,
+                              exists (select from core.session s where s.class_id = %s and s.state = 'planned' and s.planned_at = at) as taken
+                       from (select (%s::date + %s::time) at time zone time_zone as at from core.school) x""", (AHEAD, new.class_id, new.day, new.at)).fetchone()
+    if row["past"] or row["far"]:
+        raise Refused(422, "A lesson can be planned for a time from now to 60 days ahead.", "Choose another day or hour.", code="wrong_time", field="day")
+    if row["taken"]:
+        raise Refused(409, "The class already has a lesson planned for this time.", "Take it back first, or choose another time.", code="time_taken")
+    return row["at"]
+
+
 @router.post("/sessions", status_code=201)
 def plan(new: New, me: Person = need("teacher")) -> Session:
     with db.school(me) as c:
@@ -332,14 +443,17 @@ def plan(new: New, me: Person = need("teacher")) -> Session:
         lesson = c.execute("select id, subject_id from core.lesson where id = %s and state = 'approved'", (new.lesson_id,)).fetchone()
         if not lesson:
             raise Refused(404, "There is no such approved lesson.", "Choose a lesson that is approved.", code="no_lesson")
-        avatar = c.execute("select id, trainer_id from core.avatar where active and (%s::uuid is null or id = %s) order by name limit 1", (new.avatar_id, new.avatar_id)).fetchone()
+        avatar = c.execute("select id, trainer_id from core.avatar where active and (%s::uuid is null or id = %s) order by id = %s desc nulls last, name limit 1",
+                           (new.avatar_id, new.avatar_id, manner.of(c, new.class_id)["avatar_id"])).fetchone()
         if not avatar:
             raise Refused(404, "This school has no such avatar.", code="no_avatar")
+        if not ask("safety.may", c, "teach", stand_in=True):
+            raise Refused(403, "Your school has switched the AI teacher off in lessons.", "The office of your school can switch it on.", code="school_off")
         if not ask("licences.allows", c, me.school_id, "session", stand_in=True):
             raise Refused(403, "The licence of the school does not allow a lesson with the avatar now.", "Ask the administrator of your school.", code="no_licence")
         session = c.execute("""insert into core.session (school_id, class_id, subject_id, teacher_id, avatar_id, lesson_id, mode, state, planned_at)
-                               values (%s, %s, %s, %s, %s, %s, 'online', 'planned', now()) returning id""",
-                            (me.school_id, new.class_id, lesson["subject_id"], me.id, avatar["id"], lesson["id"])).fetchone()["id"]
+                               values (%s, %s, %s, %s, %s, %s, 'online', 'planned', %s) returning id""",
+                            (me.school_id, new.class_id, lesson["subject_id"], me.id, avatar["id"], lesson["id"], _when(c, new))).fetchone()["id"]
         mode = ask("box.mode", c, str(session), stand_in="online")
         if mode != "online":
             c.execute("update core.session set mode = %s where id = %s", (mode, session))
@@ -510,8 +624,8 @@ def people(id: UUID, me: Person = need("teacher")) -> list[Member]:
     never as attention or mood."""
     with db.school(me) as c:
         row = find(c, me, id, lead=True)
-        return c.execute("""select x.person_id, p.shown_name as name, x.seat, q.id is not null as here, coalesce(q.way, '') as way, coalesce(q.named, false) as named,
-                                   coalesce(q.hand_up, false) as hand_up,
+        return c.execute("""select x.person_id, p.shown_name as name, p.family_name as family, x.seat, q.id is not null as here, coalesce(q.way, '') as way, coalesce(q.named, false) as named,
+                                   coalesce(q.hand_up, false) as hand_up, case when q.hand_up then q.hand_at end as hand_at,
                                    (select count(*) from classroom.question a where a.session_id = %(s)s and a.person_id = x.person_id) as asked,
                                    (select count(*) from core.event e where e.session_id = %(s)s and e.person_id = x.person_id and e.kind = 'answer.given') as answers
                             from core.class_student x join core.person p on p.id = x.person_id
@@ -557,7 +671,8 @@ def join(wanted: Join, me: Person = need("student")) -> Session:
 def mine(me: Person = need("student")) -> list[Session]:
     """The lessons of my classes that run now or are about to begin: one click to join, by login."""
     with db.school(me) as c:
-        rows = c.execute(f"""{READ} where s.state <> 'ended' and exists (select from core.class_student x where x.class_id = s.class_id and x.person_id = %s)
+        rows = c.execute(f"""{READ} where s.state <> 'ended' and (s.state <> 'planned' or s.planned_at < now() + interval '15 minutes')
+                                    and exists (select from core.class_student x where x.class_id = s.class_id and x.person_id = %s)
                              order by s.planned_at desc limit 5""", (me.id,)).fetchall()
         return [view(c, me, r) for r in rows if rights.students_may_use(c, r["class_id"])]
 
@@ -602,10 +717,11 @@ def hand(id: UUID, raised: Hand, me: Person = need("student")) -> Session:
 
 
 @router.post("/sessions/{id}/hands-down")
-def hands_down(id: UUID, me: Person = need("teacher")) -> list[Member]:
+def hands_down(id: UUID, whose: HandOf | None = None, me: Person = need("teacher")) -> list[Member]:
+    """All hands, or only the hand of one student whom the teacher has seen."""
     with db.school(me) as c:
         row = find(c, me, id, lead=True)
-        for r in c.execute("update classroom.participant set hand_up = false where session_id = %s and hand_up returning person_id", (row["id"],)).fetchall():
+        for r in c.execute("update classroom.participant set hand_up = false where session_id = %s and hand_up and person_id = coalesce(%s, person_id) returning person_id", (row["id"], whose and whose.person_id)).fetchall():
             live.send(c, row["id"], "hand", {"person": str(r["person_id"]), "up": False}, to=str(r["person_id"]))
         live.send(c, row["id"], "hands", {}, to="teacher")
     live.ring(str(id))
@@ -706,7 +822,10 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
                                 from classroom.question where session_id = %s and person_id = %s""", (FAIR, row["id"], person)).fetchone()
             if seen["recent"] >= TOO_MANY:
                 raise Refused(429, "You have asked many questions in a short time. Your teacher has them.", "Wait a little, or raise your hand.", code="too_many")
-            later = seen["answered"] > 0
+            if way == "voice" and not ask("people.agreed", c, person, "voice", stand_in=True):
+                raise Refused(403, "Your parents have not said yes to your voice.", "Type your question.", code="no_voice_yes")
+            # the school, or the parents of this student, want no answers of the AI: the question goes to the teacher
+            later = seen["answered"] > 0 or not ask("safety.may", c, "listen", stand_in=True) or not ask("people.agreed", c, person, "history", stand_in=True)
         made, language = the_script(row), (row["body"] or {}).get("language", "en")
         t = clock(row).t
         step = next((s for s in reversed(made["steps"]) if s["start"] <= t), None)
@@ -724,6 +843,7 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
         asked = Asked(id=qid, session=str(row["id"]), text=text or PICTURES.get(picture, ""), way=way, language=language, name=name, step=step["id"] if step else "",
                       lesson_id=str(row["lesson_id"] or ""), avatar_id=str(row["avatar_id"] or ""), picture=picture, sound=sound)
         with db.school(me) as reading:  # it only reads: no row of the lesson is locked
+            asked.level = manner.LEVEL[manner.of(reading, row["class_id"])["explains"]]
             reply = avatar.ask(reading, asked, made)
         if reply is not None:
             if reply.heard and not text:

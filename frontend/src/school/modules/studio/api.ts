@@ -16,6 +16,8 @@ export interface Mine {
   practice: boolean;
   created_at: string;
   waiting: boolean;
+  /** Empty while the Avatar Trainer does not run: only module 1 knows it. */
+  look: "man" | "woman" | "";
 }
 export interface Shelf {
   avatars: Mine[];
@@ -48,8 +50,10 @@ export interface Photo {
 export interface Detail extends Mine {
   /** False: the Avatar Trainer (module 1) does not run. Then this holds only what the school itself knows; the pictures, voices and movements come back with it. */
   trainer: boolean;
-  avatar_id: string;
-  look: "man" | "woman";
+  /** Its row among the avatars of the school. null: an avatar of UAvatar itself, which is in no school yet. */
+  avatar_id: string | null;
+  /** Only for an avatar of UAvatar itself: its name in the knowledge admin (module 4), to attach lessons to it. */
+  known_as: string;
   voice_words: string;
   voice: string;
   first_yes: boolean;

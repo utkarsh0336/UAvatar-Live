@@ -14,6 +14,13 @@ def send(c: psycopg.Connection, session_id: str, kind: str, data: dict, to: str 
     return live.send(c, session_id, kind, data, to)
 
 
+def waits(c: psycopg.Connection, teacher_id: str) -> int:
+    """Hands that are up and questions that wait, in the lessons that this teacher leads now: for the bell and the start page (module 17)."""
+    return c.execute("""with mine as (select id from core.session where teacher_id = %s and state in ('running', 'paused', 'taken_over'))
+                        select (select count(*) from classroom.participant p join mine on mine.id = p.session_id where p.hand_up)
+                             + (select count(*) from classroom.question q join mine on mine.id = q.session_id where q.state in ('waiting', 'not_sure')) as n""", (teacher_id,)).fetchone()["n"]
+
+
 def export_person(c: psycopg.Connection, person_id: str) -> dict:
     """Everything that module 2 holds about one person: the lessons taken part in and the questions asked, as text. No sound and no picture is ever kept."""
     joined = c.execute("select session_id, way, named, joined_at from classroom.participant where person_id = %s order by joined_at", (person_id,)).fetchall()

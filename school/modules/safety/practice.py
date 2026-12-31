@@ -38,9 +38,9 @@ def build() -> list[str]:
     done = []
     for key in ("haifa", "bergen", *ask("home.practice_schools", stand_in=[])):
         admin = by_email(f"admin@{key}.example")
-        if admin and _school(key, admin):
+        if admin and any([_school(key, admin), _asked(key, admin)]):
             done.append(key)
-    if _uavatar(by_email("platform@uavatar.example")):
+    if any([_uavatar(by_email("platform@uavatar.example")), _went_wrong()]):
         done.append("uavatar")
     return done
 
@@ -63,6 +63,37 @@ def _school(key: str, admin: Person) -> bool:
         c.execute("""insert into core.person (school_id, kind, given_name, family_name, shown_name, since, left_on) values (%s, 'guardian', 'Alon', 'Practice', 'Alon', %s, %s)""",  # not a student: a student without a class does not come in again with the school's own Excel file
                   (admin.school_id, (now - timedelta(days=1100)).date(), (now - timedelta(days=500)).date()))
         events.audit(c, admin, "safety.practice_made", "", practice="yes")
+    return True
+
+
+def _asked(key: str, admin: Person) -> bool:
+    """What parents asked for. The student who shall be deleted is a person of their own who left: whoever tries the second yes takes nobody else away."""
+    with db.school(admin) as c:
+        c.execute("select pg_advisory_xact_lock(hashtextextended('safety-practice', 0))")
+        if c.execute("select from safety.request limit 1").fetchone() is not None:
+            return False
+        today = datetime.now(UTC).date()
+        gone = c.execute("""insert into core.person (school_id, kind, given_name, family_name, shown_name, since, left_on) values (%s, 'student', 'Noa', 'Practice', 'Noa', %s, %s) returning id, uid""",
+                         (admin.school_id, today - timedelta(days=200), today - timedelta(days=12))).fetchone()
+        for who, kind, days in ((by_email(f"student5@{key}.example"), "copy", 6), (by_email(f"student9@{key}.example"), "correct", 11)):
+            if who:
+                c.execute("insert into safety.request (school_id, person_id, uid, kind, asked_on, by_name, practice) values (%s, %s, %s, %s, %s, %s, true)",
+                          (admin.school_id, who.id, who.uid, kind, today - timedelta(days=days), admin.name))
+        c.execute("""insert into safety.request (school_id, person_id, uid, kind, state, asked_on, by_name, agreed_by, agreed_at, practice)
+                     values (%s, %s, %s, 'delete', 'agreed', %s, %s, %s, now(), true)""", (admin.school_id, gone["id"], gone["uid"], today - timedelta(days=9), admin.name, admin.name))
+    return True
+
+
+def _went_wrong() -> bool:
+    now = datetime.now(UTC)
+    with db.platform() as c:
+        c.execute("select pg_advisory_xact_lock(hashtextextended('safety-practice', 0))")
+        if c.execute("select from safety.incident limit 1").fetchone() is not None:
+            return False
+        c.execute("""insert into safety.incident (kind, words, found_at, by_name, stopped_at, practice) values ('seen', 'Practice: a report was open on the big screen after the lesson.', %s, 'Practice', %s, true)""",
+                  (now - timedelta(days=2), now - timedelta(days=2, minutes=-12)))
+        c.execute("""insert into safety.incident (kind, words, found_at, by_name, stopped_at, told_at, closed_at, lesson, practice) values ('lost', 'Practice: a laptop of the office was lost.', %s, 'Practice', %s, %s, %s,
+                     'Practice: every laptop now locks by itself after five minutes.', true)""", (now - timedelta(days=40), now - timedelta(days=40, minutes=-8), now - timedelta(days=39), now - timedelta(days=36)))
     return True
 
 

@@ -1,0 +1,9 @@
+{
+  "tables": {
+    "people.agreed": {
+      "what": {"en": "What the parents said yes to", "he": "למה ההורים נתנו הסכמה", "ar": "ما وافق عليه الأهل"},
+      "group": "people", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "yes": "setting", "said_at": "time", "back_at": "time", "by_name": "name", "practice": "setting", "changed_at": "time"}
+    }
+  }
+}

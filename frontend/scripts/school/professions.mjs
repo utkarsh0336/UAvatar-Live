@@ -12,6 +12,7 @@ import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { INSIDE } from "./frame.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), repo = join(here, "../../..");
 const fromFile = () => { try { return Number(Buffer.from(readFileSync(join(repo, ".module")).filter((b) => b !== 0)).toString("latin1").match(/\d{1,2}/)?.[0] ?? 0); } catch { return 0; } };
@@ -54,8 +55,8 @@ for (const [screen, viewport] of Object.entries(SCREENS))
     // The sign-in page leads a visitor to the open pages.
     await page.goto(`${BASE}#/`);
     await page.reload();
-    await page.waitForSelector(".ks-visit a");
-    await page.click(".ks-visit a");
+    const look = page.locator(".si-other a[href]").first(); // "Only look around"
+    await look.click();
     await page.waitForSelector(".pr-hero h1");
     await page.waitForSelector(".pr-portrait img");
     const week = await page.evaluate(async () => (await (await fetch("/school-api/professions/numbers")).json()).week);
@@ -149,7 +150,7 @@ for (const [language, wait, last] of [["en", "Try again in 25 minutes.", "Start 
   await context.close();
 }
 
-// A signed-in teacher finds them in the menu.
+// A signed-in teacher sees them inside the frame.
 const context = await browser.newContext({ viewport: SCREENS.computer });
 const page = await context.newPage();
 await page.goto(BASE);
@@ -157,7 +158,7 @@ await page.evaluate(() => (sessionStorage.setItem("uav-school-stand-in", "teache
 await page.goto(`${BASE}#/professions`);
 await page.reload();
 await page.waitForSelector(".pr-hero h1");
-check(await page.locator('.ks-menu a[href="#/professions"]').count() === 1 && await page.locator('.ks-menu a[href="#/professions/demo"]').count() === 1, "a signed-in teacher finds the pages in the menu");
+check(await page.locator(INSIDE).count() === 1, "a signed-in teacher sees the page inside the frame");
 await browser.close();
 console.log(failed ? `${failed} faults` : "All passed.");
 process.exit(failed ? 1 : 0);

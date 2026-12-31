@@ -249,7 +249,7 @@ class Extract:
             return None
         best.sort(key=lambda b: (b[0], b[1], b[2]), reverse=True)
         top = best[0][0]
-        keep = 2 if level < 0.4 or define else 3
+        keep = 2 if level < 0.4 or define else 4 if level > 0.7 else 3
         chosen = [b for b in best if b[0] >= top * 0.75][:keep]
         if not define:  # what it is comes first; everything else in the order of the book
             chosen.sort(key=lambda b: (b[4].book, b[4].page, b[4].paragraph, -b[2]))

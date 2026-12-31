@@ -85,6 +85,7 @@ def knowledge_admin():
 
 
 def may_make_avatar(me: Person) -> bool:
-    """Every adult who can sign in may make avatars and sees only his own. A student may not. Pictures of a real person need the signed consent form, never pictures of children."""
-    return me.is_a("teacher", "school_admin", "guardian", "platform_admin") and not me.is_a("student")
+    """Only UAvatar's own people (UMaster) and teachers make avatars, and each sees only the own ones: the owner's decision of 31 December 2026. The school's office, a parent and a student may not.
+    Pictures of a real person need the signed consent form, never pictures of children."""
+    return me.is_a("teacher", "platform_admin") and not me.is_a("student")
 

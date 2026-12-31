@@ -19,6 +19,7 @@ import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { goTo, signOut } from "./frame.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), repo = join(here, "../../..");
 const fromFile = () => { try { return Number(Buffer.from(readFileSync(join(repo, ".module")).filter((b) => b !== 0)).toString("latin1").match(/\d{1,2}/)?.[0] ?? 0); } catch { return 0; } };
@@ -57,8 +58,8 @@ async function person(who, language, size) {
   return { made, page };
 }
 /** A click in the menu, as on the screen: on a phone the menu is a strip that scrolls sideways. */
-const menu = (page, name) => page.locator("nav.ks-menu").getByRole("link", { name, exact: true }).click();
-const sign = (page, mode, seconds = 20) => page.locator(`.box-sign--${mode}`).first().waitFor({ timeout: seconds * 1000 }).then(() => true, () => false);
+// On a phone the sign is seen only while something is wrong with the line; "online" stands on the page, unseen.
+const sign = (page, mode, seconds = 20) => page.locator(`.box-sign--${mode}`).first().waitFor({ timeout: seconds * 1000, state: mode === "online" && page.viewportSize().width < 700 ? "attached" : "visible" }).then(() => true, () => false);
 /** How much wider than the screen: a phone that is too narrow for the page zooms out, so its window grows with it; the screen does not. */
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - screen.width);
 
@@ -73,7 +74,7 @@ for (const language of SPEAK) {
   const t = words(language), says = (key, values) => say(t, language, key, values);
   /** The teacher prepares the lesson of 8A; `start` starts it. */
   const prepare = async (page) => {
-    await menu(page, t["classroom.title"]);
+    await goTo(page, "/classroom");
     await page.getByRole("button", { name: t["classroom.plan.go"] }).click();
     await page.waitForURL(/#\/classroom\/console\//);
     return page.url().split("/").at(-1);
@@ -93,7 +94,8 @@ for (const language of SPEAK) {
   };
   const back = async (page) => {
     await page.getByRole("button", { name: t["box.practice.normal"] }).click();
-    return seen(page.locator(".box-sign--online:not(.box-sign--practice), .box-sign--weak:not(.box-sign--practice)"), 30); // weak: this PC itself is busy
+    const away = page.locator(".box-sign--practice").first().waitFor({ timeout: 30000, state: "detached" }).then(() => true, () => false);
+    return (await away) && (await sign(page, "online", 5) || await sign(page, "weak", 5)); // weak: this PC itself is busy
   };
   /** The row of the newest lesson of 8A on the teacher's page: class, state, line, answers, sent later. */
   const row = (page, answers, late, state) =>
@@ -116,7 +118,7 @@ for (const language of SPEAK) {
 
         // the student answers in it, with the line cut
         const s = student.page;
-        await menu(s, t["box.answers.title"]);
+        await goTo(s, "/box/answers");
         check(await seen(s.getByText(says("box.answers.lesson", { name: "8A" }))), `${name}: the student's page names the lesson of 8A`);
         check(await sign(s, "online") || await sign(s, "weak"), `${name}: the sign says ${await s.locator(".box-sign").first().innerText()}`);
         check(await cut(s), `${name}: Cut the line: the sign says ${says("box.practice.as", { mode: t["box.mode.offline"] })}`);
@@ -128,7 +130,7 @@ for (const language of SPEAK) {
         await picture(s, `${name}-1-student-cut`);
 
         // the teacher looks while the device is away: nobody says "All saved"
-        await menu(teacher.page, t["box.title"]);
+        await goTo(teacher.page, "/box");
         const unknown = teacher.page.locator(".box-big--unknown");
         check(await seen(unknown), `${name}: the teacher reads during the cut: ${await unknown.first().innerText().catch(() => "nothing")}`);
         check(await seen(teacher.page.locator(".box-list__away").filter({ hasText: t["box.sync.away_practice"].split("{who}")[1].split("{time}")[0].trim() })), `${name}: and that the device practises a cut line`);
@@ -162,7 +164,7 @@ for (const language of SPEAK) {
       let lesson = "";
       try {
         const s = student.page, lessonLine = s.getByText(says("box.answers.lesson", { name: "8A" }));
-        await menu(s, t["box.answers.title"]);
+        await goTo(s, "/box/answers");
         check(await seen(s.locator(".box-question")) && await lessonLine.count() === 0, `${name}: the student's page is open before the lesson`);
         // a busy PC: the console's second question for the lesson, asked before the start, is answered three seconds late
         let asked = 0;
@@ -198,7 +200,7 @@ for (const language of SPEAK) {
         check(await seen(question(s, 2).getByText(t["box.answer.after"])), `${name}: the answer given after the end says ${t["box.answer.after"]}`);
         check(await seen(s.getByText(t["box.answers.over_more"])), `${name}: the page says that the lesson has ended`);
         await picture(s, `${file}-1-ended`);
-        await menu(teacher.page, t["box.title"]);
+        await goTo(teacher.page, "/box");
         check(await row(teacher.page, 2, 2, ended), `${name}: the teacher's page: 8A, ${ended}..., 2 answers of the lesson and not the third`);
         await picture(teacher.page, `${file}-2-teacher-ended`);
         await s.getByRole("button", { name: t["box.answers.go_on"] }).click();
@@ -212,7 +214,7 @@ for (const language of SPEAK) {
         await seen(question(s, 4).getByText(t["box.answer.waits"]));
         await back(s);
         check(await seen(lessonLine) && await seen(question(s, 3).getByText(t["box.answer.saved"])) && await seen(question(s, 4).getByText(t["box.answer.saved"])), `${name}: cut before the lesson began: the page names the lesson, and both answers are in it`);
-        await menu(teacher.page, t["box.title"]);
+        await goTo(teacher.page, "/box");
         check(await row(teacher.page, 2, 2, running), `${name}: the teacher counts them: 2 answers, 2 later`);
 
         // three pages of the teacher: one cut is one cut
@@ -241,18 +243,19 @@ for (const language of SPEAK) {
         await cut(s);
         await answer(s, 5);
         await seen(question(s, 5).getByText(t["box.answer.waits"]));
-        await s.getByRole("banner").getByRole("button", { name: t["kit.sign_out"] }).click();
+        await signOut(s, t["kit.sign_out"]);
         check(await seen(s.getByRole("dialog").getByText(says("box.leave.title", { n: 1 })), 5), `${name}: signing out says first: ${says("box.leave.title", { n: 1 })}`);
         await picture(s, `${file}-4-leave`);
         await s.getByRole("button", { name: t["box.leave.stay"] }).click();
         check(await s.getByRole("dialog").count() === 0 && await question(s, 5).isVisible(), `${name}: Stay signed in: the page is as it was`);
-        await s.getByRole("banner").getByRole("button", { name: t["kit.sign_out"] }).click();
+        await signOut(s, t["kit.sign_out"]);
         const device = await s.evaluate(() => localStorage.getItem("uav-school-device"));
         const rounds = async () => (await ask(teacher.page, "GET", "/box/overview")).rounds.filter((r) => r.device === device).length, had = await rounds(); // of this student's browser alone
         await Promise.all([s.waitForEvent("load"), s.getByRole("button", { name: t["box.leave.go"] }).click()]);
         check(await seen(s.getByText(says("box.left", { n: 1 }))), `${name}: the sign-in page says: ${says("box.left", { n: 1 })}`);
         check(await rounds() === had, `${name}: nothing was sent in his name in the moment of signing out`);
-        check(await s.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("uav-mine-") || k.includes("stand-in")).length) === 0, `${name}: nothing of the person stays in the tab`);
+        const left = await s.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("uav-mine-") || k.includes("stand-in")));
+        check(!left.length, `${name}: nothing of the person stays in the tab ${left}`);
         await picture(s, `${file}-5-left`);
         const as = async (who) => { // another person at the same PC
           await student.made.addInitScript((n) => { try { sessionStorage.setItem("uav-school-stand-in", n); } catch { /* not our page */ } }, who);

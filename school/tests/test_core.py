@@ -23,6 +23,10 @@ NO_SCHOOL |= {f"knowledge.{t}" for t in ("book", "passage", "kset", "set_book", 
 NO_SCHOOL |= {"professions.visit"}  # module 13: the demo class of a visitor has no school and no person (13.6); only the role school_visitor of the open calls writes it, totals only
 NO_SCHOOL |= {f"machines.{t}" for t in ("state", "day", "alarm", "taken_in")}  # module 15: the servers, GPUs and alarms of UAvatar itself. Only the role school_machines reads them; a school has no right on them at all (school/modules/machines/tests)
 NO_SCHOOL |= {"safety.platform_keep", "safety.platform_refused", "safety.platform_log_end"}  # module 14: UAvatar's own numbers of days, refused calls and the end of its log; only school_platform reads them
+NO_SCHOOL |= {"library.ours"}  # the knowledge base: UAvatar's own folders and files. Only school_platform writes them; a school reads what is shared, through row level security
+NO_SCHOOL |= {"studio.ours", "studio.ours_request"}  # the studio: avatars that UAvatar's own people make, and their requests; only school_platform has them, no school sees them
+NO_SCHOOL |= {"um.staff", "um.access", "um.language"}  # module um: UAvatar's own people, the menus for all schools together and the languages to come. Only school_platform writes them; a school reads only the menus of its own people
+NO_SCHOOL |= {"safety.incident"}  # module 14: UAvatar's own list of incidents; one can touch a single school, all of them or none (school_id may be empty). Only school_platform has it, a school has no right on it at all (school/modules/safety/tests/test_care.py)
 MADE_BY_POSTGRES = ("pg_catalog", "information_schema", "public", "pg_toast")
 
 
@@ -170,7 +174,9 @@ def test_who_may_ask(client, as_):
     assert no.status_code == 401 and no.json()["code"] == "sign_in"
     me = client.get("/me", headers=as_("teacher@haifa")).json()
     assert me["roles"] == ["teacher"] and me["positions"] == ["class_in_charge"] and me["uid"].startswith("T-")
-    assert client.get("/me", headers=as_("platform@uavatar")).json()["roles"] == ["platform_admin"]
+    assert me["school"] == "Haifa Practice School" and me["practice"] is True, "every page says whose school it is, and that it is practice"
+    of_uavatar = client.get("/me", headers=as_("platform@uavatar")).json()
+    assert of_uavatar["roles"] == ["platform_admin"] and of_uavatar["school"] == ""
     assert client.get("/me", headers=as_("nobody@haifa")).status_code == 401
 
 

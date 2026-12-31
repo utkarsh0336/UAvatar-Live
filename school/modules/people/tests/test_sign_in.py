@@ -182,6 +182,25 @@ def test_guessing_is_slowed_down(client, as_):
     assert fresh().post("/people/sign-in", json={"login": made["login"], "password": GOOD}).json()["next"] == "done"
 
 
+def test_the_office_sees_who_is_locked_out_and_unlocks_him(client, as_):
+    made = card(client, as_, "student8@haifa")
+    first_time(fresh(), made["login"], made["code"])
+    for _ in range(5):
+        fresh().post("/people/sign-in", json={"login": made["uid"], "password": "a wrong guess, again"})
+    assert fresh().post("/people/sign-in", json={"login": made["login"], "password": GOOD}).status_code == 429
+    office = as_("admin@haifa")
+    seen = {p["id"]: p for p in client.get("/people/locked", headers=office).json()}
+    assert seen[made["id"]]["name"] == made["name"] and 0 < seen[made["id"]]["wait"] <= 31
+    assert any(s["key"] == "locked" and s["n"] >= 1 for s in client.get("/home/start", headers=office).json()["steps"])
+    assert made["id"] not in {p["id"] for p in client.get("/people/locked", headers=as_("admin@bergen")).json()}
+    for who in ("teacher@haifa", "student1@haifa"):
+        assert client.get("/people/locked", headers=as_(who)).status_code == 403 == client.post(f"/people/accounts/{made['id']}/unlock", headers=as_(who)).status_code
+    assert client.post(f"/people/accounts/{made['id']}/unlock", headers=as_("admin@bergen")).status_code == 404, "the wall between the schools"
+    assert client.post(f"/people/accounts/{made['id']}/unlock", headers=office).status_code == 204
+    assert made["id"] not in {p["id"] for p in client.get("/people/locked", headers=office).json()}
+    assert fresh().post("/people/sign-in", json={"login": made["login"], "password": GOOD}).json()["next"] == "done", "at once, with the same password"
+
+
 def test_a_password_has_to_be_safe(client, as_):
     made = card(client, as_, "student8@haifa")
     for password, problem in (("short pass", "password_short"), ("iloveyou12345", "password_common"), ("1234567890abcd", "password_common"),
@@ -315,7 +334,7 @@ def test_no_password_and_no_code_is_ever_written_down(client, as_):
 
 def test_the_page_knows_the_way(monkeypatch):
     ways = fresh().get("/people/ways").json()
-    assert ways | {"people": []} == {"practice": True, "shortest": 12, "factor_for": ["platform_admin", "school_admin", "teacher"], "people": []}
+    assert ways | {"people": []} == {"practice": True, "shortest": 12, "factor_for": ["platform_admin", "school_admin", "teacher"], "idle_hours": 2, "longest_hours": 12, "people": []}
     cedar = [p for p in ways["people"] if p["stand_in"].endswith("@cedar")]  # Cedar Hill of module 17, when its tests have built it
     assert len(ways["people"]) - len(cedar) == 17 and len(cedar) in (0, 8) and ways["people"][0] == {"stand_in": "admin@haifa", "name": "Ruth Halevi", "school": "Haifa Practice School", "role": "school_admin", "position": "office"}
     assert ways["people"][-1] | {"name": ""} == {"stand_in": "platform@uavatar", "name": "", "school": "", "role": "platform_admin", "position": ""}

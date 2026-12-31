@@ -475,3 +475,10 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [ ] 8: LiveKit: a plan, nothing built.
 - [ ] 9: 20 calls on staging, then the live website. Misuse tests ran with stand-ins.
 - [ ] 10: morning report and counts are built; no timer runs. Sharper picture and Hindi not begun.
+
+## The new design of the education module (31 December 2026)
+
+- [x] Frame, menu, bell and account for every role; pages of UMaster, School Master, Teacher and Student; the class that fills the screen.
+- [x] Guides for teachers, office and admin name the new pages, in three languages.
+- [ ] What stands under "Not there yet" and "Not tried" in [M22](docs/school/status/M22.md).
+- [ ] The education module on a server: only on the owner's word.

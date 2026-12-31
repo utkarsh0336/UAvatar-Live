@@ -237,6 +237,8 @@ def test_a_quiz_of_ten_questions_at_home(client, as_, made, haifa):
     play = client.get(f"/learning/quizzes/{quiz['id']}/play", headers=as_(S)).json()
     assert len(play["items"]) == 10 and all(i["key"] is None for i in play["items"]), "no key for a student"
     assert give(client, as_, quiz, quiz["items"][0]).json()["code"] == "not_started"
+    in_the_bell = lambda who: next(s["n"] for s in client.get("/home/start", headers=as_(who)).json()["steps"] if s["key"] == "quiz") or 0
+    waiting, elsewhere = in_the_bell(S), in_the_bell("student12@haifa")
     started = client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S)).json()
     assert 19 < (datetime.fromisoformat(started["until"]) - datetime.fromisoformat(started["now"])).total_seconds() / 60 <= 20
     with db.school(haifa) as c:
@@ -255,6 +257,7 @@ def test_a_quiz_of_ten_questions_at_home(client, as_, made, haifa):
         assert len(given) == 10 and {g["data"]["topic"] for g in given} <= set(bank.TOPICS)
     assert client.get(f"/learning/quizzes/{quiz['id']}/result", headers=as_(S)).json()["code"] == "not_released", "no mark before the teacher's yes"
     assert client.post(f"/learning/quizzes/{quiz['id']}/send", headers=as_(S)).json()["quiz"]["sent"] is True
+    assert waiting >= 1 and in_the_bell(S) == waiting - 1 and in_the_bell("student12@haifa") == elsewhere, "handed in: it waits for him no longer, and it never waited for another class"
     assert give(client, as_, quiz, full[play["items"][1]["id"]]).json()["code"] in ("answered", "handed_in")
 
 

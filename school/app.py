@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic_core.core_schema import ErrorType
 from starlette.exceptions import HTTPException
 
+from . import db
 from .limits import LOOKS, BodyLimit, NotSignedIn, TooLarge, too_large
 from .people import NO_RIGHT, Person, need
 from .problems import Refused
@@ -42,7 +43,11 @@ def application() -> FastAPI:
 
     @app.get("/me")
     def me(who: Person = need(*EVERYONE)) -> dict:
-        return {"uid": who.uid, "name": who.name, "roles": sorted(who.roles), "positions": sorted(who.positions), "language": who.language}
+        school = ""
+        if who.school_id:
+            with db.school(who) as c:
+                school = c.execute("select name from core.school").fetchone()["name"]
+        return {"uid": who.uid, "name": who.name, "roles": sorted(who.roles), "positions": sorted(who.positions), "language": who.language, "school": school, "practice": practice()}
 
     return app
 

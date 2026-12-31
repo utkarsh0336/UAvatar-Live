@@ -9,6 +9,11 @@
     }
   },
   "tables": {
+    "links.wish": {
+      "what": {"en": "Which school asked for which link", "he": "איזה בית ספר ביקש איזה חיבור", "ar": "أي مدرسة طلبت أي ربط"},
+      "group": "links", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "kind": "setting", "by_name": "name", "at": "time", "changed_at": "time"}
+    },
     "links.key": {
       "what": {"en": "Keys for other programs", "he": "מפתחות לתוכנות אחרות", "ar": "مفاتيح لبرامج أخرى"},
       "group": "links", "where": "this_pc", "keep": "while_customer",

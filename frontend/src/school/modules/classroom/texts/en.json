@@ -235,5 +235,8 @@
   "classroom.mark_here": "Mark as here",
   "classroom.mark_here_named": "Mark as here: {name}",
   "classroom.status.at_end": "Lesson finished · waiting for the teacher",
-  "classroom.status.quiz": "A question for the class"
+  "classroom.status.quiz": "A question for the class",
+  "problem.wrong_time": "Choose a time from now to 60 days ahead.",
+  "problem.time_taken": "The class already has a lesson planned for this time. Take it back first, or choose another time.",
+  "problem.no_voice_yes": "Your parents have not said yes to your voice. Type your question."
 }

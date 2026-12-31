@@ -1,0 +1,29 @@
+{
+  "tables": {
+    "um.school": {
+      "what": {"en": "City, languages and a stop of a school", "he": "עיר, שפות והשהיה של בית ספר", "ar": "المدينة واللغات وإيقاف المدرسة"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "city": "setting", "languages": "setting", "stops_at": "time", "changed_at": "time"}
+    },
+    "um.asked": {
+      "what": {"en": "Questions of UAvatar for a look at more than totals", "he": "בקשות של UAvatar לראות יותר מסיכומים", "ar": "طلبات UAvatar لرؤية أكثر من المجاميع"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "what": "setting", "why": "content", "hours": "setting", "asked_by": "key", "asked_at": "time", "answer": "setting", "answered_by": "key", "answered_at": "time", "changed_at": "time"}
+    },
+    "um.staff": {
+      "what": {"en": "What the people of UAvatar may open", "he": "מה אנשי UAvatar יכולים לפתוח", "ar": "ما يمكن لموظفي UAvatar فتحه"},
+      "group": "sign_in", "where": "this_pc", "keep": "uavatar_staff",
+      "columns": {"person_id": "key", "role": "role", "tabs": "setting", "locked_at": "time", "made_at": "time"}
+    },
+    "um.access": {
+      "what": {"en": "Which pages stand in the menu", "he": "אילו עמודים מופיעים בתפריט", "ar": "الصفحات التي تظهر في القائمة"},
+      "group": "sign_in", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "module": "setting", "person_id": "key", "more": "setting", "less": "setting", "until": "time", "made_at": "time"}
+    },
+    "um.language": {
+      "what": {"en": "Languages that were begun, and who reads them", "he": "שפות שהתחילו, ומי קורא אותן", "ar": "اللغات التي بدأت، ومن يراجعها"},
+      "group": "sign_in", "where": "this_pc", "keep": "uavatar_staff",
+      "columns": {"code": "key", "name": "setting", "reader": "name", "reader_email": "contact", "asked_at": "time"}
+    }
+  }
+}

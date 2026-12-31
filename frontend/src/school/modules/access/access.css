@@ -110,16 +110,8 @@ html[data-text-size] .ks-main { max-width: max(1180px, 73.75rem); }
 html[data-text-size] .ks-main--narrow { max-width: max(720px, 45rem); }
 /* With large text the page needs its room earlier: the menu goes above it and a table becomes cards, as on a phone (WCAG 1.4.4, 1.4.10). */
 @media (max-width: 1100px) { html[data-text-size="1.25"] .ac-page { grid-template-columns: 1fr; } }
-/* Where the menu stays at the side, its column grows with the words in it (15.5rem is the kit's 248 px at the normal size) */
-@media (min-width: 821px) { html[data-text-size="1.25"] .ks-app:not(.ks-app--plain) { grid-template-columns: 15.5rem 1fr; } }
-@media (min-width: 1681px) { html:is([data-text-size="1.5"], [data-text-size="2"]) .ks-app:not(.ks-app--plain) { grid-template-columns: 15.5rem 1fr; } }
+/* The frame itself (menu, bell, person) goes over to its phone form by itself with large text: watchCompact in kit/simple.tsx. */
 @media (max-width: 1680px) {
-  html[data-text-size="2"] .ks-app, html[data-text-size="1.5"] .ks-app { grid-template: "head" auto "menu" auto "main" 1fr / 1fr; }
-  html:is([data-text-size="2"], [data-text-size="1.5"]) .ks-menu { border-inline-end: 0; border-block-end: 1px solid var(--uav-border); overflow-x: auto; padding-block: var(--uav-s-2); }
-  html:is([data-text-size="2"], [data-text-size="1.5"]) .ks-menu ul { display: flex; }
-  html:is([data-text-size="2"], [data-text-size="1.5"]) .ks-menu a { white-space: nowrap; }
-  html:is([data-text-size="2"], [data-text-size="1.5"]) .ks-main { padding: var(--uav-s-5) var(--uav-s-4) var(--uav-s-12); }
-  html:is([data-text-size="2"], [data-text-size="1.5"]) .ks-me { display: none; }
   html[data-text-size="2"] .ks-header { flex-wrap: wrap; padding-inline: var(--uav-s-4); }
   html[data-text-size="2"] .ac-page { grid-template-columns: 1fr; }
   html[data-text-size="2"] .ks-table, html[data-text-size="2"] .ks-table tbody, html[data-text-size="2"] .ks-table tr, html[data-text-size="2"] .ks-table td { display: block; }
@@ -132,7 +124,6 @@ html[data-text-size] .ks-main--narrow { max-width: max(720px, 45rem); }
 /* a phone: the head breaks into lines, and scrolls away with the page instead of standing on half of it */
 @media (max-width: 820px) {
   html[data-text-size] :is(.ks-header, .ks-header__end) { flex-wrap: wrap; min-width: 0; }
-  html[data-text-size] .ks-app { grid-template-columns: minmax(0, 1fr); }
   html:is([data-text-size="1.5"], [data-text-size="2"]) .ks-header { position: static; gap: var(--uav-s-2); padding: var(--uav-s-2) var(--uav-s-3); }
   html:is([data-text-size="1.5"], [data-text-size="2"]) .ks-header .uav-btn { padding-inline: var(--uav-s-2); }
 }
@@ -141,7 +132,7 @@ html[data-text-size="2"] .uav-dialog:has(.ac-panel) { width: min(94vw, 60rem); }
 html[data-text-size] .uav-dialog { padding: min(var(--uav-s-8), 6vw); }
 html[data-text-size] .uav-dialog :is(.uav-btn, .uav-dialog__text b) { max-width: 100%; white-space: normal; }
 /* the signs grow with the text; the link "to the content" stays out of sight until it has the focus */
-html[data-text-size] :is(.ks-menu, .ks-card--link, .ks-head, .ks-notice) svg { width: 1.25em; height: 1.25em; }
+html[data-text-size] :is(.sf-side, .sf-nav, .sf-more, .sf-drop, .ks-card--link, .ks-head, .ks-notice) svg { width: 1.25em; height: 1.25em; }
 html[data-text-size] .ks-skip:not(:focus) { top: -20em; }
 
 /* ---------- High contrast: the colours of the website, darker and with firmer lines (all text at least 7:1) ---------- */
@@ -171,7 +162,8 @@ html[data-contrast] .uav-btn--ghost { text-decoration: underline; text-underline
 html[data-contrast] :is(.ks-main, .uav-dialog) a:not(.uav-btn, .ks-card--link) { text-decoration: underline; text-underline-offset: 3px; }
 html[data-contrast] .ks-pill { box-shadow: inset 0 0 0 1px currentColor; }
 html[data-contrast] .uav-input::placeholder { color: #374151; }
-html[data-contrast] .ks-menu a[aria-current] { box-shadow: inset 0 0 0 2px var(--uav-violet-900); }
+html[data-contrast] :is(.sf-side, .sf-nav, .sf-more) a[aria-current] { box-shadow: inset 0 0 0 2px var(--uav-violet-900); }
+html[data-contrast] :is(.sf-card, .sf-chip, .sf-tool, .sf-drop, .sf-sheet) { border-width: 2px; }
 
 /* ---------- Simple mode: simpler words (texts "<key>.simple"), fewer things, larger targets, nothing that moves. Every function stays. ---------- */
 html[data-simple] { --uav-dur: 0ms; }
@@ -179,7 +171,7 @@ html[data-simple] *, html[data-simple] *::before, html[data-simple] *::after { a
 /* `.ks-more`: what is only more to read, never a button or a field. Any module may mark its extra notes with it. */
 html[data-simple] .ks-more { display: none !important; }
 html[data-simple] .uav-btn { min-height: 52px; font-size: var(--uav-fs-lg); }
-html[data-simple] .ks-menu :is(a, .ks-menu__more) { min-height: 52px; font-size: var(--uav-fs-lg); }
+html[data-simple] :is(.sf-side nav a, .sf-more a) { min-height: 52px; font-size: var(--uav-fs-lg); }
 html[data-simple] .ks-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
 html[data-simple] .ks-card--link { padding: var(--uav-s-6); font-size: var(--uav-fs-lg); }
 html[data-simple] .ks-head p { font-size: var(--uav-fs-lg); }

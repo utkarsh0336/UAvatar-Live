@@ -14,11 +14,11 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
-from school import db, events
+from school import db, events, rights
 from school.people import Person, need
 from school.problems import Refused
 
-from . import build, count, excel
+from . import build, count, excel, ideas
 
 router = APIRouter()
 READERS = ("student", "guardian", "teacher", "school_admin")
@@ -55,6 +55,15 @@ def klass(id: UUID, since: date | None = None, until: date | None = None, langua
     with db.school(me) as c, count.speaking(language):
         report = build.klass(c, me, str(id), since, until)
         events.audit(c, me, "report.read", str(id), kind="class")
+        return report
+
+
+@router.get("/class/{id}/last")
+def last_lesson(id: UUID, language: Language = "en", me: Person = need("teacher")) -> dict:
+    """How the last lesson went, by name: each reading goes into the audit log, as with the whole report of the class."""
+    with db.school(me) as c, count.speaking(language):
+        report = ideas.last_lesson(c, me, str(id))
+        events.audit(c, me, "report.read", str(id), kind="lesson")
         return report
 
 
@@ -110,6 +119,69 @@ def send(sent: Sent, language: Language = "en", me: Person = need("teacher", "sc
                   (me.school_id, sent.on, sent.level, me.id, sent.note.strip() if sent.level != "school" else ""))
         events.audit(c, me, "report.sent", f"{sent.level} {sent.on.isoformat()}")
         return build.day(c, me, sent.on, sent.level)
+
+
+class Decided(BaseModel):
+    kind: Literal["explain", "practise", "catch_up", "go_on"]
+    class_id: UUID
+    topic: str = Field("", max_length=100)
+    decided: Literal["do", "away"]
+    reason: Literal["", "know", "time", "own", "fit"] = ""
+    note: str = Field("", max_length=300)
+
+
+@router.get("/ideas")
+def the_ideas(language: Language = "en", me: Person = need("teacher")) -> dict:
+    """What the answers of his classes say about the next lesson (ideas.py): counted, each with its numbers. The teacher decides."""
+    with db.school(me) as c, count.speaking(language):
+        return ideas.ideas(c, me)
+
+
+@router.post("/ideas")
+def decide(what: Decided, language: Language = "en", me: Person = need("teacher")) -> dict:
+    """He does it, or puts it away. Decided again: the new word replaces the old one."""
+    with db.school(me) as c, count.speaking(language):
+        rights.sees_class(c, me, what.class_id)
+        c.execute("""insert into reports.idea (school_id, person_id, kind, class_id, topic, decided, reason, note) values (%s, %s, %s, %s, %s, %s, %s, %s)
+                     on conflict (school_id, person_id, kind, class_id, topic) do update
+                     set decided = excluded.decided, reason = excluded.reason, note = excluded.note, at = clock_timestamp()""",
+                  (me.school_id, me.id, what.kind, what.class_id, what.topic, what.decided, what.reason, what.note.strip()))
+        return ideas.ideas(c, me)
+
+
+@router.delete("/ideas")
+def all_again(language: Language = "en", me: Person = need("teacher")) -> dict:
+    """He wants to see them all again: his decisions are forgotten."""
+    with db.school(me) as c, count.speaking(language):
+        c.execute("delete from reports.idea where person_id = %s", (me.id,))
+        return ideas.ideas(c, me)
+
+
+class Note(BaseModel):
+    text: str = Field("", max_length=500)
+
+
+@router.get("/student/{id}/note")
+def note(id: UUID, me: Person = need("teacher")) -> Note:
+    """His own note about a student of his classes. Nobody else reads it: the database itself sees to that."""
+    with db.school(me) as c:
+        rights.sees_student(c, me, id)
+        row = c.execute("select text from reports.note where person_id = %s and author_id = %s", (id, me.id)).fetchone()
+        return Note(text=row["text"] if row else "")
+
+
+@router.put("/student/{id}/note")
+def write_note(id: UUID, new: Note, me: Person = need("teacher")) -> Note:
+    """Without a word the note is gone."""
+    with db.school(me) as c:
+        rights.sees_student(c, me, id)
+        text = new.text.strip()
+        if text:
+            c.execute("""insert into reports.note (school_id, person_id, author_id, text) values (%s, %s, %s, %s)
+                         on conflict (school_id, person_id, author_id) do update set text = excluded.text, at = clock_timestamp()""", (me.school_id, id, me.id, text))
+        else:
+            c.execute("delete from reports.note where person_id = %s and author_id = %s", (id, me.id))
+        return Note(text=text)
 
 
 @router.get("/excel/{kind}")

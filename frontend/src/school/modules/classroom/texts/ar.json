@@ -251,5 +251,8 @@
   "classroom.mark_here": "تسجيل كحاضر",
   "classroom.mark_here_named": "تسجيل كحاضر: {name}",
   "classroom.status.at_end": "انتهى الدرس · بانتظار المعلّم",
-  "classroom.status.quiz": "سؤال للصف"
+  "classroom.status.quiz": "سؤال للصف",
+  "problem.wrong_time": "اختر وقتًا من الآن حتى 60 يومًا.",
+  "problem.time_taken": "للصف درس مخطَّط في هذا الوقت. ألغه أولًا أو اختر وقتًا آخر.",
+  "problem.no_voice_yes": "لم يوافق والداك على استخدام صوتك. اكتب سؤالك."
 }

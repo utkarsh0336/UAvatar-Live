@@ -19,6 +19,7 @@ import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { goTo, INSIDE, signOut } from "./frame.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), repo = join(here, "../../..");
 const fromFile = () => { try { return Number(Buffer.from(readFileSync(join(repo, ".module")).filter((b) => b !== 0)).toString("latin1").match(/\d{1,2}/)?.[0] ?? 0); } catch { return 0; } };
@@ -161,8 +162,9 @@ await part("2", async () => {
   await made.unroute("**/school-api/box/ping**");
   check(await sign(page, "Online", 90), "the line is good again: Online");
   await page.getByRole("heading", { name: "Changes of the line" }).waitFor();
-  await page.waitForFunction(() => document.body.innerText.includes("Weak line") && document.querySelectorAll(".box-now ~ * table").length > 0, null, { timeout: 15000 }).catch(() => undefined);
-  const changes = await page.locator("section.ks-card", { has: page.getByRole("heading", { name: "Changes of the line" }) }).innerText();
+  const list = page.locator("section.ks-card", { has: page.getByRole("heading", { name: "Changes of the line" }) });
+  let changes = ""; // the page asks for its lists again only every few seconds
+  for (let i = 0; i < 60 && !(changes.includes("Weak line") && changes.includes("Online")); i++) (await sleep(500), changes = await list.innerText());
   check(changes.includes("Weak line") && changes.includes("Online"), "the teacher's page names the changes of the line");
   await picture(page, "2-teacher-changes");
   await made.close();
@@ -247,11 +249,11 @@ await part("5", async () => {
   await seen(question(page, 0).getByText("Kept on this device"));
   const calls = [];
   made.on("request", (r) => r.url().includes("/school-api/") && !r.url().includes("/box/ping") && calls.push(`${r.method()} ${new URL(r.url()).pathname}`));
-  await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
+  await signOut(page);
   await page.getByRole("button", { name: "Sign out all the same" }).click();
   check(await seen(page.getByText("You are signed out on this device."), 8), "Sign out without a line: the sign-in page is shown");
   check(await seen(page.getByText("There is no line now"), 10) && await seen(page.getByText("1 answer waits on this device.")), "it says that the school hears of it later, and that one answer waits here");
-  check(await page.locator("nav.ks-menu").count() === 0, "nobody can go on as this student");
+  check(await page.locator(INSIDE).count() === 0, "nobody can go on as this student");
   check(await seen(second.getByText("You are signed out on this device."), 8), "the other tab too");
   await picture(page, "5-signed-out-offline");
   await page.reload().catch(() => undefined);
@@ -259,7 +261,7 @@ await part("5", async () => {
   const third = await made.newPage();
   await third.goto(`${BASE}#/box/answers`).catch(() => undefined);
   await sleep(500);
-  check(await third.locator("nav.ks-menu").count() === 0, "a new tab does not open his pages either");
+  check(await third.locator(INSIDE).count() === 0, "a new tab does not open his pages either");
   await second.reload().catch(() => undefined);
   check(await seen(second.getByText("You are signed out on this device."), 10) && !(await his(second)).length, "nor the second tab after a reload, and it has forgotten him");
   await third.close();
@@ -283,14 +285,14 @@ await part("5", async () => {
   check(await seen(question(second, 0)) && (await his(second)).length > 0, "both tabs are his again");
   await made.setOffline(true);
   await sign(page, "Offline");
-  await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
+  await signOut(page);
   check(await seen(page.getByText("You are signed out on this device."), 8) && await seen(second.getByText("You are signed out on this device."), 8), "Sign out without a line in the first tab: both say so");
   const heard = made.waitForEvent("response", { predicate: (r) => r.url().endsWith("/people/sign-out"), timeout: 20000 });
   await made.setOffline(false);
   const ended = (await heard).status();
   await made.setOffline(true);
   await sleep(4000);
-  const nobody = async (tab) => (await tab.locator("nav.ks-menu, .box-question").count()) === 0 && !(await his(tab)).length;
+  const nobody = async (tab) => (await tab.locator(`${INSIDE}, .box-question`).count()) === 0 && !(await his(tab)).length;
   check(await nobody(page) && await nobody(second), `the line was back for a moment (sign-out ${ended}) and is gone again: neither tab shows him`);
   await second.goto(`${BASE}#/box/answers`).catch(() => undefined);
   await second.reload().catch(() => undefined);
@@ -303,7 +305,7 @@ await part("5", async () => {
   // and with a line
   await page.evaluate(async ([login, password]) => (await fetch("/school-api/people/sign-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login, password }) })).json(), [card.login, word]);
   for (const tab of [page, second]) await tab.goto(`${BASE}#/box/answers`), await tab.reload(), await seen(question(tab, 0));
-  await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
+  await signOut(page);
   check(await seen(second.getByRole("tab").or(second.locator("form")), 20) && !(await his(second)).length && !(await his(page)).length, "a sign-out with a line: the second tab keeps nothing of him");
   await made.close();
 });
@@ -312,7 +314,9 @@ await part("5", async () => {
 await part("5b", async () => {
   const made = await context("student6@haifa"), page = await open(made, "/learning/mine");
   const of = (path) => again(() => page.evaluate(async (path) => (await fetch(`/school-api${path}`, { headers: { "X-Stand-In": "student6@haifa" } })).json(), path));
-  const quiz = (await of("/learning/quizzes")).find((q) => q.place === "home" && q.state === "open" && !q.sent);
+  await page.evaluate(() => fetch("/school-api/access/mine", { method: "DELETE", headers: { "X-Stand-In": "student6@haifa" } })); // in simple mode the dots of the questions are folded away
+  await page.reload();
+  const quiz = (await of("/learning/quizzes")).find((q) => q.place === "home" && q.state === "open" && !q.sent && !q.minutes);
   if (!quiz) console.log("skip  5b. a quiz at home: none is open for student6@haifa");
   else {
     await page.goto(`${BASE}#/learning/play/${quiz.id}`);
@@ -373,7 +377,7 @@ if (process.env.SCHOOL_PYTHON && wanted("6")) await part("6", async () => {
   await page.locator(".box-question").nth(2).getByText("Kept on this device").waitFor();
   check((await keptHere(page)).length === 1, "the answer is kept on the device");
   await picture(page, "6-service-stopped");
-  await page.getByRole("banner").getByRole("link", { name: /U Avatar/ }).first().click().catch(() => undefined); // another page, and back: nothing is lost and nothing hangs
+  await goTo(page, "/people/mine"); // another page, and back: nothing is lost and nothing hangs
   await page.goto(`${BASE}#/box/answers`);
   check(await seen(page.locator(".box-question").nth(2).getByText("Kept on this device")), "another page and back: the answer still waits");
   const log = openSync(join(process.env.LOCALAPPDATA ?? ".", "UAvatar-school", `M${String(number).padStart(2, "0")}`, "app-again.log"), "a");

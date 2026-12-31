@@ -233,6 +233,12 @@ test("one page shows every part of the kit with every state: /languages/parts", 
   for (const call of ["tell(", "keepMath(", "disabled", "error="]) assert.ok(gallery.includes(call), call);
 });
 
+test("one page shows every part of the simple look: /languages/simple", () => {
+  const parts = [...readFileSync(join(here, "simple.tsx"), "utf8").matchAll(/export (?:function|const) ([A-Z]\w+)/g)].map((m) => m[1]).filter((p) => p !== "SUBJECTS" && p !== "Go"); // Go: the arrow inside Line and Need
+  const gallery = readFileSync(join(here, "../modules/languages/Simple.tsx"), "utf8");
+  for (const part of parts) assert.match(gallery, new RegExp(`<${part}[\\s>]`), `${part} is missing on /languages/simple`);
+});
+
 test("the letters for Hebrew and Arabic are in the project, with their licence", () => {
   const css = readFileSync(join(here, "kit.css"), "utf8");
   for (const font of ["rubik-hebrew-v1.woff2", "rubik-arabic-v1.woff2"]) {
@@ -260,4 +266,16 @@ test("open pages: a visitor who is not signed in sees only them, a signed-in per
   assert.equal(allowed(closed, { roles: ["student"] }), false);
   assert.equal(allowed(closed, { roles: ["teacher"] }), true);
   assert.equal(allowed(open, { roles: ["guardian"] }), true);
+});
+test("every place in a menu has its name and a short one for a phone: UMaster can take others away, so each of them can stand at the bottom", () => {
+  const menu = readFileSync(join(here, "menu.ts"), "utf8").split("export const MENU")[1].split("\n};")[0], en = read(here, "en");
+  let mod = "", places = 0;
+  for (const line of menu.split("\n")) {
+    mod = /^ {2}(\w+): \[/.exec(line)?.[1] ?? mod;
+    const key = /key: "(\w+)"/.exec(line)?.[1];
+    if (!key) continue;
+    places++;
+    for (const name of [`kit.tab.${mod}.${key}`, `kit.tab.${mod}.${key}.short`]) assert.ok(en[name], `kit/texts/en.json has no ${name}`);
+  }
+  assert.ok(places > 30, "the menus were not found");
 });

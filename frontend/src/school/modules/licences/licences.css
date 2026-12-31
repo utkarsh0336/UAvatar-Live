@@ -38,8 +38,6 @@
 }
 /* An invoice on paper: only the invoice, without menu and buttons. */
 @media print {
-  body:has(.lc-invoice) :is(.ks-header, .ks-menu, .ks-skip, .ks-messages, .lc-noprint) { display: none !important; }
-  body:has(.lc-invoice) .ks-app { display: block; }
-  body:has(.lc-invoice) .ks-main { padding: 0; max-width: none; }
+  body:has(.lc-invoice) :is(.ks-skip, .ks-messages, .lc-noprint) { display: none !important; }
   .lc-invoice { border: 0; box-shadow: none; color: #000; }
 }

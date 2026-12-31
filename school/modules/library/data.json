@@ -1,0 +1,44 @@
+{
+  "groups": {
+    "knowledge_base": {
+      "title": {"en": "Knowledge base: folders and files", "he": "מאגר הידע: תיקיות וקבצים", "ar": "قاعدة المعرفة: مجلدات وملفات"},
+      "whose": {"en": "The school and its teachers; each file also names who put it there.", "he": "בית הספר ומוריו; לכל קובץ רשום גם מי הכניס אותו.", "ar": "المدرسة ومعلّموها؛ ويُذكر مع كل ملف من وضعه."},
+      "why": {"en": "To keep the material of the school in one place, and to choose what the AI teacher may teach from.", "he": "כדי לשמור את חומרי בית הספר במקום אחד, ולבחור ממה מורה ה-AI רשאי ללמד.", "ar": "لحفظ مواد المدرسة في مكان واحد، واختيار ما يجوز لمعلّم الذكاء الاصطناعي أن يدرّس منه."},
+      "who": {"en": "A teacher sees the school's files and the own ones, the office everything of its school. UAvatar's knowledge admin sees only what the office handed in. Another school sees nothing.", "he": "מורה רואה את קובצי בית הספר ואת הקבצים שלו, והמזכירות את כל מה ששייך לבית הספר. מנהל הידע של UAvatar רואה רק את מה שהמזכירות הגישה. בית ספר אחר לא רואה דבר.", "ar": "يرى المعلّم ملفات المدرسة وملفاته، وترى الإدارة كل ما يخص مدرستها. ويرى مشرف المعرفة في UAvatar ما قدّمته الإدارة فقط. ولا ترى مدرسة أخرى شيئًا."}
+    }
+  },
+  "tables": {
+    "library.item": {
+      "what": {"en": "Folders and files of the school", "he": "תיקיות וקבצים של בית הספר", "ar": "مجلدات المدرسة وملفاتها"},
+      "group": "knowledge_base",
+      "where": "this_pc",
+      "keep": "while_customer",
+      "self": {"en": "What somebody puts into the bin goes for good after 30 days, or at once when it is deleted there.", "he": "מה שהועבר לסל המיחזור נמחק לתמיד אחרי 30 יום, או מיד כשמוחקים אותו שם.", "ar": "ما يُنقل إلى سلة المحذوفات يُحذف نهائيًا بعد 30 يومًا، أو فورًا عند حذفه هناك."},
+      "columns": {"id": "key", "school_id": "key", "parent": "key", "owner_id": "key", "kind": "setting", "name": "content", "subject": "book", "grade": "book", "language": "setting", "format": "setting", "file_name": "content", "file_hash": "key", "size": "book", "reading": "setting", "pages": "book", "begins": "content", "outline": "content", "empty_pages": "book", "about": "content", "url": "content", "made_by": "key", "by_name": "name", "made_at": "time", "binned_at": "time", "bin_root": "key", "changed_at": "time"}
+    },
+    "library.given": {
+      "what": {"en": "Files that an AI teacher may teach from", "he": "קבצים שמורה AI רשאי ללמד מהם", "ar": "ملفات يجوز لمعلّم الذكاء الاصطناعي أن يدرّس منها"},
+      "group": "knowledge_base",
+      "where": "this_pc",
+      "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "item_id": "key", "avatar": "key", "avatar_name": "name", "state": "setting", "asked_by": "key", "asked_name": "name", "asked_at": "time", "answered_by": "key", "answered_name": "name", "answered_at": "time", "reason": "setting", "answer": "content", "proposal_id": "key", "changed_at": "time"}
+    },
+    "library.ours": {
+      "what": {"en": "UAvatar's own folders and files for the schools", "he": "התיקיות והקבצים של UAvatar עבור בתי הספר", "ar": "مجلدات UAvatar وملفاتها للمدارس"},
+      "group": "knowledge",
+      "where": "this_pc",
+      "keep": "while_customer",
+      "self": {"en": "What somebody puts into the bin goes for good after 30 days, or at once when it is deleted there.", "he": "מה שהועבר לסל המיחזור נמחק לתמיד אחרי 30 יום, או מיד כשמוחקים אותו שם.", "ar": "ما يُنقل إلى سلة المحذوفات يُحذف نهائيًا بعد 30 يومًا، أو فورًا عند حذفه هناك."},
+      "columns": {"id": "key", "parent": "key", "kind": "setting", "name": "content", "subject": "book", "grade": "book", "language": "setting", "format": "setting", "file_name": "content", "file_hash": "key", "size": "book", "reading": "setting", "pages": "book", "begins": "content", "outline": "content", "empty_pages": "book", "about": "content", "url": "content", "made_by": "key", "by_name": "name", "made_at": "time", "binned_at": "time", "bin_root": "key", "changed_at": "time", "shared": "setting", "book_id": "key", "asked_avatar": "key", "licence": "book", "allowed_by": "book"}
+    }
+  },
+  "files": {
+    "knowledge_base_files": {
+      "group": "knowledge_base",
+      "where": "this_pc_files",
+      "keep": "while_customer",
+      "self": {"en": "What somebody puts into the bin goes for good after 30 days, or at once when it is deleted there.", "he": "מה שהועבר לסל המיחזור נמחק לתמיד אחרי 30 יום, או מיד כשמוחקים אותו שם.", "ar": "ما يُنقل إلى سلة المحذوفات يُحذف نهائيًا بعد 30 يومًا، أو فورًا عند حذفه هناك."},
+      "what": {"en": "The files that people put into the folders.", "he": "הקבצים שאנשים הכניסו לתיקיות.", "ar": "الملفات التي وضعها الأشخاص في المجلدات."}
+    }
+  }
+}

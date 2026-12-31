@@ -9,6 +9,11 @@
       "what": {"en": "Topics of the curriculum", "he": "נושאי תוכנית הלימודים", "ar": "مواضيع المنهج"},
       "group": "material", "where": "this_pc", "keep": "while_customer",
       "columns": {"id": "key", "school_id": "key", "subject_id": "key", "grade": "school_record", "code": "school_record", "name": "school_record", "place": "school_record", "changed_at": "time"}
+    },
+    "masters.room": {
+      "what": {"en": "Classrooms: class, seats, what stands in them, and the code and the key of their computer, in a form nobody can read back", "he": "כיתות הלימוד: הכיתה, המקומות, מה יש בחדר, ותמצית מוצפנת של הקוד והמפתח של המחשב", "ar": "غرف الصف: الصف والمقاعد وما فيها، وبصمة رمز الحاسوب ومفتاحه"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "device_id": "key", "class_id": "key", "seats": "school_record", "things": "school_record", "code_hash": "secret_hash", "code_until": "time", "sign_hash": "secret_hash", "joined_at": "time", "changed_at": "time"}
     }
   }
 }

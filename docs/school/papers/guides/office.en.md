@@ -1,6 +1,6 @@
 # Guide for the school office
 
-You keep the lists of your school and give your people their first sign-in. Nobody from another school sees them. First version of 27 December 2026. This guide names what works today; what is still practice has a part of its own near the end.
+You look after the people, rooms and rules of your school. Nobody from another school sees them. Version of 31 December 2026. This guide names what works today; what is still practice has a part of its own near the end.
 
 ## Sign in
 
@@ -8,11 +8,28 @@ You keep the lists of your school and give your people their first sign-in. Nobo
 2. The first time: choose "First time here", type your e-mail and the start code, and choose your own password. Then add UAvatar to an authenticator app on your phone.
 3. From then on: your e-mail, your password and the six digits from the app.
 4. The names in this guide are the names in the menu. If one is not in your menu, that part has not come to your school yet.
-5. [Start](#/home/start) shows classes, people and what needs your hand today.
+5. [UDashview](#/sm) is your first page: classes, lessons and teachers of today, and under "Needs you" what waits for you. The round button at the top with your letters opens your account, the help for reading and the three languages.
+
+## Every day
+
+- [Teachers](#/sm/teachers): "Add a teacher" gives a new teacher a start code. Press a teacher to change subjects and classes, to give a new code or to end the access.
+- [Students](#/sm/students): press a class, then a student. "Add students" adds "One student" or "A whole list". Before a list is taken over you see what it changes.
+- [Classrooms & Devices](#/sm/rooms): each classroom with its class, seats and computer. "New code for the computer" connects the computer of the room.
+- [Schedule](#/sm/plan): the lessons of the week. "Plan a lesson" adds one. A change holds for every week, not only for this one.
+- [Knowledge base](#/sm/books): files that your teachers hand in wait here for your yes. Look at the file, then "Yes", or "No" with a reason. After your yes UAvatar looks at it too, and only then does the AI teacher use it.
+- [AI Teacher Settings](#/sm/teacher): how the AI teacher teaches at your school.
+- [Reports](#/sm/reports): right answers by class, and how much the AI teacher is used. No student's name stands there.
+- [Roles & Permissions](#/sm/roles): what each group of people may see and do, and the account of your school.
+
+## Privacy
+
+- [Privacy & Consent](#/sm/privacy): "Consent of parents" shows who has said yes. "Print the letter" gives the letter for the parents; when it is back with the signature, write it down there.
+- "Requests of parents": a family wants a copy, a correction or a deletion. For a deletion two people have to say yes, one of the school and one of UAvatar.
+- [Audit & Sync](#/sm/audit): who did what and when, and whether every room has the newest lessons.
 
 ## The lists of the school
 
-1. [UMaster](#/masters) has one list each for school years, subjects, curriculum, classes, timetable, students, parents, staff, devices and avatars. Each list has a form to add and change.
+1. [Lists of the school](#/masters) has one list each for school years, subjects, curriculum, classes, timetable, students, parents, staff, devices and avatars. Each list has a form to add and change.
 2. A whole school at once: press "Download the template", fill it in, then "Import from Excel".
 3. The preview counts for each sheet what is new, changed and unchanged, and names every row with a fault. Nothing is saved while a fault is left. Then "Save everything".
 4. "Download everything as Excel" gives all lists back in one file.
@@ -61,11 +78,11 @@ You keep the lists of your school and give your people their first sign-in. Nobo
 
 - [Connection and answers](#/box): under "Has everything arrived?" you see whether an answer of a student still waits on a device. Answers stay there without a line and are sent once, when it is back.
 
-## Also in your menu
+## More
 
-- "Accessibility" at the top of every page: larger letters, high contrast, captions, simple mode. Everybody chooses their own. <!-- access: The button for accessibility: larger letters, contrast, captions, more time. -->
-- [My avatars](#/studio): every adult can make an AI avatar of his own from pictures, never from pictures of a child. Nobody else at the school sees it, not even you.
-- [My sign-in](#/people/mine): change your password, make new spare codes, or sign out on all devices.
+- "Accessibility" stands in your account: larger letters, high contrast, captions, simple mode. Everybody chooses their own. <!-- access: The button for accessibility: larger letters, contrast, captions, more time. -->
+- AI avatars: only UAvatar and teachers make them from pictures, never from pictures of a child. Nobody else at the school sees the avatars of a teacher, not even you.
+- [My account](#/people/mine): change your password, make new spare codes, or sign out on all devices.
 - [Demo class](#/professions/demo): a short sample lesson, in English, that anybody can try without signing in. <!-- professions: The demo class for visitors. -->
 
 ## Still practice
@@ -73,10 +90,10 @@ You keep the lists of your school and give your people their first sign-in. Nobo
 - The practice schools and all their people and answers are invented; reports of a practice school say so.
 - The AI teacher speaks with a temporary voice, plays the lesson as prepared and cannot understand spoken questions yet.
 - On this computer a practice tool puts a new lesson together from the sentences of the book. It does not write sentences of its own yet.
-- The camera was tried only with practice pictures so far, never in a real class. At a practice school the yes of the students is only assumed. On a real server the camera cannot start yet, because the page that asks for this yes is not built. <!-- camera -->
+- The camera was tried only with practice pictures so far, never in a real class. On a real server it starts only when the office has written down a signed yes for every student of the class; at a practice school that yes is only assumed. <!-- camera -->
 - The number of days that data stays is a proposal until a lawyer has checked it. Nothing is deleted by itself: you say yes on the page. <!-- safety -->
 
 ## Not there yet
 
-- A page where parents give their consent.
+- A page where parents themselves say yes: today the office writes down the signed letter.
 - Sign-in with Google or Microsoft.
