@@ -92,6 +92,8 @@ GLANCE_LOGPROB = -1.1  # ...and the quick ear is this sure of it
 GLANCE_STOP_LOGPROB = -1.5  # "stop", "wait", "hold on" sound like nothing else: of 284 short words and noises only "weight" was heard as one of them
 LEAD_AFTER_S = 1.0  # a short word ("Let me see.") only when the answer is not there so long after the caller's last word...
 LEAD_ASKED_S = 0.5  # ...and the language model has had this long
+CAUGHT_S = 0.5  # from the first sound of a caller who goes on until an answer that nobody has heard yet is taken back: the onset, and the line to the page
+TAKEN_BACK = 3  # ...so often in a row at most: in a loud room every noise would take it back
 UNFINISHED_HOLD_S = 0.8  # "I want to know about..." : wait this much longer after the endpoint before answering
 _UNFINISHED = re.compile(r"(?:\b(?:and|but|or|so|because|cause|if|the|a|an|to|of|for|with|about|in|on|at|from|into|"
                          r"my|your|our|their|its|um+|uh+|er+|erm|like)|,|-|\.\.\.|\u2026)\s*[.\u2026]*\s*$", re.I)
@@ -254,6 +256,8 @@ class Conversation:
         # Caller audio of a turn cancelled before Nancy said anything (the caller kept talking after a
         # pause): it is transcribed again together with the next utterance, so no words are lost.
         self.carry_audio: tuple[np.ndarray, int] | None = None
+        self.ways: list[float] = []  # seconds from sending an answer until it is heard: line, page and face, the last three of this call
+        self.taken_back = 0  # answers taken back in a row before anybody heard them
         self.drawn: set[str] = set()  # cards whose beginning the face server has (draw_ahead)
         self.sent_ahead = 0  # up to this sample the ear at the GPU has the line that he is saying
         self.spec_dropped = 0  # speculative turns dropped because the caller kept talking
@@ -539,13 +543,23 @@ class Conversation:
             if self.state == "speaking":
                 self.spoke_until = now()
             self.state = state
-            self.vad.set_min_speech_ms(self.listen_min_ms if state == "listening" else self.barge_in_min_ms)
-            self.vad.set_strict(state != "listening")  # starting speech needs more while Nancy is busy
+            self.tune_ear()
         self.send({"type": "state", "state": state})
         if state == "thinking":
             self.avatar_presence("thinking")
         elif state == "listening":
             self.avatar_presence("listening" if self.utter_start_sample is not None else "idle")
+
+    def unheard(self) -> bool:
+        """The caller's line could go on (patience.py), and nobody has heard the answer to it yet: he is listened to as if it were not on its way."""
+        turn = self.turn
+        return turn is not None and turn.more and "playback_started" not in turn.m and self.taken_back < TAKEN_BACK
+
+    def tune_ear(self) -> None:
+        """Starting speech needs more while Nancy is busy."""
+        free = self.state == "listening" or self.unheard()
+        self.vad.set_min_speech_ms(self.listen_min_ms if free else self.barge_in_min_ms)
+        self.vad.set_strict(not free)
 
     def avatar_presence(self, state: str) -> None:
         """Tell the live renderer how Nancy should behave while silent (idle / listening / thinking)."""
@@ -957,6 +971,10 @@ class Conversation:
                 return
             if ev == "started" and "playback_started" not in turn.m:
                 turn.m["playback_started"] = now()
+                self.taken_back = 0
+                self.tune_ear()
+                if "first_audio_sent" in turn.m:
+                    self.ways = [*self.ways[-2:], now() - turn.m["first_audio_sent"]]
                 if turn.video:
                     self.set_state("speaking")
                 turn.m["client_wait_ms"] = float(msg.get("wait_ms") or 0)
@@ -1045,12 +1063,14 @@ class Conversation:
         self.voice_idle(0)
         self.draw_ahead()
         self.utter_start_sample = max(self.audio_start_sample, sample - int(PRE_ROLL_S * 16000))
-        self.onset_near_nancy = self.state == "speaking" or now() - self.spoke_until < ECHO_WINDOW_S
         with self.lock:
             turn = self.turn
+            unheard = self.unheard()  # he goes on: the answer is taken back at once, and both parts become one question
+            self.taken_back += unheard
+            self.onset_near_nancy = self.state == "speaking" and not unheard or now() - self.spoke_until < ECHO_WINDOW_S
             # The welcome counts from its first moment: at call start the caller's "hello", a noise or an
             # echo canceller that has not settled yet used to cut it off before a word was heard.
-            audible = (turn is not None and self.pipeline and not self.video_mode
+            audible = (turn is not None and self.pipeline and not self.video_mode and not unheard
                        and (self.state == "speaking" or turn.fallback == "local_greeting"))
             if audible:
                 self.barge_hold = (turn, sample)
@@ -1389,6 +1409,11 @@ class Conversation:
                 self.interrupted.pop(turn.turn_id, None)
                 self.finish_metrics(turn)
 
+    def head_start(self) -> float:
+        """How much earlier an answer may leave although the caller could go on. With a live face it is heard 1.6 to 2 s after it is sent; whoever goes on before that
+        is caught (on_speech_start) and both parts become one question. So the silence that he has is counted until he hears something, not until it is sent."""
+        return max(0.0, min(self.ways) - CAUGHT_S) if self.ways else 0.0
+
     def goes_on(self, turn: Turn, seconds: float) -> bool:
         """Lets the caller think until he has been silent for so many seconds in all, listening as before. True: he went on, and his next line begins with this audio."""
         if not seconds or "speech_end" not in turn.m:  # nothing to wait for, or a line that was not spoken
@@ -1396,7 +1421,7 @@ class Conversation:
         turn.more = True
         if not self.await_commit(turn):
             return True
-        until = turn.m["speech_end"] + seconds
+        until = turn.m["speech_end"] + seconds - self.head_start()
         if (left := until - now()) <= 0:
             self.set_state("thinking")
             return False

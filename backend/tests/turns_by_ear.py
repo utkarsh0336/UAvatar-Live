@@ -1,10 +1,11 @@
 """Taking turns, with the real ear: made-up lines in other voices of Kokoro go through the real call path at the speed of a call. Nothing is sent anywhere.
 
-    KNOWLEDGE=<packs> KNOWLEDGE_DIR=<folder> python -X utf8 -m tests.turns_by_ear pauses|held|fresh|complete|fresh_whole|stops [--part 1/3] [--out file.jsonl]
+    KNOWLEDGE=<packs> KNOWLEDGE_DIR=<folder> python -X utf8 -m tests.turns_by_ear pauses|held|fresh|complete|fresh_whole|stops [--part 1/3] [--face 1.8] [--out file.jsonl]
 
 pauses, held, fresh    lines with 0.5 to 2 s of thinking inside: does the avatar speak into them, and are all words in the question that is answered? (`fresh`: lines that no rule was made from)
 complete, fresh_whole  whole questions: how long until the answer begins
 stops                  words, noises and small sounds over an answer: what stops it, and how soon after the word
+`--face`: an answer is heard so many seconds after it is sent, as in a video call; what counts then is what the caller hears.
 The avatar's voice is a stand-in that takes no time, so the numbers are those of the turn-taking and the ear alone. To compare two versions, set PYTHONPATH to the other backend and run this file by its path.
 """
 from __future__ import annotations
@@ -290,6 +291,8 @@ class Mouth:
 class Page:
     """The browser: notes when everything came, and says when the voice began and ended."""
 
+    face = 0.03  # seconds until what was sent is heard
+
     def __init__(self):
         self.log, self.conv, self.ends, self.turns = [], None, {}, []
 
@@ -303,15 +306,17 @@ class Page:
 
     def send_bytes(self, b):
         n, seconds = int.from_bytes(b[:4], "little"), (len(b) - 8) / 48000
-        self.log.append((time.perf_counter(), {"type": "_audio", "turn_id": n}))
         if n in self.ends:
             self.ends[n][0] += seconds
         else:
-            self.ends[n] = [time.perf_counter() + seconds, False]
+            self.ends[n] = [time.perf_counter() + self.face + seconds, False]
             threading.Thread(target=self._plays, args=(n,), daemon=True).start()
 
     def _plays(self, n):
-        time.sleep(0.03)
+        time.sleep(self.face)
+        if n not in self.ends:
+            return  # taken back before anybody heard it
+        self.log.append((time.perf_counter(), {"type": "_audio", "turn_id": n}))
         self.conv.on_playback({"type": "playback", "event": "started", "turn_id": n})
         while n in self.ends:
             end, done = self.ends[n]
@@ -335,6 +340,7 @@ def call(lab: Lab, packs):
                         brain_for=lambda a: (Brain(load()["eitan"], packs), Mouth()))
     conv.greeting_started = True
     page.conv, report = conv, conv.finish_metrics
+    conv.ways = [page.face]  # as after the welcome
     conv.finish_metrics = lambda turn: (page.turns.append(dict(turn.m)), report(turn))
     conv.on_message({"type": "hello", "avatar": "eitan"})
     return conv, page
@@ -419,8 +425,9 @@ def over_answer(lab, packs, kind: str, what: str, i: int, noisy: bool) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("pauses", "held", "fresh", "complete", "fresh_whole", "stops"))
-    ap.add_argument("--part", default="1/1"), ap.add_argument("--out", type=Path), ap.add_argument("--voices", type=Path, default=Path("turns-voices"))
+    ap.add_argument("--face", type=float, default=Page.face), ap.add_argument("--part", default="1/1"), ap.add_argument("--out", type=Path), ap.add_argument("--voices", type=Path, default=Path("turns-voices"))
     a = ap.parse_args()
+    Page.face = a.face
     from uav_backend.brain import packs_from
     import uav_backend
     lab = Lab(a.voices)

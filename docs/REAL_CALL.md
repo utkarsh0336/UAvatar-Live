@@ -125,7 +125,7 @@ First sound on this PC with other work beside it, middle of 8 sentences, best of
 
 - `frontend/src/visit/cues.ts`: the page hears the caller itself and tells the face: he speaks, he pauses, he is loud, what mood his words have.
 - `alive.ts` decides what the face does, `facePainter.ts` draws it: a private file per avatar holds a few poses (made with LivePortrait from the photo), WebGL moves the photo between them. No file, no such face: then the photo moves as before. Tool: `benchmark/liveportrait/face_keys.py`.
-- `patience.py`: by the words of a line, how long the caller may think. A whole question gets nothing extra, a line that stops in the air up to 2.4 s in all. In a line with several parts the last question decides.
+- `patience.py`: by the words of a line, how long the caller may think. A whole question gets nothing extra, a line that stops in the air up to 2.4 s in all. In a line with several parts the last question decides. The silence is counted until he hears the answer, not until it is sent: with a live face that is 1.6 to 2 s later, measured in every call. If he goes on before he hears it, the answer is taken back and both parts are one question.
 - `mood.py`: glad, serious or neutral. `brain.py`: complaint first heard, then the right team; small talk in changing words; the caller's name only for this call.
 - `conversation.py`: after 0.13 s of silence the answer is prepared, and the live face begins to draw; it is thrown away when he goes on. The language model, whose requests are counted, is asked only after 0.3 s.
 - `benchmark/flashhead/pod/fh_stream_server.py` and `speech_worker.py`: the server's side on the rented card. **Both files must go into the container together with the backend.**

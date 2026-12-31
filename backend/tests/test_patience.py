@@ -152,6 +152,65 @@ class InTheCall(unittest.TestCase):
         self.assertGreater(self.says("I want to know about"), OPEN - 0.05)
         self.assertAlmostEqual(self.turn.m["unfinished_hold_s"], 1.8, delta=0.1)  # measured, so a busy computer moves it a little
 
+    def test_the_way_to_the_caller_counts_as_waiting(self):
+        """With a live face the answer is heard long after it is sent: who goes on before that is caught, so it may leave earlier."""
+        self.conv.ways = [2.2, 1.9, 1.8]  # the shortest counts
+        self.assertAlmostEqual(self.conv.head_start(), 1.3)
+        self.assertLess(self.says("Which certificates?"), 1.2)
+        self.setUp()
+        self.conv.ways = [1.3]
+        self.assertTrue(OPEN - 0.85 < self.says("I want to know about") < OPEN - 0.3)
+
+    def test_who_goes_on_before_he_hears_the_answer_is_caught(self):
+        self.conv.ways = [1.8]
+        for line, heard, caught in (("Do I need a", False, True), ("Which certificates?", False, True), ("Which certificates?", True, False), ("What do you make?", False, False)):
+            self.assertIsNotNone(self.says(line), line)
+            first = self.turn
+            if heard:
+                self.conv.on_playback({"type": "playback", "event": "started", "turn_id": first.turn_id})
+            self.conv.on_speech_start(self.conv.samples_in)
+            self.assertEqual(first.cancel.is_set(), caught, (line, heard))  # the others: only words stop him (_confirm_barge)
+            if caught:
+                self.assertEqual(first.m["outcome"], "merged_into_next")
+                self.assertEqual(len(self.conv.carry_audio[0]), 16000)
+                self.assertFalse(self.conv.onset_near_nancy)
+            self.setUp()
+            self.conv.ways = [1.8]
+
+    def test_the_ear_stays_open_until_the_answer_is_heard(self):
+        self.conv.ways = [1.8]
+        self.says("What do you make?")
+        self.assertTrue(self.conv.vad.strict)  # a whole question: only a clear voice counts from now on
+        self.setUp()
+        self.conv.ways = [1.8]
+        self.says("Which certificates?")
+        self.assertEqual((self.conv.state, self.conv.vad.strict), ("speaking", False))
+        self.conv.on_playback({"type": "playback", "event": "started", "turn_id": self.turn.turn_id})
+        self.assertTrue(self.conv.vad.strict)
+
+    def test_noise_does_not_take_it_back_for_ever(self):
+        from uav_backend.conversation import TAKEN_BACK
+        self.conv.ways = [1.8]
+        for n in range(TAKEN_BACK + 1):
+            self.assertIsNotNone(self.says("Which certificates?"))
+            self.conv.on_speech_start(self.conv.samples_in)
+            self.assertEqual(self.turn.cancel.is_set(), n < TAKEN_BACK, n)
+        self.conv.on_playback({"type": "playback", "event": "started", "turn_id": self.turn.turn_id})
+        self.assertEqual(self.conv.taken_back, 0)
+
+    def test_without_a_face_nothing_leaves_earlier(self):
+        self.assertEqual(self.conv.head_start(), 0)  # nothing was heard yet
+        self.conv.ways = [0.4, 1.9]
+        self.assertEqual(self.conv.head_start(), 0)
+
+    def test_the_way_is_measured(self):
+        for _ in range(5):
+            self.says("What do you make?")
+            time.sleep(0.1)
+            self.conv.on_playback({"type": "playback", "event": "started", "turn_id": self.turn.turn_id})
+        self.assertEqual(len(self.conv.ways), 3)
+        self.assertTrue(all(0.05 < w < 1 for w in self.conv.ways), self.conv.ways)
+
     def test_a_question_back_waits_a_little(self):
         self.assertTrue(MAYBE - 0.05 < self.says("What is the shelf life?") < OPEN)
 
