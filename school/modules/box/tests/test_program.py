@@ -1,6 +1,7 @@
 """The program around the box: what it lets through, what it serves, how its folder is sealed, and the folder for the USB stick."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -61,6 +62,7 @@ def test_what_belongs_to_the_centre_is_refused_in_one_sentence(box_page):
     assert box_page.get("/school-api/people/me").status_code in (200, 401, 404)
 
 
+@pytest.mark.skipif(os.name != "nt" and not importlib.util.find_spec("cryptography"), reason="a box runs on Windows; elsewhere its seal needs the package `cryptography`")
 def test_the_folder_is_sealed_when_the_box_stops(tmp_path):
     """Without a real PostgreSQL: the folder with its files is enough. With a real one: python -m school.boxed.plug."""
     place, name = Place(tmp_path / "box"), b"Maya Practice"

@@ -141,7 +141,8 @@ def spoken(client, as_, lesson, seconds=30.0) -> dict:
 
 def test_a_planned_lesson_is_spoken_beforehand(service, client, as_, lesson):
     made = spoken(client, as_, lesson)
-    order = service.orders[0]
+    key = service.states[lesson["lesson_id"]]["key"]  # other planned lessons, left by the tests of other modules, are spoken beside it
+    order = next(o for o in service.orders if o["key"] == key)
     from trainer.contract.models import Lesson
     assert Lesson.model_validate(order["lesson"]).steps[0].audio == "", "its contract takes it, and no sound of another lesson goes with it"
     assert order["also"] == says.always("en") and order["pace"] == 1.0
@@ -156,7 +157,7 @@ def test_a_planned_lesson_is_spoken_beforehand(service, client, as_, lesson):
         assert client.get(path + other, headers=as_("student1@haifa")).status_code == 404, "the answers in lesson.json, and other lessons, are for no student"
     assert do(client, as_, lesson, "start").json()["state"] == "running"
     # on a busy computer the same order is sent again, and the service answers with the same try
-    assert len(service.states) == 1 and len({o["key"] for o in service.orders}) == 1 and len(list(service.folder.glob("avatars/*/school/*/try-*"))) == 1, "it was spoken once"
+    assert service.states[lesson["lesson_id"]]["key"] == key and len(list(service.folder.glob(f"avatars/*/school/{lesson['lesson_id']}/try-*"))) == 1, "it was spoken once"
 
 
 def test_his_voice_comes_in_the_middle_of_a_class(service, client, as_, lesson):

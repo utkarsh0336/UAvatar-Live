@@ -55,13 +55,15 @@ def test_rehearsal_somebody_sees_what_is_not_theirs(client, as_):
     assert client.get(report, headers=teacher).status_code in (403, 404), "not hers"
     with db.school(by_email("admin@haifa.example")) as c:
         of = c.execute("select class_id::text as class_id, (select subject_id::text from core.teaches limit 1) as subject_id from core.class_student where person_id = %s", (student.id,)).fetchone()
+    seen = lambda: client.get("/safety/log", params={"what": "report.read", "who": doer.uid}, headers=office).json()
+    before = seen()["total"]  # what the tests of other modules had this teacher read
     wrong = client.post("/masters/teaching", json=of | {"person_id": doer.id}, headers=office)
     assert wrong.status_code == 201 and client.get(report, headers=teacher).status_code == 200, wrong.text
     with within("wrong access: closed, and in the log who saw which student", 60):
         assert client.delete(f"/masters/teaching/{wrong.json()['id']}", headers=office).status_code == 204
         assert client.get(report, headers=teacher).status_code in (403, 404)
-        log = client.get("/safety/log", params={"what": "report.read", "who": doer.uid}, headers=office).json()
-        assert [line["target"] for line in log["lines"]] == [student.uid], log
+        log = seen()
+        assert log["total"] == before + 1 and log["lines"][0]["target"] == student.uid, log  # the newest stands first
         assert client.get("/safety/log/check", headers=office).json()["whole"], "and nobody changed the log"
 
 
