@@ -303,8 +303,9 @@ def stored_since(book: dict) -> dict[str, datetime]:
 
 
 def filled(model: str) -> bool:
-    """The book says that this model was put onto the Volume and not deleted: only for a model with a fill of its own. Asks nobody."""
-    part, book = next(part for part, own in OWN_FILL.items() if own == model), ledger()
+    """The book says that this model was put onto the Volume and not deleted: only for a model with a fill of its own. Asks nobody, and begins no new book:
+    a page asks this also on a device that has never seen Modal."""
+    part, book = next(part for part, own in OWN_FILL.items() if own == model), _read()
     fills = [p["began"] for p in book.get("practice", []) if p.get("word") == "fill" and p.get("began") and f"{model}: there" in str(p.get("answer"))]
     return bool(fills) and part not in book.get("deleted", {})
 

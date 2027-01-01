@@ -231,7 +231,7 @@ class Lists(unittest.TestCase):
         def book(said: str, **more) -> dict:
             return {"practice": [{"word": "fill", "what": "fill clips-led", "began": "2027-01-02 10:00:00", "answer": {"said": [said]}}]} | more
         for there, kept in ((True, book("clips-led: there")), (False, book("clips-led: MISSING")), (False, book("clips-led: there", deleted={"led": "2027-01-03 10:00:00"})), (False, {})):
-            with mock.patch.object(cloud, "ledger", return_value=kept):
+            with mock.patch.object(cloud, "_read", return_value=kept), mock.patch.object(cloud, "cli", side_effect=AssertionError("nobody is asked")):
                 self.assertIs(cloud.filled("clips-led"), there, kept)
         with mock.patch.object(cloud, "ledger", return_value=book("clips-led: there", month="2027-01")):
             self.assertIn("led", cloud.stored_since(cloud.ledger()), "from then on it costs")

@@ -678,7 +678,7 @@ class Steps(unittest.TestCase):
 
         with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "clip_jobs"), mock.patch.object(prompt14, "upload_jobs"), \
                 mock.patch.object(prompt14, "upload_avatar") as avatar_up, mock.patch.object(prompt14, "live") as live, \
-                mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as started:
+                mock.patch.object(prompt14.cloud, "ledger", return_value={"steps": [], "practice": []}), mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as started:
             prompt14.step("a", lambda _: None, clip_only=True)
         started.assert_called_once()
         self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("a", "jobs", {"run": f"a-clip-{DAY}"}), {}))  # no dollars given: the wall of a decides
